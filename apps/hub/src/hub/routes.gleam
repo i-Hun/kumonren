@@ -9,6 +9,7 @@ pub type Route {
   PublicApi(path: List(String))
   WebUi(path: List(String))
   Bookmark(address: String)
+  TeamBookmark(path: List(String))
   CompanySignIn
   /// Where the provider of an MCP server sends the browser of a person back.
   ConnectionCallback(server: String)
@@ -42,7 +43,27 @@ pub fn find(path: List(String)) -> Option(Route) {
     [] -> Some(Bookmark("/app/"))
     ["session", name] -> Some(Bookmark("/app/c/" <> name))
     ["teams"] -> Some(Bookmark("/app/teams"))
-    ["teams", team] -> Some(Bookmark("/app/teams/" <> team))
+    ["teams", _]
+    | ["teams", _, "conversations", "new"]
+    | ["teams", _, "conversations", "c", _]
+    | ["teams", _, "board", _]
+    | ["teams", _, "wiki", _]
+    | ["t", _, _] -> Some(TeamBookmark(path:))
+    ["teams", _, area]
+      if area == "conversations"
+      || area == "board"
+      || area == "agents"
+      || area == "skills"
+      || area == "wiki"
+      || area == "schedules"
+      || area == "spend"
+      || area == "members"
+    -> Some(TeamBookmark(path:))
+    ["teams", _, kind, _]
+      | ["teams", _, kind, _, "propose"]
+      | ["teams", _, kind, _, "versions", _]
+      if kind == "agents" || kind == "skills"
+    -> Some(TeamBookmark(path:))
     ["mattermost"] -> Some(Bookmark("/app/mattermost"))
     ["background"] -> Some(Bookmark("/app/background"))
     ["login", "company"] | ["login", "background"] | ["login", "terminal"] ->

@@ -3,7 +3,7 @@ import { t } from '~/utils/i18n'
 import type { Failure } from '~/utils/outcome'
 
 /** What the curator does with one skill: its stale mark and whether it is left alone. */
-const { scope, name } = defineProps<{ scope: string; name: string }>()
+const { scope, name, scoped } = defineProps<{ scope: string; name: string; scoped?: boolean }>()
 
 const api = useHub()
 const state = shallowRef<{ stale: boolean; excluded: boolean; mayEdit: boolean }>()
@@ -59,7 +59,9 @@ useWhenSignedIn(() => {
         :label="t('curator.exclude')"
         @update:model-value="exclude"
       />
-      <ULink :to="{ path: '/skill-curator', query: { scope } }">{{ t('curator.open') }}</ULink>
+      <ULink v-if="!scoped" :to="{ path: '/skill-curator', query: { scope } }">
+        {{ t('curator.open') }}
+      </ULink>
     </div>
     <ErrorNote v-if="problem" :text="problemText(problem)" />
   </div>

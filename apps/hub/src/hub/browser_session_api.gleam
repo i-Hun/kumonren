@@ -5,7 +5,7 @@ import gleam/bool
 import gleam/crypto
 import gleam/dynamic/decode
 import gleam/json.{type Json}
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/api_caller.{type Caller}
 import hub/context.{type Context}
@@ -19,6 +19,7 @@ import hub/setup/status as setup_status
 import hub/setup/updates
 import hub/sign_in
 import people.{type Person}
+import person_sessions
 import rights
 import wisp.{type Request, type Response}
 
@@ -65,20 +66,14 @@ pub fn sign_in(request: Request, context: Context) -> Response {
 }
 
 fn start(request: Request, context: Context) -> Response {
+  // The grant is read first: a session that is still being made when it ends
+  // belongs to it and to no later one.
+  use grant <- on_success(context, case context.company {
+    None -> Ok(None)
+    Some(_) -> emergency.granted(context)
+  })
   use signed <- on_success(context, people.sign_in_local(context.people))
-  // `emergency off` may have run meanwhile. It takes the role away before it
-  // ends the sessions, so either it ends this one or this sees the role gone.
-  use open <- on_success(context, case context.company {
-    None -> Ok(True)
-    Some(_) -> emergency.is_on(context)
-  })
-  use <- bool.lazy_guard(!open, fn() {
-    use Nil <- on_success(
-      context,
-      people.sign_out(context.people, cookie: signed.cookie),
-    )
-    reply.problem("company_sign_in", 409)
-  })
+  use <- bound(context, signed.cookie, grant)
   reply.ok(
     [
       #("person", person_json(signed.person)),
@@ -89,6 +84,25 @@ fn start(request: Request, context: Context) -> Response {
   |> case context.company {
     None -> cookies.keep_session(_, request, context, signed.cookie)
     Some(_) -> cookies.keep_emergency(_, request, context, signed.cookie)
+  }
+}
+
+fn bound(
+  context: Context,
+  cookie: String,
+  grant: Option(Int),
+  next: fn() -> Response,
+) -> Response {
+  case grant {
+    None -> next()
+    Some(grant) ->
+      case person_sessions.bind(context.database, cookie:, grant:) {
+        Ok(Nil) -> next()
+        Error(failure) -> {
+          wisp.log_error("session not bound: " <> failure.detail)
+          reply.problem("try_again", 503)
+        }
+      }
   }
 }
 

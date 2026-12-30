@@ -83,6 +83,28 @@ returning true as mine;
   |> pog.execute(db)
 }
 
+/// Runs the `bind_recovery` query
+/// defined in `./src/people/store/sql/bind_recovery.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn bind_recovery(
+  db: pog.Connection,
+  arg_1: String,
+  recovery_grant: Int,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "update people.browser_session set recovery_grant = $2 where id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.int(recovery_grant))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `confirm_session` query
 /// defined in `./src/people/store/sql/confirm_session.sql`.
 ///
@@ -489,6 +511,41 @@ select
     as vouched,
   created_at at time zone 'utc' as created_at
 from people.person
+where id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `read_recovery` query
+/// defined in `./src/people/store/sql/read_recovery.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type ReadRecoveryRow {
+  ReadRecoveryRow(recovery_grant: Int)
+}
+
+/// 0 where the session began under no grant.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn read_recovery(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(ReadRecoveryRow), pog.QueryError) {
+  let decoder = {
+    use recovery_grant <- decode.field(0, decode.int)
+    decode.success(ReadRecoveryRow(recovery_grant:))
+  }
+
+  "-- 0 where the session began under no grant.
+select coalesce(recovery_grant, 0)::integer as recovery_grant
+from people.browser_session
 where id = $1;
 "
   |> pog.query

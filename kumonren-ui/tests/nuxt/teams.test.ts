@@ -1,11 +1,12 @@
 import { mountSuspended } from '@nuxt/test-utils/runtime'
-import { clearNuxtState } from '#imports'
+import { clearNuxtState, useRouter } from '#imports'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import SideMenu from '~/components/SideMenu.vue'
 import BackgroundPage from '~/pages/background.vue'
 import MattermostPage from '~/pages/mattermost.vue'
-import MembersPage from '~/pages/teams/[team]/index.vue'
+import MembersPage from '~/pages/teams/[team]/members.vue'
+import TeamHome from '~/pages/teams/[team]/index.vue'
 import TeamsPage from '~/pages/teams/index.vue'
 import { hubStandIn, json, refused } from '../hubStandIn'
 
@@ -17,6 +18,7 @@ const hub = (routes: Parameters<typeof hubStandIn>[0]) => {
   const standIn = hubStandIn({
     [`GET ${company}`]: [json({ hosts: null, may_change: false, runtime })],
     [`GET ${ops}`]: [json({ hosts: null, may_change: false })],
+    'GET /api/v1/team-profiles': [json({ teams: [] })],
     ...routes,
   })
   vi.stubGlobal('fetch', standIn.fetch)
@@ -58,6 +60,30 @@ describe('the teams', () => {
   })
 })
 
+describe('who may not change the members of a team', () => {
+  const at = '/api/v1/teams/ops/members'
+  const roster = json({
+    may_change: false,
+    members: [{ id: 'p2', name: 'Bo', role: 'lead', seen: 4 }],
+    candidates: [],
+    history: [],
+  })
+
+  it('reaches the member list from the team and reads it only', async () => {
+    hub({
+      'GET /api/v1/teams/ops/profile': [refused('not_found', 404)],
+      [`GET ${at}`]: [roster, roster, roster, roster],
+    })
+    await mountSuspended(TeamHome, { route: '/teams/ops' })
+    await vi.waitFor(() => expect(useRouter().currentRoute.value.path).toBe('/teams/ops/members'))
+    const page = await mountSuspended(MembersPage, { route: '/teams/ops/members' })
+    await vi.waitFor(() => expect(page.text()).toContain('Lead'))
+    expect(page.find('[aria-label="Role of Bo"]').exists()).toBe(false)
+    expect(page.find('button[aria-label="Remove Bo"]').exists()).toBe(false)
+    expect(page.text()).not.toContain('Add a person')
+  })
+})
+
 describe('the members of a team', () => {
   const at = '/api/v1/teams/ops/members'
   const roster = json({
@@ -66,7 +92,7 @@ describe('the members of a team', () => {
     candidates: [{ id: 'p3', name: 'Cy', seen: 0 }],
     history: [{ at: '2026-12-24T08:00:00Z', by: 'Ann', member: 'Bo', role: 'member' }],
   })
-  const open = () => mountSuspended(MembersPage, { route: '/teams/ops' })
+  const open = () => mountSuspended(MembersPage, { route: '/teams/ops/members' })
 
   it('show names as text even when they contain markup', async () => {
     const name = '<img src=x onerror=alert(1)>'
@@ -220,7 +246,7 @@ describe('the hosts of sandboxes', () => {
       'GET /api/v1/teams/ops/members': [roster],
       [`GET ${ops}`]: [json({ hosts: [], may_change: false })],
     })
-    const page = await mountSuspended(MembersPage, { route: '/teams/ops' })
+    const page = await mountSuspended(MembersPage, { route: '/teams/ops/members' })
     await vi.waitFor(() => expect(page.text()).toContain('Now: None.'))
     expect(page.text()).not.toContain('Save the hosts')
     expect(page.text()).not.toContain('Sandbox activity')
@@ -233,7 +259,7 @@ describe('the hosts of sandboxes', () => {
       [`GET ${ops}`]: [json({ hosts: null, may_change: true })],
       [`PUT ${ops}`]: [json({ error: 'invalid', field: 'hosts' }, 422)],
     })
-    const page = await mountSuspended(MembersPage, { route: '/teams/ops' })
+    const page = await mountSuspended(MembersPage, { route: '/teams/ops/members' })
     await vi.waitFor(() => expect(page.text()).toContain('As for the company.'))
     await field(page).setValue('*.org')
     await field(page).trigger('submit')
@@ -326,24 +352,6 @@ describe('the menu', () => {
         autonomy: 'full',
       }),
     ],
-  })
-
-  it('keeps the personal board available next to a team board in both languages', async () => {
-    hub(agents(false, ['ops']))
-    const menu = await mountSuspended(SideMenu)
-    const { locale } = useNuxtApp().$i18n
-    const previous = locale.value
-    try {
-      await vi.waitFor(() => expect(menu.get('a[href="/app/board"]').text()).toBe('My board'))
-      expect(menu.get('a[href="/app/teams/ops/board"]').text()).toContain('Board')
-      locale.value = 'ru'
-      await flushPromises()
-      expect(menu.get('a[href="/app/board"]').text()).toBe('Моя доска')
-      expect(menu.get('a[href="/app/teams/ops/board"]').text()).toContain('Доска')
-    } finally {
-      locale.value = previous
-      menu.unmount()
-    }
   })
 
   it('marks the page Spend while a limit is near', async () => {

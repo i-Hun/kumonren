@@ -73,11 +73,14 @@ pub fn admit(
 ) -> Result(Caller, Refused) {
   use shown <- result.try(shown(request, context, target))
   case shown {
-    Token -> Ok(TokenHolder)
+    Token ->
+      emergency.before_admission(context, people.local_user.id)
+      |> result.replace(TokenHolder)
+      |> result.map_error(refused(_, context, target))
     Secret(secret:) -> program(context, target, secret)
     Cookie(cookie:, emergency:) -> {
       use visit <- result.try(
-        emergency.provider(context, emergency:)
+        emergency.provider(context, emergency:, cookie:)
         |> result.try(people.resume_session(
           context.people,
           _,
@@ -117,7 +120,10 @@ fn program(
     }
   }
   case owner {
-    Ok(Some(person)) -> Ok(Program(person:, key:))
+    Ok(Some(person)) ->
+      emergency.before_admission(context, person.id)
+      |> result.replace(Program(person:, key:))
+      |> result.map_error(refused(_, context, target))
     Ok(None) -> Error(key_denied(context, target, "person_not_active"))
     Error(refusal) -> Error(refused(refusal, context, target))
   }
@@ -260,7 +266,7 @@ pub fn still_admitted(
       let emergency =
         context.company != None && visit.person.id == people.local_user.id
       let holds =
-        emergency.provider(context, emergency:)
+        emergency.provider(context, emergency:, cookie:)
         |> result.try(people.session_holds(context.people, _, cookie:))
       case holds {
         Ok(holds) -> Ok(holds)

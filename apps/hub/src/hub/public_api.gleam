@@ -51,6 +51,7 @@ import hub/speech_api
 import hub/spend_api
 import hub/task_thread_api
 import hub/team_board_api
+import hub/team_profile_api
 import hub/teams_api
 import hub/triggers_api
 import hub/turn_events
@@ -65,12 +66,7 @@ import people.{type Person}
 import wisp.{type Request, type Response}
 
 pub type Route {
-  Route(
-    method: Method,
-    /// The segments after `/api/v1`. One in braces takes any value.
-    path: List(String),
-    run: Run,
-  )
+  Route(method: Method, path: List(String), run: Run)
 }
 
 /// Who serves a route. `run` gets the values of the braces, in path order.
@@ -93,16 +89,16 @@ pub type Run {
 pub fn routes() -> List(Route) {
   let mcp_key = ["mcp-servers", "{name}", "key"]
   let team_hosts = ["teams", "{team}", "sandbox-hosts"]
+  let profile = ["teams", "{team}", "profile"]
   let purposes = ["teams", "{team}", "model-purposes"]
-  let session = ["browser-session"]
   let version = ["skills", "{name}", "versions", "{version}"]
   let conversations = list.append(list_change_routes(), key_checked_routes())
   let conversations = list.append(conversations, board_routes())
   let conversations = list.append(conversations, operation_routes())
   list.append(conversations, [
     Route(Get, ["sign-in"], WithoutSession(browser.ways)),
-    Route(Post, session, WithoutSession(browser.sign_in)),
-    Route(Delete, session, WithoutSession(browser.sign_out)),
+    Route(Post, ["browser-session"], WithoutSession(browser.sign_in)),
+    Route(Delete, ["browser-session"], WithoutSession(browser.sign_out)),
     Route(Get, ["model-purposes"], Answer(purpose_api.read)),
     Route(Post, ["model-purposes"], Answer(purpose_api.configure)),
     Route(Get, purposes, Answer(purpose_api.read)),
@@ -150,6 +146,9 @@ pub fn routes() -> List(Route) {
     Route(Get, ["triggers", "{id}", "runs"], Answer(triggers_api.runs)),
     Route(Get, ["teams"], Answer(teams_api.index)),
     Route(Post, ["teams"], Answer(teams_api.create)),
+    Route(Get, ["team-profiles"], Answer(team_profile_api.index)),
+    Route(Get, profile, Answer(team_profile_api.read)),
+    Route(Put, profile, Answer(team_profile_api.put)),
     Route(Get, ["sandbox-hosts"], Answer(hosts_api.company)),
     Route(Post, ["sandbox-hosts"], Answer(hosts_api.allow)),
     Route(Put, ["sandbox-hosts"], Answer(hosts_api.put_company)),
@@ -263,7 +262,6 @@ fn operation_routes() -> List(Route) {
   Route(method, path, Answer(run))
 }
 
-/// What a person does on their own board and on the board of a team.
 fn board_routes() -> List(Route) {
   let file = ["{task}", "files", "{id}"]
   use #(method, part, run) <- list.flat_map([

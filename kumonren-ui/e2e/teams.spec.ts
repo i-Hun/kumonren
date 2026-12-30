@@ -47,10 +47,7 @@ test('an administrator sets and resets the hosts of a team', async ({ page }) =>
   const team = `e2e-hosts-${Date.now().toString(36)}`
   await page.goto('/app/')
   await signIn(page)
-  await page.getByRole('link', { name: 'Teams', exact: true }).click()
-  await page.getByRole('textbox', { name: 'Name of the new team' }).fill(team)
-  await page.getByRole('button', { name: 'Create the team' }).click()
-  await page.getByRole('link', { name: team, exact: true }).click()
+  await createTeam(page, team)
   await expect(page.getByText('As for the company.')).toBeVisible()
 
   const hosts = page.getByRole('textbox', { name: 'Hosts, with commas between them' })

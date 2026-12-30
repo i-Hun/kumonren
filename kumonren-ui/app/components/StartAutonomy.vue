@@ -16,11 +16,19 @@ const api = useHub()
 const mine = shallowRef<AutonomySettings>()
 const failed = ref(false)
 
-useWhenSignedIn(async () => {
+async function load() {
+  if (team !== null) return
   const answer = await outcome(api.GET('/api/v1/autonomy'))
   mine.value = answer.ok ? answer.data : undefined
   failed.value = !answer.ok
-})
+}
+watch(
+  () => team,
+  () => {
+    if (!mine.value) void load()
+  },
+)
+useWhenSignedIn(load)
 
 const ofTeam = computed(
   () =>

@@ -63,7 +63,11 @@ fn route(request: Request, context: Context) -> Response {
 fn visit(request: Request, context: Context) -> Result(Visit, people.Refusal) {
   case cookies.session(request, context) {
     Some(session) ->
-      emergency.provider(context, emergency: session.emergency)
+      emergency.provider(
+        context,
+        emergency: session.emergency,
+        cookie: session.secret,
+      )
       |> result.try(people.resume_session(
         context.people,
         _,
@@ -158,10 +162,21 @@ fn finish_sign_in(
     )
   }
   case outcome {
-    Ok(signed_in) -> {
-      emergency.end_after_sign_in(context.database, signed_in.person.id)
-      signed(signed_in)
-    }
+    Ok(signed_in) ->
+      case emergency.end_after_sign_in(context.database, signed_in.person.id) {
+        Ok(Nil) -> signed(signed_in)
+        // A sign-in that did not end the emergency does not count.
+        Error(failure) -> {
+          let _ = people.sign_out(context.people, cookie: signed_in.cookie)
+          refused_return(
+            request,
+            context,
+            people.TryAgain(
+              "emergency not ended: " <> emergency.failure_to_string(failure),
+            ),
+          )
+        }
+      }
     Error(refusal) -> refused_return(request, context, refusal)
   }
 }

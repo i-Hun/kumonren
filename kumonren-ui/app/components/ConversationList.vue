@@ -1,16 +1,21 @@
 <script setup lang="ts">
 import type { ListedConversation } from '~/types/chat'
-import { pathOf } from '~/utils/conversationApi'
+import { pathOf, teamConversationPath } from '~/utils/conversationApi'
 import { grouped, stepParts, rowTime, relativeTime } from '~/utils/conversationGroups'
 import { numberText, t } from '~/utils/i18n'
 import { costText } from '~/utils/money'
 
+const { team = undefined } = defineProps<{ team?: string }>()
 const conversations = useConversationsStore()
+const current = computed(() => conversations.team === (team ?? null))
+const entries = computed(() => (current.value ? conversations.entries : null))
 // The day also ends in a tab that nobody touches, and with it what a time says.
 const now = shallowRef(new Date())
 const clock = setInterval(() => (now.value = new Date()), 60_000)
 onBeforeUnmount(() => clearInterval(clock))
-const groups = computed(() => grouped(conversations.entries ?? [], conversations.active))
+const groups = computed(() =>
+  grouped(entries.value ?? [], current.value ? conversations.active : []),
+)
 /** In the order of the screen. */
 const rows = computed(() => groups.value.flatMap(({ entries }) => entries))
 
@@ -20,6 +25,14 @@ const readingOlder = ref(false)
 const chosen = shallowRef<{ entry: ListedConversation; place: number } | null>(null)
 const renaming = ref(false)
 const removing = ref(false)
+
+watch(
+  () => team,
+  () => {
+    renaming.value = removing.value = false
+    chosen.value = null
+  },
+)
 
 const agentOf = ({ team }: ListedConversation) =>
   team ? t('chat.team', { team }) : t('chat.personalAgent')
@@ -73,12 +86,12 @@ async function focusAfterDialog() {
 
 /** After the button has done its work it may be gone, and the focus with it. */
 async function readFrom(button: EventTarget | null, read: () => Promise<void>) {
-  const before = conversations.entries?.length ?? 0
+  const before = entries.value?.length ?? 0
   await read()
   await nextTick()
   // Not when the person has gone elsewhere meanwhile.
   if (document.activeElement !== button && document.activeElement !== document.body) return
-  const first = conversations.entries?.[before]
+  const first = entries.value?.[before]
   if (first) focusRow(first, 'a')
   else if (!(button as HTMLElement).isConnected) list.value?.focus()
 }
@@ -97,9 +110,9 @@ async function showOlder(event: Event) {
     tabindex="-1"
     class="flex flex-col outline-none"
   >
-    <ConversationSearch>
+    <ConversationSearch :disabled="team !== undefined">
       <div
-        v-if="conversations.problem"
+        v-if="current && conversations.problem"
         role="status"
         class="grid justify-items-start gap-1 px-4 py-3"
       >
@@ -114,16 +127,16 @@ async function showOlder(event: Event) {
           color="neutral"
           variant="link"
           class="px-0"
-          @click="readFrom($event.currentTarget, conversations.load)"
+          @click="readFrom($event.currentTarget, () => conversations.load(team ?? null))"
         >
           {{ t('chat.tryAgain') }}
         </UButton>
       </div>
-      <p v-else-if="!conversations.entries" class="px-4 py-3 text-muted">{{ t('chat.loading') }}</p>
-      <p v-else-if="conversations.entries.length === 0" class="px-4 py-3 text-muted">
+      <p v-else-if="!entries" class="px-4 py-3 text-muted">{{ t('chat.loading') }}</p>
+      <p v-else-if="entries.length === 0" class="px-4 py-3 text-muted">
         {{ t('chat.emptyList') }}
       </p>
-      <template v-for="{ header, kind, entries } in groups" :key="kind">
+      <template v-for="{ header, kind, entries: groupEntries } in groups" :key="kind">
         <h2
           v-if="header"
           class="sticky top-0 z-1 flex items-center gap-2 border-b border-default bg-default px-4 py-2 text-sm font-semibold"
@@ -132,12 +145,12 @@ async function showOlder(event: Event) {
           <UIcon v-if="kind === 'waiting'" name="i-lucide-hand" class="size-4" />
           {{ header }}
           <span v-if="kind !== 'rest'" class="font-normal tabular-nums">{{
-            numberText(entries.length)
+            numberText(groupEntries.length)
           }}</span>
         </h2>
         <ul>
           <li
-            v-for="entry in entries"
+            v-for="entry in groupEntries"
             :key="pathOf(entry)"
             :data-path="pathOf(entry)"
             class="group relative flex min-w-0 items-center gap-0.5 border-b border-default pr-2 hover:bg-elevated has-aria-[current=page]:bg-selected"
@@ -148,7 +161,7 @@ async function showOlder(event: Event) {
               class="absolute top-1/2 left-1.5 size-2 -translate-y-1/2 rounded-full bg-lead"
             />
             <NuxtLink
-              :to="pathOf(entry)"
+              :to="team ? teamConversationPath(team, entry.name) : pathOf(entry)"
               :title="entry.title"
               class="flex min-w-0 flex-1 gap-2.5 py-2 pl-4 -outline-offset-2"
               exact-active-class="before:absolute before:inset-y-0 before:left-0 before:w-0.75 before:bg-lead"
@@ -226,7 +239,7 @@ async function showOlder(event: Event) {
         </ul>
       </template>
       <UButton
-        v-if="conversations.hasMore"
+        v-if="current && conversations.hasMore"
         color="neutral"
         variant="ghost"
         class="mt-1 px-2.5"
