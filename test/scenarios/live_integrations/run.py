@@ -70,10 +70,14 @@ CASES = (
      "loses access, and a fresh OIDC sign-in to the Hub is denied."),
     ("model_key_failover",
      "Use two dedicated keys for the same configured model. Within the approved budget, "
-     "establish that the provider really rate-limited or exhausted the first key. Send "
-     "a synthetic request from Kumonren and verify a reply. Independently correlate the "
-     "request with gateway metadata showing success through the second configured key's "
-     "deployment for that same model. An answer alone is not a pass."),
+     "send a synthetic Kumonren request and verify a reply. Check private gateway metadata "
+     "for that same request: either the gateway tried the first key and the provider "
+     "rejected it for a recoverable reason (such as a real rate limit or exhausted quota), "
+     "or the gateway explicitly skipped the first key because of cooldown or exclusion "
+     "from a real provider rejection. In either case, verify that the gateway routed this "
+     "same request successfully through the second key for the same model. Ordinary "
+     "rotation, an unrelated earlier rejection, or the answer alone is not a pass. "
+     "Without this correlation, do not mark PASS. Do not enter or share raw gateway data."),
     ("gitlab_mcp",
      "Through the Kumonren agent's published GitLab MCP tools, read a known synthetic "
      "fixture in a disposable non-production project (no corporate hosts). Verify the "
@@ -102,7 +106,7 @@ CASES = (
 def git(checkout, *args):
     # Do not inherit credentials, alternate Git directories/indexes or Git config overrides.
     return subprocess.run(
-        ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", *args],
+        ["git", "--no-replace-objects", "--no-optional-locks", "-c", "core.fsmonitor=false", *args],
         cwd=checkout,
         env={"PATH": os.environ.get("PATH", os.defpath),
              "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,

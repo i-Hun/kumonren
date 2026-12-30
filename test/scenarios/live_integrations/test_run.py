@@ -129,6 +129,17 @@ class RunnerTest(unittest.TestCase):
                 for canary in ("tracked.txt", "private-canary"):
                     self.assertNotIn(canary, json.dumps(result[1]) + result[2])
 
+    def test_live_rejects_checkout_clean_only_with_replacement(self):
+        self.file.write_text("replacement fixture\n", encoding="utf-8")
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+                 "commit", "-qam", "Replacement")
+        replacement = self.git("rev-parse", "HEAD").strip()
+        self.git("replace", self.sha, replacement)
+        self.git("switch", "--quiet", "--detach", self.sha)
+        self.assertEqual(self.git("status", "--porcelain=v1"), "")
+
+        self.assert_rejected(self.live(), "DIRTY_CHECKOUT")
+
     def test_live_rejects_tracked_changes_hidden_from_status(self):
         self.git("update-index", "--assume-unchanged", "tracked.txt")
         self.file.write_text("changed\n", encoding="utf-8")
