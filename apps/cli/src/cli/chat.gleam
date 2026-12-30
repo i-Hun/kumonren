@@ -4,6 +4,7 @@
 
 import cli/api
 import cli/chat_ask
+import cli/chat_board
 import cli/chat_screen.{type Screen, type Terminal, Closed, Terminal, Typed}
 import cli/chat_turn
 import cli/command.{type Place, Place}
@@ -32,6 +33,12 @@ type Chat {
 
 /// How many messages of a conversation are shown when it is opened.
 const history = 10
+
+const full_help =
+  "/list shows conversations; /open NAME [--team T] opens one.
+/new [NAME] [--team T] starts one; /chat returns to the transcript.
+/cards shows the current board; /up and /down scroll.
+/stop stops a turn; /quit leaves."
 
 pub const help =
   "Type a message and press Enter. While the agent works, /stop stops it.
@@ -103,27 +110,29 @@ fn new_name() -> String {
 
 /// Shows where the conversation stands, and follows what still runs in it.
 fn show(chat: Chat, place: Place, messages: List(Message)) -> chat_turn.After {
-  let name = case place.team {
-    None -> view.clean(place.name)
-    Some(team) -> view.clean(place.name <> " --team " <> team)
-  }
-  chat_screen.say(chat.screen, case messages {
-    [] -> "New conversation " <> name
-    _ -> "Conversation " <> name
-  })
   let older = list.length(messages) - history
-  case older > 0 {
-    True ->
-      chat_screen.say(
-        chat.screen,
-        "(" <> int.to_string(older) <> " earlier messages not shown)",
-      )
-    False -> Nil
+  let lines = list.drop(messages, older) |> list.map(view.message)
+  let lines = case older > 0 {
+    True -> [
+      "(" <> int.to_string(older) <> " earlier messages not shown)",
+      ..lines
+    ]
+    False -> lines
   }
-  list.drop(messages, older)
-  |> list.each(fn(message) {
-    chat_screen.say(chat.screen, view.message(message))
-  })
+  case chat_screen.fullscreen(chat.screen) {
+    True -> chat_screen.conversation(chat.screen, place, lines)
+    False -> {
+      let name = case place.team {
+        None -> view.clean(place.name)
+        Some(team) -> view.clean(place.name <> " --team " <> team)
+      }
+      chat_screen.say(chat.screen, case messages {
+        [] -> "New conversation " <> name
+        _ -> "Conversation " <> name
+      })
+      list.each(lines, chat_screen.say(chat.screen, _))
+    }
+  }
   case conversation.first_active(messages) {
     Some(_) -> chat_turn.follow(chat.hub, place, chat.screen, None)
     None -> chat_turn.Stays
@@ -149,10 +158,27 @@ fn heard(chat: Chat, place: Place, line: String) -> #(Place, chat_turn.After) {
   use <- bool.lazy_guard(string.contains(line, "\n"), fn() {
     #(place, sent(chat, place, line))
   })
+  let full = chat_screen.fullscreen(chat.screen)
   case line {
     "" -> stays()
+    "/help" if full -> {
+      chat_screen.panel(chat.screen, "Help", string.split(full_help, "\n"))
+      stays()
+    }
     "/help" -> {
       chat_screen.say(chat.screen, help)
+      stays()
+    }
+    "/cards" if full -> {
+      chat_board.show(chat.hub, chat.screen, place.team)
+      stays()
+    }
+    "/chat" if full -> {
+      chat_screen.transcript(chat.screen)
+      stays()
+    }
+    "/list" if full -> {
+      list_panel(chat)
       stays()
     }
     "/list" -> {
@@ -177,6 +203,21 @@ fn heard(chat: Chat, place: Place, line: String) -> #(Place, chat_turn.After) {
     }
     text -> #(place, sent(chat, place, text))
   }
+}
+
+fn list_panel(chat: Chat) -> Nil {
+  let rows = case conversations(chat) {
+    Error(failure) -> [hub.describe(failure)]
+    Ok(#([], _)) -> ["No conversations."]
+    Ok(#(found, more)) -> {
+      let rows = list.take(found, 120) |> list.map(view.listed)
+      case more {
+        None -> rows
+        Some(_) -> list.append(rows, ["Older ones: kumonren list"])
+      }
+    }
+  }
+  chat_screen.panel(chat.screen, "Conversations", rows)
 }
 
 fn listed(chat: Chat) -> Nil {
@@ -209,7 +250,7 @@ fn go_to(
   wanted: Wanted,
 ) -> #(Place, chat_turn.After) {
   let stays = fn(text) {
-    chat_screen.say(chat.screen, text)
+    chat_screen.scope_refused(chat.screen, text)
     #(from, chat_turn.Stays)
   }
   let parts = string.split(words, " ") |> list.filter(fn(part) { part != "" })
@@ -268,6 +309,8 @@ fn stop_running(chat: Chat, place: Place) -> Nil {
 }
 
 fn sent(chat: Chat, place: Place, text: String) -> chat_turn.After {
+  let full = chat_screen.fullscreen(chat.screen)
+  chat_screen.transcript(chat.screen)
   let key = "chat-" <> bit_array.base16_encode(crypto.strong_random_bytes(16))
   let answer = {
     use body <- result.try(submit.post(chat.hub, place, text, chat.model, key))
@@ -278,7 +321,12 @@ fn sent(chat: Chat, place: Place, text: String) -> chat_turn.After {
       chat_screen.say(chat.screen, hub.describe(failure))
       chat_turn.Stays
     }
-    Ok(sequence) ->
+    Ok(sequence) -> {
+      case full {
+        True -> chat_screen.say(chat.screen, "> " <> text)
+        False -> Nil
+      }
       chat_turn.follow(chat.hub, place, chat.screen, Some(sequence))
+    }
   }
 }
