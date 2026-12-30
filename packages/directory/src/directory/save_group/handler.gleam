@@ -1,10 +1,11 @@
 //// Slice: the directory names a group, or says who is in it now.
 
 import directory/domain.{type Group, type NewGroup}
-import directory/ports
+import directory/store
 import gleam/bool
 import gleam/list
 import gleam/result
+import pog.{type Connection} as _
 
 pub type Change {
   Create(new_id: String)
@@ -17,12 +18,15 @@ pub type Command {
 
 pub type Refusal {
   Refused(domain.Refusal)
-  Store(ports.StoreError)
+  Database(store.Failure)
 }
 
 /// Every member has to be a user that the directory named before, or nothing is
 /// written.
-pub fn handle(store: ports.Store, command: Command) -> Result(Group, Refusal) {
+pub fn handle(
+  transaction: Connection,
+  command: Command,
+) -> Result(Group, Refusal) {
   let Command(change:, group:) = command
   use group <- result.try(
     domain.checked_group(group) |> result.map_error(Refused),
@@ -30,24 +34,32 @@ pub fn handle(store: ports.Store, command: Command) -> Result(Group, Refusal) {
   use id <- result.try(case change {
     Create(new_id:) -> Ok(new_id)
     Replace(id:) -> {
-      use found <- result.try(groups(store, ports.Search(id, "", "")))
+      use found <- result.try(
+        store.groups(transaction, store.Search(id, "", ""))
+        |> result.map_error(Database),
+      )
       case found {
         [] -> Error(Refused(domain.NotFound))
         _ -> Ok(id)
       }
     }
   })
-  use named <- result.try(groups(store, ports.Search("", group.name, "")))
+  use named <- result.try(
+    store.groups(transaction, store.Search("", group.name, ""))
+    |> result.map_error(Database),
+  )
   use <- bool.guard(
     list.any(named, fn(other) { other.id != id }),
     Error(Refused(domain.Taken("displayName"))),
   )
   use users <- result.try(
-    store.users(ports.Search("", "", "")) |> result.map_error(Store),
+    store.users(transaction, store.Search("", "", ""))
+    |> result.map_error(Database),
   )
-  let known = list.map(users, fn(user) { user.id })
   use <- bool.guard(
-    !list.all(group.members, list.contains(known, _)),
+    !list.all(group.members, fn(member) {
+      list.any(users, fn(user) { user.id == member })
+    }),
     Error(Refused(domain.Invalid("members"))),
   )
   let saved =
@@ -57,14 +69,7 @@ pub fn handle(store: ports.Store, command: Command) -> Result(Group, Refusal) {
       external_id: group.external_id,
       members: group.members,
     )
-  store.save_group(saved)
-  |> result.map_error(Store)
+  store.save_group(transaction, saved)
+  |> result.map_error(Database)
   |> result.replace(saved)
-}
-
-fn groups(
-  store: ports.Store,
-  search: ports.Search,
-) -> Result(List(Group), Refusal) {
-  store.groups(search) |> result.map_error(Store)
 }

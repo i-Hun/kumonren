@@ -6,7 +6,6 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import pog
-import sessions/domain
 import sessions/sandbox_operation/command
 import sessions/sandbox_operation/handler.{type Change, Changed, Unchanged}
 import sessions/sandbox_operation/sql
@@ -151,21 +150,25 @@ fn locked(
   refused: fn(pog.Connection) -> Result(outcome, storage.Failure),
   decide: fn(pog.Connection, String) -> Result(outcome, storage.Failure),
 ) -> Result(outcome, storage.Failure) {
-  use id <- handler.with_id(operation_id, fn() { refused(database) })
-  use transaction <- storage.transaction(database, fn(error) { error })
-  // Only the locks: the decision reads the claim in a statement of its own.
-  use turn <- result.try(
-    turns.lock_claim(transaction, turn_id, session_id, 0, 0)
-    |> result.map_error(storage.failure),
-  )
-  use <- bool.lazy_guard(turn.rows == [], fn() { refused(transaction) })
-  decide(transaction, id)
+  case handler.parse(operation_id) {
+    None -> refused(database)
+    Some(id) -> {
+      use transaction <- storage.transaction(database, fn(error) { error })
+      // Only the locks: the decision reads the claim in a statement of its own.
+      use turn <- result.try(
+        turns.lock_claim(transaction, turn_id, session_id, 0, 0)
+        |> result.map_error(storage.failure),
+      )
+      use <- bool.lazy_guard(turn.rows == [], fn() { refused(transaction) })
+      decide(transaction, id)
+    }
+  }
 }
 
 /// Reserve a second command under the original row lock. A finish that wins
 /// first prevents dispatch; one that follows cannot release the hub's hold.
 /// Reusing the same child id makes even a concurrent callback one-shot.
-fn hold_command(
+pub fn hold_command(
   database: pog.Connection,
   operation_id: String,
   sandbox: String,
@@ -195,7 +198,7 @@ fn hold_command(
 }
 
 /// A launcher operation of this turn has not acknowledged quiescence yet.
-fn unconfirmed(
+pub fn unconfirmed(
   db: pog.Connection,
   turn_id: String,
 ) -> Result(Bool, storage.Failure) {
@@ -211,14 +214,18 @@ pub fn finish(
   database: pog.Connection,
   operation_id: String,
 ) -> Result(Change, storage.Failure) {
-  use id <- handler.handle(operation_id)
-  use changed <- result.map(
-    storage.write(database, sql.finish(_, id))
-    |> result.map_error(storage.failure),
-  )
-  case changed.rows {
-    [] -> Unchanged
-    _ -> Changed
+  case handler.parse(operation_id) {
+    None -> Ok(Unchanged)
+    Some(id) -> {
+      use changed <- result.map(
+        storage.write(database, sql.finish(_, id))
+        |> result.map_error(storage.failure),
+      )
+      case changed.rows {
+        [] -> Unchanged
+        _ -> Changed
+      }
+    }
   }
 }
 
@@ -309,70 +316,3 @@ fn removed(
     _ -> note(transaction)
   }
 }
-
-/// What the application may do with operations, as one value for the public
-/// file.
-pub type Operations {
-  Operations(
-    admit: fn(
-      pog.Connection,
-      String,
-      String,
-      String,
-      String,
-      String,
-      Int,
-      fn(pog.Connection, Admission) -> Result(Nil, storage.Failure),
-    ) -> Result(Change, storage.Failure),
-    withdraw: fn(
-      pog.Connection,
-      String,
-      String,
-      String,
-      String,
-      String,
-      Int,
-      fn(pog.Connection, Withdrawal) -> Result(Nil, storage.Failure),
-    ) -> Result(Withdrawal, storage.Failure),
-    /// On success the hub must finish its own id after the callback stops.
-    hold_command: fn(pog.Connection, String, String, String, String, Int) ->
-      Result(Option(String), storage.Failure),
-    /// With the live claim locked in the caller's transaction.
-    lock_command: fn(pog.Connection, String, String, String, Int) ->
-      Result(Option(String), storage.Failure),
-    /// With the original launcher command locked in the same transaction.
-    hold_locked: fn(pog.Connection, String, String, String, String, Int) ->
-      Result(Option(String), storage.Failure),
-    finish: fn(pog.Connection, String) -> Result(Change, storage.Failure),
-    ended: fn(pog.Connection) -> Result(List(Ended), storage.Failure),
-    /// The sandboxes whose files outlive a turn, for a backup.
-    personal: fn(pog.Connection) -> Result(List(String), storage.Failure),
-    /// Takes the sandbox of this name from its sessions, unless it is in use.
-    release: fn(pog.Connection, String) -> Result(Bool, storage.Failure),
-    /// For a restored database: finishes every open operation.
-    finish_all: fn(pog.Connection) -> Result(Int, storage.Failure),
-    /// The name of the sandbox of one turn, by its id.
-    turn_name: fn(String) -> String,
-    /// The name of the disk of a task, by a digest of the task.
-    task_disk_name: fn(String) -> String,
-    unconfirmed: fn(pog.Connection, String) -> Result(Bool, storage.Failure),
-  )
-}
-
-/// Bound to no connection: every function gets one, or a transaction.
-pub const operations =
-  Operations(
-    admit:,
-    withdraw:,
-    hold_command:,
-    lock_command: command.lock,
-    hold_locked: command.hold,
-    finish:,
-    finish_all:,
-    ended:,
-    personal:,
-    release:,
-    turn_name: domain.turn_sandbox_name,
-    task_disk_name: domain.task_disk_name,
-    unconfirmed:,
-  )

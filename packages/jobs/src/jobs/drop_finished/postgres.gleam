@@ -4,8 +4,7 @@
 import gleam/int
 import gleam/result
 import jobs/drop_finished/sql
-import jobs/failure
-import jobs/ports.{type StoreError}
+import jobs/failure.{type StoreError}
 import pog
 import storage
 

@@ -1,12 +1,11 @@
-//// Behaviour of the slice with a fake store. No database needed.
+//// Planning decisions on an already loaded turn.
 
 import gleam/option.{type Option, None, Some}
 import gleam/string
-import history
 import history/domain.{ModelReply, Said, ToolCall, ToolResult, User}
-import history/planner.{Fits, Limits, Summarize, TooLarge}
-import history/ports
+import history/planner.{type Plan, Fits, Limits, Summarize, TooLarge}
 import history/prepare_context/handler.{Command}
+import history/size
 import history/support
 
 const command =
@@ -21,17 +20,17 @@ const command =
 pub fn the_context_fits_test() -> Nil {
   let events = support.numbered([Said(User("task"))])
   let assert Ok(Fits(messages: [User("task")], ..)) =
-    handler.handle(support.holding(events), command)
+    handler.plan(events, command)
   Nil
 }
 
 pub fn a_session_cut_follows_exchange_order_but_reports_the_original_sequence_test() -> Nil {
-  let store = support.holding(support.numbered([Said(User("task"))]))
+  let events = support.numbered([Said(User("task"))])
   let answer = string.repeat("x", 650)
   let first = #(7, ["first"], answer)
   let next = #(2, ["next"], answer)
   let assert Ok(Summarize(through:, source:, ..)) =
-    handler.handle(store, Command(..command, exchanges: [first, next]))
+    handler.plan(events, Command(..command, exchanges: [first, next]))
   assert through == -7
   assert source == [User("first"), ModelReply(answer, "", [])]
 }
@@ -39,7 +38,7 @@ pub fn a_session_cut_follows_exchange_order_but_reports_the_original_sequence_te
 pub fn an_overflow_is_an_outcome_test() -> Nil {
   let large = Said(User(string.repeat("x", 9000)))
   let assert Ok(TooLarge(limit: 1000, ..)) =
-    handler.handle(support.holding(support.numbered([large])), command)
+    handler.plan(support.numbered([large]), command)
   let step = Said(ToolResult("a", string.repeat("x", 900), None))
   let events =
     support.numbered([
@@ -54,8 +53,8 @@ pub fn an_overflow_is_an_outcome_test() -> Nil {
       step,
     ])
   let assert Ok(Summarize(..)) =
-    handler.handle(
-      support.holding(events),
+    handler.plan(
+      events,
       Command(
         ..command,
         limits: Limits(
@@ -81,8 +80,8 @@ pub fn the_estimate_grows_with_the_reasoning_test() -> Nil {
       Said(ModelReply("", reasoning, [ToolCall("a", "atlas.read", "{}")])),
       Said(ToolResult("a", "A", None)),
     ]
-    let events = support.holding(support.numbered([Said(User("task")), ..step]))
-    let assert Ok(Fits(tokens:, ..)) = handler.handle(events, command)
+    let events = support.numbered([Said(User("task")), ..step])
+    let assert Ok(Fits(tokens:, ..)) = handler.plan(events, command)
     tokens
   }
   assert tokens("say \"yes\"") - tokens("") == 23 + 9 + 2
@@ -90,24 +89,19 @@ pub fn the_estimate_grows_with_the_reasoning_test() -> Nil {
 
 pub fn a_reply_without_its_results_is_not_sent_test() -> Nil {
   let events = support.numbered([Said(User("task")), support.reply(["a"])])
-  assert handler.handle(support.holding(events), command)
-    == Error(handler.CallsOpen)
+  assert handler.plan(events, command) == Error(handler.CallsOpen)
 }
 
-pub fn refusals_are_typed_test() -> Nil {
-  let handle = fn(error) { handler.handle(support.failing(error), command) }
-  assert handle(ports.StoreUnavailable) == Error(handler.TryAgain)
-  assert handle(ports.StoreDefect("x")) == Error(handler.Failed("x"))
-  assert handler.handle(support.holding([]), Command(..command, turn_id: ""))
-    == Error(handler.Rejected(domain.InvalidTurnId))
-  assert handler.handle(
-      support.holding([]),
+pub fn invalid_planning_inputs_are_refused_test() -> Nil {
+  assert handler.check(Command(..command, turn_id: ""))
+    == Error(domain.InvalidTurnId)
+  assert handler.check(
       Command(
         ..command,
         limits: Limits(0, 1, 0, 0, None, None, force: False, compact: None),
       ),
     )
-    == Error(handler.Rejected(domain.InvalidNumber))
+    == Error(domain.InvalidNumber)
 }
 
 fn prepare(
@@ -116,22 +110,22 @@ fn prepare(
   said: List(String),
   exchanges: List(#(Int, List(String), String)),
   force: Bool,
-) -> history.Context {
-  let assert Ok(plan) =
-    history.prepare_context(
-      support.holding(events),
-      turn_id: "turn",
-      summary:,
-      said:,
-      exchanges:,
+) -> Plan {
+  let limits =
+    Limits(
       input_tokens: 50_000,
       full_tokens: 100_000,
       result_bytes: 10_000,
       image_tokens: 0,
-      density: Some(history.Density(1000, 4000)),
+      density: Some(size.Density(1000, 4000)),
       summary_input: None,
       force:,
       compact: None,
+    )
+  let assert Ok(plan) =
+    handler.plan(
+      events,
+      Command(..command, limits:, summary:, said:, exchanges:),
     )
   plan
 }
@@ -144,15 +138,15 @@ pub fn forced_session_cut_keeps_words_by_the_full_budget_and_leaves_another_cut_
   let first = #(7, ["first", "correction"], answer)
   let next = #(2, ["next"], answer)
   let plan = prepare(events, Some("past"), [earlier], [first, next], _)
-  let assert history.Ready(tokens: before, ..) = plan(False)
-  let assert history.Summarize(-7, source, tokens, bytes) = plan(True)
+  let assert Fits(tokens: before, ..) = plan(False)
+  let assert Summarize(-7, source, tokens, bytes) = plan(True)
   assert source
     == [
-      history.User(earlier),
-      history.User("Summary of the earlier work:\npast"),
-      history.User("first"),
-      history.User("correction"),
-      history.ModelReply(answer, "", []),
+      User(earlier),
+      User("Summary of the earlier work:\npast"),
+      User("first"),
+      User("correction"),
+      ModelReply(answer, "", []),
     ]
   assert tokens > 1
   let replan = prepare(
@@ -162,18 +156,13 @@ pub fn forced_session_cut_keeps_words_by_the_full_budget_and_leaves_another_cut_
     [next],
     _,
   )
-  let assert history.Ready(
-    [
-      history.User(retained),
-      history.User("first"),
-      history.User("correction"),
-      ..
-    ],
+  let assert Fits(
+    [User(retained), User("first"), User("correction"), ..],
     after,
   ) = replan(False)
   assert retained == earlier
   assert after < before
-  let assert history.Summarize(through: -2, ..) = replan(True)
+  let assert Summarize(through: -2, ..) = replan(True)
   Nil
 }
 
@@ -192,31 +181,27 @@ pub fn forced_turn_cut_keeps_the_latest_step_and_uses_evidence_at_the_cut_test()
       Said(ToolResult("c", "C", None)),
       domain.Compacted(domain.ResultRetold(6, "later")),
     ])
-  let assert history.Ready(tokens: before, ..) =
-    prepare(events, None, [], [], False)
-  let assert history.Summarize(7, source, _, bytes) =
+  let assert Fits(tokens: before, ..) = prepare(events, None, [], [], False)
+  let assert Summarize(7, source, _, bytes) =
     prepare(events, None, [], [], True)
   let assert [
-    history.ModelReply("ok", "", []),
-    history.User("do not publish"),
-    history.ModelReply(
-      tool_calls: [history.ToolCall(id: "a", ..), history.ToolCall(id: "b", ..)],
-      ..,
-    ),
-    history.ToolResult("a", text, None),
-    history.ToolResult("b", "B", None),
+    ModelReply("ok", "", []),
+    User("do not publish"),
+    ModelReply(tool_calls: [ToolCall(id: "a", ..), ToolCall(id: "b", ..)], ..),
+    ToolResult("a", text, None),
+    ToolResult("b", "B", None),
   ] = source
   assert text == original
   let checkpoint =
     domain.Compacted(domain.Summarized(7, string.repeat("s", bytes)))
-  let assert history.Ready(
+  let assert Fits(
     [
-      history.System("rules"),
-      history.User("task"),
-      history.User("do not publish"),
-      history.User(_),
-      history.ModelReply(tool_calls: [history.ToolCall(id: "c", ..)], ..),
-      history.ToolResult("c", "C", None),
+      domain.System("rules"),
+      User("task"),
+      User("do not publish"),
+      User(_),
+      ModelReply(tool_calls: [ToolCall(id: "c", ..)], ..),
+      ToolResult("c", "C", None),
     ],
     after,
   ) = prepare(support.add(events, checkpoint), None, [], [], False)
@@ -230,7 +215,7 @@ pub fn force_refuses_an_irreducible_copy_instead_of_dropping_the_persons_words_t
       support.reply(["a"]),
       Said(ToolResult("a", "latest", None)),
     ])
-  let assert history.TooLarge(..) = prepare(events, None, [], [], True)
+  let assert TooLarge(..) = prepare(events, None, [], [], True)
   // The answer costs less than a summary prefix. Dropping the question
   // would make the exchange look reducible, but the question must stay.
   let exchange = #(1, [string.repeat("q", 4000)], "ok")
@@ -249,6 +234,6 @@ pub fn force_refuses_an_irreducible_copy_instead_of_dropping_the_persons_words_t
       ),
       exchanges: [exchange],
     )
-  let assert Ok(TooLarge(..)) = handler.handle(support.holding(events), forced)
+  let assert Ok(TooLarge(..)) = handler.plan(events, forced)
   Nil
 }

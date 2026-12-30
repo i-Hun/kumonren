@@ -3,8 +3,10 @@
 
 import gleam/list
 import gleam/result
+import pog.{type Connection} as _
 import registry/domain
-import registry/ports
+import registry/list_labelled/postgres
+import registry/store_error
 
 /// Whoever fills in `singles` answers for them: nobody checks them here.
 pub type Command {
@@ -19,12 +21,12 @@ pub type Command {
 
 /// Records without the label are not in the list.
 pub fn handle(
-  store: ports.Store,
+  database: Connection,
   command: Command,
-) -> Result(List(domain.Listed), ports.StoreError) {
-  use _ <- result.try(checked(command) |> result.map_error(ports.Refused))
+) -> Result(List(domain.Listed), store_error.StoreError) {
+  use _ <- result.try(checked(command) |> result.map_error(store_error.Refused))
   let Command(scopes:, kind:, singles:, label:) = command
-  store.list_labelled(ports.Wanted(scopes:, kind:, singles:, label:))
+  postgres.list(database, scopes:, kind:, singles:, label:)
 }
 
 fn checked(command: Command) -> Result(Nil, domain.Refusal) {

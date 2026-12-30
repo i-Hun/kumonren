@@ -8,6 +8,7 @@ import gleam/list
 import gleam/option.{Some}
 import gleam/string
 import pog
+import session_sandboxes
 import sessions
 import sessions/claim_turn/sql as claims
 import sessions/forced_end/sql as forced
@@ -67,7 +68,7 @@ fn admit(
   action: String,
   id: String,
 ) -> Result(sessions.OperationChange, storage.Failure) {
-  sessions.sandbox_operations.admit(
+  session_sandboxes.admit(
     lease.database,
     id,
     lease.name,
@@ -84,7 +85,7 @@ fn withdraw(
   action: String,
   id: String,
 ) -> Result(sessions.Withdrawal, storage.Failure) {
-  sessions.sandbox_operations.withdraw(
+  session_sandboxes.withdraw(
     lease.database,
     id,
     lease.name,
@@ -127,7 +128,7 @@ pub fn a_stop_delayed_until_after_reaping_cannot_interrupt_the_successor_test() 
   let command = operation()
   assert admit(current, "command", command) == Ok(sessions.operation_changed)
   assert admit(old, "stop", operation()) == Ok(sessions.operation_unchanged)
-  assert sessions.sandbox_operations.finish(old.database, command)
+  assert session_sandboxes.finish(old.database, command)
     == Ok(sessions.operation_changed)
 }
 
@@ -144,10 +145,10 @@ pub fn a_stop_admitted_before_the_pause_survives_reaping_test() -> Nil {
   assert admit(old, "stop", operation()) == Ok(sessions.operation_unchanged)
   reap(old)
   assert claim(old.turns) == Ok(sessions.NothingToClaim)
-  assert sessions.sandbox_operations.finish(old.database, operation())
+  assert session_sandboxes.finish(old.database, operation())
     == Ok(sessions.operation_unchanged)
   assert claim(old.turns) == Ok(sessions.NothingToClaim)
-  assert sessions.sandbox_operations.finish(old.database, stop)
+  assert session_sandboxes.finish(old.database, stop)
     == Ok(sessions.operation_changed)
   assert claim(old.turns) == Ok(sessions.Claimed(next, id, "task", 1, old.name))
 }
@@ -183,12 +184,12 @@ fn wait_for_both(
     sessions.claim_turn(old.turns, key, 60, sessions.with_sandboxes)
   }
   assert try_claim() == Ok(sessions.NothingToClaim)
-  assert sessions.sandbox_operations.finish(old.database, a)
+  assert session_sandboxes.finish(old.database, a)
     == Ok(sessions.operation_changed)
-  assert sessions.sandbox_operations.finish(old.database, a)
+  assert session_sandboxes.finish(old.database, a)
     == Ok(sessions.operation_unchanged)
   assert try_claim() == Ok(sessions.NothingToClaim)
-  assert sessions.sandbox_operations.finish(old.database, b)
+  assert session_sandboxes.finish(old.database, b)
     == Ok(sessions.operation_changed)
   assert try_claim() == Ok(sessions.Claimed(next, id, "task", 1, old.name))
 }
@@ -216,7 +217,7 @@ pub fn silent_stop_does_not_free_orphan_commands_even_if_interruption_finished_t
   list.each(["state", "stop"], fn(action) {
     let id = operation()
     assert admit(current, action, id) == Ok(sessions.operation_changed)
-    assert sessions.sandbox_operations.finish(old.database, id)
+    assert session_sandboxes.finish(old.database, id)
       == Ok(sessions.operation_changed)
   })
   expire(current)
@@ -233,21 +234,21 @@ pub fn new_generation_can_inspect_but_not_launch_until_old_work_finishes_test() 
   })
   let state = operation()
   assert admit(current, "state", state) == Ok(sessions.operation_changed)
-  assert sessions.sandbox_operations.finish(old.database, state)
+  assert session_sandboxes.finish(old.database, state)
     == Ok(sessions.operation_changed)
-  assert sessions.sandbox_operations.finish(old.database, b)
+  assert session_sandboxes.finish(old.database, b)
     == Ok(sessions.operation_changed)
   list.each(["command", "start"], fn(action) {
     assert admit(current, action, operation())
       == Ok(sessions.operation_unchanged)
   })
-  assert sessions.sandbox_operations.finish(old.database, a)
+  assert session_sandboxes.finish(old.database, a)
     == Ok(sessions.operation_changed)
   assert admit(current, "command", a) == Ok(sessions.operation_unchanged)
   list.each(["start", "command"], fn(action) {
     let id = operation()
     assert admit(current, action, id) == Ok(sessions.operation_changed)
-    assert sessions.sandbox_operations.finish(old.database, id)
+    assert session_sandboxes.finish(old.database, id)
       == Ok(sessions.operation_changed)
   })
 }
@@ -270,7 +271,7 @@ pub fn admission_rechecks_the_binding_and_lease_after_waiting_for_the_lock_test(
     })
   assert process.receive(reply, within: 5000)
     == Ok(Ok(sessions.operation_unchanged))
-  assert sessions.sandbox_operations.finish(old.database, command)
+  assert session_sandboxes.finish(old.database, command)
     == Ok(sessions.operation_unchanged)
 }
 
@@ -317,7 +318,7 @@ pub fn winning_the_running_index_rechecks_operations_hidden_from_the_candidate_s
       Ok(Nil)
     })
   assert process.receive(reply, within: 5000) == Ok(Ok(sessions.NothingToClaim))
-  assert sessions.sandbox_operations.finish(database, pending)
+  assert session_sandboxes.finish(database, pending)
     == Ok(sessions.operation_changed)
   assert candidate() == Ok(sessions.Claimed(next, other, "task", 1, name))
 }
@@ -336,7 +337,7 @@ pub fn a_withdrawn_admission_blocks_nobody_test() -> Nil {
   assert withdraw(old, "start", command) == Ok(sessions.withdrawal_refused)
   assert withdraw(old, "command", command) == Ok(sessions.withdrawn)
   assert withdraw(old, "command", command) == Ok(sessions.withdrawn)
-  assert sessions.sandbox_operations.finish(old.database, command)
+  assert session_sandboxes.finish(old.database, command)
     == Ok(sessions.operation_unchanged)
   assert claim(old.turns) == Ok(sessions.Claimed(next, id, "task", 1, old.name))
 }
@@ -347,12 +348,12 @@ pub fn an_admission_after_its_withdrawal_is_refused_test() -> Nil {
   assert withdraw(old, "command", command) == Ok(sessions.withdrawn)
   assert admit(old, "command", command) == Ok(sessions.operation_unchanged)
   assert withdraw(old, "command", command) == Ok(sessions.withdrawn)
-  assert sessions.sandbox_operations.finish(old.database, command)
+  assert session_sandboxes.finish(old.database, command)
     == Ok(sessions.operation_unchanged)
   // Only this operation is spent.
   let other = operation()
   assert admit(old, "command", other) == Ok(sessions.operation_changed)
-  assert sessions.sandbox_operations.finish(old.database, other)
+  assert session_sandboxes.finish(old.database, other)
     == Ok(sessions.operation_changed)
 }
 
@@ -381,6 +382,6 @@ pub fn a_withdrawal_and_its_admission_at_once_leave_nothing_open_test() -> Nil {
       fn() { Withdrawal(withdraw(old, "command", id)) },
     ])
   assert list.contains(results, Withdrawal(Ok(sessions.withdrawn)))
-  assert sessions.sandbox_operations.finish(old.database, id)
+  assert session_sandboxes.finish(old.database, id)
     == Ok(sessions.operation_unchanged)
 }

@@ -6,21 +6,18 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/time/timestamp.{type Timestamp}
-import memory/adapters
 import memory/add_record/handler as add_handler
 import memory/correct_record/handler as correct_handler
-import memory/delete_record/handler as delete_handler
+import memory/delete_record/postgres as delete_record
 import memory/domain
 import memory/hindsight
 import memory/index_store/postgres as index_store
-import memory/list_records/handler as list_handler
 import memory/list_records/postgres as personal
-import memory/list_team_records/handler as list_team_handler
+import memory/list_team_records/postgres as team_list
 import memory/ports
 import memory/postgres_engine as vector_engine
 import memory/rebuild_index/handler as rebuild_handler
 import memory/search_records/handler as search_handler
-import memory/search_records/postgres as search_store
 import memory/share_record/handler as share_handler
 import memory/text_models
 import memory/update_index/handler as update_handler
@@ -109,17 +106,17 @@ pub type Rebuilt {
   Rebuilt(records: Int, refused: List(String))
 }
 
-pub type Store =
-  ports.Store
+pub opaque type Store {
+  Store(database: pog.Connection)
+}
 
 /// A search engine and how to reach it.
 pub type Engine =
   ports.Engine
 
-/// The records in the database of the hub. Access is read from the tables of
-/// people and rights there.
+/// PostgreSQL records, with access checked against people and rights.
 pub fn postgres(database: pog.Connection) -> Store {
-  adapters.postgres(database)
+  Store(database)
 }
 
 /// `record_id` is the request key: the same text again is `Repeated`, other
@@ -130,7 +127,14 @@ pub fn add(
   record_id record_id: String,
   text text: String,
 ) -> Result(Outcome, Refusal) {
-  add_handler.handle(store, person:, record_id:, text:, turn: None, agent: None)
+  add_handler.handle(
+    store.database,
+    person:,
+    record_id:,
+    text:,
+    turn: None,
+    agent: None,
+  )
   |> answered(outcome)
 }
 
@@ -154,7 +158,7 @@ pub fn remember_in(
   agent agent: Option(String),
 ) -> Result(Outcome, Refusal) {
   add_handler.handle(
-    store,
+    store.database,
     person:,
     record_id:,
     text:,
@@ -178,7 +182,7 @@ pub fn records(
   store: Store,
   person person: String,
 ) -> Result(List(Record), Refusal) {
-  list_handler.handle(store, person) |> answered(list.map(_, record))
+  personal.list(store.database, person) |> answered(list.map(_, record))
 }
 
 pub fn team_records(
@@ -186,7 +190,7 @@ pub fn team_records(
   person person: String,
   team team: String,
 ) -> Result(List(Record), Refusal) {
-  list_team_handler.handle(store, person:, team:)
+  team_list.list(store.database, person, team)
   |> answered(list.map(_, record))
 }
 
@@ -215,11 +219,8 @@ pub fn correct(
   record_id record_id: String,
   text text: String,
 ) -> Result(Nil, Refusal) {
-  correct_handler.handle(
-    store,
-    ports.Named(person:, place: team, record_id:),
-    text,
-  )
+  let named = ports.Named(person:, place: team, record_id:)
+  correct_handler.handle(store.database, named, text)
   |> answered(fn(done) { done })
 }
 
@@ -230,7 +231,8 @@ pub fn delete(
   team: Option(String),
   record_id record_id: String,
 ) -> Result(Nil, Refusal) {
-  delete_handler.handle(store, ports.Named(person:, place: team, record_id:))
+  let named = ports.Named(person:, place: team, record_id:)
+  delete_record.delete(store.database, named)
   |> answered(fn(done) { done })
 }
 
@@ -241,10 +243,8 @@ pub fn share(
   team team: String,
   copy_id copy_id: String,
 ) -> Result(Copy, Refusal) {
-  share_handler.handle(
-    store,
-    ports.NewShare(person:, record_id:, team:, copy_id:),
-  )
+  let share = ports.NewShare(person:, record_id:, team:, copy_id:)
+  share_handler.handle(store.database, share)
   |> answered(fn(copy) { Copy(copy.record_id, outcome(copy.step)) })
 }
 
@@ -290,7 +290,7 @@ pub fn search(
   query query: String,
   limit limit: Int,
 ) -> Result(List(Record), Refusal) {
-  search_store.store(database)
+  database
   |> search_handler.handle(engine, person, scoped(where), text: query, limit:)
   |> answered(list.map(_, record))
 }
@@ -304,7 +304,7 @@ pub fn search_words(
   newest newest: Bool,
   limit limit: Int,
 ) -> Result(List(Record), Refusal) {
-  search_store.store(database)
+  database
   |> search_handler.by_words(person, scoped(where), text:, newest:, limit:)
   |> answered(list.map(_, record))
 }
@@ -323,7 +323,7 @@ pub fn update_index(
   database: pog.Connection,
   engine: Engine,
 ) -> Result(IndexPass, Refusal) {
-  update_handler.handle(index_store.store(database), engine)
+  update_handler.handle(database, engine)
   |> answered(fn(pass) {
     case pass {
       domain.Updated(refused:) -> Updated(refused:)
@@ -337,7 +337,7 @@ pub fn rebuild_index(
   database: pog.Connection,
   engine: Engine,
 ) -> Result(Option(Rebuilt), Refusal) {
-  rebuild_handler.handle(index_store.store(database), engine)
+  rebuild_handler.handle(database, engine)
   |> answered(
     option.map(_, fn(built) { Rebuilt(built.records, built.refused) }),
   )

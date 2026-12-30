@@ -1,18 +1,23 @@
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import pog.{type Connection} as _
+import sessions/refusal.{type Refusal}
+import sessions/select_model/postgres
 
 pub type SelectionError(error) {
   ModelNotSelected
   ModelUnavailable
   OtherModel
-  StoreFailed(error)
+  BindFailed(Refusal)
+  ReadFailed(error)
 }
 
 /// Only a newly accepted first message can choose. A replay is a read,
 /// including when the original message predates model selection.
 pub fn handle(
-  bind: fn(String) -> Result(String, error),
+  transaction: Connection,
+  session_id: String,
   first: Bool,
   requested: Option(String),
   read: fn() -> Result(Option(String), error),
@@ -22,10 +27,11 @@ pub fn handle(
     True, None -> Error(ModelNotSelected)
     True, Some(model) -> {
       use _ <- result.try(check(model, available))
-      bind(model) |> result.map_error(StoreFailed)
+      postgres.bind(transaction, session_id, model)
+      |> result.map_error(BindFailed)
     }
     False, _ -> {
-      use name <- result.try(read() |> result.map_error(StoreFailed))
+      use name <- result.try(read() |> result.map_error(ReadFailed))
       option.to_result(name, ModelUnavailable)
     }
   })

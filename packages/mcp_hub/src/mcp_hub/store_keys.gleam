@@ -13,27 +13,16 @@ pub type NotKept {
   NotKept(reason: String)
 }
 
-pub type Operations {
-  Operations(
-    /// The same vault, which also reads the store at this address, over the HTTP
-    /// API of Vault and OpenBao, with the token in this file.
-    reading: fn(Vault, String, String) -> Vault,
-    /// Keeps that the shared key of a server, or the secret of our client, stays
-    /// at a place of the store, as `secret/data/crm#token`, and gives the address
-    /// that it goes to. The strings are the scope, the server, the header, the
-    /// place and who did it.
-    keep: fn(ports.Catalog, ports.Keys, String, String, String, String, String) ->
-      Result(String, NotKept),
-  )
-}
-
-pub const operations = Operations(reading:, keep:)
-
-fn reading(vault: Vault, address: String, token_file: String) -> Vault {
+/// The same vault, which also reads the store at this address, over the HTTP
+/// API of Vault and OpenBao, with the token in this file.
+pub fn reading(vault: Vault, address: String, token_file: String) -> Vault {
   vault.reading_from(vault, http.reader(address, token_file))
 }
 
-fn keep(
+/// Keeps that the shared key of a server, or the secret of our client, stays
+/// at a place of the store, as `secret/data/crm#token`, and gives the address
+/// that it goes to.
+pub fn keep(
   servers: ports.Catalog,
   keys: ports.Keys,
   scope: String,

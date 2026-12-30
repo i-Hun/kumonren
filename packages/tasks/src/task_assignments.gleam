@@ -1,6 +1,4 @@
-//// The second public file of the tasks module, because `tasks` is full: who a
-//// task is for, what its attempts gave and what an assignee runs. The store,
-//// the refusals and the rules of `tasks` hold here too.
+//// Public task assignments, attempts and review.
 
 import audit
 import gleam/list
@@ -17,11 +15,11 @@ import tasks/attempts/handler as attempts_handler
 import tasks/attempts/sql
 import tasks/changes/sql as changes
 import tasks/domain
-import tasks/ports
 import tasks/postgres as shared
 import tasks/running/handler as running_handler
 import tasks/running/postgres as running_postgres
 import tasks/sql as cards
+import tasks/submission
 
 /// Whether the owner of a task reviews a finished attempt before it counts.
 pub type Acceptance =
@@ -71,7 +69,8 @@ pub fn assign(
   acceptance acceptance: Acceptance,
 ) -> Result(tasks.Outcome, tasks.Refusal) {
   assign_handler.handle(
-    store,
+    store.connection,
+    store.journal,
     domain.Assignment(
       board_id:,
       task_id:,
@@ -94,7 +93,8 @@ pub fn assign_if_current(
   acceptance acceptance: Acceptance,
 ) -> Result(tasks.Outcome, tasks.Refusal) {
   assign_handler.handle(
-    store,
+    store.connection,
+    store.journal,
     domain.Assignment(
       board_id:,
       task_id: task.task_id,
@@ -113,7 +113,7 @@ pub fn attempts(
   board_id board_id: String,
   task_id task_id: String,
 ) -> Result(List(Attempted), tasks.Refusal) {
-  attempts_handler.handle(store, board_id, task_id)
+  attempts_handler.handle(store.connection, board_id, task_id)
   |> tasks.answered(list.map(_, attempted))
 }
 
@@ -123,7 +123,7 @@ pub fn running(
   store: tasks.Store,
   assignee assignee: String,
 ) -> Result(List(#(String, String)), tasks.Refusal) {
-  running_handler.handle(store, assignee)
+  running_handler.handle(store.connection, assignee)
   |> tasks.answered(fn(found) { found })
 }
 
@@ -276,14 +276,17 @@ pub fn accept_review(
   review: Review,
 ) -> Result(tasks.Outcome, tasks.Refusal) {
   let attempt = domain.Attempt(board, task.task_id, task.claim_no)
+  let verification = option.map(review.verification, fn(pair) { pair.1 })
+  let opening = option.map(review.opening, fn(pair) { pair.1 })
   let proof =
-    ports.ReviewProof(
-      task.body,
-      submission,
-      option.map(review.verification, fn(pair) { pair.1 }),
-      option.map(review.opening, fn(pair) { pair.1 }),
-    )
-  answer_handler.reviewed(store, attempt, proof)
+    submission.ReviewProof(task.body, submission, verification, opening)
+  answer_handler.reviewed(
+    store.connection,
+    store.journal,
+    store.tell,
+    attempt,
+    proof,
+  )
   |> tasks.answered(tasks.outcome)
 }
 

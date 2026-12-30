@@ -18,6 +18,7 @@ import hub/router
 import hub/support
 import mattermost
 import people
+import people_background as away
 import wisp.{type Request, type Response}
 import wisp/simulate
 
@@ -118,8 +119,7 @@ fn person(context: Context, session: String) -> String {
 }
 
 fn grant(context: Context, session: String) -> people.Grant {
-  let background = people.background(context.people, context.company)
-  let assert Ok(grant) = background.grant(person(context, session))
+  let assert Ok(grant) = away.grant(context.people, person(context, session))
   grant
 }
 

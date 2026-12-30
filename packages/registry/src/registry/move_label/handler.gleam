@@ -3,7 +3,9 @@
 import gleam/bool
 import gleam/result
 import registry/domain
-import registry/ports
+import registry/move_label/postgres
+import registry/store.{type Store}
+import registry/store_error
 
 /// `seen` is the number of the last move that the person saw, 0 for a new
 /// label.
@@ -22,18 +24,18 @@ pub type Command {
 
 /// A repeat by the same person is `Repeated` and writes nothing.
 pub fn handle(
-  store: ports.Store,
+  store: Store,
   command: Command,
-) -> Result(domain.Outcome, ports.StoreError) {
+) -> Result(domain.Outcome, store_error.StoreError) {
   use #(target, move) <- result.try(
-    checked(command) |> result.map_error(ports.Refused),
+    checked(command) |> result.map_error(store_error.Refused),
   )
-  store.move_label(target, move)
+  postgres.move(store, target, move)
 }
 
 fn checked(
   command: Command,
-) -> Result(#(domain.Target, ports.LabelMove), domain.Refusal) {
+) -> Result(#(domain.Target, domain.LabelMove), domain.Refusal) {
   let Command(scopes:, scope:, kind:, name:, label:, version:, seen:, person:) =
     command
   use target <- result.try(domain.target(scopes:, scope:, kind:, name:))
@@ -44,5 +46,5 @@ fn checked(
     return: Error(domain.Invalid(field: "seen")),
   )
   use _ <- result.map(domain.check_identifier(person, "person"))
-  #(target, ports.LabelMove(label:, version:, seen:, person:))
+  #(target, domain.LabelMove(label:, version:, seen:, person:))
 }

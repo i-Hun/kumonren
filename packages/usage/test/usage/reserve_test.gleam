@@ -1,8 +1,5 @@
-//// Behaviour of the reserve slice with a fake store.
-
-import usage/domain
-import usage/fake
-import usage/ports
+import usage
+import usage/database
 import usage/reserve/handler.{type Command, Command}
 
 fn command() -> Command {
@@ -21,29 +18,31 @@ fn command() -> Command {
   )
 }
 
-pub fn a_valid_request_is_reserved_test() -> Nil {
-  let store =
-    fake.reserve(fn(request) {
-      assert domain.request_id(request) == "r-1"
-      assert domain.turn_id(request) == "t-1"
-      assert domain.maximum_micro(request) == 100
-      assert domain.turn_limit_micro(request) == 1000
-      assert domain.turn_request_limit(request) == 3
-      Ok(domain.Apply)
-    })
-  assert handler.handle(store, command()) == Ok(domain.Apply)
+fn reserve(
+  store: usage.Store,
+  command: Command,
+) -> Result(usage.Outcome, usage.Refusal) {
+  usage.reserve(
+    store,
+    request_id: command.request_id,
+    turn_id: command.turn_id,
+    account: command.account,
+    period: command.period,
+    route: command.route,
+    request_digest: command.request_digest,
+    price_version: command.price_version,
+    maximum_micro: command.maximum_micro,
+    turn_limit_micro: command.turn_limit_micro,
+    turn_request_limit: command.turn_request_limit,
+    shares: command.shares,
+  )
 }
 
-pub fn a_replay_is_reported_test() -> Nil {
-  let store = fake.reserve(fn(_) { Ok(domain.AlreadyDone) })
-  assert handler.handle(store, command()) == Ok(domain.AlreadyDone)
-}
-
-pub fn invalid_input_never_reaches_the_store_test() -> Nil {
+pub fn invalid_reservation_fields_are_named_even_when_the_pool_is_offline_test() -> Nil {
   let base = command()
+  let store = database.offline_store()
   let refused = fn(change) {
-    let assert Error(ports.Refused(domain.Invalid(field:))) =
-      handler.handle(fake.unreachable(), change)
+    let assert Error(usage.Invalid(field:)) = reserve(store, change)
     field
   }
   assert refused(Command(..base, request_id: "")) == "request_id"
@@ -54,21 +53,8 @@ pub fn invalid_input_never_reaches_the_store_test() -> Nil {
   assert refused(Command(..base, request_digest: "")) == "request_digest"
   assert refused(Command(..base, price_version: "")) == "price_version"
   assert refused(Command(..base, maximum_micro: 0)) == "maximum_micro"
-  assert refused(Command(..base, maximum_micro: domain.max_micro + 1))
+  assert refused(Command(..base, maximum_micro: usage.max_micro + 1))
     == "maximum_micro"
   assert refused(Command(..base, turn_limit_micro: -1)) == "turn_limit_micro"
   assert refused(Command(..base, turn_request_limit: 0)) == "turn_request_limit"
-}
-
-pub fn store_errors_stay_typed_test() -> Nil {
-  let failing = fn(error) { fake.reserve(fn(_) { Error(error) }) }
-  assert handler.handle(failing(ports.StoreUnavailable), command())
-    == Error(ports.StoreUnavailable)
-  assert handler.handle(failing(ports.StoreDefect(detail: "x")), command())
-    == Error(ports.StoreDefect(detail: "x"))
-  assert handler.handle(
-      failing(ports.Refused(domain.BudgetExhausted)),
-      command(),
-    )
-    == Error(ports.Refused(domain.BudgetExhausted))
 }

@@ -3,9 +3,10 @@
 
 import gleam/bool
 import gleam/result
+import skill_hub/change_state/postgres
 import skill_hub/check
 import skill_hub/domain
-import skill_hub/ports
+import skill_hub/store
 
 /// `sha256` is the text that the person saw, so nobody publishes another one by
 /// mistake.
@@ -22,16 +23,17 @@ pub type Command {
 /// Submit and publish check the text once more. Reject never does, so that a
 /// bad text can always leave the review.
 pub fn handle(
-  store: ports.Store(refusal),
+  database: store.Database,
+  offered: domain.Offered,
   command: Command,
-) -> Result(domain.Outcome, domain.Refusal(refusal)) {
+) -> Result(domain.Outcome, store.Refusal) {
   let Command(skill:, version:, sha256:, step:, person:) = command
   use _ <- result.try(case step {
     domain.Reject -> Ok(Nil)
     // The rules may have become stricter since it was submitted.
-    domain.Submit | domain.Publish -> pass(store, command)
+    domain.Submit | domain.Publish -> pass(database, offered, command)
   })
-  store.change_state(skill, ports.Change(version:, sha256:, step:, person:))
+  postgres.change(database, skill, version, sha256, step, person)
   |> result.map_error(domain.Refused)
 }
 
@@ -39,12 +41,13 @@ pub fn handle(
 /// published without one. A card of a version that then stays unpublished does
 /// no harm: it says only that this text passed.
 fn pass(
-  store: ports.Store(refusal),
+  database: store.Database,
+  offered: domain.Offered,
   command: Command,
-) -> Result(Nil, domain.Refusal(refusal)) {
+) -> Result(Nil, store.Refusal) {
   let Command(skill:, version:, sha256:, step:, ..) = command
   use stored <- result.try(
-    store.read_version(skill, version) |> result.map_error(domain.Refused),
+    postgres.read(database, skill, version) |> result.map_error(domain.Refused),
   )
   // Otherwise the check would answer for another text than the step.
   use <- bool.guard(
@@ -52,12 +55,13 @@ fn pass(
     return: Error(domain.TextChanged),
   )
   use card <- result.try(
-    check.text(skill.name, stored.text, store.offered)
+    check.text(skill.name, stored.text, offered)
     |> result.map_error(domain.CheckFailed),
   )
   case step {
     domain.Publish ->
-      store.keep_card(sha256, card) |> result.map_error(domain.Refused)
+      postgres.keep_card(database.connection, sha256, card)
+      |> result.map_error(domain.Refused)
     domain.Submit | domain.Reject -> Ok(Nil)
   }
 }

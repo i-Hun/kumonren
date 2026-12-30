@@ -68,16 +68,23 @@ fn attempt(
       database,
       settings,
       fn(request) {
+        let assert Ok([listed, ..]) =
+          webhooks.after(database, owner: key_id, number: number - 1)
+        assert listed.number == number
+        assert listed.delivery == webhooks.Pending
         process.send(got, request)
         answer
       },
       id,
     )
-  let requests = case process.receive(got, within: 0) {
-    Ok(request) -> [request]
+  #(outcome, received(got))
+}
+
+fn received(got: process.Subject(Request)) -> List(Request) {
+  case process.receive(got, within: 0) {
+    Ok(request) -> [request, ..received(got)]
     Error(Nil) -> []
   }
-  #(outcome, requests)
 }
 
 fn deliveries(

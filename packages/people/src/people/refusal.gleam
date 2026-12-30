@@ -1,9 +1,7 @@
 //// Why the module refused something, from the words of a slice to the ones of
 //// the public entry, which has the same variants and explains them.
 
-import people/ask_provider/handler as ask_provider
 import people/disable_person/handler as disable_person
-import people/keep_grant/handler as keep_grant
 import people/ports
 import people/resume_session/handler as resume_session
 import people/sign_in_company/handler as sign_in_company
@@ -57,23 +55,5 @@ pub fn disable(refusal: disable_person.Refusal) -> Refusal {
     disable_person.UnknownPerson -> UnknownPerson
     disable_person.LocalUser -> LocalUser
     disable_person.Store(error) -> store(error)
-  }
-}
-
-pub fn background(refusal: ask_provider.Refusal) -> Refusal {
-  case refusal {
-    ask_provider.Disabled -> PersonDisabled
-    ask_provider.NotSignedIn -> NotSignedIn
-    ask_provider.Store(error) -> store(error)
-  }
-}
-
-pub fn grant(refusal: keep_grant.Refusal) -> Refusal {
-  case refusal {
-    keep_grant.NotYours | keep_grant.Withdrawn -> AttemptRefused
-    keep_grant.UnknownPerson -> UnknownPerson
-    keep_grant.Disabled -> PersonDisabled
-    keep_grant.Provider(error) -> provider(error)
-    keep_grant.Store(error) -> store(error)
   }
 }

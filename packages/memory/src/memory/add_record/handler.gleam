@@ -2,13 +2,15 @@
 
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import memory/add_record/postgres
 import memory/domain
 import memory/ports
+import pog.{type Connection} as _
 
 /// The same id with the same text is no error, with another text it is
 /// `IdReused`.
 pub fn handle(
-  store: ports.Store,
+  database: Connection,
   person person: String,
   record_id record_id: String,
   text text: String,
@@ -32,5 +34,5 @@ pub fn handle(
     })
     |> result.map_error(ports.Refused),
   )
-  store.add(person, record_id, text, turn, agent)
+  postgres.add(database, person, record_id, text, turn, agent)
 }

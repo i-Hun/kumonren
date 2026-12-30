@@ -1,19 +1,21 @@
 //// Slice: read the attempts of one task.
 
 import gleam/result
+import pog.{type Connection} as _
 import tasks/attempted
+import tasks/attempts/postgres
 import tasks/checks
-import tasks/ports
+import tasks/failure
 
 /// A task that nobody has claimed has no attempts; one that does not exist is
 /// `UnknownTask`.
 pub fn handle(
-  store: ports.Store,
+  database: Connection,
   board_id: String,
   task_id: String,
-) -> Result(List(attempted.Attempted), ports.StoreError) {
+) -> Result(List(attempted.Attempted), failure.Error) {
   use _ <- result.try(
-    checks.check_task(board_id, task_id) |> result.map_error(ports.Refused),
+    checks.check_task(board_id, task_id) |> result.map_error(failure.Refused),
   )
-  store.attempts(board_id, task_id)
+  postgres.attempts(database, board_id, task_id)
 }

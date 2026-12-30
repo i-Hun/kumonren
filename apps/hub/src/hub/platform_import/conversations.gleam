@@ -17,6 +17,7 @@ import hub/platform_import/report.{type Entry, LeftOut, Moved, Present}
 import people
 import pog
 import rights
+import session_activity
 import session_imports
 import sessions
 
@@ -360,11 +361,10 @@ fn title(
   conversation: file.Conversation,
   session_id: String,
 ) -> Result(List(String), Stopped) {
-  let conversations = sessions.conversations
   case conversation.title {
     None -> Ok([])
     Some(text) ->
-      case conversations.title(text) {
+      case session_activity.title(text) {
         None ->
           Ok([
             "conversation "
@@ -373,7 +373,7 @@ fn title(
             <> " characters",
           ])
         Some(title) ->
-          conversations.rename(transaction, session_id, title)
+          session_activity.rename(transaction, session_id, title)
           |> result.replace([])
           |> result.map_error(fn(failure) {
             Stopped("title: " <> string.inspect(failure))

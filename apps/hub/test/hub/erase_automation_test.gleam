@@ -6,6 +6,7 @@ import gleam/option.{None}
 import hub/company_people
 import hub/erase
 import hub/support
+import session_sandboxes
 import sessions
 import trigger_wakes
 import triggers
@@ -44,7 +45,7 @@ pub fn busy_person_erasure_stops_schedules_and_wakes_at_once_test() -> Nil {
   assert turn_id == id
   let operation = crypto.strong_random_bytes(16) |> bit_array.base16_encode
   let assert Ok(admitted) =
-    sessions.sandbox_operations.admit(
+    session_sandboxes.admit(
       database,
       operation,
       sandbox,
@@ -74,7 +75,7 @@ pub fn busy_person_erasure_stops_schedules_and_wakes_at_once_test() -> Nil {
   let refused = erase.person(database, turns, owner.id, audit.Installation)
   let remaining = triggers.of_person(database, owner.id)
   let assert Ok(wakes) = trigger_wakes.open(database)
-  let assert Ok(_) = sessions.sandbox_operations.finish(database, operation)
+  let assert Ok(_) = session_sandboxes.finish(database, operation)
   let _ = erase.person(database, turns, owner.id, audit.Installation)
   assert refused == Error(erase.Busy)
   assert !list.any(wakes, fn(entry) { entry.id == wake })

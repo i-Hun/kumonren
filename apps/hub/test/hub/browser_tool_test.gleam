@@ -31,6 +31,7 @@ import hub/send_support
 import hub/shut_out
 import hub/support.{type Turn}
 import mcp_hub
+import mcp_vault
 import mist
 import models
 import person_autonomy
@@ -438,17 +439,18 @@ pub fn a_changed_secret_seals_the_site_passwords_again_test() -> Nil {
   let new = support.fresh(string.repeat("n", 32))
   let assert Ok(before) = mcp_hub.vault(old)
   let assert Ok(after) = mcp_hub.vault(new)
-  let assert Ok(both) = mcp_hub.rotation.accepting(after, old)
+  let assert Ok(both) = mcp_vault.accept_previous_secret(after, old)
   let person = support.fresh("person")
   let origin = "https://site.test"
-  let passwords = mcp_hub.site_passwords
-  let assert Ok(sealed) = passwords.seal(before, person, origin, password)
+  let assert Ok(sealed) =
+    mcp_vault.seal_site_password(before, person, origin, password)
   let assert Ok(Nil) =
     browser.save(database, person:, origin:, username: "ann", sealed:)
   let assert Ok(report) = browser_reseal.run(database, both)
   assert string.starts_with(report, "Site passwords sealed again: ")
   let assert Ok(Some(stored)) = browser.find(database, person:, origin:)
-  assert passwords.open(after, person, origin, stored.sealed) == Ok(password)
+  assert mcp_vault.open_site_password(after, person, origin, stored.sealed)
+    == Ok(password)
   let assert Ok(Nil) = browser.forget(database, person)
   Nil
 }

@@ -6,6 +6,7 @@
 
 import gleam/bool
 import gleam/dict.{type Dict}
+import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -140,6 +141,11 @@ pub fn entry(
   event event: Event,
 ) -> Result(Entry, Invalid) {
   marked_entry(turn_id:, request_key:, event:, member: None)
+}
+
+/// The request key of one event of a batch. `index` counts from 0.
+pub fn batch_event_key(request_key: String, index: Int) -> String {
+  request_key <> "-" <> int.to_string(index + 1)
 }
 
 /// An event that belongs to a batch. Gives the first rule that it breaks.

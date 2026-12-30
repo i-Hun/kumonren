@@ -9,9 +9,24 @@ import people/ports.{type StoreError}
 import pog
 import storage
 
-pub type Scope {
+/// A pool for standalone operations, or the caller's open transaction.
+pub opaque type Scope {
   Own(database: pog.Connection)
   Joined(transaction: pog.Connection)
+}
+
+pub fn postgres(database: pog.Connection) -> Scope {
+  Own(database:)
+}
+
+pub fn in_transaction(transaction: pog.Connection) -> Scope {
+  Joined(transaction:)
+}
+
+pub fn connection(scope: Scope) -> pog.Connection {
+  case scope {
+    Own(database) | Joined(database) -> database
+  }
 }
 
 /// Runs a write in a transaction: its own, or the open one of the caller.

@@ -9,23 +9,24 @@ import gleam/string
 import pog
 import tasks/assign/sql
 import tasks/domain
-import tasks/ports
+import tasks/failure
+import tasks/persistence
 import tasks/postgres as shared
 
 /// Decides under the lock of the task. The action log gets the assignee as a
 /// code or a hash.
 pub fn assign(
   database: pog.Connection,
-  journal: shared.Journal,
+  journal: persistence.Journal,
   assignment: domain.Assignment,
-) -> Result(domain.Step, ports.StoreError) {
+) -> Result(domain.Step, failure.Error) {
   let domain.Assignment(board_id:, task_id:, assignee:, acceptance:, ..) =
     assignment
   use transaction <- shared.transaction(database)
   use #(row, current) <- result.try(shared.lock(transaction, board_id, task_id))
   use <- bool.guard(
     option.unwrap(assignment.seen_body, row.body) != row.body,
-    Error(ports.Refused(domain.NotAllowed)),
+    Error(failure.Refused(domain.NotAllowed)),
   )
   use step <- result.try(
     shared.rule(domain.assign(

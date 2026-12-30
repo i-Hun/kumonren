@@ -2,9 +2,11 @@
 //// never a model: a document is the report product's own file, not output.
 
 import gleam/result
+import mcp_hub/add_document/postgres
 import mcp_hub/domain
 import mcp_hub/ports
 import mcp_hub/report
+import pog.{type Connection} as _
 
 /// `body` is the JSON of a report as its product wrote it.
 pub type Command {
@@ -24,7 +26,7 @@ pub type Refusal {
 /// The body has to be a report that this module can read. The same body again
 /// is no error.
 pub fn handle(
-  store: ports.DocumentStore,
+  database: Connection,
   command: Command,
 ) -> Result(domain.Receipt, Refusal) {
   use name <- result.try(
@@ -35,7 +37,7 @@ pub fn handle(
   )
   let sha256 = domain.digest(command.body)
   use stored <- result.try(
-    store.add(domain.name_value(name), sha256, command.body)
+    postgres.add(database, domain.name_value(name), sha256, command.body)
     |> result.map_error(store_refusal),
   )
   domain.receipt(sha256, stored) |> result.replace_error(NameTaken)

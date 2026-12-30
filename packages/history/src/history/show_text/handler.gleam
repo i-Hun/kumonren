@@ -4,7 +4,9 @@
 import gleam/bool
 import gleam/result
 import history/domain.{type TextPart}
-import history/ports.{type HistoryStore}
+import history/show_text/postgres
+import history/store.{type StoreError}
+import pog.{type Connection} as _
 
 /// Why no part was added or read.
 pub type Refusal {
@@ -13,9 +15,9 @@ pub type Refusal {
   Failed(detail: String)
 }
 
-/// `append` stores the text under the next number of the turn.
+/// Stores the text under the next number of the turn.
 pub fn add(
-  append: fn(String, String) -> Result(Int, ports.StoreError),
+  transaction: Connection,
   turn_id turn_id: String,
   text text: String,
 ) -> Result(Int, Refusal) {
@@ -25,13 +27,13 @@ pub fn add(
   use _ <- result.try(
     domain.check_part_text(text) |> result.map_error(Rejected),
   )
-  append(turn_id, text) |> result.map_error(store_refusal)
+  postgres.append(transaction, turn_id, text) |> result.map_error(store_refusal)
 }
 
 /// The stored parts from one number to another, both included. A deleted part
 /// is missing from the list.
 pub fn read(
-  store: HistoryStore,
+  database: Connection,
   turn_id turn_id: String,
   from from: Int,
   to to: Int,
@@ -43,13 +45,13 @@ pub fn read(
     from < 1 || to < from,
     Error(Rejected(domain.InvalidNumber)),
   )
-  store.text_parts(turn_id, from, to) |> result.map_error(store_refusal)
+  postgres.read(database, turn_id, from, to) |> result.map_error(store_refusal)
 }
 
-fn store_refusal(error: ports.StoreError) -> Refusal {
+fn store_refusal(error: StoreError) -> Refusal {
   case error {
-    ports.StoreUnavailable -> TryAgain
-    ports.StoreDefect(detail:) -> Failed(detail)
-    ports.StoreRefused(_) -> Failed("a part of a text was refused")
+    store.StoreUnavailable -> TryAgain
+    store.StoreDefect(detail:) -> Failed(detail)
+    store.StoreRefused(_) -> Failed("a part of a text was refused")
   }
 }

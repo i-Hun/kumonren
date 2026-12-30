@@ -12,7 +12,7 @@ import gleam/string
 import hub/context.{type Context}
 import hub/record
 import hub/reply
-import mcp_hub
+import mcp_vault
 import people.{type Person}
 import pog
 import storage
@@ -82,7 +82,7 @@ fn save(
             Error(refusal) -> refused(refusal)
             Ok(origin) ->
               case
-                mcp_hub.site_passwords.seal(
+                mcp_vault.seal_site_password(
                   setup.vault,
                   person.id,
                   origin,

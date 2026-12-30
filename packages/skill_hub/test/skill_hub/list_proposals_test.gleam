@@ -1,23 +1,46 @@
-//// Behaviour of the list of proposals with a fake store.
+//// Proposals stay in chronological order after a decision.
 
+import gleam/list
+import registry
 import skill_hub
-import skill_hub/fake
-import skill_hub/ports
+import skill_hub/database
 
-pub fn proposals_reach_the_caller_test() -> Nil {
-  let store =
-    ports.Store(..fake.unreachable(), list_proposals: fn(scopes, using) {
-      assert scopes == ["team/finance"]
-      assert using == ["company"]
-      Ok([fake.proposal("abc")])
-    })
-  assert skill_hub.list_proposals(store, scopes: ["team/finance"], using: [
-      "company",
-    ])
-    == Ok([fake.proposal("abc")])
-}
-
-pub fn a_refusal_of_the_store_is_passed_on_test() -> Nil {
-  assert skill_hub.list_proposals(fake.unreachable(), scopes: [], using: [])
-    == Error(skill_hub.Refused(fake.unused))
+pub fn a_decided_proposal_stays_before_a_newer_one_test() -> Nil {
+  use database <- database.with_db
+  let store = skill_hub.postgres(database)
+  let owner = database.fresh()
+  let other = database.fresh()
+  database.in_use(database, owner)
+  let first = other <> "/first"
+  let second = other <> "/second"
+  let propose = fn(id) {
+    assert skill_hub.propose(
+        store,
+        scopes: [other],
+        using: [owner],
+        from: other,
+        scope: owner,
+        name: "month-report",
+        id:,
+        base: 1,
+        files: [skill_hub.File("docs/note.md", id), ..database.skill(owner)],
+        note: "Changes the note.",
+        person: "ann",
+      )
+      == Ok(registry.Done)
+  }
+  propose(first)
+  propose(second)
+  let assert Ok(registry.Done) =
+    skill_hub.decide_proposal(
+      store,
+      scopes: [owner],
+      id: first,
+      decision: skill_hub.Decline("No."),
+      person: "bob",
+    )
+  let assert Ok(found) =
+    skill_hub.list_proposals(store, scopes: [other], using: [owner])
+  assert list.map(found, fn(proposal) { proposal.id }) == [first, second]
+  assert skill_hub.list_proposals(store, scopes: [other], using: []) == Ok([])
 }

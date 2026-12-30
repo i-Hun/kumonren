@@ -16,58 +16,13 @@ import storage
 /// Twice the longest call of an engine. Whoever dies holds the index so long.
 const lease_seconds = 120.0
 
-/// The index of this database.
-pub fn store(database: pog.Connection) -> ports.IndexStore {
-  ports.IndexStore(
-    take: fn() { take(database) },
-    renew: fn(lease) {
-      shared.query(
-        storage.write(database, sql.renew_lease(_, lease.holder, lease_seconds)),
-      )
-      |> result.map(fn(renewed) {
-        case renewed.count == 1 {
-          True -> ports.Held
-          False -> ports.Lost
-        }
-      })
-    },
-    release: fn(lease) {
-      shared.query(storage.write(database, sql.release_lease(_, lease.holder)))
-      |> result.replace(Nil)
-    },
-    start: fn(lease, engine) { start(database, lease, engine) },
-    fill: fn(lease, engine) { fill(database, lease, engine) },
-    changes: changes(database, _),
-    done: done(database, _),
-    refuse: fn(change) {
-      shared.query(
-        storage.write(database, sql.refuse_change(
-          _,
-          change.record_id,
-          change.version,
-        )),
-      )
-      |> result.replace(Nil)
-    },
-    finish: fn(lease, engine) {
-      use finished <- result.map(
-        shared.query(
-          storage.write(database, sql.finish_build(_, lease.holder, engine)),
-        ),
-      )
-      list.first(finished.rows)
-      |> option.from_result
-      |> option.map(fn(row) { row.records })
-    },
-  )
-}
-
 /// Nobody has a built index any more. Whoever works on it now does not finish.
 pub fn forget(database: pog.Connection) -> Result(Nil, ports.StoreError) {
   shared.query(storage.write(database, sql.forget)) |> result.replace(Nil)
 }
 
-fn take(
+/// `None`: somebody else has the lease.
+pub fn take(
   database: pog.Connection,
 ) -> Result(Option(ports.Lease), ports.StoreError) {
   let holder = crypto.strong_random_bytes(16) |> bit_array.base16_encode
@@ -88,9 +43,32 @@ fn take(
   }
 }
 
-/// Also empties the index that the engine `postgres` keeps in our tables: a
-/// build of any engine leaves no second index behind.
-fn start(
+pub fn renew(
+  database: pog.Connection,
+  lease: ports.Lease,
+) -> Result(ports.Hold, ports.StoreError) {
+  use renewed <- result.map(
+    shared.query(
+      storage.write(database, sql.renew_lease(_, lease.holder, lease_seconds)),
+    ),
+  )
+  case renewed.count == 1 {
+    True -> ports.Held
+    False -> ports.Lost
+  }
+}
+
+pub fn release(
+  database: pog.Connection,
+  lease: ports.Lease,
+) -> Result(Nil, ports.StoreError) {
+  shared.query(storage.write(database, sql.release_lease(_, lease.holder)))
+  |> result.replace(Nil)
+}
+
+/// Gives the index to this engine, `Empty`, and empties the index that the
+/// engine `postgres` keeps in our tables: no build leaves a second one behind.
+pub fn start(
   database: pog.Connection,
   lease: ports.Lease,
   engine: String,
@@ -103,7 +81,8 @@ fn start(
   shared.query(sql.empty_vectors(transaction)) |> result.replace(ports.Held)
 }
 
-fn fill(
+/// From `Empty` to `Filling`: marks every record as changed.
+pub fn fill(
   database: pog.Connection,
   lease: ports.Lease,
   engine: String,
@@ -116,7 +95,8 @@ fn fill(
   shared.query(sql.change_all(transaction)) |> result.replace(ports.Held)
 }
 
-fn changes(
+/// Changes that were not refused: first deletions, then the oldest.
+pub fn changes(
   database: pog.Connection,
   most: Int,
 ) -> Result(List(ports.Change), ports.StoreError) {
@@ -133,7 +113,8 @@ fn changes(
   })
 }
 
-fn done(
+/// Forgets these changes, but not a newer change of the same record.
+pub fn done(
   database: pog.Connection,
   changes: List(ports.Change),
 ) -> Result(Nil, ports.StoreError) {
@@ -141,4 +122,36 @@ fn done(
   let versions = list.map(changes, fn(change) { change.version })
   shared.query(storage.write(database, sql.delete_changes(_, ids, versions)))
   |> result.replace(Nil)
+}
+
+/// Marks this change refused, but not a newer change of the same record.
+pub fn refuse(
+  database: pog.Connection,
+  change: ports.Change,
+) -> Result(Nil, ports.StoreError) {
+  shared.query(
+    storage.write(database, sql.refuse_change(
+      _,
+      change.record_id,
+      change.version,
+    )),
+  )
+  |> result.replace(Nil)
+}
+
+/// From `Filling` to `Ready`: counts the records. `None`: the lease was lost
+/// or the index no longer belongs to this engine.
+pub fn finish(
+  database: pog.Connection,
+  lease: ports.Lease,
+  engine: String,
+) -> Result(Option(Int), ports.StoreError) {
+  use finished <- result.map(
+    shared.query(
+      storage.write(database, sql.finish_build(_, lease.holder, engine)),
+    ),
+  )
+  list.first(finished.rows)
+  |> option.from_result
+  |> option.map(fn(row) { row.records })
 }

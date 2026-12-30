@@ -3,33 +3,51 @@
 
 import audit/domain
 import audit/follow_turn/sql
-import audit/ports
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import pog
 import storage
 
+/// Why the journal could not be read.
+pub type ReadError {
+  JournalUnavailable
+  /// A defect. Reading again will not help.
+  JournalDefect(detail: String)
+}
+
+/// A piece of the journal of one turn. Every field is from one snapshot.
+pub type Tail {
+  Tail(
+    /// In order, without gaps, starting right after the asked number.
+    events: List(domain.Recorded),
+    last_sequence: Int,
+    /// The number of the event that ended the turn.
+    final_sequence: Option(Int),
+  )
+}
+
 /// One statement outside a transaction: the connection returns to the pool
 /// before the caller sees an event.
-pub fn adapter(
+pub fn read_after(
   database: pog.Connection,
-) -> fn(String, Int, Int) -> Result(Option(ports.Tail), ports.ReadError) {
-  fn(turn_id, after, limit) {
-    use returned <- result.try(
-      sql.read_after(database, turn_id, after, limit)
-      |> result.map_error(fn(error) { read_error(storage.failure(error)) }),
-    )
-    case returned.rows {
-      [] -> Ok(None)
-      [first, ..] as rows -> {
-        use events <- result.map(events(turn_id, rows))
-        Some(ports.Tail(
-          events:,
-          last_sequence: first.last_sequence,
-          final_sequence: first.final_sequence,
-        ))
-      }
+  turn_id: String,
+  after: Int,
+  limit: Int,
+) -> Result(Option(Tail), ReadError) {
+  use returned <- result.try(
+    sql.read_after(database, turn_id, after, limit)
+    |> result.map_error(fn(error) { read_error(storage.failure(error)) }),
+  )
+  case returned.rows {
+    [] -> Ok(None)
+    [first, ..] as rows -> {
+      use events <- result.map(events(turn_id, rows))
+      Some(Tail(
+        events:,
+        last_sequence: first.last_sequence,
+        final_sequence: first.final_sequence,
+      ))
     }
   }
 }
@@ -38,7 +56,7 @@ pub fn adapter(
 pub fn first(
   database: pog.Connection,
   turn_id: String,
-) -> Result(Option(domain.Recorded), ports.ReadError) {
+) -> Result(Option(domain.Recorded), ReadError) {
   use returned <- result.try(
     sql.first_event(database, turn_id)
     |> result.map_error(fn(error) { read_error(storage.failure(error)) }),
@@ -61,7 +79,7 @@ pub fn first(
 fn events(
   turn_id: String,
   rows: List(sql.ReadAfterRow),
-) -> Result(List(domain.Recorded), ports.ReadError) {
+) -> Result(List(domain.Recorded), ReadError) {
   case rows {
     [sql.ReadAfterRow(sequence: None, ..)] -> Ok([])
     _ -> list.try_map(rows, event(turn_id, _))
@@ -71,7 +89,7 @@ fn events(
 fn event(
   turn_id: String,
   row: sql.ReadAfterRow,
-) -> Result(domain.Recorded, ports.ReadError) {
+) -> Result(domain.Recorded, ReadError) {
   case row.sequence, row.kind, row.facts {
     Some(sequence), Some(kind), Some(facts) ->
       domain.recorded(
@@ -82,18 +100,18 @@ fn event(
         created_at: row.created_at,
       )
       |> result.map_error(row_defect)
-    _, _, _ -> Error(ports.JournalDefect("an audit event without its columns"))
+    _, _, _ -> Error(JournalDefect("an audit event without its columns"))
   }
 }
 
-fn row_defect(defect: domain.RowDefect) -> ports.ReadError {
-  ports.JournalDefect(domain.row_defect_to_string(defect))
+fn row_defect(defect: domain.RowDefect) -> ReadError {
+  JournalDefect(domain.row_defect_to_string(defect))
 }
 
-fn read_error(failure: storage.Failure) -> ports.ReadError {
+fn read_error(failure: storage.Failure) -> ReadError {
   case failure {
-    storage.Unavailable -> ports.JournalUnavailable
-    storage.Constraint(name:) -> ports.JournalDefect("constraint " <> name)
-    storage.Defect(detail:) -> ports.JournalDefect(detail)
+    storage.Unavailable -> JournalUnavailable
+    storage.Constraint(name:) -> JournalDefect("constraint " <> name)
+    storage.Defect(detail:) -> JournalDefect(detail)
   }
 }

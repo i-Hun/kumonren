@@ -14,6 +14,7 @@ import people/ports
 import people/secret
 import people/test_database/sql
 import people/vault
+import people_background as away
 import pog
 import storage
 
@@ -28,6 +29,21 @@ pub fn with_db(run: fn(pog.Connection) -> a) -> Nil {
   let _ = run(started.data)
   // Otherwise the pools of all tests together take every connection. After a
   // failed test the link does the same.
+  process.send_exit(started.pid)
+}
+
+/// A real pool with no database behind it. Use a short queue deadline and
+/// leave the working PostgreSQL pools of other tests alone.
+pub fn with_unavailable(run: fn(pog.Connection) -> a) -> Nil {
+  let url = "postgres://nobody@127.0.0.1:1/none"
+  let assert Ok(config) =
+    storage.pool(process.new_name("unavailable_pool"), url, 1)
+  let assert Ok(started) =
+    config
+    |> pog.queue_target(50)
+    |> pog.queue_interval(50)
+    |> pog.start
+  let _ = run(started.data)
   process.send_exit(started.pid)
 }
 
@@ -85,7 +101,7 @@ pub fn sign_in_at(
     attempt:,
     state:,
     code: "code",
-    open: fn(named, start) { start(store, option.is_some(named)) },
+    open: fn(named, start) { start(store, named != None) },
   )
 }
 
@@ -97,12 +113,7 @@ pub fn give(
 ) -> Result(Nil, people.Refusal) {
   let attempt = people.new_attempt()
   let state = attempt.state(attempt)
-  people.background(store, Some(provider)).keep_grant(
-    person_id,
-    attempt,
-    state,
-    "code",
-  )
+  away.keep_grant(store, Some(provider), person_id, attempt, state, "code")
 }
 
 /// As if the provider had vouched for the person so many seconds ago.

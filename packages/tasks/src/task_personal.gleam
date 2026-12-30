@@ -10,12 +10,12 @@ import task_threads.{type Run}
 import tasks
 import tasks/checks
 import tasks/domain
+import tasks/failure
 import tasks/heartbeat/sql as heartbeat
 import tasks/personal/sql
-import tasks/ports
 import tasks/postgres as shared
 
-fn checked(value: Result(a, ports.StoreError)) -> Result(a, tasks.Refusal) {
+fn checked(value: Result(a, failure.Error)) -> Result(a, tasks.Refusal) {
   tasks.answered(value, fn(found) { found })
 }
 

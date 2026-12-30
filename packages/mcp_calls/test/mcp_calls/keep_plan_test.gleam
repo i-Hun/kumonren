@@ -8,9 +8,6 @@ import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import mcp_calls
-import mcp_calls/keep_plan/handler
-import mcp_calls/plan
-import mcp_calls/ports
 import mcp_plans.{
   Again, Answered, Done, Free, Go, Later, NoAnswer, NotAsExpected, Stopped,
 }
@@ -267,19 +264,51 @@ pub fn a_plan_is_told_as_it_was_carried_out_test() -> Nil {
     )
 }
 
-pub fn a_store_that_is_away_lets_nothing_go_test() -> Nil {
-  let steps =
-    ports.Steps(
-      keep: fn(_, _, _) { Error(ports.StoreUnavailable) },
-      find: fn(_, _, _) { Error(ports.StoreUnavailable) },
-      values: fn(_, _, _) { Error(ports.StoreUnavailable) },
-      finish: fn(_, _, _, _) { Error(ports.StoreUnavailable) },
-      look_again: fn(_, _, _, _, _) { Error(ports.StoreUnavailable) },
-      stop: fn(_, _, _, _) { Error(ports.StoreUnavailable) },
-      ends: fn(_) { Error(ports.StoreUnavailable) },
-    )
-  let place = handler.Place("t", "c", 1)
-  assert handler.next(steps, place, save) == Error(ports.StoreUnavailable)
-  assert handler.finish(steps, place, save, None, plan.Answered(""))
-    == Error(ports.StoreUnavailable)
+pub fn an_unavailable_plan_lets_nothing_go_test() -> Nil {
+  use database <- with_database
+  let try_read = fn(read) {
+    use transaction <- storage.transaction(database, fn(error) {
+      mcp_calls.Broken("test transaction: " <> string.inspect(error))
+    })
+    let assert Ok(_) =
+      pog.query("set local lock_timeout = '10ms'") |> pog.execute(transaction)
+    read(transaction)
+  }
+  let answers = process.new_subject()
+  let assert Ok(#(next, finish)) = {
+    use locker <- storage.transaction(database, fn(error) { error })
+    // Force a real retryable read failure without stopping the database.
+    let assert Ok(_) =
+      pog.query("lock table mcp_calls.step in access exclusive mode")
+      |> pog.execute(locker)
+    process.spawn(fn() {
+      let turn_id = "t"
+      let list_id = "c"
+      let number = 1
+      let text = save
+      let next =
+        try_read(fn(db) {
+          mcp_plans.next_line(db, turn_id:, list_id:, number:, text:)
+          |> result.replace(Nil)
+        })
+      let finish =
+        try_read(fn(db) {
+          mcp_plans.finish_line(
+            db,
+            turn_id:,
+            list_id:,
+            number:,
+            text:,
+            look: None,
+            answer: Answered(""),
+          )
+          |> result.replace(Nil)
+        })
+      process.send(answers, #(next, finish))
+    })
+    let assert Ok(answer) = process.receive(answers, 1000)
+    Ok(answer)
+  }
+  assert next == Error(mcp_calls.TryAgain)
+  assert finish == Error(mcp_calls.TryAgain)
 }

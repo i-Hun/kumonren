@@ -1,59 +1,32 @@
-//// Behaviour of the list of roles with a fake store.
-
-import gleam/list
 import gleam/option.{Some}
-import gleam/time/timestamp
-import rights
-import rights/domain
-import rights/fake
-import rights/ports
+import rights.{Denied, Done, Member, NotFound}
+import rights/database
 
-fn listed(
-  person: String,
-  scope: String,
-) -> Result(List(rights.RoleChange), rights.Refusal) {
-  let store =
-    ports.Store(..fake.people(), list_roles: fn(_) {
-      Ok([
-        ports.RoleChange(
-          member: "bob",
-          number: 1,
-          role: Some(domain.Member),
-          changed_by: "ann",
-          changed_at: timestamp.from_unix_seconds(0),
-        ),
-      ])
-    })
-  rights.list_roles(store, scope:, person:)
-}
-
-pub fn those_who_change_roles_see_them_test() -> Nil {
-  let roles =
-    Ok([
-      rights.RoleChange(
-        member: "bob",
-        number: 1,
-        role: Some(rights.Member),
-        changed_by: "ann",
-        changed_at: timestamp.from_unix_seconds(0),
-      ),
-    ])
-  assert listed("ann", "team/finance") == roles
-  assert listed("eve", "team/finance") == roles
-  assert listed("eve", "company") == roles
-}
-
-pub fn others_do_not_test() -> Nil {
-  assert listed("bob", "team/finance") == Error(rights.Denied)
-  assert listed("bob", "company") == Error(rights.Denied)
-  assert listed("dan", "team/finance") == Error(rights.NotFound)
-  assert listed("eve", "team/no-such-team") == Error(rights.NotFound)
-  assert listed("eve", "personal/bob") == Error(rights.NotFound)
-}
-
-pub fn store_errors_stay_typed_test() -> Nil {
-  use #(error, refusal) <- list.each(fake.errors())
-  let store = ports.Store(..fake.people(), held: fn(_) { Error(error) })
-  assert rights.list_roles(store, scope: "company", person: "eve")
-    == Error(refusal)
+pub fn only_those_who_can_change_roles_see_their_history_test() -> Nil {
+  use database <- database.with_db
+  let store = rights.postgres(database)
+  let team = database.team_of_ann(store)
+  let assert Ok(Done) =
+    database.change(store, team, "bob", Some(Member), 0, "ann")
+  let assert Ok([_, bob]) = rights.list_roles(store, scope: team, person: "ann")
+  assert bob.member == "bob"
+  assert bob.number == 1
+  assert bob.role == Some(Member)
+  assert bob.changed_by == "ann"
+  let assert Ok([_, same_change]) =
+    rights.list_roles(store, scope: team, person: "eve")
+  assert same_change == bob
+  let assert Ok(_) = rights.list_roles(store, scope: "company", person: "eve")
+  assert rights.list_roles(store, scope: team, person: "bob") == Error(Denied)
+  assert rights.list_roles(store, scope: "company", person: "bob")
+    == Error(Denied)
+  assert rights.list_roles(store, scope: team, person: "dan") == Error(NotFound)
+  assert rights.list_roles(
+      store,
+      scope: team <> "-never-created",
+      person: "eve",
+    )
+    == Error(NotFound)
+  assert rights.list_roles(store, scope: "personal/bob", person: "eve")
+    == Error(NotFound)
 }

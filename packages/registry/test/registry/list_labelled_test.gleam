@@ -1,10 +1,7 @@
-//// Behaviour of the list slice with a fake store.
+//// Input checks for listing versions under a label.
 
-import gleam/list
 import registry
-import registry/domain
-import registry/fake
-import registry/ports
+import registry/database
 
 fn labelled(
   store: registry.Store,
@@ -15,34 +12,8 @@ fn labelled(
   registry.list_labelled(store, scopes:, kind: registry.Skill, singles:, label:)
 }
 
-pub fn a_checked_question_reaches_the_store_test() -> Nil {
-  let stored = fake.stored(3, domain.Published, "text")
-  let store =
-    ports.Store(..fake.unreachable(), list_labelled: fn(wanted) {
-      assert wanted
-        == ports.Wanted(
-          scopes: ["team/finance"],
-          kind: domain.Skill,
-          singles: [#("team/sales", "quote")],
-          label: "production",
-        )
-      Ok([
-        domain.Listed(
-          scope: "team/finance",
-          name: "month-report",
-          version: stored,
-        ),
-      ])
-    })
-  let assert Ok([#(record, version)]) =
-    labelled(store, fake.scopes, [#("team/sales", "quote")], "production")
-  assert record == fake.record
-  assert #(version.number, version.state, version.sha256)
-    == #(3, registry.Published, stored.sha256)
-}
-
 pub fn invalid_input_never_reaches_the_store_test() -> Nil {
-  let store = fake.unreachable()
+  let store = database.unstarted_store()
   assert labelled(store, ["a b"], [], "p") == Error(registry.Invalid("scopes"))
   assert labelled(store, [], [#("", "a")], "p")
     == Error(registry.Invalid("scope"))
@@ -51,9 +22,23 @@ pub fn invalid_input_never_reaches_the_store_test() -> Nil {
   assert labelled(store, [], [], "") == Error(registry.Invalid("label"))
 }
 
-pub fn store_errors_stay_typed_test() -> Nil {
-  use #(error, refusal) <- list.each(fake.errors())
-  let store =
-    ports.Store(..fake.unreachable(), list_labelled: fn(_) { Error(error) })
-  assert labelled(store, [], [], "production") == Error(refusal)
+pub fn the_labelled_version_keeps_its_digest_test() -> Nil {
+  use database <- database.with_db
+  let store = registry.postgres(database)
+  let record = database.fresh()
+  database.publish(store, record, 1, "a")
+  database.publish(store, record, 2, "b")
+  database.publish(store, record, 3, "text")
+  let assert Ok(registry.Done) = database.move(store, record, 3, 0, "ann")
+  let single = database.fresh()
+  let assert Ok([#(found, version)]) =
+    labelled(
+      store,
+      [record.scope],
+      [#(single.scope, single.name)],
+      "production",
+    )
+  assert found == record
+  assert #(version.number, version.state, version.sha256)
+    == #(3, registry.Published, database.digest("text"))
 }
