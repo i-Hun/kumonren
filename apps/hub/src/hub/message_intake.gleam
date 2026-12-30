@@ -9,14 +9,13 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import hub/private_input
 import hub/purpose
 import hub/stored_model
-import hub/wiki_extract
 import hub/working_scope
 import identity
 import mattermost_rooms as rooms
 import pog
-import session_activity
 import session_queue
 import sessions
 import storage
@@ -26,7 +25,6 @@ import task_stuck
 import trigger_loops
 import trigger_wakes
 import triggers
-import wiki_collection
 
 pub type Selection {
   /// Internal automation only.
@@ -104,7 +102,7 @@ pub fn accept(
       Some(False) | None -> Ok(Nil)
     }
   })
-  let #(automated, agent, private_input) = case choice {
+  let #(automated, agent, origin) = case choice {
     Choice(agent:, origin:, ..) -> #(False, agent, origin)
     Automation(_) | Report(..) | Task(..) -> #(True, None, None)
   }
@@ -181,9 +179,18 @@ pub fn accept(
   })
   use _ <- result.try(admit(transaction, session_id))
   use _ <- result.try(check_work(transaction, session_id, receipt, choice.model))
-  use Nil <- result.try(case receipt, private_input {
-    sessions.Accepted(sequence:), Some(origin) ->
-      keep_input(transaction, session_id, sequence, origin)
+  use Nil <- result.try(case receipt, origin {
+    sessions.Accepted(sequence:), Some(input) ->
+      private_input.record(
+        transaction,
+        session_id,
+        sequence,
+        person: input.person,
+        name: input.name,
+        text: input.text,
+        first_party: input.first_party,
+      )
+      |> result.map_error(failed)
     sessions.Replayed(..), _ | sessions.Accepted(..), None -> Ok(Nil)
   })
   use reserved <- result.try(case choice.model, first {
@@ -233,42 +240,6 @@ pub fn accept(
     Task(..) | Choice(..) | Automation(_) -> Ok(Nil)
   }
   |> result.replace(receipt)
-}
-
-fn keep_input(
-  tx: pog.Connection,
-  session_id: String,
-  sequence: Int,
-  origin: Private,
-) -> Result(Nil, sessions.Refusal) {
-  use Nil <- result.try(case origin.first_party {
-    True -> {
-      // Attachment-only messages have no typed prefix in their inbox body.
-      let bytes = case string.trim(origin.text) {
-        "" -> 0
-        _ -> bit_array.from_string(origin.text) |> bit_array.byte_size
-      }
-      session_activity.mark_personal_chat(
-        tx,
-        session_id:,
-        sequence:,
-        author: origin.person,
-        bytes:,
-      )
-      |> result.map_error(failed)
-    }
-    False -> Ok(Nil)
-  })
-  use <- bool.guard(!wiki_extract.safe(origin.text), Ok(Nil))
-  wiki_collection.message(
-    tx,
-    origin.person,
-    session_id,
-    origin.name,
-    sequence,
-    origin.text,
-  )
-  |> result.map_error(failed)
 }
 
 fn check_work(
