@@ -13,6 +13,7 @@ These guides describe the code in this checkout. Published releases may behave d
 - [Commands on a host over SSH](ssh-sandbox.md): keep the sandboxes on one machine of your own.
 - [Move from another platform](import.md): people, conversations, tasks and skills from a file, or an export of Hermes.
 - [Use it](person.md): chat, approvals, files, skills, memory and boards.
+- [Ask an advisor](advisor.md): opt in to a second opinion during a personal chat turn.
 - [Who checks the result](result-check.md): choose how your agent's card is checked.
 - [Plugins](plugins.md): add tools, local MCP servers and hooks to your sandbox.
 - [Skill curator](skill-curator.md): skills that the agent writes and keeps small.

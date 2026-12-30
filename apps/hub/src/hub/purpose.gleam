@@ -27,9 +27,11 @@ pub fn review(
   pin(db, board, "review", session, inherited, "card")
 }
 
+pub const advisor = "advisor"
+
 pub const kinds = [
-  "chat", "card", "subagent", "specialist", "review", "judge", "scheduled",
-  "compaction", "extraction",
+  "chat", "card", "subagent", "specialist", advisor, "review", "judge",
+  "scheduled", "compaction", "extraction",
 ]
 
 pub type Choice {

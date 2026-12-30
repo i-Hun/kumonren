@@ -12,13 +12,14 @@ import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import hub/chain_choice
-import hub/consultation.{type Hop}
+import hub/consultation.{
+  type Hop, type Mode, type Selection, Advisor, Specialist,
+}
 import hub/consultation_fence
 import hub/context.{type Context} as hub
 import hub/held_call.{type Call}
 import hub/model_chain
 import hub/model_choice
-import hub/purpose
 import hub/refused_call
 import hub/reply
 import hub/send_reply
@@ -50,25 +51,33 @@ pub fn run(
   case arguments(call.arguments) {
     Error(_) ->
       send_reply.done("not asked: expected agent and a short question")
-    Ok(#(name, question)) ->
+    Ok(#(name, question, mode)) ->
       case consultation.begin(parent, call.grant, token, right, name) {
         Error(consultation.Denied) -> send_reply.done(denied)
         Error(consultation.Unavailable) -> reply.problem("try_again", 503)
         Ok(hop) ->
-          case consultation.route(context, parent, hop, id) {
-            Error(reason) -> reply.refuse(reason)
-            Ok(#(selected, choice)) ->
+          case consultation.route(context, parent, hop, id, mode) {
+            Error(reason) -> {
+              use <- bool.lazy_guard(
+                mode == Advisor && reason == sessions.ModelUnavailable,
+                fn() { send_reply.done(consultation.advisor_unavailable) },
+              )
+              reply.refuse(reason)
+            }
+            Ok(#(selected, selection)) ->
               case selected.provider {
+                None if mode == Advisor ->
+                  send_reply.done(consultation.advisor_unavailable)
                 None -> reply.problem("provider_not_configured", 503)
                 Some(provider) ->
-                  ask(context, selected, provider, hop, id, question, choice)
+                  ask(context, selected, provider, hop, id, question, selection)
               }
           }
       }
   }
 }
 
-fn arguments(text: String) -> Result(#(String, String), Invalid) {
+fn arguments(text: String) -> Result(#(String, String, Mode), Invalid) {
   let decoder = decode.dict(decode.string, decode.string)
   use fields <- result.try(
     json.parse(text, decoder) |> result.replace_error(Invalid),
@@ -79,16 +88,20 @@ fn arguments(text: String) -> Result(#(String, String), Invalid) {
   use question <- result.try(
     dict.get(fields, "question") |> result.replace_error(Invalid),
   )
+  use mode <- result.try(case dict.get(fields, "mode"), dict.size(fields) {
+    Error(_), 2 -> Ok(Specialist)
+    Ok("advisor"), 3 -> Ok(Advisor)
+    _, _ -> Error(Invalid)
+  })
   use <- bool.guard(
-    dict.size(fields) != 2
-      || bytes(agent) > 200
+    bytes(agent) > 200
       || bytes(question) > max_question_bytes
       || string.trim(question) == ""
       || string.contains(question, "\u{0000}")
       || string.contains(agent, "\u{0000}"),
     Error(Invalid),
   )
-  Ok(#(agent, question))
+  Ok(#(agent, question, mode))
 }
 
 type Invalid {
@@ -125,7 +138,7 @@ fn ask(
   hop: Hop,
   id: String,
   question: String,
-  choice: purpose.Choice,
+  selection: Selection,
 ) -> Response {
   let parent = hop.parent
   let text = input(hop.target.instructions, question)
@@ -139,6 +152,10 @@ fn ask(
       hop.child.written_agent,
       id,
     ))
+  let scope = case selection.mode {
+    Specialist -> scope
+    Advisor -> "advisor:" <> scope
+  }
   let route = models.scoped(context.route, scope, 0)
   use <- bool.lazy_guard(
     bytes(text) + 1024 > context.input_tokens
@@ -151,19 +168,35 @@ fn ask(
     hop,
     id,
     digest,
-    consultation_fence.Asking(choice),
+    selection,
+    consultation_fence.Asking,
     denied,
   )
   let allowed = fn() {
     consultation.live(context, hop)
     && delegation.consultation(context.database, parent.turn_id, id, digest)
     == Ok(delegation.Pending)
+    && consultation.current(context.database, hop.person, selection) == Ok(True)
   }
   let ms = consultation.seconds * 1000
   case models.retry_policy(1, 1, ms, ms) {
     Error(_) -> reply.defect("invalid consultation policy")
     Ok(once) -> {
+      let #(turn_limit_micro, turn_request_limit) = case selection.mode {
+        Specialist -> #(context.turn_limit_micro, context.turn_request_limit)
+        // Leave room for at least the smallest lead continuation.
+        Advisor -> #(
+          context.turn_limit_micro
+            - models.smallest_request_micro(context.answer_route),
+          context.turn_request_limit - 1,
+        )
+      }
       let single = fn() {
+        use <- bool.guard(
+          turn_request_limit < 1,
+          Error(models.TurnRequestsExhausted),
+        )
+        use <- bool.guard(turn_limit_micro < 0, Error(models.TurnLimitReached))
         models.complete(
           context.meter(parent, context.answer_route),
           context.answers,
@@ -178,18 +211,22 @@ fn ask(
           route: context.model,
           input: text,
           image: fn(_) { Error(models.unknown_image) },
-          turn_limit_micro: context.turn_limit_micro,
-          turn_request_limit: context.turn_request_limit,
+          turn_limit_micro:,
+          turn_request_limit:,
           show: None,
           spare: None,
           // Never advance even an abandoned send to a second paid id.
           go_on: fn() { False },
         )
       }
+      let finish = finish(context, hop, id, digest, selection, _)
+      use <- bool.lazy_guard(selection.mode == Advisor, fn() {
+        finish(single() |> result.map_error(model_chain.Refused))
+      })
       use chain <- chain_choice.chained(
         context,
         True,
-        Some(#("person/" <> hop.person, "specialist", choice.source)),
+        Some(#("person/" <> hop.person, "specialist", selection.choice.source)),
       )
       let asked =
         model_chain.Ask(
@@ -214,40 +251,55 @@ fn ask(
           },
           waiting: model_chain.Later,
         )
-      case model_chain.run(context, chain, asked, single) {
-        Error(model_chain.Stopped(response)) -> response
-        Error(model_chain.Cooling) | Error(model_chain.Exhausted) ->
-          send_reply.done(
-            "no answer: every model for this agent is cooling, ask again later",
-          )
-        Error(model_chain.NoRoute) ->
-          send_reply.done("no answer: no model can take this question")
-        Error(model_chain.Refused(refusal)) -> refused(context, parent, refusal)
-        Ok(completion) -> {
-          use <- bool.lazy_guard(completion.model != completion.route, fn() {
-            mismatch(context, hop)
+      finish(model_chain.run(context, chain, asked, single))
+    }
+  }
+}
+
+fn finish(
+  context: Context,
+  hop: Hop,
+  id: String,
+  digest: String,
+  selection: Selection,
+  completed: Result(models.Completion, model_chain.Halt),
+) -> Response {
+  case completed {
+    Error(model_chain.Stopped(response)) -> response
+    Error(model_chain.Cooling) | Error(model_chain.Exhausted) ->
+      send_reply.done(
+        "no answer: every model for this agent is cooling, ask again later",
+      )
+    Error(model_chain.NoRoute) ->
+      send_reply.done("no answer: no model can take this question")
+    Error(model_chain.Refused(refusal)) -> refused(context, hop.parent, refusal)
+    Ok(completion) -> {
+      use <- bool.lazy_guard(completion.model != completion.route, fn() {
+        case selection.mode {
+          Specialist -> mismatch(context, hop)
+          Advisor -> send_reply.done("no answer: unexpected model")
+        }
+      })
+      use <- bool.lazy_guard(
+        option.is_some(completion.save_failure),
+        send_reply.unknown,
+      )
+      case completion.billing {
+        models.Held(..) -> send_reply.done("no answer: usage not settled")
+        models.Charged(_) -> {
+          use <- bool.lazy_guard(!consultation.live(context, hop), fn() {
+            send_reply.done(denied)
           })
-          use <- bool.lazy_guard(
-            option.is_some(completion.save_failure),
-            send_reply.unknown,
+          use <- consultation_fence.run(
+            context,
+            hop,
+            id,
+            digest,
+            selection,
+            consultation_fence.Answering,
+            denied,
           )
-          case completion.billing {
-            models.Held(..) -> send_reply.done("no answer: usage not settled")
-            models.Charged(_) -> {
-              use <- bool.lazy_guard(!consultation.live(context, hop), fn() {
-                send_reply.done(denied)
-              })
-              use <- consultation_fence.run(
-                context,
-                hop,
-                id,
-                digest,
-                consultation_fence.Answering,
-                denied,
-              )
-              answer(completion.output)
-            }
-          }
+          answer(completion.output)
         }
       }
     }

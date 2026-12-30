@@ -248,7 +248,7 @@ jobs:
           elixir-version: ${{ needs.rules.outputs.elixir }}
           gleam-version: ${{ needs.rules.outputs.gleam }}
           rebar3-version: "3"
-      - name: Deliver live text to browsers on a second hub, including a missed notification
+      - name: Check same-turn advice and deliver live text across hubs
         timeout-minutes: 15
         env:
           DATABASE_URL: postgres://postgres:${{ github.run_id }}@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
@@ -256,6 +256,8 @@ jobs:
           scripts/migrate.sh
           (cd apps/hub && gleam export erlang-shipment)
           (cd apps/engine && gleam export erlang-shipment)
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE advisor_scenario TEMPLATE postgres'
+          DATABASE_URL="${DATABASE_URL%/*}/advisor_scenario" python3 test/scenarios/advisor/run.py
           python3 -m venv "$RUNNER_TEMP/readers"
           source "$RUNNER_TEMP/readers/bin/activate"
           python -m pip install playwright==1.66.1

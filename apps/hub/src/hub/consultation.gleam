@@ -17,12 +17,32 @@ import hub/split_guard
 import hub/turn_access
 import hub/written_agent
 import identity
+import pog
 import rights
 import sessions
 import skill_hub
 import storage
+import task_models
 
 pub const seconds = 60
+
+pub const advisor_unavailable = "not asked: advisor model unavailable"
+
+pub type Mode {
+  Specialist
+  Advisor
+}
+
+pub type Selection {
+  Selection(mode: Mode, choice: purpose.Choice)
+}
+
+pub fn kind(mode: Mode) -> String {
+  case mode {
+    Specialist -> "specialist"
+    Advisor -> purpose.advisor
+  }
+}
 
 pub type Target {
   Target(address: Address, version: Int, instructions: String)
@@ -103,20 +123,87 @@ pub fn route(
   parent: Context,
   hop: Hop,
   id: String,
-) -> Result(#(Context, purpose.Choice), sessions.Refusal) {
-  use choice <- result.try(purpose.pin(
-    catalogue.database,
-    "person/" <> hop.person,
-    "specialist",
-    id,
-    parent.model,
-    "lead",
-  ))
+  mode: Mode,
+) -> Result(#(Context, Selection), sessions.Refusal) {
+  let db = catalogue.database
+  let scope = "person/" <> hop.person
+  use choice <- result.try(case mode {
+    Specialist -> purpose.pin(db, scope, kind(mode), id, parent.model, "lead")
+    Advisor -> {
+      use setting <- result.try(explicit(db, scope))
+      use choice <- result.try(option.to_result(
+        setting,
+        sessions.ModelUnavailable,
+      ))
+      use previous <- result.try(
+        task_models.pinned(db, scope, kind(mode), id)
+        |> result.map_error(purpose.refused),
+      )
+      use <- bool.guard(
+        option.is_some(previous)
+          && previous != Some(#(choice.model, choice.source)),
+        Error(sessions.ModelUnavailable),
+      )
+      Ok(choice)
+    }
+  })
   use selected <- result.map(
     model_choice.scoped(catalogue, choice.model)
     |> option.to_result(sessions.ModelUnavailable),
   )
-  #(split_guard.budget(selected, parent), choice)
+  #(split_guard.budget(selected, parent), Selection(mode, choice))
+}
+
+fn explicit(
+  db: pog.Connection,
+  scope: String,
+) -> Result(option.Option(purpose.Choice), sessions.Refusal) {
+  use settings <- result.map(
+    task_models.purposes(db, scope) |> result.map_error(purpose.refused),
+  )
+  purpose.configured(settings, purpose.advisor)
+}
+
+/// A saved answer is not authority to use a model the person has since changed.
+pub fn current(
+  db: pog.Connection,
+  person: String,
+  selection: Selection,
+) -> Result(Bool, sessions.Refusal) {
+  case selection.mode {
+    Specialist -> Ok(True)
+    Advisor -> {
+      use chosen <- result.map(explicit(db, "person/" <> person))
+      chosen == Some(selection.choice)
+    }
+  }
+}
+
+/// Freeze an advisor choice in the receipt transaction, even on a racing replay.
+pub fn freeze(
+  db: pog.Connection,
+  scope: String,
+  id: String,
+  selection: Selection,
+) -> Result(Bool, sessions.Refusal) {
+  case selection.mode {
+    Specialist -> Ok(True)
+    Advisor -> {
+      let choice = selection.choice
+      use pinned <- result.map(
+        task_models.pin(
+          db,
+          scope,
+          purpose.advisor,
+          id,
+          choice.model,
+          choice.source,
+        )
+        |> result.map_error(purpose.refused),
+      )
+      pinned == #(choice.model, choice.source)
+    }
+  }
 }
 
 /// The agent named by the signed parent must still be usable. A written
