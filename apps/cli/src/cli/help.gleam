@@ -23,6 +23,9 @@ pub const text =
   kumonren setup                       connect a model and a chat, step by step
     [--non-interactive] [--provider openai|openrouter|anthropic|ollama|compatible|chatgpt]
     [--url U] [--model M] [--chat mattermost|slack|telegram|none] [--chat-url U]
+  kumonren setup --team --target compose|helm --output DIR [--non-interactive]
+                                       prepare a team deployment without a hub
+  kumonren setup check [--output DIR]   read team setup status, without changes
   kumonren chatgpt DIR                 use your ChatGPT plan, on your own computer
   kumonren chatgpt logout DIR          end that sign-in and delete its tokens
 
@@ -58,6 +61,9 @@ A provider environment key is used only at that provider's HTTPS origin.
 With --non-interactive a found key is used only when --provider names it.
 For a hosted provider at another address, set KUMONREN_SETUP_KEY even when
 running interactively.
+
+Team setup never applies a deployment. See docs/guide/team-setup.md for required
+settings, per-secret _FILE inputs, and the exact startup and sign-in steps.
 
 Exit codes
   0  done; after send and follow, the turn has an answer

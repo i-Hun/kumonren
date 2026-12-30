@@ -46,6 +46,7 @@ pub fn calls(subject: Calls) -> List(String) {
 pub fn store(calls: Calls) -> ports.Store {
   ports.Store(
     use_attempt: fn(_) { done(calls, "use_attempt", ports.FirstReturn) },
+    forget_expired_sessions: fn() { Ok(Nil) },
     start_session: fn(new, _) {
       let ports.NewPerson(id:, issuer:, subject:, name:, ..) = new
       done(
@@ -113,5 +114,10 @@ pub fn provider(
 }
 
 pub fn confirmed(refresh_token: Option(String)) -> ports.Confirmed {
-  ports.Confirmed(subject: person.subject, name: "Ada", refresh_token:)
+  ports.Confirmed(
+    subject: person.subject,
+    name: "Ada",
+    verified_email: None,
+    refresh_token:,
+  )
 }

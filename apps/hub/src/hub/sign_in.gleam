@@ -132,13 +132,15 @@ fn finish_sign_in(
       attempt:,
       state:,
       code:,
+      open: fn(named, start) {
+        first_administrator.at_sign_in(
+          context.database,
+          context.people,
+          named,
+          start,
+        )
+      },
     )
-    |> result.try(first_administrator.at_sign_in(
-      context.database,
-      context.people,
-      context.door,
-      _,
-    ))
   }
   case outcome {
     Ok(signed_in) -> signed(signed_in)

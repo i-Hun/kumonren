@@ -55,6 +55,8 @@ pub type Store {
   Store(
     /// Spends the attempt of a sign-in that came back.
     use_attempt: fn(String) -> Result(Return, StoreError),
+    /// Reaps old sessions before the sign-in transaction takes a person lock.
+    forget_expired_sessions: fn() -> Result(Nil, StoreError),
     /// Writes the person and the session together. Only an admitted person gets a
     /// session; whoever has to wait is written all the same.
     start_session: fn(NewPerson, NewSession) -> Result(Start, StoreError),
@@ -156,12 +158,12 @@ pub type Known {
 
 /// What the provider says after a sign-in or a refresh. `name` may be empty.
 pub type Confirmed {
-  Confirmed(subject: String, name: String, refresh_token: Option(String))
-}
-
-/// What was learnt about a person could not be kept.
-pub type Unrecorded {
-  Unrecorded
+  Confirmed(
+    subject: String,
+    name: String,
+    verified_email: Option(String),
+    refresh_token: Option(String),
+  )
 }
 
 /// Only `Denied` says something about the person.

@@ -1,6 +1,38 @@
 import cli/command
 import gleam/option.{None, Some}
 
+pub fn team_setup_takes_a_target_and_output_without_a_team_name_test() -> Nil {
+  let assert Ok(_) =
+    command.parse([
+      "setup", "--team", "--target", "compose", "--output", "./team",
+      "--non-interactive",
+    ])
+  assert command.parse([
+      "setup",
+      "--team",
+      "--target",
+      "unknown",
+      "--output",
+      "x",
+    ])
+    == Error(command.WrongArguments("setup"))
+  assert command.parse(["setup", "--team", "--output", "x"])
+    == Error(command.WrongArguments("setup"))
+  assert command.parse(["setup", "--team", "--target", "helm"])
+    == Error(command.WrongArguments("setup"))
+  assert command.parse(["setup", "--output", "x"])
+    == Error(command.WrongArguments("setup"))
+}
+
+pub fn setup_check_can_read_an_output_directory_or_the_signed_in_hub_test() -> Nil {
+  let assert Ok(_) = command.parse(["setup", "check"])
+  let assert Ok(_) = command.parse(["setup", "check", "--output", "./team"])
+  assert command.parse(["setup", "check", "--team"])
+    == Error(command.WrongArguments("setup"))
+  assert command.parse(["setup", "check", "--model", "m"])
+    == Error(command.WrongArguments("setup"))
+}
+
 pub fn a_message_is_read_with_its_options_test() -> Nil {
   assert command.parse(["send", "orders", "Which", "are", "late?"])
     == Ok(command.Send(

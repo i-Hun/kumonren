@@ -51,6 +51,10 @@ pub fn run(command: Command) -> exit.Code {
       use hub <- connected
       Ok(setup_command.run(hub, wizard))
     }
+    command.TeamSetup(target, directory, wizard) ->
+      setup_command.run_team(target, directory, wizard)
+    command.SetupCheck(Some(directory)) -> setup_command.check_local(directory)
+    command.SetupCheck(None) -> connected(setup_command.check_live)
     command.Machine(url) -> machine.run(url)
     command.Chatgpt(directory) -> chatgpt.run(directory)
     command.ChatgptSignOut(directory) -> chatgpt.run_sign_out(directory)

@@ -1,55 +1,84 @@
 //// The setup with the real terminal, computer and hub.
 
 import cli/chatgpt
-import cli/command.{type Wizard}
+import cli/command.{type Target, type Wizard}
 import cli/config
 import cli/exit
 import cli/hub.{type Hub}
 import cli/setup/flow
+import cli/setup/model_catalog
+import cli/setup/team
+import cli/setup/team_input
+import cli/setup/team_status
 import cli/setup/world.{
-  type Unlisted, type Why, type World, Plan, Terminal, Unlisted, Untyped, Why,
-  World,
+  type Terminal, type Why, type World, Plan, Terminal, Untyped, Why, World,
 }
 import cli/submit
 import cli/view
 import ffi
-import gleam/bit_array
-import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/io
-import gleam/json
 import gleam/option.{None, Some}
 import gleam/result
 import input
 import simplifile
 
-const list_ms = 5000
-
 pub fn run(hub: Hub, wizard: Wizard) -> exit.Code {
   flow.run(world(hub), wizard)
+}
+
+pub fn run_team(target: Target, output: String, wizard: Wizard) -> exit.Code {
+  let inputs =
+    team_input.Inputs(config.variable, terminal(), wizard.interactive)
+  team.run(inputs, target, output, wizard)
+}
+
+pub fn check_local(directory: String) -> exit.Code {
+  case team_status.local(directory) {
+    Ok(status) -> {
+      team_status.show(terminal(), status)
+      exit.Success
+    }
+    Error(problem) -> {
+      io.println_error(team_input.describe(problem))
+      exit.Usage
+    }
+  }
+}
+
+pub fn check_live(hub: Hub) -> Result(exit.Code, hub.Failure) {
+  use status <- result.map(team_status.live(hub))
+  team_status.show(terminal(), status)
+  exit.Success
+}
+
+fn terminal() -> Terminal {
+  Terminal(
+    say: fn(text) { io.println(view.clean(text)) },
+    ask: fn(prompt) {
+      input.input(prompt: view.clean(prompt)) |> result.replace_error(Untyped)
+    },
+    // A terminal that cannot hide the line is not asked for a secret.
+    secret: fn(prompt) {
+      ffi.read_secret(prompt)
+      |> result.map_error(fn(_) {
+        io.println(
+          "This terminal cannot hide what you type: set the secret in the environment (see `kumonren help`).",
+        )
+        Untyped
+      })
+    },
+  )
 }
 
 fn world(hub: Hub) -> World {
   World(
     hub:,
-    terminal: Terminal(
-      say: fn(text) { io.println(view.clean(text)) },
-      ask: fn(prompt) {
-        input.input(prompt: view.clean(prompt)) |> result.replace_error(Untyped)
-      },
-      // A terminal that cannot hide the line is not asked for a secret.
-      secret: fn(prompt) {
-        ffi.read_secret(prompt)
-        |> result.map_error(fn(_) {
-          io.println(
-            "This terminal cannot hide what you type: set the secret in the environment (see `kumonren help`).",
-          )
-          Untyped
-        })
-      },
-    ),
+    terminal: terminal(),
     environment: config.variable,
-    models:,
+    models: fn(url, headers) {
+      model_catalog.discover(ffi.trust.system, url, headers)
+    },
     pause: fn() { process.sleep(1000) },
     plan: Plan(
       directory: config.variable("KUMONREN_CHATGPT_DIR"),
@@ -68,31 +97,6 @@ fn world(hub: Hub) -> World {
     ),
     send: fn(text) { send(hub, text) },
   )
-}
-
-fn models(
-  url: String,
-  headers: List(#(String, String)),
-) -> Result(List(String), Unlisted) {
-  let reply =
-    ffi.http_request(
-      ffi.HttpGet,
-      url: config.without_slash(url) <> "/models",
-      headers:,
-      timeout_ms: list_ms,
-    )
-  case reply {
-    Ok(#(200, _, bytes)) -> {
-      let ids = decode.list(decode.at(["id"], decode.string))
-      bit_array.to_string(bytes)
-      |> result.replace_error(Unlisted)
-      |> result.try(fn(text) {
-        json.parse(text, decode.at(["data"], ids))
-        |> result.replace_error(Unlisted)
-      })
-    }
-    _ -> Error(Unlisted)
-  }
 }
 
 /// The host script reads this file when the run has ended.
