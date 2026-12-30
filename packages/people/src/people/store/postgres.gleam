@@ -25,10 +25,8 @@ pub fn store(
 ) -> ports.Store {
   ports.Store(
     use_attempt: use_attempt(database, _),
+    forget_expired_sessions: fn() { database.together(scope, forget_sessions) },
     start_session: fn(person, session) {
-      // Not in the transaction below: everybody else locks a person first and
-      // the sessions after that.
-      use _ <- result.try(database.together(scope, forget_sessions))
       use transaction <- database.together(scope)
       start_session(transaction, person, session)
     },

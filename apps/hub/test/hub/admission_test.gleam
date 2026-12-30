@@ -84,7 +84,10 @@ pub fn the_named_person_becomes_the_first_administrator_test() -> Nil {
   let local = people.local_user.id
   let assert Ok(_) = rights.first_administrator(store, person: local)
   let subject = api_session_support.fresh_subject()
-  let door = people.ApprovedOnly(first_administrator: Some(subject))
+  let door =
+    people.ApprovedOnly(
+      first_administrator: Some(people.AdministratorSubject(subject)),
+    )
   let context = Context(..support.hub(database, None), door:)
   assert enters(sign_in(context, subject))
   let id = found(database, subject).person.id
@@ -102,7 +105,10 @@ pub fn the_named_person_becomes_the_first_administrator_test() -> Nil {
 pub fn nobody_but_the_named_person_gets_a_role_test() -> Nil {
   use database <- support.with_database
   let subject = api_session_support.fresh_subject()
-  let door = people.Everybody(first_administrator: Some(subject))
+  let door =
+    people.Everybody(
+      first_administrator: Some(people.AdministratorSubject(subject)),
+    )
   let context = Context(..support.hub(database, None), door:)
   let other = api_session_support.fresh_subject()
   assert enters(sign_in(context, other))
@@ -123,7 +129,10 @@ pub fn an_administrator_who_is_there_stays_the_only_one_test() -> Nil {
   let kept = roles_of(database, local)
   assert list.contains(kept, #("team/" <> team, local, "member"))
   let subject = api_session_support.fresh_subject()
-  let door = people.Everybody(first_administrator: Some(subject))
+  let door =
+    people.Everybody(
+      first_administrator: Some(people.AdministratorSubject(subject)),
+    )
   assert enters(sign_in(Context(..support.hub(database, None), door:), subject))
   assert roles_of(database, found(database, subject).person.id) == []
   assert administers(database, admin)
@@ -134,7 +143,10 @@ pub fn an_administrator_who_is_there_stays_the_only_one_test() -> Nil {
 pub fn an_appointment_without_an_answer_ends_the_session_test() -> Nil {
   use database <- support.with_database
   let subject = api_session_support.fresh_subject()
-  let door = people.Everybody(first_administrator: Some(subject))
+  let door =
+    people.Everybody(
+      first_administrator: Some(people.AdministratorSubject(subject)),
+    )
   use broken <- openapi_broken.database_away(
     Context(..support.hub(database, None), door:),
   )
@@ -154,7 +166,10 @@ pub fn an_appointment_without_an_answer_ends_the_session_test() -> Nil {
 pub fn a_defect_of_an_appointment_is_no_lost_answer_test() -> Nil {
   use database <- support.with_database
   let subject = api_session_support.fresh_subject()
-  let door = people.Everybody(first_administrator: Some(subject))
+  let door =
+    people.Everybody(
+      first_administrator: Some(people.AdministratorSubject(subject)),
+    )
   use broken <- openapi_broken.database_defect(
     Context(..support.hub(database, None), door:),
   )
@@ -292,7 +307,10 @@ pub fn the_grant_is_asked_for_only_after_the_appointment_test() -> Nil {
     Context(..context, mattermost: Some(Mattermost(store, http)))
   }
   let subject = api_session_support.fresh_subject()
-  let door = people.Everybody(first_administrator: Some(subject))
+  let door =
+    people.Everybody(
+      first_administrator: Some(people.AdministratorSubject(subject)),
+    )
   use broken <- openapi_broken.database_away(
     Context(..support.hub(database, None), door:),
   )

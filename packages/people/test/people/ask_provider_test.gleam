@@ -32,7 +32,7 @@ const ada =
     grant: ports.Given,
     before: None,
     provider: Some(fake.issuer),
-    answer: Ok(ports.Confirmed("subject-1", "Ada", Some("token-2"))),
+    answer: Ok(ports.Confirmed("subject-1", "Ada", None, Some("token-2"))),
   )
 
 type Outcome {

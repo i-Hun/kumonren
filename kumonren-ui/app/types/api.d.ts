@@ -78,6 +78,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/setup/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read which team setup steps were skipped or not checked. Only administrators can read this deployment status. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The wizard's recorded status, not a live health check. It contains no settings or secrets. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            skipped: ("chat" | "public_address")[];
+                            /** @description The wizard did not test an actual sign-in. This does not mean sign-in is unavailable. */
+                            not_checked: "sign_in"[];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden: not an administrator. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden";
+                        };
+                    };
+                };
+                /** @description not_available: no guided team setup status on this installation. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_available";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/setup/check": {
         parameters: {
             query?: never;
@@ -1982,6 +2049,8 @@ export interface paths {
                             speech?: boolean;
                             /** @description Whether GET /api/v1/setup is available to this caller on this installation. */
                             setup_available: boolean;
+                            /** @description Whether GET /api/v1/setup/status is available to this caller on this installation. */
+                            team_setup_available: boolean;
                             /** @description Whether GET /api/v1/version is available to this caller on this installation. */
                             version_available: boolean;
                         };

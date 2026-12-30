@@ -6,7 +6,7 @@
 
 import agent_loop/ports
 import agent_loop/tools
-import gleam/option.{type Option}
+import gleam/option.{type Option, None, Some}
 import gleam/set.{type Set}
 
 /// One line of the journal. The transcript is every `Said` in order.
@@ -69,6 +69,13 @@ pub type KeyedResume {
   )
 }
 
+pub fn matches_keyed(keyed: Option(KeyedResume), call: ports.ToolCall) -> Bool {
+  case keyed {
+    Some(resume) -> resume.matches(call)
+    None -> False
+  }
+}
+
 /// All that a turn needs from outside. The loop itself has no clock and no
 /// network.
 pub type Ports {
@@ -79,13 +86,34 @@ pub type Ports {
     record: fn(Int, List(Entry), List(#(Int, String))) ->
       Result(Nil, ports.PortError),
     execute: fn(List(ports.ToolCall)) -> List(tools.ToolReport),
-    /// The separate lookup for a keyed foreground command that was dispatched
+    /// The separate lookup for a keyed exclusive call that was dispatched
     /// before re-entry. The flag says whether a prior dispatch is still open.
     resume_keyed: Option(KeyedResume),
     control: fn() -> Control,
     steering: fn() -> Result(List(#(Int, String)), ports.PortError),
     steer_policy: SteerPolicy,
   )
+}
+
+pub fn with_additional_keyed_resume(
+  ports: Ports,
+  matches matches: fn(ports.ToolCall) -> Bool,
+  resume resume: fn(ports.ToolCall, Bool) -> List(tools.ToolReport),
+) -> Ports {
+  let lookup = case ports.resume_keyed {
+    None -> KeyedResume(matches:, run: resume)
+    Some(prior) ->
+      KeyedResume(
+        matches: fn(call) { prior.matches(call) || matches(call) },
+        run: fn(call, started) {
+          case prior.matches(call) {
+            True -> prior.run(call, started)
+            False -> resume(call, started)
+          }
+        },
+      )
+  }
+  Ports(..ports, resume_keyed: Some(lookup))
 }
 
 /// What happens to the calls of a reply that did not start yet when a person

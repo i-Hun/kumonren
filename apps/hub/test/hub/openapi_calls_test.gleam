@@ -218,6 +218,7 @@ fn walk(wanted: Area) -> Nil {
     Installation ->
       case of.path {
         "/api/v1/version" -> openapi_setup_calls.version(of)
+        "/api/v1/setup/status" -> openapi_setup_calls.team_status(of)
         _ -> openapi_setup_calls.setup_operation(of)
       }
     Conversations | Rest -> other_operation(of)
