@@ -101,7 +101,7 @@ pub fn a_list_names_the_objects_test() -> Nil {
       <> "<Key>a-1</Key><Size>4</Size></Contents><Contents><Size>4</Size>"
       <> "<Key>b-2</Key></Contents></ListBucketResult>",
   )
-  assert bucket.list("") == Ok(["a-1", "b-2"])
+  assert bucket.list("") == Ok(ports.RootPage(["a-1", "b-2"]))
   let assert Ok(#(Get, "/kumonren?list-type=2&max-keys=1000", _, _)) =
     process.receive(got, 0)
   let assert Ok(_) = bucket.list("b-2")

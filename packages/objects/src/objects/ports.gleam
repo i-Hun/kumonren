@@ -11,6 +11,13 @@ pub type Failure {
   Defect(detail: String)
 }
 
+/// Root listings use the last managed name as the next starting point.
+/// Scoped listings have a server-supplied cursor even if no managed name fits.
+pub type Page {
+  RootPage(names: List(String))
+  ScopedPage(names: List(String), next: Option(String))
+}
+
 /// Where the objects are.
 pub type Bucket {
   Bucket(
@@ -19,9 +26,8 @@ pub type Bucket {
     get: fn(String) -> Result(Option(BitArray), Failure),
     /// `Ok` also when there was none.
     delete: fn(String) -> Result(Nil, Failure),
-    /// Up to a thousand names after this one, in the order of the alphabet. An
-    /// empty list only when there are none.
-    list: fn(String) -> Result(List(String), Failure),
+    /// One physical page. An empty cursor starts the listing.
+    list: fn(String) -> Result(Page, Failure),
     /// Whether the key may do all of that. It answers soon.
     check: fn() -> Result(Nil, Failure),
     /// The bucket before this one, while objects may still be only there.

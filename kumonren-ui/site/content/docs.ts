@@ -43,6 +43,7 @@ const publicFiles = [
   'docs/guide/install.md',
   'docs/guide/local-project.md',
   'docs/guide/machines.md',
+  'docs/guide/object-storage.md',
   'docs/guide/operator.md',
   'docs/guide/person.md',
   'docs/guide/personal-review.md',

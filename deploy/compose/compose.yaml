@@ -28,14 +28,8 @@ services:
       postgres:
         condition: service_healthy
 
-  # The S3 server for files and images, for a trial on one computer. For a
-  # real one put KUMONREN_S3_URL and the other four of the hub into .env and run
-  # up.sh: the hub uses it at once and starts to copy the rest within the hour. When
-  #   docker compose exec hub /app/entrypoint.sh run bucket
-  # says that the bucket has all objects, put an empty KUMONREN_S3_OLD_URL= into
-  # .env and run up.sh. Nobody uses this one then, and it can lose its data:
-  #   docker compose rm --stop --force garage && docker volume rm kumonren_garage
-  # up.sh starts it again, empty and idle.
+  # The bundled S3 server for files and images. For external storage and moves,
+  # see docs/guide/install.md#object-storage.
   # Someone else's service, AGPL-3.0: garagehq.deuxfleurs.fr.
   garage:
     image: dxflrs/garage:v2.6.0@sha256:4b5a318fc9fe2fbec5d3af590eeafe05d83492e6411266fa0b9e215c20264013
@@ -100,9 +94,12 @@ services:
       KUMONREN_S3_BUCKET: ${KUMONREN_S3_BUCKET:-kumonren}
       KUMONREN_S3_ACCESS_KEY: ${KUMONREN_S3_ACCESS_KEY:-GK6b756d6f6e72656e2d67617261676531}
       KUMONREN_S3_SECRET_KEY: ${KUMONREN_S3_SECRET_KEY:-${KUMONREN_GARAGE_KEY:?run up.sh}}
-      # From here the hub copies the files to the one above. The same one is none.
-      # When you leave a real server, its five settings go here.
-      KUMONREN_S3_OLD_URL: ${KUMONREN_S3_OLD_URL-http://garage:3900}
+      KUMONREN_S3_PREFIX: ${KUMONREN_S3_PREFIX:-}
+      # Unset and explicitly empty are different for the old location.
+      KUMONREN_S3_OLD_PREFIX:
+      KUMONREN_S3_OLD_URL:
+      # Legacy automatic migration from the bundled root on unscoped installs.
+      KUMONREN_S3_DEFAULT_OLD_URL: http://garage:3900
       KUMONREN_S3_OLD_REGION: ${KUMONREN_S3_OLD_REGION:-garage}
       KUMONREN_S3_OLD_BUCKET: ${KUMONREN_S3_OLD_BUCKET:-kumonren}
       KUMONREN_S3_OLD_ACCESS_KEY: ${KUMONREN_S3_OLD_ACCESS_KEY:-GK6b756d6f6e72656e2d67617261676531}

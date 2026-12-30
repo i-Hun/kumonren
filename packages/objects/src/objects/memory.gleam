@@ -31,7 +31,7 @@ pub fn bucket() -> Bucket {
     put: fn(name, content) { ask(inbox, Put(name, content, _)) },
     get: fn(name) { ask(inbox, Get(name, _)) },
     delete: fn(name) { ask(inbox, Delete(name, _)) },
-    list: fn(after) { ask(inbox, List(after, _)) },
+    list: fn(after) { ask(inbox, List(after, _)) |> result.map(ports.RootPage) },
     check: fn() { Ok(Nil) },
     earlier: None,
   )

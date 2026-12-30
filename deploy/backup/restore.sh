@@ -54,13 +54,21 @@ restore_disks() { # NAME...: the sandboxes of the restored database
   done
 }
 
-# Only what the restored database knows, and only into an empty bucket: anything
-# else would stay there for ever.
+# Only what the restored database knows, and only into an empty destination:
+# even a foreign key below the prefix would stay there for ever.
 restore_objects() {
-  local name names found count=0
+  local name names found count=0 destination="the bucket" list=()
   open_bucket restored_shell
-  found="$(bucket "$S3_URL/$S3_BUCKET?list-type=2&max-keys=1")" || fail "the bucket does not answer"
-  [[ $found != *'<Key>'* ]] || fail "the bucket $S3_BUCKET holds objects already: give an empty one"
+  if [ -n "$S3_PREFIX" ]; then
+    list=(--get --data-urlencode "prefix=$S3_PREFIX/")
+    destination="the prefix $S3_PREFIX/ in bucket"
+  fi
+  found="$(bucket "${list[@]}" "$S3_URL/$S3_BUCKET?list-type=2&max-keys=1&encoding-type=url")" ||
+    fail "$destination $S3_BUCKET does not answer"
+  [[ $found == *'<ListBucketResult'* && $found == *'</ListBucketResult>'* ]] ||
+    fail "$destination $S3_BUCKET did not return an S3 listing"
+  [[ $found != *'<Contents'* && $found != *'<Key>'* ]] ||
+    fail "$destination $S3_BUCKET holds objects already: give an empty one"
   names="$(restored_command objects)" || fail "the hub does not name the objects"
   while IFS= read -r name; do
     [ -n "$name" ] || continue
@@ -68,7 +76,7 @@ restore_objects() {
     [ -f "$backup/objects/$name" ] || fail "object $name is not in the backup"
     # The server compares the digest.
     bucket -o /dev/null -T "$backup/objects/$name" -H "x-amz-content-sha256: ${name%%-*}" \
-      "$S3_URL/$S3_BUCKET/$name" </dev/null || fail "object $name was not restored"
+      "$S3_OBJECT_URL$name" </dev/null || fail "object $name was not restored"
     count=$((count + 1))
   done <<<"$names"
   echo "objects: $count restored"

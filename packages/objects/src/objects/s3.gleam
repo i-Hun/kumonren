@@ -13,7 +13,8 @@ import gleam/string
 import gleam/time/calendar
 import gleam/time/timestamp
 import gleam/uri
-import objects/ports.{type Bucket, type Failure, Bucket}
+import objects/ports.{type Bucket, type Failure, type Page, Bucket}
+import objects/s3_listing
 import objects/signature
 
 /// Enough for the largest object over a slow line.
@@ -28,6 +29,7 @@ pub opaque type Settings {
     url: String,
     host: String,
     bucket: String,
+    directory: String,
     key: signature.Key,
     timeout_ms: Int,
   )
@@ -43,6 +45,7 @@ pub type Invalid {
   InvalidBucket
   InvalidAccessKey
   InvalidSecretKey
+  InvalidPrefix
 }
 
 /// Gives the first setting that no server could take.
@@ -59,7 +62,33 @@ pub fn settings(
   use <- bool.guard(!is_word(access_key), Error(InvalidAccessKey))
   use <- bool.guard(string.is_empty(secret_key), Error(InvalidSecretKey))
   let key = signature.Key(region:, id: access_key, secret: secret_key)
-  Ok(Settings(url:, host:, bucket:, key:, timeout_ms:))
+  Ok(Settings(url:, host:, bucket:, directory: "", key:, timeout_ms:))
+}
+
+pub fn with_prefix(
+  settings: Settings,
+  prefix: String,
+) -> Result(Settings, Invalid) {
+  case prefix {
+    "" -> Ok(Settings(..settings, directory: ""))
+    _ -> {
+      use <- bool.guard(
+        !list.all(string.split(prefix, "/"), is_segment),
+        Error(InvalidPrefix),
+      )
+      Ok(Settings(..settings, directory: prefix <> "/"))
+    }
+  }
+}
+
+fn is_segment(segment: String) -> Bool {
+  segment != ""
+  && segment != "."
+  && segment != ".."
+  && list.all(string.to_graphemes(segment), string.contains(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~",
+    _,
+  ))
 }
 
 /// The host as the client writes it into the header: with a port only when it
@@ -97,9 +126,11 @@ fn is_word(text: String) -> Bool {
   }
 }
 
-/// Whether both are the same bucket at the same address, whatever the keys are.
+/// Whether both name the same location, whatever the credentials are.
 pub fn is_same(one: Settings, other: Settings) -> Bool {
-  one.url == other.url && one.bucket == other.bucket
+  one.url == other.url
+  && one.bucket == other.bucket
+  && one.directory == other.directory
 }
 
 /// The bucket behind these settings.
@@ -128,15 +159,17 @@ fn put(
   name: String,
   content: BitArray,
 ) -> Result(Nil, Failure) {
+  use path <- result.try(object_path(settings, name))
   let method = ffi.HttpPut("application/octet-stream", content)
-  case send(settings, "PUT", method, "/" <> name, "", content) {
+  case send(settings, "PUT", method, path, "", content) {
     Ok(#(200, _, _)) -> Ok(Nil)
     reply -> Error(failure(reply))
   }
 }
 
 fn get(settings: Settings, name: String) -> Result(Option(BitArray), Failure) {
-  let reply = send(settings, "GET", ffi.HttpGet, "/" <> name, "", <<>>)
+  use path <- result.try(object_path(settings, name))
+  let reply = send(settings, "GET", ffi.HttpGet, path, "", <<>>)
   case reply {
     Ok(#(200, _, content)) -> Ok(Some(content))
     _ -> absent(reply, None)
@@ -144,35 +177,34 @@ fn get(settings: Settings, name: String) -> Result(Option(BitArray), Failure) {
 }
 
 fn delete(settings: Settings, name: String) -> Result(Nil, Failure) {
-  let reply = send(settings, "DELETE", ffi.HttpDelete, "/" <> name, "", <<>>)
+  use path <- result.try(object_path(settings, name))
+  let reply = send(settings, "DELETE", ffi.HttpDelete, path, "", <<>>)
   case reply {
     Ok(#(200, _, _)) | Ok(#(204, _, _)) -> Ok(Nil)
     _ -> absent(reply, Nil)
   }
 }
 
-fn list(settings: Settings, after: String) -> Result(List(String), Failure) {
-  // In the order that the signature asks for.
-  let query = case after {
-    "" -> "list-type=2&max-keys=1000"
-    _ -> "list-type=2&max-keys=1000&start-after=" <> after
-  }
+fn object_path(settings: Settings, name: String) -> Result(String, Failure) {
+  use <- bool.guard(
+    settings.directory != "" && !is_segment(name),
+    Error(ports.Defect("S3: invalid object name")),
+  )
+  Ok("/" <> settings.directory <> name)
+}
+
+fn list(settings: Settings, after: String) -> Result(Page, Failure) {
+  // Query names are in canonical order before signing and transmission.
+  let query = s3_listing.query(settings.directory, after)
   let reply = send(settings, "GET", ffi.HttpGet, "", query, <<>>)
   case reply {
     Ok(#(200, _, body)) ->
       case bit_array.to_string(body) {
-        Ok(text) -> Ok(keys(text))
+        Ok(text) -> s3_listing.page(settings.directory, text)
         Error(Nil) -> Error(ports.Defect("S3: a list that is no text"))
       }
     _ -> Error(failure(reply))
   }
-}
-
-/// The names in the XML of a list. Ours hold no character that XML escapes.
-fn keys(text: String) -> List(String) {
-  use part <- list.filter_map(string.split(text, "<Key>") |> list.drop(1))
-  use #(key, _) <- result.map(string.split_once(part, "</Key>"))
-  key
 }
 
 type Reply =
