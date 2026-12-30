@@ -8,9 +8,11 @@ import hub/reply
 import hub/turn_access
 import wisp.{type Request, type Response}
 
-/// The whole journal, for an engine that takes the turn over.
+/// The whole journal, for the engine holding the claim, including shared turns.
 pub fn read(request: Request, context: Context, turn_id: String) -> Response {
-  use events <- events(request, context, turn_id)
+  use _ <- turn_access.require_key(request)
+  use _ <- turn_access.require_running_or_shared(request, context, turn_id)
+  use events <- events(context, turn_id)
   reply.ok([#("entries", history_wire.journal(events))], 200)
 }
 
@@ -20,18 +22,17 @@ pub fn list_results(
   context: Context,
   turn_id: String,
 ) -> Response {
-  use events <- events(request, context, turn_id)
+  use _ <- turn_access.require_key(request)
+  use _ <- turn_access.require_running(request, context, turn_id)
+  use events <- events(context, turn_id)
   reply.ok([#("results", history_wire.results(events))], 200)
 }
 
 fn events(
-  request: Request,
   context: Context,
   turn_id: String,
   next: fn(List(history.Recorded)) -> Response,
 ) -> Response {
-  use _ <- turn_access.require_key(request)
-  use _ <- turn_access.require_running(request, context, turn_id)
   case history.read_history(context.history, turn_id:) {
     Ok(events) -> next(events)
     Error(refusal) -> history_api.refuse(refusal)

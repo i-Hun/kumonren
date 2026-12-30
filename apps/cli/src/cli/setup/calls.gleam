@@ -2,6 +2,7 @@
 
 import cli/api
 import cli/hub.{type Hub}
+import gleam/bit_array
 import gleam/dynamic/decode.{type Decoder}
 import gleam/json
 import gleam/list
@@ -72,6 +73,42 @@ pub fn save_chat(
   asked(hub, api.SaveChat, body, stored())
 }
 
+pub fn save_langfuse(
+  hub: Hub,
+  url: String,
+  public_key: String,
+  secret_key: String,
+) -> Result(#(Int, String), hub.Failure) {
+  let body =
+    json.object([
+      #("url", json.string(url)),
+      #("public_key", json.string(public_key)),
+      #("secret_key", json.string(secret_key)),
+    ])
+    |> json.to_string
+  use response <- result.try(hub.call(hub, api.SaveLangfuse, body, []))
+  hub.read(response, langfuse_stored(), "the Langfuse settings")
+}
+
+pub fn disable_langfuse(hub: Hub) -> Result(Int, hub.Failure) {
+  use response <- result.try(hub.call(hub, api.DisableLangfuse, "", []))
+  hub.read(response, revision(), "the Langfuse settings")
+}
+
+fn revision() -> Decoder(Int) {
+  use revision <- decode.field("revision", decode.int)
+  decode.success(revision)
+}
+
+fn langfuse_stored() -> Decoder(#(Int, String)) {
+  use revision <- decode.field("revision", decode.int)
+  use trace_id <- decode.field("trace_id", decode.string)
+  case bit_array.base16_decode(trace_id) {
+    Ok(<<id:128>>) if id != 0 -> decode.success(#(revision, trace_id))
+    _ -> decode.failure(#(revision, ""), "a nonzero 16-byte trace ID")
+  }
+}
+
 fn asked(
   hub: Hub,
   operation: api.Operation,
@@ -137,7 +174,7 @@ fn checked() -> Decoder(Said(Nil)) {
 }
 
 fn stored() -> Decoder(Said(Int)) {
-  use revision <- decode.field("revision", decode.int)
+  use revision <- decode.then(revision())
   decode.success(Done(revision))
 }
 

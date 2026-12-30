@@ -2,11 +2,12 @@
 
 import exception
 import gleam/dict
-import gleam/http.{Get, Post, Put}
+import gleam/http.{Delete, Get, Post, Put}
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import hub/api_session_support
+import hub/collector
 import hub/context.{type Context, Context}
 import hub/key_support
 import hub/openapi.{type Operation}
@@ -26,12 +27,20 @@ const model =
 
 const invalid_model = "{\"url\":\"\",\"model\":\"m-new\"}"
 
+const langfuse =
+  "{\"url\":\"https://trace.example.com\",\"public_key\":\"pk-test\",\"secret_key\":\"sk-test\"}"
+
+const invalid_langfuse =
+  "{\"url\":\"https://trace.example.com/path\",\"public_key\":\"pk-test\",\"secret_key\":\"sk-test\"}"
+
 fn setup_fixture() -> flow.Setup {
   Setup(
     environment: setup_support.settings(),
     load: fn() { Ok(flow.Stored(dict.new(), 0, 0)) },
     store: fn(_) { Ok(1) },
+    store_checked: fn(_, _) { Ok(1) },
     probe: fn(_) { Ok(Nil) },
+    probe_langfuse: fn(_) { Ok("123456789abcdef0123456789abcdef0") },
     restart: fn() { Nil },
   )
 }
@@ -132,6 +141,45 @@ pub fn setup_operation(of: Operation) -> Nil {
           "{\"service\":\"speech\",\"enabled\":true,\"url\":\"http://unapproved.test/v1\",\"model\":\"voice\",\"voice\":\"sample\",\"key\":\"test-key\",\"price\":1}",
           "KUMONREN_SPEECH_URL",
         )
+      ]
+    }
+    Put, "/api/v1/setup/langfuse" -> {
+      let request = calls.raw(signed, langfuse)
+      let changed =
+        Setup(..setup, store_checked: fn(_, _) { Error(flow.StoreChanged) })
+      let down =
+        Setup(..setup, store_checked: fn(_, _) { Error(flow.StoreFailed) })
+      let false_positive =
+        Setup(..setup, probe_langfuse: fn(_) {
+          Error(collector.InvalidAcknowledgement)
+        })
+      [
+        calls.expect(context, of, 202, request),
+        run(changed, 409, request) |> expect_error("setup_changed"),
+        run(down, 503, request) |> expect_error("try_again"),
+        run(false_positive, 422, request)
+          |> expect_error("langfuse_invalid_acknowledgement"),
+        ..write_errors(
+          context,
+          of,
+          unsigned,
+          signed,
+          invalid_langfuse,
+          "KUMONREN_LANGFUSE_URL",
+        )
+      ]
+    }
+    Delete, "/api/v1/setup/langfuse" -> {
+      let changed =
+        Setup(..setup, store_checked: fn(_, _) { Error(flow.StoreChanged) })
+      let down =
+        Setup(..setup, store_checked: fn(_, _) { Error(flow.StoreFailed) })
+      [
+        calls.expect(context, of, 202, signed),
+        calls.expect(context, of, 403, unsigned)
+          |> expect_error("invalid_form_key"),
+        run(changed, 409, signed) |> expect_error("setup_changed"),
+        run(down, 503, signed) |> expect_error("try_again"),
       ]
     }
     _, path -> panic as { "no calls test for " <> path }

@@ -68,6 +68,8 @@ Image and video providers use `KUMONREN_IMAGE_GENERATION_*`, `KUMONREN_VIDEO_GEN
 
 See [voice provider settings](mattermost-calls.md#voice-providers) for dictation, read-aloud, and Calls.
 
+[Trace export to a Collector or Langfuse](trace-export.md).
+
 ## Tools of MCP servers
 
 Agents get tools from published MCP servers. On one computer the gateway runs already; in Kubernetes set `mcp.enabled`.

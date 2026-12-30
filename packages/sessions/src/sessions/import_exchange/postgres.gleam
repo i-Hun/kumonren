@@ -5,6 +5,7 @@ import gleam/list
 import gleam/result
 import gleam/time/timestamp
 import pog
+import sessions/domain
 import sessions/import_exchange/handler.{type Command}
 import sessions/import_exchange/sql
 import storage
@@ -17,7 +18,7 @@ pub fn finish(
   sequence: Int,
 ) -> Result(Nil, storage.Failure) {
   let handler.Command(session_id:, id:, answer:, at:, ..) = command
-  let turn_id = handler.prefix <> id
+  let turn_id = domain.import_prefix <> id
   let at = timestamp.to_unix_seconds(at)
   let run = fn(returned) { result.map_error(returned, storage.failure) }
   use _ <- result.try(
@@ -36,7 +37,7 @@ pub fn written_here(
   session_id: String,
 ) -> Result(Bool, storage.Failure) {
   use returned <- result.map(
-    sql.own_messages(database, session_id, handler.prefix)
+    sql.own_messages(database, session_id, domain.import_prefix)
     |> result.map_error(storage.failure),
   )
   list.any(returned.rows, fn(row) { row.written })

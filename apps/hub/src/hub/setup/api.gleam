@@ -3,18 +3,20 @@
 
 import audit
 import gleam/dynamic/decode.{type Decoder}
-import gleam/http.{type Method, Get, Post, Put}
+import gleam/http.{type Method, Delete, Get, Post, Put}
 import gleam/int
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import hub/collector
 import hub/context.{type Context}
 import hub/record
 import hub/reply
 import hub/setup/draft
 import hub/setup/environment
 import hub/setup/flow.{type Setup}
+import hub/setup/langfuse
 import hub/setup/media_settings
 import hub/setup_vault
 import installation
@@ -33,6 +35,8 @@ pub fn operations() -> List(#(Method, List(String), Operation)) {
     #(Put, ["setup", "model"], put_model),
     #(Put, ["setup", "chat"], put_chat),
     #(Put, ["setup", "media"], put_media),
+    #(Put, ["setup", "langfuse"], put_langfuse),
+    #(Delete, ["setup", "langfuse"], delete_langfuse),
   ]
 }
 
@@ -210,18 +214,76 @@ fn put_media(
   use body <- wisp.require_json(request)
   case decode.run(body, media_settings.decoder()) {
     Error(_) -> reply.problem("invalid_body", 422)
-    Ok(wanted) ->
-      stored(
-        context,
-        person,
-        "setup.media",
-        flow.save_media(setup, wanted),
-        setup.restart,
-      )
+    Ok(wanted) -> {
+      let saved = flow.save_media(setup, wanted)
+      stored(context, person, "setup.media", saved, setup.restart)
+    }
   }
 }
 
-/// The action log gets the fact of a change and no value.
+fn put_langfuse(
+  request: Request,
+  context: Context,
+  person: Person,
+  _values: List(String),
+) -> Response {
+  use setup <- with_setup(context, person)
+  use body <- wisp.require_json(request)
+  let decoder = {
+    use url <- decode.field("url", decode.string)
+    use public_key <- decode.field("public_key", decode.string)
+    use secret_key <- decode.field("secret_key", decode.string)
+    decode.success(langfuse.Draft(url:, public_key:, secret_key:))
+  }
+  case decode.run(body, decoder) {
+    Error(_) -> reply.problem("invalid_body", 422)
+    Ok(draft) ->
+      case langfuse.save(setup, draft) {
+        Ok(#(revision, trace_id)) ->
+          accepted(context, person, "setup.langfuse", setup.restart, [
+            #("revision", json.int(revision)),
+            #("trace_id", json.string(trace_id)),
+          ])
+        Error(failure) -> langfuse_refused(failure)
+      }
+  }
+}
+
+fn delete_langfuse(
+  _request: Request,
+  context: Context,
+  person: Person,
+  _values: List(String),
+) -> Response {
+  use setup <- with_setup(context, person)
+  case langfuse.disable(setup) {
+    Ok(revision) ->
+      accepted(context, person, "setup.langfuse.disable", setup.restart, [
+        #("revision", json.int(revision)),
+      ])
+    Error(failure) -> langfuse_refused(failure)
+  }
+}
+
+fn langfuse_refused(failure: langfuse.Failure) -> Response {
+  case failure {
+    langfuse.Invalid(name) -> invalid_setting(name)
+    langfuse.DestinationConflict -> reply.problem("destination_conflict", 422)
+    langfuse.SetupChanged -> reply.problem("setup_changed", 409)
+    langfuse.NotNow -> reply.problem("try_again", 503)
+    langfuse.CheckFailed(collector.NoAnswer) ->
+      reply.problem("langfuse_unreachable", 422)
+    langfuse.CheckFailed(collector.PartialRejection) ->
+      reply.problem("langfuse_partial_rejection", 422)
+    langfuse.CheckFailed(collector.InvalidAcknowledgement) ->
+      reply.problem("langfuse_invalid_acknowledgement", 422)
+    langfuse.CheckFailed(collector.Refused(status:)) -> {
+      let error = #("error", json.string("langfuse_refused"))
+      reply.ok([error, #("status", json.int(status))], 422)
+    }
+  }
+}
+
 fn stored(
   context: Context,
   person: Person,
@@ -230,32 +292,47 @@ fn stored(
   restart: fn() -> Nil,
 ) -> Response {
   case outcome {
-    Ok(revision) -> {
-      record.keep(
-        context,
-        record.action(
-          audit.Person(person.id),
-          None,
-          action,
-          "installation",
-          audit.Done,
-        ),
-      )
-      restart()
-      reply.ok([#("revision", json.int(revision))], 202)
-    }
+    Ok(revision) ->
+      accepted(context, person, action, restart, [
+        #("revision", json.int(revision)),
+      ])
     Error(failure) -> refuse(failure)
   }
+}
+
+/// The action log gets the fact of a change and no value.
+fn accepted(
+  context: Context,
+  person: Person,
+  action: String,
+  restart: fn() -> Nil,
+  fields: List(#(String, json.Json)),
+) -> Response {
+  record.keep(
+    context,
+    record.action(
+      audit.Person(person.id),
+      None,
+      action,
+      "installation",
+      audit.Done,
+    ),
+  )
+  restart()
+  reply.ok(fields, 202)
+}
+
+fn invalid_setting(name: String) -> Response {
+  reply.ok(
+    [#("error", json.string("invalid")), #("field", json.string(name))],
+    422,
+  )
 }
 
 fn refuse(failure: flow.Failure) -> Response {
   case failure {
     flow.NotNow -> reply.problem("try_again", 503)
-    flow.Invalid(name) ->
-      reply.ok(
-        [#("error", json.string("invalid")), #("field", json.string(name))],
-        422,
-      )
+    flow.Invalid(name) -> invalid_setting(name)
     flow.CheckFailed(failure) ->
       reply.ok(
         [#("error", json.string("check_failed")), ..described(failure)],

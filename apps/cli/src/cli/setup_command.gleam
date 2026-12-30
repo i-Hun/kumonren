@@ -152,7 +152,7 @@ fn terminal() -> Terminal {
       ffi.read_secret(prompt)
       |> result.map_error(fn(_) {
         io.println(
-          "This terminal cannot hide what you type: set the secret in the environment (see `kumonren help`).",
+          "This terminal cannot hide what you type. Use a terminal with hidden input, or see `kumonren help` for supported environment settings.",
         )
         Untyped
       })

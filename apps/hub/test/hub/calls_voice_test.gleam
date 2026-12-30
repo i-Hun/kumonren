@@ -55,6 +55,9 @@ pub fn exact_completed_turn_is_the_only_spoken_outcome_test() -> Nil {
       None,
       False,
       False,
+      copied: None,
+      copied_attachment: False,
+      answer_at: None,
     ),
     sessions.Entry(
       2,
@@ -66,6 +69,9 @@ pub fn exact_completed_turn_is_the_only_spoken_outcome_test() -> Nil {
       None,
       False,
       False,
+      copied: None,
+      copied_attachment: False,
+      answer_at: None,
     ),
     sessions.Entry(
       3,
@@ -74,6 +80,9 @@ pub fn exact_completed_turn_is_the_only_spoken_outcome_test() -> Nil {
       None,
       False,
       False,
+      copied: None,
+      copied_attachment: False,
+      answer_at: None,
     ),
   ]
   let checked = fn(_, text) { Some(text) }

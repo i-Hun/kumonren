@@ -73,6 +73,44 @@ fn record(context: Context, turn: Turn, text: String) -> Nil {
   Nil
 }
 
+pub fn only_the_current_shared_claim_can_read_its_journal_test() -> Nil {
+  use shared <- chat.shared
+  let person = chat.person(shared, True)
+  let context = shared.hub.context
+  let #(_, turn, question) = mention(shared, person)
+  record(context, turn, question)
+
+  let expected =
+    json.object([
+      #(
+        "entries",
+        history_wire.messages([history.System("Rules"), history.User(question)]),
+      ),
+    ])
+    |> json.to_string
+  let read = fn(at, token, key) {
+    support.call(context, at, token, "history", key, [])
+  }
+  assert read(turn, turn.token, "?")
+    == #(422, "{\"error\":\"invalid_idempotency_key\"}")
+  let #(_, other, _) = mention(shared, person)
+  assert read(other, turn.token, "journal")
+    == #(403, "{\"error\":\"other_turn\"}")
+  list.each(["list-results", "tool-calls"], fn(action) {
+    assert support.call(context, turn, turn.token, action, "journal", [])
+      == #(403, "{\"error\":\"tool_denied\"}")
+  })
+  assert read(turn, turn.token, "journal") == #(200, expected)
+
+  assert support.call(context, turn, turn.token, "release", "release", []).0
+    == 200
+  let #(next, _) = chat.claim(shared, question)
+  assert next.id == turn.id
+  assert read(turn, turn.token, "journal")
+    == #(409, "{\"error\":\"claim_lost\"}")
+  assert read(next, next.token, "journal") == #(200, expected)
+}
+
 pub fn a_shared_conversation_compacts_with_the_installation_model_test() -> Nil {
   use shared <- chat.shared
   let person = chat.person(shared, True)
