@@ -7,20 +7,15 @@ import engine/conversation_tools
 import engine/delegation
 import engine/hub_client.{type Send, type Turn}
 import engine/reach
-import engine/tools
-import gleam/dynamic/decode.{type Decoder}
+import engine/send_tool
+import gleam/dynamic/decode
 import gleam/json.{type Json}
 import gleam/list
-import gleam/option.{None, Some}
-import gleam/string
 
 pub const task_comment = "task_comment"
 
 pub const handoff =
   "In a personal card's own run, use task_comment for progress, ask for a question, send_file for results and a normal final answer for the summary and any required review. To block, answer 'Blocked: reason'."
-
-pub const unknown_text =
-  "outcome unknown: the hub did not answer, so it may or may not have been done. Check what happened before you make a new call"
 
 pub fn offered(turn: Turn) -> List(TurnTool) {
   list.filter_map(all(), fn(entry) {
@@ -306,89 +301,16 @@ pub fn run_or(
 ) -> ToolReport {
   case list.key_find(all(), call.name) {
     Ok(_) ->
-      case request(send, turn, call, whole: False) {
-        Waiting -> agent_loop.needs_human(call.id)
-        Done(content) -> agent_loop.returned(call.id, content)
-        Failed(message) -> agent_loop.errored(call.id, message)
-        Ready(_) -> agent_loop.errored(call.id, "error: invalid_reply")
-        Showed(content, image) -> agent_loop.showed(call.id, content, image)
+      case send_tool.request(send, turn, call, whole: False) {
+        send_tool.Waiting -> agent_loop.needs_human(call.id)
+        send_tool.Done(content) -> agent_loop.returned(call.id, content)
+        send_tool.Failed(message) -> agent_loop.errored(call.id, message)
+        send_tool.Ready(_) ->
+          agent_loop.errored(call.id, "error: invalid_reply")
+        send_tool.Showed(content, image) ->
+          agent_loop.showed(call.id, content, image)
       }
     Error(Nil) -> otherwise()
-  }
-}
-
-pub type Answer {
-  /// The call needs a person, or a plan looks again later.
-  Waiting
-  /// The calls of a list may be made now, those of a plan one after another.
-  Ready(plan: Bool)
-  Done(content: String)
-  /// The content, and the name of an image that the hub keeps for the turn.
-  Showed(content: String, image: String)
-  /// A refusal, or nobody can tell whether the call reached the receiver.
-  Failed(message: String)
-}
-
-fn answer() -> Decoder(Answer) {
-  use state <- decode.field("state", decode.string)
-  case state {
-    "waiting" -> decode.success(Waiting)
-    "ready" -> {
-      use content <- decode.field("content", decode.string)
-      decode.success(Ready(plan: content == "in_order"))
-    }
-    _ -> {
-      use content <- decode.field("content", decode.string)
-      use image <- decode.optional_field(
-        "image",
-        None,
-        decode.map(decode.string, Some),
-      )
-      decode.success(case state, image {
-        "unknown", _ -> Failed(content)
-        _, Some(image) -> Showed(content, image)
-        _, None -> Done(content)
-      })
-    }
-  }
-}
-
-/// With `whole`, the answer goes to a file instead of the model.
-pub fn request(
-  send: Send,
-  turn: Turn,
-  call: ToolCall,
-  whole whole: Bool,
-) -> Answer {
-  let body = [
-    #("call_id", json.string(call.id)),
-    #("tool", json.string(call.name)),
-    #("arguments", json.string(call.arguments)),
-    #("whole", json.bool(whole)),
-  ]
-  let key = "send-" <> tools.digest(call.id)
-  // A second click or command could act twice.
-  let once =
-    call.name == "machine_command" || string.starts_with(call.name, "browser_")
-  let reply = case once {
-    True ->
-      send(hub_client.Call(
-        hub_client.path(turn, "send"),
-        turn.token,
-        key,
-        json.to_string(json.object(body)),
-        hub_client.timeout_ms,
-      ))
-      |> hub_client.decode_reply(answer())
-    False -> hub_client.post(send, turn, "send", key, body, answer())
-  }
-  case reply {
-    Ok(answer) -> answer
-    Error(error) ->
-      case agent_loop.denied_code(error) {
-        Some(code) -> Failed("error: " <> code)
-        None -> Failed(unknown_text)
-      }
   }
 }
 

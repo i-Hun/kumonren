@@ -235,18 +235,12 @@ pub fn is_recorded(
   case find_tool(tools, call.name) {
     Ok(tool) ->
       tool.mode == tools.Recorded
-      || {
-        tool.mode == tools.Exclusive
-        && case keyed {
-          Some(resume) -> resume.matches(call)
-          None -> False
-        }
-      }
+      || { tool.mode == tools.Exclusive && domain.matches_keyed(keyed, call) }
     Error(_) -> False
   }
 }
 
-/// Look up only durable, exclusive foreground dispatches from before this run.
+/// Look up only keyed dispatches from before this run.
 pub fn with_recovery(
   ports: domain.Ports,
   marked: Set(String),
