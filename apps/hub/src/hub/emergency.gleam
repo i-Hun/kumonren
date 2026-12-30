@@ -264,10 +264,9 @@ fn as_refusal(refusal: rights.Refusal) -> people.Refusal {
   }
 }
 
-/// Who vouches for the session of a browser. Nobody does for the local user, so
-/// at the hub of a company their session holds only under the grant that it
-/// began with: it is asked at every request. Without a company such a session
-/// is none at all, whatever cookie carries it.
+/// Who vouches for the session of a browser. Nobody does for the local user: at
+/// the hub of a company theirs holds only under the grant that it began with,
+/// asked at every request, and without a company such a session is none at all.
 pub fn provider(
   context: Context,
   emergency emergency: Bool,
@@ -284,7 +283,8 @@ pub fn provider(
   case person_sessions.began_under(context.database, cookie:, grant:) {
     Ok(True) -> Ok(None)
     Ok(False) -> Error(people.NotSignedIn)
-    Error(failure) -> Error(people.TryAgain(failure.detail))
+    Error(person_sessions.NotStored(detail)) -> Error(people.TryAgain(detail))
+    Error(person_sessions.Broken(detail)) -> Error(people.Failed(detail))
   }
 }
 
@@ -323,10 +323,10 @@ pub fn company_sign_in(
   sign_in: fn(pog.Connection, people.Store) ->
     Result(people.SignedIn, people.Refusal),
 ) -> Result(people.SignedIn, people.Refusal) {
-  case grant(database) {
-    // Also when that cannot be read: a failure then undoes all of the sign-in.
-    Ok(Some(_)) | Error(_) -> ending_the_emergency(database, sign_in)
-    Ok(None) -> {
+  // When that cannot be read, what follows fails by itself.
+  case result.unwrap(grant(database), None) {
+    Some(_) -> ending_the_emergency(database, sign_in)
+    None -> {
       // Roles of the local user from before go with an administrator too.
       use signed <- result.try(sign_in(database, store))
       case retired_by(rights.postgres(database), signed.person.id) {

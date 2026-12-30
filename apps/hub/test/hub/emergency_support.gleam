@@ -12,6 +12,7 @@ import hub/emergency
 import hub/router
 import hub/support
 import people
+import pog
 import rights
 import wisp.{type Response}
 import wisp/simulate
@@ -21,6 +22,10 @@ pub const cookie_name = "__Host-kumonren-emergency="
 /// The provider of this company does not answer.
 pub fn with_company(run: fn(Context, Browser, String) -> Nil) -> Nil {
   use database <- support.with_database
+  // The database is shared, and these tests count the rows of the local user.
+  let assert Ok(_) =
+    pog.query("delete from people.browser_session where person_id = 'local'")
+    |> pog.execute(database)
   let #(context, admin, id) =
     api_session_support.company(support.hub(database, None), "Admin")
   let silent = fn(_) { Error(people.TryAgain("away")) }
