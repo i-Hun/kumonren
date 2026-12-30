@@ -4,15 +4,19 @@
 //// is kept with the run, where the person sees it.
 
 import gleam/int
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/access
 import hub/context.{type Context}
 import hub/mattermost/log
+import hub/message_intake
 import mattermost
 import pog
 import rights
+import sessions
+import storage
 import triggers
 
 /// What the agent answers when a run that reports only news has none.
@@ -68,9 +72,68 @@ pub type NotKept {
   NotKept
 }
 
+/// Settles a still-due run while intake holds the session and run locks.
+pub fn finish_admission(
+  transaction: pog.Connection,
+  waiting: triggers.Waiting,
+  name: String,
+  session_id: String,
+  message: String,
+  receipt: sessions.Receipt,
+  chat_enabled: Bool,
+) -> Result(Nil, sessions.Refusal) {
+  use refused <- result.try(prior_refusal(transaction, session_id, receipt))
+  case refused {
+    Some(code) ->
+      triggers.end(transaction, waiting, triggers.Refused(code), None)
+    None -> {
+      use Nil <- result.try(case waiting.script {
+        None -> Ok(Nil)
+        Some(_) ->
+          triggers.bind(
+            transaction,
+            waiting.trigger_id,
+            waiting.slot,
+            session_id,
+            message,
+          )
+      })
+      use delivery <- result.try(
+        start(transaction, waiting, session_id, receipt.sequence, chat_enabled:)
+        |> result.replace_error(storage.Unavailable),
+      )
+      triggers.end(transaction, waiting, triggers.Sent(name), delivery)
+    }
+  }
+  |> result.map_error(message_intake.failed)
+}
+
+fn prior_refusal(
+  transaction: pog.Connection,
+  session_id: String,
+  receipt: sessions.Receipt,
+) -> Result(Option(String), sessions.Refusal) {
+  case receipt {
+    sessions.Accepted(_) -> Ok(None)
+    sessions.Replayed(sequence) -> {
+      // Before atomic admission a cancelled inbox message could leave a due run.
+      use entries <- result.map(sessions.read_session(
+        sessions.postgres_turns(transaction),
+        session_id:,
+      ))
+      case list.find(entries, fn(entry) { entry.sequence == sequence }) {
+        Ok(entry) if entry.correction == Some(sessions.Cancelled) ->
+          Some("message_cancelled")
+        Ok(_) -> None
+        Error(Nil) -> Some("conversation_gone")
+      }
+    }
+  }
+}
+
 /// Queues the chat result in the same transaction as inbox admission. The
 /// poller sends it later, after the message and run have both committed.
-pub fn start(
+fn start(
   transaction: pog.Connection,
   waiting: triggers.Waiting,
   session_id: String,

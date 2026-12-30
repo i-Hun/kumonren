@@ -95,20 +95,28 @@ fn personal_scope(person: String) -> String {
   "personal/" <> person
 }
 
+pub fn definition_digest(server: Server) -> String {
+  server |> catalog_definition |> mcp_hub.distribution.definition_digest
+}
+
 fn definition(server: Server) -> Result(mcp_hub.DistributionServer, Refusal) {
   use <- bool.guard(
     gateway.hides(server.description)
       || list.any(server.tools, fn(tool) { gateway.hides(tool.description) }),
     Error(HiddenText),
   )
+  Ok(catalog_definition(server))
+}
+
+fn catalog_definition(server: Server) -> mcp_hub.DistributionServer {
   let tools =
     list.map(server.tools, fn(tool) { #(tool.name, tool.description) })
-  Ok(mcp_hub.distribution.server(
+  mcp_hub.distribution.server(
     server.name,
     server.description,
     server.url,
     tools,
-  ))
+  )
 }
 
 fn right_refusal(refusal: rights.Refusal) -> Refusal {

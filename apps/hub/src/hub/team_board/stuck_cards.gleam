@@ -297,8 +297,8 @@ fn accept(
       run_delivery.place(context, person, session_id)
       |> result.replace_error(sessions.TryAgain),
     )
-    let told = fn(transaction, sequence) {
-      run_delivery.told(transaction, place, key, sequence)
+    let told = fn(transaction, receipt: sessions.Receipt) {
+      run_delivery.told(transaction, place, key, receipt.sequence)
       |> result.replace_error(sessions.TryAgain)
     }
     let choice = message_intake.Report(work, told)

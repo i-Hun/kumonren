@@ -93,6 +93,8 @@ pub type Switched {
   Switched
   /// This scope has no such server.
   NoServer
+  ReviewRequired
+  ReviewedDefinitionChanged
 }
 
 /// The servers of the installation and their published texts.

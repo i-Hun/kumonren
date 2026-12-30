@@ -85,6 +85,7 @@ hub server list
 ```
 
 - `PERSON_ID`: `local` without company sign-in, else an id from `hub people`. `SCOPE`: `company`, `team/NAME` or `personal/PERSON_ID`.
+- For a personal server managed by an [agent distribution](agent-distribution.md#what-is-installed), `server on` additionally needs `--reviewed SHA256` from the approved preview. `server off` is unchanged.
 - One key for everybody: `hub server key PERSON_ID SCOPE NAME HEADER /dev/stdin`, or Vault. Reading a server with a key: `hub server read URL HEADER FILE`.
 - For personal credentials, use [Your accounts](person.md#your-accounts). The hub can discover sign-in from the server URL. For Airflow, see `mcp.airflow` in [values.yaml](../../deploy/helm/kumonren/values.yaml).
 - For private certificate authorities used by MCP servers or their sign-in providers, set Compose `KUMONREN_MCP_AUTHORITIES` to the PEM path, or Helm `mcp.authorities` to a ConfigMap with PEM certificates under `ca.crt`. Restart the hub after changes.

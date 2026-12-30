@@ -11,6 +11,8 @@ import gleam/string
 import mcp_hub/catalog
 import mcp_hub/catalog_store/postgres
 import mcp_hub/catalog_store/sql
+import mcp_hub/domain
+import mcp_hub/ports
 import mcp_hub/server_text
 import pog
 import registry
@@ -36,12 +38,18 @@ pub type Refusal {
   ReservedName
   Conflict
   EndpointHasKeys
+  NoSuchServer
+  ReviewRequired
+  ReviewedDefinitionChanged
   Unavailable
 }
 
 pub type Operations {
   Operations(
     server: fn(String, String, String, List(#(String, String))) -> Server,
+    definition_digest: fn(Server) -> String,
+    enable: fn(pog.Connection, String, String, String, String) ->
+      Result(Nil, Refusal),
     check: fn(pog.Connection, String, Server, Option(String)) ->
       Result(Nil, Refusal),
     stage: fn(pog.Connection, String, Server, Option(String)) ->
@@ -52,7 +60,36 @@ pub type Operations {
 }
 
 pub const operations =
-  Operations(server: Server, check:, stage:, message:, erase_person:)
+  Operations(
+    server: Server,
+    definition_digest:,
+    enable:,
+    check:,
+    stage:,
+    message:,
+    erase_person:,
+  )
+
+fn definition_digest(server: Server) -> String {
+  domain.digest(definition_text(server))
+}
+
+fn enable(
+  database: pog.Connection,
+  scope: String,
+  name: String,
+  person: String,
+  sha256: String,
+) -> Result(Nil, Refusal) {
+  let entry = catalog.Entry(name:, scope:, audience: catalog.Everybody)
+  case postgres.switch(database, entry, catalog.On, person, Some(sha256)) {
+    Ok(ports.Switched) -> Ok(Nil)
+    Ok(ports.NoServer) -> Error(NoSuchServer)
+    Ok(ports.ReviewRequired) -> Error(ReviewRequired)
+    Ok(ports.ReviewedDefinitionChanged) -> Error(ReviewedDefinitionChanged)
+    Error(_) -> Error(Unavailable)
+  }
+}
 
 fn message(refusal: Refusal) -> String {
   case refusal {
@@ -63,6 +100,11 @@ fn message(refusal: Refusal) -> String {
     Conflict -> "That MCP server name or version conflicts with the catalog."
     EndpointHasKeys ->
       "An MCP endpoint with stored credentials cannot be changed by a distribution."
+    NoSuchServer -> "This scope has no such MCP server."
+    ReviewRequired ->
+      "Review the MCP definition and use server on PERSON_ID SCOPE NAME --reviewed SHA256."
+    ReviewedDefinitionChanged ->
+      "The current MCP definition does not match the reviewed SHA-256. Review it again before enabling."
     Unavailable -> "The MCP catalog could not be checked or changed."
   }
 }
@@ -225,19 +267,22 @@ fn checked_text(server: Server) -> Result(String, Refusal) {
   use <- bool.guard(!catalog.valid_name(server.name), Error(InvalidServer))
   use <- bool.guard(reserved(server.name), Error(ReservedName))
   use <- bool.guard(!plain_https(server.url), Error(InvalidEndpoint))
-  let body =
-    json.object([
-      #("url", json.string(server.url)),
-      #("description", json.string(server.description)),
-      #("protocol", json.string(catalog.protocol_text(catalog.Stateless))),
-      #("key", json.string("shared")),
-      #("tools", json.array(server.tools, tool_json)),
-    ])
-    |> json.to_string
+  let body = definition_text(server)
   use _ <- result.map(
     server_text.read(body) |> result.replace_error(InvalidServer),
   )
   body
+}
+
+fn definition_text(server: Server) -> String {
+  json.object([
+    #("url", json.string(server.url)),
+    #("description", json.string(server.description)),
+    #("protocol", json.string(catalog.protocol_text(catalog.Stateless))),
+    #("key", json.string("shared")),
+    #("tools", json.array(server.tools, tool_json)),
+  ])
+  |> json.to_string
 }
 
 fn reserved(name: String) -> Bool {

@@ -1,9 +1,4 @@
-//// What whoever runs the installation does with MCP servers from the command
-//// line: `server read` and `server list` change nothing. `server reseal` changes
-//// only the secret that keys are sealed with. For `server publish`,
-//// `server on`, `server off`, `server key`, `server key-from-store` and
-//// `server forget-key` a person is named, who needs the right to publish in the scope, and the action log keeps
-//// their id.
+//// Operator MCP management. A server or key write names an authorized person.
 
 import airflow
 import audit
@@ -16,6 +11,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import hub/agent_distribution/identity
 import hub/browser_reseal
 import hub/company
 import hub/gateway
@@ -45,13 +41,13 @@ pub type Command {
 pub type Change {
   PublishServer(file: String)
   SwitchServer(to: mcp_hub.Switch)
+  SwitchReviewed(sha256: String)
   KeepKey(header: String, file: String)
   /// The key stays in the secret store, at this place.
   KeepKeyFromStore(header: String, place: String)
   ForgetKey
 }
 
-/// The arguments are no command. Show `usage`.
 pub type ParseError {
   UnknownCommand(arguments: List(String))
 }
@@ -73,18 +69,17 @@ pub type Failure {
   ServerNotRead(mcp_calls.ServerNotRead)
   FileNotRead(path: String, reason: simplifile.FileError)
   Refused(mcp_hub.CatalogRefusal)
+  ReviewedEnableRefused(mcp_hub.DistributionRefusal)
   /// Why no place in the secret store was kept.
   PlaceNotKept(reason: String)
 }
 
-/// All commands in one line.
 pub const usage =
-  "server list | server reseal | server read URL [HEADER FILE] | server publish PERSON_ID SCOPE NAME FILE | server on|off PERSON_ID SCOPE NAME | server key PERSON_ID SCOPE NAME HEADER FILE | server key-from-store PERSON_ID SCOPE NAME HEADER PATH#FIELD | server forget-key PERSON_ID SCOPE NAME"
+  "server list | server reseal | server read URL [HEADER FILE] | server publish PERSON_ID SCOPE NAME FILE | server on PERSON_ID SCOPE NAME [--reviewed SHA256] | server off PERSON_ID SCOPE NAME | server key PERSON_ID SCOPE NAME HEADER FILE | server key-from-store PERSON_ID SCOPE NAME HEADER PATH#FIELD | server forget-key PERSON_ID SCOPE NAME"
 
 const hidden_text =
   "the text holds invisible or direction-changing characters. Take them out, or write them as \\uXXXX"
 
-/// The arguments after `server`.
 pub fn parse(arguments: List(String)) -> Result(Command, ParseError) {
   case arguments {
     ["list"] -> Ok(ListServers)
@@ -96,6 +91,13 @@ pub fn parse(arguments: List(String)) -> Result(Command, ParseError) {
       Ok(Change(person, scope, server, PublishServer(file:)))
     ["on", person, scope, server] ->
       Ok(Change(person, scope, server, SwitchServer(to: mcp_hub.on)))
+    ["on", person, scope, server, "--reviewed", sha256] -> {
+      use <- bool.guard(
+        !identity.hex(sha256, 64),
+        Error(UnknownCommand(arguments)),
+      )
+      Ok(Change(person, scope, server, SwitchReviewed(sha256:)))
+    }
     ["off", person, scope, server] ->
       Ok(Change(person, scope, server, SwitchServer(to: mcp_hub.off)))
     ["key", person, scope, server, header, file] ->
@@ -189,6 +191,10 @@ pub fn run(
             False -> server <> " is off."
           })
           |> result.map_error(Refused)
+        SwitchReviewed(sha256:) ->
+          mcp_hub.distribution.enable(database, scope, server, person, sha256)
+          |> result.replace(server <> " is on.")
+          |> result.map_error(ReviewedEnableRefused)
         KeepKey(header:, file:) -> {
           use keys <- result.try(keys(database, vault))
           use value <- result.try(key_value(file))
@@ -364,6 +370,7 @@ pub fn failure_to_string(failure: Failure) -> String {
     FileNotRead(path:, reason:) ->
       path <> ": " <> simplifile.describe_error(reason)
     Refused(refusal) -> refusal_to_string(refusal)
+    ReviewedEnableRefused(refusal) -> mcp_hub.distribution.message(refusal)
     PlaceNotKept(reason:) -> reason
   }
 }

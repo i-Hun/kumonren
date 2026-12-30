@@ -57,22 +57,24 @@ fn stage(
   url: String,
   previous: Option(String),
 ) -> Result(String, mcp_hub.DistributionRefusal) {
-  let server =
-    mcp_hub.distribution.server(name, "CRM", url, [#("find", "Find")])
-  mcp_hub.distribution.stage(database, person, server, previous)
+  mcp_hub.distribution.stage(database, person, definition(name, url), previous)
+}
+
+fn definition(name: String, url: String) -> mcp_hub.DistributionServer {
+  mcp_hub.distribution.server(name, "CRM", url, [#("find", "Find")])
+}
+
+fn enable(database: pog.Connection, name: String, url: String) -> Nil {
+  let sha256 = mcp_hub.distribution.definition_digest(definition(name, url))
+  let assert Ok(Nil) =
+    mcp_hub.distribution.enable(database, scope, name, person, sha256)
+  Nil
 }
 
 fn active_server(database: pog.Connection) -> #(String, String) {
-  let name = support.fresh_name()
+  let name = "verify59-" <> support.fresh_name()
   let assert Ok(stamp) = stage(database, name, old_endpoint, None)
-  let assert Ok(Nil) =
-    mcp_hub.switch_server(
-      mcp_hub.catalog(database),
-      scope,
-      name,
-      mcp_hub.on,
-      person,
-    )
+  enable(database, name, old_endpoint)
   #(name, stamp)
 }
 
@@ -97,15 +99,7 @@ pub fn a_changed_endpoint_refuses_a_key_save_that_read_the_old_endpoint_test() -
   let stale =
     changing_after_read(database, fn() {
       let assert Ok(_) = stage(database, name, new_endpoint, Some(stamp))
-      let assert Ok(Nil) =
-        mcp_hub.switch_server(
-          mcp_hub.catalog(database),
-          scope,
-          name,
-          mcp_hub.on,
-          person,
-        )
-      Nil
+      enable(database, name, new_endpoint)
     })
   assert save(stale, keys, scope, name, "x-key") == Error(mcp_hub.NoSuchServer)
   assert has_key(keys, name) == Ok(False)

@@ -10,6 +10,7 @@ import hub/agent_distribution/identity
 import hub/agent_distribution/manifest.{type Entry, Cron, Mcp, Package, Text}
 import hub/agent_distribution/resources
 import hub/agent_distribution/schedules
+import hub/agent_distribution/servers
 import pog
 
 pub type Change {
@@ -109,6 +110,10 @@ fn describe(change: Change) -> String {
         Text(_) | Package(..) -> ""
       }
   }
+  let definition = case entry.content {
+    Mcp(server) -> " definition sha256:" <> servers.definition_digest(server)
+    Text(_) | Package(..) | Cron(..) -> ""
+  }
   verb
   <> " "
   <> manifest.kind(entry)
@@ -116,5 +121,6 @@ fn describe(change: Change) -> String {
   <> entry.name
   <> " sha256:"
   <> entry.digest
+  <> definition
   <> effect
 }

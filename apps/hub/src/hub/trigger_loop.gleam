@@ -172,25 +172,16 @@ fn send(context: Context, waiting: Waiting) -> Result(Nil, Stays) {
   let message = message(waiting)
   let key = triggers.message_key(waiting.trigger_id, waiting.slot)
   let scheduled = message_intake.Scheduled(waiting.trigger_id, waiting.slot)
-  let accept = fn(tx, sequence) {
-    use Nil <- result.try(case waiting.script {
-      None -> Ok(Nil)
-      Some(_) ->
-        triggers.bind(tx, waiting.trigger_id, waiting.slot, session_id, message)
-        |> result.map_error(message_intake.failed)
-    })
-    use delivery <- result.try(
-      run_delivery.start(
-        tx,
-        waiting,
-        session_id,
-        sequence,
-        chat_enabled: context.mattermost != None,
-      )
-      |> result.replace_error(sessions.TryAgain),
+  let accept = fn(tx, receipt) {
+    run_delivery.finish_admission(
+      tx,
+      waiting,
+      name,
+      session_id,
+      message,
+      receipt,
+      context.mattermost != None,
     )
-    triggers.end(tx, waiting, triggers.Sent(name), delivery)
-    |> result.map_error(message_intake.failed)
   }
   context.accept_with_choice(
     session_id,

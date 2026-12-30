@@ -61,11 +61,10 @@ pub type Choice {
     origin: Option(Private),
   )
   Automation(model: Selection)
-  /// As `Automation`. `told` gets the number of the stored message in the same
-  /// transaction.
+  /// As `Automation`. `told` sees the receipt in the same transaction.
   Report(
     model: Selection,
-    told: fn(pog.Connection, Int) -> Result(Nil, sessions.Refusal),
+    told: fn(pog.Connection, sessions.Receipt) -> Result(Nil, sessions.Refusal),
   )
   Task(
     model: Selection,
@@ -222,7 +221,7 @@ pub fn accept(
       })
       bind(transaction, session_id, receipt.sequence)
     }
-    Report(told:, ..) -> told(transaction, receipt.sequence)
+    Report(told:, ..) -> told(transaction, receipt)
     Task(..) | Choice(..) | Automation(_) -> Ok(Nil)
   }
   |> result.replace(receipt)

@@ -3,14 +3,16 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import mcp_hub
+import mcp_hub/distribution
+import mcp_hub/domain
 import mcp_hub/support
 import pog
 import registry
 import storage
 
-const person = "distribution-owner"
+const person = "verify59-distribution-owner"
 
-const scope = "personal/distribution-owner"
+const scope = "personal/verify59-distribution-owner"
 
 const endpoint = "https://example.com/mcp"
 
@@ -37,6 +39,20 @@ fn server(
   mcp_hub.distribution.server(name, "A server", url, [#(tool, "A tool")])
 }
 
+fn fresh_name() -> String {
+  "verify59-" <> support.fresh_name()
+}
+
+fn reviewed(
+  database: pog.Connection,
+  name: String,
+  tool: String,
+) -> Result(Nil, mcp_hub.DistributionRefusal) {
+  let sha256 =
+    mcp_hub.distribution.definition_digest(server(name, endpoint, tool))
+  mcp_hub.distribution.enable(database, scope, name, person, sha256)
+}
+
 fn source(url: String, tool: String) -> String {
   "{\"url\":\""
   <> url
@@ -45,31 +61,93 @@ fn source(url: String, tool: String) -> String {
   <> "\",\"description\":\"A tool\",\"input_schema\":{},\"output_schema\":{\"type\":\"string\"},\"mode\":\"ask\"}]}"
 }
 
-pub fn every_staged_version_needs_explicit_activation_test() -> Nil {
+pub fn managed_server_cannot_be_enabled_without_reviewing_its_definition_test() -> Nil {
   use _, database <- support.with_store
   let catalog = mcp_hub.catalog(database)
-  let name = support.fresh_name()
+  let name = fresh_name()
+  let assert Ok(_) = stage(database, name, endpoint, "first", None)
+  assert mcp_hub.switch_server(catalog, scope, name, mcp_hub.on, person)
+    == Error(
+      mcp_hub.BadServer(mcp_hub.distribution.message(
+        distribution.ReviewRequired,
+      )),
+    )
+  assert mcp_hub.describe_tool(catalog, [scope], name <> "/first")
+    == Error(mcp_hub.NoSuchTool)
+}
+
+pub fn staging_after_a_reviewed_enable_switches_the_server_off_test() -> Nil {
+  use _, database <- support.with_store
+  let catalog = mcp_hub.catalog(database)
+  let name = fresh_name()
   let describe = fn(tool) {
     mcp_hub.describe_tool(catalog, [scope], name <> "/" <> tool)
   }
-  let turn_on = fn() {
-    mcp_hub.switch_server(catalog, scope, name, mcp_hub.on, person)
-  }
   let assert Ok(first) = stage(database, name, endpoint, "first", None)
   assert describe("first") == Error(mcp_hub.NoSuchTool)
-  assert turn_on() == Ok(Nil)
+  assert reviewed(database, name, "first") == Ok(Nil)
   let assert Ok(tool) = describe("first")
   assert tool.mode == mcp_hub.ask
   assert tool.input_schema
     == "{\"additionalProperties\":false,\"type\":\"object\"}"
 
-  let assert Ok(second) = stage(database, name, endpoint, "second", Some(first))
-  assert first != second
+  let assert Ok(_) = stage(database, name, endpoint, "second", Some(first))
   assert describe("first") == Error(mcp_hub.NoSuchTool)
   assert describe("second") == Error(mcp_hub.NoSuchTool)
-  assert turn_on() == Ok(Nil)
-  let assert Ok(_) = describe("second")
-  assert describe("first") == Error(mcp_hub.NoSuchTool)
+}
+
+pub fn enabling_after_staging_requires_the_new_definition_test() -> Nil {
+  use _, database <- support.with_store
+  let catalog = mcp_hub.catalog(database)
+  let name = fresh_name()
+  let assert Ok(first) = stage(database, name, endpoint, "first", None)
+  let assert Ok(_) = stage(database, name, endpoint, "second", Some(first))
+
+  assert reviewed(database, name, "first")
+    == Error(distribution.ReviewedDefinitionChanged)
+  assert mcp_hub.describe_tool(catalog, [scope], name <> "/second")
+    == Error(mcp_hub.NoSuchTool)
+
+  let sha256 =
+    mcp_hub.distribution.definition_digest(server(name, endpoint, "second"))
+  assert mcp_hub.distribution.enable(
+      database,
+      "personal/verify59-other",
+      name,
+      person,
+      sha256,
+    )
+    == Error(distribution.NoSuchServer)
+  assert reviewed(database, name, "second") == Ok(Nil)
+  let assert Ok(_) = mcp_hub.describe_tool(catalog, [scope], name <> "/second")
+  assert mcp_hub.switch_server(catalog, scope, name, mcp_hub.off, person)
+    == Ok(Nil)
+  assert mcp_hub.describe_tool(catalog, [scope], name <> "/second")
+    == Error(mcp_hub.NoSuchTool)
+}
+
+pub fn after_a_normal_publish_enable_checks_the_actual_current_body_test() -> Nil {
+  use _, database <- support.with_store
+  let catalog = mcp_hub.catalog(database)
+  let name = fresh_name()
+  let assert Ok(_) = stage(database, name, endpoint, "first", None)
+  let body = source(endpoint, "second")
+  assert mcp_hub.publish_server(catalog, scope, name, body, person)
+    == Ok(mcp_hub.Published(2))
+  assert reviewed(database, name, "first")
+    == Error(distribution.ReviewedDefinitionChanged)
+  assert mcp_hub.describe_tool(catalog, [scope], name <> "/second")
+    == Error(mcp_hub.NoSuchTool)
+  assert mcp_hub.distribution.enable(
+      database,
+      scope,
+      name,
+      person,
+      domain.digest(body),
+    )
+    == Ok(Nil)
+  let assert Ok(_) = mcp_hub.describe_tool(catalog, [scope], name <> "/second")
+  Nil
 }
 
 pub fn preview_can_run_in_a_read_only_snapshot_test() -> Nil {
@@ -102,8 +180,7 @@ pub fn staging_is_rolled_back_with_the_other_distribution_changes_test() -> Nil 
   let catalog = mcp_hub.catalog(database)
   let name = support.fresh_name()
   let assert Ok(first) = stage(database, name, endpoint, "first", None)
-  assert mcp_hub.switch_server(catalog, scope, name, mcp_hub.on, person)
-    == Ok(Nil)
+  assert reviewed(database, name, "first") == Ok(Nil)
   let result =
     storage.transaction(
       database,
@@ -178,10 +255,7 @@ pub fn a_saved_key_prevents_staging_a_different_endpoint_test() -> Nil {
   let assert Ok(vault) = mcp_hub.vault(string.repeat("s", 32))
   let keys = mcp_hub.keys(database, vault, mcp_hub.ask_provider)
   let assert Ok(first) = stage(database, name, endpoint, "first", None)
-  let turn_on = fn() {
-    mcp_hub.switch_server(catalog, scope, name, mcp_hub.on, person)
-  }
-  assert turn_on() == Ok(Nil)
+  assert reviewed(database, name, "first") == Ok(Nil)
   assert mcp_hub.keep_server_key(
       catalog,
       keys,
@@ -214,8 +288,7 @@ pub fn a_changed_label_prevents_a_stale_update_test() -> Nil {
   let catalog = mcp_hub.catalog(database)
   let name = support.fresh_name()
   let assert Ok(first) = stage(database, name, endpoint, "first", None)
-  assert mcp_hub.switch_server(catalog, scope, name, mcp_hub.on, person)
-    == Ok(Nil)
+  assert reviewed(database, name, "first") == Ok(Nil)
   assert mcp_hub.publish_server(
       catalog,
       scope,

@@ -10,6 +10,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import mcp_hub/catalog.{type Entry, Entry}
+import mcp_hub/catalog_store/reviewed
 import mcp_hub/catalog_store/sql
 import mcp_hub/ports
 import mcp_hub/records
@@ -36,21 +37,34 @@ pub fn catalog(database: pog.Connection) -> ports.Catalog {
     publish: fn(entry, body, audience, person) {
       publish(database, entry, body, audience, person)
     },
-    switch: fn(entry, to, person) { switch(database, entry, to, person) },
+    switch: fn(entry, to, person) { switch(database, entry, to, person, None) },
     offers: fn(_, _) { True },
     modes: fn() { Ok(fn(_, mode) { mode }) },
     switch_all_off: fn() { switch_all_off(database) },
   )
 }
 
-fn switch(
+pub fn switch(
   database: pog.Connection,
   entry: Entry,
   to: catalog.Switch,
   person: String,
+  reviewed: Option(String),
 ) -> Result(ports.Switched, ports.StoreError) {
   use transaction <- storage.transaction(database, on_failure: store.failure)
-  switch_in(transaction, entry, to, person)
+  use checked <- result.try(case to {
+    catalog.Off -> Ok(ports.Switched)
+    catalog.On ->
+      reviewed.check(transaction, entry, reviewed, fn() {
+        current_definition(transaction, entry)
+        |> result.map(fn(definition) { definition.0.sha256 })
+        |> result.map_error(registry_error)
+      })
+  })
+  case checked {
+    ports.Switched -> switch_in(transaction, entry, to, person, False)
+    refusal -> Ok(refusal)
+  }
 }
 
 fn switch_in(
@@ -58,10 +72,17 @@ fn switch_in(
   entry: Entry,
   to: catalog.Switch,
   person: String,
+  distribution_managed: Bool,
 ) -> Result(ports.Switched, ports.StoreError) {
   let enabled = to == catalog.On
   use returned <- result.try(
-    query(sql.switch_server(transaction, entry.name, entry.scope, enabled)),
+    query(sql.switch_server(
+      transaction,
+      entry.name,
+      entry.scope,
+      enabled,
+      distribution_managed,
+    )),
   )
   case returned.rows {
     [] -> Ok(ports.NoServer)
@@ -116,24 +137,26 @@ fn audience(teams: List(String)) -> catalog.Audience {
   }
 }
 
+fn current_definition(
+  database: pog.Connection,
+  entry: Entry,
+) -> Result(#(registry.Version, String), registry.Refusal) {
+  registry.read_version(
+    registry.postgres(database),
+    [entry.scope],
+    record(entry),
+    registry.Labelled(label),
+  )
+}
+
 pub fn current_text(
   database: pog.Connection,
   entry: Entry,
 ) -> Result(Option(String), ports.StoreError) {
-  let found =
-    registry.read_version(
-      registry.postgres(database),
-      scopes: [entry.scope],
-      record: record(entry),
-      selector: registry.Labelled(label),
-    )
-  case found {
+  case current_definition(database, entry) {
     Ok(#(_, body)) -> Ok(Some(body))
-    Error(refusal) ->
-      case refusal == registry.NotFound {
-        True -> Ok(None)
-        False -> Error(registry_error(refusal))
-      }
+    Error(registry.NotFound) -> Ok(None)
+    Error(refusal) -> Error(registry_error(refusal))
   }
 }
 
@@ -269,7 +292,7 @@ pub fn stage_off(
   )
   use <- bool.guard(seen == 0, Ok(version))
   use _ <- result.map(
-    switch_in(transaction, entry, catalog.Off, person) |> refused,
+    switch_in(transaction, entry, catalog.Off, person, True) |> refused,
   )
   version
 }

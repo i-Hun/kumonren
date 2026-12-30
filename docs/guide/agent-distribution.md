@@ -24,7 +24,15 @@ Apply without `--approve` refuses. Apply fetches the same pinned commit and chec
 - **Instructions:** a version of the person's normal [instructions](person.md#your-instructions). The first install will not replace existing personal instructions. An update that would replace a locally edited version is refused.
 - **Skills:** a changed skill is imported as a personal **draft**. It is not in use until it goes through the ordinary [skill review, publish and use steps](person.md#skills). A previously published version remains in use. An untouched draft replaced by a new import remains in history. A local skill with the same name is not adopted.
 - **Schedules:** prompt-only cron in the declared time zone, with no external delivery. New and changed schedules are paused. Resume explicitly as the person under [Schedules](person.md#schedules-and-events). Updating preserves run history; it does not reschedule pending work from the old definition.
-- **MCP:** definitions are staged **off** only in `personal/PERSON_ID`, with the declared tools set to ask. Server names must be available in the installation-wide catalog. Review the staged endpoint and tools before turning a server on with `hub server on "$PERSON_ID" "personal/$PERSON_ID" NAME`. This is the ordinary [MCP authorization path](operator.md#tools-of-mcp-servers); apply never enables a server, tests connectivity, or attaches keys. Existing credentials stay in place; an endpoint change is refused while the server has any stored credentials.
+- **MCP:** definitions are staged **off** only in `personal/PERSON_ID`, with the declared tools set to ask. Server names must be available in the installation-wide catalog. Apply never enables a server, tests connectivity, or attaches keys. Existing credentials stay in place; an endpoint change is refused while the server has any stored credentials.
+
+After reviewing a server's endpoint and tools and applying that preview, copy `definition sha256:` from that server's line in the **same preview**, not the inventory digest or the approval token:
+
+```sh
+hub server on "$PERSON_ID" "personal/$PERSON_ID" "$NAME" --reviewed "$DEFINITION_SHA"
+```
+
+This uses the ordinary [MCP authorization path](operator.md#tools-of-mcp-servers). If the definition has changed, the enable is refused: review the new definition before trying again. `hub server off "$PERSON_ID" "personal/$PERSON_ID" "$NAME"` needs no digest.
 
 One distribution owns only its entries for that person. A subsequent commit must use the same distribution name and repository URL. Unrelated personal content is not adopted or replaced. Removals and renames of managed entries are not supported in v1: the entire update refuses, with nothing written. If a managed schedule was independently deleted, a new revision is also refused rather than silently creating a replacement. If a proposed removal is urgent, pause the old schedule or turn off the old server explicitly; do not infer that a rejected update disabled anything. Person erasure also removes the distribution's managed state.
 

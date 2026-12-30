@@ -413,6 +413,10 @@ pub fn switch_server(
   case store.switch(entry(scope, name), to, person) {
     Ok(ports.Switched) -> Ok(Nil)
     Ok(ports.NoServer) -> Error(NoSuchServer)
+    Ok(ports.ReviewRequired) | Ok(ports.ReviewedDefinitionChanged) ->
+      Error(
+        BadServer(distribution.operations.message(distribution.ReviewRequired)),
+      )
     Error(error) -> Error(catalog_error(error))
   }
 }

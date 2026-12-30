@@ -6,14 +6,18 @@ import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
+import gleam/time/timestamp
 import hub/company_people
 import hub/context.{type Context, Context}
+import hub/mattermost_support
 import hub/message_intake
 import hub/sql
 import hub/support
 import hub/trigger_loop
+import mattermost
 import pog
 import rights
+import session_queue
 import sessions
 import storage
 import triggers
@@ -169,4 +173,71 @@ pub fn revision_committing_first_admits_no_old_message_test() -> Nil {
   assert past.outcome == Some(triggers.Refused("stopped"))
   assert trigger_loop.heard_in(context, run.person_id, None, conversation)
     == Error(rights.NotFound)
+}
+
+pub fn a_cancelled_legacy_run_is_refused_without_a_chat_result_test() -> Nil {
+  use hub <- mattermost_support.hub
+  let person = mattermost_support.linked(hub)
+  mattermost_support.pass(hub, person, [
+    mattermost_support.post(person, "/start"),
+  ])
+  let context =
+    mattermost_support.with_mattermost(hub, [person.channel], [], fn(_, _) {
+      Ok(Nil)
+    })
+  let session = mattermost_support.session(hub, person)
+  let assert Ok(_) =
+    context.accept_message(
+      session,
+      support.fresh("verify59_working"),
+      "Working",
+      person.id,
+    )
+  let #(now, _) =
+    timestamp.system_time() |> timestamp.to_unix_seconds_and_nanoseconds
+  let draft =
+    triggers.draft(
+      None,
+      support.fresh("verify59_legacy"),
+      "What is new?",
+      Some("mattermost"),
+      triggers.once(now - 5),
+      None,
+      triggers.chat,
+    )
+  let assert Ok(id) = triggers.create(hub.database, person.id, draft, now - 9)
+  let assert Ok(_) = triggers.fire(hub.database, now:)
+  let assert Ok(waiting) = triggers.waiting(hub.database)
+  let assert Ok(run) = list.find(waiting, fn(run) { run.trigger_id == id })
+  let key = triggers.message_key(id, run.slot)
+  let accept = fn(session, request_key, text, sandbox, choice) {
+    case request_key == key {
+      False ->
+        context.accept_with_choice(session, request_key, text, sandbox, choice)
+      True -> {
+        // The old worker committed the inbox before it finalized the run.
+        let assert Ok(sessions.Accepted(_)) =
+          context.accept_with_choice(
+            session,
+            request_key,
+            text,
+            sandbox,
+            message_intake.Automation(message_intake.Scheduled(id, run.slot)),
+          )
+        Error(sessions.TryAgain)
+      }
+    }
+  }
+  trigger_loop.pass(Context(..context, accept_with_choice: accept), now:)
+  let assert Ok([before]) = triggers.history(hub.database, person.id, id)
+  assert before.outcome == None
+  let assert [_, queued] = mattermost_support.entries(hub, person)
+  assert session_queue.cancel(hub.database, session, queued.sequence) == Ok(Nil)
+
+  trigger_loop.pass(context, now:)
+
+  let assert Ok([after]) = triggers.history(hub.database, person.id, id)
+  assert after.outcome == Some(triggers.Refused("message_cancelled"))
+  let post = "run-" <> id <> "-" <> int.to_string(run.slot)
+  assert mattermost.is_handled(hub.store, post) == Ok(False)
 }

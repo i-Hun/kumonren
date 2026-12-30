@@ -44,8 +44,8 @@ pub fn add_staged_server(
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- A staged name is off from the first write.
-insert into mcp_hub.server (name, scope, enabled)
-values ($1, $2, false);
+insert into mcp_hub.server (name, scope, enabled, distribution_managed)
+values ($1, $2, false, true);
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
@@ -245,10 +245,10 @@ select count(*) as locked_count from locked;
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type LockServerRow {
-  LockServerRow(scope: String)
+  LockServerRow(scope: String, distribution_managed: Bool)
 }
 
-/// Two versions of one server are published one after the other.
+/// Publication, staging, and reviewed activation serialize on this row.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -259,11 +259,12 @@ pub fn lock_server(
 ) -> Result(pog.Returned(LockServerRow), pog.QueryError) {
   let decoder = {
     use scope <- decode.field(0, decode.string)
-    decode.success(LockServerRow(scope:))
+    use distribution_managed <- decode.field(1, decode.bool)
+    decode.success(LockServerRow(scope:, distribution_managed:))
   }
 
-  "-- Two versions of one server are published one after the other.
-select scope
+  "-- Publication, staging, and reviewed activation serialize on this row.
+select scope, distribution_managed
 from mcp_hub.server
 where name = $1
 for update;
@@ -445,7 +446,8 @@ pub fn switch_server(
   db: pog.Connection,
   name: String,
   scope: String,
-  enabled: Bool,
+  arg_3: Bool,
+  arg_4: Bool,
 ) -> Result(pog.Returned(SwitchServerRow), pog.QueryError) {
   let decoder = {
     use was_enabled <- decode.field(0, decode.bool)
@@ -460,7 +462,7 @@ with server_before as (
   for update
 )
 update mcp_hub.server
-set enabled = $3
+set enabled = $3, distribution_managed = server.distribution_managed or $4
 from server_before
 where server.name = server_before.name
 returning server_before.enabled as was_enabled;
@@ -468,7 +470,8 @@ returning server_before.enabled as was_enabled;
   |> pog.query
   |> pog.parameter(pog.text(name))
   |> pog.parameter(pog.text(scope))
-  |> pog.parameter(pog.bool(enabled))
+  |> pog.parameter(pog.bool(arg_3))
+  |> pog.parameter(pog.bool(arg_4))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

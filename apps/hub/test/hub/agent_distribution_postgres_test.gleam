@@ -63,7 +63,8 @@ pub fn updates_keep_resource_identity_and_only_disable_changed_automation_test()
   let owner = fixture.person(database)
   let preserved = distribution_preservation.seed(database, owner)
   let kit = fixture.kit()
-  let approval = fixture.preview(database, owner, fixture.first, kit)
+  let report = fixture.preview_report(database, owner, fixture.first, kit)
+  let approval = fixture.approval(report)
   let assert Ok(_) =
     fixture.apply(database, owner, fixture.first, kit, approval)
   preserved()
@@ -71,16 +72,16 @@ pub fn updates_keep_resource_identity_and_only_disable_changed_automation_test()
   assert paused.paused
   let scope = "personal/" <> owner
   let catalog = mcp_hub.catalog(database)
-  let on = fn() {
-    mcp_hub.switch_server(
-      catalog,
-      scope:,
-      name: kit.server,
-      to: mcp_hub.on,
-      person: owner,
+  let enable = fn(preview) {
+    mcp_hub.distribution.enable(
+      database,
+      scope,
+      kit.server,
+      owner,
+      fixture.reviewed_server(preview, kit.server),
     )
   }
-  let assert Ok(Nil) = on()
+  assert enable(report) == Ok(Nil)
   let assert Ok(Nil) =
     triggers.resume_definition(
       database,
@@ -135,13 +136,24 @@ pub fn updates_keep_resource_identity_and_only_disable_changed_automation_test()
       fixture.now,
     )
   let changed = Kit(..changed, description: "Review recent notes.")
-  let approved = fixture.preview(database, owner, fixture.third, changed)
+  let updated_report =
+    fixture.preview_report(database, owner, fixture.third, changed)
   let assert Ok(_) =
-    fixture.apply(database, owner, fixture.third, changed, approved)
+    fixture.apply(
+      database,
+      owner,
+      fixture.third,
+      changed,
+      fixture.approval(updated_report),
+    )
   let assert Ok([still_running]) = triggers.of_person(database, owner)
   assert !still_running.paused
   let assert Ok(in_use) = mcp_hub.routes(catalog, fn(_) { Nil })
   assert !list.any(in_use, fn(route) { route.0 == kit.server })
+  assert result.is_error(enable(report))
+  assert enable(updated_report) == Ok(Nil)
+  let assert Ok(in_use) = mcp_hub.routes(catalog, fn(_) { Nil })
+  assert list.any(in_use, fn(route) { route.0 == kit.server })
   let assert Ok(still_two) = history(database, owner, registry.Skill, kit.skill)
   assert still_two == skills
 }

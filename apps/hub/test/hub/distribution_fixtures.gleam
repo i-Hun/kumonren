@@ -146,6 +146,15 @@ pub fn preview(
   commit: String,
   kit: Kit,
 ) -> String {
+  preview_report(database, owner, commit, kit) |> approval
+}
+
+pub fn preview_report(
+  database: pog.Connection,
+  owner: String,
+  commit: String,
+  kit: Kit,
+) -> String {
   let artifacts = files(kit)
   let assert Ok(report) =
     distribution.run(
@@ -156,8 +165,25 @@ pub fn preview(
     )
   assert !string.contains(report, kit.instructions)
   assert !string.contains(report, kit.prompt)
+  assert !string.contains(report, "https://mcp.example.test/notes")
+  report
+}
+
+pub fn approval(report: String) -> String {
   let assert Ok(#(_, approval)) = string.split_once(report, "approval: ")
   string.trim(approval)
+}
+
+pub fn reviewed_server(report: String, server: String) -> String {
+  let assert Ok(line) =
+    report
+    |> string.split("\n")
+    |> list.find(fn(line) {
+      string.contains(line, " mcp/" <> server <> " sha256:")
+    })
+  let assert Ok(#(_, field)) = string.split_once(line, " definition sha256:")
+  let assert Ok(sha256) = field |> string.split(" ") |> list.first
+  sha256
 }
 
 pub fn apply(
