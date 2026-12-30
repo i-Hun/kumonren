@@ -19,4 +19,4 @@ jason = ">= 1.4.5 and < 2.0.0"
 gleeunit = ">= 1.11.0 and < 2.0.0"
 
 [erlang]
-extra_applications = ["inets", "ssl"]
+extra_applications = ["inets", "ssl", "xmerl"]

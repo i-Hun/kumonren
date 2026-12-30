@@ -88,7 +88,8 @@ fn end(database: pog.Connection) -> Result(Nil, Failure) {
     )
     |> result.map_error(Rights),
   )
-  person_sessions.end_all(database, local) |> result.map_error(Sessions)
+  person_sessions.end_all(database, local)
+  |> result.map_error(fn(failure) { Sessions(failure.detail) })
 }
 
 /// An administrator from before the company sign-in loses their roles when the
@@ -127,7 +128,14 @@ fn enabled(database: pog.Connection) -> Result(Bool, rights.Refusal) {
     }
     // They have no right to see the roles, so none was given them.
     Error(rights.Denied) -> Ok(False)
-    Error(refusal) -> Error(refusal)
+    Error(rights.Invalid(_) as refusal)
+    | Error(rights.NotFound as refusal)
+    | Error(rights.TeamExists as refusal)
+    | Error(rights.RoleChanged as refusal)
+    | Error(rights.LastAdministrator as refusal)
+    | Error(rights.AdministratorExists as refusal)
+    | Error(rights.TryAgain as refusal)
+    | Error(rights.Failed(_) as refusal) -> Error(refusal)
   }
 }
 
@@ -187,7 +195,7 @@ pub fn end_after_sign_in(database: pog.Connection, person_id: String) -> Nil {
     case person_sessions.end_all(database, local) {
       Ok(Nil) -> Nil
       // The next `emergency on` ends them.
-      Error(detail) ->
+      Error(person_sessions.NotEnded(detail)) ->
         wisp.log_error("emergency sessions not ended: " <> detail)
     }
     Ok(Nil)

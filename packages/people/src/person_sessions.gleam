@@ -5,11 +5,15 @@ import gleam/string
 import people/store/sql
 import pog
 
+pub type Failure {
+  NotEnded(detail: String)
+}
+
 pub fn end_all(
   database: pog.Connection,
   person_id: String,
-) -> Result(Nil, String) {
+) -> Result(Nil, Failure) {
   sql.end_sessions_of(database, person_id)
   |> result.replace(Nil)
-  |> result.map_error(string.inspect)
+  |> result.map_error(fn(error) { NotEnded(string.inspect(error)) })
 }
