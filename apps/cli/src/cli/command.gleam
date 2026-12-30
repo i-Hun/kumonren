@@ -5,7 +5,6 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 
-/// A conversation: with the own agent, or with the agent of a team.
 pub type Place {
   Place(team: Option(String), name: String)
 }
@@ -77,7 +76,6 @@ pub type Command {
   Login(url: String, with: With)
   Logout
   Machine(url: String)
-  /// Keep the ChatGPT sign-in of the person in this directory.
   Chatgpt(directory: String)
   ChatgptSignOut(directory: String)
   Snapshot(root: String)
@@ -93,7 +91,7 @@ pub type Command {
   )
   /// Talk with the agent line by line. `None`: the latest conversation.
   Chat(name: Option(String), team: Option(String), model: Option(String))
-  /// Serve an editor over the Agent Client Protocol.
+  Tui(name: Option(String), team: Option(String), model: Option(String))
   Acp(team: Option(String), model: Option(String))
   Watch(place: Place, output: Output)
   Show(place: Place, output: Output)
@@ -111,7 +109,6 @@ pub type Command {
   Spend(output: Output)
 }
 
-/// Why the arguments say nothing.
 pub type Misuse {
   UnknownCommand(String)
   UnknownOption(String)
@@ -131,6 +128,7 @@ type Options {
     output: Output,
     with: With,
     interactive: Bool,
+    tui: Bool,
     provider: Option(String),
     url: Option(String),
     chat: Option(String),
@@ -154,6 +152,7 @@ pub fn parse(arguments: List(String)) -> Result(Command, Misuse) {
       output: Text,
       with: OwnSignIn,
       interactive: True,
+      tui: False,
       provider: None,
       url: None,
       chat: None,
@@ -167,6 +166,7 @@ pub fn parse(arguments: List(String)) -> Result(Command, Misuse) {
   let verifying = Options(..start, team_setup: True)
   case words {
     [] | ["help"] -> Ok(Help)
+    [word, ..] if options.tui && word != "chat" -> Error(WrongArguments(word))
     ["setup", "check"] if checking == start -> Ok(SetupCheck(options.directory))
     ["setup", "verify", url] if options == verifying -> Ok(SetupVerify(url))
     ["setup"] -> setup(options)
@@ -196,6 +196,7 @@ fn split(
     ["--no-wait", ..rest] ->
       split(rest, words, Options(..options, follow: NoWait))
     ["--key", ..rest] -> split(rest, words, Options(..options, with: Key))
+    ["--tui", ..rest] -> split(rest, words, Options(..options, tui: True))
     ["--non-interactive", ..rest] ->
       split(rest, words, Options(..options, interactive: False))
     ["--provider", value, ..rest] ->
@@ -260,17 +261,18 @@ fn command(
     with:,
     ..,
   ) = options
-  let place = fn(conversation, next: fn(Place) -> Command) {
-    use conversation <- result.try(name(conversation))
-    use team <- result.map(case team {
-      Some(team) -> name(team) |> result.map(Some)
-      None -> Ok(None)
-    })
-    next(Place(team, conversation))
-  }
   let team_name = case team {
     Some(team) -> name(team) |> result.map(Some)
     None -> Ok(None)
+  }
+  let place = fn(conversation, next: fn(Place) -> Command) {
+    use conversation <- result.try(name(conversation))
+    use team <- result.map(team_name)
+    next(Place(team, conversation))
+  }
+  let chat = case options.tui {
+    True -> Tui
+    False -> Chat
   }
   case word, rest {
     "login", [url] -> Ok(Login(url, with))
@@ -296,11 +298,11 @@ fn command(
       Answer(place, question, answer, output)
     }
     "spend", [] -> Ok(Spend(output))
-    "chat", [] -> result.map(team_name, Chat(None, _, model))
+    "chat", [] -> result.map(team_name, chat(None, _, model))
     "chat", [conversation] -> {
       use team <- result.try(team_name)
       use conversation <- result.map(name(conversation))
-      Chat(Some(conversation), team, model)
+      chat(Some(conversation), team, model)
     }
     "acp", [] -> result.map(team_name, Acp(_, model))
     "help", _
@@ -343,13 +345,10 @@ fn setup(options: Options) -> Result(Command, Misuse) {
 
 fn wizard(options: Options) -> Result(Wizard, Misuse) {
   let named = fn(given: Option(String), of: fn(String) -> Option(value)) {
-    case given {
+    case option.map(given, of) {
       None -> Ok(None)
-      Some(word) ->
-        case of(word) {
-          Some(value) -> Ok(Some(value))
-          None -> Error(WrongArguments("setup"))
-        }
+      Some(None) -> Error(WrongArguments("setup"))
+      Some(Some(value)) -> Ok(Some(value))
     }
   }
   use provider <- result.try(
@@ -389,11 +388,11 @@ fn wizard(options: Options) -> Result(Wizard, Misuse) {
 pub fn name(name: String) -> Result(String, Misuse) {
   let allowed =
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
-  let fits =
+  case
     name != ""
-    && string.length(name) <= 64
+    && string.code_unit_size(name) <= 64
     && list.all(string.to_graphemes(name), string.contains(allowed, _))
-  case fits {
+  {
     True -> Ok(name)
     False -> Error(WrongName(name))
   }

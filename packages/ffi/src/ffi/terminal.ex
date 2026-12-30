@@ -1,6 +1,5 @@
 defmodule Ffi.Terminal do
   @moduledoc false
-
   def redirected_input(), do: :proplists.get_value(:stdin, :io.getopts()) == false
 
   def open() do
@@ -18,7 +17,6 @@ defmodule Ffi.Terminal do
       {:error, _} -> {:error, :unavailable}
     end
   end
-
   # A blocked read on the reader's descriptor must not block the writer.
   def write(text) do
     case :file.write_file(~c"/dev/tty", text) do
@@ -43,7 +41,6 @@ defmodule Ffi.Terminal do
         {:error, :unavailable}
     end
   end
-
   # Ctrl-C and Ctrl-D give up; a backspace takes the last character back.
   defp typed(line) do
     case IO.getn("", 1) do
@@ -60,20 +57,23 @@ defmodule Ffi.Terminal do
   rescue
     _ in [ArgumentError, ErlangError] -> {:error, :unavailable}
   end
+  # Port children have no controlling tty; keep the parent's tty on stdin.
+  def settings(args, fold) do
+    with {:ok, port} <- start("/bin/sh", ["-c", ~S(exec stty "$@" >&4 2>&4), "stty" | args], [:nouse_stdio]),
+      do: collect(port, <<>>, fold)
+  end
   def run(path, args, state, fold) do
     case start(path, args) do
       {:ok, port} -> collect(port, state, fold)
       {:error, reason} -> {:error, reason}
     end
   end
-
-  defp start(path, args) do
-    {:ok, Port.open({:spawn_executable, path}, [:binary, :exit_status, :stderr_to_stdout, args: args])}
+  defp start(path, args, io \\ [:stderr_to_stdout]) do
+    {:ok, Port.open({:spawn_executable, path}, [:binary, :exit_status, {:args, args} | io])}
   rescue
     ArgumentError -> {:error, :unavailable}
     ErlangError -> {:error, :unavailable}
   end
-
   defp collect(port, state, fold) do
     receive do
       {^port, {:data, bytes}} -> collect(port, fold.(state, bytes), fold)
