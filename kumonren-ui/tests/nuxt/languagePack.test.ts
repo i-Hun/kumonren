@@ -1,12 +1,14 @@
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
+import BoardGraph from '~/components/BoardGraph.vue'
+import LanguageChoice from '~/components/LanguageChoice.vue'
 import Appearance from '~/pages/appearance.vue'
 import SignIn from '~/components/SignIn.vue'
 import installLanguage from '~/plugins/language.client'
 import { useSessionStore } from '~/stores/session'
-import { t } from '~/utils/i18n'
-import { hubStandIn, json, refused } from '../hubStandIn'
+import { interfaceLocale, t } from '~/utils/i18n'
+import { ended, hubStandIn, json, refused } from '../hubStandIn'
 
 const french = {
   version: 1,
@@ -16,10 +18,12 @@ const french = {
     'shell.language': 'Langue',
     'shell.appearance': 'Apparence',
     'boards.cardCount': '{n} carte | {n} cartes',
+    'boards.dependencies': 'Dépendances',
   },
 }
-const profile = (id: string, language: string) =>
-  json({ person: { id, name: 'Same name' }, form_key: `key-${id}`, language })
+const profile = (id: string, language: string, formKey = `key-${id}`) =>
+  json({ person: { id, name: 'Same name' }, form_key: formKey, language })
+const packChoice = (id: string) => localStorage.getItem(`kumonren:language-pack:person:${id}`)
 const asset = 'GET /app/language-pack.json'
 const missing = refused('not_found', 404)
 
@@ -32,11 +36,13 @@ afterEach(async () => {
 it('offers the reviewed language without changing the account or its English fallback', async () => {
   const hub = hubStandIn({
     [asset]: [json(french)],
-    'GET /api/v1/me': [profile('one', 'ru'), profile('two', 'en'), profile('one', 'ru')],
-    'PUT /api/v1/me/language': [
-      refused('unavailable', 503),
-      () => new Response(null, { status: 204 }),
+    'GET /api/v1/me': [
+      profile('one', 'ru'),
+      profile('two', 'en'),
+      profile('one', 'ru'),
+      profile('one', 'ru', 'refreshed'),
     ],
+    'PUT /api/v1/me/language': [refused('unavailable', 503), ended],
   })
   vi.stubGlobal('fetch', hub.fetch)
   const session = useSessionStore()
@@ -59,8 +65,10 @@ it('offers the reviewed language without changing the account or its English fal
   expect(page.get('h1').text()).toBe('Apparence')
   await select.setValue('en')
   await flushPromises()
-  expect(page.find('[role=alert]').exists()).toBe(true)
+  const failure = page.get('[role=alert]').text()
   expect(page.get('h1').text()).toBe('Apparence')
+  await session.load()
+  expect(page.get('[role=alert]').text()).toBe(failure)
   await select.setValue('en')
   await flushPromises()
   expect(page.get('h1').text()).toBe('Appearance')
@@ -72,6 +80,116 @@ it('offers the reviewed language without changing the account or its English fal
   ])
   page.unmount()
 })
+
+it('updates the accessible graph label in place between English and French', async () => {
+  const hub = hubStandIn({
+    [asset]: [json(french)],
+    'GET /api/v1/me': [profile('one', 'en')],
+    'PUT /api/v1/me/language': [ended],
+  })
+  vi.stubGlobal('fetch', hub.fetch)
+  await useSessionStore().load()
+  await installLanguage(useNuxtApp())
+  const graph = await mountSuspended(BoardGraph, {
+    props: { tasks: [], busy: false, personal: true },
+  })
+  const picker = await mountSuspended(LanguageChoice)
+  try {
+    const region = graph.get('[role=region]').element
+    expect(region.getAttribute('aria-label')).toBe('Task dependencies')
+    await picker.get('select').setValue('fr')
+    expect(region.getAttribute('aria-label')).toBe('Dépendances')
+    await picker.get('select').setValue('en')
+    await flushPromises()
+    expect(graph.get('[role=region]').element).toBe(region)
+    expect(region.getAttribute('aria-label')).toBe('Task dependencies')
+  } finally {
+    graph.unmount()
+    picker.unmount()
+  }
+})
+
+it('keeps a pending built-in save through a same-account form-key refresh', async () => {
+  const reply = Promise.withResolvers<Response>()
+  const sent = Promise.withResolvers<string | null>()
+  const hub = hubStandIn({
+    [asset]: [json(french)],
+    'GET /api/v1/me': [profile('one', 'en'), profile('one', 'en', 'new-key')],
+    'PUT /api/v1/me/language': [
+      ({ headers }) => {
+        sent.resolve(headers.get('x-form-key'))
+        return reply.promise
+      },
+    ],
+  })
+  vi.stubGlobal('fetch', hub.fetch)
+  await installLanguage(useNuxtApp())
+  const session = useSessionStore()
+  await session.load()
+  await session.chooseLanguage('fr')
+  const pending = session.chooseLanguage('ru')
+  try {
+    expect(await sent.promise).toBe('key-one')
+    await session.load()
+    expect(session.formKey).toBe('new-key')
+    expect(session.savingLanguage).toBe(true)
+    expect(interfaceLocale()).toBe('fr')
+    expect(packChoice('one')).toBe('fr')
+  } finally {
+    reply.resolve(ended())
+    await pending
+  }
+  expect(session.savingLanguage).toBe(false)
+  expect(interfaceLocale()).toBe('ru')
+  expect(packChoice('one')).toBeNull()
+})
+
+it.each(['account change', 'expiry and re-entry'])(
+  'does not let a stale save complete across %s',
+  async (transition) => {
+    const oldReply = Promise.withResolvers<Response>()
+    const oldSent = Promise.withResolvers<undefined>()
+    const newReply = Promise.withResolvers<Response>()
+    const next = transition === 'account change' ? 'two' : 'one'
+    const hub = hubStandIn({
+      [asset]: [json(french)],
+      'GET /api/v1/me': [profile('one', 'en'), profile(next, 'en', 'new-key')],
+      'GET /api/v1/sign-in': [json({ kind: 'token' })],
+      'PUT /api/v1/me/language': [
+        () => {
+          oldSent.resolve(undefined)
+          return oldReply.promise
+        },
+        () => newReply.promise,
+      ],
+    })
+    vi.stubGlobal('fetch', hub.fetch)
+    await installLanguage(useNuxtApp())
+    const session = useSessionStore()
+    await session.load()
+    await session.chooseLanguage('fr')
+    const oldSave = session.chooseLanguage('en')
+    await oldSent.promise
+    if (next === 'one') await session.expired()
+    await session.load()
+    await session.chooseLanguage('fr')
+    const newSave = session.chooseLanguage('ru')
+    try {
+      oldReply.resolve(ended())
+      await oldSave
+      expect(session.savingLanguage).toBe(true)
+      expect(interfaceLocale()).toBe('fr')
+      expect(packChoice('one')).toBe('fr')
+      expect(packChoice(next)).toBe('fr')
+    } finally {
+      newReply.resolve(ended())
+      await newSave
+    }
+    expect(interfaceLocale()).toBe('ru')
+    expect(packChoice(next)).toBeNull()
+    if (next !== 'one') expect(packChoice('one')).toBe('fr')
+  },
+)
 
 it('isolates the signed-out choice and drops it after the file is removed', async () => {
   const hub = hubStandIn({

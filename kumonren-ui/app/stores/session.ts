@@ -46,6 +46,7 @@ export const useSessionStore = defineStore('session', () => {
     return failure.value.status === 401 ? t('shell.badToken') : problemText(failure.value)
   })
   let revision = 0
+  let ownerEpoch = 0
   /**
    * Whose pages are open. They stay while this person signs in again, with what
    * was typed on them, and close for anybody else.
@@ -79,6 +80,8 @@ export const useSessionStore = defineStore('session', () => {
     version_available?: boolean
     language?: Language | null
   }) {
+    // A profile refresh for the same signed-in person does not end their language save.
+    if (person.value?.id !== me.person.id) resetLanguageAction()
     // What somebody else has written here is not for this person.
     if (pagesOf.value !== null && pagesOf.value !== me.person.id) forget()
     pagesOf.value = me.person.id
@@ -91,13 +94,17 @@ export const useSessionStore = defineStore('session', () => {
     versionAvailable.value = me.version_available === true
     formKey.value = me.form_key
     failure.value = undefined
-    applyLanguage(me.language ?? null)
+    applyLanguagePreference(me.language ?? null)
     status.value = 'in'
   }
 
-  function applyLanguage(choice: Language | null) {
+  function applyLanguagePreference(choice: Language | null) {
     if (choice === null) browserDefault.value = browserLanguage()
     preference.value = choice
+  }
+
+  function resetLanguageAction() {
+    ownerEpoch++
     savingLanguage.value = false
     languageFailure.value = undefined
   }
@@ -114,11 +121,11 @@ export const useSessionStore = defineStore('session', () => {
     if (status.value === 'out') {
       // A signed-out visitor cannot change the next person's profile.
       if (pack.value) rememberPackChoice(pack.value, scope, false)
-      applyLanguage(choice)
+      applyLanguagePreference(choice)
       return
     }
     if (!person.value || !formKey.value) return
-    const savingFor = person.value
+    const requestEpoch = ownerEpoch
     savingLanguage.value = true
     languageFailure.value = undefined
     const answer = await outcome(
@@ -127,11 +134,11 @@ export const useSessionStore = defineStore('session', () => {
         body: { language: choice },
       }),
     )
-    if (person.value !== savingFor) return
+    if (requestEpoch !== ownerEpoch) return
     savingLanguage.value = false
     if (answer.ok) {
       if (pack.value) rememberPackChoice(pack.value, scope, false)
-      applyLanguage(choice)
+      applyLanguagePreference(choice)
     } else if (answer.status === 401) await expired()
     else if (answer.code === 'invalid_form_key') await load()
     else languageFailure.value = answer
@@ -145,7 +152,8 @@ export const useSessionStore = defineStore('session', () => {
   /** The session is over. The address stays, so the person comes back to it. */
   async function expired() {
     const request = ++revision
-    applyLanguage(null)
+    resetLanguageAction()
+    applyLanguagePreference(null)
     person.value = null
     administrator.value = false
     setupAvailable.value = false
