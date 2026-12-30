@@ -13,7 +13,7 @@ pub fn unreachable() -> ports.Store {
     find_scope: fn(_) { Error(unused) },
     create_team: fn(_, _) { Error(unused) },
     change_role: fn(_) { Error(unused) },
-    first_administrator: fn(_) { Error(unused) },
+    first_administrator: fn(_, _) { Error(unused) },
     remove_person: fn(_, _) { Error(unused) },
     shut_out: fn(_, _) { Error(unused) },
     list_roles: fn(_) { Error(unused) },

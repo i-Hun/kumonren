@@ -96,8 +96,8 @@ fn store(
     list_teams: fn() { list_managed.teams(database) },
     create_team: fn(team, person) { run(create_team.create(_, team, person)) },
     change_role: fn(new) { run(change_role.change(_, new)) },
-    first_administrator: fn(person) {
-      run(first_administrator.appoint(_, person))
+    first_administrator: fn(person, place) {
+      run(first_administrator.appoint(_, person, place))
     },
     remove_person: fn(member, by) {
       run_removal(remove_person.remove(_, member, by))

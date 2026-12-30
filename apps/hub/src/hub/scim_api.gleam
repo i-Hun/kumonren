@@ -15,6 +15,7 @@ import hub/context.{type Context}
 import hub/directory_sync
 import hub/record
 import hub/scim_reply
+import hub/scim_setting
 import hub/scim_wire
 import pog
 import storage
@@ -43,7 +44,8 @@ pub fn handle(
   case context.scim {
     None -> wisp.not_found()
     Some(scim) -> {
-      use <- record.require_token(context, request, scim.token, "scim")
+      let token = scim_setting.token_for(scim, request)
+      use <- record.require_token(context, request, token, "scim")
       case request.method, path {
         Get, ["ServiceProviderConfig"] ->
           answer(200, scim_reply.config_json(page_limit))

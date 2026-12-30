@@ -36,7 +36,7 @@ Use an OIDC issuer (Keycloak, Entra ID, Okta, Google, GitLab or Dex) or an OIDC 
 
 ## People and teams
 
-Administrators manage `/app/people` and `/app/teams`, or run:
+Administrators manage `/app/people`, where they also name auditors, and `/app/teams`, or run:
 
 ```sh
 hub people                          # ids, names, state
@@ -45,6 +45,7 @@ hub disable PERSON_ID               # revoke access and roles
 hub erase PERSON_ID                 # permanently delete content
 hub administrator PERSON_ID         # set first administrator only
 hub team ADMIN_ID TEAM PERSON_ID    # add member; create team if needed
+hub emergency on                    # emergency.md
 hub audit                           # action log
 ```
 

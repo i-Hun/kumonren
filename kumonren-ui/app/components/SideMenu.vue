@@ -66,7 +66,7 @@ const pages = computed(() =>
       to: '/proposals',
       exact: true,
     },
-    ...(session.administrator
+    ...(session.reviews
       ? [
           { label: t('shell.people'), icon: 'i-lucide-user-check', to: '/people', exact: true },
           // A lead of a team comes to it from the page of the team.
@@ -74,7 +74,7 @@ const pages = computed(() =>
           { label: t('shell.servers'), icon: 'i-lucide-server', to: '/mcp-servers', exact: true },
         ]
       : []),
-    ...(others.value || session.administrator
+    ...(others.value || session.reviews
       ? [
           {
             label: t('shell.approvals'),

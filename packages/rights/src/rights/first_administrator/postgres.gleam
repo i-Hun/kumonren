@@ -1,4 +1,4 @@
-//// PostgreSQL adapter of the slice for the first administrator.
+//// PostgreSQL adapter of the slice for an administrator whom the installation names.
 
 import gleam/bool
 import gleam/option.{Some}
@@ -13,11 +13,12 @@ import rights/records
 pub fn appoint(
   transaction: pog.Connection,
   person: String,
+  place: domain.Place,
 ) -> Result(domain.Outcome, ports.StoreError) {
   use _ <- result.try(shared.lock(transaction, domain.Company))
   use administrators <- result.try(shared.administrators(transaction))
   use outcome <- result.try(
-    domain.first_administrator(administrators, person)
+    domain.first_administrator(administrators, person, place)
     |> result.map_error(ports.Refused),
   )
   use <- bool.guard(when: outcome == domain.Repeated, return: Ok(outcome))

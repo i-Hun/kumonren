@@ -61,6 +61,7 @@ describe('the teams', () => {
 describe('the members of a team', () => {
   const at = '/api/v1/teams/ops/members'
   const roster = json({
+    may_change: true,
     members: [{ id: 'p2', name: 'Bo', role: 'member', seen: 4 }],
     candidates: [{ id: 'p3', name: 'Cy', seen: 0 }],
     history: [{ at: '2026-12-24T08:00:00Z', by: 'Ann', member: 'Bo', role: 'member' }],
@@ -72,6 +73,7 @@ describe('the members of a team', () => {
     hub({
       [`GET ${at}`]: [
         json({
+          may_change: true,
           members: [{ id: 'p2', name, role: 'member', seen: 4 }],
           candidates: [],
           history: [],
@@ -111,6 +113,24 @@ describe('the members of a team', () => {
     expect(standIn.to('GET', at)).toHaveLength(2)
   })
 
+  it('are shown to an auditor without a way to change them', async () => {
+    hub({
+      [`GET ${at}`]: [
+        json({
+          may_change: false,
+          members: [{ id: 'p2', name: 'Bo', role: 'lead', seen: 4 }],
+          candidates: [{ id: 'p3', name: 'Cy', seen: 0 }],
+          history: [],
+        }),
+      ],
+    })
+    const page = await open()
+    await vi.waitFor(() => expect(page.text()).toContain('Lead'))
+    expect(page.text()).not.toContain('Remove')
+    expect(page.text()).not.toContain('Cy')
+    expect(page.findAllComponents({ name: 'USelect' })).toHaveLength(0)
+  })
+
   it('get another role, and a candidate is added', async () => {
     const standIn = hub({
       [`GET ${at}`]: [roster],
@@ -133,7 +153,12 @@ describe('the members of a team', () => {
 
   it('leave no choice of a person who can no longer be added', async () => {
     const candidates = (...ids: string[]) =>
-      json({ members: [], candidates: ids.map((id) => ({ id, name: id, seen: 0 })), history: [] })
+      json({
+        may_change: true,
+        members: [],
+        candidates: ids.map((id) => ({ id, name: id, seen: 0 })),
+        history: [],
+      })
     hub({
       [`GET ${at}`]: [candidates('p3', 'p4'), candidates('p4')],
       [`PUT ${at}/p3`]: [refused('person_not_active', 422)],
@@ -160,7 +185,7 @@ describe('the hosts of sandboxes', () => {
   const log = (hosts: string[] | null) => json({ hosts, may_change: true, runtime })
   const done = () => new Response(null, { status: 204 })
   const teams = json({ teams: ['ops'], may_create: true })
-  const roster = json({ members: [], candidates: [], history: [] })
+  const roster = json({ may_change: true, members: [], candidates: [], history: [] })
   const field = (page: VueWrapper) =>
     page.get('input[aria-label="Hosts, with commas between them"]')
 

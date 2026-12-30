@@ -22,7 +22,7 @@ useWhenSignedIn(read)
       <p v-if="waiting && !waiting.length">{{ t('admin.noApprovals') }}</p>
       <WaitingApproval v-for="one in waiting" :key="one.id" :approval="one" @answered="read" />
     </PageSection>
-    <ApprovalRules v-if="session.administrator" />
+    <ApprovalRules v-if="session.reviews" :readonly="!session.administrator" />
     <PolicyPreview v-if="session.administrator" />
   </ScrollPage>
 </template>

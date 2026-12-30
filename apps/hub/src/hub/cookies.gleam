@@ -12,6 +12,10 @@ import wisp.{type Request, type Response}
 
 const session_cookie = "kumonren"
 
+/// The session of the emergency account at the hub of a company. It has a name of
+/// its own, so no session is ever judged by the rule of the other.
+const emergency_cookie = "kumonren-emergency"
+
 /// Who signs in at this hub.
 pub type Users {
   OfCompany
@@ -26,14 +30,34 @@ pub fn users(context: Context) -> Users {
   }
 }
 
-/// The secret of the session of this browser. The request may come from Wisp or
-/// from Mist.
-pub fn session(request: HttpRequest(body), context: Context) -> Option(String) {
-  let found =
-    request.get_cookies(request)
-    |> list.key_find(name(session_cookie, users(context)))
+/// The session of a browser: its secret, and whose account it is.
+pub type Session {
+  Session(secret: String, emergency: Bool)
+}
+
+/// The session of this browser. The request may come from Wisp or from Mist.
+/// Only a company has an emergency account beside its people.
+pub fn session(
+  request: HttpRequest(body),
+  context: Context,
+) -> Option(Session) {
+  let users = users(context)
+  let of_person =
+    plain(request, name(session_cookie, users))
+    |> option.map(Session(_, emergency: False))
+  let of_emergency = case users {
+    OfCompany ->
+      plain(request, name(emergency_cookie, users))
+      |> option.map(Session(_, emergency: True))
+    LocalUser -> None
+  }
+  option.or(of_person, of_emergency)
+}
+
+fn plain(request: HttpRequest(body), name: String) -> Option(String) {
   // As `wisp.set_cookie` writes a plain value.
-  found
+  request.get_cookies(request)
+  |> list.key_find(name)
   |> result.try(bit_array.base64_decode)
   |> result.try(bit_array.to_string)
   |> option.from_result
@@ -52,6 +76,47 @@ pub fn keep_session(
   secret: String,
 ) -> Response {
   set_session(response, request, context, secret, people.session_seconds)
+  |> clear_emergency(request, context)
+}
+
+/// Signs the browser in with the emergency account, in place of a person.
+pub fn keep_emergency(
+  response: Response,
+  request: Request,
+  context: Context,
+  secret: String,
+) -> Response {
+  let users = users(context)
+  let seconds = people.session_seconds
+  clear_session(response, request, context)
+  |> set(request, users, emergency_cookie, secret, wisp.PlainText, seconds)
+}
+
+fn clear_emergency(
+  response: Response,
+  request: Request,
+  context: Context,
+) -> Response {
+  case has_emergency(request, context) {
+    False -> response
+    True ->
+      set(
+        response,
+        request,
+        users(context),
+        emergency_cookie,
+        "",
+        wisp.PlainText,
+        0,
+      )
+  }
+}
+
+/// Whether the browser has the cookie, also beside the one of a person.
+fn has_emergency(request: Request, context: Context) -> Bool {
+  request.get_cookies(request)
+  |> list.key_find(name(emergency_cookie, users(context)))
+  |> result.is_ok
 }
 
 /// The browser forgets its session. The session itself does not end here.
@@ -61,6 +126,7 @@ pub fn clear_session(
   context: Context,
 ) -> Response {
   set_session(response, request, context, "", 0)
+  |> clear_emergency(request, context)
 }
 
 fn set_session(

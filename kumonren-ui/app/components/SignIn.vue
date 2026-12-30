@@ -7,6 +7,9 @@ const route = useRoute()
 const failure = useSignInFailure()
 const token = ref('')
 const asking = ref(false)
+/** The address of the emergency account: the guide names it, no page leads there. */
+const emergency = computed(() => route.query.signin === 'emergency')
+const company = computed(() => (session.way?.kind === 'company' ? session.way.path : undefined))
 
 function rememberPage() {
   if (!failure.value && route.path !== '/accounts') keepReturnAddress(route.fullPath)
@@ -25,8 +28,8 @@ async function signIn() {
     <h1 class="text-3xl font-bold text-highlighted">{{ t('shell.signInTitle') }}</h1>
     <ErrorNote v-if="failure" :text="failure" />
     <UButton
-      v-if="session.way?.kind === 'company'"
-      :to="session.way.path"
+      v-if="company"
+      :to="company"
       external
       size="xl"
       class="justify-center"
@@ -34,7 +37,8 @@ async function signIn() {
     >
       {{ t('shell.company') }}
     </UButton>
-    <form v-else class="grid gap-4" @submit.prevent="signIn">
+    <form v-if="!company || emergency" class="grid gap-4" @submit.prevent="signIn">
+      <p v-if="company">{{ t('shell.emergencyHint') }}</p>
       <UFormField :label="t('shell.token')" name="token" required>
         <UInput
           v-model="token"

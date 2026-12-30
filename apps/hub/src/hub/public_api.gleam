@@ -110,6 +110,7 @@ pub fn routes() -> List(Route) {
     Route(Put, ["me", "language"], Answer(browser.set_language)),
     Route(Get, ["people"], Answer(people_api.index)),
     Route(Put, ["people", "{id}", "access"], Answer(people_api.decide)),
+    Route(Put, ["people", "{id}", "auditor"], Answer(people_api.put_auditor)),
     Route(Delete, ["people", "{id}", "content"], Answer(erase_api.person)),
     Route(Get, ["sessions"], Answer(conversation_list_api.index)),
     Route(Get, ["machines"], Answer(machine_api.index)),

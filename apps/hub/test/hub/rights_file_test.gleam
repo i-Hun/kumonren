@@ -13,6 +13,7 @@ import hub/support
 import hub/written_agent
 import person_autonomy
 import pog
+import rights
 import simplifile
 import storage
 import wiki
@@ -329,4 +330,29 @@ pub fn older_rights_files_do_not_claim_to_compare_protections_test() -> Nil {
   assert string.contains(report, "protections: not compared (no rights file)")
   let assert Ok(Nil) = simplifile.delete(file)
   Nil
+}
+
+/// Without this an installation with an auditor could not be restored.
+pub fn an_auditor_is_kept_through_a_restore_test() -> Nil {
+  use database <- support.with_database
+  use admin <- company_people.with_administrator(database)
+  let ann = company_people.someone(database, "Ann").id
+  let assert Ok(_) =
+    rights.change_role(
+      rights.postgres(database),
+      scope: "company",
+      member: ann,
+      role: Some(rights.Auditor),
+      seen: 0,
+      person: admin,
+    )
+  let assert Ok(before) = operator.run(database, RightsNow)
+  assert string.contains(before, "role\tcompany\t" <> ann <> "\tauditor")
+  let file = "build/" <> support.fresh("rights") <> ".tsv"
+  let assert Ok(Nil) = simplifile.write(file, before)
+  let assert Ok(report) = operator.run(database, Restored(Some(file)))
+  assert string.contains(report, "rights: 0 roles withdrawn or lowered")
+  let assert Ok(Nil) = simplifile.delete(file)
+  let assert Ok(held) = rights.current_roles(database)
+  assert list.contains(held, #("company", ann, "auditor"))
 }

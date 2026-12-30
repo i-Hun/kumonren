@@ -136,6 +136,10 @@
 #     company directory, one more such random value. With it the hub serves SCIM
 #     at <publicUrl>/scim/v2. KUMONREN_SCIM_GROUPS and KUMONREN_SCIM_CLAIM go
 #     beside it.
+#   KUMONREN_SCIM_TOKEN_OTHER   optional, one more key that is only accepted, while
+#     the directory changes keys. Set it to a new value and restart the hub, give
+#     the directory that value, then move it to KUMONREN_SCIM_TOKEN, remove this
+#     one and restart. For a key that leaked, do all at once
 #   LAUNCHER_TOKEN   only with launcher.enabled: one more such random value
 #   SEARXNG_SECRET   only with webSearch.enabled: one more such random value
 #   KUMONREN_MCP_SECRET, KUMONREN_MCP_SESSION_KEY   only with mcp.enabled: two more

@@ -5,6 +5,7 @@ import type { paths } from '~/types/api'
 type Teams = paths['/api/v1/teams']['get']['responses'][200]['content']['application/json']
 
 const api = useHub()
+const session = useSessionStore()
 const managed = ref<Teams | null>(null)
 const team = ref('')
 const made = ref('')
@@ -43,8 +44,13 @@ useWhenSignedIn(load)
 <template>
   <ScrollPage :title="t('boards.teams')">
     <ErrorNote v-if="problem" :text="problem()" />
-    <PageSection v-if="managed" :title="t('boards.managed')">
-      <p v-if="!managed.teams.length">{{ t('boards.noTeams') }}</p>
+    <PageSection
+      v-if="managed"
+      :title="session.auditor ? t('boards.allTeams') : t('boards.managed')"
+    >
+      <p v-if="!managed.teams.length">
+        {{ session.auditor ? t('boards.noTeamsYet') : t('boards.noTeams') }}
+      </p>
       <ul v-else class="divide-y divide-default border-y border-default">
         <li v-for="name in managed.teams" :key="name" class="flex items-center gap-3 py-2 text-sm">
           <FaceMark :name="t('boards.teamName', { team: name })" size="sm" />
@@ -65,7 +71,10 @@ useWhenSignedIn(load)
         </UButton>
       </form>
     </PageSection>
-    <SandboxHosts v-if="managed?.may_create" :teams="managed.teams" />
+    <SandboxHosts
+      v-if="managed && (managed.may_create || session.auditor)"
+      :teams="managed.teams"
+    />
     <PageSection :title="t('boards.teamBoard')">
       <form class="flex gap-2" @submit.prevent="show">
         <UInput

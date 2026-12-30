@@ -1,7 +1,7 @@
 //// The lists of hosts that sandboxes may reach, as a person reads and changes
 //// them through the public API. Only an administrator changes one;
-//// whoever manages a team sees its list. A list and its entry in the action log
-//// are stored together.
+//// an auditor sees each, and whoever manages a team that of the team. A list and
+//// its entry in the action log are stored together.
 
 import audit
 import egress
@@ -11,6 +11,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/context.{type Context}
+import hub/person_answers
 import hub/record
 import hub/sandbox_record
 import hub/sandbox_runtime
@@ -68,7 +69,14 @@ fn find(
   let store = rights.postgres(context.database)
   use editing <- result.try(editing(store, person))
   use _ <- result.try(case scope, editing {
-    Company, MayNotChange -> Error(NotAllowed)
+    Company, MayNotChange ->
+      person_answers.require_reviewer(store, person.id)
+      |> result.map_error(fn(refusal) {
+        case refusal == rights.Denied {
+          True -> NotAllowed
+          False -> Rights(refusal)
+        }
+      })
     Company, MayChange -> Ok(Nil)
     // Whoever may list the roles of a team sees its list.
     Team(_), MayChange | Team(_), MayNotChange ->

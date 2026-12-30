@@ -1,0 +1,38 @@
+# Emergency account
+
+For when company sign-in does not work: the provider is away, its settings are wrong, or the only administrator is gone. Nobody else can sign in meanwhile, but you can manage people, limits and servers.
+
+## Prepare
+
+- Know who has a shell of the hub ([commands](operator.md#commands-and-settings)) and where `KUMONREN_TOKEN` is: in `deploy/compose/.env` or in the Secret `kumonren`. Keep a copy outside the systems that need company sign-in.
+- Try it once, and look at the action log afterwards.
+
+## Use
+
+1. Turn it on:
+
+   ```sh
+   hub emergency on
+   ```
+
+2. Open `https://HOST/app/?signin=emergency` and enter `KUMONREN_TOKEN`. You are the local user, an administrator beside the others.
+3. Turn it off:
+
+   ```sh
+   hub emergency off
+   ```
+
+   It also ends when an administrator signs in with the company. Whoever was signed in with it is out at once. `off` needs the company sign-in set, working or not.
+4. If others saw the token, [change it](operator.md#commands-and-settings) and restart the hub.
+
+The hub has to run and reach its database. If it does not start, correct the setting that its log names.
+
+If the only administrator is gone, no emergency account is needed: `hub administrator PERSON_ID` names the next one once `hub disable` has shut out the last.
+
+## Auditors
+
+An administrator names an auditor on `/app/people`, or a group of the company directory does. An auditor reads how the company is managed and changes nothing; conversations, memory and boards stay closed, as for an administrator. An older hub does not know the role and refuses every request of a person who has it, so take it away before you go back to an older version.
+
+## Check
+
+`hub audit` shows `role.changed` by `installation` for `local` when it was turned on and off, and `sign_in` by `person/local` for each sign-in.

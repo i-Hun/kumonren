@@ -2,9 +2,10 @@
 
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import rights/domain.{
-  Company, Denied, Held, Lead, Member, NotFound, Personal, Publish, Team, Use,
-  Write,
+  Auditor, Company, Denied, Held, Lead, Member, NotFound, Personal, Publish,
+  Team, Use, Write,
 }
 
 const actions = [Use, Write, Publish]
@@ -50,7 +51,7 @@ pub fn the_list_and_the_check_agree_test() -> Nil {
   let roles = [None, Some(Member), Some(Lead)]
   use a <- list.each(roles)
   use b <- list.each(roles)
-  use company <- list.each([None, Some(Lead)])
+  use company <- list.each([None, Some(Lead), Some(Auditor)])
   let held =
     list.filter_map(
       [#(Team("a"), a), #(Team("b"), b), #(Company, company)],
@@ -152,7 +153,47 @@ pub fn a_change_follows_the_one_that_the_person_saw_test() -> Nil {
 pub fn the_last_administrator_stays_test() -> Nil {
   let keeps = domain.keeps_administrator
   assert keeps(["ann"], Company, "ann", None) == Error(domain.LastAdministrator)
+  assert keeps(["ann"], Company, "ann", Some(Auditor))
+    == Error(domain.LastAdministrator)
   assert keeps(["ann", "bob"], Company, "ann", None) == Ok(Nil)
+  assert keeps(["ann", "bob"], Company, "ann", Some(Auditor)) == Ok(Nil)
   assert keeps(["ann"], Company, "bob", Some(Lead)) == Ok(Nil)
   assert keeps(["ann"], Team("a"), "ann", None) == Ok(Nil)
+}
+
+/// Every right of a person with the role is the right of the same person without
+/// it, except for reading the roles.
+pub fn an_auditor_reads_the_management_and_gets_no_other_right_test() -> Nil {
+  let auditor = Held(Company, Auditor)
+  use own <- list.each([
+    [],
+    [Held(Team("a"), Member)],
+    [Held(Team("a"), Lead)],
+  ])
+  let held = [auditor, ..own]
+  use scope <- list.each([
+    Personal("ann"),
+    Personal("bob"),
+    Company,
+    Team("a"),
+    Team("b"),
+  ])
+  assert answers(held, scope) == answers(own, scope)
+  use presence <- list.each([domain.Exists, domain.Missing])
+  assert result.is_ok(domain.manages(held, scope, presence:))
+    == result.is_ok(domain.manages(own, scope, presence:))
+  assert domain.administers(held) == Error(Denied)
+  let shown = case scope {
+    Company | Team(_) -> presence == domain.Exists
+    Personal(_) -> False
+  }
+  assert result.is_ok(domain.sees_roles(held, scope, presence:)) == shown
+  assert domain.sees_roles(own, scope, presence:)
+    == domain.manages(own, scope, presence:)
+}
+
+pub fn only_the_company_has_auditors_test() -> Nil {
+  assert domain.check_role(Company, Some(Auditor)) == Ok(Nil)
+  assert domain.check_role(Team("a"), Some(Auditor))
+    == Error(domain.Invalid("role"))
 }

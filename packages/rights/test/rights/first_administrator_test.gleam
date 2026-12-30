@@ -8,7 +8,8 @@ import rights/ports
 
 pub fn a_checked_person_reaches_the_store_test() -> Nil {
   let store =
-    ports.Store(..fake.unreachable(), first_administrator: fn(person) {
+    ports.Store(..fake.unreachable(), first_administrator: fn(person, place) {
+      assert place == domain.First
       assert person == "local"
       Ok(domain.Done)
     })
@@ -20,7 +21,7 @@ pub fn a_checked_person_reaches_the_store_test() -> Nil {
 pub fn store_errors_stay_typed_test() -> Nil {
   use #(error, refusal) <- list.each(fake.errors())
   let store =
-    ports.Store(..fake.unreachable(), first_administrator: fn(_) {
+    ports.Store(..fake.unreachable(), first_administrator: fn(_, _) {
       Error(error)
     })
   assert rights.first_administrator(store, person: "local") == Error(refusal)

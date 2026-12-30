@@ -13,7 +13,8 @@
 ////
 //// Everything that is not in the table is refused. The lead of `company` is an
 //// administrator: they create teams and may change the roles in every team, but
-//// that gives them no look into a team.
+//// that gives them no look into a team. An auditor of `company` reads how it is
+//// managed (`review`, `list_roles`) and has no other right from that.
 ////
 //// A conversation belongs to the person who started it, and a role in a team
 //// opens none. People name their conversations, so a name that somebody else
@@ -41,6 +42,7 @@ import rights/find_scope/handler as find_scope_handler
 import rights/find_session/handler as finding
 import rights/first_administrator/handler as first_administrator_handler
 import rights/follow_directory/postgres as follow_directory
+import rights/follow_directory/rules
 import rights/list_managed/handler as list_managed_handler
 import rights/list_roles/handler as list_roles_handler
 import rights/list_scopes/handler as list_scopes_handler
@@ -57,6 +59,8 @@ import rights/shut_out/handler as shut_out_handler
 pub type Role {
   Member
   Lead
+  /// Only in `company`: reads how it is managed and changes nothing.
+  Auditor
 }
 
 /// What a person wants to do in a scope. Each action includes the ones before
@@ -235,14 +239,30 @@ pub fn management(
         list_managed_handler.Permitted -> Permitted
         list_managed_handler.NotPermitted -> NotPermitted
       },
-      teams: list.filter_map(managed.teams, fn(scope) {
-        case scope {
-          domain.Team(name:) -> Ok(name)
-          domain.Personal(_) | domain.Company -> Error(Nil)
-        }
-      }),
+      teams: names(managed.teams),
     )
   })
+  |> result.map_error(refusal)
+}
+
+fn names(teams: List(domain.Scope)) -> List(String) {
+  use scope <- list.filter_map(teams)
+  case scope {
+    domain.Team(name:) -> Ok(name)
+    domain.Personal(_) | domain.Company -> Error(Nil)
+  }
+}
+
+/// What a person may read of how the company is managed: `company` for an
+/// administrator and an auditor, and the names of the teams. It permits no
+/// change: ask `management` or `require_administrator` for that.
+pub type Review {
+  Review(company: Bool, teams: List(String))
+}
+
+pub fn review(store: Store, person person: String) -> Result(Review, Refusal) {
+  list_managed_handler.review(store, list_managed_handler.Command(person:))
+  |> result.map(fn(review) { Review(review.company, names(review.teams)) })
   |> result.map_error(refusal)
 }
 
@@ -285,8 +305,8 @@ pub fn change_role(
   |> result.map_error(refusal)
 }
 
-/// Every change of the roles in a scope, by member and number, for the same
-/// people who may change them.
+/// Every change of the roles in a scope, by member and number, for whoever may
+/// change them and for an auditor.
 pub fn list_roles(
   store: Store,
   scope scope: String,
@@ -313,7 +333,17 @@ pub fn first_administrator(
   store: Store,
   person person: String,
 ) -> Result(Outcome, Refusal) {
-  first_administrator_handler.handle(store, person)
+  first_administrator_handler.handle(store, person, domain.First)
+  |> result.map(outcome)
+  |> result.map_error(refusal)
+}
+
+/// The same beside the administrators that there are: for an emergency.
+pub fn emergency_administrator(
+  store: Store,
+  person person: String,
+) -> Result(Outcome, Refusal) {
+  first_administrator_handler.handle(store, person, domain.Beside)
   |> result.map(outcome)
   |> result.map_error(refusal)
 }
@@ -487,17 +517,17 @@ pub fn follow_directory_in(
   directory directory: Directory,
 ) -> Result(Nil, Refusal) {
   use directory <- result.try(case directory {
-    Gone -> Ok(domain.Gone)
+    Gone -> Ok(rules.Gone)
     Wants(grants) ->
       list.try_map(grants, held)
-      |> result.map(domain.Wants)
+      |> result.map(rules.Wants)
   })
   follow_directory.follow(transaction, member, directory)
   |> result.map_error(refusal)
 }
 
 /// Whether a company directory may give this role: a role in a team, or the
-/// administrator of `company`.
+/// administrator or an auditor of `company`.
 pub fn can_be_given(grant: Grant) -> Bool {
   result.is_ok(held(grant))
 }
@@ -529,6 +559,7 @@ fn role_to_domain(role: Role) -> domain.Role {
   case role {
     Member -> domain.Member
     Lead -> domain.Lead
+    Auditor -> domain.Auditor
   }
 }
 
@@ -536,6 +567,7 @@ fn role(role: domain.Role) -> Role {
   case role {
     domain.Member -> Member
     domain.Lead -> Lead
+    domain.Auditor -> Auditor
   }
 }
 

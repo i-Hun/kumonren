@@ -1,7 +1,7 @@
 //// The keys of programs in the public API: who sees them, changes
 //// their limit and ends them. A person has their own. Whoever manages a team
-//// sees and ends its keys, and an administrator those of everybody. `new_key_api`
-//// makes them.
+//// sees and ends its keys, and an administrator those of everybody. An auditor
+//// only sees those. `new_key_api` makes them.
 
 import api_keys.{type Listed}
 import audit
@@ -34,15 +34,21 @@ pub fn index(
   let answer = {
     use away <- result.try(works_while_away(context, person))
     use management <- result.try(management(context.database, person))
-    use all <- result.try(visible(context.database, person, management))
+    use shown <- result.try(visible(context.database, person, management))
+    use reviewed <- result.try(reviewed(context.database, person, shown))
+    let all = list.append(shown, reviewed)
     let accounts = list.map(all, fn(listed) { api_keys.account(listed.key.id) })
     use used <- result.try(
       usage.used(context.database, accounts, context.period)
       |> result.map_error(key_answers.not_stored),
     )
     let #(own, managed) =
-      list.partition(all, fn(listed) { is_own(listed.key, person) })
-    use names <- result.map(names(context, person, managed))
+      list.partition(shown, fn(listed) { is_own(listed.key, person) })
+    use names <- result.map(names(
+      context,
+      person,
+      list.append(managed, reviewed),
+    ))
     let keys = json.array(_, view(_, used, names))
     reply.ok(
       [
@@ -53,6 +59,7 @@ pub fn index(
           json.bool(management.team_creation == rights.Permitted),
         ),
         #("managed", keys(managed)),
+        #("reviewed", keys(reviewed)),
       ],
       200,
     )
@@ -88,7 +95,24 @@ fn visible(
   |> result.map_error(key_answers.trouble)
 }
 
-/// What the owners are called. Only an administrator sees keys of other people.
+/// The keys that an auditor sees beside those that the person manages.
+fn reviewed(
+  database: pog.Connection,
+  person: Person,
+  shown: List(Listed),
+) -> Result(List(Listed), Response) {
+  use review <- result.try(
+    rights.review(rights.postgres(database), person: person.id)
+    |> result.map_error(person_answers.refused),
+  )
+  use <- bool.guard(!review.company, Ok([]))
+  api_keys.of_everybody(database)
+  |> result.map(list.filter(_, fn(listed) { !list.contains(shown, listed) }))
+  |> result.map_error(key_answers.trouble)
+}
+
+/// What the owners are called. Only an administrator and an auditor see keys of
+/// other people.
 fn names(
   context: Context,
   person: Person,

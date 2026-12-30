@@ -1,5 +1,5 @@
 //// Shutting a person out from the command line: their access, their roles and
-//// their keys end.
+//// their keys end. And letting them in again.
 
 import api_keys
 import audit
@@ -37,6 +37,15 @@ pub fn disable(
   |> result.try(fn(_) { browser.forget(database, person_id) })
   |> result.replace(done)
   |> result.map_error(NotStored)
+}
+
+/// Lets a person sign in, for the first time or again.
+pub fn enable(
+  database: pog.Connection,
+  person_id: String,
+) -> Result(String, people.Refusal) {
+  people.enable(people.postgres(database), person_id:, by: audit.Installation)
+  |> result.replace(person_id <> " may sign in now. This gives no role back.")
 }
 
 fn shut_out(

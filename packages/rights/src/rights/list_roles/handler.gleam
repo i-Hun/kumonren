@@ -1,4 +1,5 @@
-//// Slice: every change of the roles in a scope, for those who may change them.
+//// Slice: every change of the roles in a scope, for those who may change them and
+//// for an auditor.
 
 import gleam/result
 import rights/domain
@@ -9,7 +10,7 @@ pub type Command {
   Command(scope: String, person: String)
 }
 
-/// Only for those who may change the roles there.
+/// A person who may not see the roles learns no more than from a change.
 pub fn handle(
   store: ports.Store,
   command: Command,
@@ -23,7 +24,7 @@ pub fn handle(
   use presence <- result.try(store.find_scope(scope))
   use held <- result.try(store.held(person))
   use _ <- result.try(
-    domain.manages(held, scope, presence:) |> result.map_error(ports.Refused),
+    domain.sees_roles(held, scope, presence:) |> result.map_error(ports.Refused),
   )
   store.list_roles(scope)
 }

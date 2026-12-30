@@ -8,6 +8,8 @@ const props = defineProps<{
   teams: string[]
   busy: boolean
   change: (send: () => Promise<Outcome<unknown>>) => Promise<boolean>
+  /** Shows the server without a way to change it. */
+  readonly?: boolean
 }>()
 
 const api = useHub()
@@ -123,39 +125,44 @@ function switchTo(on: boolean) {
           {{ users }} {{ keyState }}
         </p>
       </div>
-      <UButton
-        v-if="text"
-        :aria-label="t('admin.serverTools', { name: server.name })"
-        :aria-expanded="open === 'tools'"
-        color="neutral"
-        variant="outline"
-        @click="show('tools')"
-      >
-        {{ t('admin.toolsTeams') }}
-      </UButton>
-      <UButton
-        v-if="text"
-        :aria-label="t('admin.serverKey', { name: server.name })"
-        :aria-expanded="open === 'key'"
-        color="neutral"
-        variant="outline"
-        @click="show('key')"
-      >
-        {{ t('admin.key') }}
-      </UButton>
-      <UButton
-        :aria-label="
-          server.on
-            ? t('admin.disable', { name: server.name })
-            : t('admin.enable', { name: server.name })
-        "
-        color="neutral"
-        variant="outline"
-        :disabled="busy"
-        @click="switchTo(!server.on)"
-      >
-        {{ server.on ? t('admin.switchOff') : t('admin.switchOn') }}
-      </UButton>
+      <p v-if="readonly && text" class="font-mono text-xs wrap-anywhere">
+        {{ text.tools.map((tool) => tool.name).join(', ') }}
+      </p>
+      <template v-if="!readonly">
+        <UButton
+          v-if="text"
+          :aria-label="t('admin.serverTools', { name: server.name })"
+          :aria-expanded="open === 'tools'"
+          color="neutral"
+          variant="outline"
+          @click="show('tools')"
+        >
+          {{ t('admin.toolsTeams') }}
+        </UButton>
+        <UButton
+          v-if="text"
+          :aria-label="t('admin.serverKey', { name: server.name })"
+          :aria-expanded="open === 'key'"
+          color="neutral"
+          variant="outline"
+          @click="show('key')"
+        >
+          {{ t('admin.key') }}
+        </UButton>
+        <UButton
+          :aria-label="
+            server.on
+              ? t('admin.disable', { name: server.name })
+              : t('admin.enable', { name: server.name })
+          "
+          color="neutral"
+          variant="outline"
+          :disabled="busy"
+          @click="switchTo(!server.on)"
+        >
+          {{ server.on ? t('admin.switchOff') : t('admin.switchOn') }}
+        </UButton>
+      </template>
     </div>
 
     <template v-if="open === 'tools' && draft">

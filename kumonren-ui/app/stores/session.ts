@@ -14,6 +14,10 @@ export const useSessionStore = defineStore('session', () => {
   const person = ref<Person | null>(null)
   /** Whether this person decides who enters. */
   const administrator = ref(false)
+  /** Whether this person reads what an administrator reads and changes none of it. */
+  const auditor = ref(false)
+  /** Who sees how the company is managed. The hub checks every request again. */
+  const reviews = computed(() => administrator.value || auditor.value)
   /** Whether the hub writes down recordings. */
   const dictation = ref(false)
   /** Whether the hub reads a text aloud. */
@@ -29,7 +33,9 @@ export const useSessionStore = defineStore('session', () => {
   const failure = ref<Failure>()
   const problem = computed(() => {
     if (!failure.value) return null
-    return failure.value.status === 401 ? t('shell.badToken') : problemText(failure.value)
+    if (failure.value.status === 401) return t('shell.badToken')
+    if (failure.value.code === 'company_sign_in') return t('shell.emergencyOff')
+    return problemText(failure.value)
   })
   let revision = 0
   /**
@@ -58,6 +64,7 @@ export const useSessionStore = defineStore('session', () => {
     person: Person
     form_key: string | null
     administrator: boolean
+    auditor?: boolean
     dictation?: boolean
     speech?: boolean
     setup_available?: boolean
@@ -69,6 +76,7 @@ export const useSessionStore = defineStore('session', () => {
     pagesOf.value = me.person.id
     person.value = me.person
     administrator.value = me.administrator
+    auditor.value = me.auditor === true
     dictation.value = me.dictation === true
     speech.value = me.speech === true
     setupAvailable.value = me.setup_available === true
@@ -121,6 +129,7 @@ export const useSessionStore = defineStore('session', () => {
     applyLanguage(null)
     person.value = null
     administrator.value = false
+    auditor.value = false
     setupAvailable.value = false
     versionAvailable.value = false
     formKey.value = null
@@ -160,6 +169,8 @@ export const useSessionStore = defineStore('session', () => {
     status,
     person,
     administrator,
+    auditor,
+    reviews,
     dictation,
     speech,
     setupAvailable,

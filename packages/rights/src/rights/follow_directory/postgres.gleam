@@ -8,6 +8,7 @@ import gleam/option.{None, Some}
 import gleam/result
 import pog
 import rights/domain
+import rights/follow_directory/rules
 import rights/follow_directory/sql
 import rights/ports
 import rights/postgres as shared
@@ -18,7 +19,7 @@ import rights/records
 pub fn follow(
   transaction: pog.Connection,
   member: String,
-  directory: domain.Directory,
+  directory: rules.Directory,
 ) -> Result(Nil, ports.StoreError) {
   use _ <- result.try(shared.lock(transaction, domain.Company))
   use found <- result.try(shared.query(sql.roles_of(transaction, member)))
@@ -29,20 +30,20 @@ pub fn follow(
         |> result.replace_error(ports.StoreDefect(detail: "unknown scope")),
       )
       use role <- result.map(shared.role(row.role))
-      domain.Now(scope:, role:, changed_by: row.changed_by, number: row.change)
+      rules.Now(scope:, role:, changed_by: row.changed_by, number: row.change)
     }),
   )
   use administrators <- result.try(shared.administrators(transaction))
-  domain.follow(now, directory, member:, administrators:, by: records.directory)
+  rules.follow(now, directory, member:, administrators:, by: records.directory)
   |> list.try_each(write(transaction, member, _))
 }
 
 fn write(
   transaction: pog.Connection,
   member: String,
-  change: domain.RoleWrite,
+  change: rules.RoleWrite,
 ) -> Result(Nil, ports.StoreError) {
-  let domain.RoleWrite(scope:, role:, number:) = change
+  let rules.RoleWrite(scope:, role:, number:) = change
   let name = domain.scope_to_text(scope)
   use Nil <- result.try(made(transaction, name))
   use _ <- result.try(shared.add_change(

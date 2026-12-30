@@ -87,7 +87,11 @@ useWhenSignedIn(() => {
             <span class="min-w-0 grow font-semibold wrap-anywhere text-highlighted">{{
               member.name
             }}</span>
+            <span v-if="!roster.may_change">{{
+              member.role === 'lead' ? t('boards.lead') : t('boards.member')
+            }}</span>
             <USelect
+              v-if="roster.may_change"
               :model-value="member.role"
               :items="roles"
               :disabled="busy"
@@ -96,6 +100,7 @@ useWhenSignedIn(() => {
               @update:model-value="put(member.id, $event as Role, member.seen)"
             />
             <UButton
+              v-if="roster.may_change"
               color="neutral"
               variant="outline"
               :disabled="busy"
@@ -107,7 +112,7 @@ useWhenSignedIn(() => {
           </li>
         </ul>
       </PageSection>
-      <PageSection :title="t('boards.addPerson')">
+      <PageSection v-if="roster.may_change" :title="t('boards.addPerson')">
         <p v-if="!candidates.length">{{ t('boards.noCandidates') }}</p>
         <form v-else class="flex flex-wrap gap-2" @submit.prevent="add">
           <USelect

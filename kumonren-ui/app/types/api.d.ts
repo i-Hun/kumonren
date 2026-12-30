@@ -1836,7 +1836,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** The local user signs in with their token. Every sign-in sets a new session cookie and has a new form key. */
+        /** The local user signs in with their token, at a company only while the emergency account is on. Every sign-in sets a new session cookie and has a new form key. */
         post: {
             parameters: {
                 query?: never;
@@ -1971,6 +1971,8 @@ export interface paths {
                             form_key: string | null;
                             /** @description Whether they decide now who enters. */
                             administrator: boolean;
+                            /** @description Whether they read what an administrator reads, and change none of it. False for an administrator. */
+                            auditor: boolean;
                             /**
                              * @description The interface language the person chose, or null to use the browser preference.
                              * @enum {string|null}
@@ -2070,7 +2072,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Everybody who signed in or asked to, for an administrator. Whoever waits comes first, then by name. Where a company signs in the local user is left out. */
+        /** Everybody who signed in or asked to, for an administrator or an auditor. Whoever waits comes first, then by name. Where a company signs in the local user is left out. */
         get: {
             parameters: {
                 query?: never;
@@ -2218,6 +2220,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/people/{id}/auditor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** An administrator makes a person an auditor, who reads how the company is managed and changes nothing, or takes that role away. The other rights of the person stay as they are. A repeat changes nothing. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description The id of the person in the list. */
+                    id: components["parameters"]["PersonId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        auditor: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description The person as they are now. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PersonAccess"];
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description invalid_form_key, forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_form_key" | "forbidden";
+                        };
+                    };
+                };
+                /** @description unknown_person */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_person";
+                        };
+                    };
+                };
+                /** @description is_administrator: the person reads everything already. local_user: they get no role here. role_changed: somebody changed the role meanwhile. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "is_administrator" | "local_user" | "role_changed";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body. person_not_active: they wait, are shut out or have to sign in first. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "person_not_active";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/people/{id}/content": {
         parameters: {
             query?: never;
@@ -2308,7 +2412,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The action log, the newest first: all of it for an administrator, what is of their team for a lead. It holds codes and numbers, never a secret or a text of a person. Each reading is itself written into the log. Pages that follow next miss no entry and repeat none, whatever is written meanwhile. */
+        /** The action log, the newest first: all of it for an administrator or an auditor, what is of their team for a lead. It holds codes and numbers, never a secret or a text of a person. Each reading is itself written into the log. Pages that follow next miss no entry and repeat none, whatever is written meanwhile. */
         get: {
             parameters: {
                 query?: {
@@ -2545,7 +2649,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Who may allow the calls of which tool, and the people who can be named, for an administrator. */
+        /** Who may allow the calls of which tool, and the people who can be named, for an administrator or an auditor. */
         get: {
             parameters: {
                 query?: never;
@@ -2884,7 +2988,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read the current quarantine of a written agent. Company administrators only. */
+        /** Read the current quarantine of a written agent. Company administrators and auditors only. */
         get: {
             parameters: {
                 query: {
@@ -6476,7 +6580,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The teams whose roles the person may change, and whether they may create one. */
+        /** The teams whose roles the person may change, every team for an auditor, and whether they may create one. */
         get: {
             parameters: {
                 query?: never;
@@ -6590,7 +6694,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The company host list and installation-wide sandbox activity, for an administrator. */
+        /** The company host list and installation-wide sandbox activity, for an administrator or an auditor. */
         get: {
             parameters: {
                 query?: never;
@@ -6959,7 +7063,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The members of a team, the people who can be added and the history of its roles, for whoever manages it. The reading is recorded before the answer. */
+        /** The members of a team, the people who can be added and the history of its roles, for whoever manages it and for an auditor. The reading is recorded before the answer. */
         get: {
             parameters: {
                 query?: never;
@@ -6979,6 +7083,8 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            /** @description False for an auditor who does not manage the team. */
+                            may_change: boolean;
                             members: {
                                 id: string;
                                 name: string;
@@ -7258,7 +7364,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Read the shared-chat setting and discover channels or groups. Administrator only.
+         * Read the shared-chat setting and discover channels or groups. Administrators and auditors only.
          * @description Lists named Mattermost and Slack channels the bot has joined, or Telegram groups the bot has seen. If the Slack app lacks channel scopes, the list is empty and the setting remains available. A temporary failure, including channel discovery, returns 503.
          */
         get: {
@@ -8329,7 +8435,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Compare completed tasks on one team board in two closed UTC calendar months. Team leads and administrators only. Reads are logged. */
+        /** Compare completed tasks on one team board in two closed UTC calendar months. Team leads, administrators and auditors only. Reads are logged. */
         get: {
             parameters: {
                 query: {
@@ -8424,7 +8530,7 @@ export interface paths {
                             settled_micro: number;
                             /** @description Held at the maximum for requests whose price is not known. */
                             held_micro: number;
-                            /** @description Whether the person is an administrator, who reads the spend of the company. */
+                            /** @description Whether the person is an administrator or an auditor, who read the spend of the company. */
                             company: boolean;
                             /** @description The teams whose spend the person reads. */
                             teams: string[];
@@ -8464,7 +8570,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The spend by model, day, month, conversation, person or team, in microdollars. Everybody reads their own, a lead what counts for their team, an administrator that of the company. Conversations are only one's own. A request counts for each team of its person. */
+        /** The spend by model, day, month, conversation, person or team, in microdollars. Everybody reads their own, a lead what counts for their team, an administrator and an auditor that of the company. Conversations are only one's own. A request counts for each team of its person. */
         get: {
             parameters: {
                 query?: {
@@ -8560,7 +8666,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The limits that the person may see: their own, those of the teams that they lead, and every one for an administrator. */
+        /** The limits that the person may see: their own, those of the teams that they lead, and every one for an administrator or an auditor. */
         get: {
             parameters: {
                 query?: never;
@@ -11593,7 +11699,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The MCP servers of the company with their published texts, for an administrator. Servers that the operator published for a team or a person are not here. */
+        /** The MCP servers of the company with their published texts, for an administrator or an auditor. Servers that the operator published for a team or a person are not here. */
         get: {
             parameters: {
                 query?: never;
@@ -12569,7 +12675,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The keys of the person and those they manage, the newest first and without the revoked ones. Whoever manages a team manages its keys, an administrator those of everybody. A secret is not among them. */
+        /** The keys of the person and those they manage, the newest first and without the revoked ones. Whoever manages a team manages its keys, an administrator those of everybody. An auditor sees all. A secret is not among them. */
         get: {
             parameters: {
                 query?: never;
@@ -12594,6 +12700,8 @@ export interface paths {
                             makes_team_keys: boolean;
                             /** @description Keys of teams and of other people, which they may revoke. */
                             managed: components["schemas"]["Key"][];
+                            /** @description The other keys, which an auditor sees and may not change. */
+                            reviewed: components["schemas"]["Key"][];
                         };
                     };
                 };
@@ -17437,6 +17545,8 @@ export interface components {
              */
             access: "waiting" | "admitted" | "shut_out";
             administrator: boolean;
+            /** @description Reads how the company is managed and changes nothing. False for an administrator. */
+            auditor: boolean;
             /** @description RFC 3339: the first sign-in, so also when they asked to come in. */
             first_seen_at: string;
         };

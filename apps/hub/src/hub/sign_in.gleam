@@ -13,6 +13,7 @@ import hub/attempt_cookie
 import hub/connect_run
 import hub/context.{type Context}
 import hub/cookies
+import hub/emergency
 import hub/first_administrator
 import hub/record
 import hub/reply
@@ -55,13 +56,14 @@ fn route(request: Request, context: Context) -> Response {
 
 fn visit(request: Request, context: Context) -> Result(Visit, people.Refusal) {
   case cookies.session(request, context) {
-    Some(cookie) ->
-      people.resume_session(
+    Some(session) ->
+      emergency.provider(context, emergency: session.emergency)
+      |> result.try(people.resume_session(
         context.people,
-        context.company,
-        cookie:,
+        _,
+        cookie: session.secret,
         unattended: False,
-      )
+      ))
     None -> Error(people.NotSignedIn)
   }
 }
@@ -141,7 +143,10 @@ fn finish_sign_in(
     ))
   }
   case outcome {
-    Ok(signed_in) -> signed(signed_in)
+    Ok(signed_in) -> {
+      emergency.end_after_sign_in(context.database, signed_in.person.id)
+      signed(signed_in)
+    }
     Error(refusal) -> refused_return(request, context, refusal)
   }
 }

@@ -60,7 +60,8 @@ pub type Store {
     create_team: fn(domain.Scope, String) -> Result(domain.Outcome, StoreError),
     /// The right of the person is checked under the lock of the change.
     change_role: fn(NewRole) -> Result(domain.Outcome, StoreError),
-    first_administrator: fn(String) -> Result(domain.Outcome, StoreError),
+    first_administrator: fn(String, domain.Place) ->
+      Result(domain.Outcome, StoreError),
     /// The person and who shuts them out.
     remove_person: fn(String, String) -> Result(Nil, StoreError),
     /// The same for an administrator, whose right is checked under the lock of
