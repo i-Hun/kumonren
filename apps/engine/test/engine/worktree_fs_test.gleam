@@ -106,6 +106,73 @@ pub fn deferred_home_commands_only_run_without_a_selector_test() -> Nil {
   Nil
 }
 
+pub fn losing_the_selector_blocks_routing_until_explicit_off_test() -> Nil {
+  use dir, base <- git.fixture
+  let run = run(dir)
+  let path = root <> "/" <> base <> "/work"
+  let home =
+    worktree_fs.unselected_prefix(conversation_digest) <> "cat project/same"
+  assert worktree_fs.select(run, conversation_digest, base) == Ok(Nil)
+  let assert Ok(_) =
+    git.shell(dir, "printf edited > \"$1/same\"; rm -- \"$2\"", [path, selector])
+
+  let routing = #(
+    worktree_fs.inspect(run, conversation_digest),
+    git.shell(dir, home, []),
+  )
+  let assert #(Error(worktree_fs.UnsafeCheckout), Error(#(41, _))) = routing
+  assert worktree_fs.select(run, conversation_digest, string.repeat("0", 40))
+    == Error(worktree_fs.UnavailableCommit)
+  assert worktree_fs.inspect(run, conversation_digest)
+    == Error(worktree_fs.UnsafeCheckout)
+
+  assert worktree_fs.off(run, conversation_digest) == Ok(Nil)
+  assert git.shell(dir, "cat -- \"$1\" \"$2/same\"", [selector, path])
+    == Ok("off\nedited")
+  assert worktree_fs.inspect(run, conversation_digest) == Ok(None)
+  assert git.shell(dir, home, []) == Ok("dirty")
+}
+
+pub fn a_failed_first_switch_leaves_a_valid_off_selection_test() -> Nil {
+  use dir, base <- git.fixture
+  let run = run(dir)
+  assert worktree_fs.select(run, conversation_digest, string.repeat("0", 40))
+    == Error(worktree_fs.UnavailableCommit)
+  assert git.shell(dir, "cat -- \"$1\"", [selector]) == Ok("off\n")
+  assert worktree_fs.inspect(run, conversation_digest) == Ok(None)
+  let home =
+    worktree_fs.unselected_prefix(conversation_digest) <> "cat project/same"
+  assert git.shell(dir, home, []) == Ok("dirty")
+  assert worktree_fs.select(run, conversation_digest, base) == Ok(Nil)
+  assert worktree_fs.inspect(run, conversation_digest)
+    == Ok(Some(root <> "/" <> base <> "/work"))
+}
+
+pub fn either_key_directory_is_evidence_of_a_lost_selector_test() -> Nil {
+  use dir, base <- git.fixture
+  let run = run(dir)
+  let home =
+    worktree_fs.unselected_prefix(conversation_digest) <> "cat project/same"
+  let assert Ok(_) = git.shell(dir, "mkdir -p -- \"${1%/*}\"", [selector])
+  let state_only = #(
+    worktree_fs.inspect(run, conversation_digest),
+    git.shell(dir, home, []),
+  )
+  let assert Ok(_) =
+    git.shell(dir, "rmdir -- \"${1%/*}\"; mkdir -p -- \"$2\"", [selector, root])
+  let checkout_only = #(
+    worktree_fs.inspect(run, conversation_digest),
+    git.shell(dir, home, []),
+  )
+
+  let assert #(Error(worktree_fs.UnsafeCheckout), Error(#(41, _))) = state_only
+  let assert #(Error(worktree_fs.UnsafeCheckout), Error(#(41, _))) =
+    checkout_only
+  assert worktree_fs.select(run, conversation_digest, base) == Ok(Nil)
+  assert worktree_fs.inspect(run, conversation_digest)
+    == Ok(Some(root <> "/" <> base <> "/work"))
+}
+
 pub fn a_missing_checkout_namespace_does_not_send_a_selected_turn_home_test() -> Nil {
   use dir, base <- git.fixture
   let run = run(dir)

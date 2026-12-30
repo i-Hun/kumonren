@@ -195,8 +195,8 @@ existing() {
     [[ -x $dir ]] || exit 41
   done
 }
-has_selector() { existing \"${state_parents[@]}\" && entry \"$selector\"; }
-has_inline_selector() { existing \"${checkout_parents[@]}\" && entry \"$root/selected\"; }
+state_exists() { existing \"${state_parents[@]}\"; }
+checkout_exists() { existing \"${checkout_parents[@]}\"; }
 published() {
   local base=$1 dir=$root/$1
   existing \"${checkout_parents[@]}\" \"$dir\" \"$dir/work\" \"$dir/work/.git\" || exit 41
@@ -207,13 +207,13 @@ published() {
 const read_selection =
   "read_selection() {
   base=off
-  if has_selector; then
+  if state_exists; then
     regular \"$selector\"
     IFS= read -r base < <(head -c 41 -- \"$selector\") || exit 41
     [[ $base == off || $base =~ ^[0-9a-f]{40}$ ]] || exit 41
     owned \"$selector\" \"$base\"
-  elif has_inline_selector; then
-    # An old inline-only selection needs an explicit switch or off.
+  elif checkout_exists; then
+    # A registered checkout without routing metadata needs an explicit switch or off.
     exit 41
   fi
 }
@@ -228,13 +228,17 @@ const write_selection =
   done
 }
 locked_selector() {
-  existing \"${state_parents[@]}\" || exit 41
+  state_exists || exit 41
   [[ $state -ef /proc/self/fd/9 ]] || exit 41
   selector=/proc/self/fd/9/selected
   if entry \"$selector\"; then regular \"$selector\"; fi
 }
 lock_selector() {
-  ensure_directories \"${state_parents[@]}\"
+  created=no
+  ensure_directories \"${state_parents[0]}\"
+  if ! entry \"$state\" && mkdir -- \"$state\"; then
+    created=yes
+  fi
   lock_directory \"$state\"
   locked_selector
 }
@@ -250,6 +254,10 @@ publish_selection() {
 
 const set_selected = "base=$2
 lock_selector
+# Leave a failed first attempt explicitly off; never repair a lost selection this way.
+if [[ $created == yes ]] && ! entry \"$selector\" && ! checkout_exists; then
+  publish_selection off
+fi
 ensure_directories \"${checkout_parents[@]}\" \"$root/$base\"
 prepare \"$root/$base\" \"$base\" \"worktree-$key\" " <> marker <> " \"" <> marker <> ":$key:$base\"
 published \"$base\"
@@ -257,7 +265,7 @@ publish_selection \"$base\"
 "
 
 const clear_selected =
-  "has_selector || has_inline_selector || exit 0
+  "state_exists || checkout_exists || exit 0
 lock_selector
 publish_selection off
 "
