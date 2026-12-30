@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, expect, vi } from 'vitest'
 
 export class BrowserRecognition extends EventTarget {
+  static available = async (_options: { langs: string[]; processLocally: boolean }) => 'available'
+
   lang = ''
   start = vi.fn()
   abort = vi.fn()

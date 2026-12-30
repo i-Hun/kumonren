@@ -3,6 +3,7 @@ import type { Address, Turn } from '~/types/chat'
 import { chatCommands, commandOf, type ChatCommand } from '~/utils/chatCommands'
 import { pathOf, teamConversationPath } from '~/utils/conversationApi'
 import { t } from '~/utils/i18n'
+import { microphoneBusy } from '~/utils/microphoneLease'
 import { modelUnavailable } from '~/utils/outcome'
 
 const {
@@ -140,13 +141,7 @@ const wake = useWakePhrase({
   talk,
   endTalk,
 })
-const {
-  available: canWake,
-  armed,
-  microphonePending,
-  label: wakeLabel,
-  problem: wakeProblem,
-} = wake
+const { available: canWake, armed, label: wakeLabel, problem: wakeProblem } = wake
 const voiceStatus = computed(
   () => talkStatus.value ?? (dictating.value === 'idle' ? wake.status.value : null),
 )
@@ -296,9 +291,9 @@ async function send() {
           :loading="dictating === 'starting' || dictating === 'writing'"
           :disabled="
             dictating !== 'recording' &&
-            (microphonePending || chat.busy !== null || !!readOnly || !!conflict)
+            (microphoneBusy || chat.busy !== null || !!readOnly || !!conflict)
           "
-          @click="dictating === 'recording' ? endRecording() : !microphonePending && record()"
+          @click="dictating === 'recording' ? endRecording() : record()"
         >
           <template v-if="dictating === 'recording'">{{ t('chat.recording') }}</template>
         </UButton>
@@ -309,7 +304,7 @@ async function send() {
           variant="ghost"
           :icon="talking === 'off' ? 'i-lucide-audio-lines' : 'i-lucide-square'"
           :aria-label="talking === 'off' ? t('chat.voiceStart') : t('chat.voiceEnd')"
-          :disabled="talking === 'off' && (microphonePending || !voiceReady())"
+          :disabled="talking === 'off' && (microphoneBusy || !voiceReady())"
           @click="talking === 'off' ? wake.startTalk() : endTalk()"
         >
           <template v-if="talking !== 'off'">{{ t('chat.voiceEnd') }}</template>
@@ -321,7 +316,7 @@ async function send() {
           size="sm"
           :icon="armed ? 'i-lucide-square' : 'i-lucide-mic'"
           :aria-label="armed ? t('chat.wakeStop') : wakeLabel"
-          :disabled="!armed && (microphonePending || !voiceReady())"
+          :disabled="!armed && (microphoneBusy || !voiceReady())"
           @click="armed ? wake.disarm() : wake.arm()"
         >
           {{ armed ? t('chat.wakeStop') : wakeLabel }}

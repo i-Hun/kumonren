@@ -175,6 +175,7 @@ it.each([
 ])('reports %s without blocking manual start', async (error, note) => {
   const box = await talk()
   const device = await optedIn(box)
+  device.status('start')
   device.error(error)
   await flushPromises()
   expect(box.page.get('[role=alert]').text()).toContain(note)
