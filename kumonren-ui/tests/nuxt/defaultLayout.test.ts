@@ -101,6 +101,85 @@ it('reads a team list only while membership is confirmed, without falling back t
   }
 })
 
+const opsMember = json({ teams: [{ slug: 'ops', name: 'Ops', mark: 'users', may_edit: false }] })
+it.each([
+  { membership: 'absent', reply: json({ teams: [] }), denials: 1 },
+  { membership: 'unavailable', reply: refused('try_again', 503), denials: 1 },
+  { membership: 'inconsistent', reply: opsMember, denials: 2 },
+])(
+  'retires a revoked list when membership is $membership',
+  async ({ membership, reply, denials }) => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    const row = listed('Ops thread', { team: 'ops' })
+    const running = listed('Ops running', { team: 'ops', state: 'working' })
+    let revoked = false
+    const hub = hubStandIn({
+      'GET /api/v1/team-profiles': [opsMember, reply, opsMember],
+      'GET /api/v1/sessions': [
+        () => (revoked ? refused('unknown_team', 404)() : page([row], 'older', [running])()),
+      ],
+    })
+    vi.stubGlobal('fetch', hub.fetch)
+    useSessionStore().$patch({
+      status: 'in',
+      person: { id: membership, name: 'Member' },
+      formKey: 'key-1',
+    })
+    const shown = await mountSuspended(DefaultLayout, { route: '/teams/ops/conversations' })
+    const conversations = useConversationsStore()
+    const listRequests = () =>
+      hub
+        .to('GET', '/api/v1/sessions')
+        .map(({ query, headers }) => [query.team, headers.get('x-unattended')])
+    const profileRequests = () =>
+      hub.to('GET', '/api/v1/team-profiles').map(({ headers }) => headers.get('x-unattended'))
+
+    try {
+      await flushPromises()
+      expect(shown.text()).toContain('Ops thread')
+      expect(shown.text()).toContain('Ops running')
+      expect(conversations.hasMore).toBe(true)
+
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      visibility.mockReturnValue('visible')
+      document.dispatchEvent(new Event('visibilitychange'))
+      await flushPromises()
+      const beforeDenial = [
+        ['ops', null],
+        ['ops', null],
+      ]
+      expect(listRequests()).toEqual(beforeDenial)
+      revoked = true
+      await vi.advanceTimersByTimeAsync(45_000)
+
+      expect(shown.text()).not.toContain('Ops thread')
+      expect(shown.text()).not.toContain('Ops running')
+      expect(conversations.hasMore).toBe(false)
+      expect(conversations.team).toBe('ops')
+      expect(useTeamProfiles().profiles.value).toEqual([])
+      const afterDenial = [...beforeDenial, ...Array.from({ length: denials }, () => ['ops', '1'])]
+      expect(listRequests()).toEqual(afterDenial)
+      expect(profileRequests()).toEqual([null, '1'])
+      document.dispatchEvent(new Event('visibilitychange'))
+      await conversations.more()
+      await flushPromises()
+      expect(listRequests()).toEqual(afterDenial)
+
+      revoked = false
+      await useTeamProfiles().refresh()
+      await flushPromises()
+      expect(shown.text()).toContain('Ops thread')
+      expect(shown.text()).toContain('Ops running')
+      expect(conversations.hasMore).toBe(true)
+      expect(listRequests()).toHaveLength(afterDenial.length + 1)
+      expect(listRequests().at(-1)?.[0]).toBe('ops')
+    } finally {
+      shown.unmount()
+      vi.useRealTimers()
+    }
+  },
+)
+
 it('does not poll in a tab that was opened in the background', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
