@@ -127,9 +127,13 @@ pub type Outcome {
 }
 
 pub type Run {
-  /// None while it waits to be sent. `delivery` is none when the result stays
-  /// in its conversation.
-  Run(planned_at: Int, outcome: Option(Outcome), delivery: Option(Delivery))
+  /// No outcome while it waits; no delivery when it stays in its conversation.
+  Run(
+    planned_at: Int,
+    outcome: Option(Outcome),
+    delivery: Option(Delivery),
+    manual: Option(runs.Manual),
+  )
 }
 
 /// The expression and the zone of a plan that comes again; none of a single time.
@@ -293,11 +297,7 @@ pub fn fire(
 
 /// The runs that wait to be sent. Whoever sends one says how it ended; one that
 /// stays is given again.
-pub fn waiting(
-  database: pog.Connection,
-) -> Result(List(Waiting), storage.Failure) {
-  runs.waiting(database)
-}
+pub const waiting = runs.waiting
 
 /// `delivery` says what became of the message to the chat so far. What `deliver`
 /// wrote before stays.
@@ -332,7 +332,7 @@ pub const was_sent = runs.was_sent
 /// Refuse the run if still waiting. True if this decision won.
 pub const refuse_if_due = runs.refuse_if_due
 
-/// As `refuse_if_due`, also pausing its trigger when the decision wins.
+/// As `refuse_if_due`, pausing the trigger unless it is an explicit run.
 pub const pause_if_due = manage.pause_if_due
 
 pub fn deliver(
@@ -389,7 +389,7 @@ pub fn history(
     "failed" -> Some(Failed(row.delivery_note))
     _ -> None
   }
-  Run(planned_at: row.planned_at, outcome:, delivery:)
+  Run(planned_at: row.planned_at, outcome:, delivery:, manual: row.manual)
 }
 
 /// Forgets the runs that ended longer ago than this.

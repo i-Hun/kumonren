@@ -35,7 +35,7 @@ select
   coalesce(t.conversation, '') as conversation,
   coalesce(l.event, '') as event,
   coalesce(t.script, '') as script,
-  t.report,
+  case when l.slot < 0 then 'kept' else t.report end as report,
   coalesce(c.session_id, '') as loop_session_id
 from looked l
 join triggers.trigger t on t.id = l.trigger_id

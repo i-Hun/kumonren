@@ -8,6 +8,8 @@ import gleam/set
 import pog
 import sessions/adapters
 import sessions/queue/postgres
+import sessions/read_session/postgres as read_session
+import sessions/values
 import storage
 
 /// Accept and open in one transaction, always queuing a person's separate request.
@@ -15,6 +17,14 @@ pub const inbox = adapters.next_inbox
 
 /// An automated request with an outcome of its own, not a correction.
 pub const automation_inbox = adapters.next_automation_inbox
+
+pub type Opening =
+  read_session.Opening
+
+/// Read only the automated openings named by these inbox receipts.
+pub const opening_states = read_session.opening_states
+
+pub const valid_request_key = values.is_id
 
 pub type Refusal {
   InvalidQueue

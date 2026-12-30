@@ -10,8 +10,10 @@ with locked as (
   from locked
   where trigger_id = locked.id and slot = $3 and state = 'due'
   returning trigger_id
+), paused as (
+  update triggers.trigger
+  set paused = true
+  from refused
+  where id = refused.trigger_id and $3 >= 0
 )
-update triggers.trigger
-set paused = true
-from refused
-where id = refused.trigger_id;
+select trigger_id from refused;

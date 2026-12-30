@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from '~/utils/i18n'
 import { pathOf, teamConversationPath } from '~/utils/conversationApi'
-import type { Failure, Outcome } from '~/utils/outcome'
+import { mayRepeat, type Failure, type Outcome } from '~/utils/outcome'
 import type { Trigger, TriggerRun } from '~/utils/triggers'
 
 const props = defineProps<{
@@ -23,6 +23,11 @@ const removing = ref(false)
 const shown = ref(false)
 const runs = ref<TriggerRun[]>()
 const problem = shallowRef<Failure>()
+const starting = ref(false)
+const stopping = ref<string>()
+const manualBusy = computed(() => props.busy || starting.value || stopping.value !== undefined)
+let runKey: string | undefined
+let lastRead = 0
 
 const address = computed(() =>
   props.entry.event ? `${window.location.origin}${props.entry.event.path}` : '',
@@ -44,7 +49,9 @@ const filtered = computed(() => {
 const goesOn = computed(() => props.entry.next_at !== null || !!props.entry.event)
 
 async function load() {
+  const reading = ++lastRead
   const read = await outcome(api.GET('/api/v1/triggers/{id}/runs', { params: path.value }))
+  if (reading !== lastRead) return
   if (read.ok) {
     runs.value = read.data.runs
     problem.value = undefined
@@ -56,12 +63,69 @@ function toggle() {
   if (shown.value) void load()
 }
 
-// A run that waits is sent within seconds. One that keeps waiting is asked less often.
+// Follow dispatch and manual runs while their history is open.
 useRefreshWhile(
-  () => shown.value && !!runs.value?.some((run) => run.state === 'due'),
+  () =>
+    shown.value &&
+    !!runs.value?.some(
+      (run) =>
+        run.state === 'due' ||
+        run.turn_state === 'queued' ||
+        run.turn_state === 'running' ||
+        run.turn_state === 'waiting' ||
+        run.turn_state === 'stopping',
+    ),
   load,
   () => 2000,
 )
+
+async function runNow() {
+  if (manualBusy.value) return
+  const key = (runKey ??= crypto.randomUUID())
+  starting.value = true
+  shown.value = true
+  try {
+    await props.change(async () => {
+      const done = await outcome(
+        api.POST('/api/v1/triggers/{id}/runs', {
+          params: { ...path.value, header: { 'idempotency-key': key } },
+        }),
+      )
+      // A lost answer or expired sign-in may hide an earlier acceptance.
+      if (done.ok || (!mayRepeat(done.status) && done.status !== 401 && done.status !== 403))
+        runKey = undefined
+      if (shown.value) await load()
+      return done
+    })
+  } finally {
+    starting.value = false
+  }
+}
+
+async function stopRun(id: string) {
+  if (manualBusy.value) return
+  stopping.value = id
+  try {
+    await props.change(async () => {
+      const done = await outcome(
+        api.POST('/api/v1/triggers/{id}/runs/{run_id}/stop', {
+          params: { path: { id: props.entry.id, run_id: id } },
+        }),
+      )
+      if (done.ok) {
+        const run = runs.value?.find((one) => one.id === id)
+        if (run) {
+          run.turn_state = done.data.state
+          run.can_stop = false
+        }
+      }
+      if (shown.value) await load()
+      return done
+    })
+  } finally {
+    stopping.value = undefined
+  }
+}
 
 function pause(paused: boolean) {
   const definition_version = props.entry.definition_version
@@ -112,6 +176,17 @@ function remove() {
           </ULink>
         </p>
       </div>
+      <UButton
+        v-if="entry.can_run_now"
+        :aria-label="t('admin.runNowNamed', { name: entry.name })"
+        color="neutral"
+        variant="outline"
+        :disabled="manualBusy"
+        :loading="starting"
+        @click="runNow"
+      >
+        {{ t('admin.runNow') }}
+      </UButton>
       <UButton
         :aria-label="t('admin.startsOf', { name: entry.name })"
         :aria-expanded="shown"
@@ -165,7 +240,11 @@ function remove() {
         :aria-label="t('admin.pastStartsOf', { name: entry.name })"
         class="space-y-1"
       >
-        <li v-for="(run, index) in runs" :key="index" class="flex flex-wrap gap-x-2">
+        <li
+          v-for="(run, index) in runs"
+          :key="run.id ?? index"
+          class="flex flex-wrap items-center gap-x-2"
+        >
           <span class="tabular-nums">{{ dateTime(run.planned_at) }}</span>
           <ULink v-if="run.conversation" :to="conversation(run.conversation)">
             {{ t('admin.sent') }}
@@ -175,6 +254,25 @@ function remove() {
           </span>
           <span v-else>{{ t('admin.queued') }}</span>
           <span v-if="run.delivery" class="text-muted">{{ deliveryText(run) }}</span>
+          <span
+            v-if="run.turn_state === 'stopping' || run.turn_state === 'stopped'"
+            class="text-muted"
+            role="status"
+          >
+            {{ run.turn_state === 'stopping' ? t('admin.runStopping') : t('admin.runStopped') }}
+          </span>
+          <UButton
+            v-if="run.id && run.can_stop"
+            color="neutral"
+            variant="outline"
+            size="xs"
+            :aria-label="t('admin.stopRun')"
+            :disabled="manualBusy"
+            :loading="stopping === run.id"
+            @click="stopRun(run.id)"
+          >
+            {{ t('admin.stopRun') }}
+          </UButton>
         </li>
       </ul>
     </div>
