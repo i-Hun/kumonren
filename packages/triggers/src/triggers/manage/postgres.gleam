@@ -23,6 +23,7 @@ pub type Stored {
     paused: Bool,
     script: Option(String),
     report: domain.Report,
+    loop_status: Option(String),
   )
 }
 
@@ -30,7 +31,7 @@ pub fn of_person(
   database: pog.Connection,
   person_id: String,
 ) -> Result(List(Stored), storage.Failure) {
-  list(database, person_id, "", "")
+  list(database, person_id, "")
 }
 
 pub fn of_team(
@@ -38,18 +39,17 @@ pub fn of_team(
   person_id: String,
   team: String,
 ) -> Result(List(Stored), storage.Failure) {
-  list(database, person_id, "", team)
+  list(database, person_id, team)
 }
 
-/// The triggers of a person, optionally narrowed by id or exact team slug.
-pub fn list(
+/// The triggers of a person, optionally narrowed by exact team slug.
+fn list(
   database: pog.Connection,
   person_id: String,
-  id: String,
   team: String,
 ) -> Result(List(Stored), storage.Failure) {
   use returned <- result.map(
-    sql.list_triggers(database, person_id, id, team)
+    sql.list_triggers(database, person_id, team)
     |> result.map_error(storage.failure),
   )
   use row <- list.map(returned.rows)
@@ -79,6 +79,7 @@ pub fn list(
     paused: row.paused,
     script: given(row.script),
     report: domain.report_named(row.report) |> result.unwrap(domain.Kept),
+    loop_status: given(row.loop_status),
   )
 }
 
