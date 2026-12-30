@@ -393,6 +393,18 @@ export interface paths {
                         };
                     };
                 };
+                /** @description setup_changed: another installation save won meanwhile. This request did not save. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "setup_changed";
+                        };
+                    };
+                };
                 413: components["responses"]["TooLarge"];
                 415: components["responses"]["UnsupportedType"];
                 /** @description invalid_body: the JSON does not have the expected shape; invalid: the named setting. */
