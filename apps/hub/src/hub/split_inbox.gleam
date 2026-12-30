@@ -39,6 +39,19 @@ pub fn refresh(
   }
 }
 
+const peer = "peer "
+
+pub fn peer_text(handle: String, attempt: String, text: String) -> String {
+  let plain = text |> string.replace("\r\n", "\n") |> string.replace("\r", "\n")
+  history.executor_notice_opening
+  <> peer
+  <> handle
+  <> " attempt "
+  <> attempt
+  <> ":\n> "
+  <> string.replace(plain, "\n", "\n> ")
+}
+
 /// A completion may have been queued or even offered before the share was
 /// withdrawn. Resolve the actual bound task, including a closed split. Never
 /// alter the text of a correction: its acknowledgement must match exactly.
@@ -59,6 +72,7 @@ pub fn release(
           message.1,
           string.length(history.executor_notice_opening),
         )
+      use <- bool.guard(string.starts_with(notice, peer), Error(Nil))
       use #(label, _) <- result.map(string.split_once(
         notice,
         " completion:\n> done\n",

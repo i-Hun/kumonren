@@ -6,6 +6,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import pog
 import sessions
+import sessions/accept_message/postgres as message_postgres
 import sessions/sql as shared
 import sessions/steer_task/sql
 import sessions/store
@@ -122,6 +123,21 @@ pub fn active_executor(
   )
   found.count == 1
 }
+
+/// Lock the current attempt without extending the recipient's claim.
+pub fn lock_live_claim(
+  tx: pog.Connection,
+  session: String,
+  turn: String,
+) -> Result(Bool, storage.Failure) {
+  use found <- result.map(
+    sql.lock_live_claim(tx, session, turn) |> result.map_error(storage.failure),
+  )
+  found.count == 1
+}
+
+/// No wake or new turn; both locked claims must still be live on append.
+pub const notify_peer = message_postgres.notify_peer
 
 pub fn attach(
   tx: pog.Connection,

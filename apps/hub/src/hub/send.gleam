@@ -20,6 +20,7 @@ import hub/control_executor
 import hub/conversation_mode_tool
 import hub/gateway.{type Gateway}
 import hub/held_call.{type Call, Call}
+import hub/helper_message
 
 import hub/machine_tool
 import hub/mcp/free_call
@@ -166,6 +167,10 @@ pub fn handle(request: Request, context: Context, turn_id: String) -> Response {
           split_task.run(context, call, fn() { denied(context, grant) })
         }
 
+        _, _, _ if granted && name == agent_powers.message_helper -> {
+          use <- holding(context, grant)
+          helper_message.run(context, call)
+        }
         _, _, _ if granted && name == agent_powers.control_executor -> {
           use <- holding(context, grant)
           // Authenticate the lead's route; a continuation needs the catalogue
