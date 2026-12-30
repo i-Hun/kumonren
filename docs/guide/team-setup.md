@@ -40,6 +40,8 @@ kumonren setup --team --non-interactive --target compose --output "$HOME/kumonre
 
 Use **either** a secret environment setting **or** its `_FILE` variant. For a keyless model omit both key settings. To identify the administrator by subject instead, set `KUMONREN_FIRST_ADMINISTRATOR` and leave `KUMONREN_FIRST_ADMINISTRATOR_EMAIL` unset. Use `--model` (or `KUMONREN_MODEL`) to choose a model without listing the catalog. `--chat none` is the default; the other choices take `KUMONREN_MATTERMOST_URL` and `KUMONREN_MATTERMOST_TOKEN`, `KUMONREN_SLACK_APP_TOKEN` and `KUMONREN_SLACK_BOT_TOKEN`, or `KUMONREN_TELEGRAM_TOKEN`. Each bot token accepts `_FILE` too. Never source or print the generated inputs; the output directory and credential files are owner-only. Keep them out of version control and transfer them securely.
 
+For a shared [S3 bucket](object-storage.md), set `KUMONREN_S3_PREFIX` or enter a directory when prompted.
+
 ## Start on one server with Compose
 
 Use a matching checkout or [release bundle](release.md). Direct your HTTPS proxy to `127.0.0.1:4000` (or `KUMONREN_PORT`), preserving the public host and scheme. Use a dedicated Docker host with persistent storage: OpenShell uses the host socket, data directory and port.
@@ -54,7 +56,7 @@ In a bundle, use its `team-up.sh`. Add `--pull` before the project name to fetch
 
 ## Review Helm inputs, then install explicitly
 
-Use `--target helm` instead of `--target compose`. Prepare a namespace, PostgreSQL, an S3 bucket and HTTPS ingress. The wizard needs `DATABASE_URL`, `KUMONREN_S3_URL`, `KUMONREN_S3_REGION`, `KUMONREN_S3_BUCKET`, `KUMONREN_S3_ACCESS_KEY` and `KUMONREN_S3_SECRET_KEY`; the database URL and S3 keys also accept `_FILE`. Set `DATABASE_DIRECT_URL` (or `_FILE`) if migrations need a direct connection instead of a connection pooler. The hub service is `<release>-hub` on port 4000. The generated chart is the basic hub and engine; sandbox execution and optional chart services require separately prepared infrastructure and images. See the [chart settings](../../deploy/helm/kumonren/values.yaml).
+Use `--target helm` instead of `--target compose`. Prepare a namespace, PostgreSQL, an S3 bucket or directory, and HTTPS ingress. The wizard needs `DATABASE_URL`, `KUMONREN_S3_URL`, `KUMONREN_S3_REGION`, `KUMONREN_S3_BUCKET`, `KUMONREN_S3_ACCESS_KEY` and `KUMONREN_S3_SECRET_KEY`; the database URL and S3 keys also accept `_FILE`. Set `DATABASE_DIRECT_URL` (or `_FILE`) if migrations need a direct connection instead of a connection pooler. The hub service is `<release>-hub` on port 4000. The generated chart is the basic hub and engine; sandbox execution and optional chart services require separately prepared infrastructure and images. See the [chart settings](../../deploy/helm/kumonren/values.yaml).
 
 `values.json` contains no credentials. Provision the named Secret with `secret.json` (not encrypted) or your secret manager; `ca.json` carries the selected CA. Use the exact generated image references on every eligible node. If you enable other chart services, supply those image references too.
 

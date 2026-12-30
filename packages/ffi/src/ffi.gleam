@@ -24,6 +24,7 @@ import ffi/secure_shell
 import ffi/signal
 import ffi/stdio
 import ffi/terminal
+import ffi/xml
 import gleam/erlang/atom
 import gleam/erlang/charlist
 import gleam/erlang/process
@@ -594,5 +595,6 @@ pub fn inflate(
   }
 }
 
-/// The next time a cron expression names, in seconds since 1970 of a wall clock.
 pub const cron_next_after = cron.next_after
+
+pub const fold_xml = xml.fold
