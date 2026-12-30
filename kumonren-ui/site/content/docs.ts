@@ -56,6 +56,7 @@ const publicFiles = [
   'docs/guide/stalled-turns.md',
   'docs/guide/task-change.md',
   'docs/guide/task-evidence.md',
+  'docs/guide/trace-export.md',
   'docs/guide/web-search.md',
   'docs/guide/wiki-sources.md',
 ]

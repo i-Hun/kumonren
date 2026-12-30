@@ -1,5 +1,4 @@
-//// Which settings of the environment a person may set in the web UI, and which
-//// of them are secrets.
+//// Which environment settings personal setup may store, and which are secrets.
 
 import gleam/list
 
@@ -23,17 +22,28 @@ pub const chat_names = [
   "KUMONREN_TELEGRAM_TOKEN",
 ]
 
+const langfuse_public_key = "KUMONREN_LANGFUSE_PUBLIC_KEY"
+
+const langfuse_secret_key = "KUMONREN_LANGFUSE_SECRET_KEY"
+
+const langfuse_names = [
+  "KUMONREN_LANGFUSE_URL", langfuse_public_key, langfuse_secret_key,
+]
+
 const secret_names = [
   "KUMONREN_MODEL_KEY", "KUMONREN_MATTERMOST_TOKEN", "KUMONREN_SLACK_APP_TOKEN",
-  "KUMONREN_SLACK_BOT_TOKEN", "KUMONREN_TELEGRAM_TOKEN",
+  "KUMONREN_SLACK_BOT_TOKEN", "KUMONREN_TELEGRAM_TOKEN", langfuse_public_key,
+  langfuse_secret_key,
 ]
 
 pub fn names() -> List(String) {
-  list.append(model_names, chat_names)
+  list.append(model_names, list.append(chat_names, langfuse_names))
 }
 
 pub fn allowed(name: String) -> Bool {
-  list.contains(names(), name)
+  list.contains(model_names, name)
+  || list.contains(chat_names, name)
+  || list.contains(langfuse_names, name)
 }
 
 pub fn secret(name: String) -> Bool {

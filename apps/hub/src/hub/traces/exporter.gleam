@@ -17,8 +17,11 @@ import gleam/time/timestamp.{type Timestamp}
 import history
 import hub/collector
 import hub/guard
+import hub/langfuse
 import hub/traces/otlp
-import hub/traces/settings.{type Settings, type Texts}
+import hub/traces/settings.{
+  type Settings, type Texts, Langfuse, Settings, TextsLeftOut,
+}
 import hub/traces/trace.{type Trace}
 import pog
 import storage
@@ -41,7 +44,6 @@ pub type Exporter {
   )
 }
 
-/// Sends the JSON of one trace. `Ok` means that the receiver took it.
 /// What one pass did with each turn it took, in order, and why it ended.
 pub type Pass {
   Pass(turns: List(#(String, Fate)), end: End)
@@ -51,6 +53,8 @@ pub type Fate {
   Sent
   /// The receiver will never take this trace.
   GivenUp(status: Int)
+  /// OTLP forbids retrying a partial success: some spans may have been taken.
+  GivenUpAfterPartialRejection
   /// It comes back after its lease.
   NotTaken(collector.SendFailure)
   /// It comes back after its lease: the price of a request is not known yet.
@@ -74,14 +78,16 @@ pub fn supervised(
   database: pog.Connection,
   settings: Settings,
 ) -> supervision.ChildSpecification(Nil) {
-  let exporter =
-    Exporter(
-      database:,
-      texts: settings.texts,
-      post: collector.http(settings.url, timeout_ms),
-      now: timestamp.system_time,
-    )
+  let exporter = configured(database, settings)
   supervision.worker(fn() { start(exporter, period_ms: every_ms) })
+}
+
+pub fn configured(database: pog.Connection, settings: Settings) -> Exporter {
+  let #(texts, post) = case settings {
+    Settings(url:, texts:) -> #(texts, collector.http(url, timeout_ms))
+    Langfuse(destination:) -> #(TextsLeftOut, langfuse.post(destination))
+  }
+  Exporter(database:, texts:, post:, now: timestamp.system_time)
 }
 
 pub fn start(
@@ -122,8 +128,12 @@ fn send_next(
           let done = [#(turn_id, fate), ..done]
           case fate {
             NotTaken(_) -> #(done, ReceiverAway)
-            Sent | GivenUp(_) | WaitsForPrice | Broken | Unreadable ->
-              send_next(exporter, done)
+            Sent
+            | GivenUp(_)
+            | GivenUpAfterPartialRejection
+            | WaitsForPrice
+            | Broken
+            | Unreadable -> send_next(exporter, done)
           }
         }
         // The turn comes back after its lease.
@@ -172,7 +182,17 @@ fn settle(
 ) -> Result(Fate, Unreached) {
   case sent {
     Ok(Nil) -> mark(database, turn_id, Sent)
-    Error(collector.NoAnswer) -> Ok(NotTaken(collector.NoAnswer))
+    Error(collector.NoAnswer as failure)
+    | Error(collector.InvalidAcknowledgement as failure) ->
+      Ok(NotTaken(failure))
+    Error(collector.PartialRejection) -> {
+      wisp.log_error(
+        "trace of turn "
+        <> turn_id
+        <> " given up: the receiver rejected part of the trace",
+      )
+      mark(database, turn_id, GivenUpAfterPartialRejection)
+    }
     // Only these are about the trace itself. Any other, such as 401 or 404, is
     // about the receiver or its address, and somebody may put that right.
     Error(collector.Refused(status:)) if status == 400 || status == 413 -> {
@@ -278,9 +298,13 @@ fn reason(turns: List(#(String, Fate))) -> String {
   case list.last(turns) {
     Ok(#(_, NotTaken(collector.Refused(status:)))) ->
       "the receiver answered " <> int.to_string(status)
+    Ok(#(_, NotTaken(collector.InvalidAcknowledgement))) ->
+      "the receiver did not acknowledge the trace"
     Ok(#(_, NotTaken(collector.NoAnswer)))
+    | Ok(#(_, NotTaken(collector.PartialRejection)))
     | Ok(#(_, Sent))
     | Ok(#(_, GivenUp(_)))
+    | Ok(#(_, GivenUpAfterPartialRejection))
     | Ok(#(_, WaitsForPrice))
     | Ok(#(_, Broken))
     | Ok(#(_, Unreadable))
