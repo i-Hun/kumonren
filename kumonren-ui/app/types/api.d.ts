@@ -44,6 +44,16 @@ export interface paths {
                                 turn_limit_micro: number;
                             };
                             key_set: boolean;
+                            /**
+                             * @deprecated
+                             * @description The first of chats, for a client of the version with one chat; none without any.
+                             */
+                            chat: {
+                                /** @enum {string} */
+                                kind: "none" | "mattermost" | "slack" | "telegram" | "other";
+                                url: string;
+                                token_set: boolean;
+                            };
                             /** @description The chats that are set. other: one that only the environment of the hub sets. */
                             chats: {
                                 /** @enum {string} */

@@ -156,17 +156,28 @@ fn model_body(candidate: Candidate) -> String {
   )
 }
 
-fn state() -> Decoder(State) {
+/// The settings as this hub tells them, and as a hub with one chat did.
+pub fn state() -> Decoder(State) {
   use connected <- decode.field("connected", decode.bool)
   use revision <- decode.field("revision", decode.int)
   use live <- decode.field("live", decode.bool)
   use url <- decode.subfield(["model", "url"], decode.string)
   use model <- decode.subfield(["model", "model"], decode.string)
-  use chats <- decode.field(
-    "chats",
-    decode.list(decode.at(["kind"], decode.string)),
-  )
+  use chats <- decode.then(chats())
   decode.success(State(connected:, revision:, live:, url:, model:, chats:))
+}
+
+fn chats() -> Decoder(List(String)) {
+  let listed =
+    decode.at(["chats"], decode.list(decode.at(["kind"], decode.string)))
+  let one = {
+    use kind <- decode.subfield(["chat", "kind"], decode.string)
+    decode.success(case kind {
+      "none" -> []
+      _ -> [kind]
+    })
+  }
+  decode.one_of(listed, or: [one])
 }
 
 fn checked() -> Decoder(Said(Nil)) {
