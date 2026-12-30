@@ -73,6 +73,7 @@ fn apply(
     Error(installation.NotOpened) ->
       without(get, "another secret sealed them, or a row was changed")
     Error(installation.Unavailable)
+    | Error(installation.Changed)
     | Error(installation.Broken(_))
     | Error(installation.NotSealed)
     | Error(installation.NotAllowed(_)) -> without(get, "they are not read")

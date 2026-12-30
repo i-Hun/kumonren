@@ -15,8 +15,8 @@ import hub/collector
 import hub/support
 import hub/traces/ended_turns
 import hub/traces/exporter.{
-  Broken, Exporter, GivenUp, NotTaken, NothingWaits, Pass, ReceiverAway, Sent,
-  WaitsForPrice,
+  Broken, Exporter, GivenUp, GivenUpAfterPartialRejection, NotTaken,
+  NothingWaits, Pass, ReceiverAway, Sent, WaitsForPrice,
 }
 import hub/traces/settings.{TextsLeftOut, TextsSent}
 import hub/traces/synthetic
@@ -159,6 +159,8 @@ pub fn only_a_refusal_of_the_trace_itself_gives_it_up_test() -> Nil {
   })
   assert pass_with(Error(collector.NoAnswer))
     == #(NotTaken(collector.NoAnswer), ReceiverAway)
+  assert pass_with(Error(collector.PartialRejection))
+    == #(GivenUpAfterPartialRejection, NothingWaits)
 }
 
 pub fn an_unknown_price_holds_the_trace_for_five_minutes_test() -> Nil {

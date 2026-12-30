@@ -3,17 +3,16 @@
 //// generative AI, which still change, and what those lack is under `kumonren.`.
 ////
 //// Ids are digests of our own ids, so a trace that is sent twice is the same
-//// trace. They are hex, and 64-bit numbers are strings: the JSON of OTLP
-//// differs here from the usual JSON of Protobuf.
+//// trace.
 
 import gleam/bit_array
 import gleam/crypto
 import gleam/int
-import gleam/json.{type Json}
+import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
-import gleam/time/timestamp.{type Timestamp}
+import hub/trace_wire.{type Attribute, type Span, Span} as wire
 import hub/traces/settings.{type Texts, TextsLeftOut, TextsSent}
 import hub/traces/trace.{type ModelCall, type ToolCall, type Trace}
 
@@ -28,93 +27,58 @@ const other = "other"
 const tool_name_characters =
   "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.:/-"
 
-const internal = 1
-
-const client = 3
-
-const status_error = 2
-
-type Attribute =
-  #(String, Json)
-
-/// `failed` marks the span as an error.
-type Span {
-  Span(
-    name: String,
-    kind: Int,
-    part: String,
-    parent: List(String),
-    started: Timestamp,
-    ended: Timestamp,
-    attributes: List(Attribute),
-    failed: Bool,
-  )
-}
-
 const root = "root"
 
 pub fn body(turn: Trace, texts: Texts) -> String {
-  let spans =
-    [
-      [turn_span(turn, texts)],
-      list.map(turn.model_calls, model_span(_, texts)),
-      list.map(turn.tool_calls, tool_span(_, texts)),
-    ]
-    |> list.flatten
-    |> json.array(span(turn.turn_id, _))
-  let scope =
-    json.object([
-      #("scope", json.object([#("name", json.string("kumonren"))])),
-      #("spans", spans),
-    ])
-  let resource =
-    json.object([
-      #("attributes", attributes([text("service.name", "kumonren-hub")])),
-    ])
-  json.object([
-    #(
-      "resourceSpans",
-      json.preprocessed_array([
-        json.object([
-          #("resource", resource),
-          #("scopeSpans", json.preprocessed_array([scope])),
-        ]),
-      ]),
-    ),
-  ])
-  |> json.to_string
+  let trace_id = digest(turn.turn_id, 16)
+  let root_id = span_id(turn.turn_id, root)
+  let parent = Some(root_id)
+  let models =
+    list.map(turn.model_calls, fn(call) {
+      let id = span_id(turn.turn_id, "model/" <> call.request_id)
+      wire.span(trace_id, id, parent, model_span(call, texts))
+    })
+  let tools =
+    list.map(turn.tool_calls, fn(call) {
+      let id =
+        span_id(
+          turn.turn_id,
+          "tool/" <> int.to_string(call.reply) <> "/" <> call.call_id,
+        )
+      wire.span(trace_id, id, parent, tool_span(call, texts))
+    })
+  let turn = wire.span(trace_id, root_id, None, turn_span(turn, texts))
+  wire.body([turn, ..list.append(models, tools)])
 }
 
 fn turn_span(turn: Trace, texts: Texts) -> Span {
   let #(input_tokens, output_tokens, cost_micro) = trace.totals(turn)
   let #(outcome, error) = case turn.outcome {
     trace.Done -> #("done", [])
-    trace.Failed(code:) -> #("failed", [text("error.type", code)])
+    trace.Failed(code:) -> #("failed", [wire.text("error.type", code)])
     trace.Stopped -> #("stopped", [])
   }
   let session = case turn.session_id {
     // The local user names their sessions, so the name could carry a text.
-    Some(id) -> [text("gen_ai.conversation.id", digest(id, 16))]
+    Some(id) -> [wire.text("gen_ai.conversation.id", digest(id, 16))]
     None -> []
   }
   Span(
     name: "invoke_agent",
-    kind: internal,
-    part: root,
-    parent: [],
+    kind: wire.internal,
     started: turn.started,
     ended: turn.ended,
     attributes: list.flatten([
-      [text("gen_ai.operation.name", "invoke_agent")],
+      [wire.text("gen_ai.operation.name", "invoke_agent")],
       session,
       [
-        text("kumonren.turn.id", turn.turn_id),
-        text("kumonren.outcome", outcome),
+        wire.text("kumonren.turn.id", turn.turn_id),
+        wire.text("kumonren.outcome", outcome),
         // Not `gen_ai.usage.*`: a backend that sums up spans would count the
         // tokens of the model requests twice.
-        number("kumonren.turn.input_tokens", input_tokens),
-        number("kumonren.turn.output_tokens", output_tokens),
-        number("kumonren.turn.cost_micro", cost_micro),
+        wire.number("kumonren.turn.input_tokens", input_tokens),
+        wire.number("kumonren.turn.output_tokens", output_tokens),
+        wire.number("kumonren.turn.cost_micro", cost_micro),
       ],
       error,
       private(texts, fn() {
@@ -130,10 +94,10 @@ fn model_span(call: ModelCall, texts: Texts) -> Span {
     trace.Answered(model:, input_tokens:, output_tokens:, cost_micro:) -> #(
       "answered",
       [
-        text("gen_ai.response.model", model),
-        number("gen_ai.usage.input_tokens", input_tokens),
-        number("gen_ai.usage.output_tokens", output_tokens),
-        number("kumonren.cost_micro", cost_micro),
+        wire.text("gen_ai.response.model", model),
+        wire.number("gen_ai.usage.input_tokens", input_tokens),
+        wire.number("gen_ai.usage.output_tokens", output_tokens),
+        wire.number("kumonren.cost_micro", cost_micro),
       ],
       False,
     )
@@ -142,16 +106,14 @@ fn model_span(call: ModelCall, texts: Texts) -> Span {
   }
   Span(
     name: "chat " <> call.asked,
-    kind: client,
-    part: "model/" <> call.request_id,
-    parent: [root],
+    kind: wire.client,
     started: call.started,
     ended: call.ended,
     attributes: list.flatten([
       [
-        text("gen_ai.operation.name", "chat"),
-        text("gen_ai.request.model", call.asked),
-        text("kumonren.outcome", outcome),
+        wire.text("gen_ai.operation.name", "chat"),
+        wire.text("gen_ai.request.model", call.asked),
+        wire.text("kumonren.outcome", outcome),
       ],
       usage,
       private(texts, fn() {
@@ -177,24 +139,22 @@ fn tool_span(call: ToolCall, texts: Texts) -> Span {
   let name = option.map(call.name, tool_name) |> option.unwrap(other)
   Span(
     name: "execute_tool " <> name,
-    kind: internal,
-    part: "tool/" <> int.to_string(call.reply) <> "/" <> call.call_id,
-    parent: [root],
+    kind: wire.internal,
     started: call.started,
     ended: call.ended,
     attributes: list.flatten([
       [
-        text("gen_ai.operation.name", "execute_tool"),
-        text("gen_ai.tool.name", name),
-        text("kumonren.outcome", outcome),
+        wire.text("gen_ai.operation.name", "execute_tool"),
+        wire.text("gen_ai.tool.name", name),
+        wire.text("kumonren.outcome", outcome),
       ],
       private(texts, fn() {
         let arguments =
-          text("gen_ai.tool.call.arguments", shortened(call.arguments))
+          wire.text("gen_ai.tool.call.arguments", shortened(call.arguments))
         case result {
           Some(content) -> [
             arguments,
-            text("gen_ai.tool.call.result", shortened(content)),
+            wire.text("gen_ai.tool.call.result", shortened(content)),
           ]
           None -> [arguments]
         }
@@ -248,44 +208,11 @@ fn messages(name: String, role: String, texts: List(String)) -> Attribute {
     ])
   })
   |> json.to_string
-  |> text(name, _)
+  |> wire.text(name, _)
 }
 
-fn text(name: String, value: String) -> Attribute {
-  #(name, json.object([#("stringValue", json.string(value))]))
-}
-
-fn number(name: String, value: Int) -> Attribute {
-  #(name, json.object([#("intValue", json.string(int.to_string(value)))]))
-}
-
-fn attributes(attributes: List(Attribute)) -> Json {
-  use #(name, value) <- json.array(attributes)
-  json.object([#("key", json.string(name)), #("value", value)])
-}
-
-fn span(turn_id: String, span: Span) -> Json {
-  let id = fn(part) { json.string(digest(turn_id <> "/" <> part, 8)) }
-  json.object(
-    list.flatten([
-      [
-        #("traceId", json.string(digest(turn_id, 16))),
-        #("spanId", id(span.part)),
-      ],
-      list.map(span.parent, fn(part) { #("parentSpanId", id(part)) }),
-      [
-        #("name", json.string(span.name)),
-        #("kind", json.int(span.kind)),
-        #("startTimeUnixNano", nanoseconds(span.started)),
-        #("endTimeUnixNano", nanoseconds(span.ended)),
-        #("attributes", attributes(span.attributes)),
-      ],
-      case span.failed {
-        True -> [#("status", json.object([#("code", json.int(status_error))]))]
-        False -> []
-      },
-    ]),
-  )
+fn span_id(turn_id: String, part: String) -> String {
+  digest(turn_id <> "/" <> part, 8)
 }
 
 /// The first bytes of the SHA-256 digest in lower-case hex.
@@ -294,9 +221,4 @@ fn digest(text: String, bytes: Int) -> String {
   |> bit_array.base16_encode
   |> string.lowercase
   |> string.slice(at_index: 0, length: bytes * 2)
-}
-
-fn nanoseconds(time: Timestamp) -> Json {
-  let #(seconds, nanoseconds) = timestamp.to_unix_seconds_and_nanoseconds(time)
-  json.string(int.to_string(seconds * 1_000_000_000 + nanoseconds))
 }

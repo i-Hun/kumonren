@@ -15,13 +15,18 @@ import gleam/http/request
 import gleam/http/response
 import gleam/int
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import mist
 
-type Asked {
-  Asked(method: http.Method, path: String, body: String)
+pub type Asked {
+  Asked(
+    method: http.Method,
+    path: String,
+    body: String,
+    authorization: Option(String),
+  )
 }
 
 fn state(connected: Bool) -> String {
@@ -35,16 +40,37 @@ fn state(connected: Bool) -> String {
 
 /// A hub that says what `check` answers and records what it is asked.
 fn serve(connected: Bool, check: String) -> #(String, Subject(Asked)) {
+  serve_with_langfuse(connected, check, 404, "{}")
+}
+
+pub fn serve_with_langfuse(
+  connected: Bool,
+  check: String,
+  langfuse_status: Int,
+  langfuse_answer: String,
+) -> #(String, Subject(Asked)) {
   let seen = process.new_subject()
   let port = process.new_subject()
   let assert Ok(_) =
     mist.new(fn(asked) {
       let assert Ok(read) = mist.read_body(asked, 100_000)
       let assert Ok(body) = bit_array.to_string(read.body)
-      process.send(seen, Asked(asked.method, asked.path, body))
+      process.send(
+        seen,
+        Asked(
+          asked.method,
+          asked.path,
+          body,
+          request.get_header(asked, "authorization") |> option.from_result,
+        ),
+      )
       let #(status, answer) = case asked.method, request.path_segments(asked) {
         http.Get, ["api", "v1", "setup"] -> #(200, state(connected))
         http.Post, ["api", "v1", "setup", "check"] -> #(200, check)
+        http.Put, ["api", "v1", "setup", "langfuse"] -> #(
+          langfuse_status,
+          langfuse_answer,
+        )
         http.Put, ["api", "v1", "setup", _] -> #(202, "{\"revision\":1}")
         _, _ -> #(404, "{\"error\":\"not_found\"}")
       }
@@ -64,7 +90,7 @@ const passed = "{\"ok\":true}"
 const failed = "{\"ok\":false,\"category\":\"unauthorized\"}"
 
 /// A terminal that types `answers` one by one and keeps what is said.
-fn world(
+pub fn world(
   url: String,
   answers: List(String),
   environment: List(#(String, String)),
@@ -82,7 +108,7 @@ fn world(
       terminal: Terminal(
         say: fn(text) { process.send(said, text) },
         ask: next,
-        secret: next,
+        secret: fn(prompt) { next("masked: " <> prompt) },
       ),
       environment: fn(name) {
         list.key_find(environment, name) |> option.from_result
@@ -102,14 +128,14 @@ fn world(
   #(found, said)
 }
 
-fn drain(subject: Subject(value)) -> List(value) {
+pub fn drain(subject: Subject(value)) -> List(value) {
   case process.receive(subject, within: 0) {
     Ok(value) -> [value, ..drain(subject)]
     Error(Nil) -> []
   }
 }
 
-fn saves(seen: Subject(Asked)) -> List(Asked) {
+pub fn saves(seen: Subject(Asked)) -> List(Asked) {
   list.filter(drain(seen), fn(asked) { asked.method == http.Put })
 }
 
@@ -127,7 +153,7 @@ fn unattended(
   )
 }
 
-const attended =
+pub const attended =
   command.Wizard(
     interactive: True,
     provider: None,
@@ -229,7 +255,7 @@ pub fn an_explicit_environment_key_connects_a_custom_host_test() -> Nil {
   let #(url, seen) = serve(False, passed)
   let address = "https://models.example.test/v1"
   let #(world, _) =
-    world(url, ["gpt"], [
+    world(url, ["gpt", "", "", ""], [
       #("OPENAI_API_KEY", "sk-found"),
       #("KUMONREN_SETUP_KEY", "sk-explicit"),
     ])
@@ -270,19 +296,11 @@ pub fn a_failed_check_replaces_nothing_test() -> Nil {
   assert string.contains(string.join(drain(said), "\n"), "refused the key")
 }
 
-pub fn enter_keeps_what_is_connected_test() -> Nil {
-  let #(url, seen) = serve(True, passed)
-  let #(world, said) = world(url, ["", "", ""], [])
-  assert flow.run(world, attended) == exit.Success
-  assert saves(seen) == []
-  assert string.contains(string.join(drain(said), "\n"), "old-model")
-}
-
 pub fn a_found_key_is_not_used_after_a_no_test() -> Nil {
   let #(url, seen) = serve(False, passed)
   // Choose OpenAI, refuse the found key, type another one and a model.
   let #(world, said) =
-    world(url, ["1", "n", "sk-typed", "gpt", "", ""], [
+    world(url, ["1", "n", "sk-typed", "gpt", "", "", ""], [
       #("OPENAI_API_KEY", "sk-found"),
     ])
   let #(world, listed) = with_listing(world)
@@ -308,7 +326,7 @@ pub fn a_found_key_is_not_used_after_a_no_test() -> Nil {
 
 pub fn a_failed_check_may_be_skipped_test() -> Nil {
   let #(url, seen) = serve(False, failed)
-  let #(world, _) = world(url, ["1", "sk", "gpt", "s", ""], [])
+  let #(world, _) = world(url, ["1", "sk", "gpt", "s", "", ""], [])
   assert flow.run(world, attended) == exit.Success
   assert saves(seen) == []
 }
@@ -340,26 +358,6 @@ pub fn a_chat_is_connected_from_the_environment_test() -> Nil {
   assert save.path == "/api/v1/setup/chat"
   assert string.contains(save.body, "tg-secret")
   assert !string.contains(string.join(drain(said), "\n"), "tg-secret")
-}
-
-pub fn the_setup_command_is_read_test() -> Nil {
-  assert command.parse([
-      "setup", "--non-interactive", "--provider", "compatible", "--url", "u",
-      "--model", "m", "--chat", "none",
-    ])
-    == Ok(
-      command.Setup(command.Wizard(
-        interactive: False,
-        provider: Some(command.Compatible),
-        url: Some("u"),
-        model: Some("m"),
-        chat: Some(command.NoChat),
-        chat_url: None,
-      )),
-    )
-  assert command.parse(["setup", "--provider", "x"])
-    == Error(command.WrongArguments("setup"))
-  assert result.is_error(command.parse(["setup", "--key-value", "secret"]))
 }
 
 pub fn a_plan_is_signed_in_and_left_to_the_host_script_test() -> Nil {

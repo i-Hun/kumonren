@@ -4,7 +4,9 @@
 import gleam/dict.{type Dict}
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import hub/collector
 import hub/config.{type Config}
+import hub/langfuse_settings.{type Destination}
 import hub/setup/draft
 import hub/setup/environment
 import model_probe
@@ -21,6 +23,11 @@ pub type StoreDown {
   StoreDown
 }
 
+pub type CheckedStoreFailure {
+  StoreChanged
+  StoreFailed
+}
+
 /// What setup needs. After recording a save the API calls `restart`, which
 /// returns at once and ends the hub a moment later so that the answer goes out.
 pub type Setup {
@@ -28,7 +35,10 @@ pub type Setup {
     environment: Get,
     load: fn() -> Result(Stored, StoreDown),
     store: fn(List(#(String, String))) -> Result(Int, StoreDown),
+    store_checked: fn(Int, List(#(String, String))) ->
+      Result(Int, CheckedStoreFailure),
     probe: fn(Config) -> Result(Nil, model_probe.Failure),
+    probe_langfuse: fn(Destination) -> Result(String, collector.SendFailure),
     restart: fn() -> Nil,
   )
 }

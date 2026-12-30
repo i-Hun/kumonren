@@ -82,6 +82,29 @@
         }
       }
     },
+    "/api/v1/setup/langfuse": {
+      "put": {
+        "summary": "Send one synthetic trace to Langfuse, then store the destination and both project keys if accepted. Do not retry automatically.",
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["url", "public_key", "secret_key"], "properties": {"url": {"type": "string"}, "public_key": {"type": "string"}, "secret_key": {"type": "string"}}, "additionalProperties": false}}}},
+        "responses": {
+          "202": {"description": "Langfuse accepted the synthetic POST and the settings were stored. This does not prove that the trace has been indexed. The hub restarts to apply the revision.", "content": {"application/json": {"schema": {"type": "object", "required": ["revision", "trace_id"], "properties": {"revision": {"type": "integer"}, "trace_id": {"type": "string"}}, "additionalProperties": false}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
+          "404": {"description": "not_available: not a personal installation with setup enabled, or not its administrator.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["not_available"]}}, "additionalProperties": false}}}},
+          "409": {"description": "setup_changed: another installation save won while the check was running. This request did not save.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["setup_changed"]}}, "additionalProperties": false}}}},
+          "413": {"$ref": "#/components/responses/TooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedType"},
+          "422": {"description": "Nothing was saved. For destination_conflict, clear KUMONREN_TRACES_URL before configuring Langfuse. Remote diagnostics are not returned.", "content": {"application/json": {"schema": {"oneOf": [
+            {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "destination_conflict", "langfuse_unreachable", "langfuse_partial_rejection"]}}, "additionalProperties": false},
+            {"type": "object", "required": ["error", "field"], "properties": {"error": {"type": "string", "enum": ["invalid"]}, "field": {"type": "string"}}, "additionalProperties": false},
+            {"type": "object", "required": ["error", "status"], "properties": {"error": {"type": "string", "enum": ["langfuse_refused"]}, "status": {"type": "integer"}}, "additionalProperties": false}
+          ]}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/v1/version": {
       "get": {
         "summary": "The installed version and the latest release, for the administrator of an installation that checks for updates.",

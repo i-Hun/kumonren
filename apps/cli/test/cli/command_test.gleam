@@ -1,5 +1,26 @@
 import cli/command
 import gleam/option.{None, Some}
+import gleam/result
+
+pub fn the_setup_command_is_read_test() -> Nil {
+  assert command.parse([
+      "setup", "--non-interactive", "--provider", "compatible", "--url", "u",
+      "--model", "m", "--chat", "none",
+    ])
+    == Ok(
+      command.Setup(command.Wizard(
+        interactive: False,
+        provider: Some(command.Compatible),
+        url: Some("u"),
+        model: Some("m"),
+        chat: Some(command.NoChat),
+        chat_url: None,
+      )),
+    )
+  assert command.parse(["setup", "--provider", "x"])
+    == Error(command.WrongArguments("setup"))
+  assert result.is_error(command.parse(["setup", "--key-value", "secret"]))
+}
 
 pub fn a_message_is_read_with_its_options_test() -> Nil {
   assert command.parse(["send", "orders", "Which", "are", "late?"])

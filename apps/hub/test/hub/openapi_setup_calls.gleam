@@ -24,12 +24,20 @@ const model =
 
 const invalid_model = "{\"url\":\"\",\"model\":\"m-new\"}"
 
+const langfuse =
+  "{\"url\":\"https://trace.example.com\",\"public_key\":\"pk-test\",\"secret_key\":\"sk-test\"}"
+
+const invalid_langfuse =
+  "{\"url\":\"https://trace.example.com/path\",\"public_key\":\"pk-test\",\"secret_key\":\"sk-test\"}"
+
 fn setup_fixture() -> flow.Setup {
   Setup(
     environment: setup_support.settings(),
     load: fn() { Ok(flow.Stored(dict.new(), 0, 0)) },
     store: fn(_) { Ok(1) },
+    store_checked: fn(_, _) { Ok(1) },
     probe: fn(_) { Ok(Nil) },
+    probe_langfuse: fn(_) { Ok("123456789abcdef0123456789abcdef0") },
     restart: fn() { Nil },
   )
 }
@@ -113,6 +121,26 @@ pub fn setup_operation(of: Operation) -> Nil {
           signed,
           "{\"kind\":\"telegram\"}",
           "KUMONREN_TELEGRAM_TOKEN",
+        )
+      ]
+    }
+    Put, "/api/v1/setup/langfuse" -> {
+      let request = calls.raw(signed, langfuse)
+      let changed =
+        Setup(..setup, store_checked: fn(_, _) { Error(flow.StoreChanged) })
+      let down =
+        Setup(..setup, store_checked: fn(_, _) { Error(flow.StoreFailed) })
+      [
+        calls.expect(context, of, 202, request),
+        run(changed, 409, request) |> expect_error("setup_changed"),
+        run(down, 503, request) |> expect_error("try_again"),
+        ..write_errors(
+          context,
+          of,
+          unsigned,
+          signed,
+          invalid_langfuse,
+          "KUMONREN_LANGFUSE_URL",
         )
       ]
     }

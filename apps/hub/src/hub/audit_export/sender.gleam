@@ -99,6 +99,10 @@ fn report(end: End) -> Nil {
         <> int.to_string(status)
         <> ", it is tried again",
       )
+    NotTaken(collector.PartialRejection) ->
+      wisp.log_warning(
+        "action log not sent: the receiver rejected part of the batch, it is tried again",
+      )
     NotTaken(collector.NoAnswer) ->
       wisp.log_warning(
         "action log not sent: the receiver does not answer, it is tried again",
