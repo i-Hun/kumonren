@@ -136,8 +136,8 @@ pub fn delete_of_team(
 /// The most records that a question gets.
 const found_limit = 5
 
-/// Searches the own records and those of every team of the person, or with
-/// `team` only the ones of that team.
+/// With `team`, searches only that team. Otherwise searches the person's own
+/// records and, unless the engine is personal-only, their teams' records.
 pub fn search(
   request: Request,
   context: Context,

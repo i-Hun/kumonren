@@ -3,6 +3,7 @@
 import gleam/bit_array
 import gleam/bytes_tree
 import gleam/erlang/process.{type Subject}
+import gleam/http.{type Method}
 import gleam/http/request.{type Request}
 import gleam/http/response
 import gleam/int
@@ -36,7 +37,7 @@ pub fn refusing_text(text: String) -> memory.Engine {
   }
 }
 
-fn taken(ids: List(String)) -> List(#(String, json.Json)) {
+pub fn taken(ids: List(String)) -> List(#(String, json.Json)) {
   let results =
     json.array(ids, fn(id) { json.object([#("document_id", json.string(id))]) })
   [#("success", json.bool(True)), #("results", results)]
@@ -51,12 +52,22 @@ pub fn refusing(status: Int) -> memory.Engine {
 fn answering(
   answer: fn(String) -> #(Int, List(#(String, json.Json))),
 ) -> memory.Engine {
+  memory.hindsight(
+    url: serve(fn(_, _, text) { answer(text) }),
+    key: string.repeat("h", 32),
+    timeout_ms: 2000,
+  )
+}
+
+pub fn serve(
+  answer: fn(Method, String, String) -> #(Int, List(#(String, json.Json))),
+) -> String {
   let port = process.new_subject()
   let assert Ok(_) =
     mist.new(fn(received: Request(mist.Connection)) {
       let assert Ok(read) = mist.read_body(received, 1_000_000)
       let assert Ok(text) = bit_array.to_string(read.body)
-      let #(status, fields) = answer(text)
+      let #(status, fields) = answer(received.method, received.path, text)
       let body = json.object(fields) |> json.to_string
       response.new(status)
       |> response.set_body(mist.Bytes(bytes_tree.from_string(body)))
@@ -66,9 +77,5 @@ fn answering(
     |> mist.after_start(fn(number, _, _) { process.send(port, number) })
     |> mist.start
   let assert Ok(number) = process.receive(port, within: 5000)
-  memory.hindsight(
-    url: "http://127.0.0.1:" <> int.to_string(number),
-    key: string.repeat("h", 32),
-    timeout_ms: 2000,
-  )
+  "http://127.0.0.1:" <> int.to_string(number)
 }
