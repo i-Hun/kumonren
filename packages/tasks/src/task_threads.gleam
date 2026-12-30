@@ -15,9 +15,9 @@ import tasks/claim/handler as claim_handler
 import tasks/domain
 import tasks/end_attempt/handler
 import tasks/end_attempt/postgres as settlement
-import tasks/ports
 import tasks/postgres as shared
 import tasks/sql as cards
+import tasks/submission
 import tasks/thread/sql
 
 pub type Run {
@@ -43,7 +43,8 @@ pub fn recover(
   assignee: Option(String),
 ) -> Result(tasks.Lease, tasks.Refusal) {
   claim_handler.handle(
-    store,
+    store.connection,
+    store.journal,
     domain.ClaimRequest(
       board,
       task,
@@ -68,9 +69,22 @@ pub fn finish(
 ) -> Result(tasks.Outcome, tasks.Refusal) {
   let attempt = domain.Attempt(run.board, run.task, claim_no)
   let reply =
-    ports.Reply(run.claim_no, run.session_id, run.turn_id, run.starter, text)
-  let submission = ports.Submission(result, Some(reply))
-  handler.handle(store, attempt, domain.Finished, Some(submission))
+    submission.Reply(
+      run.claim_no,
+      run.session_id,
+      run.turn_id,
+      run.starter,
+      text,
+    )
+  let submitted = submission.Submission(result, Some(reply))
+  handler.handle(
+    store.connection,
+    store.journal,
+    store.tell,
+    attempt,
+    domain.Finished,
+    Some(submitted),
+  )
   |> tasks.answered(tasks.outcome)
 }
 

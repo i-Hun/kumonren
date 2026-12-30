@@ -13,6 +13,7 @@ import identity
 import people
 import pog
 import rights
+import session_sandboxes
 import sessions
 import wisp
 import wisp/simulate
@@ -166,7 +167,7 @@ pub fn a_claim_grants_the_sandbox_of_the_turn_only_test() -> Nil {
   let assert #(202, _) = say(context, team, name, question)
   let #(_, body) = support.claim_until(context, question, 1000)
   let turn = support.text_of(body, "turn_id")
-  let sandbox = sessions.sandbox_operations.turn_name(turn)
+  let sandbox = session_sandboxes.turn_name(turn)
   let key = identity.sandbox_key(secret: "test", name: sandbox)
   assert string.contains(body, "\"name\":\"" <> sandbox <> "\"")
   assert string.contains(body, "\"key\":\"" <> key <> "\"")
@@ -193,7 +194,7 @@ fn admit(
   let context = Context(..context, launcher_token: Some(secret))
   let body = [
     #("operation_id", json.string(string.repeat("a", 32))),
-    #("sandbox", json.string(sessions.sandbox_operations.turn_name(turn.id))),
+    #("sandbox", json.string(session_sandboxes.turn_name(turn.id))),
     #("action", json.string(action)),
     #("turn_id", json.string(turn.id)),
     #("token", json.string(turn.token)),

@@ -14,8 +14,8 @@ import gleam/result
 import gleam/string
 import person_autonomy.{
   type Aspect, type Conversation, type Level, type Mode, type Settings,
-  type Value, AgentDecides, AskAboutAll, AskMe, Chosen, Conversation, Final,
-  Limited, Machine, Review, Settings,
+  type Value, AgentDecides, AskAboutAll, AskMe, Chosen, Conversation, Limited,
+  Settings,
 }
 import pog
 import storage
@@ -116,7 +116,8 @@ pub fn choose_mode(
   person person: String,
   mode mode: Mode,
 ) -> Result(Nil, Refusal) {
-  write(transaction, write_handler.ChooseMode(person:, mode:))
+  write_handler.choose_mode(transaction, person, mode)
+  |> result.map_error(write_failure)
 }
 
 /// Lowers the personal default without clearing aspect or tool rules or
@@ -126,7 +127,8 @@ pub fn lower(
   person person: String,
   mode mode: Mode,
 ) -> Result(Nil, Refusal) {
-  write(transaction, write_handler.Lower(person:, mode:))
+  write_handler.lower(transaction, person, mode)
+  |> result.map_error(write_failure)
 }
 
 /// Normally the value of the mode removes the difference. Where the mode asks
@@ -139,7 +141,8 @@ pub fn set_aspect(
   value value: Value,
 ) -> Result(Nil, Refusal) {
   use <- bool.guard(person_autonomy.locked(level, aspect), Error(Locked))
-  write(transaction, write_handler.SetAspect(person:, aspect:, value:))
+  write_handler.set_aspect(transaction, person, aspect, value)
+  |> result.map_error(write_failure)
 }
 
 /// Takes just this aspect back to what the mode says.
@@ -148,7 +151,8 @@ pub fn reset_aspect(
   person person: String,
   aspect aspect: Aspect,
 ) -> Result(Nil, Refusal) {
-  write(transaction, write_handler.ResetAspect(person:, aspect:))
+  write_handler.reset_aspect(transaction, person, aspect)
+  |> result.map_error(write_failure)
 }
 
 /// Takes the changed aspects back to the mode. The tool rules stay.
@@ -156,7 +160,8 @@ pub fn reset(
   transaction: pog.Connection,
   person person: String,
 ) -> Result(Nil, Refusal) {
-  write(transaction, write_handler.Reset(person:))
+  write_handler.reset(transaction, person)
+  |> result.map_error(write_failure)
 }
 
 /// `None` removes the rule.
@@ -167,7 +172,13 @@ pub fn set_tool(
   value value: Option(Value),
 ) -> Result(Nil, Refusal) {
   use <- bool.guard(!is_tool(tool), Error(InvalidTool))
-  write(transaction, write_handler.SetTool(person:, tool:, value:))
+  write_handler.set_tool(transaction, person, tool, value)
+  |> result.map_error(fn(refusal) {
+    case refusal {
+      write_handler.TooManyTools -> TooManyTools
+      write_handler.NotStored(failure) -> write_failure(failure)
+    }
+  })
 }
 
 fn is_tool(tool: String) -> Bool {
@@ -192,26 +203,10 @@ fn is_tool(tool: String) -> Bool {
   }
 }
 
-const rules = write_handler.Rules(person_autonomy.default_mode, follows)
-
-fn follows(mode: Mode, aspect: Aspect, value: Value) -> Bool {
-  let kept = value == AskMe && list.contains([Review, Final, Machine], aspect)
-  !kept && value == person_autonomy.mode_value(mode, aspect)
-}
-
-fn write(
-  transaction: pog.Connection,
-  command: write_handler.Command(Mode, Aspect, Value),
-) -> Result(Nil, Refusal) {
-  write_handler.handle(write_postgres.store(transaction), rules, command)
-  |> result.map_error(fn(refusal) {
-    case refusal {
-      write_handler.TooManyTools -> TooManyTools
-      write_handler.NotStored(write_handler.Unavailable) ->
-        NotStored(storage.Unavailable)
-      write_handler.NotStored(write_handler.Broken(detail)) ->
-        NotStored(storage.Defect(detail))
-    }
+fn write_failure(failure: write_postgres.WriteFailure) -> Refusal {
+  NotStored(case failure {
+    write_postgres.Unavailable -> storage.Unavailable
+    write_postgres.Broken(detail) -> storage.Defect(detail)
   })
 }
 

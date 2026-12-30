@@ -45,6 +45,7 @@ import memory
 import models
 import objects
 import people
+import people_background as away
 import pog
 import rights
 import sessions
@@ -255,9 +256,8 @@ pub fn build(
     Some(_) -> tasks.postgres_telling(database, _, tell: report.card)
     None -> tasks.postgres_recorded(database, _)
   }
-  let person_store = people.postgres(database)
-  let provider_of_company = directory_sync.provider(database, config.company)
-  let background = people.background(person_store, provider_of_company)
+  let store = people.postgres(database)
+  let oidc = directory_sync.provider(database, config.company)
   let operator = config.model
   let available = model_setting.names(operator, config.additional_models)
   let default_choice =
@@ -276,16 +276,16 @@ pub fn build(
   }
   Context(
     access_token: config.access_token,
-    people: person_store,
-    company: provider_of_company,
+    people: store,
+    company: oidc,
     door: company.door(config.company),
     scim: company.scim(config.company),
     callback_path: company.callback_path(config.company),
     conversations: conversations(database),
     record: audit.record_action(database, _),
-    is_active: key_owner.or_service(background.may_go_on, service: True),
+    is_active: key_owner.or_service(away.may_go_on(store, oidc, _), True),
     may_start: key_owner.or_service(
-      background.may_start,
+      away.may_start(store, oidc, _),
       service: people.MayStart,
     ),
     engine_token: config.engine_token,

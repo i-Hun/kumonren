@@ -1,11 +1,12 @@
 //// Slice: read the events of a turn after a number, page by page to its end.
 
 import audit/domain
-import audit/ports.{type Journal, type Tail}
+import audit/follow_turn/postgres.{type ReadError, type Tail}
 import gleam/bool
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
+import pog.{type Connection} as _
 
 /// A reader holds at most this many events.
 pub const page_limit = 100
@@ -40,31 +41,41 @@ pub type Refusal {
 }
 
 /// At most `page_limit` events, without a gap after `after`.
-pub fn handle(journal: Journal, command: Command) -> Result(Page, Refusal) {
+pub fn handle(database: Connection, command: Command) -> Result(Page, Refusal) {
   let Command(turn_id:, after:) = command
   use <- bool.guard(after < 0, Error(UnknownSequence))
-  use tail <- result.try(
-    journal.read_after(turn_id, after, page_limit)
-    |> result.map_error(refusal),
-  )
+  page(after, postgres.read_after(database, turn_id, after, page_limit))
+}
+
+pub fn page(
+  after: Int,
+  snapshot: Result(Option(Tail), ReadError),
+) -> Result(Page, Refusal) {
+  use tail <- result.try(result.map_error(snapshot, refusal))
   case tail {
     None -> Error(UnknownTurn)
     // Waiting here would skip the events up to that number without a word.
     Some(tail) if after > tail.last_sequence -> Error(UnknownSequence)
-    Some(tail) -> page(tail, after)
+    Some(tail) -> next_page(tail, after)
   }
 }
 
 /// The event that opened a turn.
 pub fn first(
-  journal: Journal,
+  database: Connection,
   turn_id: String,
 ) -> Result(domain.Recorded, Refusal) {
-  use first <- result.try(journal.first(turn_id) |> result.map_error(refusal))
+  opening(postgres.first(database, turn_id))
+}
+
+pub fn opening(
+  event: Result(Option(domain.Recorded), ReadError),
+) -> Result(domain.Recorded, Refusal) {
+  use first <- result.try(result.map_error(event, refusal))
   option.to_result(first, UnknownTurn)
 }
 
-fn page(tail: Tail, after: Int) -> Result(Page, Refusal) {
+fn next_page(tail: Tail, after: Int) -> Result(Page, Refusal) {
   let reached = case list.last(tail.events) {
     Ok(event) -> event.sequence
     Error(Nil) -> after
@@ -79,9 +90,9 @@ fn page(tail: Tail, after: Int) -> Result(Page, Refusal) {
   }
 }
 
-fn refusal(error: ports.ReadError) -> Refusal {
+fn refusal(error: ReadError) -> Refusal {
   case error {
-    ports.JournalUnavailable -> TryAgain
-    ports.JournalDefect(detail:) -> Failed(detail)
+    postgres.JournalUnavailable -> TryAgain
+    postgres.JournalDefect(detail:) -> Failed(detail)
   }
 }

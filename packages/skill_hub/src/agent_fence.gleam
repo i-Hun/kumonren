@@ -7,6 +7,7 @@ import gleam/result
 import gleam/time/timestamp.{type Timestamp}
 import pog
 import registry
+import skill_hub/agent_fence as shared_fence
 import skill_hub/postgres
 import skill_hub/quarantine/sql
 import skill_hub/retirement/sql as retirement
@@ -78,15 +79,7 @@ pub fn admit(
   }
 }
 
-pub fn lock(
-  transaction: pog.Connection,
-  scope: String,
-  name: String,
-) -> Result(Nil, storage.Failure) {
-  sql.lock_agent(transaction, scope, name)
-  |> result.map_error(storage.failure)
-  |> result.replace(Nil)
-}
+pub const lock = shared_fence.lock
 
 /// Hold the same fence against quarantine and share changes without waiting.
 pub fn try_hold(

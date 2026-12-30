@@ -4,23 +4,21 @@
 import audit
 import gleam/list
 import gleam/result
-import mcp_hub/catalog
+import mcp_hub/catalog.{type Entry}
 import mcp_hub/ports
 import mcp_hub/records
-import mcp_hub/reseal_keys/handler.{type Stored, Stored}
 import mcp_hub/reseal_keys/sql
 import mcp_hub/store
 import mcp_hub/vault.{type Sealed, Sealed}
 import pog
 import storage
 
-pub fn store(database: pog.Connection) -> handler.Store {
-  handler.Store(all: fn() { all(database) }, replace: fn(last, next) {
-    replace(database, last, next)
-  })
+/// A key with the server that it belongs to.
+pub type Stored {
+  Stored(sealed: Sealed, entry: Entry)
 }
 
-fn all(database: pog.Connection) -> Result(List(Stored), ports.StoreError) {
+pub fn all(database: pog.Connection) -> Result(List(Stored), ports.StoreError) {
   use returned <- result.map(query(sql.sealed_keys(database)))
   use row <- list.map(returned.rows)
   let sql.SealedKeysRow(server:, person:, header:, url:, sealed:, scope:) = row
@@ -34,8 +32,9 @@ fn all(database: pog.Connection) -> Result(List(Stored), ports.StoreError) {
   )
 }
 
-/// The key and its entry in the action log change together.
-fn replace(
+/// The key and its entry in the action log change together. Returns `False`
+/// when the key changed or a call is asking the provider for the next one.
+pub fn replace(
   database: pog.Connection,
   last: Stored,
   next: Sealed,

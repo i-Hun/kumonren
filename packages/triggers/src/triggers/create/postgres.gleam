@@ -4,23 +4,13 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import pog
 import storage
-import triggers/create/handler.{type Store, Store}
 import triggers/create/sql
 import triggers/domain.{type Draft}
 
-/// `db` is the connection of the transaction of the creation.
-pub fn store(database: pog.Connection) -> Store(storage.Failure) {
-  Store(
-    count: fn(person_id) {
-      use Nil <- result.try(lock_person(database, person_id))
-      count(database, person_id, None)
-    },
-    add: fn(id, person_id, draft, start) {
-      add(database, id, person_id, draft, start, managed: False)
-    },
-  )
-}
+pub type Failure =
+  storage.Failure
 
+/// Serializes all trigger creations for this person until the transaction ends.
 pub fn lock_person(
   database: pog.Connection,
   person_id: String,

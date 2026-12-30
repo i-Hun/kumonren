@@ -1,10 +1,16 @@
 //// Helpers of the adapters, shared by the slices.
 
 import gleam/result
-import images/ports.{type StoreError}
 import objects
 import pog
 import storage
+
+pub type StoreError {
+  /// Not stored, or unknown. Safe to send again.
+  StoreUnavailable
+  /// A defect. Sending again will not help.
+  StoreDefect(detail: String)
+}
 
 /// The error of the driver as one of this module.
 pub fn query(
@@ -12,9 +18,9 @@ pub fn query(
 ) -> Result(value, StoreError) {
   use error <- result.map_error(result)
   case storage.failure(error) {
-    storage.Unavailable -> ports.StoreUnavailable
-    storage.Constraint(name:) -> ports.StoreDefect("constraint " <> name)
-    storage.Defect(detail:) -> ports.StoreDefect(detail)
+    storage.Unavailable -> StoreUnavailable
+    storage.Constraint(name:) -> StoreDefect("constraint " <> name)
+    storage.Defect(detail:) -> StoreDefect(detail)
   }
 }
 
@@ -23,7 +29,7 @@ pub fn object(
 ) -> Result(value, StoreError) {
   use failure <- result.map_error(result)
   case failure {
-    objects.TryAgain -> ports.StoreUnavailable
-    objects.Failed(detail:) -> ports.StoreDefect(detail)
+    objects.TryAgain -> StoreUnavailable
+    objects.Failed(detail:) -> StoreDefect(detail)
   }
 }

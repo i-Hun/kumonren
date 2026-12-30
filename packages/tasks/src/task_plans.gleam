@@ -12,8 +12,8 @@ import storage
 import tasks
 import tasks/checks
 import tasks/domain
+import tasks/failure
 import tasks/plans/sql
-import tasks/ports
 import tasks/postgres as shared
 
 /// `project` is the card itself for the project card.
@@ -25,7 +25,7 @@ pub type Held {
   Held(project: String, title: String, cards: List(String))
 }
 
-fn checked(value: Result(a, ports.StoreError)) -> Result(a, tasks.Refusal) {
+fn checked(value: Result(a, failure.Error)) -> Result(a, tasks.Refusal) {
   tasks.answered(value, fn(found) { found })
 }
 

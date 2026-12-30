@@ -9,17 +9,18 @@ import pog
 import tasks/cancel/sql
 import tasks/claim_rows
 import tasks/domain
-import tasks/ports
+import tasks/failure
+import tasks/persistence
 import tasks/postgres as shared
 
 /// A running attempt is closed with the task, so its worker is refused from
 /// this commit on.
 pub fn cancel(
   database: pog.Connection,
-  journal: shared.Journal,
+  journal: persistence.Journal,
   board_id: String,
   task_id: String,
-) -> Result(domain.Step, ports.StoreError) {
+) -> Result(domain.Step, failure.Error) {
   use transaction <- shared.transaction(database)
   use #(_, current) <- result.try(shared.lock(transaction, board_id, task_id))
   use move <- result.try(shared.rule(domain.cancel(current)))
@@ -68,10 +69,10 @@ pub fn cancel(
 /// none runs for a result that nobody waits for. A running part ends as usual.
 fn cancel_parts(
   transaction: pog.Connection,
-  journal: shared.Journal,
+  journal: persistence.Journal,
   board_id: String,
   project_id: String,
-) -> Result(Nil, ports.StoreError) {
+) -> Result(Nil, failure.Error) {
   use parts <- result.try(
     shared.query(sql.open_parts(transaction, board_id, project_id)),
   )

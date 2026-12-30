@@ -3,10 +3,12 @@
 //// goes into the bucket between `check` and `keep`.
 
 import files/domain.{type File, type Invalid, type NewFile}
-import files/ports.{type Store, type StoreError}
+import files/keep_file/postgres
+import files/store.{type StoreError}
 import gleam/bool
 import gleam/option.{type Option}
 import gleam/result
+import pog.{type Connection} as _
 
 pub type Refusal {
   Rejected(Invalid)
@@ -29,17 +31,17 @@ pub type Limit {
 
 /// Whether the person may keep so many bytes more.
 pub fn has_room(
-  store: Store,
+  database: Connection,
   person_id: String,
   bytes: Int,
 ) -> Result(Bool, StoreError) {
-  use used <- result.map(store.used(person_id))
-  used + bytes <= domain.person_limit
+  use used <- result.map(postgres.used(database, person_id))
+  domain.has_room(used, bytes)
 }
 
 /// What would be refused anyway is not uploaded.
 pub fn check(
-  store: Store,
+  database: Connection,
   limit: Limit,
   session_id session_id: String,
   person_id person_id: String,
@@ -51,38 +53,49 @@ pub fn check(
     domain.new_file(session_id:, person_id:, turn_id:, name:, content:)
     |> result.map_error(Rejected),
   )
-  look(store, limit, new)
+  look(database, limit, new)
 }
 
 /// As `check`, for a file whose id is already chosen.
-pub fn check_new(store: Store, new: NewFile) -> Result(Checked, Refusal) {
-  look(store, Limited, new)
+pub fn check_new(
+  database: Connection,
+  new: NewFile,
+) -> Result(Checked, Refusal) {
+  look(database, Limited, new)
 }
 
-/// Looks once more, because others wrote since `check`. The store is the one of
-/// a person whom no other writer holds now.
+/// Locks the person and looks once more, because others wrote since `check`.
 pub fn keep(
-  store: Store,
+  transaction: Connection,
   limit: Limit,
   new: NewFile,
   object: String,
 ) -> Result(File, Refusal) {
-  use checked <- result.try(look(store, limit, new))
+  use _ <- result.try(
+    postgres.lock(transaction, new.person_id) |> result.map_error(NotStored),
+  )
+  use checked <- result.try(look(transaction, limit, new))
   case checked {
     There(file) -> Ok(file)
     New(new) ->
-      store.add(new, object)
+      postgres.add(transaction, new, object)
       |> result.replace(new.file)
       |> result.map_error(NotStored)
   }
 }
 
-fn look(store: Store, limit: Limit, new: NewFile) -> Result(Checked, Refusal) {
-  use there <- result.try(store.has(new) |> result.map_error(NotStored))
+fn look(
+  database: Connection,
+  limit: Limit,
+  new: NewFile,
+) -> Result(Checked, Refusal) {
+  use there <- result.try(
+    postgres.has(database, new) |> result.map_error(NotStored),
+  )
   use <- bool.guard(there, Ok(There(new.file)))
   use <- bool.guard(limit == Paid, Ok(New(new)))
   use room <- result.try(
-    has_room(store, new.person_id, new.file.bytes)
+    has_room(database, new.person_id, new.file.bytes)
     |> result.map_error(NotStored),
   )
   use <- bool.guard(!room, Error(NoRoom))

@@ -6,13 +6,15 @@ import gleam/option.{Some}
 import gleam/result
 import memory/domain
 import memory/ports
+import memory/search_records/postgres
+import pog.{type Connection} as _
 
 /// More than anybody gets, because some may be gone or not allowed any more.
 const candidates = 50
 
 /// The best first. The person gets only what they may see now.
 pub fn handle(
-  store: ports.SearchStore,
+  database: Connection,
   engine: ports.Engine,
   person person: String,
   where where: domain.Where,
@@ -24,38 +26,38 @@ pub fn handle(
   )
   case engine.audience, where {
     ports.PersonalRecords, domain.InTeam(_) ->
-      store.by_words(person, where, text, False, limit)
+      postgres.by_words(database, person, where, text, False, limit)
     ports.PersonalRecords, domain.Everywhere
     | ports.PersonalRecords, domain.PersonalOnly
-    -> by_engine(store, engine, person, domain.PersonalOnly, text, limit)
+    -> by_engine(database, engine, person, domain.PersonalOnly, text, limit)
     ports.AllRecords, domain.Everywhere
     | ports.AllRecords, domain.PersonalOnly
     | ports.AllRecords, domain.InTeam(_)
-    -> by_engine(store, engine, person, where, text, limit)
+    -> by_engine(database, engine, person, where, text, limit)
   }
 }
 
 fn by_engine(
-  store: ports.SearchStore,
+  database: Connection,
   engine: ports.Engine,
   person: String,
   where: domain.Where,
   text: String,
   limit: Int,
 ) -> Result(List(domain.Record), ports.StoreError) {
-  use scopes <- result.try(store.scopes(person, where))
+  use scopes <- result.try(postgres.scopes(database, person, where))
   case
-    recall_ids(store, engine, ports.Query(text:, scopes:, limit: candidates))
+    recall_ids(database, engine, ports.Query(text:, scopes:, limit: candidates))
   {
     Error(RecallFailed(_))
       | Error(NotReady)
       if engine.audience == ports.PersonalRecords
-    -> store.by_words(person, where, text, False, limit)
+    -> postgres.by_words(database, person, where, text, False, limit)
     Error(NotReady) -> Error(ports.Refused(domain.IndexNotReady))
     Error(StateFailed(error)) -> Error(error)
     Error(RecallFailed(error)) -> Error(ports.engine_failed(engine, error))
     Ok(ids) -> {
-      use records <- result.map(store.read(person, where, ids))
+      use records <- result.map(postgres.read(database, person, where, ids))
       list.unique(ids)
       |> list.filter_map(fn(id) {
         list.find(records, fn(record) { record.record_id == id })
@@ -67,7 +69,7 @@ fn by_engine(
 
 /// Without an engine: by the words of the question.
 pub fn by_words(
-  store: ports.SearchStore,
+  database: Connection,
   person person: String,
   where where: domain.Where,
   text text: String,
@@ -77,7 +79,7 @@ pub fn by_words(
   use _ <- result.try(
     domain.check_search(text, limit) |> result.map_error(ports.Refused),
   )
-  store.by_words(person, where, text, newest, limit)
+  postgres.by_words(database, person, where, text, newest, limit)
 }
 
 type RecallError {
@@ -87,22 +89,25 @@ type RecallError {
 }
 
 fn recall_ids(
-  store: ports.SearchStore,
+  database: Connection,
   engine: ports.Engine,
   query: ports.Query,
 ) -> Result(List(String), RecallError) {
-  use _ <- result.try(ready(store, engine))
+  use _ <- result.try(ready(database, engine))
   use ids <- result.try(result.map_error(engine.search(query), RecallFailed))
   // A build that began meanwhile emptied the index under the engine.
-  use _ <- result.try(ready(store, engine))
+  use _ <- result.try(ready(database, engine))
   Ok(ids)
 }
 
 fn ready(
-  store: ports.SearchStore,
+  database: Connection,
   engine: ports.Engine,
 ) -> Result(Nil, RecallError) {
-  use state <- result.try(result.map_error(store.state(), StateFailed))
+  use state <- result.try(result.map_error(
+    postgres.state(database),
+    StateFailed,
+  ))
   case
     state == ports.IndexState(engine: Some(engine.name), stage: domain.Ready)
   {

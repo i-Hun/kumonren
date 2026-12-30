@@ -4,7 +4,7 @@
 import gleam/list
 import gleam/result
 import pog
-import tasks/ports
+import tasks/failure
 import tasks/postgres as shared
 import tasks/waiting_for/sql
 
@@ -13,7 +13,7 @@ pub fn waiting_for(
   database: pog.Connection,
   board_id: String,
   task_id: String,
-) -> Result(List(String), ports.StoreError) {
+) -> Result(List(String), failure.Error) {
   use returned <- result.map(
     shared.query(sql.waiting_for(database, board_id, task_id)),
   )

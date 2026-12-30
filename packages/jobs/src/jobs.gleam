@@ -8,9 +8,8 @@ import gleam/result
 import jobs/domain
 import jobs/drop_finished/postgres as drop_postgres
 import jobs/enqueue/handler as enqueueing
-import jobs/enqueue/postgres as enqueue_postgres
+import jobs/failure as store_failure
 import jobs/leadership
-import jobs/ports
 import jobs/read_last/postgres as last_postgres
 import jobs/worker
 import pog
@@ -90,7 +89,7 @@ pub fn enqueue(
   attempts attempts: Int,
 ) -> Result(Receipt, EnqueueRefusal) {
   let command = enqueueing.Command(queue:, key:, payload:, attempts:)
-  case enqueueing.handle(enqueue_postgres.inserter(transaction), command) {
+  case enqueueing.handle(transaction, command) {
     Ok(enqueueing.Enqueued) -> Ok(Enqueued)
     Ok(enqueueing.Repeated) -> Ok(Repeated)
     Error(enqueueing.Rejected(_)) -> Error(InvalidJob)
@@ -178,9 +177,9 @@ pub fn supervised_as(
   supervision.supervisor(fn() { worker.start(instance, database_url, workers) })
 }
 
-fn failure(error: ports.StoreError) -> Failure {
+fn failure(error: store_failure.StoreError) -> Failure {
   case error {
-    ports.StoreUnavailable -> TryAgain
-    ports.StoreDefect(detail:) -> Failed(detail)
+    store_failure.StoreUnavailable -> TryAgain
+    store_failure.StoreDefect(detail:) -> Failed(detail)
   }
 }

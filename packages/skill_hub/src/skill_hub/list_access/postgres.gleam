@@ -8,6 +8,9 @@ import registry
 import skill_hub/domain
 import skill_hub/list_access/sql
 import skill_hub/postgres as shared
+import skill_hub/versions
+
+pub const owned = versions.owned
 
 /// By scope and number. The caller has checked that the person acts for the
 /// owner.

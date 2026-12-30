@@ -5,16 +5,16 @@ import gleam/list
 import gleam/result
 import pog
 import registry/domain
-import registry/ports
 import registry/postgres as shared
 import registry/read_version/sql
+import registry/store_error
 
 /// Several rows are a defect, none is `NotFound`.
 pub fn read(
   database: pog.Connection,
   target: domain.Target,
   selector: domain.Selector,
-) -> Result(#(domain.Version, String), ports.StoreError) {
+) -> Result(#(domain.Version, String), store_error.StoreError) {
   let scope = domain.scope(target)
   let kind = domain.kind_to_text(domain.kind(target))
   let name = domain.name(target)
@@ -69,7 +69,7 @@ pub fn read(
   })
   case found {
     [version] -> Ok(version)
-    [] -> Error(ports.Refused(domain.NotFound))
-    _ -> Error(ports.StoreDefect(detail: "expected at most one version"))
+    [] -> Error(store_error.Refused(domain.NotFound))
+    _ -> Error(store_error.StoreDefect(detail: "expected at most one version"))
   }
 }

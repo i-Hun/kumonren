@@ -2,15 +2,17 @@
 
 import gleam/option.{type Option}
 import gleam/result
-import sessions/ports.{type StoreError, type TurnStore}
+import sessions/adapters.{type TurnStore}
+import sessions/close_stopped/postgres
+import sessions/ports.{type StoreError}
 import sessions/refusal.{type Refusal}
 
 /// The id of the ended turn, or nothing if there is none.
 pub fn handle(store: TurnStore) -> Result(Option(String), Refusal) {
-  store.close_stopped() |> result.map_error(store_refusal)
+  postgres.close(store.database, store.tell) |> result.map_error(store_refusal)
 }
 
-fn store_refusal(error: StoreError) -> Refusal {
+pub fn store_refusal(error: StoreError) -> Refusal {
   case error {
     ports.StoreUnavailable -> refusal.TryAgain
     ports.StoreDefect(detail:) -> refusal.StoreDefect(detail)

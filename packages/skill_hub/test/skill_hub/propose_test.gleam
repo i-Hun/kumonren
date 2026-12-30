@@ -1,191 +1,111 @@
-//// Behaviour of the propose slice with a fake store.
+//// Proposal validation, visibility and the identity of an idempotent retry.
 
 import gleam/list
-import gleam/option.{type Option, None, Some}
 import gleam/string
 import registry
 import skill_hub
-import skill_hub/bundle
+import skill_hub/database
 import skill_hub/domain
 import skill_hub/fake
-import skill_hub/ports
+import skill_hub/propose/handler
+import skill_hub/propose/postgres
 
-fn files() -> List(skill_hub.File) {
-  list.map(fake.files(), fn(file) { skill_hub.File(file.path, file.text) })
-}
-
-fn digest() -> String {
-  domain.digest(bundle.encode(fake.files()))
-}
-
-fn propose(
-  store: skill_hub.Store,
-  files: List(skill_hub.File),
-) -> Result(registry.Outcome, skill_hub.Refusal) {
-  skill_hub.propose(
-    store,
-    scopes: ["person/eve", "team/sales"],
-    using: ["company", "team/sales"],
-    from: "team/sales",
-    scope: "team/finance",
-    name: "month-report",
-    id: "p1",
-    base: 3,
-    files:,
-    note: "Adds the rates of May.",
-    person: "eve",
-  )
-}
-
-/// The skill is shared with the team, and version 3 was in use.
-fn using(base: Option(String)) -> skill_hub.Store {
-  ports.Store(
-    ..fake.unreachable(),
-    list_shared: fn(scopes) {
-      assert scopes == ["company", "team/sales"]
-      Ok(ports.Reach([#("team/finance", "month-report")], []))
-    },
-    shown: fn(key, number) {
-      assert key == fake.key
-      assert number == 3
-      Ok(base)
-    },
-  )
-}
-
-pub fn a_checked_proposal_reaches_the_store_test() -> Nil {
-  let store =
-    ports.Store(..using(Some("old")), add_proposal: fn(new) {
-      assert new
-        == ports.NewProposal(
-          id: "p1",
-          scope: "team/finance",
-          name: "month-report",
-          from: "team/sales",
-          base: 3,
-          body: bundle.encode(fake.files()),
-          sha256: digest(),
-          note: "Adds the rates of May.",
-          person: "eve",
-        )
-      Ok(ports.ProposalWritten)
-    })
-  assert propose(store, files()) == Ok(registry.Done)
-}
-
-pub fn a_known_id_is_a_repeat_or_another_proposal_test() -> Nil {
-  let same = fake.proposal(digest())
-  let store = fn(found) {
-    ports.Store(
-      ..using(Some("old")),
-      add_proposal: fn(_) { Ok(ports.IdTaken) },
-      find_proposal: fn(scopes, using, id) {
-        assert scopes == ["person/eve", "team/sales"]
-        assert using == ["company", "team/sales"]
-        assert id == "p1"
-        Ok(option.map(found, fn(proposal) { #(proposal, "") }))
-      },
+pub fn a_known_id_repeats_only_the_same_proposal_test() -> Nil {
+  let same = fake.proposal("abc")
+  let new =
+    postgres.NewProposal(
+      id: same.id,
+      scope: same.scope,
+      name: same.name,
+      from: same.from,
+      base: same.base,
+      body: "",
+      sha256: same.sha256,
+      note: same.note,
+      person: same.proposed_by,
     )
-  }
-  assert propose(store(Some(same)), files()) == Ok(registry.Repeated)
+  assert handler.is_same(same, new)
   use other <- list.each([
-    None,
-    Some(domain.Proposal(..same, scope: "team/legal")),
-    Some(domain.Proposal(..same, name: "year-report")),
-    Some(domain.Proposal(..same, from: "person/eve")),
-    Some(domain.Proposal(..same, base: 2)),
-    Some(domain.Proposal(..same, sha256: "other")),
-    Some(domain.Proposal(..same, note: "Other.")),
-    Some(domain.Proposal(..same, proposed_by: "bob")),
+    domain.Proposal(..same, scope: "team/legal"),
+    domain.Proposal(..same, name: "year-report"),
+    domain.Proposal(..same, from: "person/eve"),
+    domain.Proposal(..same, base: 2),
+    domain.Proposal(..same, sha256: "other"),
+    domain.Proposal(..same, note: "Other."),
+    domain.Proposal(..same, proposed_by: "bob"),
   ])
-  assert propose(store(other), files()) == Error(skill_hub.ProposalIdReused)
+  assert !handler.is_same(other, new)
 }
 
-pub fn only_who_may_use_the_skill_proposes_test() -> Nil {
-  let store =
-    ports.Store(..using(Some("old")), list_shared: fn(_) {
-      Ok(ports.Reach([#("team/finance", "year-report")], []))
-    })
-  assert propose(store, files()) == Error(skill_hub.Refused(registry.NotFound))
-}
-
-/// A skill of the whole company is shared with nobody and used by everyone.
-pub fn a_skill_of_the_company_takes_proposals_test() -> Nil {
-  let store =
-    ports.Store(
-      ..fake.unreachable(),
-      shown: fn(key: domain.Key, _) {
-        assert key.scope == "company"
-        assert key.scopes == ["company"]
-        Ok(Some("old"))
-      },
-      add_proposal: fn(new: ports.NewProposal) {
-        assert #(new.scope, new.from) == #("company", "personal/eve")
-        Ok(ports.ProposalWritten)
-      },
-    )
-  assert skill_hub.propose(
+pub fn proposals_must_change_a_version_that_was_in_use_and_pass_the_check_test() -> Nil {
+  use database <- database.with_db
+  let store = skill_hub.postgres(database)
+  let owner = database.fresh()
+  let other = database.fresh()
+  database.in_use(database, owner)
+  let assert Ok(registry.Done) =
+    database.save(store, owner, 2, database.skill(owner))
+  let files = database.skill(owner)
+  let propose = fn(base, files) {
+    skill_hub.propose(
       store,
-      scopes: ["personal/eve"],
-      using: ["personal/eve", "company"],
-      from: "personal/eve",
-      scope: "company",
+      scopes: [other],
+      using: [owner],
+      from: other,
+      scope: owner,
       name: "month-report",
-      id: "p1",
-      base: 3,
-      files: files(),
+      id: other,
+      base:,
+      files:,
       note: "Adds the rates of May.",
       person: "eve",
     )
-    == Ok(registry.Done)
-}
-
-pub fn a_version_that_was_never_in_use_is_absent_test() -> Nil {
-  assert propose(using(None), files())
-    == Error(skill_hub.Refused(registry.NotFound))
-}
-
-pub fn a_bad_text_never_reaches_the_owner_test() -> Nil {
-  let bad = [skill_hub.File("notes.md", "a\u{202E}b"), ..files()]
-  assert propose(using(Some("old")), bad)
+  }
+  let invalid = Error(skill_hub.Refused(registry.Invalid("files")))
+  let bad = [skill_hub.File("notes.md", "a\u{202E}b"), ..files]
+  assert propose(2, bad) == Error(skill_hub.Refused(registry.NotFound))
+  assert propose(1, bad)
     == Error(
       skill_hub.CheckFailed([
         skill_hub.Finding("notes.md", "hidden_character", "U+202E"),
       ]),
     )
+  assert propose(1, files) == invalid
+  assert propose(1, [
+      skill_hub.File("long.txt", string.repeat("a", 1_000_000)),
+      ..files
+    ])
+    == invalid
+  assert skill_hub.list_proposals(store, scopes: [owner], using: [owner])
+    == Ok([])
 }
 
-pub fn a_proposal_changes_something_and_fits_test() -> Nil {
-  let invalid = Error(skill_hub.Refused(registry.Invalid("files")))
-  assert propose(using(Some(digest())), files()) == invalid
-  let long = skill_hub.File("long.txt", string.repeat("a", 1_000_000))
-  assert propose(using(Some("old")), [long, ..files()]) == invalid
-}
-
-pub fn invalid_input_never_reaches_the_store_test() -> Nil {
+pub fn invalid_input_is_refused_before_looking_for_the_base_test() -> Nil {
+  use database <- database.with_db
+  let store = skill_hub.postgres(database)
+  let owner = database.fresh()
+  let other = database.fresh()
   let call = fn(from, id, note, person) {
     skill_hub.propose(
-      fake.unreachable(),
-      scopes: ["team/sales", "team/finance"],
-      using: ["team/sales", "team/finance"],
+      store,
+      scopes: [other, owner],
+      using: [other, owner],
       from:,
-      scope: "team/finance",
+      scope: owner,
       name: "month-report",
       id:,
       base: 3,
-      files: files(),
+      files: [],
       note:,
       person:,
     )
   }
   let invalid = fn(field) { Error(skill_hub.Refused(registry.Invalid(field))) }
-  // Not a scope of this person, and the owner itself.
   assert call("team/legal", "p1", "a", "eve") == invalid("from")
-  assert call("team/finance", "p1", "a", "eve") == invalid("from")
-  assert call("team/sales", "", "a", "eve") == invalid("id")
-  assert call("team/sales", "p1", " ", "eve") == invalid("note")
-  assert call("team/sales", "p1", "a\u{202E}b", "eve") == invalid("note")
-  assert call("team/sales", "p1", string.repeat("a", 2001), "eve")
-    == invalid("note")
-  assert call("team/sales", "p1", "a", "") == invalid("person")
+  assert call(owner, "p1", "a", "eve") == invalid("from")
+  assert call(other, "", "a", "eve") == invalid("id")
+  assert call(other, "p1", " ", "eve") == invalid("note")
+  assert call(other, "p1", "a\u{202E}b", "eve") == invalid("note")
+  assert call(other, "p1", string.repeat("a", 2001), "eve") == invalid("note")
+  assert call(other, "p1", "a", "") == invalid("person")
 }

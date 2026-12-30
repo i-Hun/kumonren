@@ -1,9 +1,7 @@
+import gleam/option.{Some}
+import tasks/checks
 import tasks/domain
-import tasks/fake
-import tasks/ports
-import tasks/running/handler
 
-pub fn a_bad_assignee_never_reaches_the_store_test() -> Nil {
-  assert handler.handle(fake.unreachable(), "")
-    == Error(ports.Refused(domain.Invalid("assignee")))
+pub fn running_tasks_need_a_nonempty_assignee_test() -> Nil {
+  assert checks.check_assignee(Some("")) == Error(domain.Invalid("assignee"))
 }

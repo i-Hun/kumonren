@@ -3,6 +3,7 @@
 import gleam/list
 import gleam/option
 import gleam/string
+import session_sandboxes
 import sessions
 import sessions/support
 
@@ -18,8 +19,8 @@ fn states(
 }
 
 pub fn no_turn_and_no_queued_message_survives_test() -> Nil {
-  use turns, messages, _db <- support.with_turns
-  let assert Ok(_) = turns.end_unfinished()
+  use turns, messages, database <- support.with_turns
+  let assert Ok(_) = sessions.end_unfinished(database)
   let #(busy, stopping) = #(support.fresh("s"), support.fresh("s"))
   let turn = support.claimed_turn(turns, messages, busy, "first")
   let _ = support.message(messages, busy, "queued")
@@ -28,7 +29,7 @@ pub fn no_turn_and_no_queued_message_survives_test() -> Nil {
   let assert Ok(sessions.StopAsked) =
     sessions.stop_turn(turns, session_id: stopping, turn_id: asked)
 
-  assert turns.end_unfinished() == Ok(4)
+  assert sessions.end_unfinished(database) == Ok(4)
   assert states(turns, busy) == list.repeat(sessions.Failed("restored"), 3)
   assert states(turns, stopping) == [sessions.Stopped]
   assert sessions.renew_claim(
@@ -45,13 +46,13 @@ pub fn no_turn_and_no_queued_message_survives_test() -> Nil {
       sandboxes: sessions.without_sandboxes,
     )
     == Ok(sessions.NothingToClaim)
-  assert turns.end_unfinished() == Ok(0)
+  assert sessions.end_unfinished(database) == Ok(0)
 }
 
 pub fn every_operation_of_a_sandbox_is_finished_test() -> Nil {
   use turns, messages, database <- support.with_turns
-  let assert Ok(_) = turns.end_unfinished()
-  let assert Ok(_) = sessions.sandbox_operations.finish_all(database)
+  let assert Ok(_) = sessions.end_unfinished(database)
+  let assert Ok(_) = session_sandboxes.finish_all(database)
   let name = support.fresh("sandbox")
   let id = support.fresh("s")
   let sequence = support.message_in(messages, id, name, "task")
@@ -64,7 +65,7 @@ pub fn every_operation_of_a_sandbox_is_finished_test() -> Nil {
       sandboxes: sessions.with_sandboxes,
     )
   let operation = string.repeat("0", 22) <> "1234567890"
-  assert sessions.sandbox_operations.admit(
+  assert session_sandboxes.admit(
       database,
       operation,
       name,
@@ -75,8 +76,8 @@ pub fn every_operation_of_a_sandbox_is_finished_test() -> Nil {
       fn(_, _) { Ok(Nil) },
     )
     == Ok(sessions.operation_changed)
-  assert sessions.sandbox_operations.finish_all(database) == Ok(1)
-  assert sessions.sandbox_operations.finish_all(database) == Ok(0)
-  let assert Ok(_) = turns.end_unfinished()
+  assert session_sandboxes.finish_all(database) == Ok(1)
+  assert session_sandboxes.finish_all(database) == Ok(0)
+  let assert Ok(_) = sessions.end_unfinished(database)
   Nil
 }

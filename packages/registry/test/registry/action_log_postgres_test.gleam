@@ -8,9 +8,12 @@ import gleam/list
 import gleam/option.{None, Some}
 import pog
 import registry.{Done, Publish, Reject, Repeated, Submit}
+import registry/change_state/postgres as change_state
 import registry/database
 import registry/domain
-import registry/ports
+import registry/move_label/postgres as move_label
+import registry/save_draft/postgres as save_draft
+import registry/store_error
 
 /// The entries about records of this scope, the oldest first.
 fn entries(
@@ -195,25 +198,33 @@ pub fn a_change_with_a_refused_entry_does_not_count_test() -> Nil {
     )
   let assert Ok(text) = domain.text("c")
   let person = "a b"
-  let assert Error(ports.StoreDefect(..)) =
-    store.save_draft(
+  let assert Error(store_error.StoreDefect(..)) =
+    save_draft.save(
+      store,
       target,
-      ports.Draft(version: 2, text:, seen: Some(database.digest("b")), person:),
+      domain.DraftWrite(
+        version: 2,
+        text:,
+        seen: Some(database.digest("b")),
+        person:,
+      ),
     )
-  let assert Error(ports.StoreDefect(..)) =
-    store.change_state(
+  let assert Error(store_error.StoreDefect(..)) =
+    change_state.change(
+      store,
       target,
-      ports.Change(
+      domain.Change(
         version: 2,
         sha256: database.digest("b"),
         step: domain.Submit,
         person:,
       ),
     )
-  let assert Error(ports.StoreDefect(..)) =
-    store.move_label(
+  let assert Error(store_error.StoreDefect(..)) =
+    move_label.move(
+      store,
       target,
-      ports.LabelMove(label: "production", version: 1, seen: 0, person:),
+      domain.LabelMove(label: "production", version: 1, seen: 0, person:),
     )
   assert #(database.history(store, record), entries(database, record)) == before
 }

@@ -1,12 +1,11 @@
 //// Public entry of the audit module. Slices use the types in `audit/domain`.
 
+import audit/action_delivery
 import audit/domain
 import audit/export_turn/postgres as export_turn
 import audit/find_positions/postgres as find_positions
 import audit/follow_turn/handler as follow_handler
-import audit/follow_turn/postgres as follow_postgres
 import audit/list_actions/postgres as list_actions
-import audit/ports
 import audit/read_turn/postgres as read_turn
 import audit/record_action/postgres as record_action_postgres
 import audit/record_event/postgres as record_event
@@ -38,8 +37,9 @@ pub type Recorded {
 }
 
 /// The events of a turn as a reader follows them. Built by `postgres`.
-pub type Journal =
-  ports.Journal
+pub opaque type Journal {
+  Journal(pog.Connection)
+}
 
 /// Who did an action. `Person` holds the id that sign-in gave them.
 pub type Actor {
@@ -122,10 +122,7 @@ pub type Refusal {
 
 /// Only for reading. The writing functions take the connection themselves.
 pub fn postgres(database: pog.Connection) -> Journal {
-  ports.Journal(
-    read_after: follow_postgres.adapter(database),
-    first: follow_postgres.first(database, _),
-  )
+  Journal(database)
 }
 
 /// Called by the postgres adapter of another module inside ITS transaction, so
@@ -137,7 +134,8 @@ pub fn record(
   transaction: pog.Connection,
   event: Event,
 ) -> Result(Nil, storage.Failure) {
-  checked(event, record_event.append(transaction, _))
+  use checked <- result.try(check_event(event))
+  record_event.append(transaction, checked)
 }
 
 /// The event that ends the turn: the journal is closed under it for good.
@@ -146,7 +144,8 @@ pub fn record_final(
   transaction: pog.Connection,
   event: Event,
 ) -> Result(Nil, storage.Failure) {
-  checked(event, record_event.append_final(transaction, _))
+  use checked <- result.try(check_event(event))
+  record_event.append_final(transaction, checked)
 }
 
 /// Money of an admitted request: its price may become known after the final
@@ -156,7 +155,8 @@ pub fn record_late(
   transaction: pog.Connection,
   event: Event,
 ) -> Result(Nil, storage.Failure) {
-  checked(event, record_event.append_late(transaction, _))
+  use checked <- result.try(check_event(event))
+  record_event.append_late(transaction, checked)
 }
 
 /// Adds one entry to the append-only action log. Give the transaction of the
@@ -235,7 +235,7 @@ pub fn take_unsent_actions(
   database: pog.Connection,
   limit limit: Int,
 ) -> Result(List(RecordedAction), storage.Failure) {
-  search_actions.unsent(database, list_actions.list(database, _, limit))
+  action_delivery.unsent(database, limit)
   |> result.map(list.map(_, recorded_to_public))
 }
 
@@ -284,15 +284,11 @@ pub fn domain_action_to_public(action: domain.Action) -> Action {
   )
 }
 
-fn checked(
-  event: Event,
-  append: fn(domain.Event) -> Result(Nil, storage.Failure),
-) -> Result(Nil, storage.Failure) {
+fn check_event(event: Event) -> Result(domain.Event, storage.Failure) {
   domain.event(event.turn_id, event.kind, facts_to_domain(event.facts))
   |> result.map_error(fn(invalid) {
     storage.Defect("audit event refused: " <> domain.describe(invalid))
   })
-  |> result.try(append)
 }
 
 /// The events of one turn in order. An unknown turn has no events.
@@ -331,8 +327,9 @@ pub fn events_after(
   turn_id turn_id: String,
   after after: Int,
 ) -> Result(Page, Refusal) {
+  let Journal(database) = journal
   use page <- result.map(
-    follow_handler.handle(journal, follow_handler.Command(turn_id:, after:))
+    follow_handler.handle(database, follow_handler.Command(turn_id:, after:))
     |> result.map_error(not_followed),
   )
   Page(
@@ -346,7 +343,8 @@ pub fn first_event(
   journal: Journal,
   turn_id turn_id: String,
 ) -> Result(Recorded, Refusal) {
-  follow_handler.first(journal, turn_id)
+  let Journal(database) = journal
+  follow_handler.first(database, turn_id)
   |> result.map(domain_recorded_to_public)
   |> result.map_error(not_followed)
 }

@@ -7,6 +7,7 @@ import gleam/option.{Some}
 import gleam/result
 import gleam/string
 import pog
+import session_sandboxes
 import sessions
 import sessions/support
 import storage
@@ -59,7 +60,7 @@ fn ended(
   database: pog.Connection,
   turn: String,
 ) -> List(#(String, Operations)) {
-  let assert Ok(all) = sessions.sandbox_operations.ended(database)
+  let assert Ok(all) = session_sandboxes.ended(database)
   use sandbox <- list.filter_map(all)
   case sandbox.turn_id == turn {
     True ->
@@ -75,8 +76,7 @@ pub fn a_turn_of_a_team_session_has_its_own_sandbox_through_a_wait_test() -> Nil
   use turns, messages, database <- support.with_turns
   let #(session, turn) = started(turns, messages, sessions.per_turn_sandbox)
   let #(claimed, number, name) = claim_own(turns, session)
-  assert #(claimed, name)
-    == #(turn, sessions.sandbox_operations.turn_name(turn))
+  assert #(claimed, name) == #(turn, session_sandboxes.turn_name(turn))
   let assert Ok(_) =
     pog.transaction(database, fn(transaction) {
       sessions.wait_claim(
@@ -89,14 +89,14 @@ pub fn a_turn_of_a_team_session_has_its_own_sandbox_through_a_wait_test() -> Nil
   assert ended(database, turn) == []
   // The deadline passed, so the turn comes again with the same sandbox.
   let #(_, number, name) = claim_own(turns, session)
-  assert name == sessions.sandbox_operations.turn_name(turn)
+  assert name == session_sandboxes.turn_name(turn)
   assert ended(database, turn) == []
   let assert Ok(_) =
     sessions.fail_turn(turns, turn_id: turn, claim_number: number, code: "x")
   assert ended(database, turn)
-    == [#(sessions.sandbox_operations.turn_name(turn), Settled)]
+    == [#(session_sandboxes.turn_name(turn), Settled)]
   let assert Ok([Some(mark)]) =
-    sessions.sandbox_operations.ended(database)
+    session_sandboxes.ended(database)
     |> result.map(
       list.filter_map(_, fn(sandbox) {
         case sandbox.turn_id == turn {
@@ -118,7 +118,7 @@ pub fn an_open_operation_leaves_the_sandbox_unsettled_test() -> Nil {
   let #(session, turn) = started(turns, messages, sessions.per_turn_sandbox)
   let #(_, number, name) = claim_own(turns, session)
   let operation = support.operation_id()
-  assert sessions.sandbox_operations.admit(
+  assert session_sandboxes.admit(
       database,
       operation,
       name,
@@ -132,7 +132,7 @@ pub fn an_open_operation_leaves_the_sandbox_unsettled_test() -> Nil {
   let assert Ok(_) = sessions.stop_turn(turns, session, turn)
   let assert Ok(_) = sessions.confirm_stop(turns, turn, number)
   assert ended(database, turn) == [#(name, Pending)]
-  assert sessions.sandbox_operations.finish(database, operation)
+  assert session_sandboxes.finish(database, operation)
     == Ok(sessions.operation_changed)
   assert ended(database, turn) == [#(name, Settled)]
 }
@@ -158,7 +158,7 @@ pub fn the_name_of_a_turn_sandbox_fits_every_driver_test() -> Nil {
   let assert Ok(_) =
     sessions.open_turn(turns, turn, session, message_sequence: sequence)
   let #(_, _, name) = claim_own(turns, session)
-  assert name == sessions.sandbox_operations.turn_name(turn)
+  assert name == session_sandboxes.turn_name(turn)
   assert string.length(name) == 19
 }
 
@@ -170,7 +170,7 @@ pub fn every_personal_disk_is_named_once_test() -> Nil {
   support.message_in(messages, support.fresh("session"), name, "second")
   support.message_in(messages, team, sessions.per_turn_sandbox, "team")
 
-  let assert Ok(names) = sessions.sandbox_operations.personal(database)
+  let assert Ok(names) = session_sandboxes.personal(database)
 
   assert list.count(names, fn(one) { one == name }) == 1
   assert !list.contains(names, sessions.per_turn_sandbox)

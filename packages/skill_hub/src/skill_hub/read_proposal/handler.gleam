@@ -3,9 +3,11 @@
 
 import gleam/option.{None, Some}
 import gleam/result
+import pog.{type Connection} as _
 import skill_hub/check
 import skill_hub/domain
-import skill_hub/ports
+import skill_hub/read_proposal/postgres
+import skill_hub/store
 
 /// The scopes are those of `list_proposals`.
 pub type Command {
@@ -14,13 +16,14 @@ pub type Command {
 
 /// A proposal that the person may not see is `NotFound`.
 pub fn handle(
-  store: ports.Store(refusal),
+  database: Connection,
   command: Command,
-) -> Result(#(domain.Proposal, List(domain.File)), domain.Refusal(refusal)) {
+) -> Result(#(domain.Proposal, List(domain.File)), store.Refusal) {
   let Command(scopes:, using:, id:) = command
   use _ <- result.try(domain.check_identifier(id, "id"))
   use found <- result.try(
-    store.find_proposal(scopes, using, id) |> result.map_error(domain.Refused),
+    postgres.find(database, scopes, using, id)
+    |> result.map_error(domain.Refused),
   )
   case found {
     Some(#(proposal, body)) -> Ok(#(proposal, check.files(body)))

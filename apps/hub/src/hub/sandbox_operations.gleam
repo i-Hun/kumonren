@@ -21,6 +21,7 @@ import hub/sandbox_record
 import hub/turn_access
 import identity
 import pog
+import session_sandboxes
 import sessions
 import storage
 import wisp.{type Request, type Response}
@@ -129,7 +130,7 @@ fn withdraw(
   }
   respond(
     sessions.withdrawn,
-    sessions.sandbox_operations.withdraw(
+    session_sandboxes.withdraw(
       context.database,
       id,
       name,
@@ -181,7 +182,7 @@ fn store(
     }
   }
   let outcome =
-    sessions.sandbox_operations.admit(
+    session_sandboxes.admit(
       context.database,
       id,
       name,
@@ -239,7 +240,7 @@ fn denied(context: Context, fields: dict.Dict(String, String)) -> Response {
 /// A finish says nothing about the outcome of the work, so only a refused one
 /// is recorded.
 fn finish(context: Context, id: String) -> Response {
-  let outcome = sessions.sandbox_operations.finish(context.database, id)
+  let outcome = session_sandboxes.finish(context.database, id)
   case outcome == Ok(sessions.operation_unchanged) {
     True -> record.keep(context, sandbox_record.refused_finish(id))
     False -> Nil

@@ -2,6 +2,7 @@
 //// What a text of a server may say, and what the model finds in it.
 
 import gleam/dict
+import gleam/erlang/process
 import gleam/list
 import gleam/option.{type Option}
 import gleam/string
@@ -11,6 +12,7 @@ import mcp_hub/ports
 import mcp_hub/server_text
 import mcp_hub/sign_in
 import mcp_hub/vault
+import pog
 
 pub const crm =
   "{
@@ -38,6 +40,10 @@ pub const crm =
 
 pub const secret = "a secret of the vault, for tests only"
 
+pub fn nowhere() -> pog.Connection {
+  pog.named_connection(process.new_name("test_pool_not_started"))
+}
+
 pub fn vault() -> vault.Vault {
   let assert Ok(vault) = vault.vault(secret)
   vault
@@ -57,6 +63,7 @@ pub fn keys(url: String) -> mcp_hub.Keys {
     |> option.from_result
   }
   ports.Keys(
+    database: nowhere(),
     vault: vault(),
     ask: fn(_, _) { Error(ports.ProviderSilent) },
     web: fn(_, _) { Error(ports.ProviderSilent) },
@@ -84,7 +91,6 @@ pub fn keys(url: String) -> mcp_hub.Keys {
     pause: fn() { Nil },
     renew: fn(_, _, _) { Ok(True) },
     drop: fn(_) { Ok(Nil) },
-    forget: fn(_, _) { Ok(ports.KeyForgotten) },
   )
 }
 
@@ -149,7 +155,9 @@ pub fn store() -> mcp_hub.Catalog {
 /// The texts by the names of the servers.
 pub fn store_of(texts: List(#(String, String))) -> mcp_hub.Catalog {
   let bodies = dict.from_list(texts)
+  let live = mcp_hub.catalog(nowhere())
   ports.Catalog(
+    ..live,
     all: fn(_) { Ok([]) },
     entries: fn() {
       Ok([
@@ -159,12 +167,9 @@ pub fn store_of(texts: List(#(String, String))) -> mcp_hub.Catalog {
         Entry("mail", "installation", Everybody),
       ])
     },
-    body: fn(entry) { Ok(dict.get(bodies, entry.name) |> option.from_result) },
-    publish: fn(_, _, _, _) { Ok(ports.NewVersion(1)) },
-    switch: fn(_, _, _) { Ok(ports.Switched) },
-    offers: fn(_, _) { True },
-    modes: fn() { Ok(fn(_, mode) { mode }) },
-    switch_all_off: fn() { Ok(4) },
+    body: fn(entry: catalog.Entry) {
+      Ok(dict.get(bodies, entry.name) |> option.from_result)
+    },
   )
 }
 

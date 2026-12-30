@@ -3,6 +3,8 @@
 import gleam/result
 import rights/domain
 import rights/ports
+import rights/remove_person/postgres
+import rights/store
 
 /// `by` is who the record names.
 pub type Command {
@@ -11,7 +13,7 @@ pub type Command {
 
 /// A person without a role is no error. It checks no right.
 pub fn handle(
-  store: ports.Store,
+  store: store.Store,
   command: Command,
 ) -> Result(Nil, ports.StoreError) {
   let Command(member:, by:) = command
@@ -20,5 +22,8 @@ pub fn handle(
     |> result.try(fn(_) { domain.check_person(by, "by") })
     |> result.map_error(ports.Refused),
   )
-  store.remove_person(member, by)
+  case store {
+    store.Pool(database) -> postgres.remove(database, member, by)
+    store.Within(transaction) -> postgres.remove_in(transaction, member, by)
+  }
 }

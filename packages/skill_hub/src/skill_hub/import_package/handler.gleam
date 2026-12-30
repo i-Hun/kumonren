@@ -2,19 +2,21 @@
 
 import gleam/bool
 import gleam/result
+import pog.{type Connection} as _
 import skill_hub/domain
+import skill_hub/import_package/postgres
 import skill_hub/outside
-import skill_hub/ports
+import skill_hub/store
 
 /// Nothing is checked or published here: an import makes drafts, and they go
 /// the usual way.
 pub fn handle(
-  store: ports.Store(refusal),
-  command: ports.NewImport,
-) -> Result(outside.Imported, domain.Refusal(refusal)) {
+  database: Connection,
+  command: outside.NewImport,
+) -> Result(outside.Imported, store.Refusal) {
   use <- bool.guard(
     when: command.id == "",
     return: Error(domain.Invalid(field: "id")),
   )
-  store.import_package(command) |> result.map_error(domain.Refused)
+  postgres.add(database, command) |> result.map_error(domain.Refused)
 }

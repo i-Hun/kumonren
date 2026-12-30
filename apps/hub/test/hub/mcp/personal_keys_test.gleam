@@ -201,7 +201,7 @@ fn approved(hub: Hub) -> #(String, Turn) {
 }
 
 fn disconnect(hub: Hub) -> Nil {
-  assert mcp_hub.person_keys.disconnect(hub.database, hub.server, "local")
+  assert mcp_hub.disconnect_person_key(hub.database, hub.server, "local")
     == Ok(True)
 }
 
@@ -322,7 +322,7 @@ pub fn disconnecting_hides_even_a_written_agents_saved_answers_test() -> Nil {
       limit: option.None,
     )
   let assert Ok(True) =
-    mcp_hub.person_keys.disconnect(hub.database, hub.server, "local")
+    mcp_hub.disconnect_person_key(hub.database, hub.server, "local")
   let params =
     "{\"_meta\":{\"kumonren.dev/call\":\"pending\"},\"arguments\":{}}"
   let assert Some(mcp) = context.mcp
@@ -365,7 +365,7 @@ pub fn a_disconnected_key_never_reaches_the_gateway_test() -> Nil {
   // The owner of the send record is read after the key is ready.
   let owner = fn(session) {
     let assert Ok(True) =
-      mcp_hub.person_keys.disconnect(hub.database, hub.server, "local")
+      mcp_hub.disconnect_person_key(hub.database, hub.server, "local")
     context.conversations.owner(session)
   }
   let conversations = context.Conversations(..context.conversations, owner:)

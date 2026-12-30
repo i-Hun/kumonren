@@ -1,8 +1,10 @@
 //// Slice: read one version with its text, by its number or by a label.
 
 import gleam/result
+import pog.{type Connection} as _
 import registry/domain
-import registry/ports
+import registry/read_version/postgres
+import registry/store_error
 
 /// A number also reads drafts, so `scopes` have to fit the selector.
 pub type Command {
@@ -17,16 +19,16 @@ pub type Command {
 
 /// The version and its text.
 pub fn handle(
-  store: ports.Store,
+  database: Connection,
   command: Command,
-) -> Result(#(domain.Version, String), ports.StoreError) {
+) -> Result(#(domain.Version, String), store_error.StoreError) {
   let Command(scopes:, scope:, kind:, name:, selector:) = command
   use target <- result.try(
     {
       use target <- result.try(domain.target(scopes:, scope:, kind:, name:))
       domain.check_selector(selector) |> result.replace(target)
     }
-    |> result.map_error(ports.Refused),
+    |> result.map_error(store_error.Refused),
   )
-  store.read_version(target, selector)
+  postgres.read(database, target, selector)
 }

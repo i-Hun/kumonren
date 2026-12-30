@@ -30,13 +30,6 @@ pub fn executor_timing(
   }
 }
 
-/// A session that does not exist is `UnknownSession`, not an empty list.
-pub fn adapter(
-  database: pog.Connection,
-) -> fn(domain.Read) -> Result(List(domain.Entry), StoreError) {
-  read(database, _)
-}
-
 /// A single snapshot, without locking or changing the turn.
 pub fn turn(
   database: pog.Connection,
@@ -61,7 +54,8 @@ pub fn turn(
 }
 
 /// One query, so the messages and their turns come from one snapshot.
-fn read(
+/// A session that does not exist is `UnknownSession`, not an empty list.
+pub fn read(
   database: pog.Connection,
   request: domain.Read,
 ) -> Result(List(domain.Entry), StoreError) {

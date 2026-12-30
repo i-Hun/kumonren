@@ -9,7 +9,6 @@ import sessions/decisions
 import sessions/domain
 import sessions/ports.{type StoreError, StoreRefused}
 import sessions/refusal.{type Refusal}
-import sessions/renew_claim/handler
 import sessions/renew_claim/sql
 import sessions/sql as turn_sql
 import sessions/store
@@ -71,12 +70,12 @@ fn check(
 ) -> Result(Nil, Refusal) {
   use content <- result.try(
     store.locked_turn(transaction, id)
-    |> result.map_error(handler.store_refusal),
+    |> result.map_error(refusal.claimed_turn),
   )
   case decisions.standing(content, number) {
     Ok(decisions.Holding) -> Ok(Nil)
     Ok(decisions.Ended(_)) -> Error(refusal.TurnFinished)
-    Error(reason) -> Error(handler.store_refusal(StoreRefused(reason)))
+    Error(reason) -> Error(refusal.claimed_turn(StoreRefused(reason)))
   }
 }
 
@@ -87,7 +86,7 @@ pub fn release(
   number: Int,
 ) -> Result(Nil, Refusal) {
   use transaction <- storage.transaction(database, fn(failure) {
-    handler.store_refusal(store.store_error(failure))
+    refusal.claimed_turn(store.store_error(failure))
   })
   use _ <- result.try(check(transaction, id, number))
   end_lease(transaction, id, number)
@@ -101,7 +100,7 @@ fn end_lease(
 ) -> Result(Nil, Refusal) {
   use expired <- result.try(
     store.query(sql.release_lease(transaction, id))
-    |> result.map_error(handler.store_refusal),
+    |> result.map_error(refusal.claimed_turn),
   )
   case expired.rows {
     [] -> Error(refusal.ClaimLost)
@@ -109,7 +108,7 @@ fn end_lease(
       store.record(transaction, id, "turn.released", [
         #("claim_number", audit.Number(number)),
       ])
-      |> result.map_error(handler.store_refusal)
+      |> result.map_error(refusal.claimed_turn)
   }
 }
 
@@ -126,7 +125,7 @@ pub fn wait(
     Some(until) ->
       store.query(sql.set_waiting(transaction, turn_id, until))
       |> result.replace(Nil)
-      |> result.map_error(handler.store_refusal)
+      |> result.map_error(refusal.claimed_turn)
     None -> Ok(Nil)
   })
   end_lease(transaction, turn_id, number)
@@ -142,11 +141,9 @@ pub fn wake(
 ) -> Result(Nil, Refusal) {
   use content <- result.try(
     store.locked_turn(transaction, turn_id)
-    |> result.map_error(handler.store_refusal),
+    |> result.map_error(refusal.claimed_turn),
   )
-  let refused = fn(reason) {
-    Error(handler.store_refusal(StoreRefused(reason)))
-  }
+  let refused = fn(reason) { Error(refusal.claimed_turn(StoreRefused(reason))) }
   case content {
     Some(turn) if turn.session_id == session_id ->
       case turn.state {
@@ -158,7 +155,7 @@ pub fn wake(
             option.unwrap(deadline, ""),
           ))
           |> result.replace(Nil)
-          |> result.map_error(handler.store_refusal)
+          |> result.map_error(refusal.claimed_turn)
         domain.Stopping | domain.Stopped -> Error(refusal.TurnFinished)
         domain.Done(..) | domain.Failed(..) -> Error(refusal.TurnFinished)
       }
@@ -168,36 +165,30 @@ pub fn wake(
 
 /// Every renewal is a transaction of its own. It writes no audit event: a long
 /// turn would fill the journal with them.
-pub fn adapter(
+pub fn renew(
   database: pog.Connection,
-) -> fn(domain.Renew) -> Result(Nil, StoreError) {
-  fn(request) {
-    let #(turn_id, number, lease_seconds) = domain.renew_parts(request)
-    use live <- result.try(
-      store.query(
-        storage.write(database, sql.renew_live(
-          _,
-          turn_id,
-          number,
-          lease_seconds,
-        )),
-      ),
-    )
-    case live.rows {
-      [_, ..] -> Ok(Nil)
-      [] -> {
-        use transaction <- storage.transaction(
-          database,
-          on_failure: store.store_error,
-        )
-        renew(transaction, request)
-      }
+  request: domain.Renew,
+) -> Result(Nil, StoreError) {
+  let #(turn_id, number, lease_seconds) = domain.renew_parts(request)
+  use live <- result.try(
+    store.query(
+      storage.write(database, sql.renew_live(_, turn_id, number, lease_seconds)),
+    ),
+  )
+  case live.rows {
+    [_, ..] -> Ok(Nil)
+    [] -> {
+      use transaction <- storage.transaction(
+        database,
+        on_failure: store.store_error,
+      )
+      renew_locked(transaction, request)
     }
   }
 }
 
 /// Every case, decided under the locks of the session and the turn.
-fn renew(
+fn renew_locked(
   transaction: pog.Connection,
   request: domain.Renew,
 ) -> Result(Nil, StoreError) {

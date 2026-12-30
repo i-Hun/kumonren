@@ -4,9 +4,8 @@
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import history/domain.{type Recorded}
-import history/ports.{type StoreError}
 import history/read_result/sql
-import history/store
+import history/store.{type StoreError}
 import pog
 
 /// One event of any kind by its number.

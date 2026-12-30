@@ -6,6 +6,8 @@ import gleam/result
 import mcp_hub/domain
 import mcp_hub/ports
 import mcp_hub/report
+import mcp_hub/verify_citations/postgres
+import pog.{type Connection} as _
 
 /// A number that the answer quotes and where it says it is from.
 pub type Citation {
@@ -30,10 +32,7 @@ pub type Refusal {
 /// An empty list is `Ok`: two equal reports have no differences. The caller
 /// extracts the citations from the answer and decides whether the answer may
 /// have none.
-pub fn handle(
-  store: ports.DocumentStore,
-  command: Command,
-) -> Result(Nil, Refusal) {
+pub fn handle(database: Connection, command: Command) -> Result(Nil, Refusal) {
   use turn <- result.try(
     domain.turn_id(command.turn_id)
     |> result.map_error(fn(_) { InvalidTurnId }),
@@ -42,7 +41,7 @@ pub fn handle(
     [] -> Ok(Nil)
     citations -> {
       use approved <- result.try(
-        store.documents_read_by(domain.turn_id_value(turn))
+        postgres.documents_read_by(database, domain.turn_id_value(turn))
         |> result.map_error(store_refusal)
         |> result.try(values),
       )

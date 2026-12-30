@@ -5,11 +5,54 @@ import gleam/bool
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
-import mcp_calls/keep_call/handler
+import mcp_calls/keep_call/digest
 import mcp_calls/keep_call/sql
-import mcp_calls/ports.{type Records, type StoreError}
+import mcp_calls/store_error.{type StoreError}
 import pog
 import storage
+
+/// The record of a call that was started before.
+pub type Record {
+  Record(digest: String, result: Option(String))
+}
+
+/// Whether a call was written down now.
+pub type Started {
+  StartedNow
+  /// It was started before, or the limit does not allow it.
+  NotStarted
+}
+
+/// Whether the gateway may send a call.
+pub type Passage {
+  /// This once.
+  LetThrough
+  HeldBack
+}
+
+/// Whether a call was closed without being sent.
+pub type Closing {
+  Closed
+  /// The call was let through before, has a result or was never started.
+  NotClosed
+}
+
+/// A call to write down.
+pub type Start {
+  Start(
+    turn_id: String,
+    call_id: String,
+    digest: String,
+    /// `None` when its answer must not count as something that the server showed.
+    session_id: Option(String),
+    /// `server/tool`.
+    tool: String,
+    /// The one that the call opens.
+    address: Option(String),
+    /// How many calls of this tool the turn may make.
+    limit: Option(Int),
+  )
+}
 
 pub fn unconfirmed(
   tx: pog.Connection,
@@ -28,7 +71,7 @@ pub fn completion(
   tool: String,
   arguments: String,
 ) -> Result(Option(Bool), storage.Failure) {
-  let action = handler.action_digest(tool, arguments)
+  let action = digest.action(tool, arguments)
   use found <- result.map(
     sql.completion(tx, turn_id, call_id, action)
     |> result.map_error(storage.failure),
@@ -39,116 +82,119 @@ pub fn completion(
   }
 }
 
-/// Each step is one statement, so two engines cannot both start a call.
-pub fn records(database: pog.Connection) -> Records {
-  ports.Records(
-    start: fn(start) {
-      let ports.Start(
-        turn_id:,
-        call_id:,
-        digest:,
-        session_id:,
-        tool:,
-        address:,
-        limit:,
-      ) = start
-      use _ <- result.try(case limit {
-        Some(_) ->
-          query(sql.lock_turn(database, turn_id)) |> result.replace(Nil)
-        None -> Ok(Nil)
-      })
-      use started <- result.map(
-        query(
-          storage.write(database, sql.start_call(
-            _,
-            turn_id,
-            call_id,
-            digest,
-            option.unwrap(session_id, ""),
-            tool,
-            option.unwrap(address, ""),
-            option.unwrap(limit, 0),
-          )),
-        ),
-      )
-      case started.rows {
-        [] -> ports.NotStarted
-        _ -> ports.StartedNow
-      }
-    },
-    find: fn(turn_id, call_id) {
-      use found <- result.map(query(sql.find_call(database, turn_id, call_id)))
-      case list.first(found.rows) {
-        Ok(sql.FindCallRow(digest:, result:)) ->
-          Some(ports.Record(digest:, result:))
-        Error(Nil) -> None
-      }
-    },
-    allow: fn(turn_id, call_id, digest) {
-      use allowed <- result.map(
-        query(
-          storage.write(database, sql.allow_call(_, turn_id, call_id, digest)),
-        ),
-      )
-      case allowed.rows {
-        [] -> ports.HeldBack
-        _ -> ports.LetThrough
-      }
-    },
-    close: fn(turn_id, call_id, text) {
-      use closed <- result.map(
-        query(
-          storage.write(database, sql.close_call(_, turn_id, call_id, text)),
-        ),
-      )
-      case closed.rows {
-        [] -> ports.NotClosed
-        _ -> ports.Closed
-      }
-    },
-    store_result: fn(turn_id, call_id, text) {
-      use stored <- result.try(
-        query(
-          storage.write(database, sql.store_result(_, turn_id, call_id, text)),
-        ),
-      )
-      use <- bool.guard(stored.count == 1, Ok(Nil))
-      Error(ports.StoreDefect("expected to change exactly one call"))
-    },
-    keep_answer: fn(start, text) {
-      let ports.Start(turn_id:, call_id:, digest:, tool:, ..) = start
-      query(
-        storage.write(database, sql.keep_answer(
-          _,
-          turn_id,
-          call_id,
-          digest,
-          option.unwrap(start.session_id, ""),
-          tool,
-          option.unwrap(start.address, ""),
-          text,
-        )),
-      )
+/// Writes down one call, keeping the turn lock when a limit applies.
+pub fn start(
+  database: pog.Connection,
+  start: Start,
+) -> Result(Started, StoreError) {
+  let Start(turn_id:, call_id:, digest:, session_id:, tool:, address:, limit:) =
+    start
+  use _ <- result.try(case limit {
+    Some(_) ->
+      store_error.map_query(sql.lock_turn(database, turn_id))
       |> result.replace(Nil)
-    },
-    answers: fn(session_id, server) {
-      use found <- result.map(
-        query(sql.list_answers(database, session_id, server)),
-      )
-      list.filter_map(found.rows, fn(row) {
-        let sql.ListAnswersRow(address:, result: text) = row
-        option.to_result(text, Nil)
-        |> result.map(ports.Shown(address:, text: _))
-      })
-    },
+    None -> Ok(Nil)
+  })
+  use started <- result.map(
+    store_error.map_query(
+      storage.write(database, sql.start_call(
+        _,
+        turn_id,
+        call_id,
+        digest,
+        option.unwrap(session_id, ""),
+        tool,
+        option.unwrap(address, ""),
+        option.unwrap(limit, 0),
+      )),
+    ),
   )
+  case started.rows {
+    [] -> NotStarted
+    _ -> StartedNow
+  }
 }
 
-fn query(result: Result(value, pog.QueryError)) -> Result(value, StoreError) {
-  use error <- result.map_error(result)
-  case storage.failure(error) {
-    storage.Unavailable -> ports.StoreUnavailable
-    storage.Constraint(name:) -> ports.StoreDefect("constraint " <> name)
-    storage.Defect(detail:) -> ports.StoreDefect(detail)
+pub fn find(
+  database: pog.Connection,
+  turn_id: String,
+  call_id: String,
+) -> Result(Option(Record), StoreError) {
+  use found <- result.map(
+    store_error.map_query(sql.find_call(database, turn_id, call_id)),
+  )
+  case list.first(found.rows) {
+    Ok(sql.FindCallRow(digest:, result:)) -> Some(Record(digest:, result:))
+    Error(Nil) -> None
   }
+}
+
+pub fn allow(
+  database: pog.Connection,
+  turn_id: String,
+  call_id: String,
+  digest: String,
+) -> Result(Passage, StoreError) {
+  use allowed <- result.map(
+    store_error.map_query(
+      storage.write(database, sql.allow_call(_, turn_id, call_id, digest)),
+    ),
+  )
+  case allowed.rows {
+    [] -> HeldBack
+    _ -> LetThrough
+  }
+}
+
+pub fn close(
+  database: pog.Connection,
+  turn_id: String,
+  call_id: String,
+  text: String,
+) -> Result(Closing, StoreError) {
+  use closed <- result.map(
+    store_error.map_query(
+      storage.write(database, sql.close_call(_, turn_id, call_id, text)),
+    ),
+  )
+  case closed.rows {
+    [] -> NotClosed
+    _ -> Closed
+  }
+}
+
+pub fn store_result(
+  database: pog.Connection,
+  turn_id: String,
+  call_id: String,
+  text: String,
+) -> Result(Nil, StoreError) {
+  use stored <- result.try(
+    store_error.map_query(
+      storage.write(database, sql.store_result(_, turn_id, call_id, text)),
+    ),
+  )
+  use <- bool.guard(stored.count == 1, Ok(Nil))
+  Error(store_error.StoreDefect("expected to change exactly one call"))
+}
+
+pub fn keep_answer(
+  database: pog.Connection,
+  start: Start,
+  text: String,
+) -> Result(Nil, StoreError) {
+  let Start(turn_id:, call_id:, digest:, tool:, ..) = start
+  store_error.map_query(
+    storage.write(database, sql.keep_answer(
+      _,
+      turn_id,
+      call_id,
+      digest,
+      option.unwrap(start.session_id, ""),
+      tool,
+      option.unwrap(start.address, ""),
+      text,
+    )),
+  )
+  |> result.replace(Nil)
 }
