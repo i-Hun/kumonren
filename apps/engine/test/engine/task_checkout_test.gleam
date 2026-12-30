@@ -91,7 +91,13 @@ pub fn only_a_running_task_on_the_turn_board_can_reach_the_sandbox_test() -> Nil
   let door = commands.start(open: 0)
   let claimed = personal_script.claimed
   let assert Some(disk) = claimed.sandbox
-  let written = hub_client.WrittenAgent("agent", "", hub_client.NamesNoSkills)
+  let written =
+    hub_client.WrittenAgent(
+      "agent",
+      "",
+      hub_client.NamesNoSkills,
+      shared: False,
+    )
   let listed = Ok(#(200, board))
   let refused = fn(turn, answer, call) {
     let agent = personal.assignment(fn(_) { answer }, turn, fake.launcher, door)

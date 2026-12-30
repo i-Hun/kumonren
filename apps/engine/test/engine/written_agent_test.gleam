@@ -20,7 +20,7 @@ import gleam/string
 const job = "Look at the alert first."
 
 fn on_call(skills: hub_client.SkillUse) -> WrittenAgent {
-  WrittenAgent(name: "on-call", instructions: job, skills:)
+  WrittenAgent(name: "on-call", instructions: job, skills:, shared: False)
 }
 
 /// The prompt and the names of the tools without a sandbox.
