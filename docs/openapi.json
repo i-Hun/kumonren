@@ -2924,6 +2924,36 @@
       }
     },
     "/api/v1/autonomy/waiting": {"get": {"summary": "How many cards of the person's board wait for them and could be handed to the agent under the current settings.", "security": [{"session": []}, {"localSession": []}], "responses": {"200": {"description": "The number of cards.", "content": {"application/json": {"schema": {"type": "object", "required": ["cards"], "properties": {"cards": {"type": "integer"}}, "additionalProperties": false}}}}, "403": {"description": "browser_only: the request has a token and is not the browser of the person.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["browser_only"]}}, "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}}, "post": {"summary": "Hand the waiting cards to the agent, once. Cards go to the conversation that created them; plans that wait start.", "security": [{"session": []}, {"localSession": []}], "parameters": [{"$ref": "#/components/parameters/FormKey"}], "responses": {"200": {"description": "The number of cards.", "content": {"application/json": {"schema": {"type": "object", "required": ["cards"], "properties": {"cards": {"type": "integer"}}, "additionalProperties": false}}}}, "403": {"description": "browser_only: the request has a token and is not the browser of the person. invalid_form_key: the form key of the session is missing or wrong.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["browser_only", "invalid_form_key"]}}, "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}}},
+    "/api/v1/autonomy/delegation": {
+      "get": {
+        "summary": "Read the person's maximum delegation depth. Only their browser may read it.",
+        "security": [{"session": []}, {"localSession": []}],
+        "responses": {
+          "200": {"description": "The current limit. The original turn is depth zero; the default allows one level of helpers.", "content": {"application/json": {"schema": {"type": "object", "required": ["max_depth"], "properties": {"max_depth": {"type": "integer", "enum": [0, 1, 2, 3, 4, 5, 6, 7, 8]}}, "additionalProperties": false}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"description": "browser_only", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["browser_only"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "put": {
+        "summary": "Set the person's maximum delegation depth, including for team work. Zero disables delegation. The new limit applies to new splits and claims of helpers already queued.",
+        "security": [{"session": []}, {"localSession": []}],
+        "parameters": [{"$ref": "#/components/parameters/FormKey"}],
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["max_depth"], "properties": {"max_depth": {"type": "integer", "enum": [0, 1, 2, 3, 4, 5, 6, 7, 8]}}, "additionalProperties": false}}}},
+        "responses": {
+          "204": {"description": "Stored."},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"description": "browser_only or invalid_form_key", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["browser_only", "invalid_form_key"]}}, "additionalProperties": false}}}},
+          "413": {"$ref": "#/components/responses/TooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedType"},
+          "422": {"description": "invalid_body: max_depth must be an integer from zero to eight.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/v1/autonomy/mode": {
       "put": {
         "summary": "Choose the mode. Another mode removes the changed aspects and the tool rules.",

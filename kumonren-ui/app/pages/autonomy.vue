@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DelegationDepthSetting from '~/components/DelegationDepthSetting.vue'
 import { numberText, t } from '~/utils/i18n'
 import type { Failure } from '~/utils/outcome'
 import {
@@ -368,6 +369,8 @@ const row =
         </div>
       </section>
     </template>
+
+    <DelegationDepthSetting />
 
     <PageSection :title="t('autonomy.fixedTitle')">
       <p class="text-sm text-muted">{{ t('autonomy.fixedHelp') }}</p>

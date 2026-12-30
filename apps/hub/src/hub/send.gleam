@@ -20,6 +20,7 @@ import hub/control_executor
 import hub/conversation_mode_tool
 import hub/gateway.{type Gateway}
 import hub/held_call.{type Call, Call}
+
 import hub/machine_tool
 import hub/mcp/free_call
 import hub/mcp/tools_api
@@ -164,9 +165,12 @@ pub fn handle(request: Request, context: Context, turn_id: String) -> Response {
           use <- holding(context, grant)
           split_task.run(context, call, fn() { denied(context, grant) })
         }
+
         _, _, _ if granted && name == agent_powers.control_executor -> {
           use <- holding(context, grant)
-          use context <- model_choice.require(context, grant)
+          // Authenticate the lead's route; a continuation needs the catalogue
+          // to resolve the saved route of a different conversation.
+          use _ <- model_choice.require(context, grant)
           control_executor.run(context, call, fn() { denied(context, grant) })
         }
         _, Some(mcp), _ if granted -> {

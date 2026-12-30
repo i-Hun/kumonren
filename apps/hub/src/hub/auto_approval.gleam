@@ -15,6 +15,7 @@ import gleam/result
 import gleam/string
 import hub/call_review
 import hub/context.{type Context} as hub
+import hub/model_choice
 import hub/model_meter
 import hub/record
 import hub/split_guard
@@ -195,11 +196,19 @@ fn allows(
       case string.length(question.arguments) > arguments_limit {
         True -> Verdict(False)
         False -> {
-          use billed <- with_billed(context, grant)
-          let turn = "approval-" <> grant.turn_id
+          use context, billed <- with_budget(context, grant)
+          let turn = case billed == grant.turn_id {
+            True -> "approval-" <> grant.turn_id
+            False -> billed
+          }
           case
             models.complete(
-              model_meter.approver(context.database, grant, billed),
+              model_meter.approver(
+                context.database,
+                grant,
+                billed,
+                context.answer_route,
+              ),
               context.answers,
               provider,
               context.retry,
@@ -254,14 +263,32 @@ fn allows(
   }
 }
 
-fn with_billed(
+fn with_budget(
   context: Context,
   grant: identity.Grant,
-  next: fn(String) -> Verdict,
+  next: fn(Context, String) -> Verdict,
 ) -> Verdict {
-  case split_guard.billed(context, grant.session_id, grant.turn_id) {
-    Ok(billed) -> next(billed)
-    Error(split_guard.Unread) -> NotKnownYet
+  case split_guard.ancestry(context, grant.session_id, grant.turn_id) {
+    Error(failure) -> {
+      split_guard.log(failure)
+      NotKnownYet
+    }
+    Ok(#(edges, billed)) ->
+      case list.last(edges) {
+        Error(Nil) -> next(context, billed)
+        Ok(root) -> {
+          // The reviewer keeps its route; the original lead sets the shared
+          // ceilings and the price of the room left for the answer.
+          let selected =
+            split_guard.lead_model(context, root)
+            |> result.map(option.then(_, model_choice.scoped(context, _)))
+          case selected {
+            Ok(Some(lead)) -> next(split_guard.budget(context, lead), billed)
+            Ok(None) -> Verdict(False)
+            Error(_) -> NotKnownYet
+          }
+        }
+      }
   }
 }
 
