@@ -25,6 +25,8 @@ pub const text =
     [--url U] [--model M] [--chat mattermost|slack|telegram|none] [--chat-url U]
   kumonren setup --team --target compose|helm --output DIR [--non-interactive]
                                        prepare a team deployment without a hub
+  kumonren setup verify --team HTTPS_URL
+                                       verify a deployed team's sign-in as administrator
   kumonren setup check [--output DIR]   read team setup status, without changes
   kumonren chatgpt DIR                 use your ChatGPT plan, on your own computer
   kumonren chatgpt logout DIR          end that sign-in and delete its tokens

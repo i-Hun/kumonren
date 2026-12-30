@@ -1,6 +1,8 @@
 //// Inputs for the team mode. Secrets never come from command arguments.
 
 import cli/setup/world.{type Terminal}
+import ffi
+import gleam/bit_array
 import gleam/bool
 import gleam/int
 import gleam/list
@@ -40,6 +42,26 @@ pub fn describe(problem: Problem) -> String {
     OutputRefused ->
       "Cannot create the output directory or its files. Choose a new directory in an existing, writable parent."
     BadStatus -> "Cannot read the team setup status in this directory."
+  }
+}
+
+/// Extra trust is passed only to the requests of this team command.
+pub fn authorities(
+  path: String,
+) -> Result(#(ffi.Authorities, Option(String)), Problem) {
+  let name = "KUMONREN_CA_FILE"
+  case path {
+    "" -> Ok(#(ffi.trust.system, None))
+    _ -> {
+      use pem <- result.try(
+        simplifile.read(path) |> result.replace_error(Unreadable(name)),
+      )
+      use trust <- result.map(
+        ffi.trust.from_pem(bit_array.from_string(pem))
+        |> result.replace_error(Invalid(name)),
+      )
+      #(trust, Some(pem))
+    }
   }
 }
 

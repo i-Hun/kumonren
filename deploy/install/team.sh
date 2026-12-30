@@ -13,46 +13,88 @@ team_mount() { # PATH [readonly]
   run+=(--mount "type=bind,\"source=$quoted\",\"target=$quoted\"${2:+,$2}")
 }
 
-team_client() { # wizard|check SETUP-ARGUMENTS...
-  local mode=$1 version registry name arg file output='' next=''
+team_ca() { # wizard|verify|check
+  local path=${KUMONREN_CA_FILE-}
+  if [ -z "${KUMONREN_CA_FILE+x}" ]; then
+    [ "$1" = wizard ] && [ "$interactive" = yes ] || return 0
+    printf 'Private CA PEM path (optional, Enter to skip): '
+    IFS= read -r path || fail 'could not read the private CA PEM path'
+  fi
+  if [ -n "$path" ]; then
+    path=$(realpath -e -- "$path") && [ -f "$path" ] && [ -r "$path" ] ||
+      fail 'KUMONREN_CA_FILE must name a readable PEM file'
+    team_mount "$path" readonly
+  fi
+  # An explicit empty value also tells the wizard not to prompt again.
+  run+=(-e "KUMONREN_CA_FILE=$path")
+}
+
+team_config() { # verify|check
+  local directory file
+  directory=$(realpath -m -- "$home")/team-client
+  file=$directory/client.json
+  if [ "$1" = verify ] && [ ! -e "$directory" ] && [ ! -L "$directory" ]; then
+    mkdir -p -- "$directory"
+  fi
+  if [ -e "$directory" ] || [ -L "$directory" ]; then
+    [ ! -L "$directory" ] && [ -d "$directory" ] && [ -O "$directory" ] &&
+      [ "$(stat -c %a -- "$directory")" = 700 ] ||
+      fail "team client directory must be owned by you, not a symlink, and mode 700: $directory"
+    if [ -e "$file" ] || [ -L "$file" ]; then
+      [ ! -L "$file" ] && [ -f "$file" ] && [ -O "$file" ] &&
+        [ "$(stat -c %h -- "$file")" = 1 ] ||
+        fail "team client configuration must be your own regular file without links: $file"
+    fi
+  fi
+  if [ "$1" = verify ]; then
+    team_mount "$directory"
+  elif [ -f "$file" ]; then
+    team_mount "$file" readonly
+  fi
+  run+=(-e "KUMONREN_CONFIG=$file")
+}
+
+team_client() { # wizard|verify|check SETUP-ARGUMENTS...
+  local mode=$1 version registry name arg file output='' has_output=no next=no interactive=no
   local -a run=(docker run --rm --pull never -i)
   local -A mounted=()
   shift
+  if [ -t 0 ] && [ -t 1 ]; then
+    run+=(-t)
+    interactive=yes
+  fi
   for arg do
-    if [ -n "$next" ]; then
+    if [ "$next" = yes ]; then
       output=$arg
-      next=''
+      next=no
     elif [ "$arg" = --output ]; then
-      next=output
+      has_output=yes
+      next=yes
+    elif [ "$arg" = --non-interactive ]; then
+      interactive=no
     fi
   done
 
-  version=${KUMONREN_VERSION:-$(setting KUMONREN_VERSION)}
+  version=${KUMONREN_VERSION:-}
   if [ -z "$version" ] && [ -f "$here/version" ]; then
     read -r version < "$here/version"
   fi
   registry=${KUMONREN_REGISTRY:-}
-  if [ -z "$registry" ]; then
-    if [ -n "${KUMONREN_IMAGE_MIRROR:-}" ]; then
-      registry=${KUMONREN_IMAGE_MIRROR}/ghcr.io/i-hun
-    else
-      registry=$(setting KUMONREN_REGISTRY)
-    fi
+  if [ -z "$registry" ] && [ -n "${KUMONREN_IMAGE_MIRROR:-}" ]; then
+    registry=${KUMONREN_IMAGE_MIRROR}/ghcr.io/i-hun
   fi
   registry=${registry:-ghcr.io/i-hun}
   [ -n "$version" ] || fail 'no release version: use a release bundle or set KUMONREN_VERSION'
 
-  if [ -t 0 ] && [ -t 1 ]; then run+=(-t); fi
   run+=(--user "$(id -u):$(id -g)" --workdir "$PWD")
-  if [ "$mode" = check ] && [ -n "$output" ]; then
+  if [ "$mode" = check ] && [ "$has_output" = yes ]; then
     run+=(--network none)
     [ ! -d "$output" ] || team_mount "$output" readonly
   else
     run+=(--network host --add-host host.docker.internal:host-gateway)
-    if [ "$mode" = check ]; then
-      file=$home/client/client.json
-      [ ! -f "$file" ] || team_mount "$file" readonly
-      run+=(-e "KUMONREN_CONFIG=$file" -e KUMONREN_URL -e KUMONREN_TOKEN)
+    team_ca "$mode"
+    if [ "$mode" != wizard ]; then
+      team_config "$mode"
     else
       if [ -n "$output" ]; then
         output=$(realpath -ms -- "$output")
@@ -69,7 +111,7 @@ team_client() { # wizard|check SETUP-ARGUMENTS...
         DATABASE_{URL,DIRECT_URL} KUMONREN_S3_{URL,REGION,BUCKET,ACCESS_KEY,SECRET_KEY}; do
         run+=(-e "$name")
       done
-      for name in KUMONREN_CA_FILE KUMONREN_{OIDC_CLIENT_SECRET,MODEL_KEY,MATTERMOST_TOKEN,SLACK_APP_TOKEN,SLACK_BOT_TOKEN,TELEGRAM_TOKEN}_FILE \
+      for name in KUMONREN_{OIDC_CLIENT_SECRET,MODEL_KEY,MATTERMOST_TOKEN,SLACK_APP_TOKEN,SLACK_BOT_TOKEN,TELEGRAM_TOKEN}_FILE \
         DATABASE_{URL,DIRECT_URL}_FILE KUMONREN_S3_{ACCESS_KEY,SECRET_KEY}_FILE; do
         run+=(-e "$name")
         file=${!name-}
@@ -82,7 +124,9 @@ team_client() { # wizard|check SETUP-ARGUMENTS...
 
 setup_command() {
   local arg
-  if [ "${1-}" = check ]; then team_client check "$@"; fi
+  case "${1-}" in
+    check | verify) team_client "$1" "$@" ;;
+  esac
   for arg do
     if [ "$arg" = --team ]; then team_client wizard "$@"; fi
   done

@@ -3,16 +3,13 @@
 import cli/command.{type Target, type Wizard}
 import cli/exit
 import cli/setup/team_chat
-import cli/setup/team_input.{type Inputs, type Problem, Invalid, Unreadable}
+import cli/setup/team_input.{type Inputs, type Problem}
 import cli/setup/team_output
 import cli/setup/team_probe
 import cli/setup/team_settings
 import cli/setup/team_status.{Status}
-import ffi
-import gleam/bit_array
-import gleam/option.{type Option, None, Some}
+import gleam/option.{None, Some}
 import gleam/result
-import simplifile
 
 pub fn run(
   input: Inputs,
@@ -21,7 +18,7 @@ pub fn run(
   wizard: Wizard,
 ) -> exit.Code {
   case prepare(input, target, output, wizard) {
-    Ok(status) -> {
+    Ok(#(url, status)) -> {
       input.terminal.say(
         "Deployment inputs written. No services or cluster resources were changed.",
       )
@@ -29,6 +26,9 @@ pub fn run(
         "Review the inputs and follow the team startup steps in docs/guide/team-setup.md.",
       )
       team_status.show(input.terminal, status)
+      input.terminal.say(
+        "After startup, run: kumonren setup verify --team " <> url,
+      )
       exit.Success
     }
     Error(failure) -> {
@@ -51,13 +51,20 @@ fn prepare(
   target: Target,
   output: String,
   wizard: Wizard,
-) -> Result(team_status.Status, Problem) {
+) -> Result(#(String, team_status.Status), Problem) {
   use directory <- result.try(team_output.absolute(output))
   use company <- result.try(team_settings.company(input))
   use model <- result.try(team_settings.model(input, wizard))
   use #(chat, chat_skipped) <- result.try(team_chat.settings(input, wizard))
   use deployment <- result.try(team_output.deployment(input, target))
-  use #(trust, pem) <- result.try(authorities(input))
+  let ca =
+    team_input.text(
+      input,
+      "KUMONREN_CA_FILE",
+      "Optional private CA bundle in PEM (Enter for system trust)",
+      "",
+    )
+  use #(trust, pem) <- result.try(team_input.authorities(ca))
   use probe_public <- result.try(
     team_input.selection(
       input,
@@ -94,31 +101,5 @@ fn prepare(
     pem,
     status,
   ))
-  status
-}
-
-fn authorities(
-  input: Inputs,
-) -> Result(#(ffi.Authorities, Option(String)), Problem) {
-  let name = "KUMONREN_CA_FILE"
-  case
-    team_input.text(
-      input,
-      name,
-      "Optional private CA bundle in PEM (Enter for system trust)",
-      "",
-    )
-  {
-    "" -> Ok(#(ffi.trust.system, None))
-    path -> {
-      use pem <- result.try(
-        simplifile.read(path) |> result.replace_error(Unreadable(name)),
-      )
-      use trust <- result.map(
-        ffi.trust.from_pem(bit_array.from_string(pem))
-        |> result.replace_error(Invalid(name)),
-      )
-      #(trust, Some(pem))
-    }
-  }
+  #(company.url, status)
 }

@@ -10,14 +10,14 @@
 4. A private model endpoint or identity provider is fine if both the terminal and the deployed hub can reach it. Provide `KUMONREN_CA_FILE` pointing to a PEM bundle of private CA certificates if necessary. The wizard and the hub keep normal certificate and hostname verification. HTTPS is required when sending a model key. For a keyless private gateway use the `none` setting; do not send a real key over HTTP. The optional public-address probe (`KUMONREN_SETUP_PUBLIC_PROBE=yes`) makes one HTTPS request to that origin to verify DNS and TLS. A response from a proxy does not prove the hub behind it is ready. Leave that check off when DNS or the proxy is not yet in place.
 5. Choose no chat, Mattermost, Slack, or Telegram. The wizard writes settings only for the selected integration. It does not test the bot. See [chat](operator.md#chat-memory-and-programs) for provider-side setup.
 
-For example, run these from a checkout or a release bundle supporting team setup:
+From a checkout or release bundle:
 
 ```sh
 kumonren setup --team --target compose --output "$HOME/kumonren-team"
 kumonren setup check --output "$HOME/kumonren-team"
 ```
 
-From source, run `gleam run -- setup ...` in `apps/cli`. The wrapper needs Docker with host networking and a preloaded `kumonren-cli` image from the chosen registry and release; it does not update the personal installation.
+From source, run `gleam run -- setup ...` in `apps/cli`. The wrapper uses Docker host networking and a preloaded `kumonren-cli` image. Keep the bundle version (or `KUMONREN_VERSION`) and `KUMONREN_REGISTRY` or `KUMONREN_IMAGE_MIRROR` consistent. The installed wizard prompts for a host PEM path unless `KUMONREN_CA_FILE` is set; an empty value skips it.
 
 ### Non-interactive use
 
@@ -50,7 +50,7 @@ deploy/compose/team-up.sh --images my-team "$HOME/kumonren-team"
 deploy/compose/team-up.sh my-team "$HOME/kumonren-team"
 ```
 
-In a release bundle, use its `team-up.sh` in place of `deploy/compose/team-up.sh`. If you want Compose to fetch missing images, explicitly add `--pull` before the project name. `KUMONREN_IMAGE_MIRROR` maps each image to `MIRROR/SOURCE_REGISTRY/REPOSITORY`, including the images OpenShell runs at runtime. With a mirror, application images default to `MIRROR/ghcr.io/i-hun`; `KUMONREN_REGISTRY` can explicitly select a different application prefix. Populate the mirror with the exact listed tags and digests; the script does not fall back to public images. See [install](install.md) for backups and operational requirements.
+In a bundle, use its `team-up.sh`. Add `--pull` before the project name to fetch missing images. `KUMONREN_IMAGE_MIRROR` maps images (including OpenShell runtime images) to `MIRROR/SOURCE_REGISTRY/REPOSITORY`. Application images default to `MIRROR/ghcr.io/i-hun` with a mirror; `KUMONREN_REGISTRY` overrides that prefix. Mirror the exact tags and digests; there is no public fallback. See [install](install.md) for operations and backups. After startup, [verify sign-in](#complete-and-check-sign-in).
 
 ## Review Helm inputs, then install explicitly
 
@@ -72,13 +72,24 @@ helm install my-team deploy/helm/kumonren --kube-context "$CONTEXT" \
   --namespace "$NAMESPACE" -f "$OUT/values.json" --wait
 ```
 
+After startup, [verify sign-in](#complete-and-check-sign-in).
+
 ## Complete and check sign-in
 
-Choose **Sign in with your company account** as the designated administrator. Review **Team setup**, or run `kumonren login https://your-hub.example` followed by `kumonren setup check`. Before installation, use `kumonren setup check --output "$OUT"`. Both forms report setup-time omissions without repeating probes, even after a successful sign-in. With `approval` admission, approve someone from the People page and have them send a message.
+Run the generated command in an interactive terminal, using the hub's public HTTPS origin:
+
+```sh
+kumonren setup verify --team https://your-hub.example
+kumonren setup check
+```
+
+Open the printed URL, sign in as the designated administrator, and paste the verification code into the hidden prompt. Do not share it. `Verified: OpenID Connect sign-in` confirms success. The wrapper keeps the session in `team-client/client.json` under `KUMONREN_HOME` (default `~/.kumonren`), separate from personal login. For both commands, set `KUMONREN_CA_FILE` for private HTTPS; the browser must independently trust the hub and provider.
+
+`setup check` is read-only: it reports what the wizard skipped or did not check, even after verification. Before deployment, use `kumonren setup check --output "$OUT"`. With `approval` admission, approve a teammate in People and have them send a message.
 
 ### Stand-in scenarios
 
-With Linux Docker, its bridge network, OpenSSL and the pinned tools, the scenarios consume wizard output for real authorization-code sign-in and a completed model turn. Compose tests the text path without OpenShell; Helm uses a throwaway kind cluster and its own kubeconfig.
+These Linux scenarios need Docker's bridge network, OpenSSL and the pinned tools. They exercise terminal verification, real authorization-code sign-in and a model turn. Compose tests text without OpenShell; Helm uses a throwaway kind cluster with a private kubeconfig.
 
 ```sh
 python3 test/scenarios/sign_in/team_setup_cli.py
@@ -87,6 +98,6 @@ python3 test/scenarios/sign_in/team_install.py helm --registry "$IMAGE_PREFIX" -
   --kind-node "$KIND_NODE_IMAGE"
 ```
 
-Preload the selected application images `kumonren-hub`, `kumonren-engine` and `kumonren-migrate`, and the WireMock image in [the scenario](../../test/scenarios/sign_in/team_install.py). Compose also needs the PostgreSQL and Garage images and the OpenShell gateway image used to generate MCP certificates; use the references in [the Compose configuration](../../deploy/compose/compose.yaml). Compose uses the port in the emitted `compose.env`, not an ambient `KUMONREN_PORT`. If Docker's default address pools are exhausted, add `--compose-network CIDR` with an unused IPv4 `/25` that does not overlap existing networks or routes. The runner splits it into `/28`s for that test project only.
+Preload `kumonren-hub`, `kumonren-engine`, `kumonren-migrate` and the WireMock image in [the scenario](../../test/scenarios/sign_in/team_install.py). Compose also needs the PostgreSQL, Garage and OpenShell certificate-generator images from [its configuration](../../deploy/compose/compose.yaml). Compose uses the emitted port, not an ambient `KUMONREN_PORT`. If Docker's address pools are exhausted, add `--compose-network CIDR` with an unused, nonoverlapping IPv4 `/25`; the runner splits it into project-local `/28`s.
 
-For Helm, also preload a compatible kind node image and the `postgres:18-alpine` fixture image locally. The runner loads the application images into kind and runs them with pull policy `Never`. The kind node must be able to pull the exact Garage digest in [the Garage fixture](../../deploy/kind/garage.yaml), and [the PostgreSQL fixture](../../deploy/kind/postgres.yaml) if kind cannot import all platforms from the local PostgreSQL cache.
+For Helm, also preload the kind node and `postgres:18-alpine` images. Application images run with pull policy `Never`. The node must be able to pull [the pinned Garage image](../../deploy/kind/garage.yaml) and [the PostgreSQL image](../../deploy/kind/postgres.yaml) if kind cannot import all platforms from the local cache.

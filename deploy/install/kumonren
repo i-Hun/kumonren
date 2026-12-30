@@ -163,6 +163,7 @@ This installation:
   kumonren install                  start it again; keeps data and settings
   kumonren setup                    connect a model and more, step by step
   kumonren setup --team --target compose|helm --output DIR
+  kumonren setup verify --team URL
   kumonren setup check [--output DIR]
   kumonren update [--version V]     back up and move to a newer version
   kumonren update --check           compare the installed version with the latest

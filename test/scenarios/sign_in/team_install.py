@@ -2,14 +2,18 @@
 """Run a team's emitted inputs on a private Compose project or a throwaway kind cluster."""
 
 import argparse
+import errno
 import html
 import http.client
 import ipaddress
 import json
 import os
 from pathlib import Path
+import pty
 import re
 import secrets
+import select
+import signal
 import socket
 import ssl
 import subprocess
@@ -25,6 +29,8 @@ COMPOSE = ROOT / "deploy/compose"
 CHART = ROOT / "deploy/helm/kumonren"
 WIREMOCK = "wiremock/wiremock:3.13.1@sha256:d61e7720f89483fdef5366843b58d1dfd06bcce5828179c9f2f54de5c28354b0"
 ADMIN_EMAIL = "operator@example.test"
+SUBJECTS = {name: secrets.token_hex(16) for name in ("Admin", "Member")}
+CLI = ROOT / "apps/cli"
 
 
 def run(*args, env=None, given=None, timeout=300, cwd=None, allow_missing_digest=False):
@@ -94,20 +100,111 @@ class Web:
         return http.client.HTTPSConnection(name, self.port, context=self.tls, timeout=5)
 
 
-def login(web, hub, issuer, name):
-    browser = Browser(web)
-    browser.cookies[urlsplit(issuer).hostname] = {"name": name}
-    start = browser.open(hub + "/login/company")
+def authorize(browser, hub, issuer, name, address):
+    # The fixture must identify the same person in both terminal and browser sign-ins.
+    browser.cookies[urlsplit(issuer).hostname] = {"name": name, "subject": SUBJECTS[name]}
+    start = browser.open(address)
     same(start.status, 303, "start company login")
     assert start.location.startswith(issuer + "/authorize?")
     page = browser.open(start.location)
     same(page.status, 200, "provider authorization screen")
     callback = html.unescape(re.search(r'href="([^\"]+code=[^\"]+)"', page.text)[1])
     assert callback.startswith(hub + "/auth/callback?")
-    same(browser.open(callback).status, 303, "authorization-code callback")
+    return browser.open(callback)
+
+
+def login(web, hub, issuer, name):
+    browser = Browser(web)
+    callback = authorize(browser, hub, issuer, name, hub + "/login/company")
+    same(callback.status, 303, "authorization-code callback")
     me = browser.open(hub + "/api/v1/me")
     same(me.status, 200, "session from real sign-in")
     return browser, json.loads(me.text)
+
+
+def verify_in_terminal(cli, env, web, hub, issuer, name):
+    pid, terminal = pty.fork()
+    if pid == 0:
+        try:
+            os.chdir(CLI)
+            os.execvpe(cli[0], [*cli, "setup", "verify", "--team", hub], env)
+        finally:
+            os._exit(127)
+
+    reaped = False
+    transcript = bytearray()
+    deadline = time.monotonic() + 30
+
+    def read_terminal():
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 or not select.select([terminal], [], [], remaining)[0]:
+            raise RuntimeError("timed out waiting for setup verify terminal")
+        try:
+            chunk = os.read(terminal, 4096)
+        except OSError as error:
+            if error.errno != errno.EIO:  # Linux PTY closes when the child exits.
+                raise
+            return False
+        transcript.extend(chunk)
+        return bool(chunk)
+
+    try:
+        prompt = b"Paste the verification code from the page (hidden): "
+        while prompt not in transcript:
+            assert read_terminal(), "setup verify exited without offering a hidden prompt"
+        addresses = re.findall(rb"https://[^\s<>]+/login/terminal\?setup_verify=[^\s<>]+",
+                               transcript)
+        assert len(addresses) == 1, "expected one terminal verification URL"
+        address = addresses[0].decode("ascii")
+        assert address.startswith(hub + "/login/terminal?setup_verify="), "wrong sign-in origin"
+        browser = Browser(web)
+        callback = authorize(browser, hub, issuer, name, address)
+        same(callback.status, 200, "terminal authorization-code callback")
+        assert "__Host-kumonren" not in browser.cookies[urlsplit(hub).hostname], (
+            "terminal callback installed a browser session")
+        lines = callback.text.splitlines()
+        assert len(lines) > 2 and lines[2].strip(), "terminal callback did not show a proof"
+        proof = lines[2].strip().encode("ascii")
+        same(os.write(terminal, proof + b"\r"), len(proof) + 1, "paste the verification code")
+        while read_terminal():
+            pass
+        _, status = os.waitpid(pid, 0)
+        reaped = True
+        assert proof not in transcript, "setup verify echoed the verification code"
+        return os.waitstatus_to_exitcode(status), bytes(transcript)
+    finally:
+        os.close(terminal)
+        if not reaped:
+            os.kill(pid, signal.SIGKILL)
+            os.waitpid(pid, 0)
+
+
+def verify_setup(cli, env, client, output, web, hub, issuer):
+    def snapshot(path):
+        info = path.stat()
+        return path.read_bytes(), info.st_mode & 0o777, info.st_mtime_ns
+
+    status_path = output / "status.json"
+    status = snapshot(status_path)
+    same(json.loads(status[0])["not_checked"], ["sign_in"], "generation-time sign-in status")
+    verified = b"Verified: OpenID Connect sign-in"
+    code, transcript = verify_in_terminal(cli, env, web, hub, issuer, "Admin")
+    same(code, 0, "the administrator verified team sign-in")
+    assert verified in transcript, "setup verify did not report administrator success"
+    saved = snapshot(client)
+    same(saved[1], 0o600, "the verified session is private")
+
+    def check_unchanged():
+        for arguments in ((), ("--output", str(output))):
+            report = run(*cli, "setup", "check", *arguments, env=env, cwd=CLI)
+            assert "Not checked by setup:" in report and "OIDC client secret" in report
+        assert snapshot(client) == saved, "saved administrator credentials changed"
+        assert snapshot(status_path) == status, "generation-time setup status changed"
+
+    check_unchanged()
+    code, transcript = verify_in_terminal(cli, env, web, hub, issuer, "Member")
+    assert code > 0 and verified not in transcript, "non-admin verification was not rejected"
+    check_unchanged()
 
 
 def signed_in_turn(web, hub, issuer):
@@ -280,14 +377,24 @@ def main():
                            "KUMONREN_S3_URL": "http://garage:3900", "KUMONREN_S3_REGION": "garage",
                            "KUMONREN_S3_BUCKET": "kumonren", "KUMONREN_S3_SECRET_KEY": garage_key,
                            "KUMONREN_S3_ACCESS_KEY": "GK6b756d6f6e72656e2d67617261676531"})
-        run("gleam", "run", "--", "setup", "--team", "--non-interactive",
-            "--target", args.target, "--output", str(output), env=wizard, cwd=ROOT / "apps/cli")
+        run("gleam", "build", "--warnings-as-errors", env=env, cwd=CLI)
+        cli = ["erl", "-noshell", "-pa", *sorted(
+            str(path) for path in CLI.glob("build/dev/erlang/*/ebin")),
+            "-eval", "application:ensure_all_started(cli), cli:main().", "-extra"]
+        instructions = run(*cli, "setup", "--team", "--non-interactive",
+                           "--target", args.target, "--output", str(output), env=wizard, cwd=CLI)
+        assert f"kumonren setup verify --team {hub}" in instructions, (
+            "generated instructions omit the team sign-in verification command")
         if args.target == "compose":
             compose(cleanup, root, name, output, env, args.compose_network)
         else:
             cluster(cleanup, root, name, output, env | {"TEAM_TEST_DB_PASSWORD": password,
                     "TEAM_TEST_GARAGE_KEY": garage_key}, hub_port, args.kind_node)
         until(lambda: Browser(web).open(hub + "/healthz").status == 200, "HTTPS hub")
+        client = root / "verified-client.json"
+        verify_setup(cli, env | {"KUMONREN_CONFIG": str(client),
+                                 "KUMONREN_CA_FILE": str(root / "ca.crt")},
+                     client, output, web, hub, issuer)
         signed_in_turn(web, hub, issuer)
     print(f"{args.target}: verified administrator, admitted user, and completed model turn")
 

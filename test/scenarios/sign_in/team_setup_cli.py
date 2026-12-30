@@ -1,8 +1,11 @@
 """Exercise the team setup client without a hub, with real TLS and HTTP."""
 
+import errno
 import http.server
 import json
 import os
+import pty
+import select
 import ssl
 import stat
 import subprocess
@@ -21,10 +24,12 @@ class Provider(http.server.BaseHTTPRequestHandler):
         pass
 
     def answer(self, status, body):
+        payload = json.dumps(body).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
-        self.wfile.write(json.dumps(body).encode())
+        self.wfile.write(payload)
 
     def do_GET(self):
         origin = self.server.origin
@@ -37,6 +42,21 @@ class Provider(http.server.BaseHTTPRequestHandler):
             self.answer(200, {"data": [{"id": "stand-in"}]})
         elif self.path == "/healthz":
             self.answer(200, {})
+        elif self.path == "/api/v1/sign-in":
+            self.answer(200, self.server.ways)
+        elif self.path == "/api/v1/me":
+            if self.headers.get("Cookie") == "__Host-kumonren=browser-code":
+                self.answer(200, {"form_key": "form"})
+            else:
+                self.answer(401, {"error": "not_signed_in"})
+        elif self.path == "/api/v1/setup/status":
+            if self.headers.get("Cookie") != "__Host-kumonren=browser-code":
+                self.answer(401, {"error": "not_signed_in"})
+            elif self.server.non_admin:
+                self.answer(403, {"error": "forbidden"})
+            else:
+                proof = self.headers.get("X-Kumonren-Setup-Verification", "")
+                self.answer(200, {"skipped": ["chat"], "not_checked": [] if proof else ["sign_in"]})
         else:
             self.answer(404, {})
 
@@ -46,6 +66,7 @@ class Provider(http.server.BaseHTTPRequestHandler):
         if self.server.redirect:
             self.send_response(307)
             self.send_header("Location", self.server.origin + "/unexpected")
+            self.send_header("Content-Length", "0")
             self.end_headers()
         else:
             self.answer(200, {"choices": [{"message": {"role": "assistant", "content": "Ready"},
@@ -94,6 +115,8 @@ class TeamSetup(unittest.TestCase):
         self.server.seen = []
         self.server.redirect = False
         self.server.discovery_issuer = None
+        self.server.ways = {"kind": "company", "terminal_path": "/login/terminal"}
+        self.server.non_admin = False
         self.output = self.root / self._testMethodName
         self.key = "test-$model#key"
         self.oidc_secret = "test-'oidc-$secret#\"\\"
@@ -141,6 +164,7 @@ class TeamSetup(unittest.TestCase):
     def test_offline_helm_and_read_only_check(self):
         code, logs = self.setup("helm")
         self.assertEqual(code, 0, logs)
+        self.assertIn("kumonren setup verify --team https://team.example.test", logs)
         expected = [("GET", "/.well-known/openid-configuration", None),
                     ("GET", "/v1/models", "Bearer " + self.key),
                     ("POST", "/v1/chat/completions", "Bearer " + self.key)]
@@ -175,6 +199,100 @@ class TeamSetup(unittest.TestCase):
         self.assertIn("sign-in", logs)
         self.assertEqual(self.server.seen, [])
         self.assertEqual({p.name: p.stat().st_mtime_ns for p in self.output.iterdir()}, before)
+
+    def verify(self, browser_code):
+        master, slave = pty.openpty()
+        command = ["setsid", "--ctty", *self.erl, "setup", "verify", "--team", self.server.origin]
+        try:
+            try:
+                cli = subprocess.Popen(command, cwd=self.cli_dir, env=self.env,
+                                       stdin=slave, stdout=slave, stderr=slave)
+            finally:
+                os.close(slave)
+            with cli:
+                logs = b""
+                entered = False
+                try:
+                    while select.select([master], [], [], 20)[0]:
+                        try:
+                            chunk = os.read(master, 4096)
+                        except OSError as error:
+                            if error.errno != errno.EIO:
+                                raise
+                            break  # Linux closes the PTY when the client exits.
+                        if not chunk:
+                            break
+                        logs += chunk
+                        if not entered and b"(hidden): " in logs:
+                            os.write(master, browser_code.encode() + b"\r")
+                            entered = True
+                    else:
+                        self.fail("CLI verification timed out " +
+                                  ("after pasting the code" if entered else "before the prompt"))
+                    status = cli.wait(timeout=5)
+                finally:
+                    if cli.poll() is None:
+                        cli.kill()
+        finally:
+            os.close(master)
+        self.assertTrue(browser_code.encode() not in logs, "terminal echoed the verification code")
+        return status, logs.decode()
+
+    def test_only_verified_admin_proof_replaces_saved_sign_in(self):
+        location = self.root / "verification-client.json"
+        self.env["KUMONREN_CONFIG"] = str(location)
+        self.server.non_admin = True
+        code, logs = self.verify("browser-code.signed-proof")
+        self.assertNotEqual(code, 0, logs)
+        self.assertIn("administrator", logs)
+        self.assertFalse(location.exists())
+        self.server.non_admin = False
+        code, logs = self.verify("browser-code.signed-proof")
+        self.assertEqual(code, 0, logs)
+        self.assertIn("/login/terminal?setup_verify=", logs)
+        self.assertIn("Verified: OpenID Connect sign-in", logs)
+        self.assertEqual(stat.S_IMODE(location.stat().st_mode), 0o600)
+        self.assertEqual(json.loads(location.read_text())["cookie"], "browser-code")
+        saved = location.read_bytes()
+        code, logs = self.verify("invalid-browser-code.invalid-proof")
+        self.assertNotEqual(code, 0, logs)
+        self.assertEqual(location.read_bytes(), saved)
+        code, logs = self.verify("browser-code")
+        self.assertNotEqual(code, 0, logs)
+        self.assertEqual(location.read_bytes(), saved)
+        mtime = location.stat().st_mtime_ns
+        code, logs = self.cli("check")
+        self.assertEqual(code, 0, logs)
+        self.assertIn("sign-in", logs)
+        self.assertNotIn("Verified:", logs)
+        self.assertEqual(location.stat().st_mtime_ns, mtime)
+
+    def test_verify_rejects_personal_token_sign_in(self):
+        self.server.ways = {"kind": "token"}
+        code, logs = self.cli("verify", "--team", self.server.origin)
+        self.assertNotEqual(code, 0, logs)
+        self.assertIn("company sign-in", logs)
+        self.assertEqual([path for _, path, _ in self.server.seen], ["/api/v1/sign-in"])
+        self.assertFalse(Path(self.env["KUMONREN_CONFIG"]).exists())
+
+    def test_live_commands_verify_the_hub_certificate_and_name(self):
+        path = self.root / "trusted authority.pem"
+        path.write_bytes(self.certificate.read_bytes())
+        self.env["KUMONREN_CA_FILE"] = str(path)
+        config = self.root / "tls-client.json"
+        self.env["KUMONREN_CONFIG"] = str(config)
+        config.write_text(json.dumps({"url": self.server.origin, "cookie": "browser-code", "form_key": "form"}))
+        code, logs = self.cli("check")
+        self.assertEqual(code, 0, logs)
+        other_name = self.server.origin.replace("localhost", "127.0.0.1")
+        self.server.seen.clear()
+        code, logs = self.cli("verify", "--team", other_name)
+        self.assertNotEqual(code, 0, logs)
+        self.assertEqual(self.server.seen, [])
+        del self.env["KUMONREN_CA_FILE"]
+        code, logs = self.cli("check")
+        self.assertNotEqual(code, 0, logs)
+        self.assertEqual(self.server.seen, [])
 
     def test_compose_round_trips_credentials_and_probes_the_chosen_public_address(self):
         self.env["KUMONREN_PUBLIC_URL"] = self.server.origin

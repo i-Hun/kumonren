@@ -33,6 +33,17 @@ pub fn setup_check_can_read_an_output_directory_or_the_signed_in_hub_test() -> N
     == Error(command.WrongArguments("setup"))
 }
 
+pub fn setup_verify_requires_team_mode_without_a_key_or_output_directory_test() -> Nil {
+  let url = "https://team.example.test"
+  let assert Ok(_) = command.parse(["setup", "verify", "--team", url])
+  assert command.parse(["setup", "verify", url])
+    == Error(command.WrongArguments("setup"))
+  assert command.parse(["setup", "verify", "--team", url, "--key"])
+    == Error(command.WrongArguments("setup"))
+  assert command.parse(["setup", "verify", "--team", url, "--output", "dir"])
+    == Error(command.WrongArguments("setup"))
+}
+
 pub fn a_message_is_read_with_its_options_test() -> Nil {
   assert command.parse(["send", "orders", "Which", "are", "late?"])
     == Ok(command.Send(

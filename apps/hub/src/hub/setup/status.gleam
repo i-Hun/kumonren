@@ -9,6 +9,7 @@ import gleam/string
 import hub/context.{type Context}
 import hub/person_answers
 import hub/reply
+import hub/setup/verification
 import people.{type Person}
 import rights
 import wisp.{type Request, type Response}
@@ -34,7 +35,7 @@ fn marker(context: Context) -> Option(String) {
 }
 
 fn read(
-  _request: Request,
+  request: Request,
   context: Context,
   person: Person,
   _values: List(String),
@@ -48,7 +49,12 @@ fn read(
           person.id,
         )
       {
-        Ok(True) -> show(marked)
+        Ok(True) ->
+          case verification.checked(request, context) {
+            Ok(checked) -> show(marked, checked)
+            Error(verification.InvalidProof) ->
+              reply.problem("invalid_setup_verification", 403)
+          }
         Ok(False) -> reply.problem("forbidden", 403)
         Error(refusal) -> person_answers.refused(refusal)
       }
@@ -56,13 +62,17 @@ fn read(
   }
 }
 
-fn show(marked: String) -> Response {
+fn show(marked: String, checked: Bool) -> Response {
   let found = string.split(marked, ",") |> list.map(string.trim)
   let skipped = list.filter(["chat", "public_address"], list.contains(found, _))
+  let not_checked = case checked {
+    True -> []
+    False -> ["sign_in"]
+  }
   reply.ok(
     [
       #("skipped", json.array(skipped, json.string)),
-      #("not_checked", json.array(["sign_in"], json.string)),
+      #("not_checked", json.array(not_checked, json.string)),
     ],
     200,
   )

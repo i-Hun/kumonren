@@ -16,6 +16,7 @@ import hub/cookies
 import hub/first_administrator
 import hub/record
 import hub/reply
+import hub/setup/verification
 import people.{type Visit}
 import wisp.{type Request, type Response}
 
@@ -45,7 +46,12 @@ fn route(request: Request, context: Context) -> Response {
     ["login", "company"], Some(provider) ->
       begin(request, provider, attempt_cookie.ForSession)
     ["login", "terminal"], Some(provider) ->
-      begin(request, provider, attempt_cookie.ForTerminal)
+      case verification.challenge(request) {
+        Ok(challenge) ->
+          begin(request, provider, attempt_cookie.ForTerminal(challenge))
+        Error(verification.InvalidProof) ->
+          reply.problem("invalid_setup_challenge", 400)
+      }
     ["login", "background"], Some(_) -> begin_grant(request, context)
     path, Some(provider) if path == context.callback_path ->
       finish(request, context, provider)
@@ -106,9 +112,16 @@ fn finish(
         after_sign_in(request, context, signed_in.person.id)
         |> cookies.keep_session(request, context, signed_in.cookie)
       })
-    Some(#(attempt_cookie.ForTerminal, attempt)) ->
+    Some(#(attempt_cookie.ForTerminal(challenge), attempt)) ->
       finish_sign_in(request, context, provider, attempt, fn(signed_in) {
-        show_code(request, signed_in.cookie)
+        let #(code, command) = case challenge {
+          None -> #(cookies.value(signed_in.cookie), "kumonren login")
+          Some(challenge) -> #(
+            verification.code(request, signed_in.cookie, challenge),
+            "kumonren setup verify",
+          )
+        }
+        show_code(request, code, command)
       })
   }
 }
@@ -151,11 +164,13 @@ fn finish_sign_in(
 /// The session is for a program: this browser gets no cookie and shows the
 /// session once, for the person to copy. Nobody else sees the answer, so a link
 /// from elsewhere gives its sender nothing.
-fn show_code(request: Request, secret: String) -> Response {
+fn show_code(request: Request, code: String, command: String) -> Response {
   let text =
     "Sign-in code for Kumonren in a terminal:\n\n"
-    <> cookies.value(secret)
-    <> "\n\nPaste it only into a `kumonren login` that you started yourself."
+    <> code
+    <> "\n\nPaste it only into a `"
+    <> command
+    <> "` that you started yourself."
     <> " Whoever has this code acts as you until the sign-in ends: after 30"
     <> " minutes without use, at the latest after ten hours. Do not send it to"
     <> " anyone.\n"

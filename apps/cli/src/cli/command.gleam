@@ -73,6 +73,7 @@ pub type Command {
   Setup(Wizard)
   TeamSetup(target: Target, directory: String, wizard: Wizard)
   SetupCheck(directory: Option(String))
+  SetupVerify(url: String)
   Login(url: String, with: With)
   Logout
   Machine(url: String)
@@ -162,13 +163,12 @@ pub fn parse(arguments: List(String)) -> Result(Command, Misuse) {
       directory: None,
     )
   use #(words, options) <- result.try(split(arguments, [], start))
+  let checking = Options(..options, directory: None)
+  let verifying = Options(..start, team_setup: True)
   case words {
     [] | ["help"] -> Ok(Help)
-    ["setup", "check"] ->
-      case Options(..options, directory: None) == start {
-        True -> Ok(SetupCheck(options.directory))
-        False -> Error(WrongArguments("setup"))
-      }
+    ["setup", "check"] if checking == start -> Ok(SetupCheck(options.directory))
+    ["setup", "verify", url] if options == verifying -> Ok(SetupVerify(url))
     ["setup"] -> setup(options)
     ["setup", ..] -> Error(WrongArguments("setup"))
     [word, ..] if options.target != None || options.directory != None ->
@@ -210,8 +210,11 @@ fn split(
       split(rest, words, Options(..options, project: Some(value)))
     ["--model", value, ..rest] ->
       split(rest, words, Options(..options, model: Some(value)))
-    ["--team", ..rest] if words == ["setup"] || words == ["check", "setup"] ->
-      split(rest, words, Options(..options, team_setup: True))
+    ["--team", ..rest]
+      if words == ["setup"]
+      || words == ["check", "setup"]
+      || words == ["verify", "setup"]
+    -> split(rest, words, Options(..options, team_setup: True))
     ["--team", value, ..rest] ->
       split(rest, words, Options(..options, team: Some(value)))
     ["--target", value, ..rest] ->
@@ -383,7 +386,6 @@ fn wizard(options: Options) -> Result(Wizard, Misuse) {
   )
 }
 
-/// The names that the API takes, so that none needs quoting in a shell.
 pub fn name(name: String) -> Result(String, Misuse) {
   let allowed =
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"

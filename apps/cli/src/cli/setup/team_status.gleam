@@ -4,6 +4,7 @@ import cli/api
 import cli/hub.{type Hub}
 import cli/setup/team_input.{type Problem, BadStatus}
 import cli/setup/world.{type Terminal}
+import ffi
 import gleam/dynamic/decode
 import gleam/json
 import gleam/list
@@ -36,8 +37,18 @@ pub fn local(directory: String) -> Result(Status, Problem) {
   json.parse(text, decoder()) |> result.replace_error(BadStatus)
 }
 
-pub fn live(hub: Hub) -> Result(Status, hub.Failure) {
-  use body <- result.try(hub.call(hub, api.SetupStatus, "", []))
+pub fn live(
+  hub: Hub,
+  trust: ffi.Authorities,
+  headers: List(#(String, String)),
+) -> Result(Status, hub.Failure) {
+  use body <- result.try(hub.call_trusting(
+    hub,
+    api.SetupStatus,
+    "",
+    headers,
+    trust,
+  ))
   hub.read(body, decoder(), "team setup status")
 }
 
@@ -58,7 +69,7 @@ pub fn show(terminal: Terminal, status: Status) -> Nil {
     case step {
       "sign_in" ->
         terminal.say(
-          "Not checked by setup: complete an actual sign-in to verify the OIDC client secret and redirect registration.",
+          "Not checked by setup: generation did not test the OIDC client secret or redirect registration. Run `kumonren setup verify --team HTTPS_URL` after startup to verify sign-in.",
         )
       _ -> terminal.say("Not checked: An unrecognized step.")
     }
