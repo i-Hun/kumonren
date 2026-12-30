@@ -111,16 +111,19 @@ pub fn me(context: Context, caller: Caller) -> Response {
         person.id,
       ))
       use review <- result.map(rights.review(store, person: person.id))
-      #(administrator, review.company && !administrator)
+      let operator = review.operates && !administrator
+      #(administrator, operator, review.company && !review.operates)
     }
   {
     Error(refusal) -> person_answers.refused(refusal)
-    Ok(#(administrator, auditor)) ->
+    Ok(#(administrator, operator, auditor)) ->
       reply.ok(
         [
           #("person", person_json(person)),
           #("form_key", json.nullable(form_key, json.string)),
           #("administrator", json.bool(administrator)),
+          // Runs the technical side and names nobody.
+          #("operator", json.bool(operator)),
           // Reads what an administrator reads and changes none of it.
           #("auditor", json.bool(auditor)),
           #("language", json.nullable(language, json.string)),

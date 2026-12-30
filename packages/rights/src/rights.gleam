@@ -19,10 +19,8 @@
 //// A conversation belongs to the person who started it, and a role in a team
 //// opens none. People name their conversations, so a name that somebody else
 //// uses is as free as any other, and nobody learns that it is taken.
-////
 //// Nothing is cached: every call reads the database, so a role that was taken
 //// away is gone for the next call. A step that already began is not undone.
-////
 //// The types are repeated in `rights/domain`, because the slices need them and
 //// cannot import this file.
 
@@ -55,12 +53,13 @@ import rights/require_administrator/handler as require_administrator_handler
 import rights/restore_roles/postgres as restore_roles
 import rights/shut_out/handler as shut_out_handler
 
-/// A role in a team, or in `company`, where a lead is an administrator.
+/// A role in a team, or in `company`, where a lead is an administrator. Only
+/// `company` has auditors, who read how it is managed, and operators.
 pub type Role {
   Member
   Lead
-  /// Only in `company`: reads how it is managed and changes nothing.
   Auditor
+  Operator
 }
 
 /// What a person wants to do in a scope. Each action includes the ones before
@@ -253,16 +252,16 @@ fn names(teams: List(domain.Scope)) -> List(String) {
   }
 }
 
-/// What a person may read of how the company is managed: `company` for an
-/// administrator and an auditor, and the names of the teams. It permits no
-/// change: ask `management` or `require_administrator` for that.
+/// What a person may read of how the company is managed: `company`, and the
+/// names of the teams. `operates` is for an administrator and an operator, who
+/// may change the technical side.
 pub type Review {
-  Review(company: Bool, teams: List(String))
+  Review(company: Bool, operates: Bool, teams: List(String))
 }
 
 pub fn review(store: Store, person person: String) -> Result(Review, Refusal) {
   list_managed_handler.review(store, list_managed_handler.Command(person:))
-  |> result.map(fn(review) { Review(review.company, names(review.teams)) })
+  |> result.map(fn(r) { Review(r.company, r.operates, names(r.teams)) })
   |> result.map_error(refusal)
 }
 
@@ -560,6 +559,7 @@ fn role_to_domain(role: Role) -> domain.Role {
     Member -> domain.Member
     Lead -> domain.Lead
     Auditor -> domain.Auditor
+    Operator -> domain.Operator
   }
 }
 
@@ -568,6 +568,7 @@ fn role(role: domain.Role) -> Role {
     domain.Member -> Member
     domain.Lead -> Lead
     domain.Auditor -> Auditor
+    domain.Operator -> Operator
   }
 }
 

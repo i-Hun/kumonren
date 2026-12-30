@@ -62,13 +62,13 @@ useWhenSignedIn(load)
               :teams="found.teams"
               :busy="busy"
               :change="change"
-              :readonly="!session.administrator"
+              :readonly="!session.operates"
             />
           </ul>
         </PageSection>
 
         <McpServerCreate
-          v-if="session.administrator"
+          v-if="session.operates"
           :teams="found.teams"
           :taken="found.servers.map((one) => one.name)"
           :busy="busy"

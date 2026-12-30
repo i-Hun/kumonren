@@ -45,10 +45,11 @@ pub fn handle(
 
 /// How the company is managed, for whoever may read it.
 pub type Review {
-  Review(company: Bool, teams: List(domain.Scope))
+  Review(company: Bool, operates: Bool, teams: List(domain.Scope))
 }
 
-/// An administrator and an auditor read every team, a lead only their own.
+/// An administrator, an operator and an auditor read every team, a lead only
+/// their own.
 pub fn review(
   store: ports.Store,
   command: Command,
@@ -61,6 +62,7 @@ pub fn review(
   use teams <- result.map(store.list_teams())
   Review(
     company: domain.reviews(held),
+    operates: domain.operates(held) == Ok(Nil),
     teams: list.filter(teams, fn(team) {
       domain.sees_roles(held, team, presence: domain.Exists) == Ok(Nil)
     }),

@@ -3,7 +3,9 @@
 import gleam/bool
 import gleam/list
 import gleam/option.{type Option, None, Some}
-import rights/domain.{type Held, type Role, type Scope, Held, Lead}
+import rights/domain.{
+  type Held, type Role, type Scope, Auditor, Held, Lead, Member, Operator,
+}
 
 /// What a company directory wants of the role of one person in one scope now.
 pub type Now {
@@ -48,8 +50,11 @@ pub fn follow(
       let last = list.find(now, fn(now) { now.scope == scope })
       case last {
         Ok(Now(role: Some(current), ..)) if current == role -> Error(Nil)
-        Ok(Now(role: Some(Lead), changed_by:, ..)) if changed_by != by ->
-          Error(Nil)
+        Ok(Now(role: Some(current), changed_by:, number:, ..)) ->
+          case changed_by != by && rank(current) > rank(role) {
+            True -> Error(Nil)
+            False -> Ok(RoleWrite(scope, Some(role), number + 1))
+          }
         Ok(Now(number:, ..)) -> Ok(RoleWrite(scope, Some(role), number + 1))
         Error(Nil) -> Ok(RoleWrite(scope, Some(role), 1))
       }
@@ -68,14 +73,25 @@ pub fn follow(
   list.append(given, taken)
 }
 
-/// The lead counts most. Below it a team has only members and the company only
-/// auditors.
+/// Of two roles in one scope only the one that counts most stays.
 fn highest(wanted: List(Held)) -> List(#(Scope, Role)) {
   use held <- list.filter_map(wanted)
   let Held(scope:, role:) = held
-  let has_lead = list.contains(wanted, Held(scope, Lead))
-  case has_lead && role != Lead {
+  let outranked =
+    list.any(wanted, fn(other) {
+      other.scope == scope && rank(other.role) > rank(role)
+    })
+  case outranked {
     True -> Error(Nil)
     False -> Ok(#(scope, role))
+  }
+}
+
+/// A team has members and leads, the company auditors, operators and leads.
+fn rank(role: Role) -> Int {
+  case role {
+    Member | Auditor -> 1
+    Operator -> 2
+    Lead -> 3
   }
 }

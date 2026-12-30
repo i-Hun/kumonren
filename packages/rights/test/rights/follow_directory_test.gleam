@@ -1,7 +1,7 @@
 //// What the company directory changes in the roles of one person. Pure.
 
 import gleam/option.{None, Some}
-import rights/domain.{Auditor, Company, Held, Lead, Member, Team}
+import rights/domain.{Auditor, Company, Held, Lead, Member, Operator, Team}
 import rights/follow_directory/rules.{Gone, Now, RoleWrite, Wants}
 
 const by = "directory"
@@ -82,4 +82,16 @@ pub fn a_group_of_auditors_gives_the_role_but_lowers_no_administrator_test() -> 
   assert follow([Now(Company, Some(Lead), by, 1)], wants, ["ann"]) == []
   assert follow([Now(Company, Some(Auditor), by, 1)], Wants([]), [])
     == [RoleWrite(Company, None, 2)]
+}
+
+pub fn a_group_of_operators_counts_more_than_one_of_auditors_test() -> Nil {
+  let both = Wants([Held(Company, Auditor), Held(Company, Operator)])
+  assert follow([], both, []) == [RoleWrite(Company, Some(Operator), 1)]
+  // It lowers no operator whom a person named.
+  let auditors = Wants([Held(Company, Auditor)])
+  assert follow([Now(Company, Some(Operator), "eve", 1)], auditors, []) == []
+  assert follow([Now(Company, Some(Operator), by, 1)], auditors, [])
+    == [RoleWrite(Company, Some(Auditor), 2)]
+  assert follow([Now(Company, Some(Auditor), "eve", 1)], both, [])
+    == [RoleWrite(Company, Some(Operator), 2)]
 }

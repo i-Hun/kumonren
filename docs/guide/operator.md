@@ -36,7 +36,7 @@ Use an OIDC issuer (Keycloak, Entra ID, Okta, Google, GitLab or Dex) or an OIDC 
 
 ## People and teams
 
-Administrators manage `/app/people`, where they also name auditors, and `/app/teams`, or run:
+Administrators manage `/app/people`, where they also name [operators and auditors](emergency.md#operators-and-auditors), and `/app/teams`, or run:
 
 ```sh
 hub people                          # ids, names, state

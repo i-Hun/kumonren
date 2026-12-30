@@ -2186,6 +2186,8 @@ export interface paths {
                             form_key: string | null;
                             /** @description Whether they decide now who enters. */
                             administrator: boolean;
+                            /** @description Whether they run the technical side of the installation and name nobody. False for an administrator. */
+                            operator: boolean;
                             /** @description Whether they read what an administrator reads, and change none of it. False for an administrator. */
                             auditor: boolean;
                             /**
@@ -2463,6 +2465,108 @@ export interface paths {
                 content: {
                     "application/json": {
                         auditor: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description The person as they are now. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PersonAccess"];
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description invalid_form_key, forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_form_key" | "forbidden";
+                        };
+                    };
+                };
+                /** @description unknown_person */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_person";
+                        };
+                    };
+                };
+                /** @description is_administrator: the person reads everything already. local_user: they get no role here. role_changed: somebody changed the role meanwhile. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "is_administrator" | "local_user" | "role_changed";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body. person_not_active: they wait, are shut out or have to sign in first. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "person_not_active";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/people/{id}/operator": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** An administrator makes a person an operator, who reads what an auditor reads, runs tool servers, the wiki switches of the installation and the quarantine of agents, and names nobody, or takes that role away. A person has at most one of the two roles. A repeat changes nothing. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description The id of the person in the list. */
+                    id: components["parameters"]["PersonId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        operator: boolean;
                     };
                 };
             };
@@ -3205,7 +3309,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read the current quarantine of a written agent. Company administrators and auditors only. */
+        /** Read the current quarantine of a written agent. Company administrators, operators and auditors only. */
         get: {
             parameters: {
                 query: {
@@ -3220,7 +3324,7 @@ export interface paths {
             responses: {
                 200: components["responses"]["AgentQuarantine"];
                 401: components["responses"]["Unauthorized"];
-                /** @description Only a company administrator may inspect quarantine. */
+                /** @description Only a company administrator, operator or auditor may inspect quarantine. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -3250,7 +3354,7 @@ export interface paths {
             };
         };
         put?: never;
-        /** Quarantine a written agent and request stops. Company administrators only. */
+        /** Quarantine a written agent and request stops. Company administrators and operators only. */
         post: {
             parameters: {
                 query?: never;
@@ -3295,7 +3399,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Release a written agent from quarantine. Company administrators only. */
+        /** Release a written agent from quarantine. Company administrators and operators only. */
         post: {
             parameters: {
                 query?: never;
@@ -11916,7 +12020,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The MCP servers of the company with their published texts, for an administrator or an auditor. Servers that the operator published for a team or a person are not here. */
+        /** The MCP servers of the company with their published texts, for an administrator, an operator or an auditor. Servers that the operator published for a team or a person are not here. */
         get: {
             parameters: {
                 query?: never;
@@ -11956,7 +12060,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
-                /** @description forbidden: the caller is not an administrator. invalid_form_key: with the session cookie, a wrong form key. */
+                /** @description forbidden: the caller is not an administrator or an operator. invalid_form_key: with the session cookie, a wrong form key. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -12202,7 +12306,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
-                /** @description forbidden: the caller is not an administrator. invalid_form_key: with the session cookie, a wrong form key. */
+                /** @description forbidden: the caller is not an administrator or an operator. invalid_form_key: with the session cookie, a wrong form key. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -12295,7 +12399,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
-                /** @description forbidden: the caller is not an administrator. invalid_form_key: with the session cookie, a wrong form key. */
+                /** @description forbidden: the caller is not an administrator or an operator. invalid_form_key: with the session cookie, a wrong form key. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -12396,7 +12500,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
-                /** @description forbidden: the caller is not an administrator. invalid_form_key: with the session cookie, a wrong form key. */
+                /** @description forbidden: the caller is not an administrator or an operator. invalid_form_key: with the session cookie, a wrong form key. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -12475,7 +12579,7 @@ export interface paths {
                     content?: never;
                 };
                 401: components["responses"]["Unauthorized"];
-                /** @description forbidden: the caller is not an administrator. invalid_form_key: with the session cookie, a wrong form key. */
+                /** @description forbidden: the caller is not an administrator or an operator. invalid_form_key: with the session cookie, a wrong form key. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -17762,6 +17866,8 @@ export interface components {
              */
             access: "waiting" | "admitted" | "shut_out";
             administrator: boolean;
+            /** @description Runs the technical side of the installation and names nobody. False for an administrator. */
+            operator: boolean;
             /** @description Reads how the company is managed and changes nothing. False for an administrator. */
             auditor: boolean;
             /** @description RFC 3339: the first sign-in, so also when they asked to come in. */
@@ -18825,7 +18931,7 @@ export interface components {
                 };
             };
         };
-        /** @description Only a company administrator may change quarantine. Browser sessions also require the form key. */
+        /** @description Only a company administrator or operator may change quarantine. Browser sessions also require the form key. */
         QuarantineDenied: {
             headers: {
                 [name: string]: unknown;

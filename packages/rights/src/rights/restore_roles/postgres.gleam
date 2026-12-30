@@ -12,7 +12,8 @@ import rights/postgres as shared
 import rights/records
 import rights/restore_roles/sql
 
-/// Scope, person and role, `member`, `lead` or `auditor`.
+/// Scope, person and role, `member`, `lead`, `auditor` or
+/// `operator`.
 pub type Held =
   #(String, String, String)
 

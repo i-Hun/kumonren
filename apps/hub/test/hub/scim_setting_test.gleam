@@ -89,7 +89,7 @@ pub fn groups_give_roles_test() -> Nil {
       #("KUMONREN_SCIM_TOKEN", token),
       #(
         "KUMONREN_SCIM_GROUPS",
-        " Platform Engineers = team/platform:member; a=b=company:lead; Audit=company:auditor",
+        " Platform Engineers = team/platform:member; a=b=company:lead; Audit=company:auditor; Ops=company:operator",
       ),
     ])
   assert found
@@ -97,14 +97,15 @@ pub fn groups_give_roles_test() -> Nil {
       #("platform engineers", rights.Grant("team/platform", rights.Member)),
       #("a=b", rights.Grant("company", rights.Lead)),
       #("audit", rights.Grant("company", rights.Auditor)),
+      #("ops", rights.Grant("company", rights.Operator)),
     ])
 }
 
 pub fn a_mapping_that_gives_nothing_is_refused_test() -> Nil {
   use mapping <- list.each([
     "Engineers", "Engineers=team/platform", "Engineers=team/platform:owner",
-    "Everyone=company:member", "A=team/a:auditor", "A=personal/x:lead",
-    "=team/a:lead", "A=team/Not A Team:lead",
+    "Everyone=company:member", "A=team/a:auditor", "A=team/a:operator",
+    "A=personal/x:lead", "=team/a:lead", "A=team/Not A Team:lead",
   ])
   assert read([
       #("KUMONREN_SCIM_TOKEN", token),

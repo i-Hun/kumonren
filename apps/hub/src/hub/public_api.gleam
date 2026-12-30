@@ -17,6 +17,7 @@ import hub/browser_session_api as browser
 import hub/card_files_api
 import hub/card_model_api
 import hub/card_proposal
+import hub/company_role_api as roles
 import hub/connect_accounts
 import hub/connections_api
 import hub/context.{type Context}
@@ -110,7 +111,8 @@ pub fn routes() -> List(Route) {
     Route(Put, ["me", "language"], Answer(browser.set_language)),
     Route(Get, ["people"], Answer(people_api.index)),
     Route(Put, ["people", "{id}", "access"], Answer(people_api.decide)),
-    Route(Put, ["people", "{id}", "auditor"], Answer(people_api.put_auditor)),
+    Route(Put, ["people", "{id}", "auditor"], Answer(roles.put_auditor)),
+    Route(Put, ["people", "{id}", "operator"], Answer(roles.put_operator)),
     Route(Delete, ["people", "{id}", "content"], Answer(erase_api.person)),
     Route(Get, ["sessions"], Answer(conversation_list_api.index)),
     Route(Get, ["machines"], Answer(machine_api.index)),

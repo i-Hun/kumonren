@@ -15,9 +15,12 @@ export const useSessionStore = defineStore('session', () => {
   /** Whether this person decides who enters. */
   const administrator = ref(false)
   /** Whether this person reads what an administrator reads and changes none of it. */
+  const operator = ref(false)
   const auditor = ref(false)
+  /** Who runs the technical side of the installation. */
+  const operates = computed(() => administrator.value || operator.value)
   /** Who sees how the company is managed. The hub checks every request again. */
-  const reviews = computed(() => administrator.value || auditor.value)
+  const reviews = computed(() => operates.value || auditor.value)
   /** Whether the hub writes down recordings. */
   const dictation = ref(false)
   /** Whether the hub reads a text aloud. */
@@ -65,6 +68,7 @@ export const useSessionStore = defineStore('session', () => {
     person: Person
     form_key: string | null
     administrator: boolean
+    operator?: boolean
     auditor?: boolean
     dictation?: boolean
     speech?: boolean
@@ -78,6 +82,7 @@ export const useSessionStore = defineStore('session', () => {
     pagesOf.value = me.person.id
     person.value = me.person
     administrator.value = me.administrator
+    operator.value = me.operator === true
     auditor.value = me.auditor === true
     dictation.value = me.dictation === true
     speech.value = me.speech === true
@@ -132,6 +137,7 @@ export const useSessionStore = defineStore('session', () => {
     applyLanguage(null)
     person.value = null
     administrator.value = false
+    operator.value = false
     auditor.value = false
     setupAvailable.value = false
     teamSetupAvailable.value = false
@@ -173,7 +179,9 @@ export const useSessionStore = defineStore('session', () => {
     status,
     person,
     administrator,
+    operator,
     auditor,
+    operates,
     reviews,
     dictation,
     speech,
