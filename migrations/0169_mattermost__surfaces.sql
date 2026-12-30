@@ -24,22 +24,33 @@ $$;
 
 -- A number is a Telegram account or a phone of WhatsApp. Only a post of the
 -- account or a WhatsApp chat with it says which; what else the installation
--- holds says nothing about this link. Without one it stays as `unknown`:
--- nothing is sent to it, and its person links it again.
+-- holds says nothing about this link. Without one, or with one of each, it
+-- stays as `unknown`: nothing is sent to it, and its person links it again.
 create function mattermost.surface_of_account(id text) returns text
 language sql stable as $$
   select case
-    when mattermost.surface_of(id) <> 'telegram' or id !~ '^[0-9]{1,16}$'
-      then mattermost.surface_of(id)
-    when exists (
-      select from mattermost.post p
-      where p.mattermost_user_id = id and p.post_id ~ '^-?[0-9]+-g?[0-9]+$'
-    ) then 'telegram'
-    when exists (
-      select from mattermost.post p
-      where p.mattermost_user_id = id and p.post_id ~ '^wa-'
-    ) then 'whatsapp'
-    else 'unknown'
+    when id !~ '^[0-9]{1,16}$' then mattermost.surface_of(id)
+    else (
+      select case
+        when telegram and not whatsapp then 'telegram'
+        when whatsapp and not telegram then 'whatsapp'
+        else 'unknown'
+      end
+      from (
+        select
+          exists (
+            select from mattermost.post p
+            where p.mattermost_user_id = id
+              and p.post_id ~ '^-?[0-9]+-g?[0-9]+$'
+          ) as telegram,
+          exists (
+            select from mattermost.post p
+            where p.mattermost_user_id = id and p.post_id ~ '^wa-'
+          ) or exists (
+            select from mattermost.whatsapp_chat w where w.channel_id = id
+          ) as whatsapp
+      ) evidence
+    )
   end
 $$;
 
@@ -81,6 +92,7 @@ alter table mattermost.imported_account
 alter table mattermost.post add column surface text;
 update mattermost.post set surface = case
   when post_id ~ '^wa-' then 'whatsapp'
+  when post_id ~ '^-?[0-9]+-g?[0-9]+$' then 'telegram'
   else mattermost.surface_of(mattermost_user_id)
 end;
 alter table mattermost.post
