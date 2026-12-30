@@ -62,7 +62,7 @@ fn fixture(events: process.Subject(String)) -> flow.Setup {
     environment: setup_support.settings(),
     load: fn() { Ok(flow.Stored(dict.new(), 5, 5)) },
     store: fn(_) { panic as "not an unconditional save" },
-    store_checked: fn(_, _) {
+    store_checked: fn(_, _, _) {
       process.send(events, "store")
       Ok(6)
     },
@@ -142,7 +142,7 @@ pub fn accepted_check_saves_the_checked_values_then_audits_and_restarts_test() -
         process.send(events, "probe")
         Ok(trace_id)
       },
-      store_checked: fn(revision, values) {
+      store_checked: fn(revision, _, values) {
         assert revision == 5
         assert dict.from_list(values)
           == dict.from_list([
@@ -195,7 +195,7 @@ pub fn failed_check_never_writes_or_restarts_test() -> Nil {
 pub fn stale_checked_write_does_not_audit_or_restart_test() -> Nil {
   let events = process.new_subject()
   let setup =
-    flow.Setup(..fixture(events), store_checked: fn(revision, _) {
+    flow.Setup(..fixture(events), store_checked: fn(revision, _, _) {
       assert revision == 5
       Error(flow.StoreChanged)
     })
@@ -241,7 +241,7 @@ pub fn disable_saves_exactly_three_blank_overrides_without_a_probe_test() -> Nil
   let events = process.new_subject()
   let setup = with_installed_keys(fixture(events))
   let setup =
-    flow.Setup(..setup, store_checked: fn(revision, values) {
+    flow.Setup(..setup, store_checked: fn(revision, _, values) {
       assert revision == 6
       assert dict.from_list(values) == blank_trace_settings()
       assert list.length(values) == 3
@@ -277,7 +277,7 @@ pub fn disable_keeps_existing_guard_and_does_not_restart_on_a_stale_write_test()
   assert as_local(request, hub(locked)).status == 404
   assert process.receive(events, 0) == Error(Nil)
   let stale =
-    flow.Setup(..setup, store_checked: fn(revision, _) {
+    flow.Setup(..setup, store_checked: fn(revision, _, _) {
       assert revision == 5
       Error(flow.StoreChanged)
     })

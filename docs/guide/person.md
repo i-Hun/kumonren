@@ -15,6 +15,8 @@ Sign in at your company's address or at <http://127.0.0.1:4000/app/> with your i
 
 Choose or write an answer before the default applies.
 
+See [terminal chat](terminal-chat.md).
+
 ## Your instructions
 
 Set tone, language and habits in **Your instructions** (`/app/instructions`, up to 4,000 characters). Only your personal agent receives them, starting with your next message. They grant no rights or exemptions from questions. Earlier versions remain available.
@@ -94,7 +96,7 @@ Estimated cost divides settled charges for accepted tasks by their count, includ
 
 ## Action log
 
-**Action log** (`/app/audit`) says who did what, the newest first. An administrator reads all of it, a lead of a team what is of their team, from the page of the team. Choose a person, an action or days, and **Download** saves your choice. It holds no secrets or message text, and records its own reading.
+**Action log** (`/app/audit`) says who did what, the newest first. Administrators and auditors read all, a lead of a team what is of their team, from the page of the team. Choose a person, an action or days, and **Download** saves your choice. It holds no secrets or message text, and records its own reading.
 
 ## Elsewhere
 

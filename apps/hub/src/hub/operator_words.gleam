@@ -1,12 +1,15 @@
 //// What the command line of an operator prints when it did not do the work.
 
+import gleam/int
 import gleam/string
 import hub/agent_distribution/words as distribution_words
+import hub/emergency
 import hub/erase
 import hub/first_administrator
 import hub/kept_objects
 import hub/operator
 import hub/platform_import/run as platform_import
+import hub/replay/run
 import hub/restore
 import hub/shut_out
 import hub/spending
@@ -15,6 +18,7 @@ import task_changes
 
 pub const usage =
   "usage: gleam run -- events | replay TURN_ID | people | administrator ID | disable ID | enable ID"
+  <> " | emergency on|off"
   <> " | erase ID | team ADMIN_ID NAME PERSON_ID | spend [turns] | limits"
   <> " | limit person ID MICRO|none [day|month]"
   <> " | limit team NAME MICRO|none [day|month]"
@@ -24,6 +28,16 @@ pub const usage =
   <> " | rebuild-memory-index | import FILE | import-hermes PERSON_ID FILE"
   <> " | agent-distribution preview PERSON_ID URL COMMIT --reviewed SHA256 | agent-distribution apply PERSON_ID URL COMMIT --approve TOKEN"
   <> " | pin-change PERSON TASK FILE"
+  <> " | settings NAME..."
+
+/// How an offline replay ended.
+pub fn replayed(outcome: run.Outcome) -> String {
+  case outcome {
+    run.Finished -> "Replay matched: finished"
+    run.Interrupted(position:) ->
+      "Replay matched: interrupted after event " <> int.to_string(position)
+  }
+}
 
 /// For the terminal.
 pub fn failure_to_string(failure: operator.Failure) -> String {
@@ -33,6 +47,7 @@ pub fn failure_to_string(failure: operator.Failure) -> String {
     | operator.SandboxesNotListed(failure) -> string.inspect(failure)
     operator.PersonRefused(refusal) -> shut_out.person_refusal(refusal)
     operator.NotShutOut(failure) -> shut_out.failure_to_string(failure)
+    operator.NotSwitched(failure) -> emergency.failure_to_string(failure)
     operator.NotErased(failure) -> erase.failure_to_string(failure)
     operator.PersonNotActive
     | operator.AdministratorNotNamed(first_administrator.NotActive) ->

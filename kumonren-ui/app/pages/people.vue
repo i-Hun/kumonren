@@ -1,21 +1,22 @@
 <script setup lang="ts">
 import { numberText, t } from '~/utils/i18n'
 import type { components } from '~/types/api'
-import type { Failure } from '~/utils/outcome'
+import type { Failure, Outcome } from '~/utils/outcome'
 
 type Person = components['schemas']['PersonAccess']
+type Change = 'in' | 'out' | 'auditor'
 
 const onlyAdministrators = computed(() => t('admin.peopleAdmin'))
 
 const api = useHub()
 const session = useSessionStore()
 const people = ref<Person[]>()
-/** The hub refused: the person is not an administrator any more. */
+/** The hub refused: the person has lost the role meanwhile. */
 const refused = ref(false)
 const words = ref('')
 const problem = shallowRef<Failure>()
-const done = shallowRef<{ name: string; admitted: boolean }>()
-const running = ref<{ id: string; change: 'in' | 'out' }>()
+const done = shallowRef<string>()
+const running = ref<{ id: string; change: Change }>()
 /** Whom the question is about. It stays while the dialog closes. */
 const asked = ref<Person>()
 const asking = ref(false)
@@ -25,6 +26,8 @@ const doneLine = ref<HTMLElement>()
 const problemLine = ref<HTMLElement>()
 const pinned = 'sticky top-0 z-10 bg-default py-2'
 
+const sees = computed(() => session.reviews && !refused.value)
+/** Only an administrator changes anything here. */
 const decides = computed(() => session.administrator && !refused.value)
 const many = computed(() => (people.value?.length ?? 0) > 10)
 const found = computed(() => {
@@ -39,10 +42,10 @@ const consequence = computed(() =>
   asked.value?.id === session.person?.id ? t('admin.selfDenied') : t('admin.otherDenied'),
 )
 
-/** Reads the list. Nobody but an administrator may, so nobody else asks. A
+/** Reads the list. Only an administrator and an auditor may, so nobody else asks. A
  * problem that is already shown stays: it is about what the person did. */
 async function load() {
-  if (!session.administrator) return
+  if (!session.reviews) return
   const read = await outcome(api.GET('/api/v1/people'))
   refused.value = !read.ok && read.code === 'forbidden'
   if (read.ok) people.value = read.data.people
@@ -92,29 +95,59 @@ async function shutOut() {
   if (asked.value) await change(asked.value, false)
 }
 
-async function change(person: Person, admitted: boolean) {
+function change(person: Person, admitted: boolean) {
+  return send(
+    person,
+    admitted ? 'in' : 'out',
+    () =>
+      outcome(
+        api.PUT('/api/v1/people/{id}/access', {
+          params: { path: { id: person.id } },
+          body: { admitted },
+        }),
+      ),
+    ({ name }) => (admitted ? t('admin.canSignIn', { name }) : t('admin.isDenied', { name })),
+  )
+}
+
+function makeAuditor(person: Person, auditor: boolean) {
+  return send(
+    person,
+    'auditor',
+    () =>
+      outcome(
+        api.PUT('/api/v1/people/{id}/auditor', {
+          params: { path: { id: person.id } },
+          body: { auditor },
+        }),
+      ),
+    ({ name }) => (auditor ? t('admin.isAuditor', { name }) : t('admin.isNoAuditor', { name })),
+  )
+}
+
+async function send(
+  person: Person,
+  what: Change,
+  put: () => Promise<Outcome<Person>>,
+  told: (now: Person) => string,
+) {
   if (running.value) return
-  running.value = { id: person.id, change: admitted ? 'in' : 'out' }
+  running.value = { id: person.id, change: what }
   problem.value = undefined
   done.value = undefined
-  const answer = await outcome(
-    api.PUT('/api/v1/people/{id}/access', {
-      params: { path: { id: person.id } },
-      body: { admitted },
-    }),
-  )
+  const answer = await put()
   if (!answer.ok) {
     refused.value = answer.code === 'forbidden'
     problem.value = answer
     if (refused.value) await session.load()
     await load()
-  } else if (answer.data.id === session.person?.id && !admitted) {
+  } else if (answer.data.id === session.person?.id && what === 'out') {
     // The session is over, and the hub leads to the sign-in.
     await session.load()
   } else {
     const now = answer.data
     people.value = people.value?.map((one) => (one.id === now.id ? now : one))
-    done.value = { name: now.name, admitted }
+    done.value = told(now)
   }
   running.value = undefined
   await focusNews()
@@ -133,18 +166,12 @@ useWhenSignedIn(open)
       tabindex="-1"
       :class="done ? [pinned, 'wrap-anywhere'] : 'sr-only'"
     >
-      <template v-if="done">
-        {{
-          done.admitted
-            ? t('admin.canSignIn', { name: done.name })
-            : t('admin.isDenied', { name: done.name })
-        }}
-      </template>
+      <template v-if="done">{{ done }}</template>
     </p>
-    <p v-if="!decides && refused" ref="problemLine" role="alert" tabindex="-1">
+    <p v-if="!sees && refused" ref="problemLine" role="alert" tabindex="-1">
       {{ onlyAdministrators }}
     </p>
-    <p v-else-if="!decides">{{ onlyAdministrators }}</p>
+    <p v-else-if="!sees">{{ onlyAdministrators }}</p>
     <template v-else>
       <UInput
         v-if="many"
@@ -185,8 +212,10 @@ useWhenSignedIn(open)
             :person="person"
             :running="running?.id === person.id ? running.change : undefined"
             :waits="!!running"
+            :readonly="!decides"
             @let-in="change(person, true)"
             @shut-out="ask(person)"
+            @auditor="makeAuditor(person, $event)"
           />
         </ul>
       </PageSection>
@@ -198,8 +227,10 @@ useWhenSignedIn(open)
             :person="person"
             :running="running?.id === person.id ? running.change : undefined"
             :waits="!!running"
+            :readonly="!decides"
             @let-in="change(person, true)"
             @shut-out="ask(person)"
+            @auditor="makeAuditor(person, $event)"
           />
         </ul>
       </PageSection>

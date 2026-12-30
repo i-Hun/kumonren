@@ -1,5 +1,5 @@
-//// The action log in the public API: an administrator reads all of it, a lead
-//// of a team what is of their team. The same answer as lines of JSON is the
+//// The action log in the public API: an administrator and an auditor read all
+//// of it, a lead of a team what is of their team. The same answer as lines of JSON is the
 //// export to a file. Every reading is written into the log itself, and nothing
 //// is answered without that entry.
 
@@ -18,6 +18,7 @@ import gleam/time/calendar
 import gleam/time/timestamp.{type Timestamp}
 import hub/action_log
 import hub/context.{type Context}
+import hub/person_answers
 import hub/record
 import hub/reply
 import people.{type Person}
@@ -113,14 +114,14 @@ fn read(
   listing
 }
 
-/// An administrator may read all, a lead what is of their team.
+/// An administrator or an auditor may read all, a lead what is of their team.
 fn allow(
   context: Context,
   person: Person,
   team: Option(String),
 ) -> Result(Nil, Stop) {
   let store = rights.postgres(context.database)
-  case rights.require_administrator(store, person: person.id), team {
+  case person_answers.require_reviewer(store, person.id), team {
     Ok(Nil), None -> Ok(Nil)
     Ok(Nil), Some(name) ->
       case rights.scope_exists(store, scope: scope(name)) {

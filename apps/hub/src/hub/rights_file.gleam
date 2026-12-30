@@ -166,6 +166,7 @@ fn entry(newer: Newer, line: String) -> Result(Newer, FileProblem) {
   case list.contains(fields, ""), fields {
     False, ["role", scope, person, "member" as role]
     | False, ["role", scope, person, "lead" as role]
+    | False, ["role", scope, person, "auditor" as role]
     -> Ok(Newer(..newer, roles: [#(scope, person, role), ..newer.roles]))
     False, ["share", scope, name, with] ->
       Ok(Newer(..newer, shares: [#(scope, name, with), ..newer.shares]))

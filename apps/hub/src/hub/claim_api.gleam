@@ -1,18 +1,16 @@
 //// Claim a turn with its answering agent and scoped engine token.
-//// Build the grant outside any transaction, then fence delivery against Stop.
+//// Build the grant outside any transaction, then recheck admission and Stop.
 
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/access
-import hub/agent_chain
 import hub/agent_powers
 import hub/context.{type Context}
 import hub/goal_check
 import hub/mcp/tools_api
 import hub/memory_tools
-import hub/message_intake
 import hub/model_choice
 import hub/model_profile
 import hub/opening
@@ -21,8 +19,8 @@ import hub/personal_tools
 import hub/reply
 import hub/send
 import hub/shared_thread
+import hub/split_claim
 import hub/split_guard
-import hub/split_parts
 import hub/split_rights
 import hub/stalls
 import hub/task_reply
@@ -99,7 +97,7 @@ pub fn claim(request: Request, context: Context) -> Response {
                 )
               {
                 Ok(written) ->
-                  as_part(
+                  split_claim.check(
                     context,
                     session_id,
                     right,
@@ -172,37 +170,6 @@ pub fn claim(request: Request, context: Context) -> Response {
               }
           }
         }
-      }
-    }
-  }
-}
-
-/// An executor works only while its split is open, and never with more than the
-/// lead. `next` hears whether this turn may split.
-fn as_part(
-  context: Context,
-  session_id: String,
-  right: SessionRight,
-  turn_id: String,
-  written: Option(Answering),
-  give_up: fn(String) -> Response,
-  next: fn(Bool) -> Response,
-) -> Response {
-  let again = fn() { reply.problem("try_again", 503) }
-  case split_guard.split_of(context, session_id) {
-    Error(split_guard.Unread) -> again()
-    Ok(None) -> split_rights.offered(context, right, session_id, again, next)
-    Ok(Some(split)) -> {
-      let version = option.map(written, fn(answer) { answer.version })
-      case agent_chain.check(context, right, session_id, turn_id, version) {
-        Ok(_) -> next(False)
-        Error(agent_chain.Unknown) -> again()
-        Error(agent_chain.Denied) ->
-          case split_guard.may_work(context, split) {
-            Error(split_guard.Unread) -> again()
-            Ok(False) -> give_up(split_parts.over_code)
-            Ok(True) -> give_up("agent_not_available")
-          }
       }
     }
   }
@@ -368,21 +335,12 @@ fn deliver(
   grant: identity.Grant,
   next: fn() -> Response,
 ) -> Response {
-  let admitted = case grant.written_agent {
-    None -> Ok(Nil)
-    Some(_) -> message_intake.admit_claim(context.database, grant)
-  }
-  case admitted {
-    Error(refusal) -> reply.refuse(refusal)
-    Ok(Nil) -> {
-      let fail = give_up(context, grant.turn_id, grant.claim_number, _)
-      case turn_access.split_is_open(context, grant) {
-        Ok(True) -> next()
-        Ok(False) -> fail("agent_not_available")
-        Error(_) -> reply.problem("try_again", 503)
-      }
-    }
-  }
+  split_claim.deliver(
+    context,
+    grant,
+    give_up(context, grant.turn_id, grant.claim_number, _),
+    next,
+  )
 }
 
 const controls = [agent_powers.split_task, agent_powers.control_executor]

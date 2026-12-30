@@ -1,3 +1,4 @@
+{{- $vault := include "kumonren.vaultWay" (list . "engine") }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -20,6 +21,9 @@ spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 30
       {{- include "kumonren.pod" . | nindent 6 }}
+      {{- if $vault }}
+      {{- include "kumonren.vaultAccount" (list . "engine") | nindent 6 }}
+      {{- end }}
       containers:
         - name: engine
           image: {{ .Values.images.engine | quote }}
@@ -35,6 +39,11 @@ spec:
             - name: KUMONREN_ENGINE_TOKEN
               valueFrom:
                 secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMONREN_ENGINE_TOKEN}
+            {{- if $vault }}
+            {{- include "kumonren.vaultEnv" (list . "engine") | nindent 12 }}
+          volumeMounts:
+            {{- include "kumonren.vaultMounts" (list . "engine") | nindent 12 }}
+            {{- end }}
           ports:
             {{- include "kumonren.metricsPort" . | nindent 12 }}
           # Ready while the hub answers its claims.
@@ -48,3 +57,7 @@ spec:
             failureThreshold: 6
           resources:
             {{- toYaml .Values.engine.resources | nindent 12 }}
+      {{- if $vault }}
+      volumes:
+        {{- include "kumonren.vaultVolumes" (list . "engine") | nindent 8 }}
+      {{- end }}

@@ -137,8 +137,7 @@ pub fn lineage(
   Ok(binding)
 }
 
-/// Only an explicit continuation can cross a release. If it won the race
-/// against settlement, the stopped turn's claim may have expired instead.
+/// Only an explicit continuation can cross a release or a completion.
 fn continues(
   task: String,
   previous: Int,
@@ -149,7 +148,8 @@ fn continues(
     Some("expired") ->
       key == shared.recovery_key(task, previous)
       || key == shared.resume_key(task, previous)
-    Some("released") -> key == shared.resume_key(task, previous)
+    Some("released") | Some("finished") ->
+      key == shared.resume_key(task, previous)
     _ -> False
   }
 }

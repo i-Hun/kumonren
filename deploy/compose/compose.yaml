@@ -84,6 +84,8 @@ services:
       KUMONREN_GRANT_SECRET: ${KUMONREN_GRANT_SECRET:-}
       # The key of the company directory: with it the hub serves SCIM at /scim/v2.
       KUMONREN_SCIM_TOKEN: ${KUMONREN_SCIM_TOKEN:-}
+      # One more key that is accepted while the directory changes keys.
+      KUMONREN_SCIM_TOKEN_OTHER: ${KUMONREN_SCIM_TOKEN_OTHER:-}
       KUMONREN_SCIM_GROUPS: ${KUMONREN_SCIM_GROUPS:-}
       KUMONREN_SCIM_CLAIM: ${KUMONREN_SCIM_CLAIM:-}
       KUMONREN_ENGINE_TOKEN: ${KUMONREN_ENGINE_TOKEN:?run up.sh}

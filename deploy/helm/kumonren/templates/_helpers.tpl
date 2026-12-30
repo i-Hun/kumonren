@@ -105,17 +105,119 @@ annotations:
 {{- end }}
 {{- end }}
 
-{{- /* The same container in the Job and in the pod of the hub. */ -}}
-{{- define "kumonren.migrate" -}}
-- name: migrate
-  image: {{ .Values.images.migrate | quote }}
-  {{- include "kumonren.container" . | nindent 2 }}
+{{- /* How a component signs in to the secret store: (list . "engine"). role: as its
+service account; token: with the token in a Secret; empty: it does not. */ -}}
+{{- define "kumonren.vaultWay" -}}
+{{- $vault := (index . 0).Values.vault | default dict -}}
+{{- $name := index . 1 -}}
+{{- if $vault.address -}}
+{{- if (index $vault $name | default dict).role -}}
+role
+{{- else if and $vault.tokenSecret (has $name (list "hub" "migrate")) -}}
+token
+{{- end -}}
+{{- end -}}
+{{- end }}
+
+{{- /* The Job of the migrations without a role of its own signs in as the hub, as
+the migrations in the pod of the hub do. A restore renders the Job either way. */ -}}
+{{- define "kumonren.vaultMigrateAs" -}}
+{{- $vault := .Values.vault | default dict -}}
+{{- if and (not ($vault.migrate | default dict).role) ($vault.hub | default dict).role -}}hub{{- else -}}migrate{{- end -}}
+{{- end }}
+
+{{- define "kumonren.vaultEnv" -}}
+{{- $vault := (index . 0).Values.vault | default dict -}}
+{{- $way := include "kumonren.vaultWay" . -}}
+{{- if $way -}}
+- {name: KUMONREN_VAULT_ADDR, value: {{ $vault.address | quote }}}
+- {name: KUMONREN_VAULT_TOKEN_FILE, value: /vault/token}
+{{- if eq $way "role" }}
+- {name: KUMONREN_VAULT_ROLE, value: {{ (index $vault (index . 1)).role | quote }}}
+- {name: KUMONREN_VAULT_AUTH_PATH, value: {{ $vault.authPath | default "kubernetes" | quote }}}
+{{- end }}
+{{- if $vault.authorities }}
+- {name: KUMONREN_VAULT_AUTHORITIES, value: /vault-authorities/ca.crt}
+{{- end }}
+{{- end -}}
+{{- end }}
+
+{{- define "kumonren.vaultMounts" -}}
+{{- if include "kumonren.vaultWay" . -}}
+- {name: vault-token, mountPath: /vault, readOnly: true}
+{{- if (index . 0).Values.vault.authorities }}
+- {name: vault-authorities, mountPath: /vault-authorities, readOnly: true}
+{{- end }}
+{{- end -}}
+{{- end }}
+
+{{- define "kumonren.vaultVolumes" -}}
+{{- $vault := (index . 0).Values.vault | default dict -}}
+{{- $way := include "kumonren.vaultWay" . -}}
+{{- if $way -}}
+- name: vault-token
+  {{- if eq $way "role" }}
+  projected:
+    sources:
+      - serviceAccountToken:
+          path: token
+          expirationSeconds: 600
+          {{- with $vault.audience }}
+          audience: {{ . | quote }}
+          {{- end }}
+  {{- else }}
+  secret: {secretName: {{ $vault.tokenSecret | quote }}}
+  {{- end }}
+{{- with $vault.authorities }}
+- name: vault-authorities
+  configMap: {name: {{ . | quote }}}
+{{- end }}
+{{- end -}}
+{{- end }}
+
+{{- define "kumonren.vaultAccount" -}}
+{{- if eq (include "kumonren.vaultWay" .) "role" -}}
+serviceAccountName: {{ required (printf "vault.%s.serviceAccount names the service account of the role" (index . 1)) (index (index . 0).Values.vault (index . 1)).serviceAccount | quote }}
+{{- end -}}
+{{- end }}
+
+{{- /* The image of the migrations cannot ask the secret store, so the hub does and
+leaves the address in memory: (list . "migrate"), or "hub" in the pod of the hub. */ -}}
+{{- define "kumonren.databaseUrl" -}}
+- name: database-url
+  image: {{ (index . 0).Values.images.hub | quote }}
+  {{- include "kumonren.container" (index . 0) | nindent 2 }}
+  command: [sh, -ec, "/app/entrypoint.sh run settings DATABASE_URL > /database/url"]
   env:
     - name: DATABASE_URL
       valueFrom:
-        secretKeyRef: {name: {{ .Values.secret | quote }}, key: DATABASE_URL}
+        secretKeyRef: {name: {{ (index . 0).Values.secret | quote }}, key: DATABASE_URL}
+    {{- include "kumonren.vaultEnv" . | nindent 4 }}
+  volumeMounts:
+    - {name: database-url, mountPath: /database}
+    {{- include "kumonren.vaultMounts" . | nindent 4 }}
   resources:
-    {{- toYaml .Values.migrate.resources | nindent 4 }}
+    {{- toYaml (index . 0).Values.migrate.resources | nindent 4 }}
+{{- end }}
+
+{{- /* The same container in the Job and in the pod of the hub: (list . "migrate") or
+(list . "hub"). */ -}}
+{{- define "kumonren.migrate" -}}
+- name: migrate
+  image: {{ (index . 0).Values.images.migrate | quote }}
+  {{- include "kumonren.container" (index . 0) | nindent 2 }}
+  env:
+    {{- if include "kumonren.vaultWay" . }}
+    - {name: DATABASE_URL_FILE, value: /database/url}
+  volumeMounts:
+    - {name: database-url, mountPath: /database, readOnly: true}
+    {{- else }}
+    - name: DATABASE_URL
+      valueFrom:
+        secretKeyRef: {name: {{ (index . 0).Values.secret | quote }}, key: DATABASE_URL}
+    {{- end }}
+  resources:
+    {{- toYaml (index . 0).Values.migrate.resources | nindent 4 }}
 {{- end }}
 
 {{/* The launcher runs what these lists name, and the hub checks agent files. */}}

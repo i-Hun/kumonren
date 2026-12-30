@@ -70,7 +70,7 @@ packages = [
   { name = "marceau", version = "1.3.0", build_tools = ["gleam"], requirements = [], otp_app = "marceau", source = "hex", outer_checksum = "2D1C27504BEF45005F5DFB18591F8610FB4BFA91744878210BDC464412EC44E9" },
   { name = "mattermost", version = "0.1.0", build_tools = ["gleam"], requirements = ["ffi", "gleam_crypto", "gleam_erlang", "gleam_json", "gleam_stdlib", "pog", "storage"], source = "local", path = "../../packages/mattermost" },
   { name = "mcp_calls", version = "0.1.0", build_tools = ["gleam"], requirements = ["ffi", "gleam_crypto", "gleam_json", "gleam_stdlib", "pog", "storage"], source = "local", path = "../../packages/mcp_calls" },
-  { name = "mcp_hub", version = "0.1.0", build_tools = ["gleam"], requirements = ["audit", "ffi", "gleam_crypto", "gleam_erlang", "gleam_json", "gleam_otp", "gleam_stdlib", "mcp_calls", "pog", "protobuf", "registry", "simplifile", "storage"], source = "local", path = "../../packages/mcp_hub" },
+  { name = "mcp_hub", version = "0.1.0", build_tools = ["gleam"], requirements = ["audit", "ffi", "gleam_crypto", "gleam_erlang", "gleam_json", "gleam_otp", "gleam_stdlib", "mcp_calls", "pog", "protobuf", "registry", "secret_store", "simplifile", "storage"], source = "local", path = "../../packages/mcp_hub" },
   { name = "memory", version = "0.1.0", build_tools = ["gleam"], requirements = ["audit", "ffi", "gleam_crypto", "gleam_json", "gleam_stdlib", "gleam_time", "people", "pog", "rights", "storage"], source = "local", path = "../../packages/memory" },
   { name = "metrics", version = "0.1.0", build_tools = ["gleam"], requirements = ["gleam_erlang", "gleam_http", "gleam_otp", "gleam_stdlib", "mist"], source = "local", path = "../../packages/metrics" },
   { name = "mist", version = "6.0.3", build_tools = ["gleam"], requirements = ["exception", "gleam_erlang", "gleam_http", "gleam_otp", "gleam_stdlib", "glisten", "gramps", "hpack_erl", "logging"], otp_app = "mist", source = "hex", outer_checksum = "1B07F321D5FA0CB162D81496F2DE96AEB6EF8980F4F38230A4CC3F849497E020" },
@@ -94,6 +94,7 @@ packages = [
   { name = "registry", version = "0.1.0", build_tools = ["gleam"], requirements = ["audit", "gleam_crypto", "gleam_stdlib", "gleam_time", "pog", "storage"], source = "local", path = "../../packages/registry" },
   { name = "rights", version = "0.1.0", build_tools = ["gleam"], requirements = ["audit", "gleam_stdlib", "gleam_time", "pog", "storage"], source = "local", path = "../../packages/rights" },
   { name = "sandbox", version = "0.1.0", build_tools = ["gleam"], requirements = ["ffi", "gleam_crypto", "gleam_erlang", "gleam_http", "gleam_json", "gleam_otp", "gleam_stdlib", "gluegun", "protobuf", "simplifile"], source = "local", path = "../../packages/sandbox" },
+  { name = "secret_store", version = "0.1.0", build_tools = ["gleam"], requirements = ["ffi", "gleam_json", "gleam_stdlib", "simplifile"], source = "local", path = "../../packages/secret_store" },
   { name = "sessions", version = "0.1.0", build_tools = ["gleam"], requirements = ["audit", "gleam_crypto", "gleam_stdlib", "gleam_time", "pog", "storage"], source = "local", path = "../../packages/sessions" },
   { name = "shellout", version = "1.8.0", build_tools = ["gleam"], requirements = ["gleam_stdlib"], otp_app = "shellout", source = "hex", outer_checksum = "C416356D45151F298108C9DB9CD1EDE0313F620B5EDBB5766CD7237659D87841" },
   { name = "simplifile", version = "2.7.0", build_tools = ["gleam"], requirements = ["filepath", "gleam_stdlib"], otp_app = "simplifile", source = "hex", outer_checksum = "A2727627B063E87351934C7F7F008F2D1FDB16F6DE0B8C79F9E46459CFC9C164" },
@@ -167,6 +168,7 @@ pog = { version = ">= 4.1.0 and < 5.0.0" }
 questions = { path = "../../packages/questions" }
 registry = { path = "../../packages/registry" }
 rights = { path = "../../packages/rights" }
+secret_store = { path = "../../packages/secret_store" }
 sessions = { path = "../../packages/sessions" }
 shellout = { version = ">= 1.8.0 and < 2.0.0" }
 simplifile = { version = ">= 2.7.0 and < 3.0.0" }

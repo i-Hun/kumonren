@@ -1,16 +1,17 @@
 //// What the person wants to store, and whether the hub would start with it. The
 //// validators of `hub/config` are the only rules.
 
-import gleam/dict
+import gleam/dict.{type Dict}
 import gleam/int
 import gleam/list
-import gleam/option.{type Option, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/config.{type Config}
 import hub/setup/environment
 import hub/setup/media_settings
 import installation
+import secret_store
 
 type Get =
   fn(String) -> Option(String)
@@ -44,9 +45,10 @@ pub type Invalid {
   Invalid(name: String)
 }
 
-/// The names to store, and the settings of the hub with them.
+/// The names to store and those whose stored value goes, and the settings of
+/// the hub with them.
 pub type Draft {
-  Draft(values: List(#(String, String)), config: Config)
+  Draft(values: List(#(String, String)), replaced: List(String), config: Config)
 }
 
 /// The numbers of the API by their settings, with what stands without a value.
@@ -124,50 +126,108 @@ pub const slack_names = ["KUMONREN_SLACK_APP_TOKEN", "KUMONREN_SLACK_BOT_TOKEN"]
 
 pub const telegram_names = ["KUMONREN_TELEGRAM_TOKEN"]
 
-/// Changes one chat, and with `Alone` turns the others off. One that is off is
-/// stored as empty, so a chat of the environment is off too.
-pub fn chat(get: Get, wanted: Chat) -> Result(Draft, Invalid) {
-  use values <- result.try(changed(get, wanted))
-  valid(get, values)
+/// What a write does: the settings it gives, `None` for a credential that keeps
+/// coming from where it came, and the names whose stored value goes.
+type Change {
+  Change(chosen: List(#(String, Option(String))), replaced: List(String))
 }
 
-fn changed(get: Get, wanted: Chat) -> Result(List(#(String, String)), Invalid) {
+/// Changes one chat, and with `Alone` turns the others off. One that is off is
+/// stored as empty, so a chat of the environment is off too. A credential that
+/// the person did not type is not stored: it keeps coming from where it came, so
+/// a change there still arrives. `get` reads what is in effect, `environment`
+/// without what `stored` holds.
+pub fn chat(
+  get: Get,
+  environment: Get,
+  stored: Dict(String, String),
+  wanted: Chat,
+) -> Result(Draft, Invalid) {
+  use Change(chosen:, replaced:) <- result.try(changed(
+    get,
+    environment,
+    stored,
+    wanted,
+  ))
+  let values =
+    list.filter_map(chosen, fn(entry) {
+      case entry.1 {
+        Some(value) -> Ok(#(entry.0, value))
+        None -> Error(Nil)
+      }
+    })
+  // What is checked is what will be in effect: a value that goes is gone.
+  let kept_after = fn(name) {
+    case list.contains(replaced, name) {
+      True -> environment(name)
+      False -> get(name)
+    }
+  }
+  use draft <- result.map(valid(kept_after, values))
+  Draft(..draft, replaced:)
+}
+
+fn changed(
+  get: Get,
+  environment: Get,
+  stored: Dict(String, String),
+  wanted: Chat,
+) -> Result(Change, Invalid) {
   let kept = fn(given: Option(String), name, may_keep) {
     case given, get(name) {
-      Some(value), _ if value != "" -> Ok(value)
-      _, Some(value) if value != "" && may_keep -> Ok(value)
+      Some(value), _ if value != "" -> Ok(#(name, Some(value)))
+      _, Some(value) if value != "" && may_keep -> Ok(#(name, None))
       _, _ -> Error(Invalid(name))
     }
   }
-  let off = list.map(_, fn(name) { #(name, "") })
+  let off = list.map(_, fn(name) { #(name, Some("")) })
   case wanted {
     Alone(one) -> {
-      use values <- result.map(changed(get, one))
+      use change <- result.map(changed(get, environment, stored, one))
       let others =
         list.filter(installation.chat_names, fn(name) {
-          result.is_error(list.key_find(values, name))
+          result.is_error(list.key_find(change.chosen, name))
         })
-      list.append(values, off(others))
+      Change(..change, chosen: list.append(change.chosen, off(others)))
     }
-    AllOff -> Ok(off(installation.chat_names))
-    Off(names:) -> Ok(off(names))
-    Mattermost(url:, token:) -> {
+    AllOff -> Ok(Change(off(installation.chat_names), []))
+    Off(names:) -> Ok(Change(off(names), []))
+    Mattermost(url:, token: typed) -> {
       use url <- result.try(filled(url, "KUMONREN_MATTERMOST_URL"))
+      // A token of the environment goes only where the environment says. A
+      // saved address would stay when both change there.
+      use replaced <- result.try(
+        case
+          option.unwrap(typed, "") == ""
+          && !dict.has_key(stored, "KUMONREN_MATTERMOST_TOKEN")
+        {
+          False -> Ok([])
+          True ->
+            case
+              option.map(environment("KUMONREN_MATTERMOST_URL"), string.trim)
+              == Some(url)
+            {
+              True -> Ok(["KUMONREN_MATTERMOST_URL"])
+              False -> Error(Invalid("KUMONREN_MATTERMOST_TOKEN"))
+            }
+        },
+      )
       let same = get("KUMONREN_MATTERMOST_URL") == Some(url)
-      use token <- result.map(kept(token, "KUMONREN_MATTERMOST_TOKEN", same))
-      [
-        #("KUMONREN_MATTERMOST_URL", url),
-        #("KUMONREN_MATTERMOST_TOKEN", token),
-      ]
+      use token <- result.map(kept(typed, "KUMONREN_MATTERMOST_TOKEN", same))
+      let url = case replaced {
+        [] -> Some(url)
+        _ -> None
+      }
+      Change([#("KUMONREN_MATTERMOST_URL", url), token], replaced)
     }
     Slack(app_token:, bot_token:) -> {
       use app <- result.try(kept(app_token, "KUMONREN_SLACK_APP_TOKEN", True))
       use bot <- result.map(kept(bot_token, "KUMONREN_SLACK_BOT_TOKEN", True))
-      [#("KUMONREN_SLACK_APP_TOKEN", app), #("KUMONREN_SLACK_BOT_TOKEN", bot)]
+      Change([app, bot], [])
     }
     Telegram(token:) -> {
       use token <- result.map(kept(token, "KUMONREN_TELEGRAM_TOKEN", True))
-      [#("KUMONREN_TELEGRAM_TOKEN", token)]
+      Change([token], [])
     }
   }
 }
@@ -193,11 +253,13 @@ fn filled(value: String, name: String) -> Result(String, Invalid) {
 
 fn valid(get: Get, values: List(#(String, String))) -> Result(Draft, Invalid) {
   case config.read(environment.over(dict.from_list(values), get)) {
-    Ok(found) -> Ok(Draft(values:, config: found))
+    Ok(found) -> Ok(Draft(values:, replaced: [], config: found))
     Error(config.Missing(name))
     | Error(config.Invalid(name))
     | Error(config.Served(name))
-    | Error(config.TooLow(name, _)) -> Error(Invalid(name))
+    | Error(config.TooLow(name, _))
+    | Error(config.NotRead(secret_store.NotRead(name:, ..))) ->
+      Error(Invalid(name))
     Error(config.TraceDestinationConflict) ->
       Error(Invalid(config.generic_traces_url_name))
   }

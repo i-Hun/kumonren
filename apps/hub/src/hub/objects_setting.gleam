@@ -2,10 +2,14 @@
 //// Any S3 server will do, and the hub does not know which one it is. To change
 //// it, the settings of the earlier one go to `KUMONREN_S3_OLD_`.
 
+import gleam/dict.{type Dict}
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import gleam/string
 import hub/company.{type Problem}
 import objects.{type Bucket, type Settings}
+import secret_store
 import wisp
 
 type Get =
@@ -24,6 +28,55 @@ pub fn refusal_to_string(refusal: Refusal) -> String {
 const current_env = "KUMONREN_S3_"
 
 const old_env = "KUMONREN_S3_OLD_"
+
+const connection = ["URL", "REGION", "BUCKET", "ACCESS_KEY", "SECRET_KEY"]
+
+/// Where an installation from before prefixes had its files, see `previous`.
+const default_old_url = "KUMONREN_S3_DEFAULT_OLD_URL"
+
+/// The settings that make the current and the previous connection.
+pub fn connections() -> List(String) {
+  use scope <- list.flat_map([current_env, old_env])
+  list.map(connection, fn(field) { scope <> field })
+}
+
+/// What of one connection stays in the secret store has to be in one secret
+/// there: only that is read as of one revision. Two secrets can show the same
+/// text in two readings and still be of two rotations. The address that stands
+/// in for the previous one is written out.
+pub fn one_record(
+  environment: Dict(String, String),
+) -> Result(Nil, secret_store.NotRead) {
+  use Nil <- result.try(case dict.get(environment, default_old_url) {
+    Ok("vault:" <> _) ->
+      Error(secret_store.NotRead(default_old_url, "has to be written out"))
+    Ok(_) | Error(_) -> Ok(Nil)
+  })
+  use scope <- list.try_each([current_env, old_env])
+  let stored =
+    list.filter_map(connection, fn(field) {
+      let name = scope <> field
+      case dict.get(environment, name) {
+        Ok("vault:" <> place) -> {
+          let path = string.split(place, "#") |> list.first
+          Ok(#(name, result.unwrap(path, place)))
+        }
+        Ok(_) | Error(_) -> Error(Nil)
+      }
+    })
+  case stored {
+    [] -> Ok(Nil)
+    [#(_, first), ..others] ->
+      case list.find(others, fn(one) { one.1 != first }) {
+        Ok(#(name, _)) ->
+          Error(secret_store.NotRead(
+            name,
+            "has to be in one secret with the rest of its connection",
+          ))
+        Error(Nil) -> Ok(Nil)
+      }
+  }
+}
 
 /// Gives the bucket, or the first setting that is missing or wrong.
 pub fn read(get: Get) -> Result(Bucket, Problem) {
@@ -50,7 +103,7 @@ fn previous(
       scope(current, old_env, old_prefix) |> result.map(Some)
     None, None if prefix == "" ->
       // Compose used to assume the bundled bucket was the old root.
-      case get("KUMONREN_S3_DEFAULT_OLD_URL") {
+      case get(default_old_url) {
         Some(url) if url != "" ->
           settings(get, old_env, url, "") |> result.map(Some)
         None | Some(_) -> Ok(None)

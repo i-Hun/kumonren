@@ -1,3 +1,10 @@
+{{- if hasKey (.Values.mcp | default dict) "vault" }}
+{{- fail "mcp.vault is now vault, beside mcp: move address and tokenSecret there" }}
+{{- end }}
+{{- $vault := include "kumonren.vaultWay" (list . "hub") }}
+{{- if and (.Values.vault).address (not $vault) }}
+{{- fail "vault.address needs vault.hub.role or vault.tokenSecret" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -24,6 +31,9 @@ spec:
     spec:
       automountServiceAccountToken: false
       {{- include "kumonren.pod" . | nindent 6 }}
+      {{- if eq $vault "role" }}
+      {{- include "kumonren.vaultAccount" (list . "hub") | nindent 6 }}
+      {{- end }}
       {{- $migrates := eq (toString .Values.migrate.mode) "initContainer" }}
       {{- if or .Values.hub.extraCertificates $migrates (.Values.mcp).enabled }}
       initContainers:
@@ -77,7 +87,10 @@ spec:
             {{- toYaml .Values.hub.resources | nindent 12 }}
         {{- end }}
         {{- if $migrates }}
-        {{- include "kumonren.migrate" . | nindent 8 }}
+        {{- if $vault }}
+        {{- include "kumonren.databaseUrl" (list . "hub") | nindent 8 }}
+        {{- end }}
+        {{- include "kumonren.migrate" (list . "hub") | nindent 8 }}
         {{- end }}
         {{- if (.Values.mcp).enabled }}
         # An authority for this hub and its gateway alone, new with every pod.
@@ -217,7 +230,7 @@ spec:
               valueFrom:
                 secretKeyRef: {name: {{ $.Values.secret | quote }}, key: {{ . }}, optional: true}
             {{- end }}
-            {{- range list "KUMONREN_SCIM_TOKEN" "KUMONREN_SCIM_CLAIM" "KUMONREN_SCIM_GROUPS" }}
+            {{- range list "KUMONREN_SCIM_TOKEN" "KUMONREN_SCIM_TOKEN_OTHER" "KUMONREN_SCIM_CLAIM" "KUMONREN_SCIM_GROUPS" }}
             - name: {{ . }}
               valueFrom:
                 secretKeyRef: {name: {{ $.Values.secret | quote }}, key: {{ . }}, optional: true}
@@ -255,12 +268,11 @@ spec:
             {{- with .Values.mcp.airflow }}
             - {name: KUMONREN_AIRFLOW, value: {{ toJson . | quote }}}
             {{- end }}
-            {{- if (.Values.mcp.vault).address }}
-            - {name: KUMONREN_VAULT_ADDR, value: {{ .Values.mcp.vault.address | quote }}}
-            - {name: KUMONREN_VAULT_TOKEN_FILE, value: /vault/token}
             {{- end }}
+            {{- if $vault }}
+            {{- include "kumonren.vaultEnv" (list . "hub") | nindent 12 }}
             {{- end }}
-          {{- if or .Values.hub.reportsConfigMap .Values.hub.sandboxGrantsSecret .Values.hub.extraCertificates (.Values.mcp).enabled }}
+          {{- if or .Values.hub.reportsConfigMap .Values.hub.sandboxGrantsSecret .Values.hub.extraCertificates (.Values.mcp).enabled $vault }}
           volumeMounts:
             {{- if .Values.hub.reportsConfigMap }}
             - {name: reports, mountPath: /reports, readOnly: true}
@@ -280,9 +292,9 @@ spec:
             {{- if .Values.mcp.authorities }}
             - {name: mcp-authorities, mountPath: /mcp-authorities, readOnly: true}
             {{- end }}
-            {{- if (.Values.mcp.vault).address }}
-            - {name: vault-token, mountPath: /vault, readOnly: true}
             {{- end }}
+            {{- if $vault }}
+            {{- include "kumonren.vaultMounts" (list . "hub") | nindent 12 }}
             {{- end }}
           {{- end }}
           ports:
@@ -325,7 +337,7 @@ spec:
           resources:
             {{- toYaml .Values.mcp.resources | nindent 12 }}
         {{- end }}
-      {{- if or .Values.hub.reportsConfigMap .Values.hub.sandboxGrantsSecret .Values.hub.extraCertificates (.Values.mcp).enabled }}
+      {{- if or .Values.hub.reportsConfigMap .Values.hub.sandboxGrantsSecret .Values.hub.extraCertificates (.Values.mcp).enabled $vault }}
       volumes:
         {{- with .Values.hub.reportsConfigMap }}
         - name: reports
@@ -350,11 +362,12 @@ spec:
         - name: mcp-authorities
           configMap: {name: {{ . | quote }}}
         {{- end }}
-        {{- if (.Values.mcp.vault).address }}
-        - name: vault-token
-          secret:
-            secretName: {{ required "mcp.vault.tokenSecret names the Secret with the token" .Values.mcp.vault.tokenSecret | quote }}
         {{- end }}
+        {{- if $vault }}
+        {{- if $migrates }}
+        - {name: database-url, emptyDir: {medium: Memory}}
+        {{- end }}
+        {{- include "kumonren.vaultVolumes" (list . "hub") | nindent 8 }}
         {{- end }}
       {{- end }}
 ---

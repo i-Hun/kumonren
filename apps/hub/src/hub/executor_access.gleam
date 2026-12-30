@@ -1,16 +1,18 @@
 //// Authorize the calling lead and the named assignment before revealing any
 //// state, including on a replay. Confirm the database fences under lock.
 
+import api_keys
 import delegation.{type Part, type Split}
 import gleam/bool
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/access
 import hub/claimed_meter
 import hub/context.{type Context, Context}
 import hub/key_session
 import hub/message_intake
+import hub/model_choice
 import hub/person_answers
 import hub/split_guard
 import hub/split_rights
@@ -49,6 +51,7 @@ pub fn target(
   context: Context,
   grant: identity.Grant,
   handle: String,
+  resume: Bool,
 ) -> Result(#(Split, Part), Failure) {
   use lead <- result.try(
     split_rights.lead(context, grant) |> result.map_error(refused),
@@ -95,6 +98,20 @@ pub fn target(
   let address = split_rights.address(part.agent, group.lead_agent)
   use _ <- result.try(case address {
     None -> Ok(Nil)
+    Some(#(scope, name)) if resume ->
+      written_agent.may_use(
+        context,
+        right.person,
+        right.team,
+        scope <> "/" <> name,
+      )
+      |> result.replace(Nil)
+      |> result.map_error(fn(reason) {
+        case reason {
+          written_agent.NotThere -> Denied
+          written_agent.Unknown -> Unavailable
+        }
+      })
     Some(#(scope, name)) ->
       split_rights.check(
         context,
@@ -124,19 +141,15 @@ pub fn lock(
   grant: identity.Grant,
   group: Split,
   part: Part,
+  lock_leads: Bool,
 ) -> Result(Nil, Failure) {
-  use active <- result.try(case access.is_local(group.person) {
-    True -> Ok(True)
-    False ->
-      people.lock_active(tx, group.person)
-      |> person_answers.logged_people
-      |> result.replace_error(Unavailable)
+  use _ <- result.try(lock_owner(tx, group.person))
+  use _ <- result.try(case lock_leads {
+    True -> lock_ancestors(tx, context, grant)
+    False -> Ok(Nil)
   })
-  use <- bool.guard(!active, Error(Denied))
   use _ <- result.try(claim(tx, grant))
-  use _ <- result.try(
-    session_task.lock(tx, part.session_id) |> result.map_error(failed),
-  )
+  use _ <- result.try(lock_session(tx, part.session_id))
   use _ <- result.try(
     delegation.lock_group(tx, group.lead_turn_id, group.call_id)
     |> result.map_error(failed),
@@ -172,7 +185,54 @@ pub fn lock(
   claim(tx, grant)
 }
 
-fn claim(tx: pog.Connection, grant: identity.Grant) -> Result(Nil, Failure) {
+pub fn lock_owner(tx: pog.Connection, person: String) -> Result(Nil, Failure) {
+  // Team keys act through a service principal without a People row. The
+  // delegation authority check locks and validates the actual root payer.
+  use active <- result.try(
+    case
+      access.is_local(person) || result.is_ok(api_keys.key_of_principal(person))
+    {
+      True -> Ok(True)
+      False ->
+        people.lock_active(tx, person)
+        |> person_answers.logged_people
+        |> result.replace_error(Unavailable)
+    },
+  )
+  bool.guard(!active, Error(Denied), fn() { Ok(Nil) })
+}
+
+/// Ancestors can stop while a direct parent still has its claim.
+fn lock_ancestors(
+  tx: pog.Connection,
+  context: Context,
+  grant: identity.Grant,
+) -> Result(Nil, Failure) {
+  let context = Context(..context, database: tx)
+  use #(edges, _) <- result.try(
+    split_guard.ancestry(context, grant.session_id, grant.turn_id)
+    |> result.map_error(failed),
+  )
+  // Follow the same lock order as a lead controlling its own helper.
+  edges
+  |> list.reverse
+  |> list.try_each(fn(edge) {
+    use _ <- result.try(lock_session(tx, edge.lead_session_id))
+    message_intake.admit(tx, edge.lead_session_id) |> result.map_error(Claim)
+  })
+}
+
+pub fn lock_session(
+  tx: pog.Connection,
+  session: String,
+) -> Result(Nil, Failure) {
+  session_task.lock(tx, session) |> result.map_error(failed)
+}
+
+pub fn claim(
+  tx: pog.Connection,
+  grant: identity.Grant,
+) -> Result(Nil, Failure) {
   sessions.lock_claim(tx, grant.session_id, grant.turn_id, grant.claim_number)
   |> result.replace(Nil)
   |> result.map_error(Claim)
@@ -198,15 +258,40 @@ pub fn budget(
   tx: pog.Connection,
   context: Context,
   group: Split,
+  part: Part,
   turn: String,
+  saved: Option(String),
 ) -> Result(Nil, Failure) {
-  let lead = group.lead_turn_id
+  let context = Context(..context, database: tx)
+  use lead <- result.try(
+    split_guard.billed(context, group.lead_session_id, group.lead_turn_id)
+    |> result.replace_error(Unavailable),
+  )
+  use route <- result.try(
+    case saved {
+      Some(_) -> model_choice.for_budget(context, part.session_id, turn, saved)
+      None -> {
+        use name <- result.try(split_guard.lead_model(context, group))
+        model_choice.for_budget(
+          context,
+          group.lead_session_id,
+          group.lead_turn_id,
+          name,
+        )
+      }
+    }
+    |> result.map_error(Claim),
+  )
+  use context <- result.try(option.to_result(
+    route,
+    Refused("the model is no longer available"),
+  ))
   use _ <- result.try(usage.lock_turn(tx, lead) |> result.map_error(failed))
   use #(used, count) <- result.try(
     usage.turn_used(tx, lead, "") |> result.map_error(failed),
   )
   use #(room, requests) <- result.try(
-    claimed_meter.leave(tx, turn, lead, context.route)
+    claimed_meter.leave(tx, turn, lead, context.answer_route)
     |> result.map_error(failed),
   )
   let exhausted = Error(Refused("shared budget exhausted"))

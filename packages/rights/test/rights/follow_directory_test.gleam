@@ -1,18 +1,17 @@
 //// What the company directory changes in the roles of one person. Pure.
 
 import gleam/option.{None, Some}
-import rights/domain.{
-  Company, Gone, Held, Lead, Member, Now, RoleWrite, Team, Wants,
-}
+import rights/domain.{Auditor, Company, Held, Lead, Member, Team}
+import rights/follow_directory/rules.{Gone, Now, RoleWrite, Wants}
 
 const by = "directory"
 
 fn follow(
-  now: List(domain.Now),
-  directory: domain.Directory,
+  now: List(rules.Now),
+  directory: rules.Directory,
   administrators: List(String),
-) -> List(domain.RoleWrite) {
-  domain.follow(now, directory, member: "ann", administrators:, by:)
+) -> List(rules.RoleWrite) {
+  rules.follow(now, directory, member: "ann", administrators:, by:)
 }
 
 pub fn a_new_role_is_written_and_the_higher_of_two_counts_test() -> Nil {
@@ -68,4 +67,19 @@ pub fn the_last_administrator_stays_one_test() -> Nil {
   assert follow(now, Gone, ["ann"]) == []
   assert follow(now, Wants([]), ["ann"]) == []
   assert follow(now, Gone, ["ann", "eve"]) == [RoleWrite(Company, None, 2)]
+}
+
+pub fn a_group_of_auditors_gives_the_role_but_lowers_no_administrator_test() -> Nil {
+  let wants = Wants([Held(Company, Auditor)])
+  assert follow([], wants, ["eve"]) == [RoleWrite(Company, Some(Auditor), 1)]
+  // Of two groups the one of the administrators counts, in any order.
+  let both = [Held(Company, Auditor), Held(Company, Lead)]
+  assert follow([], Wants(both), []) == [RoleWrite(Company, Some(Lead), 1)]
+  assert follow([Now(Company, Some(Lead), "eve", 1)], wants, ["ann", "eve"])
+    == []
+  assert follow([Now(Company, Some(Lead), by, 1)], wants, ["ann", "eve"])
+    == [RoleWrite(Company, Some(Auditor), 2)]
+  assert follow([Now(Company, Some(Lead), by, 1)], wants, ["ann"]) == []
+  assert follow([Now(Company, Some(Auditor), by, 1)], Wants([]), [])
+    == [RoleWrite(Company, None, 2)]
 }

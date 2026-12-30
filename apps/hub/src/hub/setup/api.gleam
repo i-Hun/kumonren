@@ -136,8 +136,9 @@ fn checked(outcome: Result(Nil, flow.Failure)) -> Response {
     Ok(Nil) -> reply.ok([#("ok", json.bool(True))], 200)
     Error(flow.CheckFailed(failure)) ->
       reply.ok([#("ok", json.bool(False)), ..described(failure)], 200)
-    Error(flow.NotNow as failure) | Error(flow.Invalid(_) as failure) ->
-      refuse(failure)
+    Error(flow.NotNow as failure)
+    | Error(flow.Invalid(_) as failure)
+    | Error(flow.Changed as failure) -> refuse(failure)
   }
 }
 
@@ -312,6 +313,7 @@ fn refuse(failure: flow.Failure) -> Response {
   case failure {
     flow.NotNow -> reply.problem("try_again", 503)
     flow.Invalid(name) -> invalid_setting(name)
+    flow.Changed -> reply.problem("setup_changed", 409)
     flow.CheckFailed(failure) ->
       reply.ok(
         [#("error", json.string("check_failed")), ..described(failure)],

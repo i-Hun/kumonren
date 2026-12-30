@@ -30,6 +30,7 @@ pub type Operation {
   Conversations(cursor: Option(String))
   Events(turn: String)
   Read(place: Place)
+  Board(team: Option(String))
   Send(place: Place)
   StopTurn(place: Place, turn: String)
   DecideCard(place: Place, turn: String, card: String)
@@ -45,7 +46,8 @@ pub fn method(operation: Operation) -> Method {
     | Spend
     | Conversations(..)
     | Events(..)
-    | Read(..) -> Get
+    | Read(..)
+    | Board(..) -> Get
     CheckModel
     | Send(..)
     | StopTurn(..)
@@ -76,6 +78,8 @@ pub fn template(operation: Operation) -> String {
     Conversations(..) -> "/api/v1/sessions"
     Events(..) -> "/api/v1/turns/{turn_id}/events"
     Read(place) -> conversation(place)
+    Board(None) -> "/api/v1/board"
+    Board(Some(_)) -> "/api/v1/teams/{team}/board"
     Send(place) -> conversation(place) <> "/messages"
     StopTurn(place, _) -> conversation(place) <> "/turns/{turn_id}/stop"
     DecideCard(place, _, _) ->
@@ -108,11 +112,13 @@ pub fn path(operation: Operation) -> String {
     | SignOut
     | Spend
     | Conversations(None)
+    | Board(None)
     | MachineClaim
     | MachineComplete -> template
     Conversations(Some(cursor)) ->
       template <> "?cursor=" <> uri.percent_encode(cursor)
     Events(turn) -> fill(template, "{turn_id}", turn)
+    Board(Some(team)) -> fill(template, "{team}", team)
     Read(place) | Send(place) -> at(template, place)
     StopTurn(place, turn) -> fill(at(template, place), "{turn_id}", turn)
     DecideCard(place, turn, id) | AnswerQuestion(place, turn, id) ->

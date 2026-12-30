@@ -28,29 +28,37 @@ pub fn claimed_with_headroom(
   route: models.Route,
   payer_headroom_micro: Int,
 ) -> models.Meter {
-  let leave = fn(transaction, billed) {
-    claimed_meter.leave(transaction, grant.turn_id, billed, route)
-  }
   guarded(
     database,
     grant,
     grant,
-    Some(#(grant.turn_id, leave)),
+    Some(headroom(grant.turn_id, route)),
     fn(request) { request.turn_id },
     payer_headroom_micro,
   )
 }
 
-/// The reviewer spends under its own billing turn, but on behalf of this
-/// claim, and counts toward any loop that the claim is working for.
+/// An ordinary review has its own billing turn. For delegated work it shares
+/// the lead's allowance and must leave the same room as other executor work.
 pub fn approver(
   database: pog.Connection,
   grant: identity.Grant,
   billed: String,
+  answer_route: models.Route,
 ) -> models.Meter {
   let reviewer =
     identity.Grant(..grant, agent: "approval", tools: [], claim_number: 0)
-  guarded(database, grant, reviewer, None, fn(_) { billed }, 0)
+  let claimed = case billed == grant.turn_id {
+    True -> None
+    False -> Some(headroom(grant.turn_id, answer_route))
+  }
+  guarded(database, grant, reviewer, claimed, fn(_) { billed }, 0)
+}
+
+fn headroom(turn_id: String, route: models.Route) -> #(String, usage.Headroom) {
+  #(turn_id, fn(transaction, billed) {
+    claimed_meter.leave(transaction, turn_id, billed, route)
+  })
 }
 
 fn guarded(

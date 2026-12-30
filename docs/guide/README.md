@@ -6,6 +6,8 @@ These guides describe the code in this checkout. Published releases may behave d
 - [Object storage](object-storage.md): configure an S3 bucket or directory, move objects and choose a restore destination.
 - [Set up a team](team-setup.md): guide company sign-in, model, spending and installation from the terminal.
 - [Run it](operator.md): sign-in, people, models, tools, limits, backup, upgrade and troubleshooting.
+- [Emergency account](emergency.md): get in when company sign-in does not work.
+- [Secrets in Vault or OpenBao](secrets.md): keep the keys of the installation in your secret store.
 - [Your ChatGPT plan](chatgpt-plan.md): use it instead of an API key, on your own computer.
 - [Web search](web-search.md): switch it on, with SearXNG or Exa.
 - [Browser](browser.md): test forms and take screenshots in the standard sandbox.

@@ -87,7 +87,7 @@ pub fn begin(
   part: Part,
   count: Int,
 ) -> Result(Nil, Failure) {
-  use Nil <- result.try(
+  use _ <- result.try(
     split_rights.resume(context, split, part) |> result.replace_error(Unread),
   )
   let board = board(context, split.person, split.team)
