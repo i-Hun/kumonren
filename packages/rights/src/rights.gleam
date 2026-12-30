@@ -65,8 +65,7 @@ pub type Role {
   Auditor
 }
 
-/// What a person wants to do in a scope. Each action includes the ones before
-/// it.
+/// What a person wants to do in a scope; each includes the ones before it.
 pub type Action {
   /// Find and read what is published, and work with it.
   Use
@@ -149,8 +148,7 @@ pub type Outcome {
 pub type Refusal {
   /// A value refused before it reached a table. The field is named.
   Invalid(field: String)
-  /// There is no such scope, or the person does not belong to it. Never tell
-  /// them which of the two.
+  /// No such scope, or not a member of it. Never tell which of the two.
   NotFound
   /// The person belongs to the scope, but their role does not allow the step.
   Denied
@@ -174,9 +172,7 @@ pub fn postgres(database: pog.Connection) -> Store {
   adapters.postgres(database)
 }
 
-/// The same store inside the open transaction of the caller, so that a person is
-/// shut out and loses their roles at the same moment. After an `Error` the
-/// caller must roll back.
+/// The same store inside the transaction of the caller; roll back on `Error`.
 pub fn in_transaction(transaction: pog.Connection) -> Store {
   adapters.in_transaction(transaction)
 }
@@ -199,9 +195,7 @@ pub fn check(
   |> result.map_error(refusal)
 }
 
-/// For a write in the caller's read-committed transaction. Every role
-/// mutation, including directory removal, takes the company lock. Read
-/// the roles in a separate statement after waiting and hold through commit.
+/// Holds the company lock until the caller's read-committed transaction ends.
 pub fn check_locked(
   transaction: pog.Connection,
   person person: String,
@@ -227,9 +221,7 @@ pub fn require_administrator(
   |> result.map_error(refusal)
 }
 
-/// Every scope in which the person may do this: what the registry and the
-/// skills take as `scopes`. The own scope comes first, then the company, then
-/// the teams by name.
+/// Every scope where the person may do this: own, company, teams by name.
 pub fn scopes(
   store: Store,
   person person: String,
@@ -243,8 +235,7 @@ pub fn scopes(
   |> result.map_error(refusal)
 }
 
-/// Whether there is such a scope. This checks no right: only the installation
-/// itself may call it.
+/// Checks no right: only the installation itself may call it.
 pub fn scope_exists(
   store: Store,
   scope scope: String,
@@ -252,8 +243,7 @@ pub fn scope_exists(
   find_scope_handler.handle(store, scope) |> result.map_error(refusal)
 }
 
-/// The teams in which the person may change roles, and whether they may create
-/// a team.
+/// Teams whose roles the person may change, and whether they may create one.
 pub fn management(
   store: Store,
   person person: String,
@@ -279,9 +269,7 @@ fn names(teams: List(domain.Scope)) -> List(String) {
   }
 }
 
-/// What a person may read of how the company is managed: `company` for an
-/// administrator and an auditor, and the names of the teams. It permits no
-/// change: ask `management` or `require_administrator` for that.
+/// What a person may read of the company's management. Permits no change.
 pub type Review {
   Review(company: Bool, teams: List(String))
 }
@@ -303,12 +291,7 @@ pub fn create_team(
   |> result.map_error(refusal)
 }
 
-/// Gives `member` a role in a team or in `company`, changes it, or takes it
-/// away with `None`. The lead of the scope may do this, and in a team also an
-/// administrator. `seen` is the number of the last change of this member that
-/// the person saw, 0 when there was none.
-///
-/// The caller checks that `member` is a person of this installation.
+/// Gives, changes or, with `None`, takes a role; `seen` is the last change seen.
 pub fn change_role(
   store: Store,
   scope scope: String,
@@ -331,8 +314,7 @@ pub fn change_role(
   |> result.map_error(refusal)
 }
 
-/// Every change of the roles in a scope, by member and number, for whoever may
-/// change them and for an auditor.
+/// Every change of the roles in a scope, for who may change or audit them.
 pub fn list_roles(
   store: Store,
   scope scope: String,
@@ -353,8 +335,7 @@ pub fn list_roles(
   |> result.map_error(refusal)
 }
 
-/// Makes the person an administrator when there is none. This checks no right:
-/// only the installation itself may call it, never a request of a person.
+/// Only while there is no administrator. Checks no right: installation only.
 pub fn first_administrator(
   store: Store,
   person person: String,
@@ -426,9 +407,7 @@ pub fn find_team_session(
   |> result.map_error(refusal)
 }
 
-/// Everything that decides whether work may go on in a session, read at one
-/// moment by one statement. A session that nobody started here belongs to
-/// `otherwise`.
+/// What decides whether work may go on in a session; unstarted: `otherwise`.
 pub fn session_right(
   store: Store,
   session_id session_id: String,
@@ -467,8 +446,7 @@ pub const session_addresses = list_sessions.addresses
 /// Matching team conversations and their owners. Grants no right to read them.
 pub const named_team_sessions = list_sessions.named_team_sessions
 
-/// The name that its owner knows a conversation by, `None` for one without an
-/// owner. Works inside the transaction of the caller too.
+/// Its owner's name for a conversation, `None` without an owner.
 pub fn session_name(
   database: pog.Connection,
   session_id session_id: String,
@@ -477,9 +455,7 @@ pub fn session_name(
   |> result.map_error(refusal)
 }
 
-/// Owner and id of every conversation with an agent of the team `team/<name>`.
-/// This checks no right, and a role in a team opens none of them: it is for
-/// readers of records about them.
+/// Owner and id of every conversation of the team. Checks no right: for records.
 pub fn team_sessions(
   database: pog.Connection,
   scope scope: String,
@@ -488,9 +464,7 @@ pub fn team_sessions(
   |> result.map_error(refusal)
 }
 
-/// Takes every role of a person away, also the one of the last administrator.
-/// Their conversations stay theirs. This checks no right: only the installation
-/// itself may call it. `by` is who the record names.
+/// Takes every role, even the last administrator's. Checks no right.
 pub fn remove_person(
   store: Store,
   member member: String,
@@ -503,8 +477,7 @@ pub fn remove_person(
   |> result.map_error(refusal)
 }
 
-/// The same at the request of the administrator `by`. `Denied` when they are
-/// none any more, `LastAdministrator` when `member` is the only one.
+/// As `remove_person`, asked by the administrator `by`, who stays one.
 pub fn shut_out(
   store: Store,
   member member: String,
@@ -514,12 +487,10 @@ pub fn shut_out(
   |> result.map_error(refusal)
 }
 
-/// For the installation only, these check no right: who has which role now,
-/// and withdrawing or lowering, in a transaction, what a list to keep has not.
+/// For the installation only, without a check: current roles and lowering them.
 pub const current_roles = restore_roles.current
 
-/// Never grants or raises a role. It gets the transaction, the roles to keep
-/// and who the record names.
+/// Never grants or raises a role. Runs in the given transaction.
 pub const limit_roles_in = restore_roles.limit
 
 /// A role that the groups of a company directory give: in `team/<name>` or
@@ -537,9 +508,7 @@ pub type Directory {
   Gone
 }
 
-/// For the installation only, inside the transaction of the caller: this checks
-/// no right. A team that is not there yet is made. The last administrator stays
-/// one in any case.
+/// Installation only, unchecked, in the caller's transaction.
 pub fn follow_directory_in(
   transaction: pog.Connection,
   member member: String,

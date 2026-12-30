@@ -18,7 +18,6 @@ import people
 import person_sessions
 import pog
 import rights
-import wisp
 
 /// Who is written in the record of the rights.
 const installation = "installation"
@@ -53,10 +52,10 @@ pub fn switch(
   use <- bool.guard(!company, Error(NoCompany))
   case on {
     True -> {
-      use enabled <- result.try(enabled(database) |> result.map_error(Rights))
-      use Nil <- result.map(case enabled {
-        True -> Ok(Nil)
-        False -> begin(database)
+      use found <- result.try(grant(database) |> result.map_error(Rights))
+      use Nil <- result.map(case found {
+        Some(_) -> Ok(Nil)
+        None -> begin(database)
       })
       "Emergency access is on. Open /app/?signin=emergency and sign in with KUMONREN_TOKEN. It ends with `emergency off`, or when an administrator signs in with the company."
     }
@@ -76,8 +75,8 @@ fn begin(database: pog.Connection) -> Result(Nil, Failure) {
   |> result.map_error(Rights)
 }
 
-/// The role goes first: a sign-in that ran beside this sees it gone, and the
-/// sessions that are there end for good.
+/// Taking the role away retires the grant, and with it every session that
+/// began under it, also one that is still being made. A later grant is another.
 fn end(database: pog.Connection) -> Result(Nil, Failure) {
   let local = people.local_user.id
   use _ <- result.try(
@@ -92,22 +91,23 @@ fn end(database: pog.Connection) -> Result(Nil, Failure) {
   |> result.map_error(fn(failure) { Sessions(failure.detail) })
 }
 
-/// An administrator from before the company sign-in loses their roles when the
-/// hub of a company starts. One that `emergency on` gave stays.
+/// An administrator from before the company sign-in loses their roles. One that
+/// `emergency on` gave stays.
 pub fn withdraw_left_over(
   database: pog.Connection,
 ) -> Result(Nil, rights.Refusal) {
   let store = rights.postgres(database)
   let local = people.local_user.id
   use administrator <- result.try(person_answers.is_administrator(store, local))
-  use enabled <- result.try(enabled(database))
-  use <- bool.guard(!administrator || enabled, Ok(Nil))
+  use found <- result.try(grant(database))
+  use <- bool.guard(!administrator || found != None, Ok(Nil))
   rights.remove_person(store, member: local, by: installation)
   |> result.replace(Nil)
 }
 
-/// Whether `emergency on` gave the local user the role that they have now.
-fn enabled(database: pog.Connection) -> Result(Bool, rights.Refusal) {
+/// The number of the change by which `emergency on` gave the local user the
+/// role that they have now. No two grants have the same one.
+pub fn grant(database: pog.Connection) -> Result(Option(Int), rights.Refusal) {
   let local = people.local_user.id
   let changes =
     rights.list_roles(
@@ -116,18 +116,25 @@ fn enabled(database: pog.Connection) -> Result(Bool, rights.Refusal) {
       person: local,
     )
   case changes {
-    Ok(changes) -> {
-      let last =
-        list.filter(changes, fn(change) { change.member == local }) |> list.last
-      Ok(case last {
-        Ok(change) ->
-          change.role == Some(rights.Lead)
-          && change.changed_by == emergency_author
-        Error(Nil) -> False
-      })
-    }
+    Ok(changes) ->
+      Ok(
+        case
+          list.filter(changes, fn(change) { change.member == local })
+          |> list.last
+        {
+          Ok(change) ->
+            case
+              change.role == Some(rights.Lead)
+              && change.changed_by == emergency_author
+            {
+              True -> Some(change.number)
+              False -> None
+            }
+          Error(Nil) -> None
+        },
+      )
     // They have no right to see the roles, so none was given them.
-    Error(rights.Denied) -> Ok(False)
+    Error(rights.Denied) -> Ok(None)
     Error(rights.Invalid(_) as refusal)
     | Error(rights.NotFound as refusal)
     | Error(rights.TeamExists as refusal)
@@ -150,59 +157,64 @@ pub fn failure_to_string(failure: Failure) -> String {
 
 /// Whether the local user may sign in at the hub of a company now.
 pub fn is_on(context: Context) -> Result(Bool, people.Refusal) {
-  enabled(context.database)
-  |> result.map_error(fn(refusal) {
-    case refusal == rights.TryAgain {
-      True -> people.TryAgain("rights")
-      False -> people.Failed("rights: " <> string.inspect(refusal))
-    }
-  })
+  granted(context) |> result.map(fn(found) { found != None })
+}
+
+/// `grant` for a request.
+pub fn granted(context: Context) -> Result(Option(Int), people.Refusal) {
+  grant(context.database) |> result.map_error(as_refusal)
+}
+
+/// Before the token or a key lets the local user in at the hub of a company,
+/// what they held from before the company sign-in goes. So nothing inherited
+/// counts from the first request on, whatever the hub did at its start.
+pub fn before_admission(
+  context: Context,
+  person_id: String,
+) -> Result(Nil, people.Refusal) {
+  let local = people.local_user.id
+  use <- bool.guard(context.company == None || person_id != local, Ok(Nil))
+  withdraw_left_over(context.database) |> result.map_error(as_refusal)
+}
+
+fn as_refusal(refusal: rights.Refusal) -> people.Refusal {
+  case refusal == rights.TryAgain {
+    True -> people.TryAgain("rights")
+    False -> people.Failed("rights: " <> string.inspect(refusal))
+  }
 }
 
 /// Who vouches for the session of a browser. Nobody does for the local user, so
-/// at the hub of a company their session holds only while the account is on: it
-/// is asked at every request.
+/// at the hub of a company their session holds only under the grant that it
+/// began with: it is asked at every request.
 pub fn provider(
   context: Context,
   emergency emergency: Bool,
+  cookie cookie: String,
 ) -> Result(Option(people.Provider), people.Refusal) {
   use <- bool.guard(!emergency, Ok(context.company))
-  use on <- result.try(is_on(context))
-  case on {
-    True -> Ok(None)
-    False -> Error(people.NotSignedIn)
+  use found <- result.try(granted(context))
+  case found {
+    None -> Error(people.NotSignedIn)
+    Some(grant) ->
+      case person_sessions.began_under(context.database, cookie:, grant:) {
+        Ok(True) -> Ok(None)
+        Ok(False) -> Error(people.NotSignedIn)
+        Error(failure) -> Error(people.TryAgain(failure.detail))
+      }
   }
 }
 
-/// An administrator has signed in with the company, so the emergency is over. A
-/// failure does not keep them out: the account stays on, and the next sign-in
-/// tries again.
-pub fn end_after_sign_in(database: pog.Connection, person_id: String) -> Nil {
-  let store = rights.postgres(database)
-  let local = people.local_user.id
-  let ended = {
-    use on <- result.try(person_answers.is_administrator(store, local))
-    use administrator <- result.try(person_answers.is_administrator(
-      store,
-      person_id,
-    ))
-    use <- bool.guard(!on || !administrator, Ok(Nil))
-    use _ <- result.try(rights.remove_person(
-      store,
-      member: local,
-      by: installation,
-    ))
-    case person_sessions.end_all(database, local) {
-      Ok(Nil) -> Nil
-      // The next `emergency on` ends them.
-      Error(person_sessions.NotEnded(detail)) ->
-        wisp.log_error("emergency sessions not ended: " <> detail)
-    }
-    Ok(Nil)
-  }
-  case ended {
-    Ok(_) -> Nil
-    Error(refusal) ->
-      wisp.log_error("emergency not ended: " <> string.inspect(refusal))
-  }
+/// An administrator has signed in with the company, so the emergency is over.
+/// The sign-in counts only when it is: a failure is told to them.
+pub fn end_after_sign_in(
+  database: pog.Connection,
+  person_id: String,
+) -> Result(Nil, Failure) {
+  use administrator <- result.try(
+    person_answers.is_administrator(rights.postgres(database), person_id)
+    |> result.map_error(Rights),
+  )
+  use <- bool.guard(!administrator, Ok(Nil))
+  end(database)
 }

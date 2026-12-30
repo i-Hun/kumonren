@@ -18,6 +18,7 @@ import hub/operator
 import hub/router
 import hub/support
 import people
+import person_sessions
 import rights
 import wisp.{type Response}
 import wisp/simulate
@@ -163,20 +164,53 @@ pub fn a_role_from_before_the_company_sign_in_opens_nothing_test() -> Nil {
   switch(context, False)
 }
 
-pub fn an_ended_account_ends_its_sessions_for_good_test() -> Nil {
+pub fn a_later_grant_brings_back_no_session_test() -> Nil {
   use context, _, _ <- with_company
   switch(context, True)
   let browser = entered(context)
+  let assert Ok(Some(first)) = emergency.grant(context.database)
+  // The role goes and no session is deleted, as when the store fails there.
+  let store = rights.postgres(context.database)
+  let assert Ok(Nil) =
+    rights.remove_person(
+      store,
+      member: people.local_user.id,
+      by: "installation",
+    )
+  assert me(context, browser).0 == 401
   switch(context, False)
   switch(context, True)
   assert me(context, browser).0 == 401
-  // One that was made behind `off` is gone by the next `on`.
-  switch(context, False)
+  // One that was still being made when the first grant ended.
   let assert Ok(late) = people.sign_in_local(context.people)
-  switch(context, True)
+  let assert Ok(Nil) =
+    person_sessions.bind(context.database, cookie: late.cookie, grant: first)
   let late = Browser(cookie_name <> late.cookie, "")
   assert me(context, late).0 == 401
+  // And one under no grant opens nothing either.
+  let assert Ok(unbound) = people.sign_in_local(context.people)
+  assert me(context, Browser(cookie_name <> unbound.cookie, "")).0 == 401
+  assert me(context, entered(context)).0 == 200
   switch(context, False)
+}
+
+/// No start of the hub has taken the left over role away yet.
+pub fn the_token_has_no_company_rights_without_a_grant_test() -> Nil {
+  use context, _, id <- with_company
+  switch(context, False)
+  left_over(context, id)
+  let asked = fn() {
+    let answer =
+      simulate.request(Get, "/api/v1/people")
+      |> simulate.header("authorization", "Bearer " <> support.access_token)
+      |> router.handle(context)
+    answer.status
+  }
+  assert asked() == 403
+  switch(context, True)
+  assert asked() == 200
+  switch(context, False)
+  assert asked() == 403
 }
 
 /// The local user as administrator by the word of somebody else than the
