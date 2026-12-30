@@ -25,6 +25,18 @@ pub fn of_person(
   |> result.map_error(storage.failure)
 }
 
+pub fn of_team(
+  database: pog.Connection,
+  person: String,
+  scope: String,
+) -> Result(List(Owned), storage.Failure) {
+  sql.of_team(database, person, scope)
+  |> result.map(fn(found) {
+    list.map(found.rows, fn(row) { #(row.session_id, row.name, row.team) })
+  })
+  |> result.map_error(storage.failure)
+}
+
 /// The owner, team scope (empty for a personal conversation) and local name.
 pub fn addresses(
   database: pog.Connection,

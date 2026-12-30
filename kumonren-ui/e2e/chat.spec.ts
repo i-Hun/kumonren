@@ -282,11 +282,15 @@ test('the agent of a team answers its members', async ({ page }) => {
   await signIn(page)
   await joinNewTeam(page, team)
 
-  await page.goto('/app/')
-  await page.getByRole('combobox', { name: 'Agent', exact: true }).click()
-  await page.getByRole('option', { name: `Team ${team}` }).click()
+  await page.goto(`/app/teams/${team}/conversations/new`)
   await write(page, 'Hello, team')
-  await expect(page).toHaveURL(new RegExp(`/app/t/${team}/[0-9a-f]{32}$`))
+  await expect(page).toHaveURL(new RegExp(`/app/teams/${team}/conversations/c/[0-9a-f]{32}$`))
+  await expect(page.getByText('You wrote: Hello, team')).toBeVisible()
+
+  const name = new URL(page.url()).pathname.split('/').at(-1)
+  const bookmark = `/app/t/${team}/${name}`
+  await page.goto(bookmark)
+  await expect(page).toHaveURL(bookmark)
   await expect(page.getByText('You wrote: Hello, team')).toBeVisible()
 })
 

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import type { Address } from '~/types/chat'
-import { pathOf } from '~/utils/conversationApi'
+import { pathOf, teamConversationPath } from '~/utils/conversationApi'
 import { t } from '~/utils/i18n'
 import { dollars } from '~/utils/money'
 
+const { team = undefined } = defineProps<{ team?: string }>()
 const chat = useChatStore()
 const agents = useAgents()
 // A space in a name: no team can have the value of the personal agent.
@@ -16,7 +17,9 @@ const chosen = computed({
   get: () => chat.nextTeam ?? personal,
   set: (value) => (chat.nextTeam = value === personal ? null : value),
 })
-const address = computed<Address>(() => ({ team: chat.nextTeam, name: chat.nextName }))
+const address = computed<Address>(() =>
+  team ? { team, name: chat.nextFor(team) } : { team: chat.nextTeam, name: chat.nextName },
+)
 const model = computed(() => chat.modelFor(address.value))
 /** A conversation must not start with the stand-in of an installation. */
 const { setup } = useSetup()
@@ -27,9 +30,14 @@ const fixed = computed(
 )
 useHead({ title: () => `${t('chat.newConversation')} · Kumonren` })
 
-// The store gives the next conversation a new name as soon as this one is stored.
+// A send that finishes after leaving this page must not open the old conversation.
+let left = false
+onBeforeUnmount(() => {
+  left = true
+  chat.clearActionProblem()
+})
 async function open(sent: Address) {
-  await navigateTo(pathOf(sent))
+  if (!left) await navigateTo(team ? teamConversationPath(team, sent.name) : pathOf(sent))
 }
 </script>
 
@@ -39,8 +47,8 @@ async function open(sent: Address) {
       <div class="w-full max-w-talk">
         <BrandMark large class="mb-6" />
         <h1 class="text-3xl font-bold text-balance text-highlighted">{{ t('chat.goal') }}</h1>
-        <StartAutonomy v-if="agents" :level="agents.autonomy" :team="chat.nextTeam" class="mt-2" />
-        <SpendWarnings class="mt-4" />
+        <StartAutonomy v-if="agents" :level="agents.autonomy" :team="address.team" class="mt-2" />
+        <SpendWarnings v-if="!team" class="mt-4" />
         <div v-if="unconnected" class="mt-4 space-y-2">
           <p>{{ t('setup.connectHint') }}</p>
           <UButton to="/setup">{{ t('setup.connect') }}</UButton>
@@ -51,12 +59,13 @@ async function open(sent: Address) {
       <div class="max-w-talk">
         <MessageBox
           :address="address"
-          draft="new"
+          :draft="team ? `new/${team}` : 'new'"
+          :scoped="!!team"
           :placeholder="t('chat.describeTask')"
           @sent="open"
         >
           <USelect
-            v-if="choices.length > 1 || chat.nextTeam !== null"
+            v-if="!team && (choices.length > 1 || chat.nextTeam !== null)"
             v-model="chosen"
             :items="choices"
             :disabled="fixed"

@@ -1,15 +1,32 @@
 <script setup lang="ts">
+import { explicitTeam } from '~/utils/teamSpace'
+
 const session = useSessionStore()
 const conversations = useConversationsStore()
-const route = useRoute()
+const route = useRouter().currentRoute
+const team = computed(() => explicitTeam(route.value))
+const { profiles } = useTeamProfiles()
+const canRead = computed(
+  () =>
+    session.status === 'in' &&
+    !!session.person &&
+    (team.value === undefined || profiles.value.some(({ slug }) => slug === team.value)),
+)
 /** On these pages the list of conversations stands beside the page. */
-const talking = computed(() => route.path === '/' || /^\/[ct]\//.test(route.path))
+const talking = computed(
+  () =>
+    route.value.path === '/' ||
+    /^\/[ct]\//.test(route.value.path) ||
+    /^\/teams\/[^/]+\/conversations\/(?:new\/?$|c\/)/.test(route.value.path),
+)
 
 // Here and not in the menu, which is on the page twice.
 watch(
-  () => session.person?.id,
-  (id) => {
-    if (id !== undefined) void conversations.load()
+  [() => session.person?.id, team, canRead],
+  ([id, slug, readable]) => {
+    if (id === undefined && slug === undefined) return
+    conversations.selectScope(slug ?? null, readable)
+    if (readable) void conversations.load()
   },
   { immediate: true },
 )
@@ -20,7 +37,7 @@ watch(
 const visible = ref(document.visibilityState === 'visible')
 function readWhenSeen() {
   visible.value = document.visibilityState === 'visible'
-  if (session.person && visible.value) void conversations.load()
+  if (canRead.value && visible.value) void conversations.load()
 }
 // The list follows the work: often while something runs.
 const runs = computed(() =>
@@ -29,8 +46,8 @@ const runs = computed(() =>
   ),
 )
 useRefreshWhile(
-  () => session.status === 'in' && visible.value,
-  conversations.refresh,
+  () => canRead.value && visible.value,
+  () => conversations.refresh(),
   () => (runs.value ? 3000 : 15_000),
 )
 onMounted(() => document.addEventListener('visibilitychange', readWhenSeen))
@@ -49,7 +66,11 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', readWhenS
       :class="talking && 'lg:grid-cols-[var(--container-list)_minmax(0,1fr)]'"
     >
       <div v-if="talking" class="min-h-0 border-r border-default max-lg:hidden">
-        <ConversationList :key="session.person?.id" class="h-full overflow-y-auto" />
+        <ConversationList
+          :key="`${session.person?.id}/${team ?? ''}`"
+          :team="team"
+          class="h-full overflow-y-auto"
+        />
       </div>
       <slot />
     </div>
