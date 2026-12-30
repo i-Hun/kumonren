@@ -90,6 +90,7 @@ open_bucket() { # SHELL [OLD_]: hub_shell or restored_shell
     export LC_ALL=C
     nl="
 "
+    cr=$(printf "\r")
     prefix=${KUMONREN_S3_PREFIX:-}
     prefix_setting=KUMONREN_S3_PREFIX
     old_url=
@@ -117,18 +118,27 @@ open_bucket() { # SHELL [OLD_]: hub_shell or restored_shell
     # One that stays in the secret store: only the hub reads it.
     scope_names=KUMONREN_S3_
     [ -z "$old_url" ] || scope_names=KUMONREN_S3_OLD_
-    # One reading of the store, so that no old field meets a new one.
-    stored=
+    # One reading of one secret, so that no old field meets a new one.
+    stored= record=
     for key in URL REGION BUCKET ACCESS_KEY SECRET_KEY; do
       name=$scope_names$key
       eval "value=\${$name:-}"
       [ "$key" != URL ] || [ -z "$old_url" ] || value=$old_url
-      case $value in vault:*) stored="$stored $name" ;; esac
+      case $value in
+        vault:*)
+          if [ -n "$record" ] && [ "${value%%#*}" != "$record" ]; then
+            printf "%s has to be in one secret with the rest of its connection\n" "$name" >&2
+            exit 1
+          fi
+          record=${value%%#*}
+          stored="$stored $name" ;;
+      esac
     done
     lines=
     if [ -n "$stored" ]; then
-      lines=$(/app/entrypoint.sh run settings $stored) || exit 1
-      lines="$lines$nl"
+      # The dot keeps the line breaks at the end.
+      lines=$(/app/entrypoint.sh run settings $stored && printf .) || exit 1
+      lines=${lines%.}
     fi
     for key in URL REGION BUCKET ACCESS_KEY SECRET_KEY; do
       name=$scope_names$key
@@ -136,23 +146,29 @@ open_bucket() { # SHELL [OLD_]: hub_shell or restored_shell
       [ "$key" != URL ] || [ -z "$old_url" ] || value=$old_url
       case $value in
         vault:*)
-          value=${lines%%"$nl"*}
-          [ -n "$value" ] || { printf "%s was not read\n" "$name" >&2; exit 1; }
-          lines=${lines#*"$nl"} ;;
-        *"$nl"*)
-          printf "%s holds a line break\n" "$name" >&2
-          exit 1 ;;
+          case $lines in
+            *"$nl"*) value=${lines%%"$nl"*} lines=${lines#*"$nl"} ;;
+            *) value= ;;
+          esac ;;
+      esac
+      case $value in
+        "") printf "%s is missing\n" "$name" >&2; exit 1 ;;
+        *"$nl"* | *"$cr"*) printf "%s holds a line break\n" "$name" >&2; exit 1 ;;
       esac
       printf "%s\n" "$value"
     done
     [ -z "$lines" ] || { echo "more values than settings were read" >&2; exit 1; }
     printf "%s\n" "$prefix" .
   '
-  settings="$("$1" "$script")" || fail "the hub does not tell its bucket"
+  # The x keeps the line breaks at the end: the record ends exactly after its dot.
+  settings="$("$1" "$script" && printf x)" || fail "the hub does not tell its bucket"
+  settings=${settings%x}
   if [ -z "$settings" ]; then
     S3_URL='' S3_OBJECT_URL='' S3_SCOPE=''
     return
   fi
+  [[ $settings == *$'\n.\n' && $settings != *$'\r'* ]] ||
+    fail "the hub tells its bucket in another form"
   {
     IFS= read -r S3_URL
     IFS= read -r S3_REGION
@@ -162,7 +178,7 @@ open_bucket() { # SHELL [OLD_]: hub_shell or restored_shell
     IFS= read -r S3_PREFIX
     IFS= read -r end
     [ "$end" = . ] && ! IFS= read -r end || fail "the hub tells its bucket in another form"
-  } <<<"$settings"
+  } <<<"${settings%$'\n'}"
   scope="$S3_URL"$'\n'"$S3_BUCKET"$'\n'"$S3_PREFIX"
   if [ -n "${2:-}" ] && [ "$scope" = "$S3_SCOPE" ]; then
     S3_URL='' S3_OBJECT_URL='' S3_SCOPE=''

@@ -13,6 +13,7 @@ KUMONREN_MODEL_KEY=vault:secret/data/kumonren/hub#model_key
 It works for every secret of the hub, engine and launcher. Ports, limits and other plain settings stay in the environment.
 
 - The hub, engine and launcher read places when they start, and each operator command reads them again. After you change a secret, restart. Keys of MCP servers are read at each call.
+- Keep the address, region, bucket and keys of one S3 connection that are in the store in one secret. Only then are they of one rotation, and the hub and a backup refuse them otherwise.
 - A place that cannot be read stops the process. The log names the setting and the reason, never a value.
 - Only the environment names a place. `vault:` typed in the web is plain text.
 - Only version 2 of the key-value engine is supported. Passwords that the store itself makes and ends are not.

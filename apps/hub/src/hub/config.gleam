@@ -148,7 +148,9 @@ pub fn variables() -> Dict(String, String) {
 }
 
 fn resolved(environment: Dict(String, String)) -> Result(Get, ConfigError) {
-  secret_store.settings(environment) |> result.map_error(NotRead)
+  objects_setting.one_record(environment)
+  |> result.try(fn(_) { secret_store.settings(environment) })
+  |> result.map_error(NotRead)
 }
 
 fn problem(problem: company.Problem) -> ConfigError {

@@ -451,13 +451,72 @@ open_rejects_an_incomplete_answer() {
   done
 }
 
+backup_rejects_carriage_returns() {
+  local name
+  for name in URL REGION BUCKET ACCESS_KEY SECRET_KEY; do
+    if (
+      eval "export KUMONREN_S3_$name=\"\$KUMONREN_S3_$name\"$'\r'"
+      run backup.sh full
+    ); then
+      fail "backup accepted a carriage return in $name"
+    fi
+    grep -Fq "KUMONREN_S3_$name holds a line break" "$work/result" ||
+      fail "backup did not name the setting: $(<"$work/result")"
+  done
+  [ ! -e "$work/s3/requests" ] || fail 'backup requested S3 with a broken value'
+}
+
+backup_rejects_a_missing_setting() {
+  local name
+  for name in URL REGION BUCKET ACCESS_KEY SECRET_KEY; do
+    for value in unset empty; do
+      if (
+        if [ "$value" = unset ]; then unset "KUMONREN_S3_$name"; else export "KUMONREN_S3_$name="; fi
+        run backup.sh full
+      ); then
+        fail "backup accepted $value $name"
+      fi
+      grep -Fq "KUMONREN_S3_$name is missing" "$work/result" ||
+        fail "backup did not name the setting: $(<"$work/result")"
+    done
+  done
+  [ ! -e "$work/s3/requests" ] || fail 'backup requested S3 without a setting'
+}
+
+# Two secrets can show the same text in two readings and be of two rotations.
+backup_rejects_a_connection_in_two_secrets() {
+  export KUMONREN_S3_ACCESS_KEY=vault:secret/data/s3#access
+  export KUMONREN_S3_SECRET_KEY=vault:secret/data/other#secret
+  if run backup.sh full; then fail 'backup accepted a connection in two secrets'; fi
+  grep -Fq 'KUMONREN_S3_SECRET_KEY has to be in one secret' "$work/result" ||
+    fail "backup did not name the setting: $(<"$work/result")"
+  [ ! -e "$work/s3/requests" ] || fail 'backup requested S3 with a connection in two secrets'
+}
+
+open_rejects_blank_records_at_the_end() {
+  local result="$work/result"
+  # From the settings command.
+  with_stored stored-access stored-secret ''
+  if (open_bucket hub_shell) >"$result" 2>&1; then
+    fail 'a bucket was opened with a blank value more'
+  fi
+  # After the record of the script.
+  with_stored stored-access stored-secret
+  hub_shell() { sh -c "${1//\/app\/entrypoint.sh/$work\/entrypoint}" && echo; }
+  if (open_bucket hub_shell) >"$result" 2>&1; then
+    fail 'a bucket was opened with a blank line after its record'
+  fi
+}
+
 if [ "$#" -eq 0 ]; then
   set -- restore_scope restore_occupied backup_between_prefixes backup_from_root \
     backup_explicit_old_connection backup_legacy_default backup_without_old_source backup_same_scope \
     restore_rejects_invalid_prefix backup_rejects_invalid_old_prefix restore_unconfirmed_emptiness \
     restore_root_accepts_explicit_empty_echoes restore_late_collision \
     compose_copy_omits_old_s3 compose_restore_ignores_legacy_old_s3 \
-    backup_rejects_line_breaks open_reads_stored_settings_at_once open_rejects_an_incomplete_answer
+    backup_rejects_line_breaks open_reads_stored_settings_at_once open_rejects_an_incomplete_answer \
+    backup_rejects_carriage_returns backup_rejects_a_missing_setting \
+    backup_rejects_a_connection_in_two_secrets open_rejects_blank_records_at_the_end
 fi
 for test in "$@"; do
   (export KUMONREN_BACKUP_DIR="$work/backups-$test"; "$test")

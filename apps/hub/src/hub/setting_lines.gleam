@@ -8,6 +8,7 @@ import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import hub/config.{type ConfigError}
+import hub/objects_setting
 import secret_store
 
 /// What the command `settings` writes.
@@ -27,7 +28,9 @@ pub fn read(
       list.contains(names, name) || !string.starts_with(value, "vault:")
     })
   use get <- result.try(
-    secret_store.settings(wanted) |> result.map_error(config.NotRead),
+    objects_setting.one_record(wanted)
+    |> result.try(fn(_) { secret_store.settings(wanted) })
+    |> result.map_error(config.NotRead),
   )
   list.try_map(names, fn(name) {
     case get(name) {
