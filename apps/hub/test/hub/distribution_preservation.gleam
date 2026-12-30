@@ -52,13 +52,13 @@ pub fn seed(database: pog.Connection, owner: String) -> fn() -> Nil {
     mcp_hub.publish_server(catalog, scope, server, body, owner)
   let callback = "https://hub.example.test/connections/callback/" <> server
   let assert Ok(Some(#(attempt, location))) =
-    mcp_hub.person_keys.begin(catalog, [scope], server, owner, callback)
+    mcp_hub.begin_person_sign_in(catalog, [scope], server, owner, callback)
   let assert Ok(address) = uri.parse(location)
   let assert Some(query) = address.query
   let assert Ok(fields) = uri.parse_query(query)
   let assert Ok(state) = list.key_find(fields, "state")
   let assert Ok("connected") =
-    mcp_hub.person_keys.finish(
+    mcp_hub.finish_person_sign_in(
       catalog,
       keys,
       [scope],
@@ -85,7 +85,7 @@ pub fn seed(database: pog.Connection, owner: String) -> fn() -> Nil {
   }
   let credential_state = fn() {
     let assert Ok([saved]) =
-      mcp_hub.person_keys.list(catalog, keys, [scope], owner, fn(_) { Nil })
+      mcp_hub.list_connections(catalog, keys, [scope], owner, fn(_) { Nil })
     let assert Ok([address]) = keys.connected(owner)
     let assert Ok(servers) = mcp_hub.servers_of(catalog, keys, scope)
     let assert Ok(configuration) =

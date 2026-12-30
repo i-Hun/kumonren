@@ -3,6 +3,7 @@
 
 import audit
 import gleam/result
+import pog
 import registry/change_state/sql
 import registry/domain
 import registry/postgres as shared
@@ -50,11 +51,11 @@ pub fn supersede(
   number: Int,
   sha256: String,
   person: String,
-) -> Result(Nil, ports.StoreError) {
+) -> Result(Nil, store_error.StoreError) {
   use versions <- result.try(shared.lock(transaction, target))
   use Nil <- result.try(
     domain.supersede(versions, number, sha256)
-    |> result.map_error(ports.Refused),
+    |> result.map_error(store_error.Refused),
   )
   write(
     transaction,
@@ -75,7 +76,7 @@ fn write(
   person: String,
   transition: #(domain.State, domain.State),
   action: String,
-) -> Result(Nil, ports.StoreError) {
+) -> Result(Nil, store_error.StoreError) {
   let #(from, to) = transition
   use _ <- result.try(
     sql.set_state(
