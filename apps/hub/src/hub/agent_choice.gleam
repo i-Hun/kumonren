@@ -1,6 +1,7 @@
 //// Which written agent a message may name for its conversation.
 
 import api_keys
+import gleam/bool
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/access
@@ -14,6 +15,9 @@ import sessions
 import skill_hub
 import wisp.{type Response}
 
+pub type Keep =
+  fn(pog.Connection, Bool) -> Result(Nil, sessions.Refusal)
+
 /// Checks the agent that a message names, as `scope/name`. `next` gets what
 /// writes it down for the conversation, or nothing when there is nothing to
 /// write.
@@ -21,15 +25,15 @@ pub fn choose(
   context: Context,
   session_id: String,
   wanted: Option(String),
-  next: fn(Option(fn(pog.Connection) -> Result(Nil, sessions.Refusal))) ->
-    Response,
+  next: fn(Option(Keep)) -> Response,
 ) -> Response {
   let choice = case wanted {
     None -> Ok(Same)
     Some(agent) -> named(context, session_id, agent)
   }
   case choice {
-    Ok(New(agent)) -> next(Some(keep(_, session_id, agent)))
+    Ok(New(agent)) ->
+      next(Some(fn(tx, first) { keep(tx, session_id, agent, first) }))
     Ok(Same) -> next(None)
     Ok(Other) -> reply.problem("other_agent", 409)
     Error(NotThere) -> reply.problem("unknown_agent", 404)
@@ -75,7 +79,12 @@ fn keep(
   transaction: pog.Connection,
   session_id: String,
   agent: Address,
+  first: Bool,
 ) -> Result(Nil, sessions.Refusal) {
+  use <- bool.guard(
+    written_agent.is_personal(agent) && !first,
+    Error(sessions.OtherAgent),
+  )
   let Address(scope:, name:) = agent
   case
     skill_hub.choose_agent(transaction, conversation: session_id, scope:, name:)

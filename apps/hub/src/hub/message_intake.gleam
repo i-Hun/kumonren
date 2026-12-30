@@ -14,6 +14,7 @@ import hub/purpose
 import hub/stored_model
 import hub/working_scope
 import identity
+import manual_schedules
 import mattermost_rooms as rooms
 import pog
 import session_queue
@@ -57,7 +58,7 @@ pub type Private {
 pub type Choice {
   Choice(
     model: Selection,
-    agent: Option(fn(pog.Connection) -> Result(Nil, sessions.Refusal)),
+    agent: Option(fn(pog.Connection, Bool) -> Result(Nil, sessions.Refusal)),
     origin: Option(Private),
   )
   Automation(model: Selection)
@@ -108,6 +109,7 @@ pub fn accept(
   let #(messages, turns) = case choice.model {
     SharedThread -> session_queue.inbox(transaction)
     LoopTick(..) -> session_queue.automation_inbox(transaction)
+    Scheduled(_, slot) if slot < 0 -> session_queue.automation_inbox(transaction)
     Operator
     | Interactive(_)
     | Scheduled(..)
@@ -173,7 +175,7 @@ pub fn accept(
     }
   })
   use _ <- result.try(case receipt, agent {
-    sessions.Accepted(..), Some(choose) -> choose(transaction)
+    sessions.Accepted(..), Some(choose) -> choose(transaction, first)
     sessions.Replayed(..), _ | sessions.Accepted(..), None -> Ok(Nil)
   })
   use _ <- result.try(admit(transaction, session_id))
@@ -258,6 +260,15 @@ fn check_work(
     }
     // The report callback records admission under this same lock. A pause or
     // revision can then stop the run only if the inbox transaction did not win.
+    Scheduled(id, slot) if slot < 0 ->
+      still_open(manual_schedules.admit(
+        tx,
+        id,
+        slot,
+        session,
+        receipt.sequence,
+        fresh: receipt == sessions.Accepted(receipt.sequence),
+      ))
     Scheduled(id, slot) -> still_open(triggers.still_due(tx, id, slot))
     LoopTick(id, slot) ->
       still_open(trigger_loops.admit(
@@ -351,6 +362,7 @@ pub fn not_accepted(reason: sessions.Refusal) -> AutomationFailure {
     | sessions.RequestKeyReused
     | sessions.ModelNotSelected
     | sessions.OtherModel
+    | sessions.OtherAgent
     | sessions.ModelUnavailable
     | sessions.TurnIdReused
     | sessions.UnknownMessage

@@ -1,21 +1,15 @@
 //// Completed ticks recover their one paid judgement even at the loop ceiling.
 
-import autonomy_store
 import gleam/erlang/process
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
-import gleam/time/timestamp
-import hub/autonomy
 import hub/context.{type Context, Context}
-import hub/send_support
 import hub/support.{type Turn, Turn}
 import hub/trigger_loop
 import identity
 import models
-import person_autonomy
 import sessions
-import storage
 import trigger_loops
 import triggers
 import usage
@@ -32,7 +26,7 @@ const handshake_ms = 5000
 
 fn with_hub(run: fn(Context) -> Nil) -> Nil {
   use database <- support.with_database
-  let context = Context(..support.hub(database, None), autonomy: autonomy.Full)
+  let context = support.hub(database, None)
   support.drain(context)
   let assert Ok(route) =
     models.route(
@@ -48,44 +42,28 @@ fn with_hub(run: fn(Context) -> Nil) -> Nil {
 fn completed_tick(context: Context) -> #(String, Int, String) {
   let session = support.fresh("judge-recovery")
   let opening = support.claimed(context, session)
-  let assert Ok(Nil) = {
-    use tx <- storage.transaction(context.database, autonomy_store.NotStored)
-    autonomy_store.set_conversation(
-      tx,
-      person: "local",
-      session_id: session,
-      value: Some(person_autonomy.Conversation(
-        person_autonomy.Chosen(person_autonomy.Yolo),
-        None,
-      )),
-    )
-  }
-  let args =
-    json.object([
-      #("action", json.string("add")),
-      #("name", json.string(session)),
-      #("prompt", json.string("Check the order " <> session)),
-      #(
-        "loop",
-        json.object([
-          #("max_ticks", json.int(2)),
-          #("spend_micro", json.int(ceiling)),
-          #("interval_seconds", json.int(interval)),
-          #("stop_condition", json.string("The order is delivered")),
-        ]),
-      ),
-    ])
-  let assert "scheduled, id: " <> id =
-    support.call(context, opening, opening.token, "send", "send", [
-      #("call_id", json.string("schedule-loop")),
-      #("tool", json.string("schedule")),
-      #("arguments", json.string(json.to_string(args))),
-    ])
-    |> send_support.content
   finish(context, opening, "Initial answer")
-  let #(seconds, _) =
-    timestamp.system_time() |> timestamp.to_unix_seconds_and_nanoseconds
-  let now = seconds + 2
+  let id = support.fresh("recovery-loop")
+  let now = context.clock.now()
+  let assert Ok(True) =
+    trigger_loops.create(
+      context.database,
+      id:,
+      person_id: "local",
+      name: session,
+      prompt: "Check the order " <> session,
+      conversation: session,
+      session_id: session,
+      settings: trigger_loops.Settings(
+        2,
+        ceiling,
+        interval,
+        interval,
+        Some("The order is delivered"),
+      ),
+      now:,
+    )
+  let now = now + 2
   trigger_loop.pass(context, now:)
   let assert Ok([_, entry]) =
     sessions.read_session(context.turns, session_id: session)

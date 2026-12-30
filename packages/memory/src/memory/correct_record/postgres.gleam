@@ -20,7 +20,6 @@ pub fn correct(
   use _ <- result.try(
     shared.query(sql.set_text(transaction, named.record_id, text)),
   )
-  use _ <- result.try(shared.mark_changed(transaction, named.record_id))
   shared.log(
     transaction,
     "memory.corrected",

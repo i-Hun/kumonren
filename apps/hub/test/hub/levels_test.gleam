@@ -20,6 +20,7 @@ import hub/openapi.{Text} as doc
 import hub/stuck_support.{type Owner, Owner} as board
 import hub/support.{type Turn}
 import person_autonomy.{type Mode, Full, Limited, Yolo}
+import triggers
 
 fn at(owner: Owner, ceiling: autonomy.Autonomy) -> Owner {
   let context =
@@ -45,13 +46,22 @@ fn waits(
   string.contains(body, "\"waiting\"")
 }
 
-fn schedule_waits(owner: Owner, turn: Turn) -> Bool {
+fn removal_waits(owner: Owner, turn: Turn) -> Bool {
+  let draft =
+    triggers.draft(
+      None,
+      "Look at the disk",
+      "Look at the disk.",
+      None,
+      triggers.once(4_102_444_800),
+      None,
+      triggers.kept,
+    )
+  let assert Ok(id) =
+    triggers.create(owner.context.database, owner.id, draft, now: 0)
   waits(owner, turn, "schedule", [
-    #("action", json.string("add")),
-    #("name", json.string(support.fresh("disk"))),
-    #("prompt", json.string("Look at the disk.")),
-    #("cron", json.string("0 9 * * *")),
-    #("zone", json.string("Europe/Berlin")),
+    #("action", json.string("remove")),
+    #("id", json.string(id)),
   ])
 }
 
@@ -85,10 +95,10 @@ fn tool_ran(owner: Owner, turn: Turn) -> Nil {
   Nil
 }
 
-/// A schedule, a memory and a question to the person, each in a turn of its
+/// A removal, a memory and a question to the person, each in a turn of its
 /// own: a question holds its turn.
 fn asked(owner: Owner, outside: Bool) -> List(Bool) {
-  use waits <- list.map([schedule_waits, memory_waits, question_waits])
+  use waits <- list.map([removal_waits, memory_waits, question_waits])
   let #(_, turn) = board.chat(owner)
   case outside {
     True -> tool_ran(owner, turn)
@@ -145,7 +155,7 @@ pub fn what_went_without_a_question_is_in_the_action_log_test() -> Nil {
   let start = action_log_support.mark(owner.context.database)
   assert !memory_waits(owner, turn)
   tool_ran(owner, turn)
-  assert !schedule_waits(owner, turn)
+  assert !removal_waits(owner, turn)
   let entries =
     action_log_support.after(owner.context.database, start)
     |> action_log_support.named("agent.unasked")

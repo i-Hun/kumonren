@@ -20,7 +20,7 @@ pub fn change_all(
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "insert into memory.index_change (record_id)
-select record_id from memory.record
+select record_id from memory.record where agent is null
 on conflict (record_id) do update set version = default, refused = false;
 "
   |> pog.query
@@ -99,7 +99,7 @@ pub fn finish_build(
   "update memory.index_state
 set stage = 'ready'
 where lease_holder = $1 and engine = $2 and stage = 'filling'
-returning (select count(*) from memory.record) as records;
+returning (select count(*) from memory.record where agent is null) as records;
 "
   |> pog.query
   |> pog.parameter(pog.text(lease_holder))
@@ -134,8 +134,7 @@ pub type ReadChangesRow {
   ReadChangesRow(
     record_id: String,
     version: Int,
-    person: Option(String),
-    team: Option(String),
+    scope: Option(String),
     text: Option(String),
   )
 }
@@ -154,18 +153,18 @@ pub fn read_changes(
   let decoder = {
     use record_id <- decode.field(0, decode.string)
     use version <- decode.field(1, decode.int)
-    use person <- decode.field(2, decode.optional(decode.string))
-    use team <- decode.field(3, decode.optional(decode.string))
-    use text <- decode.field(4, decode.optional(decode.string))
-    decode.success(ReadChangesRow(record_id:, version:, person:, team:, text:))
+    use scope <- decode.field(2, decode.optional(decode.string))
+    use text <- decode.field(3, decode.optional(decode.string))
+    decode.success(ReadChangesRow(record_id:, version:, scope:, text:))
   }
 
   "-- Changes with the records as they are now: first those of deleted records,
 -- however long others wait, then the oldest. A deleted record has no text. One
 -- statement, so a version and its text belong together.
-select change.record_id, change.version, record.person, record.team, record.text
+select change.record_id, change.version, record.scope, record.text
 from memory.index_change as change
 left join memory.record as record on record.record_id = change.record_id
+  and record.agent is null
 where not change.refused
 order by record.record_id is not null, change.version
 limit $1;

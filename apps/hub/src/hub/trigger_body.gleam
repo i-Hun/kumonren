@@ -9,6 +9,7 @@ import gleam/result
 import gleam/string
 import gleam/time/timestamp
 import hub/key_answers
+import manual_schedules
 import triggers
 
 pub type Body {
@@ -103,6 +104,7 @@ pub fn view(trigger: triggers.Trigger) -> Json {
     #("conversation", json.nullable(trigger.conversation, json.string)),
     #("next_at", json.nullable(trigger.next_at, key_answers.time)),
     #("paused", json.bool(trigger.paused)),
+    #("can_run_now", json.bool(manual_schedules.available(trigger))),
     #("script", json.nullable(trigger.script, json.string)),
     #("report", json.string(triggers.report_name(trigger.report))),
     ..list.append(plan, fields)

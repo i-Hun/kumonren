@@ -12781,6 +12781,8 @@ export interface paths {
                                 /** @description Null when nothing is left to start. */
                                 next_at: string | null;
                                 paused: boolean;
+                                /** @description Whether the definition permits an explicit run. */
+                                can_run_now?: boolean;
                                 script: string | null;
                                 cron?: string;
                                 zone?: string;
@@ -13096,6 +13098,15 @@ export interface paths {
                                 planned_at: string;
                                 /** @enum {string} */
                                 state: "due" | "sent" | "refused";
+                                /** @description Present only for an explicit run. */
+                                id?: string;
+                                /** @description Present only for an explicit run. True while its turn can be stopped. */
+                                can_stop?: boolean;
+                                /**
+                                 * @description The state of the opening of an explicit run after admission.
+                                 * @enum {string}
+                                 */
+                                turn_state?: "queued" | "running" | "waiting" | "stopping" | "stopped" | "done" | "failed";
                                 conversation?: string;
                                 /** @description Why it was not sent: stopped, no_answer, person_disabled, not_allowed_while_away, person_not_allowed, not_in_team, no_sandbox, conversation_gone, message_cancelled or not_accepted. */
                                 note?: string;
@@ -13111,7 +13122,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
-                /** @description unknown_trigger */
+                /** @description unknown_trigger, unknown_team */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -13119,7 +13130,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "unknown_trigger";
+                            error: "unknown_trigger" | "unknown_team";
                         };
                     };
                 };
@@ -13128,7 +13139,152 @@ export interface paths {
             };
         };
         put?: never;
-        post?: never;
+        /** Start an explicit run of your saved time-based trigger without changing its future times. Event triggers, bounded conversation loops and paused triggers cannot start this way. The result stays in its conversation. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description A repeat with the same key and text is accepted once. */
+                    "idempotency-key": components["parameters"]["IdempotencyKey"];
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description The id of a trigger. */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Accepted for scheduling. A retry with the same key returns the same run id. */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                /** @description unknown_trigger, unknown_team */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_trigger" | "unknown_team";
+                        };
+                    };
+                };
+                /** @description schedule_paused, event_payload_required, loop_run_not_allowed */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "schedule_paused" | "event_payload_required" | "loop_run_not_allowed";
+                        };
+                    };
+                };
+                /** @description invalid_idempotency_key */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_idempotency_key";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/triggers/{id}/runs/{run_id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop only the turn opened by this explicit run. Queued runs with no turn are not stoppable here. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description The id of a trigger. */
+                    id: string;
+                    /** @description The id of one explicit run of this trigger. */
+                    run_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Stop requested, or the turn is already stopped. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            state: "stopping" | "stopped";
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                /** @description unknown_trigger, unknown_team, unknown_run, unknown_session, unknown_turn */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_trigger" | "unknown_team" | "unknown_run" | "unknown_session" | "unknown_turn";
+                        };
+                    };
+                };
+                /** @description run_not_started, turn_finished */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "run_not_started" | "turn_finished";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -18600,10 +18756,12 @@ export interface components {
         Memory: {
             id: string;
             text: string;
+            /** @description The namespace person/<owner>/<name>, present only for named personal agent memories. */
+            agent?: string;
             origin: {
                 author: string;
                 /**
-                 * @description agent: the personal agent of the author wrote it for them.
+                 * @description agent: a personal agent of the author wrote it for them.
                  * @enum {string}
                  */
                 kind: "person" | "shared" | "agent";
@@ -18627,7 +18785,7 @@ export interface components {
             origin: {
                 author: string;
                 /**
-                 * @description agent: the personal agent of the author wrote it for them.
+                 * @description agent: the default personal agent of the author wrote it for them.
                  * @enum {string}
                  */
                 kind: "person" | "shared" | "agent";

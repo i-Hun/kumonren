@@ -20,6 +20,7 @@ pub type ListOwnRow {
     record_id: String,
     author: String,
     turn_id: Option(String),
+    agent: Option(String),
     text: String,
     created_at: Timestamp,
     updated_at: Timestamp,
@@ -40,20 +41,22 @@ pub fn list_own(
     use record_id <- decode.field(0, decode.string)
     use author <- decode.field(1, decode.string)
     use turn_id <- decode.field(2, decode.optional(decode.string))
-    use text <- decode.field(3, decode.string)
-    use created_at <- decode.field(4, pog.timestamp_decoder())
-    use updated_at <- decode.field(5, pog.timestamp_decoder())
+    use agent <- decode.field(3, decode.optional(decode.string))
+    use text <- decode.field(4, decode.string)
+    use created_at <- decode.field(5, pog.timestamp_decoder())
+    use updated_at <- decode.field(6, pog.timestamp_decoder())
     decode.success(ListOwnRow(
       record_id:,
       author:,
       turn_id:,
+      agent:,
       text:,
       created_at:,
       updated_at:,
     ))
   }
 
-  "select record_id, author, turn_id, text,
+  "select record_id, author, turn_id, agent, text,
   created_at at time zone 'utc' as created_at,
   updated_at at time zone 'utc' as updated_at
 from memory.record
@@ -98,7 +101,7 @@ pub fn next_personal(
 select record_id, text,
        to_char(updated_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') as revision
 from memory.record
-where person = $1 and turn_id is null and record_id !~ '^[0-9a-f]{32}$'
+where person = $1 and agent is null and turn_id is null and record_id !~ '^[0-9a-f]{32}$'
   and (updated_at, record_id) > (coalesce(nullif($2::text, '')::timestamp at time zone 'UTC', '-infinity'::timestamptz), $3::text)
 order by updated_at, record_id limit 1 for share;
 "

@@ -29,6 +29,7 @@ const onCall = {
   may_edit: false,
   retired: false,
 }
+const own = { ...onCall, scope: 'personal/p1', agent: 'personal/p1/notes', name: 'notes' }
 const visible = { ...onCall, may_invoke: false }
 const matrix = json({
   agents: [
@@ -149,24 +150,25 @@ describe('written agents', () => {
     },
   )
 
-  it('sends the first message with the agent that was chosen', async () => {
+  it('sends the first message with the personal agent that was chosen', async () => {
     const path = `/api/v1/sessions/${useChatStore().nextName}/messages`
     const { to } = await hub({
       'GET /api/v1/agents': [catalogue],
-      'GET /api/v1/written-agents': [json({ agents: [onCall] }), json({ agents: [visible] })],
+      'GET /api/v1/written-agents': [
+        json({ agents: [own] }),
+        json({ agents: [{ ...own, may_invoke: false }] }),
+      ],
       [`POST ${path}`]: [refused('unknown_agent', 404)],
     })
     const page = await mountSuspended(NewConversation)
     await flushPromises()
-    writtenSelect(page).vm.$emit('update:modelValue', onCall.agent)
+    writtenSelect(page).vm.$emit('update:modelValue', own.agent)
     await flushPromises()
     await page.get('textarea').setValue('Hello')
     await page.get('form').trigger('submit')
     await flushPromises()
 
-    expect(to('POST', path).map(({ body }) => body)).toEqual([
-      { text: 'Hello', agent: onCall.agent },
-    ])
+    expect(to('POST', path).map(({ body }) => body)).toEqual([{ text: 'Hello', agent: own.agent }])
     expect(page.text()).toContain('There is no such agent, or it is not for you.')
     await page.get('form').trigger('submit')
     await flushPromises()
@@ -188,13 +190,13 @@ describe('written agents', () => {
   })
 
   it.each([null, 'ops'])(
-    'changes and clears the written agent of a %s conversation',
+    'changes and clears the shared written agent of a %s conversation',
     async (team) => {
       const path = `/api/v1${team ? `/teams/${team}` : ''}/sessions/one`
       const read = conversation(done('Ready'))
       const { to } = await hub({
         'GET /api/v1/agents': [catalogue],
-        'GET /api/v1/written-agents': [json({ agents: [onCall] })],
+        'GET /api/v1/written-agents': [json({ agents: team ? [onCall] : [own, onCall] })],
         'GET /api/v1/sessions': [json({ sessions: [], active: [], next_cursor: null })],
         [`GET ${path}`]: [json(read), json({ ...read, agent: onCall.agent }), json(read)],
         [`PUT ${path}/settings`]: [json({})],
@@ -202,13 +204,14 @@ describe('written agents', () => {
       const page = await mountSuspended(ConversationView, {
         props: { address: { team, name: 'one' } },
       })
-      await flushPromises()
-      expect(to('GET', '/api/v1/written-agents')[0]?.query).toEqual(team ? { team } : {})
+      await vi.waitFor(() => expect(writtenSelect(page)).toBeDefined())
       await page.get('textarea').setValue('Keep this')
-      const select = page.findComponent({ name: 'USelect' })
+      const select = writtenSelect(page)
+      expect(select.props('items')).not.toContainEqual({ label: own.name, value: own.agent })
+      if (!team)
+        expect(page.get('footer').text()).toContain('Choose an agent in a new conversation')
       select.vm.$emit('update:modelValue', onCall.agent)
-      await flushPromises()
-      expect(page.get('header').text()).toContain('on-call')
+      await vi.waitFor(() => expect(page.get('header').text()).toContain('on-call'))
       select.vm.$emit('update:modelValue', 'none')
       await flushPromises()
       expect(to('PUT', `${path}/settings`).map(({ body }) => body)).toEqual([
@@ -221,13 +224,12 @@ describe('written agents', () => {
     },
   )
 
-  it('does not clear a missing written agent until asked', async () => {
+  it.each([onCall, own])('does not substitute the default for missing $name', async (agent) => {
     const read = conversation(done('Ready'))
     const { to } = await hub({
       'GET /api/v1/agents': [catalogue],
       'GET /api/v1/written-agents': [json({ agents: [] })],
-      'GET /api/v1/sessions/one': [json({ ...read, agent: onCall.agent })],
-      'PUT /api/v1/sessions/one/settings': [refused('other_agent', 409)],
+      'GET /api/v1/sessions/one': [json({ ...read, agent: agent.agent })],
     })
     const page = await mountSuspended(ConversationView, {
       props: { address: { team: null, name: 'one' } },
@@ -238,23 +240,22 @@ describe('written agents', () => {
     await flushPromises()
     expect(to('POST', '/api/v1/sessions/one/messages')).toEqual([])
     expect(to('PUT', '/api/v1/sessions/one/settings')).toHaveLength(0)
-    expect(page.get('[aria-label="Written agent"]').text()).toContain('on-call')
-    page.findComponent({ name: 'USelect' }).vm.$emit('update:modelValue', 'none')
-    await flushPromises()
-    expect(page.get('[role="alert"]').text()).toContain('agent')
-    expect(page.get('[aria-label="Written agent"]').text()).toContain('on-call')
+    if (agent === own) {
+      expect(writtenSelect(page)).toBeUndefined()
+      expect(page.get('footer a[href]').text()).toContain('Choose an agent in a new conversation')
+    } else expect(page.get('[aria-label="Written agent"]').text()).toContain(agent.name)
     page.unmount()
   })
 
-  it('disables the agent choice and explains why until the turn has stopped', async () => {
+  it('disables the team agent choice and explains why until the turn has stopped', async () => {
     await hub({
       'GET /api/v1/agents': [catalogue],
       'GET /api/v1/written-agents': [json({ agents: [onCall] })],
-      'GET /api/v1/sessions/one': [json(conversation(turn({ state: 'stopping' })))],
+      'GET /api/v1/teams/ops/sessions/one': [json(conversation(turn({ state: 'stopping' })))],
       'GET /api/v1/turns/t1/events': [openStream().answer],
     })
     const page = await mountSuspended(ConversationView, {
-      props: { address: { team: null, name: 'one' } },
+      props: { address: { team: 'ops', name: 'one' } },
     })
     await flushPromises()
     expect(page.get('[aria-label="Written agent"]').attributes('disabled')).toBeDefined()
