@@ -8,7 +8,9 @@ import sys
 import unicodedata
 
 
-IDENTITY = b"Oleg Nagornyy <nagornyy.o@gmail.com>"
+OWNER_EMAILS = (b"nagornyy.o@gmail.com", b"i.hun@ya.ru")
+IDENTITIES = tuple(b"Oleg Nagornyy <" + email + b">" for email in OWNER_EMAILS)
+GITHUB_COMMITTER = b"GitHub <noreply@github.com>"
 OID = re.compile(rb"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 
 AI_TRAILER = re.compile(
@@ -126,7 +128,14 @@ def reserved_path(path, is_tree):
     )
 
 
-def check_commit(oid, base):
+def commit_identity(oid, fields, role):
+    values = fields.get(role, ())
+    if len(values) != 1:
+        raise Rejected(f"{oid}: incorrect {role.decode()} identity")
+    return values[0].rsplit(b" ", 2)[0]
+
+
+def check_commit(oid, base, parent_count):
     raw = git("cat-file", "commit", oid)
     headers, separator, message = raw.partition(b"\n\n")
     if not separator:
@@ -137,10 +146,18 @@ def check_commit(oid, base):
         fields.setdefault(key, []).append(value)
     if base and b"parent" not in fields:
         raise Rejected(f"{oid}: outgoing history contains an unrelated root")
-    for role in (b"author", b"committer"):
-        values = fields.get(role, ())
-        if len(values) != 1 or values[0].rsplit(b" ", 2)[0] != IDENTITY:
-            raise Rejected(f"{oid}: incorrect {role.decode()} identity")
+    author = commit_identity(oid, fields, b"author")
+    committer = commit_identity(oid, fields, b"committer")
+    github_merge = parent_count == 2 and committer == GITHUB_COMMITTER
+    if github_merge:
+        name, _, email = author.partition(b"<")
+        valid_author = name.endswith(b" ") and email[-1:] == b">" and email[:-1] in OWNER_EMAILS
+    else:
+        valid_author = author in IDENTITIES
+    if not valid_author:
+        raise Rejected(f"{oid}: incorrect author identity")
+    if not github_merge and committer not in IDENTITIES:
+        raise Rejected(f"{oid}: incorrect committer identity")
     try:
         encoding = fields.get(b"encoding", [b"utf-8"])[0].decode("ascii")
         text = unicodedata.normalize("NFKC", message.decode(encoding))
@@ -170,11 +187,13 @@ def check_history(args):
         check_ancestor(resolve(args.destination), head, "destination")
 
     exclusions = ("^" + base,) if base is not None else ()
-    commits = git("rev-list", head, *exclusions, "--").splitlines()
-    for oid in commits:
-        if not OID.fullmatch(oid):
+    # With no path filter, Git reports actual parents even across the excluded base.
+    commits = git("rev-list", "--parents", head, *exclusions, "--").splitlines()
+    for row in commits:
+        oids = row.split()
+        if not oids or any(not OID.fullmatch(oid) for oid in oids):
             raise Rejected("could not verify history")
-        check_commit(oid.decode("ascii"), base)
+        check_commit(oids[0].decode("ascii"), base, parent_count=len(oids) - 1)
 
 
 def main():

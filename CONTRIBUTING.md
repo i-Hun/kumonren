@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for helping. Everything in the project is in English: issues, code, comments and documents. Be kind, and discuss the work, not the person.
+Use English for issues, code, comments and docs. Discuss the work, not the person.
 
 ## Ask or report
 
@@ -23,19 +23,19 @@ Ask first before you change `.github/`, the rules in `scripts/` or an applied mi
 
 ## Public history checks
 
-Push to your own fork under your own identity. Maintainers apply accepted changes on a checked branch before landing; the [history workflow](.github/workflows/public-history.yml) checks incoming commits against the repository policy.
+Push to your fork under your own identity. Maintainers apply accepted changes to a checked branch. The [history workflow](.github/workflows/public-history.yml) checks incoming commits.
 
-Authorized writers use `scripts/checked-push.sh` from the root. Both `origin` URLs must be `https://github.com/i-Hun/kumonren` (optional `.git`); redirects are refused. The wrapper will not push `main`, force updates or delete branches. Every outgoing commit must name `Oleg Nagornyy <nagornyy.o@gmail.com>` as author and committer, omit AI attribution and exclude reserved private paths.
+Maintainers run `scripts/checked-push.sh` from the root. Both `origin` URLs must be `https://github.com/i-Hun/kumonren` (optional `.git`), without redirects. The wrapper refuses updates to `main`, force pushes and deletions. Checked commits require the name `Oleg Nagornyy` with `nagornyy.o@gmail.com` or `i.hun@ya.ru` as author and committer, with one exception: a two-parent merge with the exact committer `GitHub <noreply@github.com>` requires either author email but allows any author display name. This checks metadata, not signatures or authenticity. The bans on AI attribution and reserved private paths still apply.
 
-Authorized writers: independently verify the initial public commit supplied at cutover. Set `verified_public_root` to its 40-character lowercase SHA and pin it in each clone:
+Verify the initial public commit independently. Replace the placeholder with its full lowercase SHA:
 
 ```sh
-git config --local kumonren.publicRoot "$verified_public_root"
+git config --local kumonren.publicRoot '<verified-public-root>'
 ```
 
-Never infer the pin from the destination. The wrapper requires fetched `origin/main` to have exactly that root and be an ancestor of the outgoing commit.
+Never infer the pin from the destination. Fetched `origin/main` must have that single root and be an ancestor of the outgoing commit.
 
-For initial publication, create a new root, review the entire snapshot and run `python3 scripts/check_public_history.py --full-history --head <exact-SHA>` before the first push. The scan checks paths and commit metadata, not secrets or content. CI checks pushes and pull requests after publication; it cannot undo exposure.
+Start public history with one new root detached from private history. Before publishing, review all content and scan every commit with `python3 scripts/check_public_history.py --full-history --head <exact-SHA>`. Later CI scans incoming commits. The scanner checks paths and metadata, not file contents.
 
 ## Set up
 

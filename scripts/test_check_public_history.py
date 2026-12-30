@@ -13,6 +13,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 SCANNER = ROOT / "scripts/check_public_history.py"
 OWNER = ("Oleg Nagornyy", "nagornyy.o@gmail.com")
+OWNER_ALTERNATE = ("Oleg Nagornyy", "i.hun@ya.ru")
+GITHUB = ("GitHub", "noreply@github.com")
 
 
 class GitFixture(unittest.TestCase):
@@ -87,6 +89,58 @@ class PublicHistoryTest(GitFixture):
         base = self.commit()
         head = self.commit(base, committer=("oleg Nagornyy", OWNER[1]))
         self.rejects("committer identity", "--base", base, "--head", head)
+
+    def test_accepts_alternate_owner_email(self):
+        base = self.commit()
+        head = self.commit(base, author=OWNER_ALTERNATE, committer=OWNER_ALTERNATE)
+        self.passes("--base", base, "--head", head)
+        merge = self.commit(base, head, author=("i-Hun", OWNER_ALTERNATE[1]), committer=GITHUB)
+        self.passes("--base", base, "--head", merge)
+
+    def test_rejects_other_name_on_ordinary_commit(self):
+        base = self.commit()
+        for email in (OWNER[1], OWNER_ALTERNATE[1]):
+            with self.subTest(email=email):
+                head = self.commit(base, author=("Web Author", email))
+                self.rejects("author identity", "--base", base, "--head", head)
+
+    def test_accepts_two_parent_github_merge(self):
+        base = self.commit()
+        topic = self.commit(base)
+        head = self.commit(base, topic, author=("Web Author", OWNER[1]), committer=GITHUB)
+        self.passes("--base", base, "--head", head)
+        other_merge = self.commit(base, topic, message="Different merge")
+        self.passes("--pull-request", "--base", other_merge, "--head", head)
+
+    def test_github_merge_exception_uses_supplied_parent_count(self):
+        base = self.commit()
+        head = self.commit(base, self.commit(base), committer=GITHUB)
+        # A valid merge object supplies metadata; the caller supplies the authoritative arity.
+        code = ("import sys; from check_public_history import check_commit; "
+                "check_commit(*sys.argv[1:], parent_count=1)")
+        result = subprocess.run(
+            [sys.executable, "-B", "-c", code, head, base], cwd=self.repo,
+            env=self.env | {"PYTHONPATH": str(SCANNER.parent)}, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("incorrect committer identity", result.stderr)
+
+    def test_rejects_invalid_github_merges(self):
+        base = self.commit()
+        parents = (base, self.commit(base), self.commit(base, message="Other topic"))
+        for count, overrides, diagnostic in (
+            (2, {"author": (f"Web Author {OWNER[1]}", "other@example.invalid")}, "author identity"),
+            (2, {"author": (OWNER[0], f"other+{OWNER[1]}")}, "author identity"),
+            (2, {"committer": ("Other", GITHUB[1])}, "committer identity"),
+            (2, {"committer": (GITHUB[0], "other@example.invalid")}, "committer identity"),
+            (1, {}, "committer identity"),
+            (3, {}, "committer identity"),
+            (2, {"paths": ("docs/adr/private.md",)}, "internal path"),
+            (2, {"message": "Merge\n\nCo-authored-by: Claude <bot@example.invalid>"}, "AI attribution"),
+        ):
+            with self.subTest(parents=count, overrides=overrides):
+                head = self.commit(*parents[:count], **({"committer": GITHUB} | overrides))
+                self.rejects(diagnostic, "--base", base, "--head", head)
 
     def test_rejects_attribution(self):
         base = self.commit()
