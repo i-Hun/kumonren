@@ -217,8 +217,9 @@ pub type NotifyExecutorRow {
   NotifyExecutorRow(accepted: Bool)
 }
 
-/// The caller holds the session lock. A waiting lead is still running; never
-/// wake it or fall back to a different turn. A retry advances no sequence.
+/// The caller holds the target session. A completion can reach a waiting lead,
+/// but a peer message requires both claims to be live at this append. Peer
+/// callers already hold both sessions and both turns in their transaction.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -229,24 +230,40 @@ pub fn notify_executor(
   turn_id: String,
   request_key: String,
   body: String,
+  sender_turn_id: String,
+  sender_claim_number: Int,
 ) -> Result(pog.Returned(NotifyExecutorRow), pog.QueryError) {
   let decoder = {
     use accepted <- decode.field(0, decode.bool)
     decode.success(NotifyExecutorRow(accepted:))
   }
 
-  "-- The caller holds the session lock. A waiting lead is still running; never
--- wake it or fall back to a different turn. A retry advances no sequence.
-with lead as (
-  select turn_id from sessions.turn
+  "-- The caller holds the target session. A completion can reach a waiting lead,
+-- but a peer message requires both claims to be live at this append. Peer
+-- callers already hold both sessions and both turns in their transaction.
+with lead as materialized (
+  select turn_id, lease_expires_at from sessions.turn
   where session_id = $1 and turn_id = $2 and state = 'running'
     and stop_requested_at is null
   for update
+), stamped as materialized (
+  select lead.*, clock_timestamp() as checked_at from lead
+), target as (
+  select stamped.turn_id from stamped
+  where $5::text = '' or (
+    stamped.lease_expires_at > stamped.checked_at
+    and exists (
+      select 1 from sessions.turn sender
+      where sender.turn_id = $5 and sender.claim_number = $6
+        and sender.state = 'running' and sender.stop_requested_at is null
+        and sender.lease_expires_at > stamped.checked_at
+    )
+  )
 ), added as (
   insert into sessions.message
     (session_id, sequence, request_key, body, automated, delivery, target_turn_id, turn_only)
-  select s.session_id, s.last_sequence + 1, $3, $4, true, 'current', lead.turn_id, true
-  from sessions.session s cross join lead
+  select s.session_id, s.last_sequence + 1, $3, $4, true, 'current', target.turn_id, true
+  from sessions.session s cross join target
   where s.session_id = $1
   on conflict (session_id, request_key) do nothing
   returning sequence
@@ -260,13 +277,15 @@ select exists (select 1 from advanced) or exists (
   where session_id = $1 and request_key = $3 and body = $4
     and turn_only and target_turn_id = $2
 ) as accepted
-from lead;
+from target;
 "
   |> pog.query
   |> pog.parameter(pog.text(session_id))
   |> pog.parameter(pog.text(turn_id))
   |> pog.parameter(pog.text(request_key))
   |> pog.parameter(pog.text(body))
+  |> pog.parameter(pog.text(sender_turn_id))
+  |> pog.parameter(pog.int(sender_claim_number))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

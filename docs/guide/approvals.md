@@ -20,6 +20,8 @@ Helpers can use a different model, including the original turn's model, but all 
 
 A live lead can use `control_executor` to resume its stopped or completed helper in the same conversation. A completed helper keeps its saved model and agent revision and receives its prior result as untrusted context. Republishing the agent does not change that revision. Resuming starts a new attempt, not a new assignment or a new budget. Before reopening completed work, the hub checks the current depth limit and whether the saved revision is still allowed. It refuses if the time or shared budget has run out.
 
+A live helper can use `message_helper` to send an observation to another live helper working for the same person and original turn. A lead can pass a helper's handle and current attempt ID to its peers; a reply can use the sender address carried with the message. A named agent must list `message_helper` in its tools. Messages appear as quoted, untrusted context in the recipient's existing attempt. They grant no permissions, add no budget, and do not start, wake, or resume work. Old attempts and addresses outside the tree cannot receive messages.
+
 The card shows the payload, not credentials or the receiver's URL. A pending approval from before the hub bound destinations cannot authorize a new dispatch. Start a new call if needed. A change of credentials at the same route is not a change of destination; key checks still apply.
 
 If a send was recorded but its outcome is unknown, [replay](../CODE.md#offline-turn-replay) never sends again. This limits dispatches, not what a remote system does after receiving a request. Check what happened before starting a new call.

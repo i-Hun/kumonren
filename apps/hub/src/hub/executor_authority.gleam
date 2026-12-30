@@ -106,7 +106,7 @@ fn root_session(edges: List(delegation.Split), direct: String) -> String {
   list.fold(edges, direct, fn(_, edge) { edge.lead_session_id })
 }
 
-fn lock_edges(
+pub fn lock_edges(
   tx: pog.Connection,
   edges: List(delegation.Split),
 ) -> Result(Nil, Failure) {
@@ -121,7 +121,7 @@ fn lock_edges(
 
 /// Role and publication writes take other locks in a different order. As
 /// in consultation admission, refuse a contended hold instead of waiting.
-fn hold(
+pub fn hold(
   tx: pog.Connection,
   payer: String,
   targets: List(Option(#(String, String))),
