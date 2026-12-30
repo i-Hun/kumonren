@@ -40,6 +40,10 @@ pub type Reported {
   Reported(name: String, report: domain.Report, team: Option(String))
 }
 
+pub type Manual {
+  Manual(id: String, receipt: Option(#(String, Int)))
+}
+
 /// A run as it is stored. An empty text stands for none.
 pub type Row {
   Row(
@@ -49,6 +53,7 @@ pub type Row {
     conversation: String,
     delivery: String,
     delivery_note: String,
+    manual: Option(Manual),
   )
 }
 
@@ -154,6 +159,16 @@ pub fn history(
     conversation: row.conversation,
     delivery: row.delivery,
     delivery_note: row.delivery_note,
+    manual: case row.slot < 0 {
+      False -> None
+      True -> {
+        let receipt = case row.session_id, row.message_sequence {
+          Some(session), Some(sequence) -> Some(#(session, sequence))
+          _, _ -> None
+        }
+        Some(Manual(int.to_string(row.slot), receipt))
+      }
+    },
   )
 }
 

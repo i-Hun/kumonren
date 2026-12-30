@@ -273,7 +273,7 @@ fn instructions(work: Work) -> String {
 
 fn check_agent(context: Context, lead: Lead, work: Work) -> Result(Nil, Stop) {
   use <- bool.guard(work.agent == "", Ok(Nil))
-  split_rights.check(context, lead.right, lead.agent, work.agent)
+  split_rights.check(context, lead.right, lead.agent, lead.address, work.agent)
   |> result.replace(Nil)
   |> result.map_error(part_error(work, _))
 }

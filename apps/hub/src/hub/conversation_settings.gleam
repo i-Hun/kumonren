@@ -1,6 +1,7 @@
 //// Settings apply to the turns that open after this change commits.
 
 import api_keys
+import gleam/bool
 import gleam/dynamic/decode
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -88,19 +89,25 @@ fn change_agent(
       reply.problem("try_again", 503)
     }),
   )
-  use Nil <- result.try(case key {
-    None -> Ok(Nil)
-    Some(_) -> {
-      use chosen <- result.try(
-        written_agent.of_conversation(context, session_id)
-        |> result.map_error(agent_refused),
-      )
-      case chosen == wanted {
-        True -> Ok(Nil)
-        False -> Error(reply.problem("other_agent", 409))
-      }
-    }
+  use chosen <- result.try(
+    written_agent.chosen(context, session_id) |> result.map_error(agent_refused),
+  )
+  let current = option.map(chosen, fn(one) { one.0 })
+  let named = fn(agent) {
+    option.map(agent, written_agent.is_personal) == Some(True)
+  }
+  let other = Error(reply.problem("other_agent", 409))
+  use proposed <- result.try(case wanted {
+    None -> Ok(None)
+    Some(one) ->
+      written_agent.address(context, one)
+      |> result.map(Some)
+      |> result.map_error(agent_refused)
   })
+  use <- bool.guard(
+    proposed != current && { key != None || named(current) || named(proposed) },
+    other,
+  )
   use agent <- result.try(case wanted {
     None -> Ok(None)
     Some(name) -> {
@@ -119,6 +126,7 @@ fn change_agent(
       Some(#(address.scope, address.name))
     }
   })
+  use <- bool.guard(proposed == current, Ok(Nil))
   skill_hub.replace_agent(context.database, conversation: session_id, agent:)
   |> result.map_error(written_agent.refused)
   |> result.map_error(agent_refused)

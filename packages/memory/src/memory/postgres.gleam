@@ -176,15 +176,6 @@ pub fn lock_own(
   }
 }
 
-/// In the transaction of the change: `update_index` will bring the entry of this
-/// record in the index up to date.
-pub fn mark_changed(
-  transaction: pog.Connection,
-  record_id: String,
-) -> Result(Nil, ports.StoreError) {
-  query(sql.mark_changed(transaction, record_id)) |> result.replace(Nil)
-}
-
 /// The scope of a row. The table allows either a person or a team.
 pub fn owner(
   person: option.Option(String),
