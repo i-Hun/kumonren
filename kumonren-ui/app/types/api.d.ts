@@ -12784,6 +12784,8 @@ export interface paths {
                                 script: string | null;
                                 cron?: string;
                                 zone?: string;
+                                /** @description The displayed definition of a managed cron. Absent for other triggers. */
+                                definition_version?: number;
                                 event?: {
                                     /** @enum {string} */
                                     check: "standard" | "signed" | "token";
@@ -12998,6 +13000,8 @@ export interface paths {
                 content: {
                     "application/json": {
                         paused: boolean;
+                        /** @description To resume a managed cron, send the version of the definition you saw. */
+                        definition_version?: number;
                     };
                 };
             };
@@ -13024,9 +13028,21 @@ export interface paths {
                         };
                     };
                 };
+                /** @description trigger_definition_changed: the version was missing or no longer current; read the schedule before resuming it. never_starts: the plan gives no future time. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "trigger_definition_changed" | "never_starts";
+                        };
+                    };
+                };
                 413: components["responses"]["TooLarge"];
                 415: components["responses"]["UnsupportedType"];
-                /** @description invalid_body, never_starts */
+                /** @description invalid_body */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -13034,7 +13050,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "invalid_body" | "never_starts";
+                            error: "invalid_body";
                         };
                     };
                 };

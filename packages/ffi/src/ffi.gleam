@@ -88,17 +88,15 @@ pub const kept = kept.kept
 /// Sign-in at an OpenID Connect provider through `oidcc`.
 pub const oidc_start = oidc.start
 
-/// Why nothing keeps the settings of the provider. A provider that does not
-/// answer is no such failure: `oidc_start` tries again until it does.
+/// Why provider settings are not kept. No answer is retried, not a failure.
 pub type OidcStartFailure =
   oidc.StartFailure
 
 /// The reason as Erlang wrote it, for the log.
 pub const oidc_start_failure_to_string = oidc.start_failure_to_string
 
-/// One client of the provider that `oidc_start` got under this `name`. The last
-/// three arguments make the caller's own errors: the provider said no, its
-/// answer did not pass a check, or it gave no clear answer.
+/// A client of the named provider. Three callbacks distinguish refusal,
+/// a failed check and an unclear answer.
 pub const oidc_client = oidc.client
 
 /// Where the person signs in. Takes the scopes, the `state` that comes back,
@@ -197,8 +195,7 @@ pub fn call_grpc(
   from state: state,
   with fold: fn(state, BitArray) -> state,
 ) -> Result(state, Failure) {
-  // grpcbox writes to the mailbox of the caller, also after a timeout, so
-  // each call gets a process of its own.
+  // A fresh mailbox isolates grpcbox replies that arrive after a timeout.
   let reply = process.new_subject()
   let caller =
     process.spawn_unlinked(fn() {
@@ -281,9 +278,7 @@ pub type Authorities =
 
 pub const trust = authorities.operations
 
-/// One POST request with `httpc`, the client of Erlang. `gleam_httpc` wraps it
-/// too, but cannot switch off its repeat after a `Retry-After` reply. The request
-/// is sent once, follows no redirect and trusts the authorities of the system.
+/// One `httpc` POST using system trust. No redirects or `Retry-After` retries.
 pub fn http_post(
   url url: String,
   headers headers: List(#(String, String)),
@@ -358,10 +353,9 @@ pub type HttpAnswer(state) {
   HttpStreamed(state)
 }
 
-/// Like `http_post`, but on 200 `fold` gets headers and arbitrary body chunks.
-/// Bytes arriving with headers may wait for the next chunk. Without a length,
-/// the caller must check completeness: a disconnect looks like a normal end.
-/// The process running `fold` is killed soon after timeout.
+/// On 200, folds headers and body chunks (initial bytes may wait for the next
+/// chunk). Without a length, the caller checks completeness: a disconnect may
+/// look normal. The fold process is killed soon after a timeout.
 pub fn http_post_stream(
   url url: String,
   headers headers: List(#(String, String)),
@@ -384,9 +378,8 @@ pub fn http_get_stream(
   from state: state,
   with fold: fn(state, List(#(String, String)), BitArray) -> state,
 ) -> Result(HttpAnswer(state), HttpFailure) {
-  let text = charlist.from_string
-  let request = #(text(url), http_messages.request_headers(headers))
-  http_stream("get", request, timeout_ms, state, fold)
+  #(charlist.from_string(url), http_messages.request_headers(headers))
+  |> http_stream("get", _, timeout_ms, state, fold)
 }
 
 fn http_stream(
@@ -498,9 +491,8 @@ pub type QueuePlan {
   )
 }
 
-/// One kind of job, one at a time on each node. `remaining_ms` gets the
-/// milliseconds since the attempt began and gives what is left; at 0 the job
-/// does not run and the attempt fails.
+/// One job of this kind at a time per node. `remaining_ms` takes elapsed
+/// attempt time; if it returns 0, the attempt fails without running the job.
 pub type Queue {
   Queue(
     name: String,
@@ -528,9 +520,8 @@ pub type QueueStartFailure =
 /// The reason alone, without the name of the instance.
 pub const queue_start_failure_to_string = queue.start_failure_to_string
 
-/// Starts one instance of Oban on the schema `jobs`, linked to the caller. All
-/// nodes give it the same name, and one VM gives each instance its own. Every
-/// name becomes an atom, so names never come from users.
+/// Starts an Oban instance on `jobs`, linked to the caller. Share its name
+/// across nodes, not within a VM. Names become atoms, so never use user input.
 pub fn start_queues(
   instance: String,
   database: QueueDatabase,
@@ -548,7 +539,6 @@ pub const ipv4 = address.ipv4
 
 pub const addresses = address.all
 
-/// Why `download` has no answer.
 pub type DownloadFailure {
   DownloadTooLarge
   DownloadFailed
@@ -561,8 +551,7 @@ pub fn download(
   limit limit: Int,
   timeout_ms timeout_ms: Int,
 ) -> Result(#(Int, BitArray), DownloadFailure) {
-  let reply = download.get(url:, host:, limit:, timeout_ms:)
-  use failure <- result.map_error(reply)
+  use failure <- result.map_error(download.get(url:, host:, limit:, timeout_ms:))
   case failure {
     download.PastLimit -> DownloadTooLarge
     download.NoAnswer -> DownloadFailed
@@ -575,7 +564,6 @@ pub const keyed_request = keyed_get.authorised
 pub type KeyedFailure =
   keyed_get.Failure
 
-/// Why `inflate` has no bytes.
 pub type InflateFailure {
   InflateTooLarge
   /// The stream is broken or cut off.
@@ -588,7 +576,18 @@ pub fn inflate(
   gzip gzip: Bool,
   limit limit: Int,
 ) -> Result(BitArray, InflateFailure) {
-  use failure <- result.map_error(inflate.inflate(bytes, gzip:, limit:))
+  inflate.inflate(bytes, gzip:, limit:) |> result.map_error(inflate_failure)
+}
+
+/// Bounded gzip inflation that requires one complete member and no trailing bytes.
+pub fn inflate_single_gzip(
+  bytes: BitArray,
+  limit: Int,
+) -> Result(BitArray, InflateFailure) {
+  inflate.single_gzip(bytes, limit) |> result.map_error(inflate_failure)
+}
+
+fn inflate_failure(failure: inflate.Failure) -> InflateFailure {
   case failure {
     inflate.PastLimit -> InflateTooLarge
     inflate.Corrupt -> InflateCorrupt
