@@ -13,6 +13,8 @@ import hub/mattermost_shared_support.{type Shared} as chat
 import hub/mattermost_support.{type Person}
 import hub/model_setting
 import hub/model_setting_test
+import hub/replay
+import hub/replay/run
 import hub/support.{type Turn}
 import mattermost_rooms as rooms
 import models
@@ -109,6 +111,105 @@ pub fn only_the_current_shared_claim_can_read_its_journal_test() -> Nil {
   assert read(turn, turn.token, "journal")
     == #(409, "{\"error\":\"claim_lost\"}")
   assert read(next, next.token, "journal") == #(200, expected)
+}
+
+fn opening(
+  profile: String,
+  reports: List(String),
+  tools: List(json.Json),
+) -> List(#(String, json.Json)) {
+  [
+    #("kind", json.string("opening")),
+    #("model", json.string(support.model)),
+    #("profile", json.string(profile)),
+    #("reports", json.array(reports, json.string)),
+    #("tools", json.preprocessed_array(tools)),
+    #("request_limit", json.int(3)),
+    #("context_window", json.int(0)),
+    #("max_output_tokens", json.int(0)),
+  ]
+}
+
+fn opening_tool(name: String, exclusive: Bool) -> json.Json {
+  json.object([
+    #("name", json.string(name)),
+    #("description", json.string("Create a card")),
+    #("parameters", json.string("{\"type\":\"object\"}")),
+    #("exclusive", json.bool(exclusive)),
+  ])
+}
+
+fn write_opening(
+  context: Context,
+  turn: Turn,
+  question: String,
+  fields: List(#(String, json.Json)),
+) -> #(Int, String) {
+  support.call(context, turn, turn.token, "events", "journal-0", [
+    #(
+      "events",
+      history_wire.messages([history.System("Rules"), history.User(question)]),
+    ),
+    #("replay", json.object(fields)),
+  ])
+}
+
+fn replays_the_shared_opening(member: Bool, tools: List(json.Json)) -> Nil {
+  use shared <- chat.shared
+  let person = chat.person(shared, member)
+  let #(_, turn, question) = mention(shared, person)
+  let context = shared.hub.context
+  assert write_opening(context, turn, question, opening("personal", [], tools))
+    == #(200, "{\"state\":\"recorded\"}")
+
+  let assert Ok([batch]) =
+    history.read_batches(context.database, turn_id: turn.id)
+  let assert "v1:" <> stored = batch.replay
+  assert support.text_of(stored, "profile") == "shared"
+  assert replay.check(turn.id, [batch], [], sessions.Stopped)
+    == Ok(run.Interrupted(2))
+}
+
+pub fn a_shared_opening_without_tools_is_saved_and_replayable_test() -> Nil {
+  replays_the_shared_opening(False, [])
+}
+
+pub fn a_shared_opening_with_the_granted_card_tool_is_saved_and_replayable_test() -> Nil {
+  replays_the_shared_opening(True, [opening_tool("create_card", True)])
+}
+
+pub fn a_shared_opening_cannot_claim_other_profiles_reports_or_tools_test() -> Nil {
+  use shared <- chat.shared
+  let #(_, with_card, question) = mention(shared, chat.person(shared, True))
+  let #(_, without_card, other) = mention(shared, chat.person(shared, False))
+  let context = shared.hub.context
+  let card = opening_tool("create_card", True)
+  let valid = opening("personal", [], [card])
+  list.each(
+    [
+      opening("shared", [], [card]),
+      opening("compare_reports", ["a", "b"], [card]),
+      opening("personal", ["a", "b"], [card]),
+      opening("personal", [], []),
+      opening("personal", [], [opening_tool("wiki_read", True)]),
+      opening("personal", [], [card, opening_tool("wiki_read", True)]),
+      opening("personal", [], [card, card]),
+      opening("personal", [], [opening_tool("create_card", False)]),
+      [#("tool_search", json.string("v1")), ..valid],
+      [#("extra", json.string("untrusted")), ..valid],
+      list.filter(valid, fn(field) { field.0 != "model" }),
+    ],
+    fn(fields) {
+      assert write_opening(context, with_card, question, fields)
+        == #(422, "{\"error\":\"invalid_body\"}")
+    },
+  )
+  assert write_opening(context, without_card, other, valid)
+    == #(422, "{\"error\":\"invalid_body\"}")
+  list.each([with_card, without_card], fn(turn) {
+    assert support.call(context, turn, turn.token, "history", "journal", [])
+      == #(200, "{\"entries\":[]}")
+  })
 }
 
 pub fn a_shared_conversation_compacts_with_the_installation_model_test() -> Nil {

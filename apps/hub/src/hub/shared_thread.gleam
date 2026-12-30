@@ -24,9 +24,6 @@ import rights.{type SessionRight}
 import tasks
 import wisp.{type Response}
 
-/// The only tool of such a turn.
-pub const create_card = "create_card"
-
 /// The database did not say whether the thread is still shared.
 pub type Unread {
   Unread
@@ -113,7 +110,7 @@ pub fn or_claim(
             give_up("model_unavailable")
           })
           let tools = case team {
-            Some(_) -> [create_card]
+            Some(_) -> [shared_grant.create_card]
             None -> []
           }
           let grant =

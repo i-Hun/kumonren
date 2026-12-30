@@ -10,6 +10,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/answer
+import hub/shared_grant
 
 /// What one batch of the journal keeps for a replay.
 pub type Input {
@@ -27,6 +28,7 @@ pub type Report {
 type Purpose {
   StoredFacts
   Replayable
+  Claimed(agent: String, tools: List(String))
 }
 
 /// The text to store. An opening that does not fit the claimed turn is refused.
@@ -34,25 +36,29 @@ pub fn metadata(
   model: String,
   agent: String,
   reports: List(String),
+  tools: List(String),
 ) -> Decoder(Option(String)) {
-  use input <- decode.then(decoder(Replayable))
+  use input <- decode.then(decoder(Claimed(agent, tools)))
+  let shared = agent == shared_grant.agent
+  let expected_reports = case shared {
+    True -> []
+    False -> reports
+  }
   case input {
-    Opening(saved, names, _) if saved != model || names != reports ->
+    Opening(saved, names, _) if saved != model || names != expected_reports ->
       decode.failure(None, "the claimed turn")
-    Opening(_, _, _) -> {
-      use profile <- decode.field("profile", decode.string)
-      case profile == agent {
-        True -> encoded()
-        False -> decode.failure(None, "the claimed profile")
-      }
-    }
-    Completion(..) | Reports(_) | Record -> encoded()
+    Opening(..) -> encoded(shared)
+    Completion(..) | Reports(_) | Record -> encoded(False)
   }
 }
 
-fn encoded() -> Decoder(Option(String)) {
-  use tree <- decode.map(answer.tree_decoder())
-  Some("v1:" <> json.to_string(tree))
+fn encoded(shared: Bool) -> Decoder(Option(String)) {
+  use fields <- decode.map(answer.fields_decoder())
+  let fields = case shared {
+    True -> dict.insert(fields, "profile", json.string(shared_grant.agent))
+    False -> fields
+  }
+  Some("v1:" <> json.to_string(answer.object(fields)))
 }
 
 /// Why a stored text cannot be replayed.
@@ -116,22 +122,30 @@ fn decoder(purpose: Purpose) -> Decoder(Input) {
 
 fn opening(purpose: Purpose) -> Decoder(Input) {
   use model <- decode.field("model", decode.string)
-  use profile <- decode.field("profile", decode.string)
+  use profile <- decode.then(opening_profile(purpose))
   use reports <- decode.field("reports", decode.list(decode.string))
-  use tools <- decode.field("tools", decode.list(tool()))
+  let shared = profile == shared_grant.agent
+  use tools <- decode.field("tools", decode.list(tool(shared)))
   use request_limit <- decode.field("request_limit", decode.int)
   use context_window <- decode.field("context_window", decode.int)
   use max_output_tokens <- decode.field("max_output_tokens", decode.int)
-  let names = list.map(tools, fn(tool) { tool.name })
+  let catalog_valid = case profile, reports {
+    profile, [] if profile == shared_grant.agent ->
+      shared_catalog(purpose, tools)
+    "personal", [] | "compare_reports", [_, _] -> {
+      let names = list.map(tools, fn(tool) { tool.name })
+      names != [] && names == list.unique(names)
+    }
+    _, _ -> False
+  }
   let valid =
     string.trim(model) != ""
     && request_limit > 0
     && context_window >= 0
     && max_output_tokens >= 0
-    && names != []
-    && names == list.unique(names)
-  case profile, reports, valid {
-    "personal", [], True | "compare_reports", [_, _], True -> {
+    && catalog_valid
+  case valid {
+    True -> {
       let config =
         agent_loop.turn_config(
           tools:,
@@ -150,25 +164,55 @@ fn opening(purpose: Purpose) -> Decoder(Input) {
           )
           case version, purpose {
             None, StoredFacts -> exact(8, value)
-            Some("v1"), StoredFacts | Some("v1"), Replayable -> exact(9, value)
-            None, Replayable | Some(_), StoredFacts | Some(_), Replayable ->
-              decode.failure(Record, "a supported tool search version")
+            Some("v1"), _ -> exact(9, value)
+            _, _ -> decode.failure(Record, "a supported tool search version")
           }
         }
       }
     }
-    _, _, _ -> decode.failure(Record, "a supported opening")
+    False -> decode.failure(Record, "a supported opening")
   }
 }
 
-fn tool() -> Decoder(agent_loop.TurnTool) {
+fn opening_profile(purpose: Purpose) -> Decoder(String) {
+  use profile <- decode.field("profile", decode.string)
+  case purpose {
+    // Engines without reports write "personal". Only the signed grant can
+    // identify that wire opening as shared; stored openings say so explicitly.
+    Claimed(agent, _) if agent == shared_grant.agent ->
+      case profile {
+        "personal" -> decode.success(shared_grant.agent)
+        _ -> decode.failure(profile, "the shared opening wire profile")
+      }
+    Claimed(agent, _) if profile != agent ->
+      decode.failure(profile, "the claimed profile")
+    _ -> decode.success(profile)
+  }
+}
+
+fn shared_catalog(purpose: Purpose, tools: List(agent_loop.TurnTool)) -> Bool {
+  let allowed = case tools {
+    [] -> True
+    [tool] ->
+      tool.name == shared_grant.create_card && tool.mode != agent_loop.shared
+    _ -> False
+  }
+  allowed
+  && case purpose {
+    Claimed(_, granted) -> list.map(tools, fn(tool) { tool.name }) == granted
+    StoredFacts | Replayable -> True
+  }
+}
+
+fn tool(shared: Bool) -> Decoder(agent_loop.TurnTool) {
   use name <- decode.field("name", decode.string)
   use description <- decode.field("description", decode.string)
   use parameters <- decode.field("parameters", decode.string)
   use exclusive <- decode.field("exclusive", decode.bool)
-  let make = case exclusive {
-    True -> agent_loop.exclusive_tool
-    False -> agent_loop.shared_tool
+  let make = case exclusive, shared {
+    True, True -> agent_loop.recorded_tool
+    True, False -> agent_loop.exclusive_tool
+    False, _ -> agent_loop.shared_tool
   }
   let schema = decode.dict(decode.string, answer.tree_decoder())
   case json.parse(parameters, schema), string.trim(name) {
