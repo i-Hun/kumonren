@@ -24,14 +24,19 @@ pub fn appoint(
   use <- bool.guard(when: outcome == domain.Repeated, return: Ok(outcome))
   use last <- result.try(shared.last_change(transaction, domain.Company, person))
   let seen = option.map(last, fn(last) { last.number }) |> option.unwrap(0)
-  use outcome <- result.try(shared.add_change(
-    transaction,
-    domain.Company,
-    member: person,
-    number: seen + 1,
-    role: Some(domain.Lead),
-    person: records.installation,
-  ))
+  use outcome <- result.try(
+    shared.add_change(
+      transaction,
+      domain.Company,
+      member: person,
+      number: seen + 1,
+      role: Some(domain.Lead),
+      person: case place {
+        domain.First -> records.installation
+        domain.Beside -> records.emergency
+      },
+    ),
+  )
   use _ <- result.map(records.changed(
     transaction,
     records.role_changed,

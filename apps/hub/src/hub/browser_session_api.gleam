@@ -66,6 +66,19 @@ pub fn sign_in(request: Request, context: Context) -> Response {
 
 fn start(request: Request, context: Context) -> Response {
   use signed <- on_success(context, people.sign_in_local(context.people))
+  // `emergency off` may have run meanwhile. It takes the role away before it
+  // ends the sessions, so either it ends this one or this sees the role gone.
+  use open <- on_success(context, case context.company {
+    None -> Ok(True)
+    Some(_) -> emergency.is_on(context)
+  })
+  use <- bool.lazy_guard(!open, fn() {
+    use Nil <- on_success(
+      context,
+      people.sign_out(context.people, cookie: signed.cookie),
+    )
+    reply.problem("company_sign_in", 409)
+  })
   reply.ok(
     [
       #("person", person_json(signed.person)),
