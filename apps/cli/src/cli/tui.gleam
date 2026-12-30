@@ -1,0 +1,346 @@
+//// One process owns the screen and editor. The existing chat runs alongside
+//// it so a slow hub request never holds the terminal open on an interrupt.
+
+import cli/chat
+import cli/chat_screen.{type Display, type Input}
+import cli/exit
+import cli/hub.{type Hub}
+import cli/tui_keys.{type Keys}
+import cli/tui_render.{type Buffer, type Size}
+import ffi
+import gleam/erlang/process.{type Selector, type Subject}
+import gleam/int
+import gleam/io
+import gleam/list
+import gleam/option.{type Option, None, Some}
+import gleam/result
+
+pub const available = ffi.terminal_present
+
+const enter = "\u{1b}[?1049h\u{1b}[?2004h\u{1b}[2J"
+
+const leave = "\u{1b}[?2004l\u{1b}[?1049l"
+
+type Outcome {
+  ChatDone(Result(exit.Code, hub.Failure))
+  TerminalLost
+}
+
+type Event {
+  Output(Display, Subject(Nil))
+  Key(String, Subject(Nil))
+  Paint
+  Resize
+  Done(Outcome)
+}
+
+type Panel {
+  Panel(title: String, rows: List(String))
+}
+
+type State {
+  State(
+    size: Size,
+    title: String,
+    transcript: Buffer,
+    panel: Option(Panel),
+    keys: Keys,
+    notice: String,
+    offset: Int,
+    painting: Bool,
+  )
+}
+
+type Terminal {
+  Terminal(
+    events: Subject(Event),
+    selector: Selector(Event),
+    lines: Subject(Input),
+    dimensions: fn() -> #(Int, Int),
+  )
+}
+
+pub fn run(
+  hub: Hub,
+  team: Option(String),
+  name: Option(String),
+  model: Option(String),
+) -> Result(exit.Code, hub.Failure) {
+  let outcome =
+    ffi.terminal_session(enter, leave, fn(read, dimensions, stop) {
+      run_screen(read, dimensions, stop, fn(terminal) {
+        chat.serve(hub, team, name, model, terminal)
+      })
+    })
+  case outcome {
+    Ok(ChatDone(result)) -> result
+    Ok(TerminalLost) | Error(_) -> {
+      io.println_error("Cannot use the full-screen terminal.")
+      Ok(exit.Refused)
+    }
+  }
+}
+
+fn run_screen(
+  read: fn() -> Result(String, ffi.TerminalFailure),
+  dimensions: fn() -> #(Int, Int),
+  stop: Subject(Nil),
+  chat: fn(chat_screen.Terminal) -> Result(exit.Code, hub.Failure),
+) -> Outcome {
+  let events = process.new_subject()
+  let ready = process.new_subject()
+  let driver =
+    process.spawn_unlinked(fn() {
+      let lines = process.new_subject()
+      process.send(ready, lines)
+      let terminal =
+        chat_screen.Fullscreen(lines, fn(output) {
+          process.call_forever(events, Output(output, _))
+        })
+      process.send(events, Done(ChatDone(chat(terminal))))
+    })
+  let selector =
+    process.new_selector()
+    |> process.select(events)
+    |> process.select_map(stop, fn(_) { Done(ChatDone(Ok(exit.Success))) })
+    |> process.select_specific_monitor(process.monitor(driver), fn(_) {
+      Done(TerminalLost)
+    })
+  let terminal =
+    Terminal(events, selector, process.receive_forever(ready), dimensions)
+  let reader = process.spawn_unlinked(fn() { read_keys(read, events) })
+  let _ = process.send_after(events, 150, Resize)
+  let state =
+    State(
+      measure(terminal),
+      "Opening chat…",
+      tui_render.empty(),
+      None,
+      tui_keys.new(),
+      "",
+      0,
+      False,
+    )
+  let outcome = loop(terminal, schedule(terminal, state))
+  process.kill(reader)
+  process.kill(driver)
+  outcome
+}
+
+fn read_keys(
+  read: fn() -> Result(String, ffi.TerminalFailure),
+  events: Subject(Event),
+) -> Nil {
+  case read() {
+    Ok(key) -> {
+      process.call_forever(events, Key(key, _))
+      read_keys(read, events)
+    }
+    Error(_) -> process.send(events, Done(ChatDone(Ok(exit.Success))))
+  }
+}
+
+fn loop(terminal: Terminal, state: State) -> Outcome {
+  case process.selector_receive_forever(terminal.selector) {
+    Done(outcome) -> outcome
+    Paint ->
+      advance(terminal, repaint(terminal, State(..state, painting: False)))
+    Resize -> {
+      let _ = process.send_after(terminal.events, 150, Resize)
+      advance(terminal, resize(terminal, state))
+    }
+    Output(output, reply) -> {
+      let state = show(state, output)
+      let next = case output {
+        chat_screen.Question(..)
+        | chat_screen.Conversation(..)
+        | chat_screen.ScopeRefused(_) -> repaint(terminal, state)
+        chat_screen.Taken(_) -> Ok(state)
+        chat_screen.Text(_)
+        | chat_screen.Panel(..)
+        | chat_screen.Transcript
+        | chat_screen.QuestionEnded -> Ok(schedule(terminal, state))
+      }
+      process.send(reply, Nil)
+      advance(terminal, next)
+    }
+    Key(key, reply) -> {
+      process.send(reply, Nil)
+      case key {
+        "\u{3}" | "\u{4}" -> ChatDone(Ok(exit.Success))
+        _ -> advance(terminal, edit(terminal, state, key))
+      }
+    }
+  }
+}
+
+fn advance(
+  terminal: Terminal,
+  next: Result(State, ffi.TerminalFailure),
+) -> Outcome {
+  case next {
+    Ok(state) -> loop(terminal, state)
+    Error(_) -> TerminalLost
+  }
+}
+
+fn edit(
+  terminal: Terminal,
+  state: State,
+  key: String,
+) -> Result(State, ffi.TerminalFailure) {
+  use state <- result.map(resize(terminal, state))
+  let #(keys, action) = tui_keys.key(state.keys, key, terminal.lines)
+  let state = State(..state, keys:)
+  let state = case action {
+    tui_keys.Edited -> state
+    tui_keys.Notice(notice) -> State(..state, notice:)
+    tui_keys.Scroll(direction) -> scroll(state, direction)
+  }
+  schedule(terminal, state)
+}
+
+fn resize(
+  terminal: Terminal,
+  state: State,
+) -> Result(State, ffi.TerminalFailure) {
+  let size = measure(terminal)
+  case size == state.size {
+    True -> Ok(state)
+    False -> {
+      use Nil <- result.map(ffi.write_terminal("\u{1b}[2J"))
+      schedule(terminal, State(..state, size:, keys: tui_keys.hide(state.keys)))
+    }
+  }
+}
+
+fn repaint(
+  terminal: Terminal,
+  state: State,
+) -> Result(State, ffi.TerminalFailure) {
+  use state <- result.try(resize(terminal, state))
+  use Nil <- result.map(paint(state))
+  State(
+    ..state,
+    keys: tui_keys.painted(state.keys, tui_render.usable(state.size)),
+  )
+}
+
+fn measure(terminal: Terminal) -> Size {
+  let #(rows, columns) = terminal.dimensions()
+  tui_render.size(rows, columns)
+}
+
+fn schedule(terminal: Terminal, state: State) -> State {
+  case state.painting {
+    True -> state
+    False -> {
+      let _ = process.send_after(terminal.events, 25, Paint)
+      State(..state, painting: True)
+    }
+  }
+}
+
+fn paint(state: State) -> Result(Nil, ffi.TerminalFailure) {
+  let #(title, rows, offset) = case state.panel {
+    None -> #(state.title, tui_render.rows(state.transcript), state.offset)
+    Some(panel) -> {
+      let rows =
+        panel.rows
+        |> list.drop(state.offset)
+        |> list.take(tui_render.page(state.size))
+        |> list.reverse
+      #(panel.title, rows, 0)
+    }
+  }
+  let prompt = case tui_keys.prompt(state.keys), state.notice {
+    "", "" -> "/help for commands; /up and /down scroll"
+    "", notice -> notice
+    prompt, "" -> prompt
+    prompt, notice -> prompt <> " " <> notice
+  }
+  tui_render.frame(
+    state.size,
+    title,
+    rows,
+    offset,
+    prompt,
+    tui_keys.preview(state.keys),
+  )
+  |> ffi.write_terminal
+}
+
+fn show(state: State, display: Display) -> State {
+  case display {
+    chat_screen.Text(text) ->
+      case state.panel {
+        Some(_) -> State(..state, notice: tui_render.clip(text, 120))
+        None ->
+          State(..state, transcript: tui_render.append(state.transcript, text))
+      }
+    chat_screen.Conversation(place, messages) -> {
+      let title =
+        "Conversation: "
+        <> place.name
+        <> case place.team {
+          None -> ""
+          Some(team) -> " [Team: " <> team <> "]"
+        }
+      State(
+        ..state,
+        title:,
+        transcript: list.fold(messages, tui_render.empty(), fn(buffer, text) {
+          tui_render.append(buffer, text <> "\n")
+        }),
+        panel: None,
+        keys: tui_keys.scope_settled(state.keys),
+        notice: "",
+        offset: 0,
+      )
+    }
+    chat_screen.ScopeRefused(text) ->
+      State(
+        ..state,
+        keys: tui_keys.scope_settled(state.keys),
+        panel: None,
+        notice: text,
+        offset: 0,
+      )
+    chat_screen.Panel(title, rows) -> {
+      let rows = rows |> list.take(120) |> list.map(tui_render.clip(_, 512))
+      State(..state, panel: Some(Panel(title, rows)), notice: "", offset: 0)
+    }
+    chat_screen.Transcript -> State(..state, panel: None, notice: "", offset: 0)
+    chat_screen.Question(prompt, answers) ->
+      State(
+        ..state,
+        panel: None,
+        keys: tui_keys.question(state.keys, prompt, answers),
+        notice: "",
+        offset: 0,
+      )
+    chat_screen.QuestionEnded ->
+      State(
+        ..state,
+        keys: tui_keys.question_ended(state.keys),
+        notice: "",
+        offset: 0,
+      )
+    chat_screen.Taken(source) ->
+      State(..state, keys: tui_keys.taken(state.keys, source))
+  }
+}
+
+fn scroll(state: State, direction: Int) -> State {
+  let #(length, direction) = case state.panel {
+    None -> #(list.length(tui_render.rows(state.transcript)), 0 - direction)
+    Some(panel) -> #(list.length(panel.rows), direction)
+  }
+  let offset =
+    int.clamp(
+      state.offset + direction * tui_render.page(state.size),
+      0,
+      int.max(0, length - tui_render.page(state.size)),
+    )
+  State(..state, offset:)
+}
