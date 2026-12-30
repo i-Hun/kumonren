@@ -1,6 +1,7 @@
 //// Adapter from the usage module to the meter port. The slice decides; this
 //// file only converts its types.
 
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
@@ -54,28 +55,69 @@ pub fn guarded_meter(
   refused: fn(String) -> Nil,
   unreturned: fn(String) -> Nil,
 ) -> ports.Meter {
+  guarded_with_cap(
+    database,
+    lock,
+    shares,
+    claimed,
+    admitted,
+    refused,
+    unreturned,
+    fn(_, _) { Ok(Allow([])) },
+  )
+}
+
+/// An added cap can add shares or refuse while committing its own decision.
+/// An error instead rolls back the transaction.
+pub type Decision {
+  Allow(shares: List(String))
+  Deny(code: String)
+}
+
+pub fn guarded_with_cap(
+  database: pog.Connection,
+  lock: fn(pog.Connection) -> Result(Nil, ports.MeterError),
+  shares: fn(pog.Connection) -> Result(List(String), ports.MeterError),
+  claimed: Option(#(String, usage.Headroom)),
+  admitted: fn(pog.Connection) -> Result(Nil, ports.MeterError),
+  refused: fn(String) -> Nil,
+  unreturned: fn(String) -> Nil,
+  check: fn(pog.Connection, ports.Reserve) -> Result(Decision, ports.MeterError),
+) -> ports.Meter {
   let store = usage.postgres(database)
   ports.Meter(
     reserve: fn(request) {
       let outcome = {
         use transaction <- storage.transaction(database, on_failure: failed)
         use _ <- result.try(lock(transaction))
-        use shares <- result.try(shares(transaction))
-        reserve(
-          usage.admission_in(store, transaction, claimed),
-          request,
-          shares,
-        )
+        use decision <- result.try(check(transaction, request))
+        case decision {
+          Deny(code) -> Ok(Some(code))
+          Allow(extra) -> {
+            use shares <- result.try(shares(transaction))
+            reserve(
+              usage.admission_in(store, transaction, claimed),
+              request,
+              list.append(extra, shares),
+            )
+            |> result.replace(None)
+          }
+        }
       }
       case outcome {
-        Error(error) ->
+        Ok(None) -> Ok(Nil)
+        Ok(Some(code)) -> {
+          refused(code)
+          Error(ports.AdmissionDenied(code))
+        }
+        Error(error) -> {
           case cap_code(error) {
             Some(code) -> refused(code)
             None -> Nil
           }
-        Ok(Nil) -> Nil
+          Error(error)
+        }
       }
-      outcome
     },
     mark_sent: fn(id, in_time) {
       let outcome = {
