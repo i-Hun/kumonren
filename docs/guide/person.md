@@ -60,7 +60,7 @@ Skills are instructions for jobs; [the curator](skill-curator.md) tidies them.
 
 Your personal agent can remember facts across conversations. By default it recalls up to 20 records (8,000 characters): word matches first, then recent records. Team agents only read. Saving after outside input needs approval. The report demo has no memory.
 
-In **Memory**, see record sources and search, add, correct or delete your records. **Share** copies a record for team members to see; the sharer and team leads can edit or delete it. **Export** saves the list. Search matches words by default.
+In **Memory**, search, add, correct or delete your records and see their sources. **Share** copies a record for team members; the sharer and team leads can edit or delete it. **Export** saves the list. See [how search works](memory.md).
 
 ## Your cards
 

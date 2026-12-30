@@ -1,23 +1,16 @@
-# The search in memory records, with Hindsight as its engine unless you choose
-# PostgreSQL. Put both of these into deploy/compose/.env and run ./up.sh:
+# Semantic search with a local Hindsight server by default. Put both of these
+# into deploy/compose/.env and run ./up.sh:
 #   COMPOSE_FILE=compose.yaml:memory.yaml
 #   KUMONREN_HINDSIGHT_KEY=a random value of at least 32 characters
 # The key is used for nothing else. Without the first line the hub has a key and
 # no address, and does not start. PostgreSQL holds the records. The index here is
 # made from them, and the hub builds it.
 #
-# The other engine is `postgres`: the hub keeps the index in its own database
-# and asks the two model servers itself. To switch, set
-# KUMONREN_MEMORY_ENGINE=postgres (or hindsight again) in .env, then
-#   docker compose up -d hub
-#   docker compose exec hub /app/entrypoint.sh run rebuild-memory-index
-# Until that has ended nobody searches. After a switch to postgres the command
-# also empties the index of Hindsight: keep this file, the key and that server
-# until it has said so. If it warns instead, do as it says. This file still asks
-# for the key then, and `up` and ./up.sh start the server again. After the
-# command you may remove it and its index:
-#   docker compose rm --stop --force hindsight
-#   docker volume rm kumonren_memory-index
+# Set KUMONREN_MEMORY_ENGINE=hindsight-personal for personal-only semantic
+# search, or postgres to keep the semantic index in the hub database. For
+# switching engines and erasing old banks, see docs/guide/memory.md. For a
+# hosted provider set the URL and key in the base Compose file's environment
+# without this overlay, which points the hub at the local server.
 #
 # The two model servers have no authentication. They publish no port, so only
 # the containers in their networks reach them. Keep it so.

@@ -52,6 +52,22 @@ pub fn an_address_chooses_hindsight_test() -> Nil {
     == chosen
 }
 
+pub fn personal_hindsight_requires_explicit_opt_in_test() -> Nil {
+  let credentials = [#(url, address), #(key, secret)]
+  let personal = #(engine, "hindsight-personal")
+  let assert Ok(Some(chosen)) = read([personal, ..credentials])
+  assert read(credentials) != Ok(Some(chosen))
+  assert read([personal]) == Error(Missing(url))
+  assert read([personal, #(url, address)]) == Error(Missing(key))
+  assert read([personal, #(url, address), #(key, "short")])
+    == Error(Invalid(key))
+  assert memory_setting.others(
+      support.reader(dict.from_list(credentials)),
+      chosen,
+    )
+    == []
+}
+
 /// Half of the settings would leave the hub without a search in silence.
 pub fn a_part_of_the_settings_stops_the_hub_test() -> Nil {
   assert read([#(engine, "hindsight")]) == Error(Missing(url))

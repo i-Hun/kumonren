@@ -18,6 +18,7 @@ type Get =
 /// The chosen engine and how to reach it.
 pub type Setting {
   Hindsight(url: String, key: String)
+  HindsightPersonal(url: String, key: String)
   /// The PostgreSQL of the hub, with the two model servers.
   Postgres(embeddings_url: String, reranker_url: String)
 }
@@ -57,7 +58,7 @@ const other_secrets = [
 /// The longest that a person waits for the engine.
 const search_timeout_ms = 10_000
 
-/// Nothing set means no search. With a part of the settings of the chosen engine
+/// Nothing set means word search. With a part of the settings of the chosen engine
 /// the hub does not start. The addresses of the models may stay set for another
 /// engine, so that one setting changes it. An empty value counts as not set,
 /// because Compose passes those.
@@ -80,27 +81,31 @@ pub fn read(get: Get) -> Result(Option(Setting), Problem) {
         embeddings, reranker -> Ok(Some(Postgres(embeddings, reranker)))
       }
     "", "" if key == "" -> Ok(None)
-    "", _ | "hindsight", _ -> hindsight(value) |> result.map(Some)
+    "", _ | "hindsight", _ -> hindsight(value, Hindsight) |> result.map(Some)
+    "hindsight-personal", _ ->
+      hindsight(value, HindsightPersonal) |> result.map(Some)
     _, _ -> Error(Invalid(engine_name))
   }
 }
 
-/// The engines that the settings still reach besides the chosen one, for the
-/// command to clear: one holds texts until it is. `Error`: set, but wrong. The
-/// vectors of `postgres` are not named, every build empties them.
+/// Keeps the legacy cleanup when switching to Postgres. Shared credentials do
+/// not establish that another bank was used; personal bank cleanup is explicit.
 pub fn others(get: Get, chosen: Setting) -> List(Result(Setting, Problem)) {
   let value = value(get, _)
   case chosen {
-    Hindsight(..) -> []
+    Hindsight(..) | HindsightPersonal(..) -> []
     Postgres(..) ->
       case value(url_name), value(key_name) {
         "", "" -> []
-        _, _ -> [hindsight(value)]
+        _, _ -> [hindsight(value, Hindsight)]
       }
   }
 }
 
-fn hindsight(value: fn(String) -> String) -> Result(Setting, Problem) {
+fn hindsight(
+  value: fn(String) -> String,
+  choose: fn(String, String) -> Setting,
+) -> Result(Setting, Problem) {
   let url = value(url_name)
   let key = value(key_name)
   use <- bool.guard(when: url == "", return: Error(Missing(url_name)))
@@ -111,7 +116,7 @@ fn hindsight(value: fn(String) -> String) -> Result(Setting, Problem) {
     list.any(other_secrets, fn(name) { value(name) == key })
     || list.any(prefixes, fn(prefix) { value(prefix <> "MODEL_KEY") == key })
   case is_key(key) && !shared {
-    True -> Ok(Hindsight(url:, key:))
+    True -> Ok(choose(url, key))
     False -> Error(Invalid(key_name))
   }
 }
@@ -160,6 +165,8 @@ pub fn engine(setting: Setting, database: pog.Connection) -> memory.Engine {
   case setting {
     Hindsight(url:, key:) ->
       memory.hindsight(url:, key:, timeout_ms: search_timeout_ms)
+    HindsightPersonal(url:, key:) ->
+      memory.hindsight_personal(url:, key:, timeout_ms: search_timeout_ms)
     Postgres(embeddings_url:, reranker_url:) ->
       memory.postgres_engine(
         database,

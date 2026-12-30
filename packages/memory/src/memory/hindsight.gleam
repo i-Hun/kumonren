@@ -9,10 +9,11 @@ import gleam/int
 import gleam/json.{type Json}
 import gleam/list
 import gleam/result
+import memory/domain
 import memory/ports
 
-/// Deleted and made anew by a build, so nothing else may be kept in it.
-const bank = "/v1/default/banks/kumonren"
+/// Each mode owns its bank. A build deletes and makes only that bank anew.
+const bank_prefix = "/v1/default/banks/kumonren"
 
 /// The longest that a call takes which changes the index, half of the lease.
 const change_timeout_ms = 60_000
@@ -21,16 +22,22 @@ const change_timeout_ms = 60_000
 pub fn engine(
   url url: String,
   key key: String,
+  audience audience: ports.Audience,
   timeout_ms timeout_ms: Int,
 ) -> ports.Engine {
+  let #(name, bank) = case audience {
+    ports.AllRecords -> #("hindsight", bank_prefix)
+    ports.PersonalRecords -> #("hindsight-personal", bank_prefix <> "-personal")
+  }
   let server =
-    Server(url: url <> bank, headers: [
+    Server(url: url <> bank, audience:, headers: [
       #("authorization", "Bearer " <> key),
       // A reused connection lets the client send a request a second time.
       #("connection", "close"),
     ])
   ports.Engine(
-    name: "hindsight",
+    name:,
+    audience:,
     put: put(server, _),
     remove: fn(ids) {
       remove(server, ids, ffi.monotonic_ms() + change_timeout_ms)
@@ -41,7 +48,11 @@ pub fn engine(
 }
 
 type Server {
-  Server(url: String, headers: List(#(String, String)))
+  Server(
+    url: String,
+    audience: ports.Audience,
+    headers: List(#(String, String)),
+  )
 }
 
 fn put(
@@ -49,6 +60,13 @@ fn put(
   documents: List(ports.Document),
 ) -> Result(Nil, ports.EngineError) {
   use <- bool.guard(when: documents == [], return: Ok(Nil))
+  use <- bool.guard(
+    when: server.audience == ports.PersonalRecords
+      && !list.all(documents, fn(document) {
+      domain.is_person_scope(document.scope)
+    }),
+    return: Error(ports.EngineDefect("put: expected only personal scopes")),
+  )
   let item = fn(document: ports.Document) {
     json.object([
       #("content", json.string(document.text)),
@@ -142,6 +160,11 @@ fn search(
   query: ports.Query,
   timeout_ms: Int,
 ) -> Result(List(String), ports.EngineError) {
+  use <- bool.guard(
+    when: server.audience == ports.PersonalRecords
+      && !single_person(query.scopes),
+    return: Error(ports.EngineDefect("search: expected one personal scope")),
+  )
   // An empty list of tags would mean the records of everybody.
   use <- bool.guard(when: query.scopes == [], return: Ok([]))
   use #(status, body) <- result.try(post(
@@ -172,6 +195,13 @@ fn search(
         "search: the index is gone, run rebuild-memory-index",
       ))
     _ -> refused("search", status)
+  }
+}
+
+fn single_person(scopes: List(String)) -> Bool {
+  case scopes {
+    [scope] -> domain.is_person_scope(scope)
+    _ -> False
   }
 }
 
