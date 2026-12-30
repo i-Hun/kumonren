@@ -83,8 +83,9 @@ stop_woken() {
 }
 
 # The record of a connection as the hub tells it, checked, in `record`. With OLD_
-# the previous one, and then nothing when there is none.
-read_bucket() { # SHELL [OLD_]: hub_shell or restored_shell
+# the previous one, and then nothing when there is none. A previous scope of the
+# CURRENT connection is made of that record: its settings are read once.
+read_bucket() { # SHELL [OLD_ CURRENT]: hub_shell or restored_shell
   local script
   # shellcheck disable=SC2016 # these settings belong to the hub's shell
   script="old=${2:+yes}"'
@@ -92,22 +93,23 @@ read_bucket() { # SHELL [OLD_]: hub_shell or restored_shell
     nl="
 "
     cr=$(printf "\r")
+    case ${KUMONREN_S3_DEFAULT_OLD_URL:-} in
+      vault:*)
+        printf "%s has to be written out\n" KUMONREN_S3_DEFAULT_OLD_URL >&2
+        exit 1 ;;
+    esac
     prefix=${KUMONREN_S3_PREFIX:-}
     prefix_setting=KUMONREN_S3_PREFIX
     old_url=
+    same=
     if [ -n "$old" ]; then
       if [ -n "${KUMONREN_S3_OLD_URL:-}" ]; then
         old_url=$KUMONREN_S3_OLD_URL
       elif [ "${KUMONREN_S3_OLD_PREFIX+x}" ]; then
-        : # Same connection, including when the old scope is the root.
+        same=yes # Same connection, including when the old scope is the root.
       elif [ ! "${KUMONREN_S3_OLD_URL+x}" ] && [ -z "$prefix" ]; then
         old_url=${KUMONREN_S3_DEFAULT_OLD_URL:-}
         [ -n "$old_url" ] || exit 0
-        case $old_url in
-          vault:*)
-            printf "%s has to be written out\n" KUMONREN_S3_DEFAULT_OLD_URL >&2
-            exit 1 ;;
-        esac
       else
         exit 0
       fi
@@ -121,6 +123,7 @@ read_bucket() { # SHELL [OLD_]: hub_shell or restored_shell
           exit 1 ;;
       esac
     fi
+    [ -z "$same" ] || { printf "same\n%s\n.\n" "$prefix"; exit 0; }
     # One that stays in the secret store: only the hub reads it.
     scope_names=KUMONREN_S3_
     [ -z "$old_url" ] || scope_names=KUMONREN_S3_OLD_
@@ -142,10 +145,11 @@ read_bucket() { # SHELL [OLD_]: hub_shell or restored_shell
     done
     lines=
     if [ -n "$stored" ]; then
-      # The dot keeps the line breaks at the end and says that the command did
-      # its work. The shell would drop a zero byte: it becomes a refused return.
-      lines=$({ /app/entrypoint.sh run settings $stored && printf .; } | tr "\000" "\r")
-      case $lines in *"$nl".) lines=${lines%.} ;; *) exit 1 ;; esac
+      # The status of the command follows what it writes, and its dot keeps the
+      # line breaks at the end. The shell would drop a zero byte: it becomes a
+      # refused return.
+      lines=$({ /app/entrypoint.sh run settings $stored; printf "%s." "$?"; } | tr "\000" "\r")
+      case $lines in *"$nl"0.) lines=${lines%0.} ;; *) exit 1 ;; esac
     fi
     for key in URL REGION BUCKET ACCESS_KEY SECRET_KEY; do
       name=$scope_names$key
@@ -174,11 +178,16 @@ read_bucket() { # SHELL [OLD_]: hub_shell or restored_shell
   record=${record%x}
   # Only a previous connection may be absent.
   [ -n "$record" ] || [ -z "${2:-}" ] || return 0
-  (parse_record "$record") || exit 1
+  if [[ -n ${2:-} && $record == same$'\n'* ]]; then
+    [ -n "${3:-}" ] || fail "the hub tells its bucket in another form"
+    # The current record without its prefix, and the old prefix in its place.
+    record="${3%$'\n'*$'\n.\n'}"$'\n'"${record#same$'\n'}"
+  fi
+  (parse_record "$record" "${2:-}") || exit 1
 }
 
 # Sets the S3_ variables from a record, all of it or nothing to go on with.
-parse_record() { # RECORD
+parse_record() { # RECORD [OLD_]
   local end
   [[ $1 == *$'\n.\n' && $1 != *$'\r'* ]] || fail "the hub tells its bucket in another form"
   {
@@ -193,6 +202,24 @@ parse_record() { # RECORD
   } <<<"${1%$'\n'}"
   [[ -n $S3_URL && -n $S3_REGION && -n $S3_BUCKET && -n $S3_ACCESS_KEY && -n $S3_SECRET_KEY ]] ||
     fail "the hub tells its bucket without all of its settings"
+  check_connection "${2:-}"
+}
+
+# The rules of the hub, packages/objects: what it would not use, neither do we.
+check_connection() { # [OLD_]
+  local LC_ALL=C name='^[A-Za-z0-9._-]+$' segment segments
+  local address='^[Hh][Tt][Tt][Pp][Ss]?://(\[[0-9A-Fa-f:.]+\]|[^][/?#@:]+)(:[0-9]*)?$'
+  [[ $S3_URL =~ $address ]] || fail "KUMONREN_S3_${1}URL is not the address of a server"
+  [[ $S3_REGION =~ $name ]] || fail "KUMONREN_S3_${1}REGION is not a name"
+  [[ $S3_BUCKET =~ $name ]] || fail "KUMONREN_S3_${1}BUCKET is not a name"
+  [[ $S3_ACCESS_KEY =~ $name ]] || fail "KUMONREN_S3_${1}ACCESS_KEY is not a name"
+  [ -n "$S3_PREFIX" ] || return 0
+  IFS=/ read -r -a segments <<<"$S3_PREFIX/."
+  unset 'segments[-1]'
+  for segment in "${segments[@]}"; do
+    [[ $segment =~ ^[A-Za-z0-9._~-]+$ && $segment != . && $segment != .. ]] ||
+      fail "KUMONREN_S3_${1}PREFIX must be a plain S3 path"
+  done
 }
 
 # Makes this record the bucket in use. With OLD_, S3_URL is empty when there is
@@ -203,7 +230,7 @@ use_bucket() { # RECORD [OLD_]
     S3_URL='' S3_OBJECT_URL='' S3_SCOPE=''
     return
   fi
-  parse_record "$1"
+  parse_record "$1" "${2:-}"
   scope="$S3_URL"$'\n'"$S3_BUCKET"$'\n'"$S3_PREFIX"
   if [ -n "${2:-}" ] && [ "$scope" = "$S3_SCOPE" ]; then
     S3_URL='' S3_OBJECT_URL='' S3_SCOPE=''
@@ -218,7 +245,7 @@ use_bucket() { # RECORD [OLD_]
   S3_OBJECT_URL="$S3_URL/$S3_BUCKET/${S3_PREFIX:+$S3_PREFIX/}"
 }
 
-open_bucket() { # SHELL [OLD_]
+open_bucket() { # SHELL [OLD_ CURRENT]
   local record
   read_bucket "$@"
   use_bucket "$record" "${2:-}"

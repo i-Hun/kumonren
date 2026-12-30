@@ -590,8 +590,100 @@ if [ "$#" -eq 0 ]; then
     backup_rejects_line_breaks open_reads_stored_settings_at_once open_rejects_an_incomplete_answer \
     backup_rejects_carriage_returns backup_rejects_a_missing_setting \
     backup_rejects_a_connection_in_two_secrets open_rejects_blank_records_at_the_end \
-    restore_rejects_a_broken_record backup_checks_the_old_connection_first
+    restore_rejects_a_broken_record backup_checks_the_old_connection_first \
+    backup_rejects_values_that_the_hub_refuses backup_rejects_the_answer_of_a_failed_command \
+    backup_reads_one_connection_for_both_prefixes
 fi
+# The object is in the current scope, so only the checks can stop the backup.
+backup_rejects_values_that_the_hub_refuses() {
+  old_connection
+  export KUMONREN_S3_OLD_URL="$KUMONREN_S3_URL"
+  store "$tracked" 'tracked bytes'
+  local setting value accepted='' url="$KUMONREN_S3_URL"
+  while IFS='|' read -r setting value; do
+    value="${value//URL/$url}"
+    if (export "$setting=$value"; run backup.sh full) || [ -e "$work/s3/requests" ] ||
+      ! grep -Fq "$setting" "$work/result"; then
+      accepted+=" $setting=$value"
+      rm -rf -- "$work/s3/requests" "$KUMONREN_BACKUP_DIR"
+    fi
+  done <<'CASES'
+KUMONREN_S3_URL|URL/path
+KUMONREN_S3_URL|URL/
+KUMONREN_S3_URL|ftp://127.0.0.1
+KUMONREN_S3_REGION|two words
+KUMONREN_S3_BUCKET|shared/other
+KUMONREN_S3_ACCESS_KEY|fixture?key
+KUMONREN_S3_OLD_URL|http://user@127.0.0.1
+KUMONREN_S3_OLD_URL|URL?list
+KUMONREN_S3_OLD_REGION|old/region
+KUMONREN_S3_OLD_BUCKET|before bucket
+KUMONREN_S3_OLD_ACCESS_KEY|fixture#key
+KUMONREN_S3_OLD_PREFIX|old/../root
+KUMONREN_S3_OLD_PREFIX|old/
+CASES
+  [ -z "$accepted" ] || fail "backup took values that the hub refuses:$accepted"
+  # The default is not used beside an address of the old connection.
+  if (export KUMONREN_S3_DEFAULT_OLD_URL=vault:secret/data/old#url; run backup.sh full); then
+    fail 'backup took a stored place for the default address that it would not use'
+  fi
+  grep -Fq 'KUMONREN_S3_DEFAULT_OLD_URL has to be written out' "$work/result" ||
+    fail "backup did not name the setting: $(<"$work/result")"
+  [ ! -e "$work/s3/requests" ] || fail 'backup requested S3 with a refused setting'
+  # The root as the old prefix, and no previous connection at all, are fine.
+  (export KUMONREN_S3_OLD_PREFIX=''; run backup.sh full) ||
+    fail "backup refused the root as the old prefix: $(<"$work/result")"
+  rm -rf -- "$KUMONREN_BACKUP_DIR"
+  unset KUMONREN_S3_OLD_URL
+  run backup.sh full || fail "backup without a previous connection failed: $(<"$work/result")"
+}
+
+# What the command wrote does not count when it says that it failed.
+backup_rejects_the_answer_of_a_failed_command() {
+  store "$tracked" 'tracked bytes'
+  with_stored fixture-access fixture-secret
+  # Also when the output looks finished.
+  printf '%s\n' 'printf .' 'exit 1' >>"$work/entrypoint"
+  if ENTRYPOINT="$work/entrypoint" run backup.sh full || [ -e "$work/s3/requests" ]; then
+    fail 'backup used the answer of a command that failed'
+  fi
+  grep -Fq 'the hub does not tell its bucket' "$work/result" ||
+    fail "backup stopped for another reason: $(<"$work/result")"
+  make_backup
+  : >"$work/s3/list-prefix"
+  if ENTRYPOINT="$work/entrypoint" run restore.sh "$work/backup" --without-rights ||
+    [ -e "$work/s3/requests" ]; then
+    fail 'restore used the answer of a command that failed'
+  fi
+}
+
+# A previous prefix of the same connection is read with it, not once more: the
+# second answer would hold the keys of another rotation.
+backup_reads_one_connection_for_both_prefixes() {
+  export KUMONREN_S3_PREFIX=applications/new KUMONREN_S3_OLD_URL=''
+  export KUMONREN_S3_ACCESS_KEY=vault:secret/data/s3#access
+  export KUMONREN_S3_SECRET_KEY=vault:secret/data/s3#secret
+  cat >"$work/entrypoint" <<'SH'
+#!/bin/sh
+echo read >>"$0.asked"
+if [ "$(wc -l <"$0.asked")" -gt 1 ]; then
+  printf 'rotated-access\nrotated-secret\n'
+else
+  printf 'fixture-access\nfixture-secret\n'
+fi
+SH
+  chmod +x "$work/entrypoint"
+  local old
+  for old in applications/old ''; do
+    rm -rf -- "$work/entrypoint.asked" "$KUMONREN_BACKUP_DIR" "$work/s3/shared"
+    store "${old:+$old/}$tracked" 'tracked bytes'
+    ENTRYPOINT="$work/entrypoint" KUMONREN_S3_OLD_PREFIX="$old" run backup.sh full ||
+      fail "backup from the old prefix '$old' failed: $(<"$work/result")"
+    check_copied "$tracked" 'tracked bytes'
+    [ "$(wc -l <"$work/entrypoint.asked")" -eq 1 ] || fail 'backup read one connection twice'
+  done
+}
+
 for test in "$@"; do
   (export KUMONREN_BACKUP_DIR="$work/backups-$test"; "$test")
   echo "S3 $test: ok"

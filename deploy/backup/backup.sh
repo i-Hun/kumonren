@@ -126,7 +126,7 @@ copy_objects() {
   local record current previous
   read_bucket hub_shell
   current="$record"
-  read_bucket hub_shell OLD_
+  read_bucket hub_shell OLD_ "$current"
   previous="$record"
   use_bucket "$current"
   : >"$new"
