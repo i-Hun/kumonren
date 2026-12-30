@@ -42,7 +42,7 @@ Targets: lose at most 15 minutes, recover within 4 hours. Monitor the reported f
 
 ## Restore
 
-Restore into a clean installation running the backup's code or newer. Use an empty database, no existing sandboxes and an [empty S3 destination](guide/object-storage.md#backup-and-restore-scope).
+`restore.sh` also needs Python 3. Restore into a clean installation running the backup's code or newer. Use an empty database, no existing sandboxes and an [empty S3 destination](guide/object-storage.md#backup-and-restore-scope).
 
 **Compose.** Move the old `deploy/compose/.env` away, run `docker compose --profile web down --volumes`, and as root remove the containers of sandboxes and `/var/lib/kumonren-openshell`. Write the secrets that were not copied into a new `.env`; the restore names a missing one. It makes the other secrets itself.
 

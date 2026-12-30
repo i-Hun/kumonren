@@ -54,28 +54,59 @@ restore_disks() { # NAME...: the sandboxes of the restored database
   done
 }
 
+# Status 2 means occupied. A partial or unrecognized reply cannot prove emptiness.
+empty_listing() {
+  python3 -c '
+import sys
+from xml.etree import ElementTree
+
+try:
+    listing = ElementTree.parse(sys.stdin.buffer).getroot()
+except (ElementTree.ParseError, LookupError):
+    sys.exit(1)
+
+namespace = "{http://s3.amazonaws.com/doc/2006-03-01/}" if listing.tag.startswith("{") else ""
+if listing.tag != namespace + "ListBucketResult":
+    sys.exit(1)
+
+for node in listing.iter():
+    tag = node.tag.rsplit("}", 1)[-1]
+    if tag in ("Contents", "Key"):
+        sys.exit(2)
+    if tag in ("Delimiter", "CommonPrefixes", "StartAfter", "ContinuationToken", "NextContinuationToken"):
+        sys.exit(1)
+
+def has_value(nodes, value):
+    return len(nodes) == 1 and len(nodes[0]) == 0 and (nodes[0].text or "").strip() == value
+
+count = listing.findall(namespace + "KeyCount")
+if not has_value(listing.findall(namespace + "IsTruncated"), "false") or (count and not has_value(count, "0")):
+    sys.exit(1)
+'
+}
+
 # Only what the restored database knows, and only into an empty destination:
 # even a foreign key below the prefix would stay there for ever.
 restore_objects() {
-  local name names found count=0 destination="the bucket" list=()
+  local name names count=0 destination="the bucket" list=() status
   open_bucket restored_shell
   if [ -n "$S3_PREFIX" ]; then
     list=(--get --data-urlencode "prefix=$S3_PREFIX/")
     destination="the prefix $S3_PREFIX/ in bucket"
   fi
-  found="$(bucket "${list[@]}" "$S3_URL/$S3_BUCKET?list-type=2&max-keys=1&encoding-type=url")" ||
-    fail "$destination $S3_BUCKET does not answer"
-  [[ $found == *'<ListBucketResult'* && $found == *'</ListBucketResult>'* ]] ||
-    fail "$destination $S3_BUCKET did not return an S3 listing"
-  [[ $found != *'<Contents'* && $found != *'<Key>'* ]] ||
-    fail "$destination $S3_BUCKET holds objects already: give an empty one"
+  bucket "${list[@]}" "$S3_URL/$S3_BUCKET?list-type=2&max-keys=1&encoding-type=url" | empty_listing || {
+    status=("${PIPESTATUS[@]}")
+    [ "${status[0]}" -eq 0 ] || fail "$destination $S3_BUCKET does not answer"
+    [ "${status[1]}" -ne 2 ] || fail "$destination $S3_BUCKET holds objects already: give an empty one"
+    fail "$destination $S3_BUCKET did not return a complete empty S3 listing"
+  }
   names="$(restored_command objects)" || fail "the hub does not name the objects"
   while IFS= read -r name; do
     [ -n "$name" ] || continue
     check_object_names <<<"$name"
     [ -f "$backup/objects/$name" ] || fail "object $name is not in the backup"
-    # The server compares the digest.
-    bucket -o /dev/null -T "$backup/objects/$name" -H "x-amz-content-sha256: ${name%%-*}" \
+    # Ask the server to check the digest and create rather than replace the key.
+    bucket -o /dev/null -T "$backup/objects/$name" -H 'If-None-Match: *' -H "x-amz-content-sha256: ${name%%-*}" \
       "$S3_OBJECT_URL$name" </dev/null || fail "object $name was not restored"
     count=$((count + 1))
   done <<<"$names"

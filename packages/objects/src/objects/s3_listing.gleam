@@ -1,37 +1,32 @@
 //// The ListObjectsV2 query and the fields we use from its XML reply.
 
+import ffi
 import gleam/bool
 import gleam/int
 import gleam/list
-import gleam/option.{type Option, None, Some}
+import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import gleam/uri
 import objects/domain
 import objects/ports.{type Failure, type Page}
 
-const list_query = "list-type=2&max-keys=1000"
-
-type InvalidXml {
-  InvalidXml
-}
+const list_query = "encoding-type=url&list-type=2&max-keys=1000"
 
 pub fn query(directory: String, after: String) -> String {
-  case directory, after {
-    "", "" -> list_query
-    "", _ -> list_query <> "&start-after=" <> after
-    _, _ -> {
-      let cursor = case after {
-        "" -> ""
-        _ -> "continuation-token=" <> encode_token(after) <> "&"
-      }
-      // Encode even foreign keys so that they cannot invalidate the XML.
-      cursor
-      <> "delimiter=%2F&encoding-type=url&"
+  let cursor = case after {
+    "" -> ""
+    _ -> "continuation-token=" <> encode_token(after) <> "&"
+  }
+  // Encode even foreign keys so that they cannot invalidate the XML.
+  cursor
+  <> case directory {
+    "" -> list_query
+    _ ->
+      "delimiter=%2F&"
       <> list_query
       <> "&prefix="
       <> uri.percent_encode(directory)
-    }
   }
 }
 
@@ -52,103 +47,142 @@ fn encode_token(token: String) -> String {
   )
 }
 
-pub fn page(directory: String, text: String) -> Result(Page, Failure) {
-  case directory {
-    "" -> Ok(ports.RootPage(keys(text, Some)))
-    _ ->
-      scoped_page(directory, text)
-      |> result.replace_error(ports.Defect("S3: invalid listing pagination"))
-  }
+type Node {
+  Element(name: String, children: List(Node))
+  Text(value: String)
 }
 
-fn scoped_page(directory: String, text: String) -> Result(Page, InvalidXml) {
-  use marker <- result.try(field(text, "<IsTruncated>", "</IsTruncated>"))
-  use cursor <- result.map(case string.trim(marker) {
-    "false" -> Ok(None)
-    "true" -> {
-      use value <- result.try(field(
-        text,
-        "<NextContinuationToken>",
-        "</NextContinuationToken>",
-      ))
-      use <- bool.guard(value == "", Error(InvalidXml))
-      xml_value(value) |> result.map(Some)
-    }
-    _ -> Error(InvalidXml)
-  })
+type Frame =
+  #(String, List(Node))
+
+type XmlFailure {
+  InvalidXml
+}
+
+pub fn page(directory: String, text: String) -> Result(Page, Failure) {
+  parse(directory, text)
+  |> result.replace_error(ports.Defect("S3: invalid listing pagination"))
+}
+
+fn parse(directory: String, text: String) -> Result(Page, XmlFailure) {
   let prefix_length = string.length(directory)
-  let names =
-    keys(text, fn(encoded) {
-      use key <- option.then(uri.percent_decode(encoded) |> option.from_result)
-      use <- bool.guard(!string.starts_with(key, directory), None)
+  use nodes <- result.try(document(text))
+  use <- bool.guard(!only_elements(nodes), Error(InvalidXml))
+  use marker <- result.try(value(nodes, "IsTruncated"))
+  use next <- result.try(case marker, elements(nodes, "NextContinuationToken") {
+    "false", [] -> Ok(None)
+    "true", [children] -> {
+      use token <- result.try(text_value(children))
+      use <- bool.guard(string.trim(token) == "", Error(InvalidXml))
+      Ok(Some(token))
+    }
+    _, _ -> Error(InvalidXml)
+  })
+  use <- bool.guard(elements(nodes, "Key") != [], Error(InvalidXml))
+  let records = elements(nodes, "Contents")
+  use _ <- result.try(check_count(nodes, records))
+  use names <- result.map(
+    list.try_fold(records, [], fn(names, children) {
+      use <- bool.guard(!only_elements(children), Error(InvalidXml))
+      use encoded <- result.try(value(children, "Key"))
+      use key <- result.try(
+        uri.percent_decode(encoded) |> result.replace_error(InvalidXml),
+      )
+      use <- bool.guard(key == "", Error(InvalidXml))
+      use <- bool.guard(!string.starts_with(key, directory), Ok(names))
       let name = string.drop_start(key, prefix_length)
       case domain.is_name(name) {
-        True -> Some(name)
-        False -> None
+        True -> Ok([name, ..names])
+        False -> Ok(names)
       }
-    })
-  ports.ScopedPage(names, cursor)
-}
-
-fn keys(text: String, name: fn(String) -> Option(String)) -> List(String) {
-  use part <- list.filter_map(string.split(text, "<Key>") |> list.drop(1))
-  use #(key, _) <- result.try(string.split_once(part, "</Key>"))
-  name(key) |> option.to_result(Nil)
-}
-
-fn field(
-  text: String,
-  start: String,
-  end: String,
-) -> Result(String, InvalidXml) {
-  use #(_, rest) <- result.try(
-    string.split_once(text, start) |> result.replace_error(InvalidXml),
+    }),
   )
-  use #(value, _) <- result.map(
-    string.split_once(rest, end) |> result.replace_error(InvalidXml),
-  )
-  value
+  ports.Page(names: list.reverse(names), next:)
 }
 
-// A continuation token is opaque, not a URL-encoded key. Undo XML escaping
-// once, before the next request applies URI escaping.
-fn xml_value(text: String) -> Result(String, InvalidXml) {
-  case string.split(text, "&") {
-    [first, ..rest] -> {
-      use fragments <- result.map(
-        list.try_map(rest, fn(part) {
-          use #(entity, tail) <- result.try(
-            string.split_once(part, ";") |> result.replace_error(InvalidXml),
-          )
-          use character <- result.map(xml_entity(entity))
-          character <> tail
-        }),
-      )
-      string.concat([first, ..fragments])
+fn check_count(
+  nodes: List(Node),
+  records: List(List(Node)),
+) -> Result(Nil, XmlFailure) {
+  case elements(nodes, "KeyCount") {
+    [] -> Ok(Nil)
+    [children] -> {
+      use count <- result.try(text_value(children))
+      let groups = elements(nodes, "CommonPrefixes")
+      case int.parse(count) == Ok(list.length(records) + list.length(groups)) {
+        True -> Ok(Nil)
+        False -> Error(InvalidXml)
+      }
     }
-    [] -> Ok(text)
-  }
-}
-
-fn xml_entity(entity: String) -> Result(String, InvalidXml) {
-  case entity {
-    "amp" -> Ok("&")
-    "lt" -> Ok("<")
-    "gt" -> Ok(">")
-    "apos" -> Ok("'")
-    "quot" -> Ok("\"")
-    "#x" <> digits -> xml_codepoint(digits, 16)
-    "#" <> digits -> xml_codepoint(digits, 10)
     _ -> Error(InvalidXml)
   }
 }
 
-fn xml_codepoint(digits: String, base: Int) -> Result(String, InvalidXml) {
-  use value <- result.try(
-    int.base_parse(digits, base) |> result.replace_error(InvalidXml),
+fn document(text: String) -> Result(List(Node), XmlFailure) {
+  use parsed <- result.try(
+    ffi.fold_xml(
+      text,
+      [#("", [])],
+      fn(stack, tag) { [#(tag, []), ..stack] },
+      add_text,
+      close_element,
+    )
+    |> result.replace_error(InvalidXml),
   )
-  use point <- result.map(
-    string.utf_codepoint(value) |> result.replace_error(InvalidXml),
+  case parsed {
+    [#("", [Element("ListBucketResult", children)])] -> Ok(children)
+    _ -> Error(InvalidXml)
+  }
+}
+
+fn add_text(stack: List(Frame), value: String) -> List(Frame) {
+  case stack {
+    [#(tag, children), ..rest] -> [#(tag, [Text(value), ..children]), ..rest]
+    [] -> []
+  }
+}
+
+fn close_element(stack: List(Frame)) -> List(Frame) {
+  case stack {
+    [#(tag, children), #(outer, siblings), ..rest] -> [
+      #(outer, [Element(tag, list.reverse(children)), ..siblings]),
+      ..rest
+    ]
+    _ -> []
+  }
+}
+
+fn only_elements(nodes: List(Node)) -> Bool {
+  use node <- list.all(nodes)
+  case node {
+    Element(_, _) -> True
+    Text(value) -> string.trim(value) == ""
+  }
+}
+
+fn elements(nodes: List(Node), name: String) -> List(List(Node)) {
+  use node <- list.filter_map(nodes)
+  case node {
+    Element(tag, children) if tag == name -> Ok(children)
+    Element(_, _) | Text(_) -> Error(InvalidXml)
+  }
+}
+
+fn value(nodes: List(Node), name: String) -> Result(String, XmlFailure) {
+  case elements(nodes, name) {
+    [children] -> text_value(children)
+    _ -> Error(InvalidXml)
+  }
+}
+
+fn text_value(nodes: List(Node)) -> Result(String, XmlFailure) {
+  use fragments <- result.map(
+    list.try_map(nodes, fn(node) {
+      case node {
+        Text(value) -> Ok(value)
+        Element(_, _) -> Error(InvalidXml)
+      }
+    }),
   )
-  string.from_utf_codepoints([point])
+  string.concat(fragments)
 }

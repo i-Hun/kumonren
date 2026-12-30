@@ -21,7 +21,7 @@ Stop the old writers and make a [backup](../BACKUP.md). Configure the new bucket
 
 If the old endpoint, bucket or credentials differ, set all five old connection settings: `KUMONREN_S3_OLD_URL`, `KUMONREN_S3_OLD_REGION`, `KUMONREN_S3_OLD_BUCKET`, `KUMONREN_S3_OLD_ACCESS_KEY` and `KUMONREN_S3_OLD_SECRET_KEY`. With these settings, omitting the old prefix means old root.
 
-Writes go to the new location. Reads can fall back to the old one when the new store reports the key missing. Some providers return Access Denied instead of Not Found for a missing key with restricted list permissions. If so, wait for the copy to finish before serving readers with those credentials.
+Both locations need all the permissions above during the move. Give this installation exclusive write access and keep other installations' managed names out of both locations. Writes go to the new location. Reads can fall back to the old one when the new store reports the key missing. If a scoped read returns Access Denied, the hub lists only that directory and falls back only if the entire listing succeeds and the key is absent. No broader list permission is needed.
 
 The hub starts copying within the hour. Run `/app/entrypoint.sh run bucket` in the hub container and wait for it to report all objects present. Then remove the old settings and restart. For the legacy Compose move from bundled Garage to an external root, set `KUMONREN_S3_OLD_URL=` to turn off the automatic old Garage source. Keep the old data until you have verified reads and made a new backup. Never delete a shared bucket or empty its root to clean up a move.
 
@@ -29,4 +29,4 @@ The hub starts copying within the hour. Run `/app/entrypoint.sh run bucket` in t
 
 A [backup](../BACKUP.md) reads tracked objects from the configured location and, during a move, from the old one as needed. You can restore to a different bucket or prefix. Set the destination S3 connection and prefix in the new `.env` or Helm release Secret. Omit the old storage settings; when restoring to an external root on Compose, explicitly set `KUMONREN_S3_OLD_URL=` to disable the automatic Garage source.
 
-Restore refuses any object under the destination prefix, including nested keys. Objects outside that prefix do not matter, even in a similarly named directory. Without a prefix, the whole bucket must be empty. Use a fresh prefix rather than emptying a shared bucket.
+Restore refuses any object under the destination prefix, including nested keys. Objects outside that prefix do not matter, even in a similarly named directory. Without a prefix, the whole bucket must be empty. Use a fresh prefix rather than emptying a shared bucket. Keep it exclusive to the restore, with no concurrent writers: checking emptiness cannot reserve a prefix. Restore requests create-only uploads; this prevents overwrites only on servers that honor the condition. Bundled Garage 2.6.0 does not.

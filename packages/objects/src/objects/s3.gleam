@@ -13,6 +13,8 @@ import gleam/string
 import gleam/time/calendar
 import gleam/time/timestamp
 import gleam/uri
+import objects/domain
+import objects/listing
 import objects/ports.{type Bucket, type Failure, type Page, Bucket}
 import objects/s3_listing
 import objects/signature
@@ -145,13 +147,16 @@ pub fn bucket(settings: Settings) -> Bucket {
   )
 }
 
-/// A key that may not list gets another answer for an object that is not there,
-/// so that right is needed too.
 fn check(settings: Settings) -> Result(Nil, Failure) {
   use _ <- result.try(put(settings, check_name, <<"check":utf8>>))
-  use _ <- result.try(get(settings, check_name))
-  use _ <- result.try(delete(settings, check_name))
-  list(settings, "") |> result.replace(Nil)
+  use probe <- result.try(get(settings, check_name))
+  case probe {
+    None -> Error(ports.Defect("S3: the startup probe is missing"))
+    Some(_) -> {
+      use _ <- result.try(delete(settings, check_name))
+      list(settings, "") |> result.replace(Nil)
+    }
+  }
 }
 
 fn put(
@@ -172,6 +177,18 @@ fn get(settings: Settings, name: String) -> Result(Option(BitArray), Failure) {
   let reply = send(settings, "GET", ffi.HttpGet, path, "", <<>>)
   case reply {
     Ok(#(200, _, content)) -> Ok(Some(content))
+    Ok(#(403, _, body)) if settings.directory != "" -> {
+      let reason = code(body)
+      let absent = case reason == "AccessDenied" && domain.is_name(name) {
+        // A prefix-restricted key may get AccessDenied for an absent object.
+        True -> listing.contains(list(settings, _), name) == Ok(False)
+        False -> False
+      }
+      case absent {
+        True -> Ok(None)
+        False -> Error(refusal(403, reason))
+      }
+    }
     _ -> absent(reply, None)
   }
 }
@@ -269,13 +286,16 @@ fn failure(reply: Reply) -> Failure {
   case reply {
     // Too many requests, or the server has a bad moment.
     Ok(#(status, _, _)) if status >= 500 || status == 429 -> ports.Unavailable
-    Ok(#(status, _, body)) ->
-      ports.Defect("S3: status " <> int.to_string(status) <> " " <> code(body))
+    Ok(#(status, _, body)) -> refusal(status, code(body))
     Error(ffi.HttpTls) -> ports.Defect("S3: TLS was refused")
     Error(ffi.HttpTimeout)
     | Error(ffi.HttpUnreachable)
     | Error(ffi.HttpBroken) -> ports.Unavailable
   }
+}
+
+fn refusal(status: Int, code: String) -> Failure {
+  ports.Defect("S3: status " <> int.to_string(status) <> " " <> code)
 }
 
 /// The code of an error, such as `NoSuchKey`. The rest of the body may hold

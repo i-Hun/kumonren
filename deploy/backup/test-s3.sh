@@ -12,14 +12,14 @@ leave() {
   rm -rf -- "$work"
 }
 trap leave EXIT
-mkdir "$work/scripts" "$work/bin" "$work/s3"
+mkdir -p "$work/"{scripts,bin,s3,production/{backup,compose,snapshot}}
 cp "$here/"{backup,common,restore}.sh "$work/scripts/"
-export KUMONREN_PLATFORM=compose no_proxy=127.0.0.1
-export tracked unknown
+cp "$here/"{common,compose}.sh "$work/production/backup/"
+cp "$here/../compose/secrets.sh" "$work/production/compose/"
+export KUMONREN_PLATFORM=compose no_proxy=127.0.0.1 tracked unknown real_curl
 tracked="$(printf 'tracked bytes' | sha256sum | cut -d ' ' -f 1)-00000000000000000000000000000001"
 unknown="$(printf 'unknown bytes' | sha256sum | cut -d ' ' -f 1)-00000000000000000000000000000002"
 export KUMONREN_BACKUP_DIR="$work/backups" KUMONREN_BACKUP_KEEP=1
-export real_curl
 real_curl="$(command -v curl)"
 export PATH="$work/bin:$PATH"
 cat >"$work/bin/curl" <<'BASH'
@@ -109,7 +109,9 @@ class S3(BaseHTTPRequestHandler):
             found = next((key for key in sorted(keys) if key.startswith(prefix)), None)
             contents = f"<Contents><Key>{escape(found)}</Key></Contents>" if found is not None else ""
             count = int(found is not None)
-            return self.reply(200, f"<ListBucketResult><KeyCount>{count}</KeyCount>{contents}</ListBucketResult>".encode())
+            xml = ('<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">'
+                   f"<IsTruncated>false</IsTruncated><KeyCount>{count}</KeyCount>{contents}</ListBucketResult>")
+            return self.reply(200, xml.encode())
         path = self.object()
         return self.reply(200, path.read_bytes()) if path.is_file() else self.reply(404)
 
@@ -121,7 +123,13 @@ class S3(BaseHTTPRequestHandler):
             return self.reply(400)
         path = self.object()
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(body)
+        if (late := root / "late-object").is_file():
+            late.rename(path)
+        try:
+            with path.open("xb" if self.headers.get("If-None-Match") == "*" else "wb") as output:
+                output.write(body)
+        except FileExistsError:
+            return self.reply(412)
         return self.reply(200)
 
 
@@ -163,12 +171,16 @@ run() { # SCRIPT ARG...
   return "$status"
 }
 
-restore_scope() {
+scoped_restore_fixture() {
   export KUMONREN_S3_PREFIX=applications/kumonren
   printf '%s/' "$KUMONREN_S3_PREFIX" >"$work/s3/list-prefix"
+  make_backup
+}
+
+restore_scope() {
+  scoped_restore_fixture
   store sibling 'foreign sibling'
   store applications/kumonren-old/item 'foreign neighbor'
-  make_backup
   run restore.sh "$work/backup" --without-rights || fail "restore into empty prefix failed: $(<"$work/result")"
   [ "$(<"$work/s3/shared/$KUMONREN_S3_PREFIX/$tracked")" = 'tracked bytes' ]
   [ ! -e "$work/s3/shared/$KUMONREN_S3_PREFIX/$unknown" ]
@@ -177,10 +189,8 @@ restore_scope() {
 }
 
 restore_occupied() {
-  export KUMONREN_S3_PREFIX=applications/kumonren
-  printf '%s/' "$KUMONREN_S3_PREFIX" >"$work/s3/list-prefix"
+  scoped_restore_fixture
   store "$KUMONREN_S3_PREFIX/deep/foreign" 'foreign descendant'
-  make_backup
   if run restore.sh "$work/backup" --without-rights; then
     fail 'restore accepted a nonempty prefix'
   fi
@@ -191,14 +201,103 @@ restore_occupied() {
 }
 
 restore_unconfirmed_emptiness() {
-  export KUMONREN_S3_PREFIX=applications/kumonren
-  printf '%s/' "$KUMONREN_S3_PREFIX" >"$work/s3/list-prefix"
-  printf '<html>Proxy error</html>' >"$work/s3/list-reply"
-  make_backup
-  if run restore.sh "$work/backup" --without-rights; then
-    fail 'restore accepted a successful HTTP response that did not confirm emptiness'
+  scoped_restore_fixture
+  local case_name xml accepted='' complete='<IsTruncated>false</IsTruncated>'
+  local object="$work/s3/shared/$KUMONREN_S3_PREFIX/$tracked"
+  while IFS='|' read -r case_name xml; do
+    printf '%s' "$xml" >"$work/s3/list-reply"
+    if run restore.sh "$work/backup" --without-rights || [ -e "$object" ]; then
+      accepted+=" $case_name"
+      rm -f -- "$object"
+    fi
+  done <<CASES
+proxy|<html>Proxy error</html>
+malformed|<ListBucketResult>$complete<Unclosed></ListBucketResult>
+trailing|<ListBucketResult>$complete</ListBucketResult>extra
+truncated|<ListBucketResult><IsTruncated>true</IsTruncated><KeyCount>0</KeyCount></ListBucketResult>
+missing-truncation|<ListBucketResult><KeyCount>0</KeyCount></ListBucketResult>
+ambiguous-truncation|<ListBucketResult>$complete<IsTruncated>true</IsTruncated></ListBucketResult>
+continuation|<ListBucketResult>$complete<NextContinuationToken>more</NextContinuationToken></ListBucketResult>
+delimiter|<ListBucketResult>$complete<Delimiter>/</Delimiter></ListBucketResult>
+grouped|<ListBucketResult>$complete<CommonPrefixes><Prefix>a/</Prefix></CommonPrefixes></ListBucketResult>
+nonzero-count|<ListBucketResult>$complete<KeyCount>1</KeyCount></ListBucketResult>
+namespaced-key|<ListBucketResult xmlns:s3="http://s3.amazonaws.com/doc/2006-03-01/">$complete<s3:Key>foreign</s3:Key></ListBucketResult>
+CASES
+  [ -z "$accepted" ] || fail "restore accepted listings that did not confirm emptiness:$accepted"
+  printf '<ListBucketResult>%s</ListBucketResult>' "$complete" >"$work/s3/list-reply"
+  run restore.sh "$work/backup" --without-rights ||
+    fail "restore refused a complete empty listing without optional KeyCount: $(<"$work/result")"
+  [ "$(<"$object")" = 'tracked bytes' ]
+}
+
+restore_late_collision() {
+  scoped_restore_fixture
+  # The other writer claims this key just before the restore's PUT.
+  printf 'foreign bytes\0\xff\n' >"$work/s3/late-object"
+  local status=0
+  run restore.sh "$work/backup" --without-rights || status=$?
+  printf 'foreign bytes\0\xff\n' | cmp -s - "$work/s3/shared/$KUMONREN_S3_PREFIX/$tracked" ||
+    fail 'restore did not preserve the bytes written after the empty listing'
+  [ "$status" -ne 0 ] && grep -Fq "object $tracked was not restored" "$work/result" ||
+    fail "restore did not report a same-key collision: $(<"$work/result")"
+}
+
+compose_call() { # FUNCTION ARG...
+  env -i PATH="$PATH" KUMONREN_PLATFORM=compose bash -euo pipefail -s \
+    -- "$work/production" "$@" <<'BASH'
+docker() {
+  case "$*" in
+    'volume ls '* | 'ps --all '*) ;;
+    *) printf 'Unexpected docker command: %s\n' "$*" >&2; return 1 ;;
+  esac
+}
+. "$1/backup/common.sh"
+use_platform
+gateway_dir="$1/openshell"
+shift
+"$@"
+BASH
+}
+
+compose_copy_omits_old_s3() {
+  local env_file="$work/production/compose/.env" snapshot="$work/production/snapshot"
+  local kept=(KUMONREN_MCP_SECRET KUMONREN_S3_ACCESS_KEY KUMONREN_S3_SECRET_KEY KUMONREN_S3_OLDISH_KEY)
+  {
+    printf '%s\n' 'KUMONREN_MODEL=configured-model' 'KUMONREN_MODEL_URL=https://user:password@example.test'
+    printf '%s=source\n' "${kept[@]}" POSTGRES_PASSWORD
+    printf 'KUMONREN_S3_OLD_%s=previous\n' PREFIX URL REGION BUCKET ACCESS_KEY SECRET_KEY
+    printf '%s\n' 'KUMONREN_S3_DEFAULT_OLD_URL=https://garage-previous.example.test'
+  } >"$env_file"
+  compose_call copy_settings "$snapshot"
+  cmp -s "$snapshot/config.env" <(
+    printf '%s\n' 'KUMONREN_MODEL=configured-model'
+    printf '# left out: %s\n' KUMONREN_MODEL_URL "${kept[@]}" POSTGRES_PASSWORD
+  ) || fail 'Compose backup did not omit just the old S3 settings'
+  printf '%s=destination\n' "${kept[@]}" KUMONREN_MODEL_URL >"$env_file"
+  compose_call check_clean "$snapshot"
+}
+
+compose_restore_ignores_legacy_old_s3() {
+  local env_file="$work/production/compose/.env" snapshot="$work/production/snapshot"
+  local required=(KUMONREN_S3_ACCESS_KEY KUMONREN_S3_SECRET_KEY KUMONREN_MODEL_KEY)
+  printf '# left out: %s\n' "${required[@]}" POSTGRES_PASSWORD \
+    KUMONREN_S3_OLD_ACCESS_KEY KUMONREN_S3_OLD_SECRET_KEY KUMONREN_S3_DEFAULT_OLD_URL >"$snapshot/config.env"
+  : >"$env_file"
+  if compose_call check_clean "$snapshot" >"$work/result" 2>&1; then
+    fail 'Compose restore accepted missing destination credentials'
   fi
-  [ ! -e "$work/s3/shared/$KUMONREN_S3_PREFIX/$tracked" ]
+  local name
+  for name in KUMONREN_MCP_SECRET "${required[@]}"; do
+    grep -Fq "$name" "$work/result" ||
+      fail "Compose restore did not report missing $name: $(<"$work/result")"
+  done
+  printf '%s=destination\n' KUMONREN_MCP_SECRET "${required[@]}" >"$env_file"
+  compose_call check_clean "$snapshot"
+  echo 'POSTGRES_PASSWORD=old-generated-secret' >>"$env_file"
+  if compose_call check_clean "$snapshot" >"$work/result" 2>&1 ||
+    ! grep -Fq 'has POSTGRES_PASSWORD of an earlier installation' "$work/result"; then
+    fail "Compose restore did not reject the old generated secret: $(<"$work/result")"
+  fi
 }
 
 check_copied() { # NAME CONTENTS
@@ -291,10 +390,11 @@ backup_rejects_invalid_old_prefix() {
 if [ "$#" -eq 0 ]; then
   set -- restore_scope restore_occupied backup_between_prefixes backup_from_root \
     backup_explicit_old_connection backup_legacy_default backup_without_old_source backup_same_scope \
-    restore_rejects_invalid_prefix backup_rejects_invalid_old_prefix restore_unconfirmed_emptiness
+    restore_rejects_invalid_prefix backup_rejects_invalid_old_prefix restore_unconfirmed_emptiness restore_late_collision \
+    compose_copy_omits_old_s3 compose_restore_ignores_legacy_old_s3
 fi
 for test in "$@"; do
   (export KUMONREN_BACKUP_DIR="$work/backups-$test"; "$test")
   echo "S3 $test: ok"
-  rm -rf -- "$work/backup" "$work/s3/"{shared,before,requests,list-reply}
+  rm -rf -- "$work/backup" "$work/s3/"{shared,before,requests,list-reply,late-object}
 done

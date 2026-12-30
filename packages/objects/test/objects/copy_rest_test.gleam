@@ -95,22 +95,30 @@ pub fn a_bad_object_holds_up_nothing_test() -> Nil {
   assert current.get("notes.txt") == Ok(None)
 }
 
-pub fn a_bucket_of_somebody_else_is_no_success_test() -> Nil {
+pub fn a_foreign_page_does_not_hide_the_objects_after_it_test() -> Nil {
   let earlier = memory.bucket()
+  let current = memory.bucket()
   list.repeat(Nil, 1000)
   |> list.index_map(fn(_, index) {
     assert earlier.put("!" <> int.to_string(index), <<1>>) == Ok(Nil)
   })
-  let _ = filled(earlier, <<2>>)
-  let assert Error(ports.Defect(_)) =
-    copy_rest(replacing.bucket(memory.bucket(), earlier))
-  Nil
+  let name = filled(earlier, <<2>>)
+  assert copy_rest(replacing.bucket(current, earlier)) == Ok(1)
+  assert current.get(name) == Ok(Some(<<2>>))
+  assert current.get("!0") == Ok(None)
 }
 
 pub fn a_list_that_repeats_itself_ends_test() -> Nil {
   let earlier = memory.bucket()
   let name = filled(earlier, <<1>>)
-  let stuck = Bucket(..earlier, list: fn(_) { Ok(ports.RootPage([name])) })
+  let stuck =
+    Bucket(..earlier, list: fn(cursor) {
+      let next = case cursor {
+        "one" -> "two"
+        _ -> "one"
+      }
+      Ok(ports.Page([name], Some(next)))
+    })
   let assert Error(ports.Defect(_)) =
     copy_rest(replacing.bucket(memory.bucket(), stuck))
   Nil

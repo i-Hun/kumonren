@@ -11,11 +11,9 @@ pub type Failure {
   Defect(detail: String)
 }
 
-/// Root listings use the last managed name as the next starting point.
-/// Scoped listings have a server-supplied cursor even if no managed name fits.
+/// One physical page, with managed names and a cursor even if none fit.
 pub type Page {
-  RootPage(names: List(String))
-  ScopedPage(names: List(String), next: Option(String))
+  Page(names: List(String), next: Option(String))
 }
 
 /// Where the objects are.

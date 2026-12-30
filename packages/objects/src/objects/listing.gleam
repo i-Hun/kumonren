@@ -1,50 +1,50 @@
 //// What a bucket holds, page after page.
 
-import gleam/bool
 import gleam/list
 import gleam/option.{None, Some}
-import gleam/order
 import gleam/result
-import gleam/string
-import objects/domain
-import objects/ports.{type Bucket, type Failure}
+import gleam/set.{type Set}
+import objects/ports.{type Bucket, type Failure, type Page}
 
-/// A page has at most so many names.
-const page = 1000
-
-const stalled = Error(ports.Defect("S3: a list that does not go on"))
+type Step(state) {
+  Continue(state)
+  Done(state)
+}
 
 /// All our names in a bucket, without those of an earlier one.
 pub fn names(bucket: Bucket) -> Result(List(String), Failure) {
-  next(bucket, "", [])
+  walk(bucket.list, "", set.new(), [], fn(found, names) {
+    Continue(list.append(names, found))
+  })
 }
 
-fn next(
-  bucket: Bucket,
-  after: String,
-  found: List(String),
-) -> Result(List(String), Failure) {
-  use listed <- result.try(bucket.list(after))
-  case listed {
-    ports.ScopedPage(names, None) -> Ok(list.append(names, found))
-    ports.ScopedPage(names, Some(cursor)) -> {
-      use <- bool.guard(cursor == after, stalled)
-      next(bucket, cursor, list.append(names, found))
+/// A negative answer requires reading all pages, not just those with names.
+pub fn contains(
+  page: fn(String) -> Result(Page, Failure),
+  name: String,
+) -> Result(Bool, Failure) {
+  walk(page, "", set.new(), False, fn(_, names) {
+    case list.contains(names, name) {
+      True -> Done(True)
+      False -> Continue(False)
     }
-    ports.RootPage(keys) -> {
-      let ours = list.filter(keys, domain.is_name)
-      case list.last(ours) {
-        Ok(last) -> {
-          use <- bool.guard(string.compare(last, after) != order.Gt, stalled)
-          next(bucket, last, list.append(ours, found))
-        }
-        Error(Nil) ->
-          case list.length(keys) < page {
-            True -> Ok(found)
-            // More of ours may be behind them.
-            False -> Error(ports.Defect("a bucket is full of other objects"))
-          }
+  })
+}
+
+fn walk(
+  page: fn(String) -> Result(Page, Failure),
+  cursor: String,
+  seen: Set(String),
+  found: state,
+  step: fn(state, List(String)) -> Step(state),
+) -> Result(state, Failure) {
+  use listed <- result.try(page(cursor))
+  case step(found, listed.names), listed.next {
+    Done(answer), _ | Continue(answer), None -> Ok(answer)
+    Continue(answer), Some(next) ->
+      case next == "" || set.contains(seen, next) {
+        True -> Error(ports.Defect("S3: a list that does not go on"))
+        False -> walk(page, next, set.insert(seen, next), answer, step)
       }
-    }
   }
 }

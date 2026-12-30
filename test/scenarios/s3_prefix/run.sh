@@ -30,6 +30,7 @@ export SCENARIO_PROJECT SCENARIO_DIR SCENARIO_STAND SCENARIO_GARAGE SCENARIO_HUB
 export SCENARIO_KIND_NAME SCENARIO_NATIVE SCENARIO_ROOT
 bucket_name="$SCENARIO_PROJECT"
 bucket_created=no fixture_key='' db_created=no forward=''
+session_id=0123456789abcdef0123456789abcdef
 a=kumonren/shop b=kumonren/shop-old moved=kumonren/shop-moving
 restored_a=kumonren/shop-restored restored_b=kumonren/shop-old-restored occupied=kumonren/occupied
 
@@ -112,19 +113,40 @@ configure() { # STAND PREFIX [OLD_PREFIX]; distinct databases and hub credential
   } >>"$SCENARIO_DIR/$SCENARIO_STAND.env"
 }
 
-api() { # attachment collection, optionally a particular file
-  local token url path="$1"
+api() { # METHOD PATH EXPECTED_STATUS [curl options]
+  local method="$1" path="$2" expected="$3" token url status code
   token="$(sed -n 's/^KUMONREN_TOKEN=//p' "$SCENARIO_DIR/$SCENARIO_STAND.env")"
   url="$(hub_url)"
-  shift
-  curl --disable -fsS --max-time 20 -H @<(printf 'Authorization: Bearer %s\n' "$token") "$url/api/v1/sessions/prefix-test/files$path" "$@"
+  shift 3
+  if status="$(curl --disable --silent --max-time 20 --request "$method" \
+    -H @<(printf 'Authorization: Bearer %s\n' "$token") \
+    -o "$SCENARIO_DIR/api-body" -w '%{http_code}' \
+    "$url/api/v1/sessions/$session_id/files$path" "$@")"; then
+    [ "$status" = "$expected" ] ||
+      fail "stand $SCENARIO_STAND: $method files returned HTTP $status, expected $expected"
+  else
+    code=$?
+    fail "stand $SCENARIO_STAND: $method files failed (curl $code, HTTP ${status:-000})"
+  fi
 }
 attach() {
-  api '?name=fixture.bin' -H 'content-type: application/octet-stream' --data-binary "@$1" |
-    jq -er '.id | select(test("^[0-9a-f]{32}$"))'
+  local bytes id
+  bytes="$(wc -c <"$1")"
+  api POST '?name=fixture.bin' 200 -H 'content-type: application/octet-stream' --data-binary "@$1"
+  if ! id="$(jq -ers --argjson bytes "$bytes" '
+    select(length == 1) | .[0] | select(type == "object")
+    | select(.name == "fixture.bin" and .bytes == $bytes and has("turn_id") and .turn_id == null)
+    | .id | strings | select(length == 32 and test("^[0-9a-f]{32}$"))' \
+    "$SCENARIO_DIR/api-body" 2>/dev/null)"; then
+    fail "stand $SCENARIO_STAND: POST files returned HTTP 200 with invalid attachment JSON ($(wc -c <"$SCENARIO_DIR/api-body") bytes)"
+  fi
+  printf '%s\n' "$id"
 }
-object_name() { database_answer "select object from files.file where file_id = '$1'"; }
-assert_read() { api "/$1" | cmp "$2" -; }
+object_name() { database_answer "select object from files.file where session_id = '$session_id' and file_id = '$1'"; }
+assert_read() {
+  api GET "/$1" 200
+  cmp "$2" "$SCENARIO_DIR/api-body" || fail "stand $SCENARIO_STAND: attachment bytes differ"
+}
 assert_s3() { s3 "$bucket/$1" | cmp "$2" -; }
 check_missing() {
   local status
@@ -275,7 +297,7 @@ wait_for_copy() {
   local state
   for _ in {1..60}; do
     state="$(database_answer "select state from jobs.oban_jobs where queue = 'maintenance_copy_objects' order by id desc limit 1")"
-    [ "$state" != completed ] || return
+    [ "$state" != completed ] || return 0
     [ "$state" != discarded ] || break
     sleep 1
   done
@@ -318,6 +340,8 @@ start_rest
 file_a="$(attach "$SCENARIO_DIR/keep-a")"
 object_a="$(object_name "$file_a")"
 assert_s3 "$object_a" "$SCENARIO_DIR/keep-a"
+printf '== Seed 1001 foreign root keys before every managed root name\n'
+for i in {0000..1000}; do printf -- '-foreign-%s\n' "$i"; done | seed_foreign
 move_a "$a" ''
 s3 -X DELETE "$bucket/$object_a" -o /dev/null
 move_a '' "$a"
@@ -328,6 +352,7 @@ check_missing "$object_a"
 printf '== Seed 1001 distinct CommonPrefixes before the managed keys of %s/\n' "$a"
 {
   for i in {0000..1000}; do printf '%s/0-%s/foreign\n' "$a" "$i"; done
+  # Root startup legitimately writes this exact probe name, so seed it only now.
   printf '%s\n' kumonren-check "$a" "$a/0" "$b/not-a-managed-name" \
     kumonren/neighbor/foreign "$restored_a" "$restored_a-old/neighbor" "$occupied/deeper/foreign"
 } | seed_foreign
@@ -355,7 +380,7 @@ printf '%s\n' "$stray" "$b/$stray" "$a/0/$stray" | seed_foreign
 
 printf '== Sweep one dropped attachment without changing the other keys\n'
 configure a "$a"
-api "/$file_stray" -X DELETE -o /dev/null
+api DELETE "/$file_stray" 204
 # Age just this dropped object. Restart so the normal maintenance worker runs
 # the job now, rather than waiting until the next hour.
 stop_rest
