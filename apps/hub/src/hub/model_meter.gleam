@@ -19,12 +19,26 @@ pub fn claimed(
   grant: identity.Grant,
   route: models.Route,
 ) -> models.Meter {
+  claimed_with_headroom(database, grant, route, 0)
+}
+
+pub fn claimed_with_headroom(
+  database: pog.Connection,
+  grant: identity.Grant,
+  route: models.Route,
+  payer_headroom_micro: Int,
+) -> models.Meter {
   let leave = fn(transaction, billed) {
     claimed_meter.leave(transaction, grant.turn_id, billed, route)
   }
-  guarded(database, grant, grant, Some(#(grant.turn_id, leave)), fn(request) {
-    request.turn_id
-  })
+  guarded(
+    database,
+    grant,
+    grant,
+    Some(#(grant.turn_id, leave)),
+    fn(request) { request.turn_id },
+    payer_headroom_micro,
+  )
 }
 
 /// The reviewer spends under its own billing turn, but on behalf of this
@@ -36,7 +50,7 @@ pub fn approver(
 ) -> models.Meter {
   let reviewer =
     identity.Grant(..grant, agent: "approval", tools: [], claim_number: 0)
-  guarded(database, grant, reviewer, None, fn(_) { billed })
+  guarded(database, grant, reviewer, None, fn(_) { billed }, 0)
 }
 
 fn guarded(
@@ -45,8 +59,9 @@ fn guarded(
   recorded: identity.Grant,
   claimed: Option(#(String, usage.Headroom)),
   billed: fn(model_admission.Reservation) -> String,
+  payer_headroom_micro: Int,
 ) -> models.Meter {
-  model_admission.guarded_meter(
+  model_admission.guarded_meter_with_headroom(
     database,
     lock_for_model(_, grant),
     claimed_meter.payers(_, grant.session_id),
@@ -61,6 +76,7 @@ fn guarded(
     fn(transaction, request) {
       loop_meter.check(transaction, grant.turn_id, billed(request), request)
     },
+    payer_headroom_micro,
   )
 }
 

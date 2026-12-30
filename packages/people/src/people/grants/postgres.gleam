@@ -181,6 +181,15 @@ pub fn lock_person(
   sql.lock_person(transaction, person_id) |> database.found
 }
 
+pub fn try_hold_person(
+  transaction: pog.Connection,
+  person_id: String,
+) -> Result(Bool, storage.Failure) {
+  sql.try_lock_person(transaction, person_id)
+  |> result.map(fn(found) { found.rows != [] })
+  |> result.map_error(storage.failure)
+}
+
 fn withdraw(
   transaction: pog.Connection,
   person_id: String,
