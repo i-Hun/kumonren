@@ -16,6 +16,7 @@ import hub/claim_setting
 import hub/company
 import hub/gateway
 import hub/keyed_get
+import hub/langfuse_settings.{type Destination}
 import hub/launcher_setting
 import hub/mattermost/settings as mattermost_settings
 import hub/mcp/settings as mcp_settings
@@ -43,12 +44,9 @@ pub type Config {
     database_url: String,
     direct_url: String,
     database_connections: Int,
-    /// Bearer token of the local user.
     access_token: String,
-    /// Where the people of a company sign in and who may enter. Without it the
-    /// browser too takes the token of the local user.
+    /// Company sign-in and admission; without it browsers use the local token.
     company: Option(company.Company),
-    /// Bearer token with which an engine claims turns.
     engine_token: String,
     /// Signs the token of one turn, and accepts one more key while keys change.
     turn_key: identity.SigningKey,
@@ -56,48 +54,34 @@ pub type Config {
     claim_seconds: Int,
     turns_per_person: Int,
     stalls: turn_progress.Policy,
-    /// Models beside the one chosen by the operator for existing clients.
     additional_models: List(Model),
-    /// The operator's model and its price.
     model: String,
-    /// How much the personal agent guides that model.
     model_profile: ModelProfile,
-    /// Its price, and how many tokens one image takes if it sees images.
     route: models.Route,
-    /// What a request may hold: the context of the model without the room for
-    /// its answer. A byte counts as a token, of tool definitions two bytes.
+    /// Model context excluding the answer; a token is one byte (two for tools).
     input_tokens: Int,
-    /// The OpenAI-compatible endpoint that serves the model.
     provider: models.Provider,
     budget_micro: Int,
     turn_limit_micro: Int,
-    /// Model requests of one turn.
     turn_request_limit: Int,
-    /// How often and how long a refused model request may be sent again.
     retry: models.Policy,
     quota: String,
     report_files: List(String),
     launcher: Option(launcher_setting.Launcher),
     keyed_get: keyed_get.Client,
-    /// Where the content of files is.
     bucket: objects.Bucket,
     web_ui: Option(web_ui.Ui),
-    /// Where the `send` tool posts, or no such tool.
     send_url: Option(String),
     approval_seconds: Int,
     autonomy: Autonomy,
     mattermost: Option(mattermost_settings.Settings),
     mcp: Option(mcp_settings.Settings),
-    /// Hosts besides the public ones that skills may be imported from.
     skill_hosts: List(#(String, skill_source.Forge)),
     airflow: airflow.Servers,
-    /// Where programs may hear of their turns, or nobody hears.
     webhooks: Option(webhooks.Settings),
-    /// Triggers take events of other programs only with it.
     event_secret: Option(String),
     memory: Option(memory_setting.Setting),
     media: media.Media,
-    /// Where the traces of ended turns go.
     traces: Option(traces_settings.Settings),
     audit_url: Option(String),
     bind: String,
@@ -111,6 +95,16 @@ pub type ConfigError {
   Invalid(name: String)
   TooLow(name: String, needed: Int)
   Served(name: String)
+  TraceDestinationConflict
+}
+
+pub const generic_traces_url_name = traces_settings.url_name
+
+pub fn langfuse_destination(found: Config) -> Option(Destination) {
+  case found.traces {
+    Some(traces_settings.Langfuse(destination)) -> Some(destination)
+    None | Some(traces_settings.Settings(..)) -> None
+  }
 }
 
 const token_minimum = 32
@@ -121,8 +115,7 @@ const turn_seconds_maximum = 900
 type Get =
   fn(String) -> Option(String)
 
-/// A command that does its work and ends needs no service credentials or current
-/// model settings.
+/// Offline commands need no service credentials or current model settings.
 pub fn command_database() -> Result(String, ConfigError) {
   required(environment, "DATABASE_URL")
 }
@@ -211,7 +204,13 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     |> result.map_error(fn(error) { Invalid(error.name) }),
   )
   use traces <- result.try(
-    traces_settings.read(get) |> result.map_error(problem),
+    traces_settings.read(get)
+    |> result.map_error(fn(error) {
+      case error {
+        traces_settings.BadSetting(error) -> problem(error)
+        traces_settings.DestinationConflict -> TraceDestinationConflict
+      }
+    }),
   )
   use audit_url <- result.try(
     audit_settings.read(get) |> result.map_error(problem),
@@ -396,5 +395,6 @@ pub fn describe(error: ConfigError) -> String {
       <> int.to_string(needed)
       <> " microdollars"
     Served(name:) -> name <> " is a path that the hub already serves"
+    TraceDestinationConflict -> traces_settings.conflict_help
   }
 }

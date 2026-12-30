@@ -1,4 +1,4 @@
-//// `kumonren setup`: a model, then a chat, then the link and a first message.
+//// `kumonren setup`: model, chat, optional tracing, and a first message.
 //// The terminal and the web UI change the same settings of the hub.
 
 import cli/command.{type Wizard}
@@ -6,6 +6,7 @@ import cli/exit
 import cli/hub
 import cli/setup/calls
 import cli/setup/chat
+import cli/setup/langfuse
 import cli/setup/model
 import cli/setup/world.{type World}
 import gleam/option.{None, Some}
@@ -38,8 +39,17 @@ fn steps(world: World, wizard: Wizard) -> Result(exit.Code, hub.Failure) {
         True -> Ok(without_chat(world, wizard))
         False -> chat.run(world, wizard, state)
       })
-      finish(world, wizard, state.connected)
-      code
+      let tracing = case code == exit.Success && wizard.interactive {
+        True -> langfuse.run(world)
+        False -> exit.Success
+      }
+      case tracing == exit.Success {
+        True -> {
+          finish(world, wizard, state.connected)
+          code
+        }
+        False -> tracing
+      }
     }
   }
 }

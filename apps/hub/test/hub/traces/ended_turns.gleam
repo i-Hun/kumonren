@@ -18,7 +18,7 @@ import hub/context.{type Context, Context}
 import hub/reply_text
 import hub/support.{type Turn}
 import hub/traces/exporter.{type Exporter, type Pass, Exporter}
-import hub/traces/settings.{type Texts}
+import hub/traces/settings.{type Texts, Settings}
 import hub/traces/synthetic.{type Span}
 import mist
 import models
@@ -224,7 +224,7 @@ pub fn received(
   let requests = process.new_subject()
   let passes = process.new_subject()
   let #(url, server) = receiver(requests)
-  let exporter = exporter(database, texts, collector.http(url, 10_000))
+  let exporter = exporter.configured(database, Settings(url:, texts:))
   process.spawn(fn() { process.send(passes, exporter.pass(exporter)) })
   let outcome = take(requests, passes, [])
   process.unlink(server)
