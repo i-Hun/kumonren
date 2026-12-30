@@ -30,6 +30,18 @@ pub fn an_overflowed_line_cannot_become_an_approval_test() -> Nil {
   Nil
 }
 
+pub fn a_paste_delimiter_split_across_an_input_boundary_still_rejects_the_paste_test() -> Nil {
+  let edit =
+    list.fold(["\u{1b}", "[", "2", "0"], tui_edit.new(), typing)
+    |> tui_edit.clear
+  let edit =
+    list.fold(["0", "~", "y"], edit, typing)
+    |> tui_edit.clear
+  let edit = list.fold(["y", "\u{1b}", "[", "2", "0", "1", "~"], edit, typing)
+  let assert tui_edit.Rejected(_) = tui_edit.key(edit, "\r")
+  Nil
+}
+
 fn typing(edit: tui_edit.Edit, key: String) -> tui_edit.Edit {
   let assert tui_edit.Editing(next) = tui_edit.key(edit, key)
   next

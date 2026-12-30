@@ -110,8 +110,17 @@ fn new_name() -> String {
 
 /// Shows where the conversation stands, and follows what still runs in it.
 fn show(chat: Chat, place: Place, messages: List(Message)) -> chat_turn.After {
+  let older = list.length(messages) - history
+  let lines = list.drop(messages, older) |> list.map(view.message)
+  let lines = case older > 0 {
+    True -> [
+      "(" <> int.to_string(older) <> " earlier messages not shown)",
+      ..lines
+    ]
+    False -> lines
+  }
   case chat_screen.fullscreen(chat.screen) {
-    True -> chat_screen.conversation(chat.screen, place)
+    True -> chat_screen.conversation(chat.screen, place, lines)
     False -> {
       let name = case place.team {
         None -> view.clean(place.name)
@@ -121,21 +130,9 @@ fn show(chat: Chat, place: Place, messages: List(Message)) -> chat_turn.After {
         [] -> "New conversation " <> name
         _ -> "Conversation " <> name
       })
+      list.each(lines, chat_screen.say(chat.screen, _))
     }
   }
-  let older = list.length(messages) - history
-  case older > 0 {
-    True ->
-      chat_screen.say(
-        chat.screen,
-        "(" <> int.to_string(older) <> " earlier messages not shown)",
-      )
-    False -> Nil
-  }
-  list.drop(messages, older)
-  |> list.each(fn(message) {
-    chat_screen.say(chat.screen, view.message(message))
-  })
   case conversation.first_active(messages) {
     Some(_) -> chat_turn.follow(chat.hub, place, chat.screen, None)
     None -> chat_turn.Stays
@@ -253,7 +250,7 @@ fn go_to(
   wanted: Wanted,
 ) -> #(Place, chat_turn.After) {
   let stays = fn(text) {
-    chat_screen.say(chat.screen, text)
+    chat_screen.scope_refused(chat.screen, text)
     #(from, chat_turn.Stays)
   }
   let parts = string.split(words, " ") |> list.filter(fn(part) { part != "" })

@@ -5,7 +5,7 @@ import cli/chat
 import cli/chat_screen.{type Display, type Input}
 import cli/exit
 import cli/hub.{type Hub}
-import cli/tui_edit.{type Edit}
+import cli/tui_keys.{type Keys}
 import cli/tui_render.{type Buffer, type Size}
 import ffi
 import gleam/erlang/process.{type Selector, type Subject}
@@ -38,19 +38,13 @@ type Panel {
   Panel(title: String, rows: List(String))
 }
 
-type Question {
-  Question(prompt: String, answers: Subject(Input))
-}
-
 type State {
   State(
     size: Size,
     title: String,
     transcript: Buffer,
     panel: Option(Panel),
-    question: Option(Question),
-    pending: Option(Subject(Input)),
-    edit: Edit,
+    keys: Keys,
     notice: String,
     offset: Int,
     painting: Bool,
@@ -122,9 +116,7 @@ fn run_screen(
       "Opening chat…",
       tui_render.empty(),
       None,
-      None,
-      None,
-      tui_edit.new(),
+      tui_keys.new(),
       "",
       0,
       False,
@@ -152,69 +144,86 @@ fn loop(terminal: Terminal, state: State) -> Outcome {
   case process.selector_receive_forever(terminal.selector) {
     Done(outcome) -> outcome
     Paint ->
-      case paint(state) {
-        Ok(Nil) -> loop(terminal, State(..state, painting: False))
-        Error(_) -> TerminalLost
-      }
+      advance(terminal, repaint(terminal, State(..state, painting: False)))
     Resize -> {
       let _ = process.send_after(terminal.events, 150, Resize)
-      let size = measure(terminal)
-      case size == state.size {
-        True -> loop(terminal, state)
-        False ->
-          case ffi.write_terminal("\u{1b}[2J") {
-            Ok(Nil) -> loop(terminal, schedule(terminal, State(..state, size:)))
-            Error(_) -> TerminalLost
-          }
-      }
+      advance(terminal, resize(terminal, state))
     }
     Output(output, reply) -> {
       let state = show(state, output)
-      // The answer channel starts only once this prompt is on the terminal.
       let next = case output {
-        chat_screen.Question(..) -> result.replace(paint(state), state)
+        chat_screen.Question(..)
+        | chat_screen.Conversation(..)
+        | chat_screen.ScopeRefused(_) -> repaint(terminal, state)
         chat_screen.Taken(_) -> Ok(state)
         chat_screen.Text(_)
-        | chat_screen.Conversation(_)
         | chat_screen.Panel(..)
         | chat_screen.Transcript
         | chat_screen.QuestionEnded -> Ok(schedule(terminal, state))
       }
       process.send(reply, Nil)
-      case next {
-        Error(_) -> TerminalLost
-        Ok(state) -> loop(terminal, state)
-      }
+      advance(terminal, next)
     }
     Key(key, reply) -> {
       process.send(reply, Nil)
-      case tui_edit.key(state.edit, key) {
-        tui_edit.Interrupt -> ChatDone(Ok(exit.Success))
-        tui_edit.Editing(edit) ->
-          loop(terminal, schedule(terminal, State(..state, edit:)))
-        tui_edit.Rejected(edit) ->
-          loop(
-            terminal,
-            schedule(
-              terminal,
-              State(
-                ..state,
-                edit:,
-                notice: "Input too long or contains controls. Not sent.",
-              ),
-            ),
-          )
-        tui_edit.Submit(edit, text) ->
-          loop(
-            terminal,
-            schedule(
-              terminal,
-              submit(terminal, State(..state, edit:, notice: ""), text),
-            ),
-          )
+      case key {
+        "\u{3}" | "\u{4}" -> ChatDone(Ok(exit.Success))
+        _ -> advance(terminal, edit(terminal, state, key))
       }
     }
   }
+}
+
+fn advance(
+  terminal: Terminal,
+  next: Result(State, ffi.TerminalFailure),
+) -> Outcome {
+  case next {
+    Ok(state) -> loop(terminal, state)
+    Error(_) -> TerminalLost
+  }
+}
+
+fn edit(
+  terminal: Terminal,
+  state: State,
+  key: String,
+) -> Result(State, ffi.TerminalFailure) {
+  use state <- result.map(resize(terminal, state))
+  let #(keys, action) = tui_keys.key(state.keys, key, terminal.lines)
+  let state = State(..state, keys:)
+  let state = case action {
+    tui_keys.Edited -> state
+    tui_keys.Notice(notice) -> State(..state, notice:)
+    tui_keys.Scroll(direction) -> scroll(state, direction)
+  }
+  schedule(terminal, state)
+}
+
+fn resize(
+  terminal: Terminal,
+  state: State,
+) -> Result(State, ffi.TerminalFailure) {
+  let size = measure(terminal)
+  case size == state.size {
+    True -> Ok(state)
+    False -> {
+      use Nil <- result.map(ffi.write_terminal("\u{1b}[2J"))
+      schedule(terminal, State(..state, size:, keys: tui_keys.hide(state.keys)))
+    }
+  }
+}
+
+fn repaint(
+  terminal: Terminal,
+  state: State,
+) -> Result(State, ffi.TerminalFailure) {
+  use state <- result.try(resize(terminal, state))
+  use Nil <- result.map(paint(state))
+  State(
+    ..state,
+    keys: tui_keys.painted(state.keys, tui_render.usable(state.size)),
+  )
 }
 
 fn measure(terminal: Terminal) -> Size {
@@ -244,11 +253,11 @@ fn paint(state: State) -> Result(Nil, ffi.TerminalFailure) {
       #(panel.title, rows, 0)
     }
   }
-  let prompt = case state.question, state.notice {
-    Some(question), "" -> question.prompt
-    Some(question), notice -> question.prompt <> " " <> notice
-    None, "" -> "/help for commands; /up and /down scroll"
-    None, notice -> notice
+  let prompt = case tui_keys.prompt(state.keys), state.notice {
+    "", "" -> "/help for commands; /up and /down scroll"
+    "", notice -> notice
+    prompt, "" -> prompt
+    prompt, notice -> prompt <> " " <> notice
   }
   tui_render.frame(
     state.size,
@@ -256,7 +265,7 @@ fn paint(state: State) -> Result(Nil, ffi.TerminalFailure) {
     rows,
     offset,
     prompt,
-    tui_edit.preview(state.edit),
+    tui_keys.preview(state.keys),
   )
   |> ffi.write_terminal
 }
@@ -269,7 +278,7 @@ fn show(state: State, display: Display) -> State {
         None ->
           State(..state, transcript: tui_render.append(state.transcript, text))
       }
-    chat_screen.Conversation(place) -> {
+    chat_screen.Conversation(place, messages) -> {
       let title =
         "Conversation: "
         <> place.name
@@ -280,12 +289,23 @@ fn show(state: State, display: Display) -> State {
       State(
         ..state,
         title:,
-        transcript: tui_render.empty(),
+        transcript: list.fold(messages, tui_render.empty(), fn(buffer, text) {
+          tui_render.append(buffer, text <> "\n")
+        }),
         panel: None,
+        keys: tui_keys.scope_settled(state.keys),
         notice: "",
         offset: 0,
       )
     }
+    chat_screen.ScopeRefused(text) ->
+      State(
+        ..state,
+        keys: tui_keys.scope_settled(state.keys),
+        panel: None,
+        notice: text,
+        offset: 0,
+      )
     chat_screen.Panel(title, rows) -> {
       let rows = rows |> list.take(120) |> list.map(tui_render.clip(_, 512))
       State(..state, panel: Some(Panel(title, rows)), notice: "", offset: 0)
@@ -295,42 +315,19 @@ fn show(state: State, display: Display) -> State {
       State(
         ..state,
         panel: None,
-        question: Some(Question(prompt, answers)),
-        edit: tui_edit.clear(state.edit),
+        keys: tui_keys.question(state.keys, prompt, answers),
         notice: "",
         offset: 0,
       )
-    chat_screen.QuestionEnded -> {
-      let pending = case state.question, state.pending {
-        Some(question), Some(pending) if question.answers == pending -> None
-        _, pending -> pending
-      }
-      State(..state, question: None, pending:, notice: "", offset: 0)
-    }
+    chat_screen.QuestionEnded ->
+      State(
+        ..state,
+        keys: tui_keys.question_ended(state.keys),
+        notice: "",
+        offset: 0,
+      )
     chat_screen.Taken(source) ->
-      case state.pending, state.question {
-        _, Some(question) if question.answers == source -> state
-        Some(pending), _ if pending == source -> State(..state, pending: None)
-        _, _ -> state
-      }
-  }
-}
-
-fn submit(terminal: Terminal, state: State, text: String) -> State {
-  case text, tui_render.usable(state.size), state.pending {
-    "/up", _, _ -> scroll(state, -1)
-    "/down", _, _ -> scroll(state, 1)
-    _, False, _ -> state
-    _, True, Some(_) ->
-      State(..state, notice: "Previous input is still pending.")
-    _, True, None -> {
-      let destination = case state.question {
-        Some(question) -> question.answers
-        None -> terminal.lines
-      }
-      process.send(destination, chat_screen.Typed(text))
-      State(..state, pending: Some(destination))
-    }
+      State(..state, keys: tui_keys.taken(state.keys, source))
   }
 }
 

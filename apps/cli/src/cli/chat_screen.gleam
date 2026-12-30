@@ -20,7 +20,8 @@ pub type Terminal {
 
 pub type Display {
   Text(String)
-  Conversation(Place)
+  Conversation(Place, List(String))
+  ScopeRefused(String)
   Panel(title: String, rows: List(String))
   Transcript
   Question(prompt: String, answers: Subject(Input))
@@ -162,7 +163,11 @@ pub fn keep(screen: Screen, line: String) -> Nil {
     "/cards", True | "/chat", True | "/list", True | "/help", True ->
       cell_set(screen.navigation, line)
     // Full-screen input typed while busy cannot send a later message.
-    _, True -> Nil
+    _, True ->
+      case switches_scope(line) {
+        True -> scope_refused(screen, "Wait for the current turn to end.")
+        False -> Nil
+      }
     _, False -> process.send(screen.later, line)
   }
 }
@@ -229,8 +234,27 @@ pub fn fullscreen(screen: Screen) -> Bool {
   }
 }
 
-pub fn conversation(screen: Screen, place: Place) -> Nil {
-  display(screen, Conversation(place))
+pub fn switches_scope(line: String) -> Bool {
+  case line {
+    "/new" -> True
+    "/open " <> _ | "/new " <> _ -> !string.contains(line, "\n")
+    _ -> False
+  }
+}
+
+pub fn scope_refused(screen: Screen, text: String) -> Nil {
+  case screen.terminal {
+    Terminal(..) -> say(screen, text)
+    Fullscreen(..) -> display(screen, ScopeRefused(text))
+  }
+}
+
+pub fn conversation(
+  screen: Screen,
+  place: Place,
+  messages: List(String),
+) -> Nil {
+  display(screen, Conversation(place, messages))
 }
 
 pub fn panel(screen: Screen, title: String, rows: List(String)) -> Nil {
@@ -247,7 +271,8 @@ fn display(screen: Screen, event: Display) -> Nil {
     Terminal(print:, ..) ->
       case event {
         Text(text) -> print(text)
-        Conversation(_)
+        Conversation(..)
+        | ScopeRefused(_)
         | Panel(..)
         | Transcript
         | Question(..)

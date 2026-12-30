@@ -50,6 +50,11 @@ class Hub(http.server.ThreadingHTTPServer):
         self.approval = threading.Event()
         self.approved = threading.Event()
         self.board = []
+        self.switch_requested = threading.Event()
+        self.release_switch = threading.Event()
+        self.waiting_reads = 0
+        self.waiting_poll = threading.Event()
+        self.sent_text = "send report"
 
     def env(self):
         return dict(os.environ, TERM="xterm-256color", LANG="C.UTF-8",
@@ -90,6 +95,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.path == TEAM_BOARD:
             return self.reply(200, {"tasks": [dict(title="Review budget" + ATTACK,
                                                     status="ready")]})
+        if self.path == TEAM and hub.mode.startswith("switch-") and not hub.switch_requested.is_set():
+            hub.switch_requested.set()
+            if not hub.release_switch.wait(WAIT) or hub.mode == "switch-failure":
+                return self.reply(503, {"error": "switch_unavailable"})
         if self.path == EVENTS:
             return self.stream()
         if self.path == PERSONAL and hub.mode == "error":
@@ -99,7 +108,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.path not in (PERSONAL, TEAM):
             return self.reply(404, {"error": "unknown_session"})
         messages = [message("Team history" + ATTACK if self.path == TEAM else "Personal history")]
-        target = PERSONAL if hub.mode == "line" else TEAM
+        target = PERSONAL if hub.mode in ("line", "switch-failure") else TEAM
         if hub.phase != "history" and self.path == target:
             turn = dict(turn_id="t1", state=hub.phase)
             if hub.phase == "waiting":
@@ -109,7 +118,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                         earlier_outcome_unknown=False)
             if hub.phase == "done":
                 turn["answer"] = REPLY + " — complete"
-            messages.append(message("send report", 2, turn))
+            messages.append(message(hub.sent_text, 2, turn))
+            if hub.phase == "waiting":
+                hub.waiting_reads += 1
+                # Open, settle, and follow read the card before the prompt.
+                # A later read is the waiter's liveness poll.
+                if hub.waiting_reads >= 4:
+                    hub.waiting_poll.set()
         return self.reply(200, {"messages": messages})
 
     def do_POST(self):
@@ -120,7 +135,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.path in (PERSONAL + "/messages", TEAM + "/messages"):
             if not self.headers.get("Idempotency-Key"):
                 return self.reply(400, {"error": "missing_request_key"})
-            hub.phase = "done" if hub.mode == "line" else "running"
+            hub.sent_text = body["text"]
+            hub.phase = "done" if hub.mode == "line" or hub.mode.startswith("switch-") else "running"
             return self.reply(202, {"sequence": 2})
         if self.path == DECIDE and hub.phase == "waiting" and body == {
                 "decision": "approve", "action_digest": DIGEST}:
@@ -168,15 +184,16 @@ def fixture(mode):
         try:
             yield hub
         finally:
+            hub.release_switch.set()
             hub.shutdown()
             thread.join()
 
 
 class Terminal:
-    def __init__(self, hub, *options):
+    def __init__(self, hub, *options, size=(26, 100)):
         pid, fd = pty.fork()
         if not pid:
-            self.resize_fd(26, 100, 0)
+            self.resize_fd(*size, 0)
             os.execve(CLI, [str(CLI), "run", "chat", *options], hub.env())
         self.pid, self.fd = pid, fd
         self.initial = termios.tcgetattr(fd)
@@ -223,16 +240,19 @@ class Terminal:
         self.data += received
         return bool(received)
 
-    def expect(self, needle):
+    def expect(self, *needles):
         deadline = time.monotonic() + WAIT
-        while (found := self.data.find(needle, self.at)) == -1:
+        while True:
+            found = [(at, needle) for needle in needles if (at := self.data.find(needle, self.at)) != -1]
+            if found:
+                at, needle = min(found)
+                self.at = at + len(needle)
+                return needle
             if time.monotonic() >= deadline or not self.read(deadline):
-                break
-        assert found != -1, (
-            f"PTY did not emit {needle!r}; "
-            f"first output={self.data[:200]!r}; last output={self.data[-600:]!r}"
-        )
-        self.at = found + len(needle)
+                raise AssertionError(
+                    f"PTY did not emit {needles!r}; "
+                    f"first output={self.data[:200]!r}; last output={self.data[-600:]!r}"
+                )
 
     def finish(self, code=0):
         deadline = time.monotonic() + WAIT
@@ -295,6 +315,7 @@ def tui():
         tty.expect(b"ready")
         tty.expect(b"Review budget")
         tty.resize(12, 40)
+        tty.expect(b"\x1b[12;1H> ")
         tty.send(b"/chat\r")
         tty.expect(b"Conversation: work")
         tty.expect(b"complete")
@@ -314,6 +335,81 @@ def tui():
         for required in (PERSONAL, "/api/v1/sessions", TEAM, BOARD, EVENTS, TEAM_BOARD, SCRATCH):
             assert required in paths, paths
         assert paths.count(BOARD) == 2
+
+
+def scope_switch(mode, command, visible, expected):
+    with fixture(mode) as hub, Terminal(hub, "--tui", "personal") as tty:
+        tty.expect(b"Personal history")
+        tty.send(command + b"\r")
+        assert hub.switch_requested.wait(WAIT), "scope GET did not start"
+        # If the old editor accepts the draft, wait for its Enter to clear it
+        # before releasing the GET. The fixed editor rejects the entire draft.
+        tty.send(b"before completion")
+        if tty.expect(b"> before completion", b"Opening conversation; input ignored.") == b"> before completion":
+            tty.send(b"\r")
+            tty.expect(b"\x1b[26;1H> \x1b[K")
+        else:
+            tty.send(b"\r")
+        assert not any(method == "POST" for method, *_ in hub.seen)
+        hub.release_switch.set()
+        tty.expect(visible)
+        tty.send(b"after completion\r")
+        tty.expect(b"complete")
+        tty.send(b"/quit\r")
+        tty.expect(LEAVE)
+        tty.finish()
+        posts = [(path, body) for method, path, _, body in hub.seen if method == "POST"]
+        assert posts == [(expected + "/messages", {"text": "after completion"})], posts
+
+
+def switch_success():
+    scope_switch("switch-success", b"/open work --team ops", b"Team history", TEAM)
+
+
+def switch_failure():
+    scope_switch("switch-failure", b"/new work --team ops", b"switch_unavailable", PERSONAL)
+
+
+def hidden_approval(initially_hidden):
+    size = (5, 22) if initially_hidden else (26, 100)
+    question = b"Allow this once? [y/n]"
+    with fixture("resize-approval") as hub:
+        hub.phase = "waiting"
+        with Terminal(hub, "--tui", "work", "--team", "ops", size=size) as tty:
+            tty.expect(ENTER)
+            if initially_hidden:
+                assert hub.waiting_poll.wait(WAIT), "hidden question was not polled"
+            else:
+                tty.expect(question)
+                tty.send(b"y")
+                tty.expect(b"> y")
+                tty.resize(5, 22)
+            tty.expect(b"Resize terminal\x1b[K")
+            # Replace rather than append to the visible draft in the old editor.
+            tty.send(b"\x15y")
+            tty.expect(b"Resize terminal\x1b[K")
+            tty.resize(26, 100)
+            tty.expect(question)
+            tty.send(b"\r")
+            tty.expect(b"Not sent.", b"complete")
+            assert not any(method == "POST" for method, *_ in hub.seen), hub.seen
+            tty.expect(question)
+            tty.send(b"y\r")
+            tty.expect(b"complete")
+            tty.send(b"/quit\r")
+            tty.expect(LEAVE)
+            tty.finish()
+            assert [item for item in hub.seen if item[0] == "POST"] == [
+                ("POST", DECIDE, "Bearer tui-fixture", {"decision": "approve", "action_digest": DIGEST}),
+            ]
+
+
+def approval_opens_hidden():
+    hidden_approval(initially_hidden=True)
+
+
+def approval_becomes_hidden():
+    hidden_approval(initially_hidden=False)
 
 
 def restoration():
@@ -358,7 +454,10 @@ def non_tty():
 
 
 if __name__ == "__main__":
-    cases = {fn.__name__: fn for fn in (enter, tui, restoration, line, non_tty)}
+    cases = {fn.__name__: fn for fn in (
+        enter, tui, switch_success, switch_failure, approval_opens_hidden,
+        approval_becomes_hidden, restoration, line, non_tty,
+    )}
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("case", nargs="?", choices=cases)
     chosen = parser.parse_args().case

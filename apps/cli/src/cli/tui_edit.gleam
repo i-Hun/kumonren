@@ -23,7 +23,6 @@ pub type Action {
   Editing(Edit)
   Submit(Edit, String)
   Rejected(Edit)
-  Interrupt
 }
 
 pub fn new() -> Edit {
@@ -36,7 +35,7 @@ pub fn clear(edit: Edit) -> Edit {
   case edit.mode {
     Paste | PasteEscape | PasteCsi(_) ->
       Edit(..new(), rejected: True, mode: edit.mode)
-    Typing | Escape | Ss3 | Csi(_) -> new()
+    Typing | Escape | Ss3 | Csi(_) -> Edit(..new(), mode: edit.mode)
   }
 }
 
@@ -44,14 +43,15 @@ pub fn preview(edit: Edit) -> String {
   edit.reversed |> list.take(116) |> list.reverse |> string.concat
 }
 
-pub fn key(edit: Edit, char: String) -> Action {
-  case char {
-    "\u{3}" | "\u{4}" -> Interrupt
-    _ -> read(edit, char)
+/// Track escape delimiters while input is blocked, without retaining any text.
+pub fn discard(edit: Edit, char: String) -> Edit {
+  case key(clear(edit), char) {
+    Editing(next) -> clear(next)
+    Submit(next, _) | Rejected(next) -> next
   }
 }
 
-fn read(edit: Edit, char: String) -> Action {
+pub fn key(edit: Edit, char: String) -> Action {
   case edit.mode, char {
     Typing, "\r" | Typing, "\n" ->
       case edit.rejected {
