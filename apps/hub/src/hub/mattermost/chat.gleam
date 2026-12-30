@@ -1,4 +1,4 @@
-//// The bot of the chat that the settings name.
+//// The bots of the chats that the settings name.
 
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -9,6 +9,7 @@ import hub/mattermost/recipient
 import hub/mattermost/settings.{type Settings, type Webhook}
 import hub/mattermost/teams_bot
 import mattermost
+import mattermost_press
 import mattermost_rooms
 import people
 import pog
@@ -16,7 +17,14 @@ import pog
 /// The calls of the bot on this chat.
 pub fn api(database: pog.Connection, chat: Settings) -> mattermost.Api {
   case chat {
-    settings.Mattermost(url:, token:) -> mattermost.http(url, token)
+    settings.Mattermost(url:, token:, presses:) -> {
+      let bot = mattermost.http(url, token)
+      case presses {
+        None -> bot
+        Some(address) ->
+          mattermost_press.with_buttons(bot, database, url, token, address)
+      }
+    }
     settings.Slack(bot_token:, ..) -> mattermost.slack(database, bot_token)
     settings.Telegram(token:) ->
       mattermost.telegram(database, api: mattermost.telegram_api, token:)
@@ -42,7 +50,7 @@ pub fn notices(
   database: pog.Connection,
   templates: List(#(String, String)),
 ) -> Option(fn(String) -> #(String, String)) {
-  let store = mattermost.postgres(database)
+  let store = mattermost.postgres(database, mattermost.on_whatsapp)
   template(templates, fn(account) {
     case
       mattermost.person_of(store, account)
@@ -85,10 +93,11 @@ pub fn template(
   }
 }
 
-/// The shared channels of the chat, if the hub can read them.
-pub fn rooms(chat: Settings) -> Option(mattermost_rooms.Rooms) {
+/// The shared channels of the chat that the hub can read.
+pub fn rooms(chats: List(Settings)) -> Option(mattermost_rooms.Rooms) {
+  use chat <- first(chats)
   case chat {
-    settings.Mattermost(url:, token:) ->
+    settings.Mattermost(url:, token:, ..) ->
       Some(mattermost_rooms.mattermost(url, token))
     settings.Slack(..)
     | settings.Telegram(..)
@@ -98,28 +107,56 @@ pub fn rooms(chat: Settings) -> Option(mattermost_rooms.Rooms) {
   }
 }
 
-/// The shared chats of the bot that receives Slack or Telegram events.
-pub fn pushed_rooms(chat: Settings) -> Option(mattermost_rooms.Push) {
+/// The shared chats of the bots that receive Slack or Telegram events.
+pub fn pushed_rooms(chats: List(Settings)) -> List(mattermost_rooms.Push) {
+  use chat <- list.filter_map(chats)
   case chat {
     settings.Slack(bot_token:, ..) ->
-      Some(mattermost_rooms.Slack(mattermost_rooms.slack_api, bot_token))
-    settings.Telegram(..) -> Some(mattermost_rooms.Telegram)
+      Ok(mattermost_rooms.Slack(mattermost_rooms.slack_api, bot_token))
+    settings.Telegram(..) -> Ok(mattermost_rooms.Telegram)
     settings.Mattermost(..)
+    | settings.Discord(..)
+    | settings.Teams(..)
+    | settings.WhatsApp(..) -> Error(Nil)
+  }
+}
+
+/// What the calls of WhatsApp are checked with.
+pub fn webhook(chats: List(Settings)) -> Option(Webhook) {
+  use chat <- first(chats)
+  case chat {
+    settings.WhatsApp(webhook:, ..) -> Some(webhook)
+    settings.Mattermost(..)
+    | settings.Slack(..)
+    | settings.Telegram(..)
+    | settings.Discord(..)
+    | settings.Teams(..) -> None
+  }
+}
+
+/// Takes the presses of buttons that the server of Mattermost posts.
+pub type Presses =
+  fn(BitArray) -> Result(Nil, mattermost_press.NotTaken)
+
+/// `None` while Mattermost has no address of the hub.
+pub fn presses(
+  database: pog.Connection,
+  chats: List(Settings),
+) -> Option(Presses) {
+  use chat <- first(chats)
+  case chat {
+    settings.Mattermost(token:, presses: Some(_), ..) ->
+      Some(mattermost_press.receive(database, token, _))
+    settings.Mattermost(presses: None, ..)
+    | settings.Slack(..)
+    | settings.Telegram(..)
     | settings.Discord(..)
     | settings.Teams(..)
     | settings.WhatsApp(..) -> None
   }
 }
 
-/// What a chat that calls the hub checks its calls with.
-pub fn webhook(chat: Option(Settings)) -> Option(Webhook) {
-  case chat {
-    Some(settings.WhatsApp(webhook:, ..)) -> Some(webhook)
-    Some(settings.Mattermost(..))
-    | Some(settings.Slack(..))
-    | Some(settings.Telegram(..))
-    | Some(settings.Discord(..))
-    | Some(settings.Teams(..))
-    | None -> None
-  }
+fn first(chats: List(Settings), of: fn(Settings) -> Option(a)) -> Option(a) {
+  list.find_map(chats, fn(chat) { option.to_result(of(chat), Nil) })
+  |> option.from_result
 }

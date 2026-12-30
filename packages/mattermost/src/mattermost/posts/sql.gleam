@@ -18,19 +18,21 @@ pub fn add_handled(
   arg_1: String,
   arg_2: String,
   arg_3: String,
+  arg_4: String,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- A post with nothing left to do. What the chat delivered of it is not needed now.
 with forgotten as (delete from mattermost.delivered_post where post_id = $1)
-insert into mattermost.post (post_id, channel_id, mattermost_user_id, done_at)
-values ($1, $2, $3, clock_timestamp())
+insert into mattermost.post (post_id, channel_id, mattermost_user_id, surface, done_at)
+values ($1, $2, $3, $4, clock_timestamp())
 on conflict (post_id) do nothing;
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
   |> pog.parameter(pog.text(arg_2))
   |> pog.parameter(pog.text(arg_3))
+  |> pog.parameter(pog.text(arg_4))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -48,14 +50,15 @@ pub fn add_message(
   arg_4: String,
   arg_5: String,
   arg_6: Int,
+  arg_7: String,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- A post that became a message and waits for its result.
 with forgotten as (delete from mattermost.delivered_post where post_id = $1)
 insert into mattermost.post
-  (post_id, channel_id, mattermost_user_id, person_id, session_id, sequence)
-values ($1, $2, $3, $4, $5, $6)
+  (post_id, channel_id, mattermost_user_id, person_id, session_id, sequence, surface)
+values ($1, $2, $3, $4, $5, $6, $7)
 on conflict (post_id) do nothing;
 "
   |> pog.query
@@ -65,6 +68,7 @@ on conflict (post_id) do nothing;
   |> pog.parameter(pog.text(arg_4))
   |> pog.parameter(pog.text(arg_5))
   |> pog.parameter(pog.int(arg_6))
+  |> pog.parameter(pog.text(arg_7))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -79,7 +83,7 @@ pub type AskAgainRow {
   AskAgainRow(channel_id: String, since_ms: Int)
 }
 
-/// The channels that were read, and from when on each is asked for what was
+/// The channels of a chat that were read, and from when on each is asked for what was
 /// written while nothing was delivered: from a minute before the last message
 /// that was read, and never more than a day back.
 ///
@@ -88,6 +92,7 @@ pub type AskAgainRow {
 ///
 pub fn ask_again(
   db: pog.Connection,
+  c_surface: String,
 ) -> Result(pog.Returned(AskAgainRow), pog.QueryError) {
   let decoder = {
     use channel_id <- decode.field(0, decode.string)
@@ -95,7 +100,7 @@ pub fn ask_again(
     decode.success(AskAgainRow(channel_id:, since_ms:))
   }
 
-  "-- The channels that were read, and from when on each is asked for what was
+  "-- The channels of a chat that were read, and from when on each is asked for what was
 -- written while nothing was delivered: from a minute before the last message
 -- that was read, and never more than a day back.
 select
@@ -106,10 +111,12 @@ select
       (extract(epoch from clock_timestamp()) * 1000)::bigint - 86400000),
     0) as since_ms
 from mattermost.channel c
-where not exists (select from mattermost.room r where r.room_id = c.channel_id)
+where c.surface = $1
+  and not exists (select from mattermost.room r where r.room_id = c.channel_id)
 order by cursor_ms desc;
 "
   |> pog.query
+  |> pog.parameter(pog.text(c_surface))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -213,6 +220,7 @@ pub fn cards(
   mattermost_user_id: String,
   arg_2: String,
   arg_3: String,
+  surface: String,
 ) -> Result(pog.Returned(CardsRow), pog.QueryError) {
   let decoder = {
     use post_id <- decode.field(0, decode.string)
@@ -247,7 +255,8 @@ select
   approval_id,
   action_digest
 from mattermost.post
-where mattermost_user_id = $1
+where surface = $4
+  and mattermost_user_id = $1
   and split_part(channel_id, ':', 1) = split_part($2, ':', 1)
   and approval_id is not null
   and sequence is not null
@@ -257,6 +266,7 @@ where mattermost_user_id = $1
   |> pog.parameter(pog.text(mattermost_user_id))
   |> pog.parameter(pog.text(arg_2))
   |> pog.parameter(pog.text(arg_3))
+  |> pog.parameter(pog.text(surface))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -268,10 +278,11 @@ where mattermost_user_id = $1
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type ChatOfRow {
-  ChatOfRow(mattermost_user_id: String, channel_id: String)
+  ChatOfRow(mattermost_user_id: String, channel_id: String, wrote_ms: Int)
 }
 
-/// The linked account of a person and the direct channel that it wrote in last.
+/// The linked account of a person on a chat and the direct channel that it wrote
+/// in last.
 /// A thread `<channel>:<thread>` counts as its channel. A thread of a shared
 /// channel is no direct channel: nothing personal goes there.
 ///
@@ -280,23 +291,28 @@ pub type ChatOfRow {
 ///
 pub fn chat_of(
   db: pog.Connection,
+  a_surface: String,
   a_person_id: String,
 ) -> Result(pog.Returned(ChatOfRow), pog.QueryError) {
   let decoder = {
     use mattermost_user_id <- decode.field(0, decode.string)
     use channel_id <- decode.field(1, decode.string)
-    decode.success(ChatOfRow(mattermost_user_id:, channel_id:))
+    use wrote_ms <- decode.field(2, decode.int)
+    decode.success(ChatOfRow(mattermost_user_id:, channel_id:, wrote_ms:))
   }
 
-  "-- The linked account of a person and the direct channel that it wrote in last.
+  "-- The linked account of a person on a chat and the direct channel that it wrote
+-- in last.
 -- A thread `<channel>:<thread>` counts as its channel. A thread of a shared
 -- channel is no direct channel: nothing personal goes there.
 select
   a.mattermost_user_id,
-  split_part(p.channel_id, ':', 1) as channel_id
+  split_part(p.channel_id, ':', 1) as channel_id,
+  (extract(epoch from p.created_at) * 1000)::bigint as wrote_ms
 from mattermost.account a
-join mattermost.post p on p.mattermost_user_id = a.mattermost_user_id
-where a.person_id = $1
+join mattermost.post p
+  on p.surface = a.surface and p.mattermost_user_id = a.mattermost_user_id
+where a.surface = $1 and a.person_id = $2
   and not exists (
     select from mattermost.room r
     where r.room_id = split_part(p.channel_id, ':', 1)
@@ -305,6 +321,7 @@ order by p.created_at desc
 limit 1;
 "
   |> pog.query
+  |> pog.parameter(pog.text(a_surface))
   |> pog.parameter(pog.text(a_person_id))
   |> pog.returning(decoder)
   |> pog.execute(db)
@@ -374,18 +391,21 @@ where post_id = $1 and done_at is null;
 pub fn move_cursor(
   db: pog.Connection,
   arg_1: String,
-  arg_2: Int,
+  arg_2: String,
+  arg_3: Int,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- A cursor never goes back.
-insert into mattermost.channel (channel_id, cursor_ms) values ($1, $2)
-on conflict (channel_id)
+insert into mattermost.channel (surface, channel_id, cursor_ms)
+values ($1, $2, $3)
+on conflict (surface, channel_id)
 do update set cursor_ms = greatest(mattermost.channel.cursor_ms, excluded.cursor_ms);
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
-  |> pog.parameter(pog.int(arg_2))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.parameter(pog.int(arg_3))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -431,13 +451,14 @@ pub type PendingRow {
   )
 }
 
-/// Messages whose result was not delivered yet, the oldest first.
+/// Messages of a chat whose result was not delivered yet, the oldest first.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub fn pending(
   db: pog.Connection,
+  surface: String,
 ) -> Result(pog.Returned(PendingRow), pog.QueryError) {
   let decoder = {
     use post_id <- decode.field(0, decode.string)
@@ -460,7 +481,7 @@ pub fn pending(
     ))
   }
 
-  "-- Messages whose result was not delivered yet, the oldest first.
+  "-- Messages of a chat whose result was not delivered yet, the oldest first.
 select
   post_id,
   channel_id,
@@ -471,10 +492,11 @@ select
   approval_id,
   action_digest
 from mattermost.post
-where done_at is null and sequence is not null
+where surface = $1 and done_at is null and sequence is not null
 order by created_at, post_id;
 "
   |> pog.query
+  |> pog.parameter(pog.text(surface))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -496,7 +518,8 @@ pub type ReadCursorRow {
 ///
 pub fn read_cursor(
   db: pog.Connection,
-  arg_1: String,
+  surface: String,
+  arg_2: String,
 ) -> Result(pog.Returned(ReadCursorRow), pog.QueryError) {
   let decoder = {
     use cursor_ms <- decode.field(0, decode.int)
@@ -505,12 +528,15 @@ pub fn read_cursor(
 
   "-- Nothing before the floor of a restore is read, also in a new channel.
 select greatest(
-  coalesce((select cursor_ms from mattermost.channel where channel_id = $1), 0),
+  coalesce((
+    select cursor_ms from mattermost.channel
+    where surface = $1 and channel_id = $2), 0),
   coalesce((select floor_ms from mattermost.restored), 0)
 ) as cursor_ms;
 "
   |> pog.query
-  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(surface))
+  |> pog.parameter(pog.text(arg_2))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

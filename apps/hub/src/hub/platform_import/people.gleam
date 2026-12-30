@@ -107,6 +107,7 @@ pub fn chat_links(
           case
             mattermost_imports.link(
               transaction,
+              surface: link.chat,
               account: link.account,
               person: id,
             )
@@ -138,13 +139,13 @@ pub fn handled_posts(
   transaction: pog.Connection,
   file: file.File,
 ) -> Result(Part, Stopped) {
-  let store = mattermost.postgres(transaction)
   let stopped = fn(failure) {
     Stopped("handled posts: " <> string.inspect(failure))
   }
   use entries <- result.map(
     list.try_map(file.handled_posts, fn(post) {
       let entry = part.entry(report.HandledPosts, post.post, _)
+      let store = mattermost.postgres(transaction, post.chat)
       use before <- result.try(
         mattermost.is_handled(store, post.post) |> result.map_error(stopped),
       )

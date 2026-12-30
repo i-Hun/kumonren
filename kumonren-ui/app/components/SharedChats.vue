@@ -13,11 +13,13 @@ const found = ref<{
   channels: {
     id: string
     name: string
+    chat: string
     private: boolean
     allowed: boolean
     team: string | null
   }[]
 }>()
+const several = computed(() => new Set(found.value?.channels.map(({ chat }) => chat)).size > 1)
 const teams = ref<string[]>([])
 const problem = shallowRef<Failure>()
 const busy = ref(false)
@@ -113,7 +115,7 @@ useWhenSignedIn(load)
           class="min-w-48 wrap-anywhere"
           :model-value="channel.allowed"
           :disabled="busy"
-          :label="channel.name"
+          :label="several ? `${channel.name} (${channel.chat})` : channel.name"
           :description="
             channel.private
               ? telegram

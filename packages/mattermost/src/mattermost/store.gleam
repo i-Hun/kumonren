@@ -10,27 +10,30 @@ import mattermost/pass/postgres as passes
 import mattermost/ports
 import mattermost/posts/postgres as posts
 import mattermost/restored/postgres as restored
+import mattermost/surface.{type Surface}
 import pog
 
-pub fn postgres(database: pog.Connection) -> ports.Store {
+/// What belongs to one chat. Its ids mean nothing on another.
+pub fn postgres(database: pog.Connection, surface: Surface) -> ports.Store {
+  let surface = surface.conversation(surface)
   ports.Store(
     add_code: fn(person, digest, ttl) {
       accounts.add_code(database, person, digest, ttl)
     },
-    link: fn(digest, user) { accounts.link(database, digest, user) },
-    person_of: accounts.person_of(database, _),
-    unlink: accounts.unlink(database, _),
+    link: fn(digest, user) { accounts.link(database, surface, digest, user) },
+    person_of: accounts.person_of(database, surface, _),
+    unlink: accounts.unlink(database, surface, _),
     is_handled: posts.is_handled(database, _),
     handled: fn(post, channel, user) {
-      posts.handled(database, post, channel, user)
+      posts.handled(database, post, channel, user, surface)
     },
-    accepted: posts.accepted(database, _),
-    pending: fn() { posts.pending(database) },
+    accepted: posts.accepted(database, _, surface),
+    pending: fn() { posts.pending(database, surface) },
     brought: fn(session, opened, taken) {
       posts.brought(database, session, opened, taken)
     },
     cards: fn(user, channel, prefix) {
-      posts.cards(database, user, channel, prefix)
+      posts.cards(database, user, channel, prefix, surface)
     },
     done: posts.done(database, _),
     card_sent: fn(post, approval, digest) {
@@ -38,16 +41,20 @@ pub fn postgres(database: pog.Connection) -> ports.Store {
     },
     sent_parts: posts.sent_parts(database, _),
     part_sent: fn(post, count) { posts.part_sent(database, post, count) },
-    cursor: posts.cursor(database, _),
-    move_cursor: fn(channel, ms) { posts.move_cursor(database, channel, ms) },
+    cursor: posts.cursor(database, surface, _),
+    move_cursor: fn(channel, ms) {
+      posts.move_cursor(database, surface, channel, ms)
+    },
     floor: fn() { restored.floor(database) },
-    hold: fn(channel, reason, ms) { holds.hold(database, channel, reason, ms) },
-    held: holds.held(database, _),
-    release: holds.release(database, _),
-    take_pass: fn(holder, ms) { passes.take(database, holder, ms) },
+    hold: fn(channel, reason, ms) {
+      holds.hold(database, surface, channel, reason, ms)
+    },
+    held: holds.held(database, surface, _),
+    release: holds.release(database, surface, _),
+    take_pass: fn(holder, ms) { passes.take(database, surface, holder, ms) },
     keep_pass: fn(holder, ms) { passes.keep(database, holder, ms) },
     leave_pass: passes.leave(database, _),
-    chat_of: posts.chat_of(database, _),
+    chat_of: posts.chat_of(database, surface, _),
   )
 }
 
@@ -214,10 +221,10 @@ pub fn alone(
 }
 
 /// The account and the direct channel to write to a person who did not write
-/// now, none while they are not linked.
+/// now, and when they last wrote there; none while they are not linked.
 pub fn chat_of(
   store: ports.Store,
   person_id: String,
-) -> Result(Option(#(String, String)), ports.Failure) {
+) -> Result(Option(#(String, String, Int)), ports.Failure) {
   store.chat_of(person_id)
 }

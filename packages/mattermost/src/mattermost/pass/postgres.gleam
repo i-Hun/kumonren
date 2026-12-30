@@ -12,11 +12,14 @@ import storage
 /// `False` while another holder has it.
 pub fn take(
   database: pog.Connection,
+  surface: String,
   holder: String,
   lease_ms: Int,
 ) -> Result(Bool, Failure) {
   use returned <- result.map(
-    shared.query(storage.write(database, sql.take(_, holder, lease_ms))),
+    shared.query(
+      storage.write(database, sql.take(_, holder, lease_ms, surface)),
+    ),
   )
   !list.is_empty(returned.rows)
 }

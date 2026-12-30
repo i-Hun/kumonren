@@ -226,7 +226,7 @@ pub fn other_arguments_and_no_chat_send_nothing_test() -> Nil {
     send_support.content(call(context, turn, "c1", "{\"to\":\"someone\"}")),
     "not sent: ",
   )
-  let without = Context(..context, mattermost: hub.context.mattermost)
+  let without = Context(..context, chats: hub.context.chats)
   assert send_support.content(call(without, turn, "c2", arguments))
     == "not sent: your person has linked no chat account"
   assert mattermost_support.said(hub, person) == []

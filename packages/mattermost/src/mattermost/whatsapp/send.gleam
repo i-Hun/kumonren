@@ -19,10 +19,17 @@ const part_limit = 4000
 pub fn text(
   database: pog.Connection,
   cloud: web.Cloud,
-) -> fn(String, String) -> Result(Nil, Failure) {
-  fn(account, message) {
+) -> fn(String, String, List(#(String, String))) -> Result(Nil, Failure) {
+  fn(account, message, buttons) {
     use to <- result.try(open(database, cloud, account))
-    list.try_each(messages(message), web.send_text(cloud, to, _))
+    use _ <- result.map(
+      list.try_each(messages(message), web.send_text(cloud, to, _)),
+    )
+    use <- bool.guard(buttons == [], Nil)
+    // The text is there and says what to write, so without the buttons nothing
+    // is missing, and an error would bring the text again.
+    let _ = web.send_buttons(cloud, to, buttons)
+    Nil
   }
 }
 

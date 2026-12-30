@@ -1,4 +1,5 @@
-//// What the module needs from outside: a store of codes, links and posts.
+//// What the module needs from outside: a store of codes, links and posts, one
+//// for each chat.
 
 import gleam/option.{type Option}
 
@@ -93,7 +94,7 @@ pub type Store {
     /// Renews it; `False` when another one has had it since.
     keep_pass: fn(String, Int) -> Result(Bool, Failure),
     leave_pass: fn(String) -> Result(Nil, Failure),
-    /// Account and direct channel of a person.
-    chat_of: fn(String) -> Result(Option(#(String, String)), Failure),
+    /// Account and direct channel of a person, and when they last wrote there.
+    chat_of: fn(String) -> Result(Option(#(String, String, Int)), Failure),
   )
 }

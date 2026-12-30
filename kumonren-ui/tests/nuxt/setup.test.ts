@@ -29,7 +29,7 @@ const setup = {
   live: true,
   model,
   key_set: true,
-  chat: { kind: 'none', url: '', token_set: false },
+  chats: [] as { kind: string; url: string; token_set: boolean }[],
 }
 const agents = {
   model: 'connect-a-model',
@@ -167,12 +167,12 @@ describe('setup across sign-in', () => {
     const configured = {
       ...setup,
       connected: true,
-      chat: { kind: 'mattermost', url: 'https://chat.example', token_set: true },
+      chats: [{ kind: 'mattermost', url: 'https://chat.example', token_set: true }],
     }
     const next = {
       ...configured,
       model: { ...model, model: 'other-model' },
-      chat: { ...configured.chat, url: 'https://other-chat.example' },
+      chats: [{ ...configured.chats[0], url: 'https://other-chat.example' }],
     }
     const refreshed = Promise.withResolvers<Response>()
     let setupReply: Response | Promise<Response> = json(configured)()
@@ -331,7 +331,7 @@ describe('connecting a model', () => {
 })
 
 describe('replacing an unsupported chat', () => {
-  const unsupported = { ...setup, chat: { ...setup.chat, kind: 'other' } }
+  const unsupported = { ...setup, chats: [{ kind: 'other', url: '', token_set: true }] }
 
   it('requires a choice before letting an administrator explicitly remove the chat', async () => {
     let current = unsupported
@@ -371,5 +371,27 @@ describe('replacing an unsupported chat', () => {
     await flushPromises()
 
     expect(hub.to('PUT', '/api/v1/setup/chat')).toHaveLength(0)
+  })
+})
+
+describe('several chats', () => {
+  const set = (kind: string) => ({ kind, url: '', token_set: true })
+  const both = { ...setup, chats: [set('mattermost'), set('telegram')] }
+
+  it('shows the chats that work and turns off only the chosen one', async () => {
+    const { page, hub } = await open(Setup, {
+      'GET /api/v1/setup': [json(both)],
+      'PUT /api/v1/setup/chat': [json({ revision: 1 }, 202)],
+    })
+    const form = page.get('form[data-test="chat"]')
+    expect(form.text()).toContain('Connected: Mattermost, Telegram.')
+    form.getComponent({ name: 'USelect' }).vm.$emit('update:modelValue', 'telegram')
+    await nextTick()
+    const off = form.findAll('button').find((button) => button.text() === 'Turn this chat off')
+    await off!.trigger('click')
+    await flushPromises()
+    expect(hub.to('PUT', '/api/v1/setup/chat').map(({ body }) => body)).toEqual([
+      { kind: 'telegram', off: true },
+    ])
   })
 })

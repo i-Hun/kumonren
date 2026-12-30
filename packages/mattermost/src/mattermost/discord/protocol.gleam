@@ -41,6 +41,15 @@ pub type News {
   )
   Edited(post_id: String, message: String)
   Deleted(post_id: String)
+  /// A person pressed a button of the bot. `message` is what it sends, and
+  /// `token` is for the answer to Discord.
+  Pressed(
+    post_id: String,
+    token: String,
+    channel_id: String,
+    user_id: String,
+    message: String,
+  )
   Nothing
 }
 
@@ -89,8 +98,24 @@ fn news(kind: String, data: Dynamic) -> News {
     "MESSAGE_CREATE" -> within(data, created(), or: Nothing)
     "MESSAGE_UPDATE" -> within(data, edited(), or: Nothing)
     "MESSAGE_DELETE" -> within(data, deleted(), or: Nothing)
+    "INTERACTION_CREATE" -> within(data, pressed(), or: Nothing)
     _ -> Nothing
   }
+}
+
+/// A press in a direct channel, where Discord names the person as `user`.
+fn pressed() -> Decoder(News) {
+  use direct <- decode.then(direct())
+  use kind <- decode.field("type", decode.int)
+  use post_id <- decode.field("id", decode.string)
+  use token <- decode.field("token", decode.string)
+  use channel_id <- decode.field("channel_id", decode.string)
+  use user_id <- decode.subfield(["user", "id"], decode.string)
+  use message <- decode.subfield(["data", "custom_id"], decode.string)
+  decode.success(case direct && kind == 3 {
+    True -> Pressed(post_id:, token:, channel_id:, user_id:, message:)
+    False -> Nothing
+  })
 }
 
 fn ready() -> Decoder(News) {

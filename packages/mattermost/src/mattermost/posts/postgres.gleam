@@ -26,9 +26,16 @@ pub fn handled(
   post_id: String,
   channel_id: String,
   user_id: String,
+  surface: String,
 ) -> Result(Nil, Failure) {
   shared.query(
-    storage.write(database, sql.add_handled(_, post_id, channel_id, user_id)),
+    storage.write(database, sql.add_handled(
+      _,
+      post_id,
+      channel_id,
+      user_id,
+      surface,
+    )),
   )
   |> result.replace(Nil)
 }
@@ -38,6 +45,7 @@ pub fn handled(
 pub fn accepted(
   database: pog.Connection,
   post: Message,
+  surface: String,
 ) -> Result(Nil, Failure) {
   shared.query(
     storage.write(database, sql.add_message(
@@ -48,6 +56,7 @@ pub fn accepted(
       post.person_id,
       post.session_id,
       post.sequence,
+      surface,
     )),
   )
   |> result.replace(Nil)
@@ -68,8 +77,11 @@ pub fn brought(
 }
 
 /// The oldest first.
-pub fn pending(database: pog.Connection) -> Result(List(Message), Failure) {
-  use returned <- result.map(shared.query(sql.pending(database)))
+pub fn pending(
+  database: pog.Connection,
+  surface: String,
+) -> Result(List(Message), Failure) {
+  use returned <- result.map(shared.query(sql.pending(database, surface)))
   use row <- list.map(returned.rows)
   Message(
     row.post_id,
@@ -88,9 +100,10 @@ pub fn cards(
   user_id: String,
   channel_id: String,
   prefix: String,
+  surface: String,
 ) -> Result(List(Message), Failure) {
   use returned <- result.map(
-    shared.query(sql.cards(database, user_id, channel_id, prefix)),
+    shared.query(sql.cards(database, user_id, channel_id, prefix, surface)),
   )
   use row <- list.map(returned.rows)
   Message(
@@ -104,15 +117,19 @@ pub fn cards(
   )
 }
 
-/// Account and direct channel of a person, none while they are not linked.
+/// Account and direct channel of a person and when they last wrote there, in
+/// milliseconds; none while they are not linked.
 pub fn chat_of(
   database: pog.Connection,
+  surface: String,
   person_id: String,
-) -> Result(Option(#(String, String)), Failure) {
-  use returned <- result.map(shared.query(sql.chat_of(database, person_id)))
+) -> Result(Option(#(String, String, Int)), Failure) {
+  use returned <- result.map(
+    shared.query(sql.chat_of(database, surface, person_id)),
+  )
   case returned.rows {
     [] -> None
-    [row, ..] -> Some(#(row.mattermost_user_id, row.channel_id))
+    [row, ..] -> Some(#(row.mattermost_user_id, row.channel_id, row.wrote_ms))
   }
 }
 
@@ -176,10 +193,11 @@ pub fn part_sent(
 /// 0 for a new channel, and never before the floor of a restore.
 pub fn cursor(
   database: pog.Connection,
+  surface: String,
   channel_id: String,
 ) -> Result(Int, Failure) {
   use returned <- result.map(
-    shared.query(sql.read_cursor(database, channel_id)),
+    shared.query(sql.read_cursor(database, surface, channel_id)),
   )
   case returned.rows {
     [] -> 0
@@ -190,11 +208,12 @@ pub fn cursor(
 /// A cursor never goes back.
 pub fn move_cursor(
   database: pog.Connection,
+  surface: String,
   channel_id: String,
   cursor_ms: Int,
 ) -> Result(Nil, Failure) {
   shared.query(
-    storage.write(database, sql.move_cursor(_, channel_id, cursor_ms)),
+    storage.write(database, sql.move_cursor(_, surface, channel_id, cursor_ms)),
   )
   |> result.replace(Nil)
 }
@@ -202,8 +221,9 @@ pub fn move_cursor(
 /// The channels, and from which time in milliseconds each is asked again.
 pub fn ask_again(
   database: pog.Connection,
+  surface: String,
 ) -> Result(List(#(String, Int)), Failure) {
-  use returned <- result.map(shared.query(sql.ask_again(database)))
+  use returned <- result.map(shared.query(sql.ask_again(database, surface)))
   use row <- list.map(returned.rows)
   #(row.channel_id, row.since_ms)
 }

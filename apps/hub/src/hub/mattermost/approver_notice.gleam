@@ -12,6 +12,7 @@ import gleam/result
 import gleam/string
 import hub/approval_api
 import hub/context.{type Context, type Mattermost}
+import hub/mattermost/home
 import hub/mattermost/log
 import hub/mattermost/recipient
 import hub/named_approvers
@@ -95,13 +96,15 @@ fn notice(
   still_mine: fn() -> Bool,
 ) -> Result(Nil, log.Postponed) {
   use chat <- result.try(
-    mattermost.chat_of(bot.store, approver)
-    |> log.failed("the chat of an approver"),
+    home.of(context, approver) |> log.failed("the chat of an approver"),
   )
   case chat {
     // They may link a chat while the question is still open.
     None -> Ok(Nil)
-    Some(#(account, channel)) -> {
+    // The bot of the chat where they wrote last tells them, and no other.
+    Some(home.Home(bot: theirs, ..)) if theirs.api.surface != bot.api.surface ->
+      Ok(Nil)
+    Some(home.Home(account:, channel:, ..)) -> {
       use active <- result.try(
         context.is_active(approver) |> log.failed("whether a person is active"),
       )

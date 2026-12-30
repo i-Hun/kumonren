@@ -10,6 +10,12 @@ import hub/support
 /// Far longer than any pass of this test.
 const lease_ms = 60_000
 
+/// One pass over the one chat of this hub.
+fn pass_as(context: Context, holder: String, lease_ms lease_ms: Int) -> Nil {
+  let assert [bot] = context.chats
+  poller.pass_as(context, bot, holder, lease_ms:)
+}
+
 /// A person whose answer waits to be sent.
 fn answered(hub: Hub) -> Person {
   let person = mattermost_support.linked(hub)
@@ -42,10 +48,9 @@ pub fn one_of_two_hubs_sends_a_message_test() -> Nil {
   let person = answered(hub)
   let other = sending(hub, person, fn() { Nil })
   // The other hub passes while the first has sent and not yet marked.
-  let first =
-    sending(hub, person, fn() { poller.pass_as(other, "second", lease_ms:) })
-  poller.pass_as(first, "first", lease_ms:)
-  poller.pass_as(other, "second", lease_ms:)
+  let first = sending(hub, person, fn() { pass_as(other, "second", lease_ms:) })
+  pass_as(first, "first", lease_ms:)
+  pass_as(other, "second", lease_ms:)
   assert list.length(mattermost_support.said(hub, person)) == 1
 }
 
@@ -57,18 +62,16 @@ pub fn a_crash_after_a_send_sends_the_message_once_more_test() -> Nil {
   let stopping = sending(hub, person, fn() { panic as "the hub stops here" })
   let other = sending(hub, person, fn() { Nil })
   let crashed =
-    process.spawn_unlinked(fn() {
-      poller.pass_as(stopping, "stopped", lease_ms: 2000)
-    })
+    process.spawn_unlinked(fn() { pass_as(stopping, "stopped", lease_ms: 2000) })
   let monitor = process.monitor(crashed)
   let assert Ok(_) =
     process.new_selector()
     |> process.select_specific_monitor(monitor, fn(down) { down })
     |> process.selector_receive(5000)
-  poller.pass_as(other, "second", lease_ms:)
+  pass_as(other, "second", lease_ms:)
   assert list.length(mattermost_support.said(hub, person)) == 1
   process.sleep(2100)
-  poller.pass_as(other, "second", lease_ms:)
-  poller.pass_as(other, "second", lease_ms:)
+  pass_as(other, "second", lease_ms:)
+  pass_as(other, "second", lease_ms:)
   assert list.length(mattermost_support.said(hub, person)) == 1
 }

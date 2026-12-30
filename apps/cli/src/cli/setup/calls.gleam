@@ -17,7 +17,8 @@ pub type State {
     live: Bool,
     url: String,
     model: String,
-    chat: String,
+    /// The kinds of the chats that are set.
+    chats: List(String),
   )
 }
 
@@ -161,8 +162,11 @@ fn state() -> Decoder(State) {
   use live <- decode.field("live", decode.bool)
   use url <- decode.subfield(["model", "url"], decode.string)
   use model <- decode.subfield(["model", "model"], decode.string)
-  use chat <- decode.subfield(["chat", "kind"], decode.string)
-  decode.success(State(connected:, revision:, live:, url:, model:, chat:))
+  use chats <- decode.field(
+    "chats",
+    decode.list(decode.at(["kind"], decode.string)),
+  )
+  decode.success(State(connected:, revision:, live:, url:, model:, chats:))
 }
 
 fn checked() -> Decoder(Said(Nil)) {

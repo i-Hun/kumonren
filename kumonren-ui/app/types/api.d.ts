@@ -11,7 +11,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The model and chat of a personal installation. Secrets are never returned. */
+        /** The model and chats of a personal installation. Secrets are never returned. */
         get: {
             parameters: {
                 query?: never;
@@ -44,12 +44,13 @@ export interface paths {
                                 turn_limit_micro: number;
                             };
                             key_set: boolean;
-                            chat: {
+                            /** @description The chats that are set. other: one that only the environment of the hub sets. */
+                            chats: {
                                 /** @enum {string} */
-                                kind: "none" | "mattermost" | "slack" | "telegram" | "other";
+                                kind: "mattermost" | "slack" | "telegram" | "other";
                                 url: string;
                                 token_set: boolean;
-                            };
+                            }[];
                         };
                     };
                 };
@@ -346,7 +347,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Set the one chat of the hub, or none. An omitted Mattermost token stays only for an unchanged URL. */
+        /** Set one chat beside the others, turn it off, or with none turn all off. An omitted Mattermost token stays only for an unchanged URL. */
         put: {
             parameters: {
                 query?: never;
@@ -363,6 +364,8 @@ export interface paths {
                         token?: string;
                         app_token?: string;
                         bot_token?: string;
+                        /** @description Turn off the chat of this kind. */
+                        off?: boolean;
                     };
                 };
             };
@@ -3064,7 +3067,7 @@ export interface paths {
                             autonomy: "full" | "reversible" | "read";
                             /** @description A Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp account can be linked. */
                             mattermost: boolean;
-                            /** @description The name of the chat whose account can be linked; absent without a chat bot. */
+                            /** @description The names of the chats whose accounts can be linked, with a comma between them; absent without a chat bot. */
                             chat?: string;
                             /** @description People sign in with their company. */
                             company_sign_in: boolean;
@@ -7345,7 +7348,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A code that links the Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp account of whoever sends it to the bot within 10 minutes. 404 without a chat bot. */
+        /** A code that links the Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp account of whoever sends it to a bot within 10 minutes. It is good for one account on one of the chats. 404 without a chat bot. */
         post: {
             parameters: {
                 query?: never;
@@ -7392,7 +7395,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** What did not reach the WhatsApp account of the caller: it waits for them to write (reply_window), or WhatsApp refused it (refused:<code>). Null when everything arrived, and for the other chats. 404 without a chat bot. */
+        /** The chats whose accounts can be linked, and what did not reach the WhatsApp account of the caller: it waits for them to write (reply_window), or WhatsApp refused it (refused:<code>). Null when everything arrived. 404 without a chat bot. */
         get: {
             parameters: {
                 query?: never;
@@ -7409,6 +7412,11 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            chats: {
+                                /** @enum {string} */
+                                chat: "mattermost" | "slack" | "telegram" | "discord" | "teams" | "whatsapp";
+                                name: string;
+                            }[];
                             not_sent: {
                                 why: string;
                                 /** Format: date-time */
@@ -7432,10 +7440,12 @@ export interface paths {
         };
         put?: never;
         post?: never;
-        /** Unlink the Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp account. 404 without a chat bot. */
+        /** Unlink the accounts of the caller on all chats, or on the one that chat names. 404 without such a bot. */
         delete: {
             parameters: {
-                query?: never;
+                query?: {
+                    chat?: "mattermost" | "slack" | "telegram" | "discord" | "teams" | "whatsapp";
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -7476,7 +7486,7 @@ export interface paths {
         };
         /**
          * Read the shared-chat setting and discover channels or groups. Administrator only.
-         * @description Lists named Mattermost and Slack channels the bot has joined, or Telegram groups the bot has seen. If the Slack app lacks channel scopes, the list is empty and the setting remains available. A temporary failure, including channel discovery, returns 503.
+         * @description Lists named Mattermost and Slack channels the bot has joined, or Telegram groups the bot has seen. If the Slack app lacks channel scopes, its channels are missing and the setting remains available. A temporary failure, including channel discovery, returns 503.
          */
         get: {
             parameters: {
@@ -7498,6 +7508,8 @@ export interface paths {
                             channels: {
                                 id: string;
                                 name: string;
+                                /** @description The name of its chat. */
+                                chat: string;
                                 private: boolean;
                                 allowed: boolean;
                                 team: string | null;

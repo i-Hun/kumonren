@@ -1,7 +1,9 @@
-//// `approve CODE` and `deny CODE`. The answer goes into the same record as the
+//// `approve CODE` and `deny CODE`, written or sent by a button. The answer goes into the same record as the
 //// one of the web, and the first one wins.
 
 import approvals
+import gleam/bit_array
+import gleam/crypto
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
@@ -26,8 +28,61 @@ pub type Choice {
 /// Characters of an approval id that a person repeats: `send:` and 8 digits.
 pub const code_length = 13
 
-/// Do not translate any of the arguments: these are exactly what is approved.
+/// Hex digits of the seal of a button.
+const seal_length = 32
+
+/// Nobody may approve what they cannot see whole.
 pub fn text(
+  surface: mattermost.Surface,
+  card: approval_api.Card,
+  language: Language,
+) -> String {
+  let whole = words(surface, card, language)
+  case recipient.limit(language, whole) == whole {
+    True -> whole
+    False -> on_web(surface, language)
+  }
+}
+
+/// The buttons of that text. They answer this question about exactly this
+/// action, for this person: another card, also a later one of the same turn, and
+/// another person do not take them. Who may not answer here gets none.
+pub fn buttons(
+  surface: mattermost.Surface,
+  card: approval_api.Card,
+  person: Recipient,
+) -> List(mattermost.Attachment) {
+  let question = card.question
+  let button = fn(english, russian, command) {
+    mattermost.Button(
+      label: recipient.say(person.language, english, russian),
+      value: command
+        <> string.slice(question.request_id, 0, code_length)
+        <> "."
+        <> seal(question.request_id, question.action_digest, person.id),
+    )
+  }
+  let deny = button("Deny", "Отклонить", "deny ")
+  let whole =
+    text(surface, card, person.language)
+    == words(surface, card, person.language)
+  case whole, card.waits_for, card.private_review {
+    True, [], False -> [button("Approve", "Разрешить", "approve "), deny]
+    True, [], True -> [deny]
+    True, [_, ..], _ | False, _, _ -> []
+  }
+}
+
+fn seal(request_id: String, action_digest: String, person: String) -> String {
+  let bound = string.join([request_id, action_digest, person], "\n")
+  crypto.hash(crypto.Sha256, <<bound:utf8>>)
+  |> bit_array.base16_encode
+  |> string.lowercase
+  |> string.slice(0, seal_length)
+}
+
+/// Do not translate any of the arguments: these are exactly what is approved.
+fn words(
   surface: mattermost.Surface,
   card: approval_api.Card,
   language: Language,
@@ -55,50 +110,47 @@ pub fn text(
       <> "\n"
     approval_api.OutcomesKnown -> ""
   }
-  let text =
-    title
-    <> "\n"
-    <> mattermost.code_block(surface, question.arguments)
-    <> recipient.say(language, "\nAnswer before ", "\nОтветьте до ")
-    <> recipient.deadline(language, question.expires_at)
-    <> "\n"
-    <> warning
-    <> case card.private_review, card.waits_for {
-      True, _ ->
-        review_on_web(surface, language)
-        <> recipient.say(language, " To deny, reply ", " Для отказа ответьте ")
-        <> "`deny "
-        <> code
-        <> "`."
-      False, [] ->
-        recipient.say(language, "Reply ", "Ответьте ")
-        <> "`approve "
-        <> code
-        <> "`"
-        <> recipient.say(language, " or ", " или ")
-        <> "`deny "
-        <> code
-        <> "`"
-      False, names ->
-        recipient.say(
-          language,
-          "Only these people can allow it, on the Approvals page of the web: ",
-          "Разрешить действие могут только эти пользователи на странице «Согласования» на сайте: ",
-        )
-        <> string.join(names, ", ")
-    }
-  // Nobody may approve what they cannot see whole.
-  case recipient.limit(language, text) == text {
-    True -> text
-    False ->
+  title
+  <> "\n"
+  <> mattermost.code_block(surface, question.arguments)
+  <> recipient.say(language, "\nAnswer before ", "\nОтветьте до ")
+  <> recipient.deadline(language, question.expires_at)
+  <> "\n"
+  <> warning
+  <> case card.private_review, card.waits_for {
+    True, _ ->
+      review_on_web(surface, language)
+      <> recipient.say(language, " To deny, reply ", " Для отказа ответьте ")
+      <> "`deny "
+      <> code
+      <> "`."
+    False, [] ->
+      recipient.say(language, "Reply ", "Ответьте ")
+      <> "`approve "
+      <> code
+      <> "`"
+      <> recipient.say(language, " or ", " или ")
+      <> "`deny "
+      <> code
+      <> "`"
+    False, names ->
       recipient.say(
         language,
-        "A confirmation is waiting that is too long to show here. Answer it on the web, in the conversation `",
-        "Запрос на подтверждение слишком длинный для чата. Ответьте на него на сайте в беседе `",
+        "Only these people can allow it, on the Approvals page of the web: ",
+        "Разрешить действие могут только эти пользователи на странице «Согласования» на сайте: ",
       )
-      <> mattermost.conversation(surface)
-      <> "`."
+      <> string.join(names, ", ")
   }
+}
+
+fn on_web(surface: mattermost.Surface, language: Language) -> String {
+  recipient.say(
+    language,
+    "A confirmation is waiting that is too long to show here. Answer it on the web, in the conversation `",
+    "Запрос на подтверждение слишком длинный для чата. Ответьте на него на сайте в беседе `",
+  )
+  <> mattermost.conversation(surface)
+  <> "`."
 }
 
 fn review_on_web(surface: mattermost.Surface, language: Language) -> String {
@@ -147,14 +199,27 @@ pub fn answer(
   choice: Choice,
   code: String,
 ) -> Result(String, log.Postponed) {
-  let code = string.lowercase(code)
+  let #(code, pressed) = case string.split_once(string.lowercase(code), ".") {
+    Ok(#(code, seal)) -> #(code, Some(seal))
+    Error(Nil) -> #(string.lowercase(code), None)
+  }
   use messages <- result.try(case string.length(code) >= code_length {
     True ->
       mattermost.cards(bot.store, account, channel, code)
       |> log.failed("the cards")
     False -> Ok([])
   })
-  case list.filter(messages, fn(message) { message.person_id == person.id }) {
+  let shown =
+    list.filter(messages, fn(message) {
+      message.person_id == person.id
+      && case pressed, message.card {
+        None, _ -> True
+        Some(given), Some(card) ->
+          given == seal(card.approval_id, card.action_digest, person.id)
+        Some(_), None -> False
+      }
+    })
+  case shown {
     [message] ->
       case message.card {
         Some(card) -> {

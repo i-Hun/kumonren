@@ -14,6 +14,6 @@ with recent as (
   where telegram and request_id = $1 || '-' || $2 and sender_id = $3
     and $6
 )
-insert into mattermost.post (post_id, channel_id, mattermost_user_id, done_at)
-select request_id, room_id, sender_id, clock_timestamp() from removed
+insert into mattermost.post (post_id, channel_id, mattermost_user_id, surface, done_at)
+select request_id, room_id, sender_id, 'telegram', clock_timestamp() from removed
 on conflict (post_id) do nothing;

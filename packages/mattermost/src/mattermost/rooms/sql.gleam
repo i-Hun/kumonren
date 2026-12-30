@@ -162,7 +162,7 @@ pub type GoneRow {
   GoneRow(room_id: String)
 }
 
-/// The bot is not a member of any other channel. Losing one forgets the yes.
+/// The bot is not a member of any other channel of this chat. Losing one forgets the yes.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -170,20 +170,22 @@ pub type GoneRow {
 pub fn gone(
   db: pog.Connection,
   arg_1: List(String),
+  surface: String,
 ) -> Result(pog.Returned(GoneRow), pog.QueryError) {
   let decoder = {
     use room_id <- decode.field(0, decode.string)
     decode.success(GoneRow(room_id:))
   }
 
-  "-- The bot is not a member of any other channel. Losing one forgets the yes.
+  "-- The bot is not a member of any other channel of this chat. Losing one forgets the yes.
 update mattermost.room
 set present = false, allowed_since_ms = null, team_id = null
-where present and not (room_id = any($1::text[]))
+where surface = $2 and present and not (room_id = any($1::text[]))
 returning room_id;
 "
   |> pog.query
   |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))
+  |> pog.parameter(pog.text(surface))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -237,6 +239,7 @@ pub type ListRoomsRow {
     private: Bool,
     allowed: Bool,
     team_id: Option(String),
+    surface: String,
   )
 }
 
@@ -254,11 +257,20 @@ pub fn list_rooms(
     use private <- decode.field(2, decode.bool)
     use allowed <- decode.field(3, decode.bool)
     use team_id <- decode.field(4, decode.optional(decode.string))
-    decode.success(ListRoomsRow(room_id:, name:, private:, allowed:, team_id:))
+    use surface <- decode.field(5, decode.string)
+    decode.success(ListRoomsRow(
+      room_id:,
+      name:,
+      private:,
+      allowed:,
+      team_id:,
+      surface:,
+    ))
   }
 
   "-- The channels that the bot is in.
-select room_id, name, private, allowed_since_ms is not null as allowed, team_id
+select room_id, name, private, allowed_since_ms is not null as allowed, team_id,
+  surface
 from mattermost.room
 where present
 order by name, room_id;
@@ -401,7 +413,7 @@ select enabled_since_ms from mattermost.sharing where enabled_since_ms is not nu
   |> pog.execute(db)
 }
 
-/// A channel that the bot is a member of.
+/// A channel of a chat that the bot is a member of.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -411,12 +423,13 @@ pub fn see(
   arg_1: String,
   arg_2: String,
   arg_3: Bool,
+  arg_4: String,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
-  "-- A channel that the bot is a member of.
-insert into mattermost.room (room_id, name, private)
-values ($1, $2, $3)
+  "-- A channel of a chat that the bot is a member of.
+insert into mattermost.room (room_id, name, private, surface)
+values ($1, $2, $3, $4)
 on conflict (room_id) do update
 set name = excluded.name, private = excluded.private, present = true;
 "
@@ -424,6 +437,7 @@ set name = excluded.name, private = excluded.private, present = true;
   |> pog.parameter(pog.text(arg_1))
   |> pog.parameter(pog.text(arg_2))
   |> pog.parameter(pog.bool(arg_3))
+  |> pog.parameter(pog.text(arg_4))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -491,7 +505,9 @@ select
   t.root_id,
   t.person_id,
   exists (
-    select from mattermost.account a where a.person_id = t.person_id
+    select from mattermost.account a
+    join mattermost.room r on r.surface = a.surface
+    where a.person_id = t.person_id and r.room_id = t.room_id
   ) as linked
 from mattermost.thread t
 where t.session_id = $1;

@@ -175,10 +175,9 @@ pub fn a_link_code_and_an_unlink_on_the_web_are_recorded_test() -> Nil {
   let actor = audit.Person("local")
   let assert #(200, body) = submit(http.Post, "/api/v1/mattermost/code")
   assert submit(http.Delete, "/api/v1/mattermost") == #(204, "")
-  let code = written(hub, from, actor, "mattermost.code")
-  assert action_log_support.who(code)
-    == one("mattermost.code", actor, audit.Done)
-  assert targets(code) == ["mattermost"]
+  let code = written(hub, from, actor, "chat.code")
+  assert action_log_support.who(code) == one("chat.code", actor, audit.Done)
+  assert targets(code) == ["chat"]
   assert !string.contains(string.inspect(code), support.text_of(body, "code"))
   let unlink = written(hub, from, actor, "mattermost.unlink")
   assert action_log_support.who(unlink)

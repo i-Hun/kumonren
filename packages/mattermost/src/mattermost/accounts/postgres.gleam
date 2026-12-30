@@ -25,6 +25,7 @@ pub fn add_code(
 /// The code is used and the link replaced, or neither.
 pub fn link(
   database: pog.Connection,
+  surface: String,
   digest: String,
   user_id: String,
 ) -> Result(Option(String), Failure) {
@@ -34,9 +35,14 @@ pub fn link(
     [] -> Ok(None)
     [row, ..] -> {
       use _ <- result.try(
-        shared.query(sql.remove_links(transaction, row.person_id, user_id)),
+        shared.query(sql.remove_links(
+          transaction,
+          surface,
+          row.person_id,
+          user_id,
+        )),
       )
-      shared.query(sql.add_link(transaction, user_id, row.person_id))
+      shared.query(sql.add_link(transaction, surface, user_id, row.person_id))
       |> result.replace(Some(row.person_id))
     }
   }
@@ -45,9 +51,12 @@ pub fn link(
 /// `None` for an account that nobody linked.
 pub fn person_of(
   database: pog.Connection,
+  surface: String,
   user_id: String,
 ) -> Result(Option(String), Failure) {
-  use returned <- result.map(shared.query(sql.person_of(database, user_id)))
+  use returned <- result.map(
+    shared.query(sql.person_of(database, surface, user_id)),
+  )
   case returned.rows {
     [] -> None
     [row, ..] -> Some(row.person_id)
@@ -57,10 +66,11 @@ pub fn person_of(
 /// The link and the open code go together.
 pub fn unlink(
   database: pog.Connection,
+  surface: String,
   person_id: String,
 ) -> Result(Nil, Failure) {
   use transaction <- storage.transaction(database, on_failure: shared.failure)
   use _ <- result.try(shared.query(sql.drop_codes(transaction, person_id)))
-  shared.query(sql.remove_links(transaction, person_id, ""))
+  shared.query(sql.remove_links(transaction, surface, person_id, ""))
   |> result.replace(Nil)
 }

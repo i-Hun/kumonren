@@ -1,14 +1,18 @@
-//// The result of a run of a trigger in the chat of its person. The
+//// The result of a run of a trigger in the chat of its person, the one
+//// where they wrote last. The
 //// message of the run is kept as a post of the chat that waits for its result,
 //// so the pass that brings results back sends it. What became of it
 //// is kept with the run, where the person sees it.
 
+import gleam/bool
 import gleam/int
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/access
 import hub/context.{type Context}
+import hub/mattermost/home
 import hub/mattermost/log
 import mattermost
 import pog
@@ -51,11 +55,11 @@ pub fn ready(
   person_id: String,
   report: triggers.Report,
 ) -> Result(Nil, NotReady) {
-  case report == triggers.kept, context.mattermost {
+  case report == triggers.kept, context.chats {
     True, _ -> Ok(Nil)
-    False, None -> Error(NotReady("no_chat"))
-    False, Some(bot) ->
-      case mattermost.chat_of(bot.store, person_id) {
+    False, [] -> Error(NotReady("no_chat"))
+    False, _ ->
+      case home.of(context, person_id) {
         Ok(Some(_)) -> Ok(Nil)
         Ok(None) -> Error(NotReady("chat_not_linked"))
         Error(_) -> Error(NotRead)
@@ -76,17 +80,16 @@ pub fn start(
   session_id: String,
   sequence: Int,
 ) -> Result(Option(triggers.Delivery), NotKept) {
-  case waiting.report == triggers.kept, context.mattermost {
+  case waiting.report == triggers.kept, context.chats {
     True, _ -> Ok(None)
-    False, None -> Ok(Some(triggers.Failed("no_chat")))
-    False, Some(bot) -> {
+    False, [] -> Ok(Some(triggers.Failed("no_chat")))
+    False, _ -> {
       use chat <- result.try(
-        mattermost.chat_of(bot.store, waiting.person_id)
-        |> result.replace_error(NotKept),
+        home.of(context, waiting.person_id) |> result.replace_error(NotKept),
       )
       case chat {
         None -> Ok(Some(triggers.Failed("chat_not_linked")))
-        Some(#(account, channel)) ->
+        Some(home.Home(bot:, account:, channel:)) ->
           mattermost.accepted(
             bot.store,
             prefix <> waiting.trigger_id <> "-" <> int.to_string(waiting.slot),
@@ -118,39 +121,42 @@ pub fn woken(
 
 /// The chat whose conversation a session is, and whose person it answers.
 pub opaque type Place {
-  Place(account: String, channel: String, person_id: String, session_id: String)
+  Place(
+    surface: mattermost.Surface,
+    account: String,
+    channel: String,
+    person_id: String,
+    session_id: String,
+  )
 }
 
-/// None when the session is no conversation of the chat of its person.
+/// None when the session is no conversation of a chat of its person.
 pub fn place(
   context: Context,
   person_id: String,
   session_id: String,
 ) -> Result(Option(Place), NotKept) {
-  case context.mattermost {
-    None -> Ok(None)
-    Some(bot) -> {
-      let name = mattermost.conversation(bot.api.surface)
-      case access.existing_conversation(context, person_id, name) {
-        Ok(found) if found == session_id ->
-          mattermost.chat_of(bot.store, person_id)
-          |> result.map(
-            option.map(_, fn(chat) {
-              Place(chat.0, chat.1, person_id, session_id)
-            }),
-          )
-          |> result.replace_error(NotKept)
-        Ok(_) | Error(rights.NotFound) -> Ok(None)
-        Error(rights.TryAgain)
-        | Error(rights.Denied)
-        | Error(rights.Invalid(..))
-        | Error(rights.TeamExists)
-        | Error(rights.RoleChanged)
-        | Error(rights.LastAdministrator)
-        | Error(rights.AdministratorExists)
-        | Error(rights.Failed(..)) -> Error(NotKept)
-      }
-    }
+  use found, bot <- list.try_fold(context.chats, None)
+  use <- bool.guard(found != None, Ok(found))
+  let name = mattermost.conversation(bot.api.surface)
+  case access.existing_conversation(context, person_id, name) {
+    Ok(found) if found == session_id ->
+      mattermost.chat_of(bot.store, person_id)
+      |> result.map(
+        option.map(_, fn(chat) {
+          Place(bot.api.surface, chat.0, chat.1, person_id, session_id)
+        }),
+      )
+      |> result.replace_error(NotKept)
+    Ok(_) | Error(rights.NotFound) -> Ok(None)
+    Error(rights.TryAgain)
+    | Error(rights.Denied)
+    | Error(rights.Invalid(..))
+    | Error(rights.TeamExists)
+    | Error(rights.RoleChanged)
+    | Error(rights.LastAdministrator)
+    | Error(rights.AdministratorExists)
+    | Error(rights.Failed(..)) -> Error(NotKept)
   }
 }
 
@@ -164,9 +170,9 @@ pub fn told(
 ) -> Result(Nil, NotKept) {
   case place {
     None -> Ok(Nil)
-    Some(Place(account:, channel:, person_id:, session_id:)) ->
+    Some(Place(surface:, account:, channel:, person_id:, session_id:)) ->
       mattermost.accepted(
-        mattermost.postgres(database),
+        mattermost.postgres(database, surface),
         key,
         channel,
         account,

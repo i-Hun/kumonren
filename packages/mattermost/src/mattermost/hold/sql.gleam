@@ -27,7 +27,8 @@ pub fn hold(
   db: pog.Connection,
   arg_1: String,
   arg_2: String,
-  arg_3: Int,
+  arg_3: String,
+  arg_4: Int,
 ) -> Result(pog.Returned(HoldRow), pog.QueryError) {
   let decoder = {
     use is_new <- decode.field(0, decode.bool)
@@ -37,9 +38,9 @@ pub fn hold(
 
   "-- `is_new` is false when the bot said the same before: one statement decides it,
 -- so nobody hears it twice. Another reason begins its own time.
-insert into mattermost.hold as h (channel_id, reason, seen_ms)
-values ($1, $2, $3)
-on conflict (channel_id) do update
+insert into mattermost.hold as h (surface, channel_id, reason, seen_ms)
+values ($1, $2, $3, $4)
+on conflict (surface, channel_id) do update
 set
   reason = excluded.reason,
   seen_ms = greatest(h.seen_ms, excluded.seen_ms),
@@ -55,7 +56,8 @@ returning
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
   |> pog.parameter(pog.text(arg_2))
-  |> pog.parameter(pog.int(arg_3))
+  |> pog.parameter(pog.text(arg_3))
+  |> pog.parameter(pog.int(arg_4))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -78,7 +80,8 @@ pub type ReadHoldRow {
 ///
 pub fn read_hold(
   db: pog.Connection,
-  arg_1: String,
+  surface: String,
+  arg_2: String,
 ) -> Result(pog.Returned(ReadHoldRow), pog.QueryError) {
   let decoder = {
     use for_sign_in <- decode.field(0, decode.bool)
@@ -88,10 +91,11 @@ pub fn read_hold(
 
   "select reason = 'sign_in' as for_sign_in, seen_ms
 from mattermost.hold
-where channel_id = $1;
+where surface = $1 and channel_id = $2;
 "
   |> pog.query
-  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(surface))
+  |> pog.parameter(pog.text(arg_2))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -104,14 +108,16 @@ where channel_id = $1;
 ///
 pub fn release(
   db: pog.Connection,
-  arg_1: String,
+  surface: String,
+  arg_2: String,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
-  "delete from mattermost.hold where channel_id = $1;
+  "delete from mattermost.hold where surface = $1 and channel_id = $2;
 "
   |> pog.query
-  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(surface))
+  |> pog.parameter(pog.text(arg_2))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

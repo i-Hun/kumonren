@@ -7,6 +7,7 @@ import mattermost/delivered
 import mattermost/discord/protocol
 import mattermost/discord/web
 import mattermost/ports.{type Failure}
+import mattermost/surface
 import pog
 
 /// The first second of 2015, from which the ids of Discord count their time.
@@ -36,13 +37,18 @@ pub fn keep(
               delivered.Attached(file.id, file.name, file.bytes)
             })
           delivered.Kept(post_id:, channel_id:, user_id:, message:, files:)
-          |> delivered.keep(database, _, settle_ms: 0)
+          |> delivered.keep(database, surface.Discord, _, settle_ms: 0)
         }
         Ok(_) | Error(web.NotNumber) -> Ok(Nil)
       }
     protocol.Edited(post_id:, message:) ->
       delivered.edit(database, post_id, message)
     protocol.Deleted(post_id:) -> delivered.drop(database, post_id)
+    protocol.Pressed(post_id:, channel_id:, user_id:, message:, ..) -> {
+      let posted =
+        protocol.Posted(post_id:, channel_id:, user_id:, message:, files: [])
+      keep(database, posted, floor_ms:)
+    }
     protocol.Ready(..) | protocol.Resumed | protocol.Nothing -> Ok(Nil)
   }
 }

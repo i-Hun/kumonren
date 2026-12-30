@@ -135,8 +135,8 @@ with removed as (
   where request_id = $1 and not telegram
   returning request_id, room_id, sender_id
 )
-insert into mattermost.post (post_id, channel_id, mattermost_user_id, done_at)
-select request_id, room_id, sender_id, clock_timestamp() from removed
+insert into mattermost.post (post_id, channel_id, mattermost_user_id, surface, done_at)
+select request_id, room_id, sender_id, 'slack', clock_timestamp() from removed
 on conflict (post_id) do nothing;
 "
   |> pog.query
@@ -201,8 +201,8 @@ with recent as (
   where telegram and request_id = $1 || '-' || $2 and sender_id = $3
     and $6
 )
-insert into mattermost.post (post_id, channel_id, mattermost_user_id, done_at)
-select request_id, room_id, sender_id, clock_timestamp() from removed
+insert into mattermost.post (post_id, channel_id, mattermost_user_id, surface, done_at)
+select request_id, room_id, sender_id, 'telegram', clock_timestamp() from removed
 on conflict (post_id) do nothing;
 "
   |> pog.query
@@ -597,8 +597,8 @@ pub fn see_group(
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- Notice a group without changing its settings.
-insert into mattermost.room (room_id, name, private)
-values ($1, $2, $3)
+insert into mattermost.room (room_id, name, private, surface)
+values ($1, $2, $3, 'telegram')
 on conflict (room_id) do update
 set name = excluded.name, private = excluded.private, present = true;
 "

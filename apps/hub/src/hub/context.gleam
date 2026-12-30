@@ -82,7 +82,7 @@ pub type Sandbox {
   )
 }
 
-/// The chat bot; `api.surface` says of which chat.
+/// A chat bot; `api.surface` says of which chat.
 pub type Mattermost {
   Mattermost(store: mattermost.Store, api: mattermost.Api)
 }
@@ -124,7 +124,6 @@ pub type Conversations {
     /// Every scope where the person may work now.
     scopes: fn(String) -> Result(List(String), rights.Refusal),
     of_person: fn(String) -> Result(List(Owned), storage.Failure),
-    /// Everybody's, each with its person.
     of_all: fn() -> Result(List(#(String, Owned)), storage.Failure),
     /// Adds the entry of a change to the action log, in its transaction.
     record_change: fn(pog.Connection, audit.Action) ->
@@ -222,20 +221,19 @@ pub type Context {
     media: media.Media,
     /// How long a question to a person stays open.
     approval_seconds: Int,
-    /// The second surface of the personal agent, if it is configured.
-    mattermost: Option(Mattermost),
-    /// The channels of a chat the hub polls for new posts.
+    /// The other surfaces of the personal agent, one of a kind.
+    chats: List(Mattermost),
+    /// The channels of Mattermost, which the hub polls for new posts.
     rooms: Option(mattermost_rooms.Rooms),
-    /// The channels or groups of a chat that delivers events to the hub.
-    pushed_rooms: Option(mattermost_rooms.Push),
-    /// Set with the bot of WhatsApp, which calls the hub.
+    /// The channels or groups of the chats that deliver events to the hub.
+    pushed_rooms: List(mattermost_rooms.Push),
+    /// Of the chats that call the hub, each only with its bot.
     whatsapp: Option(mattermost_settings.Webhook),
-    /// Only with the bot of Teams, which Microsoft calls.
     teams: Option(teams_bot.Intake),
+    presses: Option(chat.Presses),
     /// Without it no program hears of its turns.
     webhooks: Option(webhooks.Settings),
     event_secret: Option(String),
-    /// The budget that all turns are paid from.
     account: String,
     period: String,
     /// Counts errors of the model for the operator.
@@ -359,13 +357,15 @@ pub fn build(
     media: config.media,
     approval_seconds: config.approval_seconds,
     skill_sources: skill_source.sources(config.skill_hosts),
-    mattermost: option.map(config.mattermost, fn(settings) {
-      Mattermost(mattermost.postgres(database), chat.api(database, settings))
+    chats: list.map(config.chats, fn(settings) {
+      let api = chat.api(database, settings)
+      Mattermost(mattermost.postgres(database, api.surface), api)
     }),
-    rooms: option.then(config.mattermost, chat.rooms),
-    pushed_rooms: option.then(config.mattermost, chat.pushed_rooms),
-    whatsapp: chat.webhook(config.mattermost),
-    teams: option.then(config.mattermost, teams_bot.intake(database, _)),
+    rooms: chat.rooms(config.chats),
+    pushed_rooms: chat.pushed_rooms(config.chats),
+    whatsapp: chat.webhook(config.chats),
+    teams: teams_bot.intake(database, config.chats),
+    presses: chat.presses(database, config.chats),
     webhooks: config.webhooks,
     event_secret: config.event_secret,
     account:,

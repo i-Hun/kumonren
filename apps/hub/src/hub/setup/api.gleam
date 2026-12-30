@@ -96,7 +96,7 @@ fn show(setup: Setup) -> Response {
           #("live", json.bool(stored.applied >= stored.revision)),
           #("model", json.object(model)),
           #("key_set", json.bool(text("KUMONREN_MODEL_KEY") != "")),
-          #("chat", chat_state(text)),
+          #("chats", chats(text)),
         ],
         200,
       )
@@ -104,26 +104,31 @@ fn show(setup: Setup) -> Response {
   }
 }
 
-fn chat_state(text: fn(String) -> String) -> json.Json {
-  let #(kind, url, token) = case
-    text("KUMONREN_MATTERMOST_URL"),
-    text("KUMONREN_SLACK_BOT_TOKEN"),
-    text("KUMONREN_TELEGRAM_TOKEN"),
+/// The chats that are set. `other` is one that only the environment sets.
+fn chats(text: fn(String) -> String) -> json.Json {
+  let other =
     text("KUMONREN_DISCORD_TOKEN")
     <> text("KUMONREN_TEAMS_APP_ID")
     <> text("KUMONREN_WHATSAPP_TOKEN")
-  {
-    "", "", "", "" -> #("none", "", "")
-    "", "", "", other -> #("other", "", other)
-    "", "", token, _ -> #("telegram", "", token)
-    "", token, _, _ -> #("slack", "", token)
-    url, _, _, _ -> #("mattermost", url, text("KUMONREN_MATTERMOST_TOKEN"))
-  }
-  json.object([
-    #("kind", json.string(kind)),
-    #("url", json.string(url)),
-    #("token_set", json.bool(token != "")),
-  ])
+  [
+    #(
+      "mattermost",
+      text("KUMONREN_MATTERMOST_URL"),
+      "KUMONREN_MATTERMOST_TOKEN",
+    ),
+    #("slack", "", "KUMONREN_SLACK_BOT_TOKEN"),
+    #("telegram", "", "KUMONREN_TELEGRAM_TOKEN"),
+  ]
+  |> list.map(fn(chat) { #(chat.0, chat.1, text(chat.2)) })
+  |> list.append([#("other", "", other)])
+  |> list.filter(fn(chat) { chat.1 <> chat.2 != "" })
+  |> json.array(fn(chat) {
+    json.object([
+      #("kind", json.string(chat.0)),
+      #("url", json.string(chat.1)),
+      #("token_set", json.bool(chat.2 != "")),
+    ])
+  })
 }
 
 fn check(
@@ -356,12 +361,16 @@ fn chat_decoder() -> Decoder(draft.Chat) {
   use token <- optional("token", decode.string)
   use app_token <- optional("app_token", decode.string)
   use bot_token <- optional("bot_token", decode.string)
+  use off <- decode.optional_field("off", False, decode.bool)
   case kind {
-    "none" -> decode.success(draft.Off)
+    "none" -> decode.success(draft.AllOff)
+    "mattermost" if off -> decode.success(draft.Off(draft.mattermost_names))
+    "slack" if off -> decode.success(draft.Off(draft.slack_names))
+    "telegram" if off -> decode.success(draft.Off(draft.telegram_names))
     "mattermost" -> decode.success(draft.Mattermost(url:, token:))
     "slack" -> decode.success(draft.Slack(app_token:, bot_token:))
     "telegram" -> decode.success(draft.Telegram(token:))
-    _ -> decode.failure(draft.Off, "ChatKind")
+    _ -> decode.failure(draft.AllOff, "ChatKind")
   }
 }
 

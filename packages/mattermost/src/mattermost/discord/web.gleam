@@ -17,6 +17,7 @@ import gleam/result
 import gleam/string
 import gleam/uri
 import mattermost/discord/text
+import mattermost/parts
 import mattermost/rest.{type Failure}
 
 /// Where Discord is: the address of the API, how every address of a file
@@ -46,6 +47,9 @@ const timeout_ms = 15_000
 
 /// Longer for a file: it is sent whole.
 const upload_timeout_ms = 60_000
+
+/// The frames of the Gateway wait meanwhile.
+const press_timeout_ms = 3000
 
 /// How often a call that was one too many is made again, and the longest wait.
 const tries = 4
@@ -84,17 +88,21 @@ pub fn trusted_gateway(
   }
 }
 
-/// Writes a text of the bot, in as many messages as it takes. It mentions
-/// nobody and shows no preview of an address.
+/// Writes a text of the bot, in as many messages as it takes, the last one with
+/// the buttons, each a label and what a press sends. It mentions nobody and
+/// shows no preview of an address.
 pub fn send_message(
   hosts: Hosts,
   token: String,
   channel: String,
   message: String,
+  buttons: List(#(String, String)),
 ) -> Result(Nil, Failure) {
   use channel <- result.try(snowflake(channel))
-  use part <- list.try_each(text.messages(message))
-  let body = [#("content", json.string(part)), ..quiet()]
+  let messages = parts.with_buttons(text.messages(message), buttons)
+  use #(part, buttons) <- list.try_each(messages)
+  let shown = list.append(components(buttons), quiet())
+  let body = [#("content", json.string(part)), ..shown]
   call(
     hosts,
     token,
@@ -103,6 +111,43 @@ pub fn send_message(
     bit_array.from_string(json.to_string(json.object(body))),
     timeout_ms,
   )
+  |> result.replace(Nil)
+}
+
+/// One row of buttons.
+fn components(buttons: List(#(String, String))) -> List(#(String, json.Json)) {
+  use <- bool.guard(buttons == [], [])
+  let row =
+    json.array(buttons, fn(button) {
+      json.object([
+        #("type", json.int(2)),
+        #("style", json.int(2)),
+        #("label", json.string(button.0)),
+        #("custom_id", json.string(button.1)),
+      ])
+    })
+  let rows = [json.object([#("type", json.int(1)), #("components", row)])]
+  [#("components", json.preprocessed_array(rows))]
+}
+
+/// Tells Discord that a press arrived; after three seconds without it the
+/// person reads that it failed. The answer of the bot is a message of its own.
+pub fn answer_press(
+  hosts: Hosts,
+  token: String,
+  press: String,
+  press_token: String,
+) -> Result(Nil, Failure) {
+  use press <- result.try(snowflake(press))
+  let path =
+    "/interactions/"
+    <> press
+    <> "/"
+    <> uri.percent_encode(press_token)
+    <> "/callback"
+  let body = json.to_string(json.object([#("type", json.int(6))]))
+  let body = bit_array.from_string(body)
+  call(hosts, token, path, "application/json", body, press_timeout_ms)
   |> result.replace(Nil)
 }
 

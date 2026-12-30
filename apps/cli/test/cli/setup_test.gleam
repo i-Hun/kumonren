@@ -35,7 +35,7 @@ fn state(connected: Bool) -> String {
     True -> "true"
     False -> "false"
   }
-  <> ",\"revision\":1,\"live\":true,\"key_set\":true,\"model\":{\"url\":\"https://api.openai.com/v1\",\"model\":\"old-model\"},\"chat\":{\"kind\":\"none\",\"url\":\"\",\"token_set\":false}}"
+  <> ",\"revision\":1,\"live\":true,\"key_set\":true,\"model\":{\"url\":\"https://api.openai.com/v1\",\"model\":\"old-model\"},\"chats\":[]}"
 }
 
 /// A hub that says what `check` answers and records what it is asked.

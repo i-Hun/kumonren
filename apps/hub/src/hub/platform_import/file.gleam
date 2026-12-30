@@ -11,6 +11,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleam/time/timestamp.{type Timestamp}
+import mattermost
 
 pub const format = "kumonren-import"
 
@@ -64,11 +65,16 @@ pub type Message {
 }
 
 pub type ChatLink {
-  ChatLink(person: String, account: String)
+  ChatLink(person: String, account: String, chat: mattermost.Surface)
 }
 
 pub type HandledPost {
-  HandledPost(post: String, channel: String, account: String)
+  HandledPost(
+    post: String,
+    channel: String,
+    account: String,
+    chat: mattermost.Surface,
+  )
 }
 
 pub type Status {
@@ -268,20 +274,34 @@ fn time() -> Decoder(Timestamp) {
 }
 
 fn chat_link() -> Decoder(ChatLink) {
-  object(["person", "account"], {
+  object(["person", "account", "chat"], {
     use person <- decode.field("person", identifier())
     use account <- decode.field("account", identifier())
-    decode.success(ChatLink(person:, account:))
+    use chat <- chat()
+    decode.success(ChatLink(person:, account:, chat:))
   })
 }
 
 fn handled_post() -> Decoder(HandledPost) {
-  object(["post", "channel", "account"], {
+  object(["post", "channel", "account", "chat"], {
     use post <- decode.field("post", identifier())
     use channel <- decode.field("channel", identifier())
     use account <- decode.field("account", identifier())
-    decode.success(HandledPost(post:, channel:, account:))
+    use chat <- chat()
+    decode.success(HandledPost(post:, channel:, account:, chat:))
   })
+}
+
+/// Mattermost without this field.
+fn chat(next: fn(mattermost.Surface) -> Decoder(a)) -> Decoder(a) {
+  let named = {
+    use word <- decode.then(decode.string)
+    case mattermost.surface_named(word) {
+      Some(chat) -> decode.success(chat)
+      None -> decode.failure(mattermost.on_mattermost, "a chat")
+    }
+  }
+  decode.optional_field("chat", mattermost.on_mattermost, named, next)
 }
 
 fn task() -> Decoder(Task) {

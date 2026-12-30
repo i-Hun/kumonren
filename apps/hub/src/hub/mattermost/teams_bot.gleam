@@ -1,6 +1,7 @@
 //// The bot of Teams: how it posts, and how it takes what Microsoft sends.
 
-import gleam/option.{type Option, None, Some}
+import gleam/list
+import gleam/option.{type Option}
 import gleam/time/timestamp
 import hub/mattermost/settings.{type Settings}
 import mattermost
@@ -21,19 +22,25 @@ pub fn api(
   mattermost.teams(database, hosts: mattermost.teams_hosts, bot:, now: unix_ms)
 }
 
-/// `None` with another chat, which Microsoft does not call.
-pub fn intake(database: pog.Connection, chat: Settings) -> Option(Intake) {
-  case chat {
-    settings.Teams(app_id:, password:, tenant:) -> {
-      let bot = mattermost.teams_bot(app_id, password, tenant)
-      Some(intake_at(database, mattermost.teams_hosts, bot))
+/// `None` without Teams: Microsoft calls no other chat.
+pub fn intake(
+  database: pog.Connection,
+  chats: List(Settings),
+) -> Option(Intake) {
+  option.from_result({
+    use chat <- list.find_map(chats)
+    case chat {
+      settings.Teams(app_id:, password:, tenant:) -> {
+        let bot = mattermost.teams_bot(app_id, password, tenant)
+        Ok(intake_at(database, mattermost.teams_hosts, bot))
+      }
+      settings.Mattermost(..)
+      | settings.Slack(..)
+      | settings.Telegram(..)
+      | settings.Discord(..)
+      | settings.WhatsApp(..) -> Error(Nil)
     }
-    settings.Mattermost(..)
-    | settings.Slack(..)
-    | settings.Telegram(..)
-    | settings.Discord(..)
-    | settings.WhatsApp(..) -> None
-  }
+  })
 }
 
 /// `intake` against another place, for a stand-in of Microsoft in tests.

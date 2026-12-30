@@ -26,7 +26,10 @@ pub type Model {
 }
 
 pub type Chat {
-  Off
+  /// None of the chats.
+  AllOff
+  /// Not the chat that has these settings.
+  Off(names: List(String))
   Mattermost(url: String, token: Option(String))
   Slack(app_token: Option(String), bot_token: Option(String))
   Telegram(token: Option(String))
@@ -109,7 +112,16 @@ pub fn model(get: Get, wanted: Model) -> Result(Draft, Invalid) {
   valid(get, values)
 }
 
-/// All names of the chats are stored, so a chat of the environment is off too.
+pub const mattermost_names = [
+  "KUMONREN_MATTERMOST_URL", "KUMONREN_MATTERMOST_TOKEN",
+]
+
+pub const slack_names = ["KUMONREN_SLACK_APP_TOKEN", "KUMONREN_SLACK_BOT_TOKEN"]
+
+pub const telegram_names = ["KUMONREN_TELEGRAM_TOKEN"]
+
+/// Changes one chat and leaves the others. One that is off is stored as empty,
+/// so a chat of the environment is off too.
 pub fn chat(get: Get, wanted: Chat) -> Result(Draft, Invalid) {
   let kept = fn(given: Option(String), name, may_keep) {
     case given, get(name) {
@@ -118,8 +130,10 @@ pub fn chat(get: Get, wanted: Chat) -> Result(Draft, Invalid) {
       _, _ -> Error(Invalid(name))
     }
   }
-  use chosen <- result.try(case wanted {
-    Off -> Ok([])
+  let off = list.map(_, fn(name) { #(name, "") })
+  use values <- result.try(case wanted {
+    AllOff -> Ok(off(installation.chat_names))
+    Off(names:) -> Ok(off(names))
     Mattermost(url:, token:) -> {
       use url <- result.try(filled(url, "KUMONREN_MATTERMOST_URL"))
       let same = get("KUMONREN_MATTERMOST_URL") == Some(url)
@@ -139,11 +153,7 @@ pub fn chat(get: Get, wanted: Chat) -> Result(Draft, Invalid) {
       [#("KUMONREN_TELEGRAM_TOKEN", token)]
     }
   })
-  let off =
-    installation.chat_names
-    |> list.filter(fn(name) { result.is_error(list.key_find(chosen, name)) })
-    |> list.map(fn(name) { #(name, "") })
-  valid(get, list.append(chosen, off))
+  valid(get, values)
 }
 
 fn filled(value: String, name: String) -> Result(String, Invalid) {

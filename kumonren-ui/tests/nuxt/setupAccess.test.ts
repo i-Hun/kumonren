@@ -24,7 +24,7 @@ const setup = {
   live: true,
   model,
   key_set: true,
-  chat: { kind: 'mattermost', url: 'https://chat.example', token_set: true },
+  chats: [{ kind: 'mattermost', url: 'https://chat.example', token_set: true }],
 }
 const drafts = {
   model: 'unsaved-model',

@@ -287,7 +287,7 @@ pub fn a_platform_is_moved_once_and_nothing_starts_test() -> Nil {
     )
     == Ok(["personal/" <> id])
 
-  let store = mattermost.postgres(database)
+  let store = mattermost.postgres(database, mattermost.on_mattermost)
   assert mattermost.person_of(store, account) == Ok(Some(id))
   assert mattermost.person_of(store, account <> "b") == Ok(None)
   assert mattermost.is_handled(store, post) == Ok(True)

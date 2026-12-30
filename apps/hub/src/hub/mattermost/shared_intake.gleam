@@ -230,9 +230,10 @@ fn turn_away(
   reply: String,
 ) -> Result(Nil, log.Postponed) {
   use Nil <- result.map(settle(bot, mention, reply))
+  let chat = mattermost.conversation(bot.api.surface)
   record.keep(
     context,
-    record.action(actor, None, "mattermost.post", "mattermost", audit.Denied),
+    record.action(actor, None, chat <> ".post", chat, audit.Denied),
   )
 }
 

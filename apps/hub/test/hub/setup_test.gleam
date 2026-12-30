@@ -173,13 +173,20 @@ pub fn an_unusable_stored_revision_is_not_applied_at_startup_test() -> Nil {
   assert process.receive(acknowledged, 0) == Error(Nil)
 }
 
-pub fn a_chat_is_one_and_the_others_are_off_test() -> Nil {
+pub fn a_chat_is_set_beside_the_others_and_turned_off_alone_test() -> Nil {
   let saved = process.new_subject()
   let setup = setup(Ok(Nil), saved, process.new_subject())
   assert flow.save_chat(setup, draft.Telegram(Some("1:abc"))) == Ok(1)
   let assert Ok(values) = process.receive(saved, 0)
   assert list.key_find(values, "KUMONREN_TELEGRAM_TOKEN") == Ok("1:abc")
-  assert list.key_find(values, "KUMONREN_SLACK_BOT_TOKEN") == Ok("")
+  assert list.key_find(values, "KUMONREN_SLACK_BOT_TOKEN") == Error(Nil)
+  assert flow.save_chat(setup, draft.Off(draft.slack_names)) == Ok(1)
+  assert process.receive(saved, 0)
+    == Ok([#("KUMONREN_SLACK_APP_TOKEN", ""), #("KUMONREN_SLACK_BOT_TOKEN", "")])
+  assert flow.save_chat(setup, draft.AllOff) == Ok(1)
+  let assert Ok(values) = process.receive(saved, 0)
+  assert list.key_find(values, "KUMONREN_MATTERMOST_URL") == Ok("")
+  assert list.key_find(values, "KUMONREN_TELEGRAM_TOKEN") == Ok("")
   assert flow.save_chat(setup, draft.Telegram(None))
     == Error(flow.Invalid("KUMONREN_TELEGRAM_TOKEN"))
 }

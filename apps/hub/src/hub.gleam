@@ -325,11 +325,9 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
           None -> tree
         }
       }
-      let second_surface = fn(tree) {
-        case context.mattermost {
-          Some(_) -> supervisor.add(tree, poller.supervised(context))
-          None -> tree
-        }
+      let other_surfaces = fn(tree) {
+        use tree, bot <- list.fold(context.chats, tree)
+        supervisor.add(tree, poller.supervised(context, bot))
       }
       let traces = fn(tree) {
         case config.traces {
@@ -363,8 +361,8 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
         // Start the gateway before the HTTP server can report the hub ready.
         |> list.fold(gateway, _, supervisor.add)
         |> supervisor.add(mist.supervised(http))
-        |> second_surface
-        |> listener.add(config.mattermost, database)
+        |> other_surfaces
+        |> listener.add(config.chats, database)
         // Keep serving HTTP when the company provider or background jobs restart.
         |> company.add(config.company)
         |> turn_wakes.add(context, config.direct_url)

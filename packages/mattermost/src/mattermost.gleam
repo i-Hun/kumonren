@@ -8,7 +8,6 @@ import gleam/result
 import gleam/string
 import mattermost/accounts/handler as accounts
 import mattermost/delivered
-import mattermost/discord/session
 import mattermost/discord/web as discord_web
 import mattermost/listing
 import mattermost/outgoing
@@ -60,7 +59,7 @@ pub const message_limit = text.message_limit
 /// The text as Mattermost takes it.
 pub const limit = text.limit
 
-/// The chat of the installation.
+/// A chat of the installation.
 pub type Surface =
   surface.Surface
 
@@ -74,22 +73,24 @@ pub const on_discord = surface.Discord
 
 pub const on_teams = surface.Teams
 
+pub const on_whatsapp = surface.WhatsApp
+
 pub const surface_name = surface.name
 
 /// The conversation of a person that the posts open.
 pub const conversation = surface.conversation
+
+pub const surface_named = surface.named
 
 pub const strong = surface.strong
 
 /// A block that shows the text as it is: nothing in it is a link or an image.
 pub const code_block = surface.code_block
 
-/// Of a link code the tables hold only the digest.
-pub fn postgres(database: pog.Connection) -> Store {
-  store.postgres(database)
-}
+/// The store of one chat. Of a link code the tables hold only the digest.
+pub const postgres = store.postgres
 
-/// A one-time code for this person. It replaces their open one.
+/// A one-time code for this person, good on any chat. It replaces their open one.
 pub fn issue_code(store: Store, person_id: String) -> Result(String, Failure) {
   accounts.issue(store, person_id, code_seconds)
 }
@@ -109,7 +110,7 @@ pub const link = store.link
 /// `None` for an account that nobody linked.
 pub const person_of = store.person_of
 
-/// Also drops the open code of the person.
+/// Only on this chat. Also drops the open code of the person.
 pub const unlink = store.unlink
 
 /// Whether the post was seen before, with or without a result.
@@ -182,7 +183,7 @@ pub const release = store.release
 /// A pass of one hub at a time over the chat.
 pub const alone = store.alone
 
-/// Account and direct channel of a linked person.
+/// Account and direct channel of a linked person, and when they wrote there.
 pub const chat_of = store.chat_of
 
 /// What `restored` did.
@@ -283,11 +284,13 @@ pub const api_failure_to_string = rest.failure_to_string
 /// The direct channel behind `<channel>:<thread>`, the id of a thread.
 pub const direct = words.direct
 
-/// An uploaded file: its id on the chat, or the file itself, for a chat that
-/// takes a file only with the message that shows it.
-pub type Upload {
+/// What a message shows beside its text: an uploaded file by its id on the chat,
+/// or the file itself, for a chat that takes it only with the message; or a
+/// button, whose press comes back as a message `value` of the person.
+pub type Attachment {
   Stored(id: String)
   Held(name: String, content: BitArray)
+  Button(label: String, value: String)
 }
 
 /// The calls of the bot.
@@ -298,12 +301,13 @@ pub type Api {
     channels: fn() -> Result(List(Channel), ApiFailure),
     /// Posts of a channel changed since this time in milliseconds.
     posts: fn(String, Int) -> Result(List(Post), ApiFailure),
-    /// Channel, message and up to `post_files` uploaded files.
-    send: fn(String, String, List(Upload)) -> Result(Nil, ApiFailure),
+    /// Channel, message, and up to `post_files` uploaded files or the buttons. A
+    /// chat that cannot show a button leaves it out.
+    send: fn(String, String, List(Attachment)) -> Result(Nil, ApiFailure),
     /// The content of a file; `None` if the bot cannot have it.
     file: fn(String) -> Result(Option(BitArray), ApiFailure),
     /// Channel, name and content; what `send` takes.
-    upload: fn(String, String, BitArray) -> Result(Upload, ApiFailure),
+    upload: fn(String, String, BitArray) -> Result(Attachment, ApiFailure),
   )
 }
 
@@ -349,7 +353,8 @@ pub fn slack_at(
     surface.Slack,
     me: slack_bot,
     send: fn(channel_id, message, files) {
-      slack_web.send(hosts, token, channel_id, message, ids(files))
+      let files = #(ids(files), buttons(files))
+      slack_web.send(hosts, token, channel_id, message, files.0, files.1)
     },
     file: slack_web.file(hosts, token, _),
     upload: fn(_, name, content) {
@@ -371,7 +376,9 @@ pub fn telegram(
     surface.Telegram,
     me: "telegram",
     send: one_by_one(
-      fn(chat, text) { telegram_send.text(database, api, token, chat, text) },
+      fn(chat, text, buttons) {
+        telegram_send.text(database, api, token, chat, text, buttons)
+      },
       fn(chat, name, content) {
         telegram_web.send_document(api, token, chat, name, content)
       },
@@ -401,7 +408,9 @@ pub fn discord(
     surface.Discord,
     me: "discord",
     send: one_by_one(
-      fn(chat, text) { discord_web.send_message(hosts, token, chat, text) },
+      fn(chat, text, buttons) {
+        discord_web.send_message(hosts, token, chat, text, buttons)
+      },
       fn(chat, name, content) {
         discord_web.send_file(hosts, token, chat, name, content)
       },
@@ -410,28 +419,6 @@ pub fn discord(
     upload: fn(_, name, content) { Ok(Held(name:, content:)) },
   )
 }
-
-/// What a client of Discord has to say about itself.
-pub const discord_user_agent = discord_web.user_agent
-
-/// What one connection to the Gateway leaves for the next.
-pub type DiscordSession =
-  session.Session
-
-pub const discord_session = session.new
-
-/// Where the next connection goes: back to its session, or to a new one.
-pub const discord_address = session.address
-
-/// Keeps what a frame brought and says what to do next.
-pub const discord_hear = since_restore.discord_hear
-
-/// The frame that says that the hub is there.
-pub const discord_beat = session.beat
-
-/// Reads what was written while no session held from the history of the channels
-/// that were written in before. The answer names the channels that failed.
-pub const discord_catch_up = since_restore.discord_catch_up
 
 /// Why a poll did not go on.
 pub type NotPolled =
@@ -465,7 +452,7 @@ pub fn teams(
     database,
     surface.Teams,
     me: "teams",
-    send: fn(channel_id, message, _) {
+    send: fn(channel_id, message, files) {
       case teams_addresses.find(database, channel_id) {
         Ok(Some(to)) ->
           teams_web.send(
@@ -474,6 +461,7 @@ pub fn teams(
             service_url: to.service_url,
             conversation: to.conversation,
             message:,
+            buttons: buttons(files),
             now_ms: now(),
           )
         Ok(None) -> Error(rest.UnexpectedId(channel_id))
@@ -539,15 +527,15 @@ fn delivering(
   database: pog.Connection,
   surface: Surface,
   me me: String,
-  send send: fn(String, String, List(Upload)) -> Result(Nil, ApiFailure),
+  send send: fn(String, String, List(Attachment)) -> Result(Nil, ApiFailure),
   file file: fn(String) -> Result(Option(BitArray), ApiFailure),
-  upload upload: fn(String, String, BitArray) -> Result(Upload, ApiFailure),
+  upload upload: fn(String, String, BitArray) -> Result(Attachment, ApiFailure),
 ) -> Api {
   Api(
     surface:,
     me: fn() { Ok(me) },
-    channels: delivered.listed(database, me, Channel),
-    posts: delivered.posts(database, Post, File),
+    channels: delivered.listed(database, surface, me, Channel),
+    posts: delivered.posts(database, surface, Post, File),
     send:,
     file:,
     upload:,
@@ -556,14 +544,15 @@ fn delivering(
 
 /// A text, then each file, for a chat that takes a file only with a message.
 fn one_by_one(
-  text: fn(String, String) -> Result(Nil, ApiFailure),
+  text: fn(String, String, List(#(String, String))) -> Result(Nil, ApiFailure),
   document: fn(String, String, BitArray) -> Result(Nil, ApiFailure),
-) -> fn(String, String, List(Upload)) -> Result(Nil, ApiFailure) {
+) -> fn(String, String, List(Attachment)) -> Result(Nil, ApiFailure) {
   fn(chat, message, files) {
-    use _ <- result.try(text(chat, message))
+    use _ <- result.try(text(chat, message, buttons(files)))
     use file <- list.try_each(files)
     case file {
       Held(name:, content:) -> document(chat, name, content)
+      Button(..) -> Ok(Nil)
       // Such a chat gives no id before a file is shown.
       Stored(id:) -> Error(rest.UnexpectedId(id))
     }
@@ -571,11 +560,19 @@ fn one_by_one(
 }
 
 /// The ids of files that a chat holds.
-fn ids(files: List(Upload)) -> List(String) {
+fn ids(files: List(Attachment)) -> List(String) {
   use file <- list.filter_map(files)
   case file {
     Stored(id:) -> Ok(id)
-    Held(..) -> Error(Nil)
+    Held(..) | Button(..) -> Error(Nil)
+  }
+}
+
+fn buttons(files: List(Attachment)) -> List(#(String, String)) {
+  use file <- list.filter_map(files)
+  case file {
+    Button(label:, value:) -> Ok(#(label, value))
+    Stored(..) | Held(..) -> Error(Nil)
   }
 }
 

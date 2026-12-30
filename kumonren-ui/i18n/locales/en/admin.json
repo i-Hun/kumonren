@@ -410,6 +410,7 @@
     "linkHint": "Get a code and send it to the bot of Kumonren in a private message.",
     "getCode": "Get a code",
     "unlink": "Unlink",
+    "unlinkName": "Unlink {chat}",
     "send": "Send",
     "sendToBot": "to the bot within 10 minutes.",
     "unlinked": "Your {chat} account is not linked.",

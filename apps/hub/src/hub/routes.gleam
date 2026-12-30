@@ -26,6 +26,8 @@ pub type Route {
   TeamsActivities
   /// Where WhatsApp posts what was written to the bot.
   WhatsAppWebhook
+  /// Where Mattermost posts the press of a button.
+  MattermostPress
   PublicKeys
   SandboxOperation(step: String)
   ClaimTurn
@@ -55,6 +57,7 @@ pub fn find(path: List(String)) -> Option(Route) {
     ["hooks", trigger] -> Some(Hook(trigger:))
     ["webhooks", "teams"] -> Some(TeamsActivities)
     ["webhooks", "whatsapp"] -> Some(WhatsAppWebhook)
+    ["webhooks", "mattermost"] -> Some(MattermostPress)
     [".well-known", "jwks.json"] -> Some(PublicKeys)
     ["internal", "v1", "sandbox-operations", step]
       if step == "admit"

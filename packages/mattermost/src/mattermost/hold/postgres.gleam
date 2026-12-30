@@ -12,6 +12,7 @@ import storage
 
 pub fn hold(
   database: pog.Connection,
+  surface: String,
   channel_id: String,
   reason: Reason,
   seen_ms: Int,
@@ -22,7 +23,7 @@ pub fn hold(
   }
   use returned <- result.try(
     shared.query(
-      storage.write(database, sql.hold(_, channel_id, reason, seen_ms)),
+      storage.write(database, sql.hold(_, surface, channel_id, reason, seen_ms)),
     ),
   )
   case returned.rows {
@@ -39,9 +40,12 @@ pub fn hold(
 
 pub fn held(
   database: pog.Connection,
+  surface: String,
   channel_id: String,
 ) -> Result(Option(Hold), Failure) {
-  use returned <- result.map(shared.query(sql.read_hold(database, channel_id)))
+  use returned <- result.map(
+    shared.query(sql.read_hold(database, surface, channel_id)),
+  )
   list.first(returned.rows)
   |> option.from_result
   |> option.map(fn(row) {
@@ -55,8 +59,9 @@ pub fn held(
 
 pub fn release(
   database: pog.Connection,
+  surface: String,
   channel_id: String,
 ) -> Result(Nil, Failure) {
-  shared.query(storage.write(database, sql.release(_, channel_id)))
+  shared.query(storage.write(database, sql.release(_, surface, channel_id)))
   |> result.replace(Nil)
 }

@@ -1,17 +1,18 @@
 //// Reads the direct messages of the bot, brings results back to them and tells
 //// approvers of waiting calls. One pass does all; nothing is kept between passes
 //// but what is in the store.
-//// With several hubs one of them runs a pass at a time, so each message is sent
-//// by one of them.
+//// Each chat has a poller, so a slow one holds up no other. With several hubs one
+//// of them runs a pass over a chat at a time, so each message is sent by one.
 
 import gleam/bit_array
 import gleam/crypto
 import gleam/erlang/process.{type Subject}
 import gleam/int
+import gleam/list
 import gleam/option.{None, Some}
 import gleam/otp/actor
 import gleam/otp/supervision
-import hub/context.{type Context}
+import hub/context.{type Context, type Mattermost}
 import hub/guard
 import hub/mattermost/approver_notice
 import hub/mattermost/delivery
@@ -31,13 +32,17 @@ const membership_ms = 60_000
 const lease_ms = 60_000
 
 /// Two seconds pass between the end of a pass and the next one.
-pub fn supervised(context: Context) -> supervision.ChildSpecification(Nil) {
-  supervision.worker(fn() { start(context, period_ms: every_ms) })
+pub fn supervised(
+  context: Context,
+  bot: Mattermost,
+) -> supervision.ChildSpecification(Nil) {
+  supervision.worker(fn() { start(context, bot, period_ms: every_ms) })
 }
 
 /// The first pass comes after `period_ms`. A crash costs one pass.
 pub fn start(
   context: Context,
+  bot: Mattermost,
   period_ms period_ms: Int,
 ) -> actor.StartResult(Nil) {
   // Kept for the life of the poller: after a pass that crashed, the next one
@@ -52,7 +57,7 @@ pub fn start(
     let #(tick, until_refresh) = state
     let refresh = until_refresh <= 0
     guard.run("mattermost pass failed", fn() {
-      read_and_deliver(context, holder, lease_ms, refresh)
+      read_and_deliver(context, bot, holder, lease_ms, refresh)
     })
     process.send_after(tick, period_ms, Nil)
     let next = case refresh {
@@ -64,51 +69,49 @@ pub fn start(
   |> actor.start
 }
 
-/// One pass as a poller that has just started.
+/// One pass over each chat as pollers that have just started.
 pub fn pass(context: Context) -> Nil {
-  pass_as(context, new_holder(), lease_ms:)
+  use bot <- list.each(context.chats)
+  pass_as(context, bot, new_holder(), lease_ms:)
 }
 
 /// Reads first, so that an answer given in a post counts at once. Nothing
-/// happens without a bot, or while another hub runs a pass.
+/// happens while another hub runs a pass.
 pub fn pass_as(
   context: Context,
+  bot: Mattermost,
   holder: String,
   lease_ms lease_ms: Int,
 ) -> Nil {
-  read_and_deliver(context, holder, lease_ms, False)
+  read_and_deliver(context, bot, holder, lease_ms, False)
 }
 
 fn read_and_deliver(
   context: Context,
+  bot: Mattermost,
   holder: String,
   lease_ms: Int,
   refresh: Bool,
 ) -> Nil {
-  case context.mattermost {
-    None -> Nil
-    Some(bot) -> {
-      let _ =
-        mattermost.alone(bot.store, holder, lease_ms, fn(still_mine) {
-          case context.pushed_rooms {
-            Some(rooms.Slack(..) as slack) if refresh -> {
-              let _ =
-                rooms.refresh(context.database, slack)
-                |> log.failed("the Slack bot's channels")
-              Nil
-            }
-            None | Some(rooms.Telegram) | Some(rooms.Slack(..)) -> Nil
-          }
-          inbox.read(context, bot, still_mine)
-          shared_inbox.read(context, bot, still_mine)
-          pushed_inbox.read(context, bot, still_mine)
-          delivery.deliver(context, bot, still_mine)
-          approver_notice.tell(context, bot, still_mine)
-        })
-        |> log.failed("the lease of the chat")
-      Nil
-    }
-  }
+  let _ =
+    mattermost.alone(bot.store, holder, lease_ms, fn(still_mine) {
+      case pushed_inbox.source(context, bot) {
+        Some(rooms.Slack(..) as slack) if refresh -> {
+          let _ =
+            rooms.refresh(context.database, slack)
+            |> log.failed("the Slack bot's channels")
+          Nil
+        }
+        Some(rooms.Slack(..)) | Some(rooms.Telegram) | None -> Nil
+      }
+      inbox.read(context, bot, still_mine)
+      shared_inbox.read(context, bot, still_mine)
+      pushed_inbox.read(context, bot, still_mine)
+      delivery.deliver(context, bot, still_mine)
+      approver_notice.tell(context, bot, still_mine)
+    })
+    |> log.failed("the lease of the chat")
+  Nil
 }
 
 fn new_holder() -> String {

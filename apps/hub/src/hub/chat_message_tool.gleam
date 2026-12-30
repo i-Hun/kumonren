@@ -1,5 +1,5 @@
 //// The tool `chat_message` of a turn: the agent of a person writes
-//// first to the chat that the person linked. The text waits for a yes where the
+//// first to the linked chat where the person wrote last. The text waits for a yes where the
 //// person or the installation asks, and it goes once.
 
 import gleam/bit_array
@@ -13,6 +13,7 @@ import hub/approval_target as target
 import hub/context.{type Context, type Mattermost}
 import hub/gateway
 import hub/held_call.{type Allowed, type Call, Call}
+import hub/mattermost/home
 import hub/mattermost/log
 import hub/mcp/free_call
 import hub/outside
@@ -66,14 +67,14 @@ pub fn with_schedule(
   team: Option(String),
 ) -> Result(List(String), access.Obstacle) {
   use own <- result.try(schedule_tool.offered(context, session_id, team))
-  case own, context.mattermost {
-    [], _ | _, None -> Ok(own)
-    _, Some(bot) -> {
+  case own, context.chats {
+    [], _ | _, [] -> Ok(own)
+    _, _ -> {
       use owner <- result.try(
         access.owner(context, session_id)
         |> result.replace_error(access.Unknown),
       )
-      case mattermost.chat_of(bot.store, owner) {
+      case home.of(context, owner) {
         Ok(Some(_)) -> Ok(list.append(own, [tool]))
         Ok(None) -> Ok(own)
         Error(_) -> Error(access.Unknown)
@@ -84,31 +85,23 @@ pub fn with_schedule(
 
 pub fn run(context: Context, call: Call) -> Response {
   use right <- turn_access.require_claim(context, call.grant)
-  case answer.personal(call.arguments), context.mattermost {
-    Error(_), _ -> send_reply.done(arguments_text)
-    Ok(_), None -> send_reply.done(unlinked_text)
-    Ok(text), Some(bot) -> {
-      let block = mattermost.code_block(bot.api.surface, text)
-      use <- bool.lazy_guard(
-        bit_array.byte_size(<<block:utf8>>) > most_bytes,
-        fn() { send_reply.done(long_text) },
-      )
+  case answer.personal(call.arguments) {
+    Error(_) -> send_reply.done(arguments_text)
+    Ok(text) -> {
       // What was sent answers, whatever chat is linked now.
       use asked <- held_call.asked(context, call)
       use <- settled(context, call, asked)
-      case mattermost.chat_of(bot.store, right.person) {
+      case destination(context, call, right.person, asked) {
         Error(_) -> reply.problem("try_again", 503)
         Ok(None) -> send_reply.done(unlinked_text)
-        Ok(Some(#(_, channel))) -> {
+        Ok(Some(#(home.Home(bot:, channel:, ..), bound))) -> {
+          let block = mattermost.code_block(bot.api.surface, text)
+          use <- bool.lazy_guard(
+            bit_array.byte_size(<<block:utf8>>) > most_bytes,
+            fn() { send_reply.done(long_text) },
+          )
           // The yes is for this chat: another link needs another call.
-          let action =
-            Call(
-              ..call,
-              arguments: target.bind(
-                call.arguments,
-                target.fingerprint(channel),
-              ),
-            )
+          let action = Call(..call, arguments: bound)
           use governed <- person_calls.governed(context, call.grant.session_id)
           let free = asked == None && person_calls.leaves(governed, Message)
           use <- bool.lazy_guard(free, fn() {
@@ -124,6 +117,27 @@ pub fn run(context: Context, call: Call) -> Response {
       }
     }
   }
+}
+
+/// The chat to write to, and the arguments bound to it. A question that was
+/// asked keeps its chat: the answer may come from another one, and the person
+/// wrote there last then.
+fn destination(
+  context: Context,
+  call: Call,
+  person: String,
+  asked: Option(String),
+) -> Result(Option(#(home.Home, String)), mattermost.Failure) {
+  use homes <- result.map(home.all(context, person))
+  let bound =
+    list.map(homes, fn(one) {
+      let place = mattermost.conversation(one.bot.api.surface)
+      let place = target.fingerprint(place <> ":" <> one.channel)
+      #(one, target.bind(call.arguments, place))
+    })
+  list.find(bound, fn(one) { Some(one.1) == asked })
+  |> result.lazy_or(fn() { list.first(bound) })
+  |> option.from_result
 }
 
 fn settled(

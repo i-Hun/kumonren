@@ -4,7 +4,7 @@ import gleam/erlang/process
 import gleam/int
 import gleam/json
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{None}
 import gleam/string
 import hub/company_people
 import hub/context.{type Context, Context, Mattermost}
@@ -40,8 +40,10 @@ fn group(shared: Shared, stand: Stand) -> Group {
   let context =
     Context(
       ..shared.hub.context,
-      mattermost: Some(Mattermost(shared.hub.store, api)),
-      pushed_rooms: Some(rooms.Telegram),
+      chats: [
+        Mattermost(mattermost.postgres(shared.hub.database, api.surface), api),
+      ],
+      pushed_rooms: [rooms.Telegram],
     )
   Group(Shared(..shared, room:), stand, context, id, stand.date)
 }
@@ -144,7 +146,7 @@ fn posts(group: Group) -> List(String) {
 }
 
 pub fn telegram_reply_chain_is_local_to_the_mention_and_the_account_test() -> Nil {
-  use shared <- chat.shared
+  use shared <- chat.shared_on(mattermost.on_telegram)
   use stand <- telegram_stand_in.run
   let group = group(shared, stand)
   let shared = group.shared
@@ -338,7 +340,7 @@ pub fn telegram_reply_chain_is_local_to_the_mention_and_the_account_test() -> Ni
 }
 
 pub fn telegram_forum_uses_the_topic_and_reply_address_test() -> Nil {
-  use shared <- chat.shared
+  use shared <- chat.shared_on(mattermost.on_telegram)
   use stand <- telegram_stand_in.run
   let group = group(shared, stand)
   let person = person(group, 1)
