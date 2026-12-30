@@ -108,12 +108,14 @@ def value_qualifiers(code: str) -> set[str]:
             i = groups.get(i, i + 1)
         return i
 
-    records, type_declarations = {}, {}
+    records, aliases, type_declarations = {}, {}, {}
     for i, token in enumerate(tokens):
         if token != "type":
             continue
         body = groups.get(i + 2, i + 2) if tokens[i + 2] == "(" else i + 2
         type_declarations[i] = type_end(body + 1) if tokens[body] == "=" else groups.get(body, body)
+        if tokens[body] == "=" and type_declarations[i] == body + 2:
+            aliases[tokens[i + 1]] = tokens[body + 1]
         # A single constructor with named fields needs no variant inference.
         args = body + 2
         if tokens[body] == "{" and tokens[args] == "(" and groups.get(args) == groups[body] - 1:
@@ -155,7 +157,12 @@ def value_qualifiers(code: str) -> set[str]:
         names, *annotation = split(part, ":")
         name = names[-1] if names and (parameter or len(names) == 1) else ""
         kind = annotation[0] if annotation else []
-        fields = records.get(kind[0]) if kind and kind[1:2] != ["."] else None
+        type_name = kind[0] if kind and kind[1:2] != ["."] else ""
+        seen = set()
+        while type_name in aliases and type_name not in seen:
+            seen.add(type_name)
+            type_name = aliases[type_name]
+        fields = records.get(type_name)
         return name, fields or set()
 
     qualifiers = set()
@@ -358,6 +365,12 @@ class Checker:
                 ):
                     continue
             private_seeds.setdefault(owner, set()).add(module)
+        marked = set(handlers.values())
+        for module in postgres - shared_sql:
+            owner = slice_of(name, module)
+            if owner in marked:
+                # A marked slice owns its adapters even when they call shared SQL.
+                private_seeds.setdefault(owner, set()).add(module)
         private = {owner: reach(importers, private_seeds[owner]) for owner in sorted(private_seeds)}
         for module in sources:
             owner = handlers.get(module)

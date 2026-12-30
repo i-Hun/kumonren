@@ -350,6 +350,20 @@ class CheckerTest(unittest.TestCase):
                 self.write(handler, f"import {module}\npub fn run() -> Int {{ {dependency}.read() }}\n")
                 self.assertEqual(Checker(self.root).run(), [f"{handler}:1: {message}" for message in messages])
 
+    def test_shared_query_does_not_make_the_sibling_adapter_shared(self):
+        src = "packages/a/src/"
+        self.write(src + "a/sql/read.sql", "select 1 from a.t;\n")
+        self.write(src + "a/sql.gleam", "pub fn read() -> Int { 1 }\n")
+        self.write(src + "a/two/postgres.gleam", "import a/sql\npub fn read() -> Int { sql.read() }\n")
+        self.write(src + "a/two/handler.gleam", "import a/two/postgres\npub fn run() -> Int { postgres.read() }\n")
+        self.write("packages/a/test/a/two_test.gleam", "pub fn works_test() -> Nil { Nil }\n")
+        self.write(src + "a/wrapper.gleam", "import a/two/postgres\npub fn read() -> Int { postgres.read() }\n")
+        handler = src + "a/one/handler.gleam"
+        self.write(handler, "import a/wrapper\npub fn run() -> Int { wrapper.read() }\n")
+        self.assertEqual(Checker(self.root).run(), [
+            f"{handler}:1: handler.gleam must not depend on a/wrapper: reaches persistence in slice two",
+        ])
+
     def test_declared_shared_sql_is_only_shared_through_the_graph(self):
         src = "packages/a/src/"
         self.write("scripts/code_rules.toml",
@@ -430,11 +444,15 @@ pub const fallback = 3
         header = """import a_types.{type Db} as entry
 
 pub type Card { Card(number: Int) }
+pub type LocalCard = Card
+pub type AliasCard = LocalCard
 pub type DbAlias = Db
 pub fn project(entry: Card, _db: Db) -> Int { entry.number }
 """
         for label, extra, runtime in (
             ("parameter", "pub const extra = project\n", False),
+            ("record alias", "pub fn extra(entry: AliasCard) -> Int { entry.number }\n", False),
+            ("record alias missing a field", "pub fn extra(entry: AliasCard) -> Int { entry.number + entry.fallback }\n", True),
             ("let", "pub fn extra(card: Card) -> Int { let entry = card entry.number }\n", False),
             ("use", """fn with_card(next: fn(Card) -> Int) -> Int { next(Card(1)) }
 pub fn extra() -> Int { use entry: Card <- with_card() entry.number }
