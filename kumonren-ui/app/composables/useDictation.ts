@@ -1,4 +1,5 @@
 import { useSessionStore } from '~/stores/session'
+import { claimMicrophone } from '~/utils/microphoneLease'
 import { outcome, problemText, type Failure } from '~/utils/outcome'
 import { t } from '../utils/i18n'
 import { recordingSeconds, speechFile } from '~/utils/wav'
@@ -36,6 +37,8 @@ export function useDictation<Page>(page: () => Page, write: (page: Page, text: s
 
   async function start() {
     if (state.value !== 'idle') return
+    const releaseCapture = claimMicrophone()
+    if (!releaseCapture) return
     const [at, person] = [page(), session.person?.id]
     state.value = 'starting'
     failure.value = null
@@ -43,33 +46,49 @@ export function useDictation<Page>(page: () => Page, write: (page: Page, text: s
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true })
     } catch {
+      releaseCapture()
       failure.value = 'microphone'
       state.value = 'idle'
       return
     }
-    const release = () => stream.getTracks().forEach((track) => track.stop())
-    // The page was left while the browser asked for the microphone.
-    if (gone) return release()
-    const parts: Blob[] = []
-    const recorder = new MediaRecorder(stream)
-    const limit = setTimeout(stop, recordingSeconds * 1000)
-    recorder.ondataavailable = (event) => parts.push(event.data)
-    recorder.onstop = () => {
-      clearTimeout(limit)
-      release()
-      stopRecording = null
-      // A recording of a page that was left, or of somebody who has signed out,
-      // goes nowhere.
-      if (gone || session.person?.id !== person) state.value = 'idle'
-      else void send(new Blob(parts, { type: recorder.mimeType }), at, person)
+    const release = () => {
+      stream.getTracks().forEach((track) => track.stop())
+      releaseCapture()
     }
-    stopRecording = () => recorder.stop()
-    recorder.start()
-    state.value = 'recording'
+    // The request still owns the microphone until its late stream has been discarded.
+    if (gone || page() !== at || session.person?.id !== person || !possible.value) {
+      release()
+      state.value = 'idle'
+      return
+    }
+    const parts: Blob[] = []
+    try {
+      const recorder = new MediaRecorder(stream)
+      recorder.ondataavailable = (event) => parts.push(event.data)
+      recorder.start()
+      const limit = setTimeout(stop, recordingSeconds * 1000)
+      recorder.onstop = () => {
+        clearTimeout(limit)
+        release()
+        stopRecording = null
+        // A recording of a page that was left, or of somebody who has signed out,
+        // goes nowhere.
+        if (gone || session.person?.id !== person) state.value = 'idle'
+        else void send(new Blob(parts, { type: recorder.mimeType }), at, person)
+      }
+      stopRecording = () => recorder.stop()
+      state.value = 'recording'
+    } catch {
+      release()
+      failure.value = 'recording'
+      state.value = 'idle'
+    }
   }
 
   function stop() {
-    stopRecording?.()
+    const finish = stopRecording
+    stopRecording = null
+    finish?.()
   }
 
   async function send(recording: Blob, at: Page, person: string | undefined) {
