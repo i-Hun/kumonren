@@ -176,7 +176,6 @@ fn complete(
               "hold of " <> judge_turn <> " not returned: " <> reason,
             )
           },
-          0,
         )
       let text = input(criterion, answer, actions)
       let single = fn() {

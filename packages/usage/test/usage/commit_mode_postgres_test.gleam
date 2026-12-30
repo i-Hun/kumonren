@@ -68,7 +68,7 @@ pub fn only_a_local_meter_may_skip_the_commit_wait_test() -> Nil {
   let reserve = fn(id) {
     mode_after(database, fn(transaction) {
       database.reserve_shared(
-        usage.admission_in(store, transaction, None, 0),
+        usage.admission_in(store, transaction, None),
         id,
         account,
         [],
@@ -78,7 +78,7 @@ pub fn only_a_local_meter_may_skip_the_commit_wait_test() -> Nil {
   }
   let mark_sent = fn(id) {
     mode_after(database, fn(transaction) {
-      database.mark_sent(usage.admission_in(store, transaction, None, 0), id)
+      database.mark_sent(usage.admission_in(store, transaction, None), id)
     })
   }
   let settle = fn(id, settler) {

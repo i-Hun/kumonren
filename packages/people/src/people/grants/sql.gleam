@@ -428,7 +428,7 @@ pub fn try_lock_person(
   }
 
   "-- The same person row as lock_person, without waiting behind a writer.
-select id from people.person where id = $1 for update nowait;
+select id from people.person where id = $1 for share nowait;
 "
   |> pog.query
   |> pog.parameter(pog.text(id))

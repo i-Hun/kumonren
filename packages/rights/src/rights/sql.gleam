@@ -297,7 +297,7 @@ pub fn try_hold_roles(
   }
 
   "-- Role writers all lock this row; never wait behind restore or disable.
-select scope from rights.scope where scope = 'company' for update nowait;
+select scope from rights.scope where scope = 'company' for share nowait;
 "
   |> pog.query
   |> pog.returning(decoder)

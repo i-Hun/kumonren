@@ -226,13 +226,13 @@ pub fn a_reclaimed_request_cannot_reserve_after_the_new_engine_polls_test() -> N
   let replacement = process.new_subject()
   // The route has accepted the claim, but has not reserved anything yet.
   let stalled =
-    Context(..short, meter: fn(grant, route, payer_headroom_micro) {
+    Context(..short, meter: fn(grant, route) {
       assert correct(context, id, "edit", "updated").0 == 202
       let b = reclaim(context, id, a)
       assert pending(context, b) == [#(2, "updated")]
       assert record(context, b, "edit", [correction(2, "updated")]).0 == 200
       process.send(replacement, b)
-      context.meter(grant, route, payer_headroom_micro)
+      context.meter(grant, route)
     })
   let model = support.model_body(support.model)
   assert support.call(stalled, a, a.token, "model-calls", "model-1", model)
@@ -260,7 +260,7 @@ fn meter(context: Context, turn: Turn) -> models.Meter {
       token: turn.token,
       turn_id: turn.id,
     )
-  context.meter(grant, context.route, 0)
+  context.meter(grant, context.route)
 }
 
 fn reserve(

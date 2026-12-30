@@ -202,8 +202,11 @@ pub fn current_for_answer(
         )
       {
         Ok(held) -> Ok(held == Some(selection.choice.model))
-        Error(tasks.TryAgain) -> Ok(False)
-        Error(reason) -> Error(purpose.refused(reason))
+        Error(reason) ->
+          case reason == tasks.TryAgain {
+            True -> Ok(False)
+            False -> Error(purpose.refused(reason))
+          }
       }
   }
 }

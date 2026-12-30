@@ -140,9 +140,9 @@ pub const lock_turn = reserve_postgres.lock_turn
 pub type Headroom =
   reserve_postgres.Headroom
 
-/// Admission joins the caller's transaction, but its reserve commit may defer the disk wait.
-/// `payer_headroom_micro` must fit under each payer cap and the budget without being held.
 pub const admission_in = adapters.admission_in
+
+pub const admission_with_headroom_in = adapters.admission_with_headroom_in
 
 /// Sets a limit in the transaction of the caller, who writes the action log.
 pub fn limits_in(store: Store, transaction: pog.Connection) -> Store {

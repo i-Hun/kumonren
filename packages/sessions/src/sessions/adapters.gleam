@@ -68,6 +68,12 @@ pub fn next_inbox(
   inbox_for(transaction, False, True)
 }
 
+pub fn next_automation_inbox(
+  transaction: pog.Connection,
+) -> #(ports.MessageStore, ports.TurnStore) {
+  inbox_for(transaction, True, True)
+}
+
 fn inbox_for(
   transaction: pog.Connection,
   automated: Bool,

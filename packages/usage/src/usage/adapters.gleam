@@ -33,7 +33,18 @@ pub fn postgres(database: pog.Connection) -> ports.Store {
   )
 }
 
+/// Admission joins the caller's transaction and may defer the reserve commit's disk wait.
 pub fn admission_in(
+  store: ports.Store,
+  transaction: pog.Connection,
+  claimed: Option(#(String, reserve_postgres.Headroom)),
+) -> ports.Store {
+  admission_with_headroom_in(store, transaction, claimed, 0)
+}
+
+/// Each payer cap and the installation budget must have this room left after
+/// the actual reservation. The room itself is not held.
+pub fn admission_with_headroom_in(
   store: ports.Store,
   transaction: pog.Connection,
   claimed: Option(#(String, reserve_postgres.Headroom)),

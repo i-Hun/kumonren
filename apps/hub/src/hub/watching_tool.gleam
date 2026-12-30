@@ -75,7 +75,7 @@ fn watch(
   let watched = {
     use payer <- result.try(result.replace_error(billed, model_media.TryAgain))
     model_media.watch(
-      context.meter(grant, context.answer_route, 0),
+      context.meter(grant, context.answer_route),
       watcher,
       request_id: media_request.id(noun, grant.turn_id, call.id),
       turn_id: payer,

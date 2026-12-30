@@ -253,9 +253,9 @@ fn during_admission(requests: Int, commit: fn(Context, Turn) -> Nil) -> Nil {
   let assert #(200, _) = split.named(context, lead, "early", work)
   let #(worker, _) = split.take(context, part.title)
   let paused =
-    Context(..context, meter: fn(grant, route, payer_headroom_micro) {
+    Context(..context, meter: fn(grant, route) {
       commit(context, lead)
-      context.meter(grant, route, payer_headroom_micro)
+      context.meter(grant, route)
     })
   assert ask_model(paused, worker)
     == #(409, "{\"error\":\"turn_limit_reached\"}")

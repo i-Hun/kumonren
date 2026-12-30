@@ -1,6 +1,7 @@
 //// Adapter from the usage module to the meter port. The slice decides; this
 //// file only converts its types.
 
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
@@ -36,8 +37,6 @@ pub fn meter(store: usage.Store) -> ports.Meter {
 /// runs under it when money is reserved, and answers with the accounts that the
 /// request counts for. The send that follows counts for the same ones.
 /// `leave` reads the room for other work after locking the billed turn.
-/// `payer_headroom_micro` is spending room each cap and budget must still have
-/// at reservation, not money to hold.
 /// `admitted` joins the transaction that admits the send. `refused` hears the
 /// fixed code of a reservation that money or a cap refused, after its rollback.
 ///
@@ -55,34 +54,110 @@ pub fn guarded_meter(
   admitted: fn(pog.Connection) -> Result(Nil, ports.MeterError),
   refused: fn(String) -> Nil,
   unreturned: fn(String) -> Nil,
+) -> ports.Meter {
+  guarded_with_cap(
+    database,
+    lock,
+    shares,
+    claimed,
+    admitted,
+    refused,
+    unreturned,
+    fn(_, _) { Ok(Allow([])) },
+  )
+}
+
+/// An added cap can add shares or refuse while committing its own decision.
+/// An error instead rolls back the transaction.
+pub type Decision {
+  Allow(shares: List(String))
+  Deny(code: String)
+}
+
+pub fn guarded_with_cap(
+  database: pog.Connection,
+  lock: fn(pog.Connection) -> Result(Nil, ports.MeterError),
+  shares: fn(pog.Connection) -> Result(List(String), ports.MeterError),
+  claimed: Option(#(String, usage.Headroom)),
+  admitted: fn(pog.Connection) -> Result(Nil, ports.MeterError),
+  refused: fn(String) -> Nil,
+  unreturned: fn(String) -> Nil,
+  check: fn(pog.Connection, ports.Reserve) -> Result(Decision, ports.MeterError),
+) -> ports.Meter {
+  guarded_with_cap_and_headroom(
+    database,
+    lock,
+    shares,
+    claimed,
+    admitted,
+    refused,
+    unreturned,
+    check,
+    0,
+  )
+}
+
+/// Headroom is required in addition to the real hold; it is not reserved.
+pub fn guarded_with_cap_and_headroom(
+  database: pog.Connection,
+  lock: fn(pog.Connection) -> Result(Nil, ports.MeterError),
+  shares: fn(pog.Connection) -> Result(List(String), ports.MeterError),
+  claimed: Option(#(String, usage.Headroom)),
+  admitted: fn(pog.Connection) -> Result(Nil, ports.MeterError),
+  refused: fn(String) -> Nil,
+  unreturned: fn(String) -> Nil,
+  check: fn(pog.Connection, ports.Reserve) -> Result(Decision, ports.MeterError),
   payer_headroom_micro: Int,
 ) -> ports.Meter {
   let store = usage.postgres(database)
-  let admission = usage.admission_in(store, _, claimed, payer_headroom_micro)
   ports.Meter(
     reserve: fn(request) {
       let outcome = {
         use transaction <- storage.transaction(database, on_failure: failed)
         use _ <- result.try(lock(transaction))
-        use shares <- result.try(shares(transaction))
-        reserve(admission(transaction), request, shares)
+        use decision <- result.try(check(transaction, request))
+        case decision {
+          Deny(code) -> Ok(Some(code))
+          Allow(extra) -> {
+            use shares <- result.try(shares(transaction))
+            reserve(
+              usage.admission_with_headroom_in(
+                store,
+                transaction,
+                claimed,
+                payer_headroom_micro,
+              ),
+              request,
+              list.append(extra, shares),
+            )
+            |> result.replace(None)
+          }
+        }
       }
       case outcome {
-        Error(error) ->
+        Ok(None) -> Ok(Nil)
+        Ok(Some(code)) -> {
+          refused(code)
+          Error(ports.AdmissionDenied(code))
+        }
+        Error(error) -> {
           case cap_code(error) {
             Some(code) -> refused(code)
             None -> Nil
           }
-        Ok(Nil) -> Nil
+          Error(error)
+        }
       }
-      outcome
     },
     mark_sent: fn(id, in_time) {
       let outcome = {
         use _ <- result.try(series.check_time(in_time))
         use transaction <- storage.transaction(database, on_failure: failed)
         use _ <- result.try(lock(transaction))
-        use _ <- result.try(mark_sent(admission(transaction), id))
+        use _ <- result.try(mark_sent(
+          usage.admission_in(store, transaction, claimed),
+          id,
+        ))
         use _ <- result.try(admitted(transaction))
         series.check_time(in_time)
       }

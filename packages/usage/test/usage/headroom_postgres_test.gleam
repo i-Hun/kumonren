@@ -112,10 +112,10 @@ pub fn exact_fit_holds_and_charges_only_the_advisor_amount_test() -> Nil {
     == Ok(usage.Repeated)
   assert database.budget(db, account, "all")
     == Some(usage.Budget(limit, lead_maximum, 33))
-   list.each(shares, fn(share) {
-     assert usage.account_spend(db, share, "all")
-       == Ok(#(Some(limit), 33, lead_maximum))
-   })
+  list.each(shares, fn(share) {
+    assert usage.account_spend(db, share, "all")
+      == Ok(#(Some(limit), 33, lead_maximum))
+  })
   assert database.drift_for(db, account) == []
 }
 
@@ -130,7 +130,7 @@ fn reserve(
     usage.TryAgain
   })
   database.reserve_shared(
-    usage.admission_in(
+    usage.admission_with_headroom_in(
       usage.postgres(db),
       transaction,
       None,

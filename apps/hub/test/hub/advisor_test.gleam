@@ -103,7 +103,7 @@ fn routes(
   let settings = model_choice_test.settings()
   let assert [studio] = settings.additional_models
   let settings =
-    config.Config(..settings, additional_models: [
+    config.Config(..settings, input_tokens: 31_000, additional_models: [
       model_setting.Model(..studio, provider:, turn_request_limit: 12),
     ])
   context.build(world.database, settings, Some(lead))

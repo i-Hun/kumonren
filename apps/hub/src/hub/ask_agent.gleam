@@ -20,6 +20,7 @@ import hub/context.{type Context} as hub
 import hub/held_call.{type Call}
 import hub/model_chain
 import hub/model_choice
+import hub/model_meter
 import hub/refused_call
 import hub/reply
 import hub/send_reply
@@ -193,26 +194,26 @@ fn ask(
   case models.retry_policy(1, 1, ms, ms) {
     Error(_) -> reply.defect("invalid consultation policy")
     Ok(once) -> {
-      let #(lead_maximum, lead_slots) = case selection.mode {
-        Specialist -> #(0, 0)
-        Advisor -> #(
+      let single = fn() {
+        let lead_maximum =
           model_routes.maximum_admissible_micro(
             lead.answer_route,
             lead.input_tokens,
-          ),
-          1,
-        )
-      }
-      let turn_limit_micro = context.turn_limit_micro - lead_maximum
-      let turn_request_limit = context.turn_request_limit - lead_slots
-      let single = fn() {
+          )
+        let turn_limit_micro = context.turn_limit_micro - lead_maximum
+        let turn_request_limit = context.turn_request_limit - 1
         use <- bool.guard(
           turn_request_limit < 1,
           Error(models.TurnRequestsExhausted),
         )
         use <- bool.guard(turn_limit_micro < 0, Error(models.TurnLimitReached))
         models.complete(
-          context.meter(parent, context.answer_route, lead_maximum),
+          model_meter.claimed_with_headroom(
+            context.database,
+            parent,
+            context.answer_route,
+            lead_maximum,
+          ),
           context.answers,
           models.guarded_provider(provider, allowed),
           once,
@@ -255,7 +256,7 @@ fn ask(
             fn(_) { Error(models.unknown_image) },
             fn(other: Context) { models.scoped(other.route, scope, 0) },
           ),
-          meter: fn(_) { context.meter(parent, context.answer_route, 0) },
+          meter: fn(_) { context.meter(parent, context.answer_route) },
           provider: models.guarded_provider(_, allowed),
           policy: fn(_) { once },
           allowed:,
