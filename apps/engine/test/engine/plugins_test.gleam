@@ -7,6 +7,7 @@ import engine/personal_script
 import engine/plugin_hooks
 import engine/plugin_manifest as manifest
 import engine/plugins.{type Plugins}
+import engine/worktree_scope
 import gleam/list
 import gleam/string
 import shellout
@@ -241,6 +242,7 @@ pub fn a_sandbox_with_a_hook_is_not_offered_tools_that_call_by_themselves_test()
       turn,
       launcher,
       commands.start(open: 0),
+      worktree_scope.Home,
     )
   let tools = agent_loop.tools_json(agent.tools)
   assert string.contains(tools, "\"call_tools\"") == offered

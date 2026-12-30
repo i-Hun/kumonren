@@ -66,6 +66,7 @@ pub fn run_or(
   turn: Turn,
   launcher: Launcher,
   door: Commands,
+  prefix: String,
   call: ToolCall,
   otherwise: fn() -> ToolReport,
 ) -> ToolReport {
@@ -81,7 +82,7 @@ pub fn run_or(
       let initial = fn(command, seconds) {
         sandbox.run(launcher, door, command, seconds)
       }
-      let outcome = case script_mailbox.start(box, initial, script) {
+      let outcome = case script_mailbox.start(box, initial, script, prefix) {
         Ok(Nil) -> proceed(program, script_mailbox.opening)
         Error(problem) -> stopped(0, problem)
       }

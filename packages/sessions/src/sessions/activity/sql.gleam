@@ -300,6 +300,50 @@ select exists (
   |> pog.execute(db)
 }
 
+/// A row you get from running the `personal_opening` query
+/// defined in `./src/sessions/activity/sql/personal_opening.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type PersonalOpeningRow {
+  PersonalOpeningRow(body: String)
+}
+
+/// Use the immutable opening, not the latest receipt. A requeued correction
+/// retains its original target; attached files make the body longer.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn personal_opening(
+  db: pog.Connection,
+  t_urn_id: String,
+  m_personal_author: String,
+) -> Result(pog.Returned(PersonalOpeningRow), pog.QueryError) {
+  let decoder = {
+    use body <- decode.field(0, decode.string)
+    decode.success(PersonalOpeningRow(body:))
+  }
+
+  "-- Use the immutable opening, not the latest receipt. A requeued correction
+-- retains its original target; attached files make the body longer.
+select m.body
+from sessions.turn t
+join sessions.message m on m.session_id = t.session_id and m.sequence = t.message_sequence
+where t.turn_id = $1 and m.personal_author = $2
+  and m.personal_target_turn is null
+  and m.personal_input_bytes = octet_length(m.body)
+  and not m.automated and not m.turn_only
+  and m.delivery <> 'cancelled' and t.undone_by is null;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(t_urn_id))
+  |> pog.parameter(pog.text(m_personal_author))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `read_activity` query
 /// defined in `./src/sessions/activity/sql/read_activity.sql`.
 ///

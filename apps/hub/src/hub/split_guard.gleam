@@ -179,26 +179,30 @@ pub fn for_executor(
   turn_id: String,
   tools: List(String),
   personal_tools: List(String),
-  next: fn(List(String), List(String)) -> Response,
+  next: fn(List(String), List(String), Bool) -> Response,
 ) -> Response {
   case part_of(context, session_id, turn_id) {
     Error(Unread) -> reply.problem("try_again", 503)
-    Ok(None) -> next(tools, personal_tools)
+    Ok(None) -> next(tools, personal_tools, False)
     Ok(Some(_)) -> {
       let without = fn(tools, names) {
         list.filter(tools, fn(tool) { !list.contains(names, tool) })
       }
-      next(without(tools, ["watch_video"]), [
-        "skills_read_only",
-        ..without(personal_tools, [
-          "ask_agent",
-          "schedule",
-          "wake",
-          "remember",
-          "conversation_mode",
-          "chat_message",
-        ])
-      ])
+      next(
+        without(tools, ["watch_video"]),
+        [
+          "skills_read_only",
+          ..without(personal_tools, [
+            "ask_agent",
+            "schedule",
+            "wake",
+            "remember",
+            "conversation_mode",
+            "chat_message",
+          ])
+        ],
+        True,
+      )
     }
   }
 }
