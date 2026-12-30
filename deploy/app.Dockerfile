@@ -74,7 +74,18 @@ FROM runtime AS app-launcher
 
 FROM runtime AS app-cli
 
+FROM golang:1.26.0-alpine AS calls-worker
+WORKDIR /src
+COPY workers/mattermost-calls/go.mod workers/mattermost-calls/go.sum ./
+RUN go mod download
+COPY workers/mattermost-calls ./
+RUN CGO_ENABLED=0 go build -trimpath -o /mattermost-calls .
+
 FROM runtime AS app-hub
+USER root
+RUN apk add --no-cache ffmpeg
+USER 10001
+COPY --from=calls-worker /mattermost-calls /usr/local/bin/mattermost-calls
 COPY --from=ui /src/kumonren-ui/.output/public /ui
 ENV KUMONREN_UI_DIR=/ui
 

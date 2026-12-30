@@ -15,6 +15,7 @@ import hub/reply
 import hub/setup/draft
 import hub/setup/environment
 import hub/setup/flow.{type Setup}
+import hub/setup/media_settings
 import hub/setup_vault
 import installation
 import model_probe
@@ -31,6 +32,7 @@ pub fn operations() -> List(#(Method, List(String), Operation)) {
     #(Post, ["setup", "check"], check),
     #(Put, ["setup", "model"], put_model),
     #(Put, ["setup", "chat"], put_chat),
+    #(Put, ["setup", "media"], put_media),
   ]
 }
 
@@ -93,6 +95,15 @@ fn show(setup: Setup) -> Response {
           #("model", json.object(model)),
           #("key_set", json.bool(text("KUMONREN_MODEL_KEY") != "")),
           #("chat", chat_state(text)),
+          #(
+            "media_urls",
+            json.array(media_settings.endpoints(setup.environment), json.string),
+          ),
+          #("speech", media_settings.state(get, media_settings.Speech)),
+          #(
+            "transcription",
+            media_settings.state(get, media_settings.Transcription),
+          ),
         ],
         200,
       )
@@ -184,6 +195,27 @@ fn put_chat(
         person,
         "setup.chat",
         flow.save_chat(setup, wanted),
+        setup.restart,
+      )
+  }
+}
+
+fn put_media(
+  request: Request,
+  context: Context,
+  person: Person,
+  _values: List(String),
+) -> Response {
+  use setup <- with_setup(context, person)
+  use body <- wisp.require_json(request)
+  case decode.run(body, media_settings.decoder()) {
+    Error(_) -> reply.problem("invalid_body", 422)
+    Ok(wanted) ->
+      stored(
+        context,
+        person,
+        "setup.media",
+        flow.save_media(setup, wanted),
         setup.restart,
       )
   }

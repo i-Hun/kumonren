@@ -23,13 +23,21 @@ pub const chat_names = [
   "KUMONREN_TELEGRAM_TOKEN",
 ]
 
+const media_names = [
+  "KUMONREN_SPEECH_URL", "KUMONREN_SPEECH_KEY", "KUMONREN_SPEECH_MODEL",
+  "KUMONREN_SPEECH_VOICE", "KUMONREN_SPEECH_PRICE", "KUMONREN_TRANSCRIPTION_URL",
+  "KUMONREN_TRANSCRIPTION_KEY", "KUMONREN_TRANSCRIPTION_MODEL",
+  "KUMONREN_TRANSCRIPTION_PRICE",
+]
+
 const secret_names = [
   "KUMONREN_MODEL_KEY", "KUMONREN_MATTERMOST_TOKEN", "KUMONREN_SLACK_APP_TOKEN",
-  "KUMONREN_SLACK_BOT_TOKEN", "KUMONREN_TELEGRAM_TOKEN",
+  "KUMONREN_SLACK_BOT_TOKEN", "KUMONREN_TELEGRAM_TOKEN", "KUMONREN_SPEECH_KEY",
+  "KUMONREN_TRANSCRIPTION_KEY",
 ]
 
 pub fn names() -> List(String) {
-  list.append(model_names, chat_names)
+  list.flatten([model_names, chat_names, media_names])
 }
 
 pub fn allowed(name: String) -> Bool {

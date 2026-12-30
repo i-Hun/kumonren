@@ -118,6 +118,22 @@ pub fn setup_operation(of: Operation) -> Nil {
         )
       ]
     }
+    Put, "/api/v1/setup/media" -> {
+      let request =
+        calls.raw(signed, "{\"service\":\"speech\",\"enabled\":false}")
+      [
+        calls.expect(context, of, 202, request),
+        run(cannot_store, 503, request),
+        ..write_errors(
+          context,
+          of,
+          unsigned,
+          signed,
+          "{\"service\":\"speech\",\"enabled\":true,\"url\":\"http://unapproved.test/v1\",\"model\":\"voice\",\"voice\":\"sample\",\"key\":\"test-key\",\"price\":1}",
+          "KUMONREN_SPEECH_URL",
+        )
+      ]
+    }
     _, path -> panic as { "no calls test for " <> path }
   }
   calls.covered(of, list.flatten([auth, refused, answers]))

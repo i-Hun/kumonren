@@ -64,7 +64,9 @@ Replace the Compose stand-in with an OpenAI-compatible model endpoint:
 | `KUMONREN_REASONING_EFFORT` | how hard it thinks, such as `low`; optional |
 
 [Compose model gateways](../../deploy/compose/models.yaml) and Helm `modelGateway` support other formats and key pools. Entries sharing `model_name` rotate, skipping exhausted keys. See also [ChatGPT plans](chatgpt-plan.md) and [Helm model settings](../../deploy/helm/kumonren/values.yaml) for multiple models, caching and timeouts.
-Media: `KUMONREN_TRANSCRIPTION_*`, `KUMONREN_SPEECH_*`, `KUMONREN_IMAGE_GENERATION_*`, `KUMONREN_VIDEO_GENERATION_*`, `KUMONREN_VIDEO_ANALYSIS_*`.
+Image and video providers use `KUMONREN_IMAGE_GENERATION_*`, `KUMONREN_VIDEO_GENERATION_*`, and `KUMONREN_VIDEO_ANALYSIS_*`.
+
+See [voice provider settings](mattermost-calls.md#voice-providers) for dictation, read-aloud, and Calls.
 
 ## Tools of MCP servers
 
@@ -96,6 +98,7 @@ Set the company limit with `KUMONREN_AUTONOMY` (`hub.autonomy` in Helm): `revers
 
 - Configure one bot in [Helm](../../deploy/helm/kumonren/values.yaml) or [Compose](../../deploy/compose/compose.yaml): Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp.
 - Allow shared chats in `/app/mattermost`. For Telegram, disable BotFather privacy (`/setprivacy`) and re-add the bot to existing groups.
+- For an existing Mattermost call, see [live voice](mattermost-calls.md).
 - Memory searches by word outside the [demo](install.md#on-one-computer). For semantic search, configure [Compose memory](../../deploy/compose/memory.yaml), or run the Kubernetes memory servers and set `KUMONREN_HINDSIGHT_*` or `KUMONREN_MEMORY_ENGINE` in the Secret.
 - Programs use keys or MCP.
 
