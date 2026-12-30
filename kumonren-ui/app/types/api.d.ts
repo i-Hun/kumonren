@@ -14322,7 +14322,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Find the records that fit a question: one's own and those of every team of the person. */
+        /**
+         * Search memory records.
+         * @description With no team specified, word search and legacy semantic search cover your personal records and those of your teams. With hindsight-personal, the default covers only your personal records and falls back to local word search if the provider fails or its index is not ready. An explicit team searches only that team; with hindsight-personal this uses local word search.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -14338,13 +14341,13 @@ export interface paths {
                     "application/json": {
                         /** @description Not only whitespace, no null character. */
                         query: string;
-                        /** @description Name of a team of the person: only its records. */
+                        /** @description Name of a team you belong to. Omit for the installation's default search scope. */
                         team?: string;
                     };
                 };
             };
             responses: {
-                /** @description At most five records, the best first. Without a search engine: those that share a word with the question. With one, a record that was added or corrected a moment ago may be missing. */
+                /** @description At most five records, the best first. Local word search returns records that share a word with the question. With semantic search, a record that was added or corrected a moment ago may be missing. */
                 200: {
                     headers: {
                         [name: string]: unknown;
