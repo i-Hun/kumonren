@@ -1,5 +1,5 @@
 //// This module contains the code to run the sql queries defined in
-//// `./src/rights/remove_person/sql`.
+//// `./src/rights/removal/sql`.
 //// > 🐿️ This module was generated automatically using v4.7.0 of
 //// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ////
@@ -8,7 +8,7 @@ import gleam/dynamic/decode
 import pog
 
 /// A row you get from running the `end_roles` query
-/// defined in `./src/rights/remove_person/sql/end_roles.sql`.
+/// defined in `./src/rights/removal/sql/end_roles.sql`.
 ///
 /// > 🐿️ This type definition was generated automatically using v4.7.0 of the
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).

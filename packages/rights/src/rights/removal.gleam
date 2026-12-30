@@ -8,7 +8,7 @@ import rights/domain
 import rights/ports
 import rights/postgres as shared
 import rights/records
-import rights/remove_person/sql
+import rights/removal/sql
 
 /// Runs in a transaction. The last administrator goes too: whoever is shut out
 /// must not keep a right, and the installation can name a new one.

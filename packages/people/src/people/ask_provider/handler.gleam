@@ -5,12 +5,10 @@
 
 import gleam/option.{type Option, None, Some}
 import gleam/result
-import people/database
+import people/ask_provider/postgres
 import people/domain
-import people/grant_store
 import people/ports
 import people/secret
-import people/session_store
 import people/vault
 
 pub type Refusal {
@@ -44,7 +42,7 @@ pub type Asked {
 
 /// May new work begin. Only `MayStart` is a yes.
 pub fn may_start(
-  store: database.Scope,
+  store: postgres.Scope,
   provider: Option(ports.Provider),
   person_id: String,
 ) -> Result(Start, Refusal) {
@@ -81,7 +79,7 @@ pub fn after_asking(
 /// May open work go on. A provider that is silent does not stop it; one that
 /// refuses does, because that took its word away.
 pub fn may_go_on(
-  store: database.Scope,
+  store: postgres.Scope,
   provider: Option(ports.Provider),
   person_id: String,
 ) -> Result(Bool, Refusal) {
@@ -100,13 +98,13 @@ pub fn may_go_on(
 
 /// The person as they are after the question, if there was one.
 fn ask(
-  store: database.Scope,
+  store: postgres.Scope,
   provider: Option(ports.Provider),
   person_id: String,
   fresh_seconds: Int,
 ) -> Result(#(Option(ports.Known), Asked), Refusal) {
   let read = fn() {
-    session_store.read_person(store, person_id) |> result.map_error(Store)
+    postgres.read_person(store, person_id) |> result.map_error(Store)
   }
   use known <- result.try(read())
   case known {
@@ -148,18 +146,18 @@ fn is_fresh(vouched: Option(Int), fresh_seconds: Int) -> Bool {
 }
 
 fn with_grant(
-  store: database.Scope,
+  store: postgres.Scope,
   provider: Option(ports.Provider),
   person: domain.Person,
 ) -> Result(Asked, Refusal) {
   use grant <- result.try(
-    grant_store.read(store, person.id) |> result.map_error(Store),
+    postgres.read_grant(store, person.id) |> result.map_error(Store),
   )
   case grant, provider {
     ports.Absent, _ | ports.Withdrawn, _ -> Ok(WithoutGrant)
     ports.Given, Some(provider) if provider.issuer == person.issuer -> {
       use turn <- result.try(
-        grant_store.take_turn(store, person.id, provider.fresh_seconds)
+        postgres.take_turn(store, person.id, provider.fresh_seconds)
         |> result.map_error(Store),
       )
       case turn {
@@ -174,7 +172,7 @@ fn with_grant(
 }
 
 fn open(
-  store: database.Scope,
+  store: postgres.Scope,
   provider: ports.Provider,
   person: domain.Person,
   sealed: BitArray,
@@ -183,14 +181,14 @@ fn open(
     Ok(token) -> refresh(store, provider, person, sealed, token)
     // The secret of the hub changed.
     Error(secret.NotOpened) | Error(secret.NotText) ->
-      grant_store.lose(store, person.id, sealed)
+      postgres.lose(store, person.id, sealed)
       |> result.replace(WithoutGrant)
       |> result.map_error(Store)
   }
 }
 
 fn refresh(
-  store: database.Scope,
+  store: postgres.Scope,
   provider: ports.Provider,
   person: domain.Person,
   sealed: BitArray,
@@ -204,17 +202,17 @@ fn refresh(
         vault.seal(provider.vault, person.id, token)
         |> result.replace_error(Store(ports.StoreDefect("not sealed"))),
       )
-      grant_store.renew(store, person.id, renewed)
+      postgres.renew(store, person.id, renewed)
       |> result.replace(Answered)
       |> result.map_error(Store)
     }
     // After an answer that cannot be trusted the token may be spent.
     Error(ports.Denied(_)) | Error(ports.Untrusted(_)) ->
-      grant_store.refuse(store, person.id, sealed)
+      postgres.refuse(store, person.id, sealed)
       |> result.replace(Answered)
       |> result.map_error(Store)
     Error(ports.Unanswered(detail:)) ->
-      grant_store.silent(store, person.id)
+      postgres.silent(store, person.id)
       |> result.replace(Silent(detail))
       |> result.map_error(Store)
   }

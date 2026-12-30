@@ -5,17 +5,21 @@ import rights/database
 pub fn the_scopes_follow_the_role_test() -> Nil {
   use database <- database.with_db
   let store = rights.postgres(database)
-  let team = database.team_of_ann(store)
+  let admin = database.uuid(database)
+  let lead = database.uuid(database)
+  let member = database.uuid(database)
+  let name = database.uuid(database)
+  let team = database.initial_team(store, name:, administrator: admin, lead:)
   let assert Ok(rights.Done) =
-    database.change(store, team, "bob", Some(rights.Member), 0, "ann")
-  assert rights.scopes(store, person: "ann", action: rights.Publish)
-    == Ok(["personal/ann", team])
-  assert rights.scopes(store, person: "bob", action: rights.Publish)
-    == Ok(["personal/bob"])
-  assert rights.scopes(store, person: "bob", action: rights.Use)
-    == Ok(["personal/bob", "company", team])
-  assert rights.scopes(store, person: "eve", action: rights.Publish)
-    == Ok(["personal/eve", "company"])
+    database.change(store, team, member, Some(rights.Member), 0, lead)
+  assert rights.scopes(store, person: lead, action: rights.Publish)
+    == Ok(["personal/" <> lead, team])
+  assert rights.scopes(store, person: member, action: rights.Publish)
+    == Ok(["personal/" <> member])
+  assert rights.scopes(store, person: member, action: rights.Use)
+    == Ok(["personal/" <> member, "company", team])
+  assert rights.scopes(store, person: admin, action: rights.Publish)
+    == Ok(["personal/" <> admin, "company"])
 }
 
 pub fn an_invalid_person_is_refused_test() -> Nil {
