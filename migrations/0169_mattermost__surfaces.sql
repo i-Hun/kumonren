@@ -113,21 +113,12 @@ create index delivered_post_channel
   on mattermost.delivered_post (surface, channel_id, received_ms);
 
 -- The other tables of shared channels name a room by its id alone, so an id
--- belongs to one chat. Only these three have shared channels, and each begins
--- its ids as the others cannot: Mattermost with a small letter or a digit,
--- Slack with a capital, a group of Telegram with a minus.
+-- stays with the one chat that recorded it first: no other chat changes that
+-- room, and no chat takes the id for a direct channel. The chats write their
+-- ids in ways of their own, so this is not expected to happen.
 alter table mattermost.room add column surface text;
 update mattermost.room set surface = mattermost.surface_of(room_id);
-alter table mattermost.room
-  alter column surface set not null,
-  add constraint room_id_of_its_chat check (
-    case surface
-      when 'mattermost' then room_id ~ '^[a-z0-9][a-z0-9_-]*$'
-      when 'slack' then room_id ~ '^[A-Z][A-Z0-9]+$'
-      when 'telegram' then room_id ~ '^-[0-9]+$'
-      else false
-    end
-  );
+alter table mattermost.room alter column surface set not null;
 
 drop function mattermost.surface_of_account(text);
 drop function mattermost.surface_of(text);

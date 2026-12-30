@@ -114,9 +114,7 @@ select
     0) as since_ms
 from mattermost.channel c
 where c.surface = $1
-  and not exists (
-    select from mattermost.room r
-    where r.surface = c.surface and r.room_id = c.channel_id)
+  and not exists (select from mattermost.room r where r.room_id = c.channel_id)
 order by cursor_ms desc;
 "
   |> pog.query
@@ -321,7 +319,7 @@ join mattermost.post p
 where a.surface = $1 and a.person_id = $2
   and not exists (
     select from mattermost.room r
-    where r.surface = a.surface and r.room_id = split_part(p.channel_id, ':', 1)
+    where r.room_id = split_part(p.channel_id, ':', 1)
   )
 order by p.created_at desc
 limit 1;
