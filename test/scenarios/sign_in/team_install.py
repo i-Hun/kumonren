@@ -127,7 +127,7 @@ def verify_in_terminal(cli, env, web, hub, issuer, name):
     if pid == 0:
         try:
             os.chdir(CLI)
-            os.execvpe(cli[0], [*cli, "setup", "verify", "--team", hub], env)
+            os.execvpe(cli[0], [*cli, "setup", "verify", "--team", hub], env | {"TERM": "xterm"})
         finally:
             os._exit(127)
 

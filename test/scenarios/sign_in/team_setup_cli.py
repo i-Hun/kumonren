@@ -205,7 +205,7 @@ class TeamSetup(unittest.TestCase):
         command = ["setsid", "--ctty", *self.erl, "setup", "verify", "--team", self.server.origin]
         try:
             try:
-                cli = subprocess.Popen(command, cwd=self.cli_dir, env=self.env,
+                cli = subprocess.Popen(command, cwd=self.cli_dir, env=self.env | {"TERM": "xterm"},
                                        stdin=slave, stdout=slave, stderr=slave)
             finally:
                 os.close(slave)
