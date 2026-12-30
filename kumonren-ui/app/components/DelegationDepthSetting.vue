@@ -33,7 +33,7 @@ const canSave = computed(() => {
 })
 
 async function save() {
-  const depth = draft.value
+  const depth = ([0, 1, 2, 3, 4, 5, 6, 7, 8] as const).find((value) => value === draft.value)
   if (busy.value || !canSave.value || depth === undefined) return
   const person = session.person?.id
   busy.value = true

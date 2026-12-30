@@ -2,6 +2,7 @@
 
 import audit
 import autonomy_store
+import gleam/dict
 import gleam/dynamic/decode
 import gleam/json
 import gleam/option.{None}
@@ -32,7 +33,15 @@ pub fn put(
   _values: List(String),
 ) -> Response {
   use body <- wisp.require_json(request)
-  case decode.run(body, decode.at(["max_depth"], decode.int)) {
+  let setting = {
+    use depth <- decode.field("max_depth", decode.int)
+    use fields <- decode.then(decode.dict(decode.string, decode.dynamic))
+    case dict.size(fields) == 1 {
+      True -> decode.success(depth)
+      False -> decode.failure(depth, "a setting with only max_depth")
+    }
+  }
+  case decode.run(body, setting) {
     Ok(depth) if depth >= 0 && depth <= autonomy_store.max_delegation_depth -> {
       let changed = {
         use tx <- storage.transaction(context.database, fn(failure) { failure })

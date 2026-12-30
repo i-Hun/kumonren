@@ -6,11 +6,9 @@ import api_keys
 import autonomy_store
 import delegation.{type Work}
 import gleam/bool
-import gleam/dict
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
-import gleam/order
 import gleam/result
 import gleam/string
 import hub/access
@@ -110,18 +108,6 @@ pub fn may_create(context: Context, lead: Lead) -> Result(Lead, Stop) {
   Ok(lead)
 }
 
-/// Serialize a new split with a browser change to the person's setting.
-pub fn lock_depth(
-  tx: pog.Connection,
-  lead: Lead,
-) -> Result(Bool, storage.Failure) {
-  use limit <- result.map(autonomy_store.lock_delegation_depth(
-    tx,
-    lead.right.person,
-  ))
-  lead.depth < limit
-}
-
 /// The parts of a personal split reach the private tools of the person. A
 /// turn that compares reports has none of them, and neither has a program that
 /// pays with a key of the person.
@@ -194,34 +180,19 @@ pub fn check(
   }
 }
 
-/// Hold the same locks as quarantine through creation of the whole split.
-/// Different leads can request the same executors in opposite orders.
+/// Check all requested agents while their publication and quarantine fences
+/// are held by admission.
 pub fn available(
   tx: pog.Connection,
   works: List(Work),
   version: String,
 ) -> Result(Nil, #(Work, Stop)) {
-  let executors =
-    list.fold_right(works, dict.new(), fn(found, work) {
-      case address(work.agent, version) {
-        None -> found
-        Some(key) -> dict.insert(found, key, work)
-      }
-    })
-    |> dict.to_list
-    |> list.sort(fn(a, b) {
-      string.compare(a.0.0, b.0.0)
-      |> order.lazy_break_tie(fn() { string.compare(a.0.1, b.0.1) })
-    })
-  use #(#(scope, name), work) <- list.try_each(executors)
-  use _ <- result.try(
-    agent_fence.lock(tx, scope, name)
-    |> result.map_error(fn(failure) {
-      split_guard.log(failure)
-      #(work, Unknown)
-    }),
-  )
-  unblocked(tx, scope, name) |> result.map_error(fn(stop) { #(work, stop) })
+  use work <- list.try_each(works)
+  case address(work.agent, version) {
+    None -> Ok(Nil)
+    Some(#(scope, name)) ->
+      unblocked(tx, scope, name) |> result.map_error(fn(stop) { #(work, stop) })
+  }
 }
 
 /// Whether the agent of a part takes no new turn.

@@ -1,6 +1,7 @@
 //// The recorded tool call is the command key, even when a different engine
 //// repeats it. The receipt and the effect share one commit.
 
+import autonomy_store
 import delegation.{type Part, type Split}
 import gleam/bool
 import gleam/dict
@@ -12,6 +13,7 @@ import gleam/result
 import gleam/string
 import hub/context.{type Context}
 import hub/executor_access.{type Failure, Claim, Denied, Refused, Unavailable}
+import hub/executor_authority
 import hub/executor_context
 import hub/executor_resume
 import hub/executor_turn
@@ -19,6 +21,7 @@ import hub/held_call.{type Call}
 import hub/reply
 import hub/send_reply
 import hub/split_delivery
+import hub/split_rights
 import hub/team_board/shared
 import hub/turn_access
 import pog
@@ -82,20 +85,30 @@ fn control(
   call: Call,
   command: Command,
 ) -> Result(String, Failure) {
+  let resume = command.action == "resume"
   use #(group, part) <- result.try(executor_access.target(
     context,
     call.grant,
     command.handle,
+    resume,
   ))
   let digest = shared.digest([call.arguments])
   use tx <- storage.transaction(context.database, executor_access.failed)
+  // Take the depth row before session or split locks, as split and claim do.
+  use _ <- result.try(case resume {
+    True ->
+      autonomy_store.lock_delegation_depth(tx, group.person)
+      |> result.replace(Nil)
+      |> result.map_error(executor_access.failed)
+    False -> Ok(Nil)
+  })
   use _ <- result.try(executor_access.lock(
     tx,
     context,
     call.grant,
     group,
     part,
-    command.action == "resume",
+    resume,
   ))
   use locked <- result.try(
     delegation.find(tx, group.lead_turn_id, group.call_id)
@@ -230,6 +243,26 @@ fn apply(
       Ok(response(command, id, "steered", []))
     }
     "resume" -> {
+      use _ <- result.try(case turn.state {
+        sessions.Stopped ->
+          split_rights.resume(
+            executor_authority.reading(tx, context),
+            group,
+            part,
+          )
+          |> result.replace(Nil)
+          |> result.map_error(fn(stop) {
+            case stop {
+              split_rights.Refused(_) -> Denied
+              split_rights.Unknown -> Unavailable
+            }
+          })
+        sessions.Running
+        | sessions.Waiting
+        | sessions.Stopping
+        | sessions.Failed(_)
+        | sessions.Done(..) -> Ok(Nil)
+      })
       use next <- result.map(executor_resume.run(
         tx,
         context,

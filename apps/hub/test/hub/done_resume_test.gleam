@@ -2,15 +2,13 @@
 
 import agent_fence
 import delegation
-import exception
+import gleam/dynamic/decode
 import gleam/erlang/process
-import gleam/http
 import gleam/json
 import gleam/list
 import gleam/option.{Some}
 import gleam/string
 import hub/agent_support
-import hub/api_session_support as browser
 import hub/config.{Config}
 import hub/context.{type Context}
 import hub/delegation_support as split
@@ -22,7 +20,6 @@ import hub/team_board_support.{type World, World} as board
 import sessions
 import task_models
 import usage
-import wisp/simulate
 
 fn rebuilt(world: World, sent: process.Subject(String)) -> Context {
   let settings = model_choice_test.settings()
@@ -45,15 +42,6 @@ fn rebuilt(world: World, sent: process.Subject(String)) -> Context {
     Some(provider(support.model)),
   )
   |> support.with_sandboxes
-}
-
-fn depth(context: Context, max: Int) -> Nil {
-  let user = browser.sign_in(context)
-  let request =
-    browser.ask(user, http.Put, "/api/v1/autonomy/delegation")
-    |> browser.with_key(user.form_key)
-    |> simulate.json_body(json.object([#("max_depth", json.int(max))]))
-  assert support.send(context, request) == #(204, "")
 }
 
 fn start(
@@ -143,8 +131,7 @@ pub fn a_completed_helper_resumes_once_on_its_saved_route_and_spends_the_root_bu
   let sent = process.new_subject()
   let context = rebuilt(world, sent)
   let world = World(..world, context:)
-  depth(context, 2)
-  use <- exception.defer(fn() { depth(context, 1) })
+  use <- split.with_depth(context, 2)
   let #(root, parent, handle, first, title, model) = nested(world, "")
   assert model == "studio"
   assert ask(context, first, model, "initial").0 == 200
@@ -213,13 +200,80 @@ pub fn a_completed_helper_resumes_once_on_its_saved_route_and_spends_the_root_bu
   assert board.status(world, handle) == "done"
 }
 
+pub fn a_completed_helpers_first_claim_keeps_its_original_instructions_test() -> Nil {
+  use world <- split.with_board
+  let sent = process.new_subject()
+  let context = rebuilt(world, sent)
+  let world = World(..world, context:)
+  use <- split.with_depth(context, 2)
+  let name = support.fresh("continuing")
+  let scope = "team/" <> world.team
+  let tools = "tools: [sandbox]\n"
+  let original = "Finish the original assignment."
+  agent_support.publish(world.database, scope, name, 1, tools, original)
+  let #(_, parent, handle, first, title, _) =
+    nested(world, scope <> "/" <> name)
+  split.finish(context, first, "Completed the original assignment.")
+  agent_support.publish(world.database, scope, name, 2, tools, "Revision two.")
+
+  use db <- support.with_database
+  let fresh = rebuilt(World(..world, database: db), sent)
+  let receipt = command(fresh, parent, handle, first, "resume", "Verify it")
+  let text = send_support.content(receipt)
+  assert string.contains(text, "\"state\":\"resumed\"") as text
+  agent_support.publish(world.database, scope, name, 3, tools, "Revision three.")
+
+  use db <- support.with_database
+  let fresh = rebuilt(World(..world, database: db), sent)
+  let #(next, claim) = split.take(fresh, title)
+  assert next.id == support.text_of(text, "attempt")
+  assert json.parse(claim, decode.at(["agent", "instructions"], decode.string))
+    == Ok(original)
+  split.finish(fresh, next, "Verified the original result.")
+}
+
+pub fn a_narrower_publication_refuses_to_resume_the_original_helper_test() -> Nil {
+  use world <- split.with_board
+  let sent = process.new_subject()
+  let context = rebuilt(world, sent)
+  let world = World(..world, context:)
+  use <- split.with_depth(context, 2)
+  let name = support.fresh("narrowed")
+  let scope = "team/" <> world.team
+  agent_support.publish(
+    world.database,
+    scope,
+    name,
+    1,
+    "tools: [sandbox, send]\n",
+    "Help.",
+  )
+  let #(_, parent, handle, first, title, _) =
+    nested(world, scope <> "/" <> name)
+  split.finish(context, first, "Completed with the original powers.")
+  agent_support.publish(
+    world.database,
+    scope,
+    name,
+    2,
+    "tools: [sandbox]\n",
+    "Help without sending.",
+  )
+
+  use db <- support.with_database
+  let fresh = rebuilt(World(..world, database: db), sent)
+  assert command(fresh, parent, handle, first, "narrowed", "")
+    == #(403, "{\"error\":\"tool_denied\"}")
+  assert !split.claimable(fresh, title)
+  assert board.status(world, handle) == "done"
+}
+
 pub fn retirement_after_completion_refuses_a_new_attempt_test() -> Nil {
   use world <- split.with_board
   let sent = process.new_subject()
   let context = rebuilt(world, sent)
   let world = World(..world, context:)
-  depth(context, 2)
-  use <- exception.defer(fn() { depth(context, 1) })
+  use <- split.with_depth(context, 2)
   let name = support.fresh("retiring")
   let scope = "team/" <> world.team
   agent_support.publish(world.database, scope, name, 1, "", "Help.")

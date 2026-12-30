@@ -1,5 +1,6 @@
 //// A continuation is a new turn in the same conversation and assignment.
 
+import audit
 import delegation.{type Part, type Split}
 import gleam/bool
 import gleam/option.{None, Some}
@@ -7,7 +8,7 @@ import gleam/result
 import gleam/string
 import history
 import hub/context.{type Context}
-import hub/executor_access.{type Failure, Claim, Refused, Unavailable}
+import hub/executor_access.{type Failure, Claim, Denied, Refused, Unavailable}
 import hub/executor_authority
 import hub/executor_board
 import hub/executor_context
@@ -16,6 +17,7 @@ import hub/message_intake
 import hub/purpose
 import hub/split_rights
 import hub/team_board/shared
+import hub/written_agent
 import pog
 import session_task
 import sessions
@@ -42,31 +44,53 @@ pub fn run(
     | sessions.Failed(_) ->
       Error(Refused("only a stopped or completed attempt can resume"))
   })
-  use retired <- result.try(
-    split_rights.retired(tx, part.agent, group.lead_agent)
-    |> result.map_error(executor_access.failed),
-  )
-  use <- bool.guard(retired, Error(Refused("that agent is retired")))
+  use _ <- result.try(case completed {
+    Some(_) -> Ok(Nil)
+    None -> {
+      use retired <- result.try(
+        split_rights.retired(tx, part.agent, group.lead_agent)
+        |> result.map_error(executor_access.failed),
+      )
+      bool.guard(retired, Error(Refused("that agent is retired")), fn() {
+        Ok(Nil)
+      })
+    }
+  })
   use #(_, latest, previous) <- result.try(
     session_task.executor_position(tx, part.session_id, id)
     |> result.map_error(executor_access.failed),
   )
   use <- bool.guard(!latest, Error(Refused("conversation busy")))
-  use #(kind, saved) <- result.try(case completed {
-    None -> Ok(#(task_threads.StoppedAttempt, None))
+  use #(kind, saved, pin) <- result.try(case completed {
+    None -> Ok(#(task_threads.StoppedAttempt, None, None))
     Some(_) -> {
+      use retained <- result.try(
+        written_agent.retained(tx, id)
+        |> result.map_error(fn(stop) {
+          case stop {
+            written_agent.NotThere -> Denied
+            written_agent.Unknown -> Unavailable
+          }
+        }),
+      )
       use _ <- result.try(executor_authority.may_resume(
         tx,
         context,
         group,
         part,
+        option.map(retained, fn(pin) { pin.0 }),
       ))
       use pinned <- result.try(
         task_models.for_turn(tx, id)
         |> result.map_error(fn(reason) { Claim(purpose.refused(reason)) }),
       )
       case pinned {
-        Some(Some(name)) -> Ok(#(task_threads.CompletedAttempt, Some(name)))
+        Some(Some(name)) ->
+          Ok(#(
+            task_threads.CompletedAttempt,
+            Some(name),
+            option.map(retained, fn(pin) { pin.1 }),
+          ))
         None | Some(None) ->
           Error(Refused("the saved model is no longer available"))
       }
@@ -132,6 +156,12 @@ pub fn run(
     <> "\n\n"
     <> history.prefix(snapshot.text <> older, 7500)
   use next <- result.try(open(tx, part.session_id, text))
+  use _ <- result.try(case pin {
+    None -> Ok(Nil)
+    Some(pin) ->
+      audit.record(tx, audit.Event(..pin, turn_id: next))
+      |> result.map_error(executor_access.failed)
+  })
   use _ <- result.try(
     executor_board.resume(tx, group, part, id, next, kind)
     |> result.map_error(board_error),

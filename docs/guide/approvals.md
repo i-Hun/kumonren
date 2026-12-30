@@ -18,7 +18,7 @@ Before a change, an administrator can preview what it would decide, on the Appro
 
 Helpers can use a different model, including the original turn's model, but all levels spend from the original turn's budget. Starting another helper does not reset that budget.
 
-A live lead can use `control_executor` to resume its stopped or completed helper in the same conversation. A completed helper keeps its saved model and receives its prior result as untrusted context. Resuming starts a new attempt, not a new assignment or a new budget. The hub checks current permissions before reopening completed work and refuses if the time or shared budget has run out.
+A live lead can use `control_executor` to resume its stopped or completed helper in the same conversation. A completed helper keeps its saved model and agent revision and receives its prior result as untrusted context. Republishing the agent does not change that revision. Resuming starts a new attempt, not a new assignment or a new budget. Before reopening completed work, the hub checks the current depth limit and whether the saved revision is still allowed. It refuses if the time or shared budget has run out.
 
 The card shows the payload, not credentials or the receiver's URL. A pending approval from before the hub bound destinations cannot authorize a new dispatch. Start a new call if needed. A change of credentials at the same route is not a change of destination; key checks still apply.
 

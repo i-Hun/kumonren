@@ -1,10 +1,14 @@
 //// Read current delegation authority before handing an executor to an engine.
 
 import autonomy_store
+import gleam/bool
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/agent_chain
 import hub/context.{type Context}
+import hub/executor_access.{type Failure, Claim, Denied, Refused, Unavailable}
+import hub/executor_authority
+import hub/message_intake
 import hub/reply
 import hub/split_guard
 import hub/split_parts
@@ -53,34 +57,71 @@ pub fn check(
   }
 }
 
-/// Recheck the live chain, then admit an executor under the same lock taken
-/// by a settings write. Ordinary turns do not depend on the ceiling.
+/// Recheck the live chain only after acquiring the fences that protect it.
 pub fn deliver(
   context: Context,
   grant: identity.Grant,
   give_up: fn(String) -> Response,
   next: fn() -> Response,
 ) -> Response {
-  case turn_access.authority(context, grant) {
-    Error(agent_chain.Unknown) -> reply.problem("try_again", 503)
-    Error(agent_chain.Denied) -> give_up("agent_not_available")
-    Ok(authority) if authority.depth == 0 -> next()
-    Ok(authority) -> {
-      let within = {
-        use tx <- storage.transaction(context.database, split_guard.unread)
-        use limit <- result.map(
-          autonomy_store.lock_delegation_depth(tx, authority.right.person)
-          |> result.map_error(split_guard.unread),
-        )
-        authority.depth <= limit
-      }
-      case within {
-        Ok(True) -> next()
-        Ok(False) -> give_up("delegation_depth")
-        Error(_) -> reply.problem("try_again", 503)
-      }
-    }
+  let admitted = case
+    split_guard.part_of(context, grant.session_id, grant.turn_id)
+  {
+    Error(_) -> Error(Unavailable)
+    Ok(None) -> ordinary(context, grant)
+    Ok(Some(split)) -> admit(context, grant, split.person)
   }
+  case admitted {
+    Ok(Nil) -> next()
+    Error(Claim(refusal)) -> reply.refuse(refusal)
+    Error(Refused(code)) -> give_up(code)
+    Error(Denied) -> give_up("agent_not_available")
+    Error(Unavailable) -> reply.problem("try_again", 503)
+  }
+}
+
+fn ordinary(context: Context, grant: identity.Grant) -> Result(Nil, Failure) {
+  use _ <- result.try(case grant.written_agent {
+    None -> Ok(Nil)
+    Some(_) ->
+      message_intake.admit_claim(context.database, grant)
+      |> result.map_error(Claim)
+  })
+  turn_access.authority(context, grant)
+  |> result.map_error(executor_authority.chain_error)
+  |> result.try(fn(authority) {
+    bool.guard(authority.depth != 0, Error(Unavailable), fn() { Ok(Nil) })
+  })
+}
+
+fn admit(
+  context: Context,
+  grant: identity.Grant,
+  person: String,
+) -> Result(Nil, Failure) {
+  use tx <- storage.transaction(context.database, executor_access.failed)
+  use limit <- result.try(
+    autonomy_store.lock_delegation_depth(tx, person)
+    |> result.map_error(executor_access.failed),
+  )
+  use context <- result.try(
+    executor_authority.admit(tx, context, grant, person, []),
+  )
+  use authority <- result.try(
+    turn_access.authority(context, grant)
+    |> result.map_error(executor_authority.chain_error),
+  )
+  use <- bool.guard(
+    authority.depth == 0 || authority.right.person != person,
+    Error(Denied),
+  )
+  use <- bool.guard(authority.depth > limit, Error(Refused("delegation_depth")))
+  use _ <- result.try(case grant.written_agent {
+    None -> Ok(Nil)
+    Some(_) ->
+      message_intake.admit(tx, grant.session_id) |> result.map_error(Claim)
+  })
+  executor_access.claim(tx, grant)
 }
 
 fn at_depth(

@@ -50,6 +50,7 @@ pub fn target(
   context: Context,
   grant: identity.Grant,
   handle: String,
+  resume: Bool,
 ) -> Result(#(Split, Part), Failure) {
   use lead <- result.try(
     split_rights.lead(context, grant) |> result.map_error(refused),
@@ -96,6 +97,20 @@ pub fn target(
   let address = split_rights.address(part.agent, group.lead_agent)
   use _ <- result.try(case address {
     None -> Ok(Nil)
+    Some(#(scope, name)) if resume ->
+      written_agent.may_use(
+        context,
+        right.person,
+        right.team,
+        scope <> "/" <> name,
+      )
+      |> result.replace(Nil)
+      |> result.map_error(fn(reason) {
+        case reason {
+          written_agent.NotThere -> Denied
+          written_agent.Unknown -> Unavailable
+        }
+      })
     Some(#(scope, name)) ->
       split_rights.check(
         context,
@@ -133,9 +148,7 @@ pub fn lock(
     False -> Ok(Nil)
   })
   use _ <- result.try(claim(tx, grant))
-  use _ <- result.try(
-    session_task.lock(tx, part.session_id) |> result.map_error(failed),
-  )
+  use _ <- result.try(lock_session(tx, part.session_id))
   use _ <- result.try(
     delegation.lock_group(tx, group.lead_turn_id, group.call_id)
     |> result.map_error(failed),
@@ -197,14 +210,22 @@ fn lock_ancestors(
   edges
   |> list.reverse
   |> list.try_each(fn(edge) {
-    use _ <- result.try(
-      session_task.lock(tx, edge.lead_session_id) |> result.map_error(failed),
-    )
+    use _ <- result.try(lock_session(tx, edge.lead_session_id))
     message_intake.admit(tx, edge.lead_session_id) |> result.map_error(Claim)
   })
 }
 
-fn claim(tx: pog.Connection, grant: identity.Grant) -> Result(Nil, Failure) {
+pub fn lock_session(
+  tx: pog.Connection,
+  session: String,
+) -> Result(Nil, Failure) {
+  session_task.lock(tx, session) |> result.map_error(failed)
+}
+
+pub fn claim(
+  tx: pog.Connection,
+  grant: identity.Grant,
+) -> Result(Nil, Failure) {
   sessions.lock_claim(tx, grant.session_id, grant.turn_id, grant.claim_number)
   |> result.replace(Nil)
   |> result.map_error(Claim)

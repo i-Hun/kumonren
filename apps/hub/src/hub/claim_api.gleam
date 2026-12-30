@@ -11,7 +11,6 @@ import hub/context.{type Context}
 import hub/goal_check
 import hub/mcp/tools_api
 import hub/memory_tools
-import hub/message_intake
 import hub/model_choice
 import hub/model_profile
 import hub/opening
@@ -336,20 +335,12 @@ fn deliver(
   grant: identity.Grant,
   next: fn() -> Response,
 ) -> Response {
-  let admitted = case grant.written_agent {
-    None -> Ok(Nil)
-    Some(_) -> message_intake.admit_claim(context.database, grant)
-  }
-  case admitted {
-    Error(refusal) -> reply.refuse(refusal)
-    Ok(Nil) ->
-      split_claim.deliver(
-        context,
-        grant,
-        give_up(context, grant.turn_id, grant.claim_number, _),
-        next,
-      )
-  }
+  split_claim.deliver(
+    context,
+    grant,
+    give_up(context, grant.turn_id, grant.claim_number, _),
+    next,
+  )
 }
 
 const controls = [agent_powers.split_task, agent_powers.control_executor]

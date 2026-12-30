@@ -190,16 +190,7 @@ fn walk(
         list.find(split.parts, fn(part) { part.session_id == session })
         |> result.replace_error(Denied),
       )
-      let lead = written_agent.pinned_address(split.lead_agent)
-      let expected =
-        written_agent.executor_address(work.agent, split.lead_agent)
-      let actual = option.then(written, written_agent.pinned_address)
-      use <- bool.guard(
-        !same_memory_scope(lead, expected)
-          || !same_memory_scope(lead, actual)
-          || { work.instructions != "" && actual != expected },
-        Error(Denied),
-      )
+      use _ <- result.try(executor_address(split, work, written))
       use parent <- result.try(caller(context, split, set.insert(visited, turn)))
       use <- bool.guard(!permitted(agent, parent.agent), Error(Denied))
       let effective =
@@ -219,6 +210,48 @@ fn walk(
       ))
     }
   }
+}
+
+fn executor_address(
+  split: Split,
+  work: delegation.Part,
+  written: Option(String),
+) -> Result(Nil, Refusal) {
+  let lead = written_agent.pinned_address(split.lead_agent)
+  let expected = written_agent.executor_address(work.agent, split.lead_agent)
+  let actual = option.then(written, written_agent.pinned_address)
+  bool.guard(
+    !same_memory_scope(lead, expected)
+      || !same_memory_scope(lead, actual)
+      || { work.instructions != "" && actual != expected },
+    Error(Denied),
+    fn() { Ok(Nil) },
+  )
+}
+
+/// Validate the completed attempt's exact pin, not the latest publication's
+/// powers. The caller holds the session, split and publication fences.
+pub fn completed(
+  context: Context,
+  split: Split,
+  part: delegation.Part,
+  written: Option(String),
+) -> Result(Int, Refusal) {
+  use live <- result.try(
+    split_guard.may_work(context, split) |> result.replace_error(Unknown),
+  )
+  use <- bool.guard(!live, Error(Denied))
+  use standing <- result.try(owner(context, part.session_id))
+  use <- bool.guard(!split_scope.matches(split, standing.right), Error(Denied))
+  use _ <- result.try(executor_address(split, part, written))
+  use agent <- result.try(case written {
+    None -> Ok(None)
+    Some(version) ->
+      live_agent(context, standing.right, version) |> result.map(Some)
+  })
+  use parent <- result.try(stored(context, split))
+  use <- bool.guard(!permitted(agent, parent.agent), Error(Denied))
+  Ok(parent.depth + 1)
 }
 
 fn permitted(agent: Option(Agent), parent: Option(Agent)) -> Bool {

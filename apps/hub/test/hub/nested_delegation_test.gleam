@@ -83,6 +83,25 @@ pub fn only_the_browser_sets_its_own_limit_and_new_people_default_to_one_test() 
   assert depth(context, 1) == #(204, "")
 }
 
+pub fn the_delegation_setting_rejects_unknown_fields_without_writing_test() -> Nil {
+  use world <- board.with_world
+  let #(context, user, _) =
+    browser.company(world.context, "Delegation settings")
+  let assert #(200, before) = read_depth(context, user)
+  let request =
+    browser.ask(user, http.Put, settings)
+    |> browser.with_key(user.form_key)
+    |> simulate.json_body(
+      json.object([
+        #("max_depth", json.int(8)),
+        #("team", json.string(world.team)),
+      ]),
+    )
+  assert support.send(context, request)
+    == #(422, "{\"error\":\"invalid_body\"}")
+  assert read_depth(context, user) == #(200, before)
+}
+
 pub fn a_second_level_can_work_but_a_third_cannot_split_test() -> Nil {
   use world <- split.with_board
   let context = world.context
