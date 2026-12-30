@@ -14,7 +14,14 @@ GOOD = {
     "packages/a/gleam.toml": 'name = "a"\n[dependencies]\npog = "1"\nany_hex_package = "1"\n',
     "packages/a/src/a.gleam": "import a/one/handler\n\npub type Kind {\n  One\n  Two\n}\n",
     "packages/a/src/a/domain.gleam": "import gleam/list\n// panic or echo in a comment is fine\n",
-    "packages/a/src/a/one/handler.gleam": 'import a/domain\nconst x = "let assert; echo"\n',
+    "packages/a/src/a/one/handler.gleam": """import a/domain
+import a/one/postgres
+import pog.{
+  type Connection,
+}
+const x = "let assert; echo"
+fn run(db: Connection) -> Int { postgres.find(db) }
+""",
     "packages/a/src/a/one/postgres.gleam": "import a/one/sql\nimport pog.{type Connection}\n",
     "packages/a/src/a/one/sql.gleam": 'fn f() { pog.query("select 1") }\n',
     "packages/a/src/a/one/sql/find.sql": "with b as (select 1) select x from a.t join b on true for update;",
@@ -85,7 +92,23 @@ BROKEN = [
     ("long file", "packages/a/src/a/x.gleam", "\n" * 401, "longer than"),
     ("foreign internals", "packages/b/src/b/x.gleam", "import a/domain\n", "not its internal"),
     ("impure domain", "packages/a/src/a/domain.gleam", "import pog\n", "must not depend on pog"),
-    ("handler knows its adapter", "packages/a/src/a/one/handler.gleam", "import a/one/postgres\n", "must not depend"),
+    ("domain imports postgres", "packages/a/src/a/domain.gleam", "import a/one/postgres\n", "must not depend"),
+    ("domain imports SQL", "packages/a/src/a/domain.gleam", "import a/one/sql\n", "must not depend"),
+    ("ports import postgres", "packages/a/src/a/ports.gleam", "import a/one/postgres\n", "must not depend"),
+    ("ports import SQL", "packages/a/src/a/ports.gleam", "import a/one/sql\n", "must not depend"),
+    ("domain imports handler", "packages/a/src/a/domain.gleam", "import a/one/handler\n", "must not depend"),
+    ("ports import handler", "packages/a/src/a/ports.gleam", "import a/one/handler\n", "must not depend"),
+    ("handler imports another slice's postgres", "packages/a/src/a/one/handler.gleam", "import a/two/postgres\n", "must not import slice two"),
+    ("handler imports foreign postgres", "packages/a/src/a/one/handler.gleam", "import b/one/postgres\n", "not its internal"),
+    ("handler imports external IO", "packages/a/src/a/one/handler.gleam", "import gleam/http\n", "must not depend"),
+    ("handler imports SQL directly", "packages/a/src/a/one/handler.gleam", "import a/one/sql\n", "must not depend"),
+    ("nested handler imports postgres", "packages/a/src/a/one/nested/handler.gleam", "import a/one/postgres\n", "must not depend"),
+    ("handler imports bare pog", "packages/a/src/a/one/handler.gleam", "import pog\n", "must not depend"),
+    ("handler aliases pog", "packages/a/src/a/one/handler.gleam", "import pog.{type Connection} as db\n", "must not depend"),
+    ("handler imports pog function", "packages/a/src/a/one/handler.gleam", "import pog.{\n  type Connection,\n  transaction,\n}\n", "must not depend"),
+    ("handler calls pog", "packages/a/src/a/one/handler.gleam", "import pog.{type Connection}\nfn run(db: Connection) -> Int { pog.transaction(db) }\n", "must not depend"),
+    ("handler imports other pog type", "packages/a/src/a/one/handler.gleam", "import pog.{type Query}\n", "must not depend"),
+    ("domain imports connection type", "packages/a/src/a/domain.gleam", "import pog.{type Connection}\n", "must not depend"),
     ("slice imports slice", "packages/a/src/a/two/x.gleam", "import a/one/handler\n", "must not import slice one"),
     ("environment read", "packages/a/src/a/x.gleam", "import envoy\n", "environment"),
     ("dependency without a checksum", "packages/b/gleam.toml", 'name = "b"\n[dependencies]\nx = { git = "https://x", ref = "1" }\n', "from Hex"),
@@ -221,7 +244,13 @@ class CheckerTest(unittest.TestCase):
             with self.subTest(title):
                 self.write(name, text)
                 found = Checker(self.root).run()
-                self.assertTrue(any(expected in line for line in found), found)
+                self.assertTrue(
+                    any(
+                        expected in line and (line.startswith(f"{name}:") or line.endswith(f" {name}"))
+                        for line in found
+                    ),
+                    found,
+                )
                 if name in GOOD:
                     self.write(name, GOOD[name])
                 else:

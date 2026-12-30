@@ -19,50 +19,50 @@ import storage
 import tasks/checks
 import tasks/codec
 import tasks/domain
-import tasks/ports
+import tasks/failure
+import tasks/persistence
 import tasks/sql
 
 /// The error of the driver as one of this module.
 pub fn query(
   result: Result(value, pog.QueryError),
-) -> Result(value, ports.StoreError) {
+) -> Result(value, failure.Error) {
   result.map_error(result, fn(error) { store_error(storage.failure(error)) })
 }
 
 /// A constraint is a defect here: the rules are checked under the lock before
 /// the write.
-pub fn store_error(failure: storage.Failure) -> ports.StoreError {
-  case failure {
-    storage.Unavailable -> ports.StoreUnavailable
-    storage.Constraint(name:) ->
-      ports.StoreDefect(detail: "constraint " <> name)
-    storage.Defect(detail:) -> ports.StoreDefect(detail:)
+pub fn store_error(error: storage.Failure) -> failure.Error {
+  case error {
+    storage.Unavailable -> failure.Unavailable
+    storage.Constraint(name:) -> failure.Defect(detail: "constraint " <> name)
+    storage.Defect(detail:) -> failure.Defect(detail:)
   }
 }
 
 /// The answer of a rule as an answer of the store.
 pub fn rule(
   result: Result(value, domain.Refusal),
-) -> Result(value, ports.StoreError) {
-  result.map_error(result, ports.Refused)
+) -> Result(value, failure.Error) {
+  result.map_error(result, failure.Refused)
 }
 
 /// The change found its row in the state that the rules saw, or a defect.
 pub fn changed(
   result: Result(pog.Returned(row), pog.QueryError),
-) -> Result(Nil, ports.StoreError) {
+) -> Result(Nil, failure.Error) {
   use returned <- result.try(query(result))
   case returned.count {
     1 -> Ok(Nil)
-    _ -> Error(ports.StoreDefect(detail: "expected to change exactly one row"))
+    _ -> Error(failure.Defect(detail: "expected to change exactly one row"))
   }
 }
 
 /// An `Error` rolls everything back, a refusal too.
 pub fn transaction(
   database: pog.Connection,
-  run: fn(pog.Connection) -> Result(value, ports.StoreError),
-) -> Result(value, ports.StoreError) {
+  run: fn(pog.Connection) -> Result(value, failure.Error),
+) -> Result(value, failure.Error) {
   storage.transaction(database, on_failure: store_error, run:)
 }
 
@@ -70,7 +70,7 @@ pub fn transaction(
 pub fn lock_board(
   transaction: pog.Connection,
   board_id: String,
-) -> Result(Nil, ports.StoreError) {
+) -> Result(Nil, failure.Error) {
   query(sql.lock_board(transaction, board_id)) |> result.replace(Nil)
 }
 
@@ -80,7 +80,7 @@ pub fn lock(
   transaction: pog.Connection,
   board_id: String,
   task_id: String,
-) -> Result(#(sql.ReadTaskRow, domain.Current), ports.StoreError) {
+) -> Result(#(sql.ReadTaskRow, domain.Current), failure.Error) {
   use _ <- result.try(query(sql.lock_task(transaction, board_id, task_id)))
   read(transaction, board_id, task_id)
 }
@@ -90,14 +90,14 @@ pub fn read(
   database: pog.Connection,
   board_id: String,
   task_id: String,
-) -> Result(#(sql.ReadTaskRow, domain.Current), ports.StoreError) {
+) -> Result(#(sql.ReadTaskRow, domain.Current), failure.Error) {
   use returned <- result.try(query(sql.read_task(database, board_id, task_id)))
   case returned.rows {
-    [] -> Error(ports.Refused(domain.UnknownTask))
+    [] -> Error(failure.Refused(domain.UnknownTask))
     [row] -> {
       use status <- result.map(
         codec.status_from_text(row.status)
-        |> result.replace_error(ports.StoreDefect(detail: "unknown status")),
+        |> result.replace_error(failure.Defect(detail: "unknown status")),
       )
       let current =
         domain.Current(
@@ -115,7 +115,7 @@ pub fn read(
         )
       #(row, current)
     }
-    _ -> Error(ports.StoreDefect(detail: "expected at most one task"))
+    _ -> Error(failure.Defect(detail: "expected at most one task"))
   }
 }
 
@@ -174,13 +174,13 @@ pub fn block(
   code: Option(String),
 ) -> Result(
   Option(#(domain.BlockReason, String, Option(String))),
-  ports.StoreError,
+  failure.Error,
 ) {
   case reason, note {
     Some(reason), Some(note) ->
       codec.reason_from_text(reason)
       |> result.map(fn(reason) { Some(#(reason, note, code)) })
-      |> result.replace_error(ports.StoreDefect(detail: "unknown reason"))
+      |> result.replace_error(failure.Defect(detail: "unknown reason"))
     _, _ -> Ok(None)
   }
 }
@@ -190,7 +190,7 @@ pub fn set_status(
   transaction: pog.Connection,
   task_id: String,
   status: domain.Status,
-) -> Result(Nil, ports.StoreError) {
+) -> Result(Nil, failure.Error) {
   changed(sql.set_status(transaction, task_id, codec.status_to_text(status)))
 }
 
@@ -199,7 +199,7 @@ pub fn follow_parents(
   transaction: pog.Connection,
   board_id: String,
   task_id: String,
-) -> Result(Nil, ports.StoreError) {
+) -> Result(Nil, failure.Error) {
   use #(_, current) <- result.try(lock(transaction, board_id, task_id))
   case domain.follow_parents(current) {
     domain.MoveTo(status) -> set_status(transaction, task_id, status)
@@ -214,50 +214,46 @@ pub fn after_move(
   transaction: pog.Connection,
   task_id: String,
   status: domain.Status,
-) -> Result(Nil, ports.StoreError) {
+) -> Result(Nil, failure.Error) {
   use <- bool.guard(when: status != domain.Done, return: Ok(Nil))
   query(sql.free_children(transaction, task_id)) |> result.replace(Nil)
 }
 
-/// Told of an attempt whose card became done, waits in review or is blocked, in
-/// the transaction of the change: the board, the task, the attempt and where the
-/// card is now. Its failure keeps the card as it was.
-pub type Tell =
-  fn(pog.Connection, String, String, Int, domain.Status) ->
-    Result(Nil, storage.Failure)
-
-/// Calls `tell` if a person or a program waits for this move.
+/// Tell a waiting person or program when a card reaches a reportable status.
 pub fn told(
   transaction: pog.Connection,
-  tell: Tell,
+  tell: persistence.Tell,
   attempt: domain.Attempt,
   status: domain.Status,
-) -> Result(Nil, ports.StoreError) {
-  let domain.Attempt(board_id:, task_id:, claim_no:) = attempt
+) -> Result(Nil, failure.Error) {
   case status {
     domain.Done | domain.Review | domain.Blocked ->
-      tell(transaction, board_id, task_id, claim_no, status)
-      |> result.map_error(store_error)
+      case tell {
+        persistence.Silent -> Ok(Nil)
+        persistence.Telling(send) ->
+          send(
+            transaction,
+            attempt.board_id,
+            attempt.task_id,
+            attempt.claim_no,
+            status,
+          )
+          |> result.map_error(store_error)
+      }
     domain.Todo | domain.Ready | domain.Running | domain.Cancelled -> Ok(Nil)
   }
-}
-
-/// Whether a change is written to the action log, and as whose.
-pub type Journal {
-  Unrecorded
-  Recorded(actor: audit.Actor)
 }
 
 /// Writes the entry of a change in the transaction of that change, so neither is
 /// stored without the other. It holds codes only, no text of a task.
 pub fn record(
   transaction: pog.Connection,
-  journal: Journal,
+  journal: persistence.Journal,
   name: String,
   board_id: String,
   task_id: String,
   claim_no: Option(Int),
-) -> Result(Nil, ports.StoreError) {
+) -> Result(Nil, failure.Error) {
   let facts = case claim_no {
     Some(number) -> [#("claim_no", audit.Number(number))]
     None -> []
@@ -268,15 +264,15 @@ pub fn record(
 /// `record` with facts of this change besides the board.
 pub fn record_facts(
   transaction: pog.Connection,
-  journal: Journal,
+  journal: persistence.Journal,
   name: String,
   board_id: String,
   task_id: String,
   facts: List(#(String, audit.Fact)),
-) -> Result(Nil, ports.StoreError) {
+) -> Result(Nil, failure.Error) {
   case journal {
-    Unrecorded -> Ok(Nil)
-    Recorded(actor:) ->
+    persistence.Unrecorded -> Ok(Nil)
+    persistence.Recorded(actor:) ->
       audit.record_action(
         transaction,
         audit.Action(

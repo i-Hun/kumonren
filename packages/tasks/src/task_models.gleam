@@ -13,8 +13,8 @@ import tasks
 import tasks/checks
 import tasks/claim_rows
 import tasks/domain
+import tasks/failure
 import tasks/models/sql
-import tasks/ports
 import tasks/postgres as shared
 
 pub fn setting(
@@ -317,6 +317,6 @@ fn valid(rule: Result(Nil, domain.Refusal)) -> Result(Nil, tasks.Refusal) {
   checked(shared.rule(rule))
 }
 
-fn checked(outcome: Result(a, ports.StoreError)) -> Result(a, tasks.Refusal) {
+fn checked(outcome: Result(a, failure.Error)) -> Result(a, tasks.Refusal) {
   tasks.answered(outcome, fn(value) { value })
 }

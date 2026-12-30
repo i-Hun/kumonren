@@ -1,17 +1,21 @@
 //// Slice: a worker takes a ready task for a limited time.
 
 import gleam/result
+import pog.{type Connection}
 import tasks/checks
+import tasks/claim/postgres
 import tasks/domain
-import tasks/ports
+import tasks/failure
+import tasks/persistence
 
 /// The caller has checked who the worker is.
 pub fn handle(
-  store: ports.Store,
+  database: Connection,
+  journal: persistence.Journal,
   request: domain.ClaimRequest,
-) -> Result(domain.Lease, ports.StoreError) {
+) -> Result(domain.Lease, failure.Error) {
   use _ <- result.try(
-    checks.check_claim(request) |> result.map_error(ports.Refused),
+    checks.check_claim(request) |> result.map_error(failure.Refused),
   )
-  store.claim(request)
+  postgres.claim(database, journal, request)
 }

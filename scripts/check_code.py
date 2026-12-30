@@ -35,6 +35,10 @@ CRASH = re.compile(r"\blet\s+assert\b|\bassert\b|\bpanic\b|\btodo\b")
 # Debug output. The compiler lets it through.
 ECHO = re.compile(r"\becho\b")
 POG = re.compile(r"^[ \t]*import\s+pog\b(?!/)\s*(?:\.\s*\{([^}]*)\})?(\s*\bas\b)?", re.M)
+CONNECTION_IMPORT = re.compile(
+    r"\s*\.\s*\{\s*type\s+Connection\s*,?\s*\}(?!\s*as\b)(?=[ \t]*(?:\n|$))"
+)
+POG_MEMBER = re.compile(r"\bpog\s*\.\s*[a-zA-Z_]")
 
 
 def strip(source: str) -> str:
@@ -179,6 +183,7 @@ class Checker:
                     self.report(path, line_of(match), "import pog under its own name, only types without it")
 
         slice_name = inside.parts[1] if len(inside.parts) > 2 else None
+        slice_handler = slice_name is not None and inside == Path(name, slice_name, "handler.gleam")
         for match in IMPORT.finditer(code):
             module, line = match[1], line_of(match)
             owner, _, rest = module.partition("/")
@@ -187,7 +192,15 @@ class Checker:
                 self.report(path, line, "only config.gleam of an application reads the environment")
             if path.name in ("domain.gleam", "ports.gleam", "handler.gleam"):
                 pure = owner == name or (owner == "gleam" and not rest.startswith(("erlang", "otp", "http")))
-                if not pure or module.endswith(("/postgres", "/sql")):
+                allowed = pure and not module.endswith(("/postgres", "/sql"))
+                if path.name in ("domain.gleam", "ports.gleam") and module.endswith("/handler"):
+                    allowed = False
+                if slice_handler and module == f"{name}/{slice_name}/postgres":
+                    allowed = True
+                if slice_handler and module == "pog":
+                    declaration = CONNECTION_IMPORT.match(code, match.end())
+                    allowed = declaration is not None and not POG_MEMBER.search(code)
+                if not allowed:
                     self.report(path, line, f"{path.name} must not depend on {module}")
             if slice_name and owner == name:
                 other = rest.split("/")

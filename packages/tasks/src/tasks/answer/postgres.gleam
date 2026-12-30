@@ -9,19 +9,21 @@ import tasks/answer/sql
 import tasks/claim_rows
 import tasks/codec
 import tasks/domain
-import tasks/ports
+import tasks/failure
+import tasks/persistence
 import tasks/postgres as shared
+import tasks/submission
 
 /// An accept frees children, so it holds the board.
 pub fn answer(
   database: pog.Connection,
-  journal: shared.Journal,
-  tell: shared.Tell,
+  journal: persistence.Journal,
+  tell: persistence.Tell,
   attempt: domain.Attempt,
   answer: domain.Answer,
   note: Option(String),
-  proof: Option(ports.ReviewProof),
-) -> Result(domain.Step, ports.StoreError) {
+  proof: Option(submission.ReviewProof),
+) -> Result(domain.Step, failure.Error) {
   let domain.Attempt(board_id:, task_id:, claim_no:) = attempt
   use transaction <- shared.transaction(database)
   use _ <- result.try(case answer {
@@ -34,7 +36,7 @@ pub fn answer(
       && {
       row.review_stop != None || row.agent_review != option.is_some(proof)
     },
-    Error(ports.Refused(domain.NotAllowed)),
+    Error(failure.Refused(domain.NotAllowed)),
   )
   use _ <- result.try(case proof {
     None -> Ok(Nil)
@@ -52,7 +54,7 @@ pub fn answer(
       )
       case checked.rows {
         [sql.VerifiedSubmissionRow(True)] -> Ok(Nil)
-        _ -> Error(ports.Refused(domain.NotAllowed))
+        _ -> Error(failure.Refused(domain.NotAllowed))
       }
     }
   })
