@@ -46,7 +46,8 @@ pub fn provider(
   params params: List(#(String, String)),
   required_claim required_claim: Option(#(String, String)),
   grant_secret grant_secret: String,
-  seen seen: fn(Dict(String, String), String) -> Result(Nil, ports.Unrecorded),
+  claim claim: String,
+  seen seen: fn(String, String) -> Result(Nil, error),
 ) -> ports.Provider {
   let client =
     ffi.oidc_client(
@@ -70,14 +71,22 @@ pub fn provider(
       others,
     )
   }
-  let said = fn(claims, subject, refresh_token) {
+  let said = fn(claims, subject, verified_email, refresh_token) {
     use Nil <- result.try(admitted(claims, required_claim))
     // Before the person is written: what is learnt here may shut them out.
+    let recorded = case directory_key(claims, claim, subject) {
+      Some(value) -> seen(value, subject)
+      None -> Ok(Nil)
+    }
     use Nil <- result.map(
-      seen(claims, subject)
-      |> result.replace_error(ports.Unanswered("sign-in not recorded")),
+      recorded |> result.replace_error(ports.Unanswered("sign-in not recorded")),
     )
-    ports.Confirmed(subject:, name: name(claims), refresh_token:)
+    ports.Confirmed(
+      subject:,
+      name: name(claims),
+      verified_email:,
+      refresh_token:,
+    )
   }
   ports.Provider(
     issuer:,
@@ -100,13 +109,18 @@ pub fn provider(
         attempt.verifier(attempt),
       )
       |> result.try(fn(token) {
-        said(token.claims, token.subject, token.refresh_token)
+        said(
+          token.claims,
+          token.subject,
+          token.verified_email,
+          token.refresh_token,
+        )
       })
     },
     refresh: fn(refresh_token, subject) {
       ffi.oidc_refresh(client, refresh_token, subject)
       |> result.try(fn(token) {
-        said(token.claims, token.subject, token.refresh_token)
+        said(token.claims, token.subject, None, token.refresh_token)
       })
     },
   )

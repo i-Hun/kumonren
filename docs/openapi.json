@@ -15,6 +15,19 @@
         }
       }
     },
+    "/api/v1/setup/status": {
+      "get": {
+        "summary": "Read which team setup steps were skipped or not checked. Only administrators can read this deployment status.",
+        "responses": {
+          "200": {"description": "The wizard's recorded status, not a live health check. It contains no settings or secrets.", "content": {"application/json": {"schema": {"type": "object", "required": ["skipped", "not_checked"], "properties": {"skipped": {"type": "array", "items": {"type": "string", "enum": ["chat", "public_address"]}}, "not_checked": {"type": "array", "items": {"type": "string", "enum": ["sign_in"]}, "description": "The wizard did not test an actual sign-in. This does not mean sign-in is unavailable."}}, "additionalProperties": false}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"description": "forbidden: not an administrator.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["forbidden"]}}, "additionalProperties": false}}}},
+          "404": {"description": "not_available: no guided team setup status on this installation.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["not_available"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/v1/setup/check": {
       "post": {
         "summary": "Ask a candidate model for one short answer. Nothing is stored.",
@@ -1626,7 +1639,7 @@
       "get": {
         "summary": "Who is signed in, their interface language, the form key of the session, and which capabilities are available to them.",
         "responses": {
-          "200": {"description": "The person.", "content": {"application/json": {"schema": {"type": "object", "required": ["person", "form_key", "administrator", "language", "setup_available", "version_available"], "properties": {"person": {"$ref": "#/components/schemas/Person"}, "form_key": {"type": ["string", "null"], "description": "For the header x-form-key. Null for the bearer token, which needs none."}, "administrator": {"type": "boolean", "description": "Whether they decide now who enters."}, "language": {"type": ["string", "null"], "enum": ["en", "ru", null], "description": "The interface language the person chose, or null to use the browser preference."}, "dictation": {"type": "boolean", "description": "Whether POST /api/v1/dictation takes a recording here. Without it there is no button."}, "speech": {"type": "boolean", "description": "Whether POST /api/v1/speech reads a text aloud here. Without it there is no button."}, "setup_available": {"type": "boolean", "description": "Whether GET /api/v1/setup is available to this caller on this installation."}, "version_available": {"type": "boolean", "description": "Whether GET /api/v1/version is available to this caller on this installation."}}, "additionalProperties": false}}}},
+          "200": {"description": "The person.", "content": {"application/json": {"schema": {"type": "object", "required": ["person", "form_key", "administrator", "language", "setup_available", "team_setup_available", "version_available"], "properties": {"person": {"$ref": "#/components/schemas/Person"}, "form_key": {"type": ["string", "null"], "description": "For the header x-form-key. Null for the bearer token, which needs none."}, "administrator": {"type": "boolean", "description": "Whether they decide now who enters."}, "language": {"type": ["string", "null"], "enum": ["en", "ru", null], "description": "The interface language the person chose, or null to use the browser preference."}, "dictation": {"type": "boolean", "description": "Whether POST /api/v1/dictation takes a recording here. Without it there is no button."}, "speech": {"type": "boolean", "description": "Whether POST /api/v1/speech reads a text aloud here. Without it there is no button."}, "setup_available": {"type": "boolean", "description": "Whether GET /api/v1/setup is available to this caller on this installation."}, "team_setup_available": {"type": "boolean", "description": "Whether GET /api/v1/setup/status is available to this caller on this installation."}, "version_available": {"type": "boolean", "description": "Whether GET /api/v1/version is available to this caller on this installation."}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "500": {"$ref": "#/components/responses/Failure"},
           "503": {"$ref": "#/components/responses/Unavailable"}

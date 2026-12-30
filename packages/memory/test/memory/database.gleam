@@ -44,14 +44,16 @@ pub fn someone(database: pog.Connection) -> String {
       refresh: fn(_, _) { Ok(word) },
     )
   let attempt = people.new_attempt()
+  let store = people.postgres(database)
   let assert Ok(people.SignedIn(person:, ..)) =
     people.sign_in_company(
-      people.postgres(database),
+      store,
       provider,
       door: people.Everybody(first_administrator: None),
       attempt:,
       state: people.attempt_state(attempt),
       code: "code",
+      open: fn(_, start) { start(store, False) },
     )
   person.id
 }

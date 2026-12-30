@@ -71,6 +71,66 @@ returning operation_id;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `due_script_mailboxes` query
+/// defined in `./src/sessions/sandbox_operation/sql/due_script_mailboxes.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type DueScriptMailboxesRow {
+  DueScriptMailboxesRow(
+    turn_id: String,
+    sandbox_name: String,
+    mailbox_path: String,
+  )
+}
+
+/// A terminal turn cannot admit further work, but a previously admitted
+/// command can still launch its worker. An erased turn has no admissions left.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn due_script_mailboxes(
+  db: pog.Connection,
+) -> Result(pog.Returned(DueScriptMailboxesRow), pog.QueryError) {
+  let decoder = {
+    use turn_id <- decode.field(0, decode.string)
+    use sandbox_name <- decode.field(1, decode.string)
+    use mailbox_path <- decode.field(2, decode.string)
+    decode.success(DueScriptMailboxesRow(turn_id:, sandbox_name:, mailbox_path:))
+  }
+
+  "-- A terminal turn cannot admit further work, but a previously admitted
+-- command can still launch its worker. An erased turn has no admissions left.
+with due as (
+  select m.turn_id, m.sandbox_name, m.mailbox_path
+  from sessions.script_mailbox m
+  left join sessions.turn t on t.turn_id = m.turn_id
+  where m.next_attempt_at <= statement_timestamp()
+    and t.state is distinct from 'running'
+    and not exists (
+      select 1 from sessions.sandbox_operation o
+      where o.turn_id = m.turn_id and o.finished_at is null
+    )
+  order by m.next_attempt_at, m.turn_id, m.sandbox_name, m.mailbox_path
+  limit 8
+  for update of m skip locked
+)
+-- Rotate the batch before contacting the launcher. If the hub disappears,
+-- the same identities become due again without holding up later ones.
+update sessions.script_mailbox m
+set next_attempt_at = statement_timestamp() + interval '2 seconds'
+from due
+where (m.turn_id, m.sandbox_name, m.mailbox_path)
+  = (due.turn_id, due.sandbox_name, due.mailbox_path)
+returning m.turn_id, m.sandbox_name, m.mailbox_path;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `ended_sandboxes` query
 /// defined in `./src/sessions/sandbox_operation/sql/ended_sandboxes.sql`.
 ///
@@ -214,6 +274,31 @@ update sessions.sandbox_operation set finished_at = clock_timestamp()
 where finished_at is null;
 "
   |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// The launcher verified the mailbox was cleared or its sandbox was absent.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn forget_script_mailbox(
+  db: pog.Connection,
+  turn_id: String,
+  sandbox_name: String,
+  arg_3: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- The launcher verified the mailbox was cleared or its sandbox was absent.
+delete from sessions.script_mailbox
+where turn_id = $1 and sandbox_name = $2 and mailbox_path = $3;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.parameter(pog.text(sandbox_name))
+  |> pog.parameter(pog.text(arg_3))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -427,6 +512,35 @@ update sessions.session set sandbox_name = ':turn' where sandbox_name = $1;
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Called in the journal transaction under the live claim lock. A wait can
+/// release the stored sandbox name, so remember the binding before it can.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn remember_script_mailboxes(
+  db: pog.Connection,
+  t_urn_id: String,
+  arg_2: List(String),
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Called in the journal transaction under the live claim lock. A wait can
+-- release the stored sandbox name, so remember the binding before it can.
+insert into sessions.script_mailbox (turn_id, sandbox_name, mailbox_path)
+select t.turn_id, t.sandbox_name, mailboxes.path
+from sessions.turn t
+cross join unnest($2::text[]) as mailboxes(path)
+where t.turn_id = $1 and t.sandbox_name <> ''
+on conflict (turn_id, sandbox_name, mailbox_path) do nothing;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(t_urn_id))
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_2))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

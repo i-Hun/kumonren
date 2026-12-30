@@ -8,6 +8,7 @@ import gleam/string
 import hub/delegation_support as turns
 import hub/operator
 import hub/sandbox_reaper
+import hub/sandbox_reaper_test
 import hub/support
 import hub/team_board/due
 import hub/team_board/settle
@@ -41,10 +42,13 @@ fn started(world: board.World) -> #(String, support.Turn, String) {
 fn reap(world: board.World) -> List(String) {
   let asked: Subject(String) = process.new_subject()
   let assert Ok(Nil) =
-    sandbox_reaper.pass(world.database, fn(name) {
-      process.send(asked, name)
-      Ok(Nil)
-    })
+    sandbox_reaper.pass(
+      world.database,
+      sandbox_reaper_test.removal(fn(name) {
+        process.send(asked, name)
+        Ok(Nil)
+      }),
+    )
   removed(asked)
 }
 
@@ -105,9 +109,12 @@ pub fn a_disk_that_was_not_removed_is_asked_for_again_test() -> Nil {
   assert tasks.cancel(world.context.tasks, owner, id) == Ok(tasks.Applied)
   board.complete(world, turn, "Stopped")
   let assert Ok(Nil) =
-    sandbox_reaper.pass(world.database, fn(_) {
-      Error(sandbox_reaper.OtherStatus(503))
-    })
+    sandbox_reaper.pass(
+      world.database,
+      sandbox_reaper_test.removal(fn(_) {
+        Error(sandbox_reaper.OtherStatus(503))
+      }),
+    )
   assert list.contains(reap(world), disk)
 }
 

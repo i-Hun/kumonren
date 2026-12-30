@@ -9,6 +9,7 @@ import gleam/string
 import hub/api_session_support
 import hub/collector
 import hub/context.{type Context, Context}
+import hub/key_support
 import hub/openapi.{type Operation}
 import hub/openapi_broken as broken
 import hub/openapi_calls as calls
@@ -17,6 +18,7 @@ import hub/setup_support
 import hub/support
 import installation
 import model_probe
+import rights
 import wisp.{type Request}
 import wisp/simulate
 
@@ -226,6 +228,70 @@ fn write_errors(
     try(415, simulate.string_body(signed, body)),
     invalid_setting |> expect_error("invalid"),
   ]
+}
+
+pub fn team_status(of: Operation) -> Nil {
+  use database <- support.with_database
+  let setup = setup_fixture()
+  let base = context.build(database, support.configuration(), None)
+  let #(company, admin, id) = api_session_support.company(base, "Admin")
+  let #(_, member, _) = api_session_support.company(base, "Member")
+  let store = rights.postgres(database)
+  let assert Ok(_) = rights.first_administrator(store, person: id)
+  use <- exception.defer(fn() {
+    let assert Ok(Nil) =
+      rights.remove_person(store, member: id, by: "installation")
+  })
+  let configured = fn(value) {
+    let environment = fn(name) {
+      case name {
+        "KUMONREN_TEAM_SETUP" -> value
+        "KUMONREN_MODEL_SETUP" -> None
+        _ -> setup.environment(name)
+      }
+    }
+    setup_support.with_setup(company, Setup(..setup, environment:))
+  }
+  let enabled = configured(Some("public_address, chat,chat,unexpected-setting"))
+  let request = api_session_support.ask(admin, Get, of.path)
+  let answer = calls.expect(enabled, of, 200, request)
+  let details = openapi.parse(answer.1)
+  assert openapi.at(details, ["skipped"]) |> openapi.texts
+    == ["chat", "public_address"]
+  assert !string.contains(answer.1, "unexpected-setting")
+  let complete = calls.expect(configured(Some("")), of, 200, request)
+  let details = openapi.parse(complete.1)
+  assert openapi.at(details, ["skipped"]) |> openapi.texts == []
+  assert openapi.at(details, ["not_checked"]) |> openapi.texts == ["sign_in"]
+  let assert_availability = fn(context, browser, available) {
+    let #(status, body) =
+      support.send(context, api_session_support.ask(browser, Get, "/api/v1/me"))
+    assert status == 200
+    let me = openapi.parse(body)
+    assert openapi.get(me, ["team_setup_available"])
+      == Some(openapi.Flag(available))
+    assert openapi.get(me, ["setup_available"]) == Some(openapi.Flag(False))
+  }
+  assert_availability(enabled, admin, True)
+  assert_availability(enabled, member, False)
+  assert_availability(configured(None), admin, False)
+
+  let key = key_support.key(enabled, id)
+  assert key_support.read(enabled, key, "setup/status")
+    == key_support.problem("not_for_keys", 401)
+  let auth = auth_answers(enabled, of, request)
+  calls.covered(of, [
+    answer,
+    complete,
+    calls.expect(
+      enabled,
+      of,
+      403,
+      api_session_support.ask(member, Get, of.path),
+    ),
+    calls.expect(configured(None), of, 404, request),
+    ..auth
+  ])
 }
 
 pub fn version(of: Operation) -> Nil {

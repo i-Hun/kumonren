@@ -88,7 +88,7 @@ fn refresh(
 ) -> Result(Person, Refusal) {
   let id = secret.digest(secret)
   case provider.refresh(token, session.person.subject) {
-    Ok(ports.Confirmed(subject:, name:, refresh_token:)) -> {
+    Ok(ports.Confirmed(subject:, name:, refresh_token:, ..)) -> {
       let name = domain.shown_name(name, subject)
       // A provider that sends no new token lets the old one be used again.
       let token = option.unwrap(refresh_token, token)

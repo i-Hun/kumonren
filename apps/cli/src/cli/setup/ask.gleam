@@ -2,7 +2,7 @@
 
 import cli/command.{type Provider, type Wizard}
 import cli/exit
-import cli/setup/world.{type World}
+import cli/setup/world.{type Terminal, type World}
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -80,13 +80,13 @@ pub fn headers(
   }
 }
 
-pub fn pick(world: World, models: List(String)) -> String {
+pub fn pick(terminal: Terminal, models: List(String)) -> String {
   let shown = list.take(models, 30)
   list.index_map(shown, fn(name, at) {
-    world.terminal.say("  " <> int.to_string(at + 1) <> ") " <> name)
+    terminal.say("  " <> int.to_string(at + 1) <> ") " <> name)
   })
   let answer =
-    world.terminal.ask(case shown {
+    terminal.ask(case shown {
       [] -> "Model name: "
       _ -> "Model (number or name): "
     })

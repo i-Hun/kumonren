@@ -10,7 +10,6 @@ import ffi
 import gleam/bit_array
 import gleam/bool
 import gleam/dict.{type Dict}
-import gleam/dynamic/decode
 import gleam/int
 import gleam/json
 import gleam/list
@@ -24,6 +23,7 @@ import hub/file_api
 import hub/person_answers
 import hub/record
 import hub/reply
+import hub/sandbox_look.{type Box, Box, Report}
 import people.{type Person}
 import storage
 import turn_sessions
@@ -35,14 +35,8 @@ const excerpt = 120
 /// Time for the launcher to make a stopped sandbox run.
 const start_ms = 90_000
 
-const state_ms = 10_000
-
 /// The way there and back, on top of the time of the command.
 const spare_ms = 30_000
-
-type Box {
-  Box(url: String, token: String, name: String)
-}
 
 /// Why the sandbox did not do it.
 type Problem {
@@ -269,7 +263,9 @@ fn box(context: Context, person: Person) -> Result(Box, Problem) {
 /// made here, and a broken one is left to a turn, which knows the image and size
 /// of its agent.
 fn ready(box: Box) -> Result(Bool, Problem) {
-  use state <- result.try(state(box))
+  use state <- result.try(
+    sandbox_look.state(box) |> result.replace_error(Unreachable),
+  )
   case state {
     "running" -> Ok(True)
     "absent" -> Ok(False)
@@ -287,30 +283,6 @@ fn running(box: Box) -> Result(Nil, Problem) {
   }
 }
 
-fn address(box: Box, action: String) -> String {
-  box.url <> "/v1/sandboxes/" <> box.name <> action
-}
-
-fn headers(box: Box) -> List(#(String, String)) {
-  [#("authorization", "Bearer " <> box.token), #("connection", "close")]
-}
-
-fn state(box: Box) -> Result(String, Problem) {
-  let reply =
-    ffi.http_request(
-      ffi.HttpGet,
-      url: address(box, ""),
-      headers: headers(box),
-      timeout_ms: state_ms,
-    )
-  case reply {
-    Ok(#(200, _, body)) ->
-      json.parse_bits(body, decode.at(["state"], decode.string))
-      |> result.replace_error(Unreachable)
-    Ok(_) | Error(_) -> Error(Unreachable)
-  }
-}
-
 /// With no host: the commands of the looks run git on files that the agent can
 /// write. The next turn gets its own hosts again.
 fn start(box: Box) -> Result(Nil, Problem) {
@@ -321,8 +293,8 @@ fn start(box: Box) -> Result(Nil, Problem) {
         "application/json",
         bit_array.from_string(json.to_string(none)),
       ),
-      url: address(box, ""),
-      headers: headers(box),
+      url: sandbox_look.address(box, ""),
+      headers: sandbox_look.headers(box),
       timeout_ms: start_ms,
     )
   case reply {
@@ -335,38 +307,20 @@ fn start(box: Box) -> Result(Nil, Problem) {
 /// `look` runs it, because a command of an administrator would give the sandbox
 /// every host of the operator.
 fn run(box: Box, command: String) -> Result(#(String, Bool), Problem) {
-  let body =
-    json.object([
-      #("command", json.string(command)),
-      #("timeout_seconds", json.int(checkpoints.seconds)),
-    ])
-    |> json.to_string
-    |> bit_array.from_string
-  let reply =
-    ffi.http_post(
-      url: address(box, "/looks"),
-      headers: headers(box),
-      content_type: "application/json",
-      body:,
-      timeout_ms: checkpoints.seconds * 1000 + spare_ms,
+  case
+    sandbox_look.run(
+      box,
+      command,
+      checkpoints.seconds,
+      checkpoints.seconds * 1000 + spare_ms,
     )
-  let decoder = {
-    use code <- decode.field("exit_code", decode.int)
-    use timed_out <- decode.field("timed_out", decode.bool)
-    use cut <- decode.field("cut", decode.bool)
-    use output <- decode.field("output", decode.string)
-    decode.success(#(code, timed_out, cut, output))
-  }
-  case reply {
-    Ok(#(200, _, body)) ->
-      case json.parse_bits(body, decoder) {
-        Ok(#(_, True, _, _)) | Error(_) -> Error(Unreachable)
-        Ok(#(0, False, cut, output)) -> Ok(#(output, cut))
-        Ok(#(code, False, _, _)) if code == checkpoints.no_git -> Error(NoGit)
-        Ok(#(code, False, _, _)) if code == checkpoints.unknown -> Error(Unknown)
-        Ok(#(code, False, _, output)) ->
-          Error(Failed("exit " <> int.to_string(code) <> ": " <> output))
-      }
-    Ok(_) | Error(_) -> Error(Unreachable)
+  {
+    Ok(Report(timed_out: True, ..)) | Error(_) -> Error(Unreachable)
+    Ok(Report(exit_code: 0, cut:, output:, ..)) -> Ok(#(output, cut))
+    Ok(Report(exit_code:, ..)) if exit_code == checkpoints.no_git -> Error(NoGit)
+    Ok(Report(exit_code:, ..)) if exit_code == checkpoints.unknown ->
+      Error(Unknown)
+    Ok(Report(exit_code:, output:, ..)) ->
+      Error(Failed("exit " <> int.to_string(exit_code) <> ": " <> output))
   }
 }

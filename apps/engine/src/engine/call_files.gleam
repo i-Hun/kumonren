@@ -8,7 +8,8 @@ import agent_loop.{
   type TurnTool,
 }
 import engine/hub_client.{type Send, type Turn}
-import engine/sending.{type Answer, Done, Failed, Ready, Showed, Waiting}
+import engine/send_tool.{type Answer, Done, Failed, Ready, Showed, Waiting}
+import engine/sending
 import gleam/bit_array
 import gleam/bool
 import gleam/dynamic/decode
@@ -80,7 +81,7 @@ pub fn run_or(
         Error(problem) -> agent_loop.errored(call.id, unread_to_string(problem))
         Ok(Asked(calls:, answers: path, in_order:)) -> {
           let batch = agent_loop.tool_call(id: call.id, name:, arguments: calls)
-          case sending.request(send, turn, batch, whole: False) {
+          case send_tool.request(send, turn, batch, whole: False) {
             Waiting -> agent_loop.needs_human(call.id)
             Done(content) | Showed(content, _) ->
               agent_loop.returned(call.id, content)
@@ -241,7 +242,7 @@ fn together(
 ) -> Result(List(Line), NeedsPerson) {
   let answers = process.new_subject()
   let make_one = fn(call: ToolCall) {
-    let answer = sending.request(send, turn, call, whole: True)
+    let answer = send_tool.request(send, turn, call, whole: True)
     process.send(answers, #(call.id, answer))
     agent_loop.returned(call.id, "")
   }
@@ -250,7 +251,7 @@ fn together(
   let found = received(answers)
   list.try_map(calls, fn(call) {
     list.key_find(found, call.id)
-    |> result.unwrap(Failed(sending.unknown_text))
+    |> result.unwrap(Failed(send_tool.unknown_text))
     |> line
   })
 }
@@ -263,7 +264,7 @@ fn line(answer: Answer) -> Result(Line, NeedsPerson) {
   }
   case answer {
     Waiting -> Error(NeedsPerson)
-    Ready(_) | Showed(..) -> Ok(Unknown(error(sending.unknown_text)))
+    Ready(_) | Showed(..) -> Ok(Unknown(error(send_tool.unknown_text)))
     Failed(message) -> Ok(Unknown(error(message)))
     Done(content) ->
       case from_tool(content, "answer"), from_tool(content, "error") {
