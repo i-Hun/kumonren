@@ -283,6 +283,7 @@ fn prompt(
   <> memory(turn)
   <> web(turn)
   <> delegation.instructions(turn.tools, turn.delegation)
+  <> delegation.peer_rule(turn.tools)
   <> own(turn)
   <> written(turn)
 }

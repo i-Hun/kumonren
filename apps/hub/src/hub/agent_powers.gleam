@@ -15,6 +15,8 @@ pub const ask_agent = "ask_agent"
 
 pub const split_task = "split_task"
 
+pub const message_helper = "message_helper"
+
 /// Controlling background parts belongs to split_task, not a separate power
 /// that an agent can name in AGENT.md.
 pub const control_executor = "control_executor"

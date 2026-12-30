@@ -10,6 +10,7 @@ import gleam/result
 import gleam/set
 import gleam/string
 
+import hub/agent_powers
 import hub/claimed_meter
 import hub/context.{type Context, Context}
 import hub/executor_turn
@@ -190,7 +191,7 @@ pub fn for_executor(
       let without = fn(tools, names) {
         list.filter(tools, fn(tool) { !list.contains(names, tool) })
       }
-      next(without(tools, ["watch_video"]), [
+      next([agent_powers.message_helper, ..without(tools, ["watch_video"])], [
         "skills_read_only",
         ..without(personal_tools, [
           "ask_agent",
