@@ -11,7 +11,7 @@ hub() { docker compose --project-directory deploy/compose exec -T hub /app/entry
 hub() { kubectl --namespace kumonren exec -i deploy/kumonren-hub -c hub -- /app/entrypoint.sh run "$@"; }
 ```
 
-Settings: [values.yaml](../../deploy/helm/kumonren/values.yaml).
+Settings: [values.yaml](../../deploy/helm/kumonren/values.yaml). Secrets: also [Vault or OpenBao](secrets.md).
 
 | | One computer | Kubernetes |
 |---|---|---|
@@ -38,15 +38,15 @@ Use an OIDC issuer (Keycloak, Entra ID, Okta, Google, GitLab or Dex) or an OIDC 
 
 ## People and teams
 
-Administrators manage `/app/people` (auditors too) and `/app/teams`, or:
+Manage `/app/people` and `/app/teams`, or:
 
 ```sh
 hub people                          # ids, names, state
 hub enable PERSON_ID                # admit or readmit
 hub disable PERSON_ID               # revoke access and roles
-hub erase PERSON_ID                 # permanently delete content
-hub administrator PERSON_ID         # set first administrator only
-hub team ADMIN_ID TEAM PERSON_ID    # add member; create team if needed
+hub erase PERSON_ID                 # delete content for good
+hub administrator PERSON_ID         # first administrator only
+hub team ADMIN_ID TEAM PERSON_ID    # add member, create team
 hub emergency on                    # emergency.md
 hub audit                           # action log
 ```

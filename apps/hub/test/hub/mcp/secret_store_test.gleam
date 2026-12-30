@@ -18,6 +18,7 @@ import hub/support
 import mcp_hub
 import mist
 import pog
+import secret_store
 import simplifile
 
 /// A server of 2025-11-25, so that the key shows in what the gateway gets.
@@ -78,7 +79,7 @@ pub fn a_key_is_read_from_the_store_at_each_call_test() -> Nil {
     == Error(mcp_hub.CatalogBroken(
       "the key of server "
       <> name
-      <> " cannot be read: the store does not let the token of the hub read secret/data/crm",
+      <> " cannot be read: the store does not let our token read secret/data/crm",
     ))
   // A renewed token is in use without a restart.
   let assert Ok(Nil) = simplifile.write("hub-token", to: token)
@@ -95,8 +96,8 @@ pub fn the_store_has_an_address_and_a_token_or_neither_test() -> Nil {
     settings.vault(env(address, file))
     |> result.replace(Nil)
   }
-  let address = settings.store_address_name
-  let file = settings.store_token_name
+  let address = secret_store.address_name
+  let file = secret_store.token_file_name
   assert read("", "") == Ok(Nil)
   assert read("https://vault.example:8200", "/t") == Ok(Nil)
   assert read("http://127.0.0.1:8200", "/t") == Ok(Nil)
@@ -114,8 +115,8 @@ fn env(address: String, file: String) -> fn(String) -> Option(String) {
   let values =
     dict.from_list([
       #("KUMONREN_MCP_SECRET", string.repeat("s", 32)),
-      #(settings.store_address_name, address),
-      #(settings.store_token_name, file),
+      #(secret_store.address_name, address),
+      #(secret_store.token_file_name, file),
     ])
   support.reader(values)
 }

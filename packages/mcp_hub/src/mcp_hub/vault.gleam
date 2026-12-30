@@ -9,7 +9,11 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
-import mcp_hub/secret_store.{type Failure, Unfit}
+import secret_store.{Unfit}
+
+/// Why a key that stays in the secret store cannot be read.
+pub type Unread =
+  secret_store.Failure
 
 /// Opens the keys. It never appears in an error or a log.
 pub opaque type Vault {
@@ -19,7 +23,7 @@ pub opaque type Vault {
   Vault(
     key: fn() -> BitArray,
     previous: Option(fn() -> BitArray),
-    store: Option(fn(String) -> Result(String, Failure)),
+    store: Option(fn(String) -> Result(String, Unread)),
   )
 }
 
@@ -94,7 +98,7 @@ pub fn accepting(vault: Vault, previous: String) -> Result(Vault, VaultError) {
 /// Reads the keys that stay in the secret store with `store`.
 pub fn reading_from(
   vault: Vault,
-  store: fn(String) -> Result(String, Failure),
+  store: fn(String) -> Result(String, Unread),
 ) -> Vault {
   Vault(..vault, store: Some(store))
 }
@@ -110,7 +114,7 @@ pub fn stored_at(place: String) -> String {
 
 /// The shared key that the opened text means: the text itself, or what the
 /// secret store holds now at the place that it names.
-pub fn value(vault: Vault, text: String) -> Result(String, Failure) {
+pub fn value(vault: Vault, text: String) -> Result(String, Unread) {
   case text {
     "\u{1}" <> place -> from_store(vault, place)
     _ -> Ok(text)
@@ -118,7 +122,7 @@ pub fn value(vault: Vault, text: String) -> Result(String, Failure) {
 }
 
 /// Refuses what no header can carry.
-pub fn from_store(vault: Vault, place: String) -> Result(String, Failure) {
+pub fn from_store(vault: Vault, place: String) -> Result(String, Unread) {
   use read <- result.try(case vault.store {
     Some(read) -> Ok(read)
     None -> Error(Unfit("no secret store is set up"))

@@ -74,7 +74,10 @@ fn setup(
       process.send(saved, values)
       Ok(1)
     },
-    store_checked: fn(_, _) { panic as "not a Langfuse save" },
+    store_checked: fn(_, _, values) {
+      process.send(saved, values)
+      Ok(1)
+    },
     probe: fn(_) { probe },
     probe_langfuse: fn(_) { panic as "not a Langfuse check" },
     restart: fn() { process.send(restarts, Nil) },
@@ -182,6 +185,83 @@ pub fn a_chat_is_one_and_the_others_are_off_test() -> Nil {
   assert list.key_find(values, "KUMONREN_SLACK_BOT_TOKEN") == Ok("")
   assert flow.save_chat(setup, draft.Telegram(None))
     == Error(flow.Invalid("KUMONREN_TELEGRAM_TOKEN"))
+}
+
+pub fn a_credential_that_is_not_typed_keeps_its_source_test() -> Nil {
+  let saved = process.new_subject()
+  let environment_with = fn(token) {
+    environment.over(
+      dict.from_list([#("KUMONREN_TELEGRAM_TOKEN", token)]),
+      setup_support.settings(),
+    )
+  }
+  let setup =
+    flow.Setup(
+      ..setup(Ok(Nil), saved, process.new_subject()),
+      environment: environment_with("1:first"),
+    )
+  assert flow.save_chat(setup, draft.Telegram(None)) == Ok(1)
+  let assert Ok(values) = process.receive(saved, 0)
+  assert list.key_find(values, "KUMONREN_TELEGRAM_TOKEN") == Error(Nil)
+  assert list.key_find(values, "KUMONREN_SLACK_BOT_TOKEN") == Ok("")
+  let effective =
+    environment.effective(dict.from_list(values), environment_with("1:rotated"))
+  assert effective("KUMONREN_TELEGRAM_TOKEN") == Some("1:rotated")
+}
+
+pub fn a_chat_is_not_saved_over_another_save_test() -> Nil {
+  let saved = process.new_subject()
+  let setup =
+    flow.Setup(
+      ..setup(Ok(Nil), saved, process.new_subject()),
+      load: fn() { Ok(flow.Stored(dict.new(), 7, 7)) },
+      store_checked: fn(revision, _, _) {
+        assert revision == 7
+        Error(flow.StoreChanged)
+      },
+    )
+  assert flow.save_chat(setup, draft.Telegram(Some("1:abc")))
+    == Error(flow.Changed)
+  assert process.receive(saved, 0) == Error(Nil)
+}
+
+/// A token that is not typed goes only where its own source says.
+pub fn an_inherited_mattermost_pair_keeps_its_source_test() -> Nil {
+  let saved = process.new_subject()
+  let environment_with = fn(url, token) {
+    environment.over(
+      dict.from_list([
+        #("KUMONREN_MATTERMOST_URL", url),
+        #("KUMONREN_MATTERMOST_TOKEN", token),
+      ]),
+      setup_support.settings(),
+    )
+  }
+  let setup =
+    flow.Setup(
+      ..setup(Ok(Nil), saved, process.new_subject()),
+      environment: environment_with("https://one.example", "first"),
+      load: fn() {
+        let values = [#("KUMONREN_MATTERMOST_URL", "https://one.example")]
+        Ok(flow.Stored(dict.from_list(values), 1, 1))
+      },
+      store_checked: fn(_, replaced, values) {
+        assert replaced == ["KUMONREN_MATTERMOST_URL"]
+        process.send(saved, values)
+        Ok(2)
+      },
+    )
+  assert flow.save_chat(setup, draft.Mattermost("https://one.example", None))
+    == Ok(2)
+  let assert Ok(values) = process.receive(saved, 0)
+  assert list.key_find(values, "KUMONREN_MATTERMOST_URL") == Error(Nil)
+  let effective =
+    environment.effective(
+      dict.from_list(values),
+      environment_with("https://two.example", "second"),
+    )
+  assert effective("KUMONREN_MATTERMOST_URL") == Some("https://two.example")
+  assert effective("KUMONREN_MATTERMOST_TOKEN") == Some("second")
 }
 
 pub fn what_is_read_holds_no_secret_test() -> Nil {

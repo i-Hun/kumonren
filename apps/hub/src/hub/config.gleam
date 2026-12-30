@@ -4,9 +4,11 @@ import airflow
 import approvals
 import envoy
 import gleam/bool
+import gleam/dict.{type Dict}
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/pair
 import gleam/result
 import gleam/string
 import hub/airflow_setting
@@ -35,6 +37,7 @@ import hub/webhook/settings as webhook_settings
 import identity
 import models
 import objects
+import secret_store
 import turn_progress
 import usage
 import webhooks
@@ -86,6 +89,8 @@ pub type Config {
     audit_url: Option(String),
     bind: String,
     port: Int,
+    /// The environment of the process, with what the secret store holds.
+    setting: Get,
   )
 }
 
@@ -95,6 +100,8 @@ pub type ConfigError {
   Invalid(name: String)
   TooLow(name: String, needed: Int)
   Served(name: String)
+  /// The setting names a place in the secret store, which did not give it.
+  NotRead(secret_store.NotRead)
   TraceDestinationConflict
 }
 
@@ -117,16 +124,35 @@ type Get =
 
 /// Offline commands need no service credentials or current model settings.
 pub fn command_database() -> Result(String, ConfigError) {
-  required(environment, "DATABASE_URL")
+  let needed = fn(name, _) {
+    name == "DATABASE_URL" || string.starts_with(name, "KUMONREN_VAULT_")
+  }
+  use get <- result.try(resolved(dict.filter(envoy.all(), needed)))
+  required(get, "DATABASE_URL")
 }
 
-/// Reads what a command needs beside the database, with the reader of its module.
+/// Reads settings that are no secrets, with the reader of their module.
 pub fn command_setting(read: fn(Get) -> value) -> value {
-  read(environment)
+  read(fn(name) { envoy.get(name) |> option.from_result })
 }
 
-fn environment(name: String) -> Option(String) {
-  envoy.get(name) |> option.from_result
+/// The environment, with the values that stay in the secret store of the company
+/// read from there.
+pub fn settings() -> Result(Get, ConfigError) {
+  resolved(envoy.all())
+}
+
+/// For a command that reads a few settings and no others.
+pub fn variables() -> Dict(String, String) {
+  envoy.all()
+}
+
+fn resolved(environment: Dict(String, String)) -> Result(Get, ConfigError) {
+  objects_setting.one_record(environment)
+  |> result.try(fn(_) {
+    secret_store.settings(environment, apart: objects_setting.connections())
+  })
+  |> result.map_error(NotRead)
 }
 
 fn problem(problem: company.Problem) -> ConfigError {
@@ -135,11 +161,6 @@ fn problem(problem: company.Problem) -> ConfigError {
     company.Invalid(name:) -> Invalid(name:)
     company.Served(name:) -> Served(name:)
   }
-}
-
-/// Reads the environment of the process.
-pub fn load() -> Result(Config, ConfigError) {
-  read(environment)
 }
 
 /// Gives the first setting that is missing or wrong.
@@ -237,8 +258,17 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use media <- result.try(media.read(get, secrets) |> result.map_error(problem))
   use budget_micro <- result.try(money(get, "KUMONREN_BUDGET_MICRO"))
   use _ <- result.try(limits(first, "KUMONREN_", budget_micro))
-  let others = additional_models(get, secrets, first.model, budget_micro)
-  use additional_models <- result.try(others)
+  use others <- result.try(
+    model_setting.others(get, first.model, secrets)
+    |> result.map_error(problem),
+  )
+  use _ <- result.try(
+    list.try_each(others, fn(other) { limits(other.1, other.0, budget_micro) }),
+  )
+  use additional_models <- result.try(
+    model_setting.spare(get, first.model, list.map(others, pair.second))
+    |> result.map_error(problem),
+  )
   use report_files <- result.try(
     reports.pair(get, "KUMONREN_REPORT_A", "KUMONREN_REPORT_B")
     |> result.map_error(fn(problem) {
@@ -302,6 +332,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     skill_hosts:,
     bind: get("BIND") |> option.unwrap("127.0.0.1"),
     port:,
+    setting: get,
   )
 }
 
@@ -323,37 +354,6 @@ fn money(get: Get, name: String) -> Result(Int, ConfigError) {
     Ok(number) if number > 0 && number <= usage.max_micro -> Ok(number)
     _ -> Error(Invalid(name))
   }
-}
-
-fn additional_models(
-  get: Get,
-  secrets: List(String),
-  first: String,
-  budget_micro: Int,
-) -> Result(List(Model), ConfigError) {
-  use prefixes <- result.try(
-    model_setting.additional_prefixes(fn(name) {
-      get(name) |> option.unwrap("")
-    })
-    |> result.map_error(problem),
-  )
-  list.try_fold(prefixes, [], fn(others, prefix) {
-    use model <- result.try(
-      model_setting.additional(get, prefix, secrets)
-      |> result.map_error(problem),
-    )
-    use <- bool.guard(
-      model.model == first
-        || list.any(others, fn(other: Model) { other.model == model.model }),
-      Error(Invalid(prefix <> "MODEL")),
-    )
-    use _ <- result.map(limits(model, prefix, budget_micro))
-    [model, ..others]
-  })
-  |> result.try(fn(models) {
-    model_setting.spare(get, first, models) |> result.map_error(problem)
-  })
-  |> result.map(list.reverse)
 }
 
 fn limits(
@@ -393,6 +393,7 @@ pub fn describe(error: ConfigError) -> String {
       <> int.to_string(needed)
       <> " microdollars"
     Served(name:) -> name <> " is a path that the hub already serves"
+    NotRead(failure) -> secret_store.not_read_to_string(failure)
     TraceDestinationConflict -> traces_settings.conflict_help
   }
 }

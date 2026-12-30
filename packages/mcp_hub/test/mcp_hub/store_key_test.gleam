@@ -2,19 +2,16 @@
 
 import gleam/bit_array
 import gleam/erlang/process
-import gleam/list
 import gleam/option.{type Option, Some}
 import gleam/result
 import gleam/string
 import mcp_hub
 import mcp_hub/catalog_support
 import mcp_hub/ports
-import mcp_hub/secret_store.{Away, Unfit}
-import mcp_hub/secret_store/http
 import mcp_hub/server_key
 import mcp_hub/vault.{type Sealed, Sealed}
 import mcp_vault
-import simplifile
+import secret_store.{Away, Unfit}
 
 const mail = "http://mail:8080/mcp"
 
@@ -188,52 +185,4 @@ fn holds(bytes: BitArray, text: String) -> Bool {
     _, <<_, rest:bits>> -> holds(rest, text)
     _, _ -> False
   }
-}
-
-pub fn a_place_is_a_path_of_the_engine_and_a_field_test() -> Nil {
-  assert secret_store.place("secret/data/crm/prod#api_key")
-    == Ok(secret_store.Place("secret/data/crm/prod", "api_key"))
-  assert secret_store.place("kv/team/data/crm#token")
-    == Ok(secret_store.Place("kv/team/data/crm", "token"))
-  use wrong <- list.each([
-    "", "secret/data/crm", "secret/data/crm#", "secret/crm#token",
-    "data/crm#token", "/secret/data/crm#token", "secret/data/crm/#token",
-    "secret/data/../sys#token", "secret/data/crm?version=1#token",
-    "secret/data/a b#token", "secret/data/crm#a#b",
-  ])
-  let assert Error(Unfit(_)) = secret_store.place(wrong)
-  Nil
-}
-
-fn answer(status: Int, body: String) -> Result(String, secret_store.Failure) {
-  http.read(status, <<body:utf8>>, "secret/data/crm", "token")
-}
-
-pub fn an_answer_of_the_store_is_a_key_a_wait_or_a_fault_test() -> Nil {
-  assert answer(200, "{\"data\":{\"data\":{\"token\":\"k\"}}}") == Ok("k")
-  use status <- list.each([408, 429, 500, 502, 503])
-  assert answer(status, "") == Error(Away)
-}
-
-pub fn a_fault_repeats_nothing_of_the_answer_test() -> Nil {
-  assert answer(200, "{\"data\":{\"data\":{\"other\":\"s3cret\"}}}")
-    == Error(Unfit("secret/data/crm has no text field token"))
-  assert answer(404, "{\"errors\":[]}")
-    == Error(Unfit("there is no secret at secret/data/crm, or it was deleted"))
-  assert answer(403, "s3cret")
-    == Error(Unfit(
-      "the store does not let the token of the hub read secret/data/crm",
-    ))
-  assert answer(307, "")
-    == Error(Unfit("the store answers 307 for secret/data/crm"))
-}
-
-pub fn no_answer_is_a_wait_and_no_token_is_a_fault_test() -> Nil {
-  let file = "/tmp/kumonren-store-token-test"
-  let assert Ok(Nil) = simplifile.write("t\n", to: file)
-  let read = http.reader("http://127.0.0.1:1", file)
-  assert read(place) == Error(Away)
-  let assert Ok(Nil) = simplifile.delete(file)
-  assert read(place)
-    == Error(Unfit("the file with the token of the hub holds none"))
 }

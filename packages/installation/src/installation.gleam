@@ -63,12 +63,14 @@ pub fn save_if_current(
   database: pog.Connection,
   seals: Seals,
   revision revision: Int,
+  replaced replaced: List(String),
   values values: List(#(String, String)),
 ) -> Result(Int, Failure) {
   use rows <- result.try(
-    save_handler.prepare(seals, [], values) |> result.map_error(save_failure),
+    save_handler.prepare(seals, replaced, values)
+    |> result.map_error(save_failure),
   )
-  save_postgres.write_if_current(database, revision, rows)
+  save_postgres.write_if_current(database, revision, replaced, rows)
   |> result.map_error(store_failure)
 }
 
