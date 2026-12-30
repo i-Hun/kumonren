@@ -8,6 +8,7 @@ import installation/load/handler as load_handler
 import installation/load/postgres as load_postgres
 import installation/ports
 import installation/save/handler as save_handler
+import installation/save/postgres as save_postgres
 import pog
 
 /// The vault of the caller.
@@ -34,6 +35,7 @@ pub type Failure {
   NotSealed
   NotOpened
   Unavailable
+  Changed
   Broken(detail: String)
 }
 
@@ -53,13 +55,29 @@ pub fn save(
   values values: List(#(String, String)),
 ) -> Result(Int, Failure) {
   save_handler.handle(database, seals, replaced, values)
-  |> result.map_error(fn(failure) {
-    case failure {
-      save_handler.NotAllowed(name) -> NotAllowed(name)
-      save_handler.NotSealed -> NotSealed
-      save_handler.NotStored(error) -> store_failure(error)
-    }
-  })
+  |> result.map_error(save_failure)
+}
+
+/// Saves only against the revision observed before checking the new settings.
+pub fn save_if_current(
+  database: pog.Connection,
+  seals: Seals,
+  revision revision: Int,
+  values values: List(#(String, String)),
+) -> Result(Int, Failure) {
+  use rows <- result.try(
+    save_handler.prepare(seals, [], values) |> result.map_error(save_failure),
+  )
+  save_postgres.write_if_current(database, revision, rows)
+  |> result.map_error(store_failure)
+}
+
+fn save_failure(failure: save_handler.Failure) -> Failure {
+  case failure {
+    save_handler.NotAllowed(name) -> NotAllowed(name)
+    save_handler.NotSealed -> NotSealed
+    save_handler.NotStored(error) -> store_failure(error)
+  }
 }
 
 pub fn load(database: pog.Connection, seals: Seals) -> Result(Stored, Failure) {
@@ -96,6 +114,7 @@ pub fn keep_latest(
 fn store_failure(error: ports.StoreError) -> Failure {
   case error {
     ports.Unavailable -> Unavailable
+    ports.Changed -> Changed
     ports.Broken(detail) -> Broken(detail)
   }
 }

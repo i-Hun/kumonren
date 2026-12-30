@@ -69,6 +69,65 @@ pub fn save_replace_and_apply_test() -> Nil {
   assert load().applied < second
   assert installation.mark_applied(database, second) == Ok(Nil)
   assert load().applied == second
+  // Only one check made against this revision can change it.
+  let langfuse = fn(value) {
+    [
+      #("KUMONREN_LANGFUSE_URL", "https://traces.example.test"),
+      #("KUMONREN_LANGFUSE_PUBLIC_KEY", "pk-" <> value),
+      #("KUMONREN_LANGFUSE_SECRET_KEY", "sk-" <> value),
+    ]
+  }
+  let compare = fn(value) {
+    installation.save_if_current(
+      database,
+      seals(),
+      revision: second,
+      values: langfuse(value),
+    )
+  }
+  let compared = process.new_subject()
+  list.each(["candidate-1", "candidate-2"], fn(value) {
+    process.spawn(fn() { process.send(compared, #(value, compare(value))) })
+  })
+  let outcomes =
+    list.map([1, 2], fn(_) {
+      let assert Ok(outcome) = process.receive(compared, 5000)
+      outcome
+    })
+  let third = second + 1
+  let assert [winner] =
+    list.filter_map(outcomes, fn(pair) {
+      case pair.1 {
+        Ok(revision) if revision == third -> Ok(pair.0)
+        _ -> Error(Nil)
+      }
+    })
+  assert list.count(outcomes, fn(pair) { pair.1 == Error(installation.Changed) })
+    == 1
+  assert load().values
+    == dict.from_list([#("KUMONREN_MODEL", "b"), ..langfuse(winner)])
+  assert load().revision == third
+  let without_key =
+    installation.seals(
+      seal: fn(_, _) { Error(installation.unsealable) },
+      open: fn(_, _) { Error(installation.unsealable) },
+    )
+  assert installation.load(database, without_key)
+    == Error(installation.NotOpened)
+  // Disabling keeps explicit blank rows, not missing rows that would inherit
+  // credentials from the environment.
+  let disabled = list.map(langfuse(winner), fn(entry) { #(entry.0, "") })
+  assert installation.save_if_current(
+      database,
+      seals(),
+      revision: third,
+      values: disabled,
+    )
+    == Ok(third + 1)
+  assert compare(winner) == Error(installation.Changed)
+  let assert Ok(after_disable) = installation.load(database, without_key)
+  assert after_disable.values
+    == dict.from_list([#("KUMONREN_MODEL", "b"), ..disabled])
   // Saves at the same time each get their own revision.
   let done = process.new_subject()
   list.each([1, 2, 3, 4], fn(_) {

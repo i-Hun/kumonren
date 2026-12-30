@@ -16,5 +16,6 @@ pub type Seals {
 
 pub type StoreError {
   Unavailable
+  Changed
   Broken(detail: String)
 }

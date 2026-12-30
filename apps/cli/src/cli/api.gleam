@@ -21,6 +21,8 @@ pub type Operation {
   CheckModel
   SaveModel
   SaveChat
+  SaveLangfuse
+  DisableLangfuse
   SignOut
   MachineClaim
   MachineComplete
@@ -51,8 +53,8 @@ pub fn method(operation: Operation) -> Method {
     | AnswerQuestion(..)
     | MachineClaim
     | MachineComplete -> Post
-    SaveModel | SaveChat -> Put
-    SignOut -> Delete
+    SaveModel | SaveChat | SaveLangfuse -> Put
+    DisableLangfuse | SignOut -> Delete
   }
 }
 
@@ -66,6 +68,7 @@ pub fn template(operation: Operation) -> String {
     CheckModel -> "/api/v1/setup/check"
     SaveModel -> "/api/v1/setup/model"
     SaveChat -> "/api/v1/setup/chat"
+    SaveLangfuse | DisableLangfuse -> "/api/v1/setup/langfuse"
     SignOut -> "/api/v1/browser-session"
     MachineClaim -> "/api/v1/machine/claim"
     MachineComplete -> "/api/v1/machine/complete"
@@ -100,6 +103,8 @@ pub fn path(operation: Operation) -> String {
     | CheckModel
     | SaveModel
     | SaveChat
+    | SaveLangfuse
+    | DisableLangfuse
     | SignOut
     | Spend
     | Conversations(None)

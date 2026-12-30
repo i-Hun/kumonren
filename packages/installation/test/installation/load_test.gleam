@@ -30,6 +30,31 @@ pub fn a_value_of_another_secret_fails_the_whole_load_test() -> Nil {
   assert handler.opened_values(seals(), rows) == Error(handler.NotOpened)
 }
 
+pub fn langfuse_project_keys_are_opened_for_effective_hub_settings_test() -> Nil {
+  let url = "KUMONREN_LANGFUSE_URL"
+  let public = "KUMONREN_LANGFUSE_PUBLIC_KEY"
+  let secret = "KUMONREN_LANGFUSE_SECRET_KEY"
+  let rows = [
+    Row(url, "https://langfuse.internal", False),
+    Row(public, public, True),
+    Row(secret, secret, True),
+  ]
+  let seals =
+    Seals(..seals(), open: fn(name, value) {
+      case name == value {
+        True -> Ok("opened-" <> name)
+        False -> Error(ports.Unsealable)
+      }
+    })
+  let assert Ok(values) = handler.opened_values(seals, rows)
+  assert values
+    == dict.from_list([
+      #(url, "https://langfuse.internal"),
+      #(public, "opened-" <> public),
+      #(secret, "opened-" <> secret),
+    ])
+}
+
 pub fn a_stored_name_outside_the_list_is_ignored_test() -> Nil {
   let rows = [Row("DATABASE_URL", "x", False)]
   assert handler.opened_values(seals(), rows) == Ok(dict.new())
