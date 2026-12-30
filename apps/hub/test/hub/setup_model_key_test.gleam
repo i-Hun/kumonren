@@ -85,3 +85,13 @@ pub fn a_stored_key_stays_with_its_stored_address_test() -> Nil {
   let assert Ok(#([], values)) = process.receive(saved, 0)
   assert list.key_find(values, "KUMONREN_MODEL_URL") == Ok(other)
 }
+
+pub fn a_model_is_not_saved_over_another_save_test() -> Nil {
+  let saved = process.new_subject()
+  let changed =
+    flow.Setup(..setup([], saved), store_checked: fn(revision, _, _) {
+      assert revision == 1
+      Error(flow.StoreChanged)
+    })
+  assert flow.save_model(changed, wanted(address)) == Error(flow.Changed)
+}
