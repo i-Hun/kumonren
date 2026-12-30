@@ -37,15 +37,15 @@ ask() { # SESSION QUESTION [REQUEST_KEY]
 latest() { hub_api '' | jq -ce '.messages[-1].turn'; }
 wait_turn() { # STATE DEADLINE
   local state
-  while (( SECONDS < $2 )); do
+  while :; do
     turn=$(latest)
     state=$(jq -r .state <<<"$turn")
     [[ $state != "$1" ]] || return 0
     [[ $state == running || $state == stopping ]] ||
       fail 'unexpected turn state' "$session: expected $1, got $turn"
+    (( SECONDS < $2 )) || fail 'turn state timed out' "$session: timed out waiting for $1"
     sleep 1
   done
-  fail 'turn state timed out' "$session: timed out waiting for $1"
 }
 answered() { # QUESTION [DEADLINE]
   local matches

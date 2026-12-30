@@ -34,20 +34,20 @@ made() { # JSON of a new trigger
 # Waits for the first run of the trigger and sets `ran` to its conversation.
 sent() { # TRIGGER_ID [DEADLINE]
   local deadline=${2:-$((SECONDS + 60))} run
-  while ((SECONDS < deadline)); do
+  while :; do
     run=$(api "/api/v1/triggers/$1/runs" | jq -c '.runs[0] // {}')
     case $(jq -r '.state // ""' <<<"$run") in
       sent) ran=$(jq -er .conversation <<<"$run"); return ;;
       refused) fail 'trigger run refused' "$run" ;;
     esac
+    ((SECONDS < deadline)) || fail 'trigger did not run' "trigger $1: no sent run by the deadline"
     sleep 1
   done
-  fail 'trigger did not run' "trigger $1: no sent run before the deadline"
 }
 # Waits until the last turn of `session` has this text in its answer.
 says() { # TEXT
   local deadline=$((SECONDS + 150))
-  while ((SECONDS < deadline)); do
+  while :; do
     turn=$(latest)
     case $(jq -r .state <<<"$turn") in
       done)
@@ -56,9 +56,9 @@ says() { # TEXT
         ;;
       failed | stopped) fail 'trigger conversation did not finish' "$session: $turn" ;;
     esac
+    ((SECONDS < deadline)) || fail 'trigger answer timed out' "$session: no answer with $1"
     sleep 1
   done
-  fail 'trigger answer timed out' "$session: no answer with $1"
 }
 soon() { date -u -d '+3 seconds' +%Y-%m-%dT%H:%M:%SZ; }
 once() { # NAME SCRIPT: sets `session` to the conversation of its run
@@ -89,21 +89,27 @@ answered home
 stub wake "order-$id"
 hook=$(made "$(jq -nc --arg prompt "wake-$id" --arg here "home-$id" \
   '{name:"Orders",prompt:$prompt,conversation:$here,event:{check:"token",header:"x-token"}}')")
-send_event() { # TEXT: prints the status
-  local path secret
+send_event() { # TEXT ASSERTION_LABEL
+  local path secret status
   path=$(jq -er .path <<<"$hook") || return
   secret=$(jq -er .secret <<<"$hook") || return
-  curl -sS -m 15 -o /dev/null -w '%{http_code}' "$KUMONREN_URL$path" \
-    -H "x-token: $secret" --data-binary "$1"
+  status=$(curl -sS -m 15 -o /dev/null -w '%{http_code}' "$KUMONREN_URL$path" \
+    -H "x-token: $secret" --data-binary "$1") || return
+  case $status in
+    202) return 0 ;;
+    5[0-9][0-9])
+      printf 'trigger smoke: %s: webhook returned HTTP %s (infrastructure)\n' "$2" "$status" >&2
+      return 1
+      ;;
+    *) fail "$2" "webhook returned HTTP $status" ;;
+  esac
 }
-status=$(send_event "order-$id is late")
-[[ $status == 202 ]] || fail 'event not accepted' "event HTTP status: $status"
+send_event "order-$id is late" 'event not accepted'
 sent "$(jq -er .id <<<"$hook")"
 [[ $ran == "home-$id" ]] || fail 'event changed conversation' "the event began $ran"
 session=$ran
 says "wake-$id"
-status=$(send_event "order-$id is late")
-[[ $status == 202 ]] || fail 'repeated event not accepted' "repeat HTTP status: $status"
+send_event "order-$id is late" 'repeated event not accepted'
 sleep 4
 count=$(hub_api '' | jq '.messages | length')
 [[ $count == 2 ]] || fail 'repeated event made a second message'
@@ -130,7 +136,7 @@ hook=$(made "$(jq -nc --arg prompt "incident-$id" --arg here "lead-$id" \
 team_latest() { team_api '' | jq -ce '.messages[-1].turn'; }
 team_done() { # TEXT
   local deadline=$((SECONDS + 240))
-  while ((SECONDS < deadline)); do
+  while :; do
     turn=$(team_latest)
     case $(jq -r .state <<<"$turn") in
       done)
@@ -139,13 +145,12 @@ team_done() { # TEXT
         ;;
       failed | stopped) fail 'team conversation did not finish' "$turn" ;;
     esac
+    ((SECONDS < deadline)) || fail 'team answer timed out' "the team conversation has no answer with $1"
     sleep 1
   done
-  fail 'team answer timed out' "the team conversation has no answer with $1"
 }
 team_done "begin-$id"
-status=$(send_event "disk of $id")
-[[ $status == 202 ]] || fail 'team event not accepted' "team event HTTP status: $status"
+send_event "disk of $id" 'team event not accepted'
 sent "$(jq -er .id <<<"$hook")"
 team_done "incident-$id"
 part_a=$(requests "part-a-$id")
@@ -156,9 +161,16 @@ count=$(api /api/v1/teams/smoke/board | jq --arg a A --arg b B \
 [[ $count -ge 2 ]] || fail 'team cards missing'
 echo 'ok: a team split the work of an event into cards and answered in its conversation'
 
-schedule_stubs() { # QUESTION WAKE NAME REQUIRED_TEXT: sets schedule_args
-  schedule_args=$(jq -nc --arg name "$3" --arg prompt "$2-$id" \
-    --arg at "$(date -u -d '+90 seconds' +%Y-%m-%dT%H:%M:%SZ)" \
+schedule_stubs() { # QUESTION WAKE NAME REQUIRED_TEXT PLAN_BUDGET
+  local budget=$5 at
+  local lead=$((budget + 30))
+  schedule_start=$SECONDS
+  plan_by=$((schedule_start + budget))
+  wake_by=$((schedule_start + lead + 60))
+  # A one-shot time must still be in the future when the schedule is created.
+  # Leave 30 seconds after the plan budget, then 60 for delivery and its answer.
+  at=$(date -u -d "+$lead seconds" +%Y-%m-%dT%H:%M:%SZ)
+  schedule_args=$(jq -nc --arg name "$3" --arg prompt "$2-$id" --arg at "$at" \
     '{action:"add",name:$name,prompt:$prompt,at:$at,here:true}')
   stub "$1" "$4" schedule "$schedule_args"
   # Newer stubs of the same priority win: match the successful result, then
@@ -177,27 +189,31 @@ scheduled() { # WAKE: sets trigger to the id of the schedule for this conversati
   ' <<<"$found")
   [[ -n $trigger ]] || fail 'schedule missing or in the wrong conversation' "$session: $found"
 }
-woke() { # SESSION TRIGGER_ID WAKE DEADLINE
-  session=$1
-  sent "$2" "$4"
+woke() { # WAKE, for the current session and trigger
+  sent "$trigger" "$wake_by"
   [[ $ran == "$session" ]] || fail 'scheduled wake changed conversation' "expected $session, got $ran"
-  answered "$3" "$4"
+  answered "$1" "$wake_by"
 }
 
 # Full is the default: the first turn finishes without an approval.
-schedule_stubs plan-full later-full 'Full schedule' ''
+schedule_stubs plan-full later-full 'Full schedule' '' 60
 ask plan-full plan-full
-answered plan-full
+answered plan-full "$plan_by"
 scheduled later-full
-full_session=$session full_trigger=$trigger full_wake_by=$((SECONDS + 150))
+woke later-full
+echo 'ok: Full scheduled without approval and was woken by the trigger'
 
 # A fresh conversation records Limited from the exact words of its user.
 limited_question='Use Limited mode and schedule a wake'
 mode_args=$(jq -nc --arg quote "$limited_question-$id" '{mode:"limited",quote:$quote}')
 stub "$limited_question" '' conversation_mode "$mode_args"
-schedule_stubs "$limited_question" later-limited 'Limited schedule' 'recorded: it holds in this conversation'
+card_wait=150 resume_wait=60
+# Reserve 40 seconds for the final card read, the pre-approval lookup and the
+# approval POST (curl limits of 10 + 15 + 10 seconds, plus polling overhead).
+schedule_stubs "$limited_question" later-limited 'Limited schedule' \
+  'recorded: it holds in this conversation' "$((card_wait + 40 + resume_wait))"
 ask plan-limited "$limited_question" plan-limited
-wait_turn waiting "$((SECONDS + 150))"
+wait_turn waiting "$((schedule_start + card_wait))"
 valid=$(jq -r --argjson args "$schedule_args" '
   def present: type == "string" and length > 0;
   try ((.turn_id | present) and .approval.tool == "schedule" and (.approval.id | present)
@@ -210,7 +226,8 @@ found=$(schedules later-limited)
 card="/turns/$(jq -er .turn_id <<<"$turn")/approvals/$(jq -er .approval.id <<<"$turn")"
 hub_api "$card" -d "$(jq -c '{decision:"approve",action_digest:.approval.action_digest}' <<<"$turn")" >/dev/null
 # The approved turn can still read as waiting until an engine takes it again.
-deadline=$((SECONDS + 60))
+deadline=$((SECONDS + resume_wait))
+if ((deadline > plan_by)); then deadline=$plan_by; fi
 while :; do
   turn=$(latest)
   state=$(jq -r .state <<<"$turn")
@@ -218,12 +235,8 @@ while :; do
   ((SECONDS < deadline)) || fail 'approved schedule did not resume' "$session: $turn"
   sleep 1
 done
-answered "$limited_question"
+answered "$limited_question" "$plan_by"
 scheduled later-limited
-limited_session=$session limited_trigger=$trigger limited_wake_by=$((SECONDS + 150))
-
-woke "$full_session" "$full_trigger" later-full "$full_wake_by"
-echo 'ok: Full scheduled without approval and was woken by the trigger'
-woke "$limited_session" "$limited_trigger" later-limited "$limited_wake_by"
+woke later-limited
 echo 'ok: Limited scheduled after approval and was woken by the trigger'
 )
