@@ -13,6 +13,7 @@ import hub/api_caller
 import hub/api_session_support.{type Browser, Browser}
 import hub/company_people
 import hub/context.{type Context, Context}
+import hub/cookies
 import hub/emergency
 import hub/operator
 import hub/router
@@ -185,11 +186,12 @@ pub fn a_later_grant_brings_back_no_session_test() -> Nil {
   let assert Ok(late) = people.sign_in_local(context.people)
   let assert Ok(Nil) =
     person_sessions.bind(context.database, cookie: late.cookie, grant: first)
-  let late = Browser(cookie_name <> late.cookie, "")
+  let late = Browser(cookie_name <> cookies.value(late.cookie), "")
   assert me(context, late).0 == 401
   // And one under no grant opens nothing either.
   let assert Ok(unbound) = people.sign_in_local(context.people)
-  assert me(context, Browser(cookie_name <> unbound.cookie, "")).0 == 401
+  let unbound = Browser(cookie_name <> cookies.value(unbound.cookie), "")
+  assert me(context, unbound).0 == 401
   assert me(context, entered(context)).0 == 200
   switch(context, False)
 }
