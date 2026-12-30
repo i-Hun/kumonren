@@ -108,7 +108,6 @@ pub type Ending {
   EndedStopped
 }
 
-/// Only a waiting message can still be cancelled or moved.
 pub type Entry {
   Entry(
     sequence: Int,
@@ -117,6 +116,11 @@ pub type Entry {
     correction: Option(Correction),
     waiting: Bool,
     undone: Bool,
+    /// Some for copied text, which may have a public reply but never a turn.
+    copied: Option(Option(String)),
+    /// A copied message consisting only of attachments that were not copied.
+    copied_attachment: Bool,
+    answer_at: Option(Int),
   )
 }
 
@@ -489,7 +493,6 @@ pub fn close_stopped(store: TurnStore) -> Result(Option(String), Refusal) {
   close_handler.handle(store) |> result.map_error(refused)
 }
 
-/// Successful exchanges before this turn, oldest ones summarized.
 pub const prior_exchanges = conversation.read
 
 /// The done turn of the session that ran before this one.
@@ -517,7 +520,6 @@ pub type Load =
 
 pub const measures = measure_postgres.reads
 
-/// Only the session owner may see the private draft in `Done`.
 pub fn read_session(
   store: TurnStore,
   session_id session_id: String,
@@ -538,19 +540,17 @@ pub fn read_turn(
 }
 
 fn domain_entry_to_public(row: domain.Entry) -> Entry {
+  let domain.Entry(sequence: seq, text:, turn:, waiting:, undone:, ..) = row
+  let domain.Entry(copied: copy, copied_attachment: file, ..) = row
   let turn =
-    option.map(row.turn, fn(t) {
-      Turn(t.turn_id, domain_state_to_public(t.state))
-    })
-  let correction =
-    option.map(row.correction, fn(correction) {
-      case correction {
-        domain.AlreadyRead -> Read
-        domain.NotYetRead -> Unread
-        domain.Cancelled -> Cancelled
-      }
-    })
-  Entry(row.sequence, row.text, turn, correction, row.waiting, row.undone)
+    option.map(turn, fn(t) { Turn(t.turn_id, domain_state_to_public(t.state)) })
+  let heard = case row.correction {
+    option.Some(domain.AlreadyRead) -> option.Some(Read)
+    option.Some(domain.NotYetRead) -> option.Some(Unread)
+    option.Some(domain.Cancelled) -> option.Some(Cancelled)
+    option.None -> option.None
+  }
+  Entry(seq, text, turn, heard, waiting, undone, copy, file, row.answer_at)
 }
 
 pub fn domain_state_to_public(state: domain.State) -> State {

@@ -37,11 +37,13 @@ pub fn exchanges(past: List(#(Int, List(String), String))) -> List(Line) {
   list.index_map(past, fn(exchange, index) {
     let #(_, asked, answer) = exchange
     let sequence = index + 1
-    list.fold_right(
-      asked,
-      [Line(sequence, ModelReply(answer, "", []))],
-      fn(lines, text) { [Line(sequence, User(text)), ..lines] },
-    )
+    let reply = case answer {
+      "" -> []
+      _ -> [Line(sequence, ModelReply(answer, "", []))]
+    }
+    list.fold_right(asked, reply, fn(lines, text) {
+      [Line(sequence, User(text)), ..lines]
+    })
   })
   |> list.flatten
 }
