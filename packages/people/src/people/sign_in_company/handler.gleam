@@ -4,18 +4,24 @@ import gleam/bool
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import people/attempt.{type Attempt}
-import people/domain.{type Door, type Person}
+import people/domain.{type Admission, type Person}
 import people/ports
 import people/secret.{type Secret}
 
 /// `person_id` is used only when the person is new.
 pub type Command {
-  Command(
-    attempt: Attempt,
-    state: String,
-    code: String,
+  Command(attempt: Attempt, state: String, code: String, person_id: String)
+}
+
+/// A fresh answer from the provider, before a person or session is written.
+pub type Prepared {
+  Prepared(
     person_id: String,
-    door: Door,
+    issuer: String,
+    subject: String,
+    name: String,
+    verified_email: Option(String),
+    session: ports.NewSession,
   )
 }
 
@@ -31,13 +37,13 @@ pub type Refusal {
 
 /// The attempt is spent before the code is, so a repeated request never reaches
 /// the provider.
-pub fn handle(
+pub fn prepare(
   store: ports.Store,
   provider: ports.Provider,
   secret: Secret,
   command: Command,
-) -> Result(Person, Refusal) {
-  let Command(attempt:, state:, code:, person_id:, door:) = command
+) -> Result(Prepared, Refusal) {
+  let Command(attempt:, state:, code:, person_id:) = command
   use <- bool.guard(
     !secret.same(state, attempt.state(attempt)),
     Error(NotYours),
@@ -49,17 +55,32 @@ pub fn handle(
   use confirmed <- result.try(
     provider.exchange(code, attempt) |> result.map_error(Provider),
   )
-  let ports.Confirmed(subject:, name:, refresh_token:) = confirmed
+  let ports.Confirmed(subject:, name:, verified_email:, refresh_token:) =
+    confirmed
   use refresh_token <- result.try(sealed(secret, refresh_token))
+  // Everyone else locks a person first and their sessions second, so reap old
+  // sessions before the transaction that writes this person starts.
+  use _ <- result.map(
+    store.forget_expired_sessions() |> result.map_error(Store),
+  )
+  Prepared(
+    person_id:,
+    issuer: provider.issuer,
+    subject:,
+    name: domain.shown_name(name, subject),
+    verified_email:,
+    session: ports.NewSession(id: secret.digest(secret), refresh_token:),
+  )
+}
+
+pub fn start(
+  store: ports.Store,
+  prepared: Prepared,
+  admission: Admission,
+) -> Result(Person, Refusal) {
+  let Prepared(person_id:, issuer:, subject:, name:, session:, ..) = prepared
   let person =
-    ports.NewPerson(
-      id: person_id,
-      issuer: provider.issuer,
-      subject:,
-      name: domain.shown_name(name, subject),
-      admission: domain.admission(door, subject),
-    )
-  let session = ports.NewSession(id: secret.digest(secret), refresh_token:)
+    ports.NewPerson(id: person_id, issuer:, subject:, name:, admission:)
   use started <- result.try(
     store.start_session(person, session) |> result.map_error(Store),
   )

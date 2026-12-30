@@ -141,6 +141,7 @@ pub fn company(context: Context, name: String) -> #(Context, Browser, String) {
       attempt:,
       state:,
       code: "code",
+      open: fn(_, start) { start(context.people, False) },
     )
   let header =
     "__Host-kumonren=" <> bit_array.base64_encode(<<cookie:utf8>>, False)

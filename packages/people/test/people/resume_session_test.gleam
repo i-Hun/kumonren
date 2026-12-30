@@ -108,7 +108,12 @@ pub fn the_provider_confirms_every_quarter_of_an_hour_test() -> Nil {
   let stale = Session(..session(secret), unconfirmed: domain.confirm_limit)
   let kept = process.new_subject()
   let answer =
-    Ok(ports.Confirmed("subject-1", "Ada L.", refresh_token: Some("refresh-2")))
+    Ok(ports.Confirmed(
+      "subject-1",
+      "Ada L.",
+      verified_email: None,
+      refresh_token: Some("refresh-2"),
+    ))
   let #(outcome, calls) =
     resume_with(secret, Some(stale), answer, fn(store) {
       ports.Store(..store, confirm: fn(session, name, _) {

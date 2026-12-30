@@ -40,12 +40,23 @@ pub fn call(
   body: String,
   more: List(#(String, String)),
 ) -> Result(String, Failure) {
-  use #(status, text) <- result.try(answer(
+  call_trusting(hub, operation, body, more, ffi.trust.system)
+}
+
+pub fn call_trusting(
+  hub: Hub,
+  operation: Operation,
+  body: String,
+  more: List(#(String, String)),
+  trust: ffi.Authorities,
+) -> Result(String, Failure) {
+  use #(status, text) <- result.try(request(
     hub,
     operation,
     body,
     more,
     timeout_ms,
+    trust,
   ))
   case status {
     200 | 202 | 204 -> Ok(text)
@@ -61,27 +72,26 @@ pub fn answer(
   more: List(#(String, String)),
   timeout_ms: Int,
 ) -> Result(#(Int, String), Failure) {
+  request(hub, operation, body, more, timeout_ms, ffi.trust.system)
+}
+
+fn request(
+  hub: Hub,
+  operation: Operation,
+  body: String,
+  more: List(#(String, String)),
+  timeout_ms: Int,
+  trust: ffi.Authorities,
+) -> Result(#(Int, String), Failure) {
   let url = hub.url <> api.path(operation)
   let headers = list_append(headers(hub.auth), more)
-  let reply = case api.method(operation) {
-    api.Get -> ffi.http_request(ffi.HttpGet, url:, headers:, timeout_ms:)
-    api.Delete -> ffi.http_request(ffi.HttpDelete, url:, headers:, timeout_ms:)
-    api.Put ->
-      ffi.http_request(
-        ffi.HttpPut("application/json", <<body:utf8>>),
-        url:,
-        headers:,
-        timeout_ms:,
-      )
-    api.Post ->
-      ffi.http_post(
-        url:,
-        headers:,
-        content_type: "application/json",
-        body: <<body:utf8>>,
-        timeout_ms:,
-      )
+  let method = case api.method(operation) {
+    api.Get -> ffi.HttpGet
+    api.Delete -> ffi.HttpDelete
+    api.Put -> ffi.HttpPut("application/json", <<body:utf8>>)
+    api.Post -> ffi.HttpPost("application/json", <<body:utf8>>)
   }
+  let reply = ffi.http_trusting(trust, method, url, headers, timeout_ms)
   case reply {
     Error(failure) -> Error(Unanswered(failure))
     Ok(#(status, _, bytes)) ->

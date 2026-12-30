@@ -19,6 +19,7 @@ pub fn every_operation_is_described_test() -> Nil {
     api.Ways,
     api.Me,
     api.Setup,
+    api.SetupStatus,
     api.CheckModel,
     api.SaveModel,
     api.SaveChat,

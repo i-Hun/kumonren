@@ -3,7 +3,7 @@
 //// changes nothing.
 
 import gleam/bool
-import gleam/option.{Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import people
@@ -34,6 +34,13 @@ pub fn appoint(
   person_id: String,
 ) -> Result(Nil, Refusal) {
   use transaction <- storage.transaction(database, on_failure: from_database)
+  appoint_in_transaction(transaction, person_id)
+}
+
+fn appoint_in_transaction(
+  transaction: pog.Connection,
+  person_id: String,
+) -> Result(Nil, Refusal) {
   // The local user was the administrator before people of a company signed in,
   // and nobody can be the local user now.
   let store = rights.in_transaction(transaction)
@@ -55,21 +62,30 @@ pub fn appoint(
   }
 }
 
-/// Appoints the person whom the installation names, at their sign-in: before it
-/// nobody knows their id. Without a clear answer they get no session, so the next
-/// sign-in tries again.
+/// Appoints the person whom the installation names, only at a fresh sign-in.
 pub fn at_sign_in(
   database: pog.Connection,
   store: people.Store,
-  door: people.Door,
+  named: Option(people.FirstAdministrator),
+  start: people.OpenCompanySession,
+) -> Result(people.SignedIn, people.Refusal) {
+  case named {
+    None -> start(store, False)
+    Some(people.AdministratorEmail(_)) ->
+      with_verified_email(database, store, start)
+    Some(people.AdministratorSubject(_)) -> {
+      use signed_in <- result.try(start(store, True))
+      appoint_after_sign_in(database, store, signed_in)
+    }
+  }
+}
+
+fn appoint_after_sign_in(
+  database: pog.Connection,
+  store: people.Store,
   signed_in: people.SignedIn,
 ) -> Result(people.SignedIn, people.Refusal) {
-  let person = signed_in.person
-  use <- bool.guard(
-    door.first_administrator != Some(person.subject),
-    Ok(signed_in),
-  )
-  case appoint(database, person.id) {
+  case appoint(database, signed_in.person.id) {
     Ok(Nil) | Error(AdministratorExists) -> Ok(signed_in)
     Error(NotActive) ->
       without_session(store, signed_in, people.TryAgain, "not active")
@@ -77,6 +93,51 @@ pub fn at_sign_in(
       without_session(store, signed_in, people.TryAgain, detail)
     Error(Defect(detail:)) ->
       without_session(store, signed_in, people.Failed, detail)
+  }
+}
+
+type BootstrapRefusal {
+  SessionRefused(people.Refusal)
+  AppointmentRefused(Refusal)
+}
+
+/// An address can go to another subject. Admission by email and its session
+/// only commit with the appointment; a losing sign-in uses the ordinary door.
+fn with_verified_email(
+  database: pog.Connection,
+  store: people.Store,
+  start: people.OpenCompanySession,
+) -> Result(people.SignedIn, people.Refusal) {
+  let outcome =
+    storage.transaction(
+      database,
+      on_failure: fn(error) { AppointmentRefused(from_database(error)) },
+      run: fn(transaction) {
+        let signed_in = start(people.in_transaction(transaction), True)
+        use <- bool.guard(
+          signed_in == Error(people.PersonDisabled),
+          Ok(signed_in),
+        )
+        use signed_in <- result.try(
+          signed_in |> result.map_error(SessionRefused),
+        )
+        use _ <- result.map(
+          appoint_in_transaction(transaction, signed_in.person.id)
+          |> result.map_error(AppointmentRefused),
+        )
+        Ok(signed_in)
+      },
+    )
+  case outcome {
+    Ok(outcome) -> outcome
+    Error(SessionRefused(refusal)) -> Error(refusal)
+    Error(AppointmentRefused(AdministratorExists)) -> start(store, False)
+    Error(AppointmentRefused(NotActive)) ->
+      Error(people.TryAgain("first administrator: not active"))
+    Error(AppointmentRefused(NoAnswer(detail:))) ->
+      Error(people.TryAgain("first administrator: " <> detail))
+    Error(AppointmentRefused(Defect(detail:))) ->
+      Error(people.Failed("first administrator: " <> detail))
   }
 }
 

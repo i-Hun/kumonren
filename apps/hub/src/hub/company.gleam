@@ -8,6 +8,7 @@ import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/otp/static_supervisor as supervisor
+import gleam/regexp
 import gleam/result
 import gleam/string
 import hub/routes
@@ -74,6 +75,8 @@ const admission_name = "KUMONREN_ADMISSION"
 
 const first_administrator_name = "KUMONREN_FIRST_ADMINISTRATOR"
 
+const first_administrator_email_name = "KUMONREN_FIRST_ADMINISTRATOR_EMAIL"
+
 /// `name=value` pairs, with a space between two.
 const params_name = "KUMONREN_OIDC_PARAMS"
 
@@ -134,6 +137,7 @@ pub fn read(get: Get) -> Result(Option(Company), Problem) {
         callback_name,
         admission_name,
         first_administrator_name,
+        first_administrator_email_name,
         ..client_names
       ]
       case list.any(names, fn(name) { option.is_some(get(name)) }) {
@@ -144,6 +148,14 @@ pub fn read(get: Get) -> Result(Option(Company), Problem) {
     Some(issuer) -> {
       use settings <- result.try(settings(get, issuer))
       use door <- result.map(admission(get))
+      let settings = case door.first_administrator {
+        Some(people.AdministratorEmail(_)) ->
+          people.Settings(
+            ..settings,
+            scopes: list.unique(list.append(settings.scopes, ["email"])),
+          )
+        Some(people.AdministratorSubject(_)) | None -> settings
+      }
       Some(Company(settings:, door:, scim: None))
     }
   }
@@ -214,19 +226,37 @@ fn settings(get: Get, issuer: String) -> Result(people.Settings, Problem) {
   }
 }
 
-/// The first administrator is named by their subject at the provider: a name or
-/// an address may go to somebody else.
 fn admission(get: Get) -> Result(people.Door, Problem) {
-  let first_administrator = get(first_administrator_name)
-  // No subject has space around it: it is the end of a line from a file.
-  use <- bool.guard(
-    option.map(first_administrator, string.trim) != first_administrator,
-    Error(Invalid(first_administrator_name)),
-  )
+  use first_administrator <- result.try(first_administrator(get))
   case get(admission_name) {
     None | Some("everybody") -> Ok(people.Everybody(first_administrator:))
     Some("approval") -> Ok(people.ApprovedOnly(first_administrator:))
     Some(_) -> Error(Invalid(admission_name))
+  }
+}
+
+fn first_administrator(
+  get: Get,
+) -> Result(Option(people.FirstAdministrator), Problem) {
+  case get(first_administrator_name), get(first_administrator_email_name) {
+    Some(_), Some(_) -> Error(Invalid(first_administrator_email_name))
+    Some(subject), None ->
+      case string.trim(subject) == subject {
+        True -> Ok(Some(people.AdministratorSubject(subject)))
+        False -> Error(Invalid(first_administrator_name))
+      }
+    None, Some(email) -> {
+      let invalid = Invalid(first_administrator_email_name)
+      use pattern <- result.try(
+        regexp.from_string("^[^@\\s[:cntrl:]]+@[^@\\s[:cntrl:]]+\\z")
+        |> result.replace_error(invalid),
+      )
+      case regexp.check(pattern, email) {
+        True -> Ok(Some(people.AdministratorEmail(email)))
+        False -> Error(invalid)
+      }
+    }
+    None, None -> Ok(None)
   }
 }
 

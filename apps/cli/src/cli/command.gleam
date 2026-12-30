@@ -63,10 +63,17 @@ pub type Wizard {
   )
 }
 
+pub type Target {
+  Compose
+  Helm
+}
+
 pub type Command {
   Help
-  /// The guided first setup of a personal installation.
   Setup(Wizard)
+  TeamSetup(target: Target, directory: String, wizard: Wizard)
+  SetupCheck(directory: Option(String))
+  SetupVerify(url: String)
   Login(url: String, with: With)
   Logout
   Machine(url: String)
@@ -128,6 +135,9 @@ type Options {
     url: Option(String),
     chat: Option(String),
     chat_url: Option(String),
+    team_setup: Bool,
+    target: Option(String),
+    directory: Option(String),
   )
 }
 
@@ -148,12 +158,21 @@ pub fn parse(arguments: List(String)) -> Result(Command, Misuse) {
       url: None,
       chat: None,
       chat_url: None,
+      team_setup: False,
+      target: None,
+      directory: None,
     )
   use #(words, options) <- result.try(split(arguments, [], start))
+  let checking = Options(..options, directory: None)
+  let verifying = Options(..start, team_setup: True)
   case words {
     [] | ["help"] -> Ok(Help)
-    ["setup"] -> wizard(options)
+    ["setup", "check"] if checking == start -> Ok(SetupCheck(options.directory))
+    ["setup", "verify", url] if options == verifying -> Ok(SetupVerify(url))
+    ["setup"] -> setup(options)
     ["setup", ..] -> Error(WrongArguments("setup"))
+    [word, ..] if options.target != None || options.directory != None ->
+      Error(WrongArguments(word))
     ["machine", url] if options == start -> Ok(Machine(url))
     ["machine", ..] -> Error(WrongArguments("machine"))
     ["chatgpt", "logout", directory] if options == start ->
@@ -191,8 +210,17 @@ fn split(
       split(rest, words, Options(..options, project: Some(value)))
     ["--model", value, ..rest] ->
       split(rest, words, Options(..options, model: Some(value)))
+    ["--team", ..rest]
+      if words == ["setup"]
+      || words == ["check", "setup"]
+      || words == ["verify", "setup"]
+    -> split(rest, words, Options(..options, team_setup: True))
     ["--team", value, ..rest] ->
       split(rest, words, Options(..options, team: Some(value)))
+    ["--target", value, ..rest] ->
+      split(rest, words, Options(..options, target: Some(value)))
+    ["--output", value, ..rest] ->
+      split(rest, words, Options(..options, directory: Some(value)))
     ["--idempotency-key", value, ..rest] ->
       split(rest, words, Options(..options, request_key: Some(value)))
     ["--cursor", value, ..rest] ->
@@ -205,7 +233,9 @@ fn split(
     | ["--chat" as option]
     | ["--chat-url" as option]
     | ["--idempotency-key" as option]
-    | ["--cursor" as option] -> Error(MissingValue(option))
+    | ["--cursor" as option]
+    | ["--target" as option]
+    | ["--output" as option] -> Error(MissingValue(option))
     [word, ..rest] ->
       case string.starts_with(word, "--") {
         True -> Error(UnknownOption(word))
@@ -228,11 +258,7 @@ fn command(
     follow:,
     output:,
     with:,
-    interactive: _,
-    provider: _,
-    url: _,
-    chat: _,
-    chat_url: _,
+    ..,
   ) = options
   let place = fn(conversation, next: fn(Place) -> Command) {
     use conversation <- result.try(name(conversation))
@@ -298,7 +324,24 @@ fn command(
   }
 }
 
-fn wizard(options: Options) -> Result(Command, Misuse) {
+fn setup(options: Options) -> Result(Command, Misuse) {
+  use wizard <- result.try(wizard(options))
+  case options.team_setup, options.target, options.directory {
+    False, None, None -> Ok(Setup(wizard))
+    True, Some(target), Some(path)
+      if path != ""
+      && { wizard.provider == None || wizard.provider == Some(Compatible) }
+    ->
+      case target {
+        "compose" -> Ok(TeamSetup(Compose, path, wizard))
+        "helm" -> Ok(TeamSetup(Helm, path, wizard))
+        _ -> Error(WrongArguments("setup"))
+      }
+    _, _, _ -> Error(WrongArguments("setup"))
+  }
+}
+
+fn wizard(options: Options) -> Result(Wizard, Misuse) {
   let named = fn(given: Option(String), of: fn(String) -> Option(value)) {
     case given {
       None -> Ok(None)
@@ -333,17 +376,16 @@ fn wizard(options: Options) -> Result(Command, Misuse) {
       }
     }),
   )
-  Setup(Wizard(
+  Wizard(
     interactive: options.interactive,
     provider:,
     url: options.url,
     model: options.model,
     chat:,
     chat_url: options.chat_url,
-  ))
+  )
 }
 
-/// The names that the API takes, so that none needs quoting in a shell.
 pub fn name(name: String) -> Result(String, Misuse) {
   let allowed =
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"

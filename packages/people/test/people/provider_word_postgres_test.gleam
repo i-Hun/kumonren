@@ -4,7 +4,7 @@
 import audit
 import gleam/erlang/process
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import people
 import people/ports
 import people/test_database
@@ -18,7 +18,7 @@ pub fn many_requests_ask_the_provider_once_test() -> Nil {
   let provider =
     test_database.provider(asked, subject, fn() {
       process.sleep(200)
-      Ok(ports.Confirmed(subject, "Ada", Some("refresh-2")))
+      Ok(ports.Confirmed(subject, "Ada", None, Some("refresh-2")))
     })
   let assert Ok(people.SignedIn(cookie:, person:)) =
     test_database.sign_in(store, provider)

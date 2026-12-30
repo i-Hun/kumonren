@@ -51,8 +51,7 @@ const name_limit = 200
 /// Who enters a company without the approval of an administrator.
 pub type Door {
   Everybody
-  /// Nobody but the person whom the provider knows by this subject.
-  ApprovedOnly(but: Option(String))
+  ApprovedOnly
 }
 
 /// The decision at sign-in for somebody not already admitted.
@@ -61,11 +60,10 @@ pub type Admission {
   RequireApproval
 }
 
-pub fn admission(door: Door, subject: String) -> Admission {
-  case door {
-    Everybody -> Admit
-    ApprovedOnly(but: Some(first)) if first == subject -> Admit
-    ApprovedOnly(..) -> RequireApproval
+pub fn admission(door: Door, first_administrator: Bool) -> Admission {
+  case door, first_administrator {
+    Everybody, _ | ApprovedOnly, True -> Admit
+    ApprovedOnly, False -> RequireApproval
   }
 }
 

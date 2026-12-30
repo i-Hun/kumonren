@@ -2,6 +2,7 @@
 //// provider. `test/scenarios/sign_in` does the same with a real one.
 
 import audit
+import exception
 import gleam/bit_array
 import gleam/crypto
 import gleam/dynamic/decode
@@ -16,10 +17,12 @@ import gleam/uri
 import hub/api_session_support.{type Browser, Browser}
 import hub/context.{type Context, Context}
 import hub/router
+import hub/setup/service
 import hub/support
 import identity
 import people
 import pog
+import rights
 import wisp.{type Response}
 import wisp/simulate
 
@@ -152,6 +155,75 @@ pub fn a_program_in_a_terminal_signs_in_with_a_code_test() -> Nil {
     |> router.handle(context)
   assert ended.status == 204
   assert get(context, "/api/v1/me", session).status == 401
+}
+
+pub fn team_verification_requires_a_fresh_terminal_proof_of_the_admin_session_test() -> Nil {
+  use database <- support.with_database
+  let base = company(database, process.new_subject())
+  let setting = fn(name) {
+    case name {
+      "KUMONREN_TEAM_SETUP" -> Some("chat")
+      _ -> base.installation.setting(name)
+    }
+  }
+  let context =
+    Context(
+      ..base,
+      installation: service.Dependencies(..base.installation, setting:),
+    )
+  let admin = browser(context)
+  let me = get(context, "/api/v1/me", admin.cookie) |> simulate.read_body
+  let assert Ok(id) = json.parse(me, decode.at(["person", "id"], decode.string))
+  let roles = rights.postgres(database)
+  let assert Ok(_) = rights.first_administrator(roles, person: id)
+  use <- exception.defer(fn() {
+    let assert Ok(Nil) =
+      rights.remove_person(roles, member: id, by: "installation")
+  })
+
+  let check = fn(session, verification) {
+    simulate.request(Get, "/api/v1/setup/status")
+    |> simulate.header("cookie", session)
+    |> simulate.header("x-kumonren-setup-verification", verification)
+    |> router.handle(context)
+  }
+  let challenge = "abcdef0123456789abcdef0123456789"
+  assert check(admin.cookie, challenge <> ".invalid").status == 403
+  let away =
+    get(context, "/login/terminal?setup_verify=" <> challenge, admin.cookie)
+  let assert Ok(address) = response.get_header(away, "location")
+  let assert Ok(#("", state)) = string.split_once(address, page)
+  let attempt = cookie(away, "__Host-kumonren_attempt")
+  let denied = return(context, attempt, state, "wrong")
+  assert denied.status == 303
+
+  let away =
+    get(context, "/login/terminal?setup_verify=" <> challenge, admin.cookie)
+  let assert Ok(address) = response.get_header(away, "location")
+  let assert Ok(#("", state)) = string.split_once(address, page)
+  let attempt = cookie(away, "__Host-kumonren_attempt")
+  let shown = return(context, attempt, state, "good")
+  assert shown.status == 200
+  assert set_cookie(shown, "__Host-kumonren") == None
+  let assert [_, _, code, ..] = string.split(simulate.read_body(shown), "\n")
+  let assert Ok(#(session, proof)) = string.split_once(code, ".")
+  let terminal = "__Host-kumonren=" <> session
+  assert check(admin.cookie, challenge <> "." <> proof).status == 403
+  let old_challenge = "00000000000000000000000000000000"
+  assert check(terminal, old_challenge <> "." <> proof).status == 403
+  let verified = check(terminal, challenge <> "." <> proof)
+  assert verified.status == 200
+  assert json.parse(
+      simulate.read_body(verified),
+      decode.at(["not_checked"], decode.list(decode.string)),
+    )
+    == Ok([])
+  let recorded = get(context, "/api/v1/setup/status", terminal)
+  assert json.parse(
+      simulate.read_body(recorded),
+      decode.at(["not_checked"], decode.list(decode.string)),
+    )
+    == Ok(["sign_in"])
 }
 
 /// The code is shown once: a second return gives none.
