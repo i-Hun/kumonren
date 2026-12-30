@@ -311,6 +311,9 @@ pub fn payer(
   |> result.map_error(trouble)
 }
 
+/// Hold a conversation's payer against revocation without waiting for a writer.
+pub const try_hold_payer = read_postgres.try_hold_payer
+
 /// Which of these conversations are paid by a key, even one that no longer works.
 pub fn paid_sessions(
   database: pog.Connection,

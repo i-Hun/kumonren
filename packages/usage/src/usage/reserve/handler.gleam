@@ -46,7 +46,12 @@ pub fn handle(
   )
   case store.admission(store) {
     Some(admission) ->
-      postgres.reserve_in(admission.transaction, admission.headroom, request)
+      postgres.reserve_in(
+        admission.transaction,
+        admission.headroom,
+        request,
+        payer_headroom_micro: admission.payer_headroom_micro,
+      )
     None -> postgres.reserve(store.database(store), request)
   }
 }

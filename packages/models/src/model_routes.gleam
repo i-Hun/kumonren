@@ -242,6 +242,12 @@ pub fn unfit(
   }
 }
 
+/// The most one admissible request can reserve: `input_tokens` is the bound
+/// used by `unfit`, already including template and image tokens.
+pub fn maximum_admissible_micro(route: domain.Route, input_tokens: Int) -> Int {
+  domain.maximum_for_input_tokens(route, input_tokens)
+}
+
 /// The same limits for a single send.
 pub fn once(policy: retry.Policy) -> retry.Policy {
   retry.once(policy)

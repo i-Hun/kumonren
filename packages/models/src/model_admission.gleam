@@ -16,3 +16,5 @@ pub const allow = usage.Allow
 pub const deny = usage.Deny
 
 pub const guarded_meter = usage.guarded_with_cap
+
+pub const guarded_meter_with_headroom = usage.guarded_with_cap_and_headroom

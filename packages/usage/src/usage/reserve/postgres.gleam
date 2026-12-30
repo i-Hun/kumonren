@@ -41,7 +41,9 @@ pub fn reserve(
   storage.transaction(
     database,
     on_failure: shared.store_error,
-    run: fn(transaction) { reserve_in(transaction, None, request) },
+    run: fn(transaction) {
+      reserve_in(transaction, None, request, payer_headroom_micro: 0)
+    },
   )
 }
 
@@ -78,6 +80,7 @@ pub fn reserve_in(
   transaction: pog.Connection,
   leave: Option(store.Headroom),
   request: domain.Request,
+  payer_headroom_micro payer_headroom_micro: Int,
 ) -> Result(domain.Step, store.StoreError) {
   let turn_id = domain.turn_id(request)
   use _ <- result.try(
@@ -105,7 +108,7 @@ pub fn reserve_in(
         )
       {
         True -> Ok(domain.AlreadyDone)
-        False -> refuse(transaction, request, domain.RequestIdReused)
+        False -> refuse(transaction, request, domain.RequestIdReused, 0)
       }
     [] -> {
       // Replays do not need fresh capacity. Only new reservations compete
@@ -115,7 +118,7 @@ pub fn reserve_in(
         Some(read) ->
           read(transaction, turn_id) |> result.map_error(shared.store_error)
       })
-      create(transaction, request, room)
+      create(transaction, request, room, payer_headroom_micro)
     }
     _ -> Error(store.StoreDefect(detail: "expected at most one reservation"))
   }
@@ -125,6 +128,7 @@ fn create(
   transaction: pog.Connection,
   request: domain.Request,
   room: #(Int, Int),
+  payer_headroom_micro: Int,
 ) -> Result(domain.Step, store.StoreError) {
   let turn_id = domain.turn_id(request)
   use turn <- result.try(
@@ -174,9 +178,10 @@ fn create(
     )),
   )
   use caps <- result.try(caps(transaction, request))
-  case domain.admit(caps, turn, request) {
-    Ok(Nil) -> hold(transaction, request)
-    Error(refusal) -> refuse(transaction, request, refusal)
+  case domain.admit(caps, turn, request, payer_headroom_micro:) {
+    Ok(Nil) -> hold(transaction, request, payer_headroom_micro)
+    Error(refusal) ->
+      refuse(transaction, request, refusal, payer_headroom_micro)
   }
 }
 
@@ -192,6 +197,7 @@ fn create(
 fn hold(
   transaction: pog.Connection,
   request: domain.Request,
+  payer_headroom_micro: Int,
 ) -> Result(domain.Step, store.StoreError) {
   use held <- result.try(
     shared.query(sql.hold_budget(
@@ -199,6 +205,7 @@ fn hold(
       domain.account(request),
       domain.period(request),
       domain.maximum_micro(request),
+      payer_headroom_micro,
     )),
   )
   case held.rows {
@@ -215,6 +222,7 @@ fn refuse(
   transaction: pog.Connection,
   request: domain.Request,
   refusal: domain.Refusal,
+  payer_headroom_micro: Int,
 ) -> Result(domain.Step, store.StoreError) {
   use returned <- result.try(
     shared.query(sql.read_budget(
@@ -236,7 +244,14 @@ fn refuse(
     _ -> Error(store.StoreDefect(detail: "expected at most one budget"))
   }
   use budget <- result.try(budget)
-  Error(store.Refused(domain.first_refusal(budget, request, refusal)))
+  Error(
+    store.Refused(domain.first_refusal(
+      budget,
+      request,
+      refusal,
+      payer_headroom_micro:,
+    )),
+  )
 }
 
 fn caps(

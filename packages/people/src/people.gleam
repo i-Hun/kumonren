@@ -392,6 +392,9 @@ pub fn lock_active(
   }
 }
 
+/// Hold the same person row as `lock_active`, without waiting for a writer.
+pub const try_hold_person = grant_store.try_hold_person
+
 /// Only an explicit choice counts, never a browser default.
 pub fn language(
   database: pog.Connection,

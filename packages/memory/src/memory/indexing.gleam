@@ -145,7 +145,8 @@ fn eligible(
         })
       case skipped {
         [] -> Ok(personal)
-        _ -> work.store.done(skipped) |> result.replace(personal)
+        _ ->
+          index_store.done(work.database, skipped) |> result.replace(personal)
       }
     }
   }

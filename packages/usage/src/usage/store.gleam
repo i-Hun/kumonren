@@ -32,6 +32,7 @@ pub type AdmissionTransaction {
     transaction: Connection,
     sender: Option(String),
     headroom: Option(Headroom),
+    payer_headroom_micro: Int,
   )
 }
 
@@ -56,10 +57,24 @@ pub fn admission_in(
   transaction: Connection,
   claimed: Option(#(String, Headroom)),
 ) -> Store {
+  admission_with_headroom_in(store, transaction, claimed, 0)
+}
+
+pub fn admission_with_headroom_in(
+  store: Store,
+  transaction: Connection,
+  claimed: Option(#(String, Headroom)),
+  payer_headroom_micro: Int,
+) -> Store {
   let admission = case claimed {
     Some(#(sender, headroom)) ->
-      AdmissionTransaction(transaction, Some(sender), Some(headroom))
-    None -> AdmissionTransaction(transaction, None, None)
+      AdmissionTransaction(
+        transaction,
+        Some(sender),
+        Some(headroom),
+        payer_headroom_micro,
+      )
+    None -> AdmissionTransaction(transaction, None, None, payer_headroom_micro)
   }
   Store(..store, admission: Some(admission))
 }
