@@ -36,6 +36,7 @@ async function open(page: Page, tasks: BoardCard[], graph = true) {
   const responses = {
     me: { person: { id: 'p1', name: 'Ann' }, administrator: false, form_key: 'key' },
     agents: { teams: ['ops'], models: [], agents: [] },
+    'team-profiles': { teams: [{ slug: 'ops', name: 'ops', mark: 'users', may_edit: false }] },
     sessions: { sessions: [], active: [], next_cursor: null },
     spend: { warnings: [] },
     'teams/ops/board/model': { model: null, can_edit: false, models: [] },

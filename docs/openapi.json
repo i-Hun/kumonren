@@ -5,9 +5,9 @@
   "paths": {
     "/api/v1/setup": {
       "get": {
-        "summary": "The model and chat of a personal installation. Secrets are never returned.",
+        "summary": "The model, chat and voice services of a personal installation. Secrets are never returned.",
         "responses": {
-          "200": {"description": "The settings in effect.", "content": {"application/json": {"schema": {"type": "object", "required": ["connected", "revision", "live", "model", "key_set", "chat"], "properties": {"connected": {"type": "boolean"}, "revision": {"type": "integer"}, "live": {"type": "boolean"}, "model": {"type": "object", "required": ["url", "model", "profile", "context_tokens", "max_output_tokens", "timeout_seconds", "input_price", "output_price", "budget_micro", "turn_limit_micro"], "properties": {"url": {"type": "string"}, "model": {"type": "string"}, "profile": {"type": "string"}, "context_tokens": {"type": "integer"}, "max_output_tokens": {"type": "integer"}, "timeout_seconds": {"type": "integer"}, "input_price": {"type": "integer"}, "output_price": {"type": "integer"}, "budget_micro": {"type": "integer"}, "turn_limit_micro": {"type": "integer"}}, "additionalProperties": false}, "key_set": {"type": "boolean"}, "chat": {"type": "object", "required": ["kind", "url", "token_set"], "properties": {"kind": {"type": "string", "enum": ["none", "mattermost", "slack", "telegram", "other"]}, "url": {"type": "string"}, "token_set": {"type": "boolean"}}, "additionalProperties": false}}, "additionalProperties": false}}}},
+          "200": {"description": "The settings in effect.", "content": {"application/json": {"schema": {"type": "object", "required": ["connected", "revision", "live", "model", "key_set", "chat", "media_urls", "speech", "transcription"], "properties": {"connected": {"type": "boolean"}, "revision": {"type": "integer"}, "live": {"type": "boolean"}, "model": {"type": "object", "required": ["url", "model", "profile", "context_tokens", "max_output_tokens", "timeout_seconds", "input_price", "output_price", "budget_micro", "turn_limit_micro"], "properties": {"url": {"type": "string"}, "model": {"type": "string"}, "profile": {"type": "string"}, "context_tokens": {"type": "integer"}, "max_output_tokens": {"type": "integer"}, "timeout_seconds": {"type": "integer"}, "input_price": {"type": "integer"}, "output_price": {"type": "integer"}, "budget_micro": {"type": "integer"}, "turn_limit_micro": {"type": "integer"}}, "additionalProperties": false}, "key_set": {"type": "boolean"}, "chat": {"type": "object", "required": ["kind", "url", "token_set"], "properties": {"kind": {"type": "string", "enum": ["none", "mattermost", "slack", "telegram", "other"]}, "url": {"type": "string"}, "token_set": {"type": "boolean"}}, "additionalProperties": false}, "media_urls": {"type": "array", "items": {"type": "string"}}, "speech": {"$ref": "#/components/schemas/MediaSetup"}, "transcription": {"$ref": "#/components/schemas/MediaSetup"}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "404": {"description": "not_available: not a personal installation with setup in the web UI, or not its administrator.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["not_available"]}}, "additionalProperties": false}}}},
           "500": {"$ref": "#/components/responses/Failure"},
@@ -78,6 +78,30 @@
       "put": {
         "summary": "Set the one chat of the hub, or none. An omitted Mattermost token stays only for an unchanged URL.",
         "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["kind"], "properties": {"kind": {"type": "string", "enum": ["none", "mattermost", "slack", "telegram"]}, "url": {"type": "string"}, "token": {"type": "string"}, "app_token": {"type": "string"}, "bot_token": {"type": "string"}}, "additionalProperties": false}}}},
+        "responses": {
+          "202": {"description": "Stored; the hub restarts to apply it. Read the setup until live is true at this revision or later.", "content": {"application/json": {"schema": {"type": "object", "required": ["revision"], "properties": {"revision": {"type": "integer"}}, "additionalProperties": false}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
+          "404": {"description": "not_available: not a personal installation with setup in the web UI, or not its administrator.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["not_available"]}}, "additionalProperties": false}}}},
+          "413": {"$ref": "#/components/responses/TooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedType"},
+          "422": {"description": "invalid_body: the JSON does not have the expected shape; invalid: the named setting.", "content": {"application/json": {"schema": {"oneOf": [
+            {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body"]}}, "additionalProperties": false},
+            {"type": "object", "required": ["error", "field"], "properties": {"error": {"type": "string", "enum": ["invalid"]}, "field": {"type": "string"}}, "additionalProperties": false}
+          ]}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/setup/media": {
+      "put": {
+        "summary": "Choose an approved OpenAI-compatible provider for speech or transcription, or turn that service off. An omitted key stays only for an unchanged URL. Speech also needs a voice.",
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"oneOf": [
+          {"type": "object", "required": ["service", "enabled"], "properties": {"service": {"type": "string", "enum": ["speech", "transcription"]}, "enabled": {"type": "boolean", "enum": [false]}}, "additionalProperties": false},
+          {"type": "object", "required": ["service", "enabled", "url", "model", "price"], "properties": {"service": {"type": "string", "enum": ["speech", "transcription"]}, "enabled": {"type": "boolean", "enum": [true]}, "url": {"type": "string"}, "model": {"type": "string"}, "price": {"type": "integer", "description": "Microdollars per minute for transcription, per million characters for speech."}, "voice": {"type": "string"}, "key": {"type": "string"}}, "additionalProperties": false}
+        ]}}}},
         "responses": {
           "202": {"description": "Stored; the hub restarts to apply it. Read the setup until live is true at this revision or later.", "content": {"application/json": {"schema": {"type": "object", "required": ["revision"], "properties": {"revision": {"type": "integer"}}, "additionalProperties": false}}}},
           "400": {"$ref": "#/components/responses/BadRequest"},
@@ -1477,11 +1501,12 @@
     },
     "/api/v1/sessions": {
       "get": {
-        "summary": "The conversations of the person, those with a team while they are a member. The newest last message comes first, 50 a page.",
-        "parameters": [{"name": "cursor", "in": "query", "required": false, "schema": {"type": "string"}, "description": "The next_cursor of the page before. Without it the first page."}, {"name": "x-unattended", "in": "header", "required": false, "schema": {"type": "string", "enum": ["1"]}, "description": "The request was not caused by the person, as of a list that a timer reads. It is answered as usual but does not count against the idle limit of the session."}],
+        "summary": "The conversations of the person, those with a team while they are a member. With team, only their own conversations addressed to that team. The newest last message comes first, 50 a page.",
+        "parameters": [{"$ref": "#/components/parameters/TeamQuery"}, {"name": "cursor", "in": "query", "required": false, "schema": {"type": "string"}, "description": "The next_cursor of the page before. Without it the first page."}, {"name": "x-unattended", "in": "header", "required": false, "schema": {"type": "string", "enum": ["1"]}, "description": "The request was not caused by the person, as of a list that a timer reads. It is answered as usual but does not count against the idle limit of the session."}],
         "responses": {
           "200": {"description": "One page.", "content": {"application/json": {"schema": {"type": "object", "required": ["sessions", "active", "next_cursor"], "properties": {"sessions": {"type": "array", "items": {"$ref": "#/components/schemas/Conversation"}}, "active": {"type": "array", "items": {"$ref": "#/components/schemas/Conversation"}, "description": "Those with a running turn, at most 100, newest first, wherever they are by time; they may be in sessions too. Empty on a later page."}, "next_cursor": {"type": ["string", "null"], "description": "Null on the last page. The text has no meaning for the reader."}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"$ref": "#/components/responses/UnknownTeam"},
           "422": {"description": "invalid_cursor", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_cursor"]}}, "additionalProperties": false}}}},
           "500": {"$ref": "#/components/responses/Failure"},
           "503": {"$ref": "#/components/responses/Unavailable"}
@@ -2600,6 +2625,47 @@
     "/api/v1/teams": {
       "get": {"summary": "The teams whose roles the person may change, and whether they may create one.", "responses": {"200": {"description": "The teams.", "content": {"application/json": {"schema": {"type": "object", "required": ["teams", "may_create"], "properties": {"teams": {"type": "array", "items": {"type": "string"}}, "may_create": {"type": "boolean"}}, "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}},
       "post": {"summary": "Create a team. Only an administrator may; anybody else gets the answer of a team that does not exist.", "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["team"], "properties": {"team": {"type": "string"}}, "additionalProperties": false}}}}, "responses": {"201": {"description": "Created.", "content": {"application/json": {"schema": {"type": "object", "required": ["team"], "properties": {"team": {"type": "string"}}, "additionalProperties": false}}}}, "400": {"$ref": "#/components/responses/BadRequest"}, "413": {"$ref": "#/components/responses/TooLarge"}, "415": {"$ref": "#/components/responses/UnsupportedType"}, "403": {"$ref": "#/components/responses/InvalidFormKey"}, "404": {"description": "unknown_team", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_team"]}}, "additionalProperties": false}}}}, "409": {"description": "team_exists", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["team_exists"]}}, "additionalProperties": false}}}}, "422": {"description": "invalid_body, invalid, person_not_active", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "invalid", "person_not_active"]}, "field": {"type": "string"}}, "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}}
+    },
+    "/api/v1/team-profiles": {
+      "get": {
+        "summary": "The team profiles of the signed-in person, ordered by slug. Administrators do not see profiles for teams they have not joined.",
+        "responses": {
+          "200": {"description": "The memberships and their profiles.", "content": {"application/json": {"schema": {"type": "object", "required": ["teams"], "properties": {"teams": {"type": "array", "items": {"$ref": "#/components/schemas/TeamProfile"}}}, "additionalProperties": false}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/teams/{team}/profile": {
+      "get": {
+        "summary": "Read a team profile as a member. The slug is stable and is also the default display name.",
+        "parameters": [{"$ref": "#/components/parameters/Team"}],
+        "responses": {
+          "200": {"$ref": "#/components/responses/TeamProfile"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"$ref": "#/components/responses/UnknownTeam"},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "put": {
+        "summary": "Set the display name and mark as the team's lead. The slug does not change.",
+        "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/FormKey"}],
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["name", "mark"], "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 80, "description": "A single line, with surrounding whitespace removed."}, "mark": {"$ref": "#/components/schemas/TeamMark"}}, "additionalProperties": false}}}},
+        "responses": {
+          "200": {"$ref": "#/components/responses/TeamProfile"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
+          "404": {"$ref": "#/components/responses/UnknownTeam"},
+          "413": {"$ref": "#/components/responses/TooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedType"},
+          "422": {"description": "invalid_body or invalid name or mark.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "invalid"]}, "field": {"type": "string", "enum": ["name", "mark"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
     },
     "/api/v1/sandbox-hosts": {
       "get": {"summary": "The company host list and installation-wide sandbox activity, for an administrator.", "responses": {"200": {"description": "The list and runtime diagnostics.", "content": {"application/json": {"schema": {"type": "object", "required": ["hosts", "may_change", "runtime"], "properties": {"hosts": {"type": ["array", "null"], "items": {"type": "string"}, "description": "null without a list of its own."}, "may_change": {"type": "boolean", "description": "Whether the person is an administrator."}, "runtime": {"$ref": "#/components/schemas/SandboxRuntime"}}, "additionalProperties": false}}}}, "404": {"description": "unknown_team", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_team"]}}, "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}},
@@ -4378,10 +4444,12 @@
     },
     "/api/v1/triggers": {
       "get": {
-        "summary": "The triggers of the person, the newest first: work that starts at a time, as them, without them.",
+        "summary": "The triggers of the person, the newest first: work that starts at a time, as them, without them. With team, only their own triggers for that team.",
+        "parameters": [{"$ref": "#/components/parameters/TeamQuery"}],
         "responses": {
           "200": {"description": "The triggers.", "content": {"application/json": {"schema": {"type": "object", "required": ["works_while_away", "triggers"], "properties": {"works_while_away": {"type": "boolean", "description": "False: a run starts only while the person has a browser signed in, until they let Kumonren work while they are away."}, "triggers": {"type": "array", "items": {"type": "object", "required": ["id", "name", "prompt", "team", "conversation", "next_at", "paused", "script", "report"], "properties": {"report": {"type": "string", "enum": ["kept", "chat", "chat_if_news"], "description": "Where the result goes besides the conversation."}, "id": {"type": "string"}, "name": {"type": "string"}, "prompt": {"type": "string"}, "team": {"type": ["string", "null"]}, "conversation": {"type": ["string", "null"]}, "next_at": {"type": ["string", "null"], "description": "Null when nothing is left to start."}, "paused": {"type": "boolean"}, "script": {"type": ["string", "null"]}, "cron": {"type": "string"}, "zone": {"type": "string"}, "event": {"type": "object", "required": ["check", "header", "path"], "properties": {"check": {"type": "string", "enum": ["standard", "signed", "token"]}, "header": {"type": "string"}, "path": {"type": "string"}, "only": {"$ref": "#/components/schemas/EventFilter"}}, "additionalProperties": false}}, "additionalProperties": false}}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"$ref": "#/components/responses/UnknownTeam"},
           "500": {"$ref": "#/components/responses/Failure"},
           "503": {"$ref": "#/components/responses/Unavailable"}
         }
@@ -4715,7 +4783,7 @@
       "post": {"summary": "Add a record of one's own.", "parameters": [{"$ref": "#/components/parameters/IdempotencyKey"}, {"$ref": "#/components/parameters/FormKey"}], "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["text"], "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 4000, "description": "Not only whitespace, no null character."}}}}}}, "responses": {"200": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["id", "replayed"], "properties": {"id": {"type": "string"}, "replayed": {"type": "boolean", "description": "It was stored before."}}, "additionalProperties": false}}}}, "400": {"$ref": "#/components/responses/BadRequest"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "403": {"$ref": "#/components/responses/InvalidFormKey"}, "409": {"description": "idempotency_key_reused", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["idempotency_key_reused"]}}, "additionalProperties": false}}}}, "413": {"$ref": "#/components/responses/TooLarge"}, "415": {"$ref": "#/components/responses/UnsupportedType"}, "422": {"description": "invalid_body, invalid_idempotency_key, invalid_text", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "invalid_idempotency_key", "invalid_text"]}}, "additionalProperties": false}}}}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}}
     },
     "/api/v1/memories/search": {
-      "post": {"summary": "Find the records that fit a question: one's own and those of every team of the person.", "parameters": [{"$ref": "#/components/parameters/FormKey"}], "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["query"], "properties": {"query": {"type": "string", "minLength": 1, "maxLength": 1000, "description": "Not only whitespace, no null character."}, "team": {"type": "string", "description": "Name of a team of the person: only its records."}}}}}}, "responses": {"200": {"description": "At most five records, the best first. Without a search engine: those that share a word with the question. With one, a record that was added or corrected a moment ago may be missing.", "content": {"application/json": {"schema": {"type": "object", "required": ["memories"], "properties": {"memories": {"type": "array", "items": {"$ref": "#/components/schemas/FoundMemory"}}}, "additionalProperties": false}}}}, "400": {"$ref": "#/components/responses/BadRequest"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "403": {"$ref": "#/components/responses/InvalidFormKey"}, "404": {"description": "unknown_team", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_team"]}}, "additionalProperties": false}}}}, "413": {"$ref": "#/components/responses/TooLarge"}, "415": {"$ref": "#/components/responses/UnsupportedType"}, "422": {"description": "invalid_body, invalid_query", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "invalid_query"]}}, "additionalProperties": false}}}}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"description": "try_again, memory_index_not_ready", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["try_again", "memory_index_not_ready"]}}, "additionalProperties": false}}}}}}
+      "post": {"summary": "Search memory records.", "description": "With no team specified, word search and legacy semantic search cover your personal records and those of your teams. With hindsight-personal, the default covers only your personal records and falls back to local word search if the provider fails or its index is not ready. An explicit team searches only that team; with hindsight-personal this uses local word search.", "parameters": [{"$ref": "#/components/parameters/FormKey"}], "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["query"], "properties": {"query": {"type": "string", "minLength": 1, "maxLength": 1000, "description": "Not only whitespace, no null character."}, "team": {"type": "string", "description": "Name of a team you belong to. Omit for the installation's default search scope."}}}}}}, "responses": {"200": {"description": "At most five records, the best first. Local word search returns records that share a word with the question. With semantic search, a record that was added or corrected a moment ago may be missing.", "content": {"application/json": {"schema": {"type": "object", "required": ["memories"], "properties": {"memories": {"type": "array", "items": {"$ref": "#/components/schemas/FoundMemory"}}}, "additionalProperties": false}}}}, "400": {"$ref": "#/components/responses/BadRequest"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "403": {"$ref": "#/components/responses/InvalidFormKey"}, "404": {"description": "unknown_team", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_team"]}}, "additionalProperties": false}}}}, "413": {"$ref": "#/components/responses/TooLarge"}, "415": {"$ref": "#/components/responses/UnsupportedType"}, "422": {"description": "invalid_body, invalid_query", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "invalid_query"]}}, "additionalProperties": false}}}}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"description": "try_again, memory_index_not_ready", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["try_again", "memory_index_not_ready"]}}, "additionalProperties": false}}}}}}
     },
     "/api/v1/memories/{id}": {
       "put": {"summary": "Replace the text of a record of one's own. Team copies do not change.", "parameters": [{"$ref": "#/components/parameters/MemoryId"}, {"$ref": "#/components/parameters/FormKey"}], "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["text"], "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 4000, "description": "Not only whitespace, no null character."}}}}}}, "responses": {"200": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}}, "additionalProperties": false}}}}, "400": {"$ref": "#/components/responses/BadRequest"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "403": {"$ref": "#/components/responses/InvalidFormKey"}, "404": {"description": "unknown_memory", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_memory"]}}, "additionalProperties": false}}}}, "413": {"$ref": "#/components/responses/TooLarge"}, "415": {"$ref": "#/components/responses/UnsupportedType"}, "422": {"description": "invalid_body, invalid_text", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "invalid_text"]}}, "additionalProperties": false}}}}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}},
@@ -5614,8 +5682,9 @@
     },
     "/api/v1/wiki/pages/{id}": {
       "get": {
-        "summary": "One page with the sources of its statements and every version.",
+        "summary": "One page with the sources of its statements and every version. With team, the page must be in that team's wiki.",
         "parameters": [
+          {"$ref": "#/components/parameters/TeamQuery"},
           {
             "name": "id",
             "in": "path",
@@ -5747,7 +5816,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "404": {
-            "description": "unknown_page: there is no such page for this person, or its wiki is off",
+            "description": "unknown_page, unknown_team, or wiki_off: there is no such page in the available wiki and scope",
             "content": {
               "application/json": {
                 "schema": {
@@ -5759,7 +5828,9 @@
                     "error": {
                       "type": "string",
                       "enum": [
-                        "unknown_page"
+                        "unknown_page",
+                        "unknown_team",
+                        "wiki_off"
                       ]
                     }
                   },
@@ -5777,8 +5848,9 @@
         }
       },
       "put": {
-        "summary": "A new version. seen is the version that was read. What a person wrote or removed, no automatic writer changes. The content the page has already writes no version and confirms it.",
+        "summary": "A new version. seen is the version that was read. What a person wrote or removed, no automatic writer changes. The content the page has already writes no version and confirms it. With team, the page must be in that team's wiki.",
         "parameters": [
+          {"$ref": "#/components/parameters/TeamQuery"},
           {
             "name": "id",
             "in": "path",
@@ -5872,7 +5944,7 @@
             }
           },
           "404": {
-            "description": "unknown_page: there is no such page for this person, or its wiki is off",
+            "description": "unknown_page, unknown_team, or wiki_off: there is no such page in the available wiki and scope",
             "content": {
               "application/json": {
                 "schema": {
@@ -5884,7 +5956,9 @@
                     "error": {
                       "type": "string",
                       "enum": [
-                        "unknown_page"
+                        "unknown_page",
+                        "unknown_team",
+                        "wiki_off"
                       ]
                     }
                   },
@@ -5954,8 +6028,9 @@
         }
       },
       "delete": {
-        "summary": "Remove an own page, or one of a team as its lead, with all versions. No automatic writer makes it again.",
+        "summary": "Remove an own page, or one of a team as its lead, with all versions. No automatic writer makes it again. With team, the page must be in that team's wiki.",
         "parameters": [
+          {"$ref": "#/components/parameters/TeamQuery"},
           {
             "name": "id",
             "in": "path",
@@ -5999,7 +6074,7 @@
             }
           },
           "404": {
-            "description": "unknown_page: there is no such page for this person, or its wiki is off",
+            "description": "unknown_page, unknown_team, or wiki_off: there is no such page in the available wiki and scope",
             "content": {
               "application/json": {
                 "schema": {
@@ -6011,7 +6086,9 @@
                     "error": {
                       "type": "string",
                       "enum": [
-                        "unknown_page"
+                        "unknown_page",
+                        "unknown_team",
+                        "wiki_off"
                       ]
                     }
                   },
@@ -6074,11 +6151,12 @@
     },
     "/api/v1/skills": {
       "get": {
-        "summary": "The skills in use that the person may use, and those that they write. The query words narrows the first list by name and description.",
-        "parameters": [{"name": "words", "in": "query", "required": false, "schema": {"type": "string"}}],
+        "summary": "The skills and agents in use that the person may use, and those that they write. With team, only resources owned by that team. The query words narrows the first list by name and description.",
+        "parameters": [{"$ref": "#/components/parameters/TeamQuery"}, {"name": "words", "in": "query", "required": false, "schema": {"type": "string"}}],
         "responses": {
           "200": {"description": "The lists.", "content": {"application/json": {"schema": {"type": "object", "required": ["in_use", "written"], "properties": {"in_use": {"type": "array", "items": {"$ref": "#/components/schemas/SkillInUse"}}, "written": {"type": "array", "items": {"type": "object", "required": ["scope", "name", "version", "state", "agent"], "properties": {"scope": {"type": "string"}, "name": {"type": "string"}, "version": {"type": "integer"}, "state": {"type": "string", "enum": ["draft", "in_review", "published", "rejected"]}, "agent": {"type": "boolean", "description": "The newest version is meant as an agent, also when it does not pass the check yet."}}, "additionalProperties": false}}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"$ref": "#/components/responses/UnknownTeam"},
           "500": {"$ref": "#/components/responses/Failure"},
           "503": {"$ref": "#/components/responses/Unavailable"}
         }
@@ -6370,6 +6448,7 @@
     },
     "parameters": {
       "Name": {"name": "name", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9_-]{1,64}$"}, "description": "Name of the conversation."},
+      "TeamQuery": {"name": "team", "in": "query", "required": false, "schema": {"type": "string", "minLength": 1, "maxLength": 63, "pattern": "^[a-z0-9-]{1,63}$"}, "description": "The stable slug of a team of the caller."},
       "Sequence": {"name": "sequence", "in": "path", "required": true, "schema": {"type": "integer"}, "description": "The sequence returned when the message was sent."},
       "Team": {"name": "team", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 63, "pattern": "^[a-z0-9-]{1,63}$"}, "description": "Name of a team of the person. Any other is answered 404 like an unknown conversation."},
       "ManagedTeam": {"name": "team", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 63, "pattern": "^[a-z0-9-]{1,63}$"}, "description": "Name of an existing team. Installation administrators can read and change its sandbox host list without team membership. Team leads can read it. Unknown teams and unauthorized access return 404."},
@@ -6391,6 +6470,8 @@
       "Scope": {"name": "scope", "in": "query", "required": true, "schema": {"type": "string"}, "description": "Owner of the skill: personal/<person>, team/<name> or company. One that the person may not use is answered 404 like an unknown skill."}
     },
     "responses": {
+      "UnknownTeam": {"description": "unknown_team: the team is not available to the caller.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_team"]}}, "additionalProperties": false}}}},
+      "TeamProfile": {"description": "The team's current profile.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TeamProfile"}}}},
       "ApprovalReview": {"description": "The exact private body to display before approving.", "headers": {"Cache-Control": {"required": true, "schema": {"type": "string", "enum": ["no-store"]}}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApprovalReview"}}}},
       "ApprovalReviewForbidden": {"description": "not_for_keys, not_an_approver", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["not_for_keys", "not_an_approver"]}}, "additionalProperties": false}}}},
       "ApprovalReviewMissing": {"description": "unknown_session, unknown_approval", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session", "unknown_approval"]}}, "additionalProperties": false}}}},
@@ -6452,6 +6533,9 @@
       "Unavailable": {"description": "try_again", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["try_again"]}}, "additionalProperties": false}}}}
     },
     "schemas": {
+      "MediaSetup": {"type": "object", "required": ["url", "model", "voice", "price", "key_set"], "properties": {"url": {"type": "string"}, "model": {"type": "string"}, "voice": {"type": "string"}, "price": {"type": "integer"}, "key_set": {"type": "boolean"}}, "additionalProperties": false},
+      "TeamMark": {"type": "string", "enum": ["users", "compass", "flask-conical", "layers", "rocket", "shield"], "description": "The initial team mark is users."},
+      "TeamProfile": {"type": "object", "required": ["slug", "name", "mark", "may_edit"], "properties": {"slug": {"type": "string"}, "name": {"type": "string"}, "mark": {"$ref": "#/components/schemas/TeamMark"}, "may_edit": {"type": "boolean", "description": "True only for a lead of this team."}}, "additionalProperties": false},
       "SignIn": {"type": "object", "required": ["address", "username"], "properties": {"address": {"type": "string"}, "username": {"type": "string"}}, "additionalProperties": false},
       "CuratorOwnSettings": {
         "type": "object",

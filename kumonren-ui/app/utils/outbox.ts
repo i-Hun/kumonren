@@ -16,9 +16,9 @@ export function createOutbox() {
       waiting.set(to, { text, key })
       return key
     },
-    /** Confirmed, or the key can no longer be used. */
-    drop(to: string) {
-      waiting.delete(to)
+    /** Drop a settled key, or forget the slot when no key is given. */
+    drop(to: string, key?: string) {
+      if (key === undefined || waiting.get(to)?.key === key) waiting.delete(to)
     },
     clear() {
       waiting.clear()

@@ -118,8 +118,8 @@ pub fn news(last: Option(Outcome), outcome: Outcome) -> Option(News) {
       }
     Ok(memory.NeedsRebuild) ->
       Some(Fault(
-        "memory index: it belongs to another engine, nobody can search until"
-        <> " the command rebuild-memory-index has run",
+        "memory index: it belongs to another engine; semantic search needs"
+        <> " the command rebuild-memory-index",
       ))
     Error(refusal) -> {
       let text = "memory index not updated: " <> reason(refusal)

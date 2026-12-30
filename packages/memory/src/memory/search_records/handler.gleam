@@ -22,20 +22,47 @@ pub fn handle(
   use _ <- result.try(
     domain.check_search(text, limit) |> result.map_error(ports.Refused),
   )
+  case engine.audience, where {
+    ports.PersonalRecords, domain.InTeam(_) ->
+      store.by_words(person, where, text, False, limit)
+    ports.PersonalRecords, domain.Everywhere
+    | ports.PersonalRecords, domain.PersonalOnly
+    -> by_engine(store, engine, person, domain.PersonalOnly, text, limit)
+    ports.AllRecords, domain.Everywhere
+    | ports.AllRecords, domain.PersonalOnly
+    | ports.AllRecords, domain.InTeam(_)
+    -> by_engine(store, engine, person, where, text, limit)
+  }
+}
+
+fn by_engine(
+  store: ports.SearchStore,
+  engine: ports.Engine,
+  person: String,
+  where: domain.Where,
+  text: String,
+  limit: Int,
+) -> Result(List(domain.Record), ports.StoreError) {
   use scopes <- result.try(store.scopes(person, where))
-  use _ <- result.try(ready(store, engine))
-  use ids <- result.try(
-    engine.search(ports.Query(text:, scopes:, limit: candidates))
-    |> result.map_error(ports.engine_failed(engine, _)),
-  )
-  // A build that began meanwhile emptied the index under the engine.
-  use _ <- result.try(ready(store, engine))
-  use records <- result.map(store.read(person, where, ids))
-  list.unique(ids)
-  |> list.filter_map(fn(id) {
-    list.find(records, fn(record) { record.record_id == id })
-  })
-  |> list.take(limit)
+  case
+    recall_ids(store, engine, ports.Query(text:, scopes:, limit: candidates))
+  {
+    Error(RecallFailed(_))
+      | Error(NotReady)
+      if engine.audience == ports.PersonalRecords
+    -> store.by_words(person, where, text, False, limit)
+    Error(NotReady) -> Error(ports.Refused(domain.IndexNotReady))
+    Error(StateFailed(error)) -> Error(error)
+    Error(RecallFailed(error)) -> Error(ports.engine_failed(engine, error))
+    Ok(ids) -> {
+      use records <- result.map(store.read(person, where, ids))
+      list.unique(ids)
+      |> list.filter_map(fn(id) {
+        list.find(records, fn(record) { record.record_id == id })
+      })
+      |> list.take(limit)
+    }
+  }
 }
 
 /// Without an engine: by the words of the question.
@@ -53,15 +80,33 @@ pub fn by_words(
   store.by_words(person, where, text, newest, limit)
 }
 
+type RecallError {
+  NotReady
+  RecallFailed(ports.EngineError)
+  StateFailed(ports.StoreError)
+}
+
+fn recall_ids(
+  store: ports.SearchStore,
+  engine: ports.Engine,
+  query: ports.Query,
+) -> Result(List(String), RecallError) {
+  use _ <- result.try(ready(store, engine))
+  use ids <- result.try(result.map_error(engine.search(query), RecallFailed))
+  // A build that began meanwhile emptied the index under the engine.
+  use _ <- result.try(ready(store, engine))
+  Ok(ids)
+}
+
 fn ready(
   store: ports.SearchStore,
   engine: ports.Engine,
-) -> Result(Nil, ports.StoreError) {
-  use state <- result.try(store.state())
+) -> Result(Nil, RecallError) {
+  use state <- result.try(result.map_error(store.state(), StateFailed))
   case
     state == ports.IndexState(engine: Some(engine.name), stage: domain.Ready)
   {
     True -> Ok(Nil)
-    False -> Error(ports.Refused(domain.IndexNotReady))
+    False -> Error(NotReady)
   }
 }

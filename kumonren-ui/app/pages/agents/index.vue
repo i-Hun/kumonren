@@ -3,9 +3,13 @@ import { numberText, t } from '~/utils/i18n'
 import type { Failure } from '~/utils/outcome'
 import type { components } from '~/types/api'
 
+const { team = undefined } = defineProps<{ team?: string }>()
 const api = useHub()
 const session = useSessionStore()
-const { cards, problem: listProblem, reload } = useWrittenAgents(() => null)
+const personal = team ? undefined : useWrittenAgents(() => null)
+const cards = computed(() => personal?.cards.value)
+const listProblem = computed(() => personal?.problem.value)
+const found = shallowRef<components['schemas']['SkillInUse'][]>()
 const written = ref<{ scope: string; name: string; version: number; state: string }[]>([])
 const problem = shallowRef<Failure>()
 const name = ref('')
@@ -17,7 +21,9 @@ const template = ref(empty)
 /** Without the templates the lists and the empty file still work. */
 const noTemplates = shallowRef<Failure>()
 
-const ownScope = computed(() => (session.person ? `personal/${session.person.id}` : ''))
+const ownScope = computed(() =>
+  team ? `team/${team}` : session.person ? `personal/${session.person.id}` : '',
+)
 // The rules of the hub, so that nobody writes a text that cannot be saved.
 const validName = computed(
   () => name.value.length <= 64 && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(name.value),
@@ -48,8 +54,9 @@ async function loadTemplates() {
 async function load() {
   // Only the skill registry also lists unpublished drafts that the person writes.
   written.value = []
-  const read = await outcome(api.GET('/api/v1/skills'))
+  const read = await outcome(api.GET('/api/v1/skills', { params: { query: { team } } }))
   if (read.ok) {
+    if (team) found.value = read.data.in_use.filter((one) => one.agent)
     written.value = read.data.written.filter((one) => one.agent)
     problem.value = undefined
   } else {
@@ -59,7 +66,7 @@ async function load() {
 }
 
 async function start() {
-  const page = agentPage(scope.value.trim() || ownScope.value, name.value, '/versions/1')
+  const page = agentPage(scope.value.trim() || ownScope.value, name.value, '/versions/1', team)
   const query = chosen.value ? { ...page.query, template: chosen.value.name } : page.query
   await navigateTo({ ...page, query })
 }
@@ -74,9 +81,20 @@ useWhenSignedIn(load)
       <ErrorNote
         v-if="listProblem"
         :text="listProblem"
-        :actions="[{ label: t('library.readAgain'), onClick: reload }]"
+        :actions="[{ label: t('library.readAgain'), onClick: () => personal?.reload() }]"
       />
-      <p v-else-if="cards && !cards.length">{{ t('library.noAgents') }}</p>
+      <p v-else-if="cards?.length === 0 || found?.length === 0">{{ t('library.noAgents') }}</p>
+      <ul v-if="found?.length" class="divide-y divide-default border-y border-default">
+        <li v-for="one in found" :key="one.name" class="py-2.5 text-sm">
+          <ULink :to="agentPage(one.scope, one.name, '', team)" class="font-semibold">
+            {{ one.name }}
+          </ULink>
+          <span class="ml-2 text-sm text-muted">{{
+            t('library.versionOf', { name: one.scope, version: numberText(one.version) })
+          }}</span>
+          <p class="max-w-prose">{{ one.description }}</p>
+        </li>
+      </ul>
       <p v-if="cards?.length" class="max-w-prose text-sm text-muted">
         {{ t('library.agentAccess') }}
       </p>
@@ -103,7 +121,9 @@ useWhenSignedIn(load)
     <PageSection v-if="written.length" :title="t('library.writtenAgents')">
       <ul class="divide-y divide-default border-y border-default">
         <li v-for="one in written" :key="`${one.scope} ${one.name}`" class="py-2 text-sm">
-          <ULink :to="agentPage(one.scope, one.name)" class="font-semibold">{{ one.name }}</ULink>
+          <ULink :to="agentPage(one.scope, one.name, '', team)" class="font-semibold">
+            {{ one.name }}
+          </ULink>
           <span class="ml-2 text-sm text-muted">
             {{ t('library.versionOf', { name: one.scope, version: numberText(one.version) }) }},
             {{ stateWords(one.state) }}
@@ -118,7 +138,12 @@ useWhenSignedIn(load)
           :aria-label="t('library.newAgentName')"
           :placeholder="t('library.name')"
         />
-        <UInput v-model="scope" :aria-label="t('library.newAgentScope')" :placeholder="ownScope" />
+        <UInput
+          v-if="!team"
+          v-model="scope"
+          :aria-label="t('library.newAgentScope')"
+          :placeholder="ownScope"
+        />
         <USelect
           v-if="templates.length"
           v-model="template"

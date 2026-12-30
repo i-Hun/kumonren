@@ -1,13 +1,16 @@
 import { t } from './i18n'
+import { teamPath } from './teamSpace'
 
 /** The address of a skill in this application. */
-export function skillPage(scope: string, name: string, rest = '') {
-  return { path: `/skills/${encodeURIComponent(name)}${rest}`, query: { scope } }
+export function skillPage(scope: string, name: string, rest = '', team?: string) {
+  const page = `skills/${encodeURIComponent(name)}${rest}`
+  return team ? { path: teamPath(team, page) } : { path: `/${page}`, query: { scope } }
 }
 
 /** The same pages for an agent, under their own address. */
-export function agentPage(scope: string, name: string, rest = '') {
-  return { path: `/agents/${encodeURIComponent(name)}${rest}`, query: { scope } }
+export function agentPage(scope: string, name: string, rest = '', team?: string) {
+  const page = `agents/${encodeURIComponent(name)}${rest}`
+  return team ? { path: teamPath(team, page) } : { path: `/${page}`, query: { scope } }
 }
 
 /** The instructions that a new skill starts with. */

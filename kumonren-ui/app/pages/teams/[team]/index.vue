@@ -1,141 +1,98 @@
 <script setup lang="ts">
+import TeamMark from '~/components/TeamMark.vue'
+import type { components } from '~/types/api'
 import { t } from '~/utils/i18n'
-import type { paths } from '~/types/api'
+import { teamAvailability, teamPath, teamWikiSettingsPath } from '~/utils/teamSpace'
 
-type Roster =
-  paths['/api/v1/teams/{team}/members']['get']['responses'][200]['content']['application/json']
-type Role = 'member' | 'lead'
+definePageMeta({ key: (route) => String(route.params.team) })
 
 const team = String(useRoute().params.team)
+const router = useRouter()
+const session = useSessionStore()
 const api = useHub()
-const roster = ref<Roster | null>(null)
-const added = ref('')
-const addedRole = ref<Role>('member')
+const { spend } = useSpend()
+const { settings } = useWiki()
+const profile = shallowRef<components['schemas']['TeamProfile']>()
 const problem = shallowRef<() => string>()
-const busy = ref(false)
-
-const roles = computed<{ value: Role; label: string }[]>(() => [
-  { value: 'member', label: t('boards.member') },
-  { value: 'lead', label: t('boards.lead') },
-])
-const candidates = computed(() =>
-  (roster.value?.candidates ?? []).map((one) => ({ value: one.id, label: one.name })),
+const destinations = [
+  ['conversations', 'i-lucide-messages-square', 'shell.conversations'],
+  ['board', 'i-lucide-columns-3', 'shell.board'],
+  ['agents', 'i-lucide-bot', 'shell.agents'],
+  ['skills', 'i-lucide-blocks', 'shell.skills'],
+  ['wiki', 'i-lucide-book-open', 'shell.wiki'],
+  ['schedules', 'i-lucide-calendar-clock', 'shell.schedules'],
+  ['spend', 'i-lucide-chart-no-axes-column', 'shell.spend'],
+] as const
+const availability = computed(() => teamAvailability(team, spend.value?.teams, settings.value))
+const visibleDestinations = computed(() =>
+  destinations.filter(([destination]) =>
+    destination === 'wiki' || destination === 'spend' ? availability.value[destination] : true,
+  ),
 )
 
-async function load() {
+let reading = 0
+onBeforeUnmount(() => reading++)
+useWhenSignedIn(async () => {
+  const now = ++reading
+  const person = session.person?.id
+  profile.value = undefined
+  problem.value = undefined
   const read = await outcome(
-    api.GET('/api/v1/teams/{team}/members', { params: { path: { team } } }),
+    api.GET('/api/v1/teams/{team}/profile', { params: { path: { team } } }),
   )
+  if (now !== reading || person !== session.person?.id) return
   if (read.ok) {
-    roster.value = read.data
-    // Who can no longer be added is not left as the choice.
-    if (!read.data.candidates.some((one) => one.id === added.value)) added.value = ''
-  } else {
-    roster.value = null
-    problem.value = () => problemText(read)
+    profile.value = read.data
+    return
   }
-}
-
-/** `seen` is the change of this person that the page shows. */
-async function put(personId: string, role: Role | null, seen: number) {
-  if (busy.value) return
-  busy.value = true
-  problem.value = undefined
-  const done = await outcome(
-    api.PUT('/api/v1/teams/{team}/members/{person_id}', {
-      params: { path: { team, person_id: personId } },
-      body: { role, seen },
-    }),
-  )
-  if (done.ok) added.value = ''
-  else problem.value = () => problemText(done)
-  await load()
-  busy.value = false
-}
-
-async function add() {
-  const one = roster.value?.candidates.find((candidate) => candidate.id === added.value)
-  if (one) await put(one.id, addedRole.value, one.seen)
-}
-
-useWhenSignedIn(() => {
-  problem.value = undefined
-  return load()
+  if (read.status === 404) {
+    const roster = await outcome(
+      api.GET('/api/v1/teams/{team}/members', { params: { path: { team } } }),
+    )
+    if (now !== reading || person !== session.person?.id) return
+    if (roster.ok) {
+      await router.replace(teamPath(team, 'members'))
+      return
+    }
+  }
+  problem.value = () => problemText(read)
 })
 </script>
 
 <template>
-  <ScrollPage :title="t('boards.teamName', { team })">
-    <p class="flex gap-3">
-      <ULink to="/teams">{{ t('boards.allTeams') }}</ULink>
-      <ULink :to="`/teams/${team}/board`">{{ t('boards.board') }}</ULink>
-      <ULink v-if="roster" :to="{ path: '/audit', query: { team } }">{{
-        t('boards.actionLog')
-      }}</ULink>
-    </p>
+  <ScrollPage :title="profile?.name ?? t('boards.teamName', { team })">
+    <template v-if="profile" #mark><TeamMark :mark="profile.mark" /></template>
     <ErrorNote v-if="problem" :text="problem()" />
-    <template v-if="roster">
-      <PageSection :title="t('boards.members')">
-        <p v-if="!roster.members.length">{{ t('boards.noMembers') }}</p>
-        <ul v-else class="divide-y divide-default border-y border-default">
-          <li
-            v-for="member in roster.members"
-            :key="member.id"
-            class="flex items-center gap-3 py-2 text-sm"
-          >
-            <FaceMark :name="member.name" size="sm" />
-            <span class="min-w-0 grow font-semibold wrap-anywhere text-highlighted">{{
-              member.name
-            }}</span>
-            <USelect
-              :model-value="member.role"
-              :items="roles"
-              :disabled="busy"
-              :aria-label="t('boards.roleOf', { name: member.name })"
-              class="w-32"
-              @update:model-value="put(member.id, $event as Role, member.seen)"
-            />
-            <UButton
-              color="neutral"
-              variant="outline"
-              :disabled="busy"
-              :aria-label="t('boards.removeMember', { name: member.name })"
-              @click="put(member.id, null, member.seen)"
+    <p v-else-if="!profile" class="text-sm text-muted">{{ t('shell.loading') }}</p>
+    <template v-else>
+      <nav :aria-label="profile.name">
+        <ul class="divide-y divide-default border-y border-default">
+          <li v-for="[destination, icon, label] in visibleDestinations" :key="destination">
+            <NuxtLink
+              :to="teamPath(team, destination)"
+              class="flex items-center gap-3 px-2 py-2.5 text-sm font-semibold text-highlighted hover:bg-elevated"
             >
-              {{ t('boards.remove') }}
-            </UButton>
+              <UIcon :name="icon" class="size-4.5 shrink-0 text-lead" />
+              {{ t(label) }}
+              <UIcon name="i-lucide-chevron-right" class="ml-auto size-4 shrink-0 text-muted" />
+            </NuxtLink>
           </li>
         </ul>
-      </PageSection>
-      <PageSection :title="t('boards.addPerson')">
-        <p v-if="!candidates.length">{{ t('boards.noCandidates') }}</p>
-        <form v-else class="flex flex-wrap gap-2" @submit.prevent="add">
-          <USelect
-            v-model="added"
-            :items="candidates"
-            :aria-label="t('boards.person')"
-            class="min-w-48"
-          />
-          <USelect v-model="addedRole" :items="roles" :aria-label="t('boards.role')" class="w-32" />
-          <UButton type="submit" :loading="busy" :disabled="!added">{{ t('boards.add') }}</UButton>
-        </form>
-      </PageSection>
-      <SandboxHosts :team="team" />
-      <PageSection :title="t('boards.history')">
-        <p v-if="!roster.history.length">{{ t('boards.noRoleChanges') }}</p>
-        <ul v-else class="divide-y divide-default border-y border-default text-sm">
-          <li v-for="(change, index) in roster.history" :key="index" class="py-2">
-            <time :datetime="change.at">{{ dateTime(change.at) }}</time>:
-            {{
-              change.role === 'lead'
-                ? t('boards.madeLead', { by: change.by, member: change.member })
-                : change.role === 'member'
-                  ? t('boards.madeMember', { by: change.by, member: change.member })
-                  : t('boards.removed', { by: change.by, member: change.member })
-            }}
-          </li>
-        </ul>
-      </PageSection>
+      </nav>
+      <p v-if="availability.wikiSettings || profile.may_edit" class="flex flex-wrap gap-3">
+        <ULink
+          v-if="availability.wikiSettings"
+          :to="teamWikiSettingsPath(team)"
+          class="inline-flex gap-2"
+        >
+          <UIcon name="i-lucide-settings" class="size-4.5" />
+          {{ t('shell.wikiSettings') }}
+        </ULink>
+        <ULink v-if="profile.may_edit" :to="teamPath(team, 'members')" class="inline-flex gap-2">
+          <UIcon name="i-lucide-settings" class="size-4.5" />
+          {{ t('shell.teamMembers') }}
+        </ULink>
+      </p>
     </template>
   </ScrollPage>
 </template>

@@ -2,6 +2,7 @@
 
 import gleam/bit_array
 import gleam/crypto
+import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import gleam/time/calendar
@@ -24,25 +25,35 @@ fn narrowed(plan: triggers.Plan) -> String {
   }
 }
 
+pub fn lines(triggers: List(triggers.Trigger)) -> String {
+  let at = timestamp.to_rfc3339(timestamp.system_time(), calendar.utc_offset)
+  string.join(["It is now " <> at <> ".", ..list.map(triggers, line)], "\n")
+}
+
 /// One trigger of a person, in one or two lines.
 pub fn line(trigger: triggers.Trigger) -> String {
-  let starts = case
-    triggers.expression(trigger.plan),
-    triggers.checked_by(trigger.plan)
-  {
-    Some(#(cron, zone)), _ -> "cron \"" <> cron <> "\" in " <> zone
-    None, Some(_) -> "on an event" <> narrowed(trigger.plan)
-    None, None -> "once"
+  let starts = case trigger.loop_status {
+    Some(status) -> "loop " <> status
+    None ->
+      case
+        triggers.expression(trigger.plan),
+        triggers.checked_by(trigger.plan)
+      {
+        Some(#(cron, zone)), _ -> "cron \"" <> cron <> "\" in " <> zone
+        None, Some(_) -> "on an event" <> narrowed(trigger.plan)
+        None, None -> "once"
+      }
   }
-  let next = case trigger.paused, trigger.next_at {
-    True, _ -> ", paused"
-    False, Some(at) ->
+  let next = case trigger.loop_status, trigger.paused, trigger.next_at {
+    Some(status), _, _ if status != "active" -> ""
+    _, True, _ -> ", paused"
+    _, False, Some(at) ->
       ", next "
       <> timestamp.to_rfc3339(
         timestamp.from_unix_seconds(at),
         calendar.utc_offset,
       )
-    False, None -> ""
+    _, False, None -> ""
   }
   let script = case trigger.script {
     Some(script) -> "\n  script: " <> script

@@ -163,3 +163,42 @@ where person = $1;
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
+
+/// A row you get from running the `of_team` query
+/// defined in `./src/rights/list_sessions/sql/of_team.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type OfTeamRow {
+  OfTeamRow(session_id: String, name: String, team: Option(String))
+}
+
+/// The conversations of one person with the agent of this team.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn of_team(
+  db: pog.Connection,
+  person: String,
+  arg_2: String,
+) -> Result(pog.Returned(OfTeamRow), pog.QueryError) {
+  let decoder = {
+    use session_id <- decode.field(0, decode.string)
+    use name <- decode.field(1, decode.string)
+    use team <- decode.field(2, decode.optional(decode.string))
+    decode.success(OfTeamRow(session_id:, name:, team:))
+  }
+
+  "-- The conversations of one person with the agent of this team.
+select session_id, name, team
+from rights.session
+where person = $1 and team = $2;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(person))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}

@@ -24,6 +24,7 @@ pub fn start(name: String) -> Engine {
   let index = started.data
   Engine(
     name:,
+    audience: ports.AllRecords,
     put: fn(documents) { Ok(process.call(index, 5000, Put(documents, _))) },
     remove: fn(ids) { Ok(process.call(index, 5000, Remove(ids, _))) },
     search: fn(query) { Ok(process.call(index, 5000, Search(query, _))) },
@@ -131,6 +132,7 @@ pub fn during_first_put(engine: Engine, work: fn() -> Nil) -> Engine {
 pub fn broken(name: String, error: ports.EngineError) -> Engine {
   Engine(
     name:,
+    audience: ports.AllRecords,
     put: fn(_) { Error(error) },
     remove: fn(_) { Error(error) },
     search: fn(_) { Error(error) },

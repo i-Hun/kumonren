@@ -103,13 +103,13 @@ pub fn create(
 
 /// One page with the sources of its statements and its versions.
 pub fn read(
-  _request: Request,
+  request: Request,
   context: Context,
   person: Person,
   values: List(String),
 ) -> Response {
   use context <- snapshot(context)
-  use id, scopes <- one(context, person, values)
+  use id, scopes <- one(request, context, person, values)
   case
     wiki_projects.read(
       context.database,
@@ -168,7 +168,7 @@ pub fn write(
   case decode.run(body, decoder) {
     Error(_) -> reply.problem("invalid_body", 422)
     Ok(#(seen, title, statements)) -> {
-      use id, scopes <- one(context, person, values)
+      use id, scopes <- one(request, context, person, values)
       use head, current <- found(context, id, scopes)
       use Nil <- allowed(context, person, head.scope, rights.Write)
       use <- bool.guard(current.number != seen, refused(wiki.Overtaken))
@@ -226,33 +226,38 @@ fn checked(
 /// An own page, or one of a team for its lead. No automatic writer makes it
 /// again.
 pub fn delete(
-  _request: Request,
+  request: Request,
   context: Context,
   person: Person,
   values: List(String),
 ) -> Response {
-  use id, scopes <- one(context, person, values)
+  use id, scopes <- one(request, context, person, values)
   use head, _ <- found(context, id, scopes)
   use Nil <- allowed(context, person, head.scope, rights.Publish)
   wiki.delete(context.database, id, scopes:) |> done
 }
 
-/// Hands `next` the page that the path names and every wiki that is on and that
-/// the person may see.
+/// With `team`, a detail request can only see pages from that team's wiki.
+/// Older links can find a page in any wiki the person may see.
 fn one(
+  request: Request,
   context: Context,
   person: Person,
   values: List(String),
   next: fn(String, List(String)) -> Response,
 ) -> Response {
-  case values {
-    [id] -> {
+  case values, list.key_find(wisp.get_query(request), "team") {
+    [id], Ok(team) -> {
+      use scope <- place(context, person, Some(team))
+      next(id, [scope])
+    }
+    [id], Error(Nil) -> {
       use teams <- reached(wiki_reach.teams(context, person.id))
       let every = [wiki_reach.personal(person.id), ..teams]
       use scopes <- reached(wiki_reach.on(context, every))
       next(id, scopes)
     }
-    _ -> wisp.not_found()
+    _, _ -> wisp.not_found()
   }
 }
 

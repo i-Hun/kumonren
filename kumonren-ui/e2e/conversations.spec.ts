@@ -162,11 +162,12 @@ test('a conversation with a team has the name of the team', async ({ page }) => 
   await signIn(page)
   await joinNewTeam(page, team)
 
-  await page.goto('/app/')
-  await page.getByRole('combobox', { name: 'Agent', exact: true }).click()
-  await page.getByRole('option', { name: `Team ${team}` }).click()
+  await page.goto(`/app/teams/${team}/conversations/new`)
   await write(page, title)
   const link = list(page).getByRole('link', { name: title })
   await expect(link).toContainText(team)
-  await expect(link).toHaveAttribute('href', new RegExp(`/t/${team}/[0-9a-f]{32}$`))
+  await expect(link).toHaveAttribute(
+    'href',
+    new RegExp(`/app/teams/${team}/conversations/c/[0-9a-f]{32}$`),
+  )
 })
