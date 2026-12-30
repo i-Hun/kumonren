@@ -6,6 +6,7 @@ import gleam/http.{Delete, Get, Post, Put}
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/result
 import gleam/string
 import hub/action_log_support as log
 import hub/api_caller
@@ -131,6 +132,75 @@ pub fn an_open_answer_ends_with_the_account_test() -> Nil {
   assert api_caller.still_admitted(context, caller) == Ok(True)
   switch(context, False)
   assert api_caller.still_admitted(context, caller) == Ok(False)
+}
+
+/// An installation that had no company sign-in made the local user its
+/// administrator. That role is not `emergency on`.
+pub fn a_role_from_before_the_company_sign_in_opens_nothing_test() -> Nil {
+  use context, _, id <- with_company
+  switch(context, False)
+  left_over(context, id)
+  let store = rights.postgres(context.database)
+  let local = people.local_user.id
+  assert emergency.is_on(context) == Ok(False)
+  assert sign_in(context, support.access_token).status == 409
+  // The hub of a company takes it away when it starts, from the token too.
+  let assert Ok(Nil) = emergency.withdraw_left_over(context.database)
+  assert rights.require_administrator(store, person: local)
+    == Error(rights.Denied)
+
+  // Asked for, it opens the account, and a start of the hub leaves it.
+  switch(context, True)
+  let browser = entered(context)
+  let assert Ok(Nil) = emergency.withdraw_left_over(context.database)
+  assert me(context, browser).0 == 200
+  switch(context, False)
+
+  // Over a left over role the command gives its own.
+  left_over(context, id)
+  switch(context, True)
+  assert emergency.is_on(context) == Ok(True)
+  switch(context, False)
+}
+
+pub fn an_ended_account_ends_its_sessions_for_good_test() -> Nil {
+  use context, _, _ <- with_company
+  switch(context, True)
+  let browser = entered(context)
+  switch(context, False)
+  switch(context, True)
+  assert me(context, browser).0 == 401
+  // One that was made behind `off` is gone by the next `on`.
+  switch(context, False)
+  let assert Ok(late) = people.sign_in_local(context.people)
+  switch(context, True)
+  let late = Browser(cookie_name <> late.cookie, "")
+  assert me(context, late).0 == 401
+  switch(context, False)
+}
+
+/// The local user as administrator by the word of somebody else than the
+/// command.
+fn left_over(context: Context, administrator: String) -> Nil {
+  let store = rights.postgres(context.database)
+  let local = people.local_user.id
+  let assert Ok(changes) =
+    rights.list_roles(store, scope: "company", person: administrator)
+  let seen =
+    list.filter(changes, fn(change) { change.member == local })
+    |> list.last
+    |> result.map(fn(change) { change.number })
+    |> result.unwrap(0)
+  let assert Ok(_) =
+    rights.change_role(
+      store,
+      scope: "company",
+      member: local,
+      role: Some(rights.Lead),
+      seen:,
+      person: administrator,
+    )
+  Nil
 }
 
 /// The two cookies are judged by two rules, so neither secret works in the place
