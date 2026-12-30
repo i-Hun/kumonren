@@ -1,6 +1,26 @@
 import gleam/list
+import gleam/string
 import memory
 import memory/ports
+
+pub fn personal_index_identity_tracks_the_address_not_the_key_test() -> Nil {
+  let url = "https://provider.example"
+  let first = memory.hindsight_personal(url:, key: "original", timeout_ms: 100)
+  let rotated =
+    memory.hindsight_personal(url:, key: "replacement", timeout_ms: 100)
+  let moved =
+    memory.hindsight_personal(
+      url: url <> ":8443",
+      key: "original",
+      timeout_ms: 100,
+    )
+  assert string.starts_with(first.name, "hindsight-personal")
+  assert !string.contains(first.name, "provider.example")
+  assert first.name == rotated.name
+  assert first.name != moved.name
+  assert memory.hindsight(url:, key: "original", timeout_ms: 100).name
+    == "hindsight"
+}
 
 fn personal() -> memory.Engine {
   memory.hindsight_personal(

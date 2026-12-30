@@ -177,10 +177,11 @@ services:
       KUMONREN_WEBHOOK_HOSTS: ${KUMONREN_WEBHOOK_HOSTS:-}
       KUMONREN_WEBHOOK_SECRET: ${KUMONREN_WEBHOOK_SECRET:-}
       # Word search by default. For hosted personal recall, explicitly set
-      # hindsight-personal with the Hindsight URL and key. See docs/guide/memory.md.
+      # hindsight-personal with an HTTPS URL and key. See docs/guide/memory.md.
       KUMONREN_MEMORY_ENGINE: ${KUMONREN_MEMORY_ENGINE:-}
       KUMONREN_HINDSIGHT_URL: ${KUMONREN_HINDSIGHT_URL:-}
       KUMONREN_HINDSIGHT_KEY: ${KUMONREN_HINDSIGHT_KEY:-}
+      KUMONREN_HINDSIGHT_LOCAL_HTTP: ${KUMONREN_HINDSIGHT_LOCAL_HTTP:-}
       KUMONREN_EMBEDDINGS_URL: ${KUMONREN_EMBEDDINGS_URL:-}
       KUMONREN_RERANKER_URL: ${KUMONREN_RERANKER_URL:-}
       # Where the trace of each ended turn goes: OTLP over HTTP, such as

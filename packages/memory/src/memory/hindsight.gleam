@@ -4,6 +4,7 @@
 import ffi
 import gleam/bit_array
 import gleam/bool
+import gleam/crypto
 import gleam/dynamic/decode
 import gleam/int
 import gleam/json.{type Json}
@@ -25,12 +26,20 @@ pub fn engine(
   audience audience: ports.Audience,
   timeout_ms timeout_ms: Int,
 ) -> ports.Engine {
-  let #(name, bank) = case audience {
-    ports.AllRecords -> #("hindsight", bank_prefix)
-    ports.PersonalRecords -> #("hindsight-personal", bank_prefix <> "-personal")
+  let bank = case audience {
+    ports.AllRecords -> bank_prefix
+    ports.PersonalRecords -> bank_prefix <> "-personal"
+  }
+  let endpoint = url <> bank
+  let name = case audience {
+    ports.AllRecords -> "hindsight"
+    ports.PersonalRecords -> {
+      let digest = crypto.hash(crypto.Sha256, <<endpoint:utf8>>)
+      "hindsight-personal:" <> bit_array.base16_encode(digest)
+    }
   }
   let server =
-    Server(url: url <> bank, audience:, headers: [
+    Server(url: endpoint, audience:, headers: [
       #("authorization", "Bearer " <> key),
       // A reused connection lets the client send a request a second time.
       #("connection", "close"),

@@ -116,6 +116,10 @@
 #     one more random value of at least 32 characters. The hub rebuilds its
 #     own bank: `kumonren` in legacy mode or `kumonren-personal` in personal mode.
 #     Without a search engine the hub uses word search in its own PostgreSQL.
+#     Hosted hindsight-personal requires HTTPS, e.g. https://memory.example.
+#   KUMONREN_HINDSIGHT_LOCAL_HTTP   optional: true allows cleartext personal
+#     recall only to 127.0.0.1 or the bundled Compose URL http://hindsight:8888.
+#     Use only on a trusted local network; leave unset for a hosted provider.
 #   KUMONREN_EMBEDDINGS_URL, KUMONREN_RERANKER_URL   needed for the engine
 #     postgres: the addresses of two Text Embeddings Inference servers, with
 #     multilingual-e5-small and bge-reranker-v2-m3 (deploy/compose/memory.yaml

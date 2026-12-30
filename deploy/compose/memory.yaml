@@ -9,8 +9,8 @@
 # Set KUMONREN_MEMORY_ENGINE=hindsight-personal for personal-only semantic
 # search, or postgres to keep the semantic index in the hub database. For
 # switching engines and erasing old banks, see docs/guide/memory.md. For a
-# hosted provider set the URL and key in the base Compose file's environment
-# without this overlay, which points the hub at the local server.
+# hosted personal provider use an HTTPS URL and key with the base Compose
+# configuration, without this overlay's trusted internal HTTP exception.
 #
 # The two model servers have no authentication. They publish no port, so only
 # the containers in their networks reach them. Keep it so.
@@ -21,6 +21,7 @@ services:
       KUMONREN_EMBEDDINGS_URL: http://embeddings:80
       KUMONREN_RERANKER_URL: http://reranker:80
       KUMONREN_HINDSIGHT_URL: http://hindsight:8888
+      KUMONREN_HINDSIGHT_LOCAL_HTTP: "true"
       KUMONREN_HINDSIGHT_KEY: ${KUMONREN_HINDSIGHT_KEY:?a random value of at least 32 characters}
     networks: [memory]
     # Started, not healthy: everything but the search works without it.

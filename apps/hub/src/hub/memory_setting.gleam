@@ -2,6 +2,7 @@
 //// and calls this with its reader.
 
 import gleam/bool
+import gleam/http
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -14,6 +15,11 @@ import pog
 
 type Get =
   fn(String) -> Option(String)
+
+type HindsightMode {
+  Legacy
+  Personal
+}
 
 /// The chosen engine and how to reach it.
 pub type Setting {
@@ -34,6 +40,8 @@ const engine_name = "KUMONREN_MEMORY_ENGINE"
 const url_name = "KUMONREN_HINDSIGHT_URL"
 
 const key_name = "KUMONREN_HINDSIGHT_KEY"
+
+const local_http_name = "KUMONREN_HINDSIGHT_LOCAL_HTTP"
 
 const embeddings_name = "KUMONREN_EMBEDDINGS_URL"
 
@@ -81,9 +89,8 @@ pub fn read(get: Get) -> Result(Option(Setting), Problem) {
         embeddings, reranker -> Ok(Some(Postgres(embeddings, reranker)))
       }
     "", "" if key == "" -> Ok(None)
-    "", _ | "hindsight", _ -> hindsight(value, Hindsight) |> result.map(Some)
-    "hindsight-personal", _ ->
-      hindsight(value, HindsightPersonal) |> result.map(Some)
+    "", _ | "hindsight", _ -> hindsight(value, Legacy) |> result.map(Some)
+    "hindsight-personal", _ -> hindsight(value, Personal) |> result.map(Some)
     _, _ -> Error(Invalid(engine_name))
   }
 }
@@ -97,27 +104,35 @@ pub fn others(get: Get, chosen: Setting) -> List(Result(Setting, Problem)) {
     Postgres(..) ->
       case value(url_name), value(key_name) {
         "", "" -> []
-        _, _ -> [hindsight(value, Hindsight)]
+        _, _ -> [hindsight(value, Legacy)]
       }
   }
 }
 
 fn hindsight(
   value: fn(String) -> String,
-  choose: fn(String, String) -> Setting,
+  mode: HindsightMode,
 ) -> Result(Setting, Problem) {
   let url = value(url_name)
   let key = value(key_name)
   use <- bool.guard(when: url == "", return: Error(Missing(url_name)))
-  use _ <- result.try(base_url.check(url, or: Invalid(url_name)))
+  use base <- result.try(base_url.parse(url, or: Invalid(url_name)))
+  let allowed = case mode, base.scheme {
+    Legacy, http.Http | Legacy, http.Https | Personal, http.Https -> True
+    Personal, http.Http ->
+      value(local_http_name) == "true"
+      && { base.host == "127.0.0.1" || url == "http://hindsight:8888" }
+  }
+  use <- bool.guard(when: !allowed, return: Error(Invalid(url_name)))
   use <- bool.guard(when: key == "", return: Error(Missing(key_name)))
   use prefixes <- result.try(model_setting.additional_prefixes(value))
   let shared =
     list.any(other_secrets, fn(name) { value(name) == key })
     || list.any(prefixes, fn(prefix) { value(prefix <> "MODEL_KEY") == key })
-  case is_key(key) && !shared {
-    True -> Ok(choose(url, key))
-    False -> Error(Invalid(key_name))
+  case is_key(key) && !shared, mode {
+    True, Legacy -> Ok(Hindsight(url:, key:))
+    True, Personal -> Ok(HindsightPersonal(url:, key:))
+    False, Legacy | False, Personal -> Error(Invalid(key_name))
   }
 }
 

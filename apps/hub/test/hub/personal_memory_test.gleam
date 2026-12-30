@@ -45,6 +45,7 @@ fn personal(database: pog.Connection, url: String) -> memory.Engine {
         #("KUMONREN_MEMORY_ENGINE", "hindsight-personal"),
         #("KUMONREN_HINDSIGHT_URL", url),
         #("KUMONREN_HINDSIGHT_KEY", string.repeat("h", 32)),
+        #("KUMONREN_HINDSIGHT_LOCAL_HTTP", "true"),
       ]),
     )
   let assert Ok(setting) = memory_setting.required(get)
@@ -252,4 +253,38 @@ pub fn personal_deletion_retries_without_exposing_a_stale_id_test() -> Nil {
   assert calls(seen) == [Call(Delete, missing, "")]
   assert memory.update_index(database, engine) == Ok(memory.Updated([]))
   assert calls(seen) == []
+}
+
+pub fn a_new_personal_endpoint_uses_local_recall_until_its_own_rebuild_test() -> Nil {
+  use database <- support.with_database
+  let store = memory.postgres(database)
+  let query = support.fresh("apricot") |> string.replace("-", "")
+  let removed = added(store, own, query <> " old record")
+  let old_seen = process.new_subject()
+  let old = scripted(database, old_seen, [removed], fn(_, _) { 200 })
+  let assert Ok(Some(_)) = memory.rebuild_index(database, old)
+  assert texts(database, old, memory.Everywhere, "old query")
+    == Ok([query <> " old record"])
+  let _ = calls(old_seen)
+
+  assert memory.delete(store, own, None, record_id: removed) == Ok(Nil)
+  let current = query <> " current record"
+  let kept = added(store, own, current)
+  let new_seen = process.new_subject()
+  let new = scripted(database, new_seen, [kept], fn(_, _) { 200 })
+  assert texts(database, new, memory.Everywhere, query) == Ok([current])
+  assert memory.update_index(database, new) == Ok(memory.NeedsRebuild)
+  assert calls(new_seen) == []
+  assert calls(old_seen) == []
+
+  let assert Ok(Some(_)) = memory.rebuild_index(database, new)
+  let assert [Call(Delete, cleared, _), Call(Put, created, _), ..] =
+    calls(new_seen)
+  assert cleared == bank
+  assert created == bank
+  assert texts(database, new, memory.Everywhere, "unrelated wording")
+    == Ok([current])
+  let assert [Call(Post, recalled, _)] = calls(new_seen)
+  assert recalled == bank <> "/memories/recall"
+  assert calls(old_seen) == []
 }
