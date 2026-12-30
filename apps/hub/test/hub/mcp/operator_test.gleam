@@ -24,6 +24,7 @@ import hub/mcp/operator.{
 import hub/mcp/settings
 import hub/support
 import mcp_hub
+import mcp_vault
 import mist
 import registry
 import simplifile
@@ -69,7 +70,7 @@ pub fn a_server_is_published_keyed_and_switched_off_test() -> Nil {
   // Under a new secret the same key is sealed again, once.
   let changed = fn() {
     mcp_hub.vault(string.repeat("n", 32))
-    |> result.try(mcp_hub.rotation.accepting(_, string.repeat("s", 32)))
+    |> result.try(mcp_vault.accept_previous_secret(_, string.repeat("s", 32)))
     |> result.replace_error(settings.NoGoodSecret("KUMONREN_MCP_SECRET"))
   }
   let assert Ok(report) =

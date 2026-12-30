@@ -14,6 +14,10 @@ pub const byte_limit = 10_000_000
 /// Bytes of all files of one person, those from their agents too.
 pub const person_limit = 1_000_000_000
 
+pub fn has_room(used: Int, bytes: Int) -> Bool {
+  used + bytes <= person_limit
+}
+
 /// Files of one message.
 pub const message_limit = 10
 

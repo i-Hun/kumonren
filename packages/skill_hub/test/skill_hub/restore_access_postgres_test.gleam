@@ -3,6 +3,7 @@
 import gleam/list
 import skill_hub
 import skill_hub/database
+import skill_restore
 
 pub fn a_share_that_is_not_kept_is_taken_back_test() -> Nil {
   use database <- database.with_db
@@ -28,14 +29,15 @@ pub fn a_share_that_is_not_kept_is_taken_back_test() -> Nil {
   }
   let _ = share(kept)
   let _ = share(lost)
-  let assert Ok(all) = store.current_shares()
+  let assert Ok(all) = skill_restore.current_shares(database)
   assert list.contains(all, #(owner, "month-report", lost))
   let keep = list.filter(all, fn(one) { one != #(owner, "month-report", lost) })
   let never = #(owner, "month-report", database.fresh())
-  assert store.limit_shares([never, ..keep], "installation") == Ok(1)
-  let assert Ok(left) = store.current_shares()
+  assert skill_restore.limit_shares(database, [never, ..keep], "installation")
+    == Ok(1)
+  let assert Ok(left) = skill_restore.current_shares(database)
   assert list.contains(left, #(owner, "month-report", kept))
   assert !list.contains(left, #(owner, "month-report", lost))
   assert !list.contains(left, never)
-  assert store.limit_shares(keep, "installation") == Ok(0)
+  assert skill_restore.limit_shares(database, keep, "installation") == Ok(0)
 }

@@ -1,11 +1,10 @@
-//// The slice with a fake store and a fake program. No database, no network.
+//// The decisions made from the notice's standing and the outcome of a try.
 
-import gleam/erlang/process
 import gleam/list
-import gleam/option.{None}
-import webhooks/deliver/handler
+import gleam/option.{None, Some}
+import webhooks/deliver/decision
 import webhooks/domain
-import webhooks/ports.{type Message, type Store, Message, Store}
+import webhooks/ports.{Message}
 
 const message =
   Message(
@@ -25,85 +24,37 @@ const message =
     sent_at: 1_798_761_600,
   )
 
-/// What the store and the program were asked to do, in order.
-fn asked(
-  store: Store,
-  answer: Result(Nil, ports.SendError),
-) -> #(handler.Step, List(String)) {
-  let calls = process.new_subject()
-  let watched =
-    Store(
-      find: store.find,
-      delivered: fn() {
-        process.send(calls, "delivered")
-        store.delivered()
-      },
-      failed: fn(failed) {
-        assert failed == message
-        process.send(calls, "failed")
-        store.failed(failed)
-      },
-    )
-  let step =
-    handler.handle(watched, fn(sent: Message) {
-      assert sent == message
-      process.send(calls, "sent")
-      answer
-    })
-  #(step, all(calls))
-}
-
-fn all(calls: process.Subject(String)) -> List(String) {
-  case process.receive(calls, within: 0) {
-    Ok(call) -> [call, ..all(calls)]
-    Error(Nil) -> []
-  }
-}
-
-fn store(found: Result(ports.Standing, ports.StoreError)) -> Store {
-  Store(find: fn() { found }, delivered: fn() { Ok(Nil) }, failed: fn(_) {
-    Ok(Nil)
-  })
-}
-
 pub fn a_message_that_was_taken_is_finished_test() -> Nil {
-  assert asked(store(Ok(ports.Due(message))), Ok(Nil))
-    == #(handler.Finished, ["sent", "delivered"])
+  assert decision.recorded(Ok(Nil), None) == decision.Finished
 }
 
 pub fn a_message_that_was_not_taken_goes_again_test() -> Nil {
-  assert asked(store(Ok(ports.Due(message))), Error(ports.OtherStatus(500)))
-    == #(handler.Later("HTTP 500"), ["sent", "failed"])
+  let reason = decision.send_reason(ports.OtherStatus(500))
+  assert decision.recorded(Ok(Nil), Some(reason)) == decision.Later("HTTP 500")
 }
 
 /// The program may get it twice, but never not at all.
 pub fn a_record_that_is_lost_sends_the_message_again_test() -> Nil {
-  let due = store(Ok(ports.Due(message)))
-  assert asked(
-      Store(..due, delivered: fn() { Error(ports.NotStored("away")) }),
-      Ok(Nil),
-    )
-    == #(handler.Later("away"), ["sent", "delivered"])
-  assert asked(
-      Store(..due, failed: fn(_) { Error(ports.NotStored("away")) }),
-      Error(ports.OtherStatus(500)),
-    )
-    == #(handler.Later("HTTP 500; away"), ["sent", "failed"])
+  let unkept = Error(ports.NotStored("away"))
+  let reason = decision.send_reason(ports.OtherStatus(500))
+  assert decision.recorded(unkept, None) == decision.Later("away")
+  assert decision.recorded(unkept, Some(reason))
+    == decision.Later("HTTP 500; away")
 }
 
-pub fn nothing_else_is_sent_test() -> Nil {
-  assert asked(store(Ok(ports.Delivered)), Ok(Nil)) == #(handler.Finished, [])
-  assert asked(store(Ok(ports.Missed)), Ok(Nil))
-    == #(handler.GaveUp("a day has passed"), [])
-  assert asked(store(Ok(ports.Held)), Ok(Nil))
-    == #(handler.Later("the address is off or has just failed"), [])
-  assert asked(store(Error(ports.NotStored("away"))), Ok(Nil))
-    == #(handler.Later("away"), [])
+pub fn only_a_due_message_is_sent_test() -> Nil {
+  assert decision.ready(Ok(ports.Due(message))) == Ok(message)
+  assert decision.ready(Ok(ports.Delivered)) == Error(decision.Finished)
+  assert decision.ready(Ok(ports.Missed))
+    == Error(decision.GaveUp("a day has passed"))
+  assert decision.ready(Ok(ports.Held))
+    == Error(decision.Later("the address is off or has just failed"))
+  assert decision.ready(Error(ports.NotStored("away")))
+    == Error(decision.Later("away"))
 }
 
 /// The operator reads these with the job.
 pub fn each_reason_is_kept_in_words_test() -> Nil {
-  let due = store(Ok(ports.Due(message)))
   list.each(
     [
       #(ports.HostNotListed, "the host is not listed any more"),
@@ -114,12 +65,12 @@ pub fn each_reason_is_kept_in_words_test() -> Nil {
       #(ports.ConnectionBroke, "the connection broke"),
     ],
     fn(one) {
-      assert asked(due, Error(one.0))
-        == #(handler.Later(one.1), ["sent", "failed"])
+      let reason = decision.send_reason(one.0)
+      assert decision.recorded(Ok(Nil), Some(reason)) == decision.Later(one.1)
     },
   )
-  assert asked(store(Error(ports.NoSuchNotice)), Ok(Nil))
-    == #(handler.Later("no such notice"), [])
-  assert asked(store(Error(ports.UnreadableNotice)), Ok(Nil))
-    == #(handler.Later("a notice that cannot be read"), [])
+  assert decision.ready(Error(ports.NoSuchNotice))
+    == Error(decision.Later("no such notice"))
+  assert decision.ready(Error(ports.UnreadableNotice))
+    == Error(decision.Later("a notice that cannot be read"))
 }

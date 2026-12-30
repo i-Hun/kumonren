@@ -10,6 +10,7 @@ import mcp_hub/vault
 fn keys() -> ports.Keys {
   let assert Ok(vault) = mcp_hub.vault("ssssssssssssssssssssssssssssssss")
   ports.Keys(
+    database: catalog_support.nowhere(),
     vault:,
     ask: fn(_, _) { Error(ports.ProviderSilent) },
     web: fn(_, _) { Error(ports.ProviderSilent) },
@@ -38,7 +39,6 @@ fn keys() -> ports.Keys {
     pause: fn() { Nil },
     renew: fn(_, _, _) { Ok(True) },
     drop: fn(_) { Ok(Nil) },
-    forget: fn(_, _) { Ok(ports.NoKey) },
   )
 }
 

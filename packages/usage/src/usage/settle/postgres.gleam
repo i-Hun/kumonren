@@ -8,9 +8,9 @@ import gleam/result
 import pog
 import storage
 import usage/domain
-import usage/ports
 import usage/postgres as shared
 import usage/settle/sql
+import usage/store
 
 /// Who settles. The commit for the operator waits for the disk.
 pub type Settler {
@@ -24,7 +24,7 @@ pub fn settle_by_operator(
   database: pog.Connection,
   request_id: String,
   measured: domain.Measured,
-) -> Result(domain.Step, ports.StoreError) {
+) -> Result(domain.Step, store.StoreError) {
   storage.transaction(
     database,
     on_failure: shared.store_error,
@@ -47,7 +47,7 @@ pub fn settle(
   database: pog.Connection,
   request_id: String,
   measured: domain.Measured,
-) -> Result(domain.Step, ports.StoreError) {
+) -> Result(domain.Step, store.StoreError) {
   use step <- result.try(
     storage.transaction(
       database,
@@ -67,14 +67,14 @@ pub fn settle_in(
   request_id: String,
   measured: domain.Measured,
   settler: Settler,
-) -> Result(domain.Step, ports.StoreError) {
+) -> Result(domain.Step, store.StoreError) {
   use returned <- result.try(
     shared.query(sql.lock_reservation(transaction, request_id)),
   )
   case returned.rows {
-    [] -> Error(ports.Refused(domain.UnknownRequest))
+    [] -> Error(store.Refused(domain.UnknownRequest))
     [row] -> decide(transaction, request_id, measured, row, settler)
-    _ -> Error(ports.StoreDefect(detail: "expected at most one reservation"))
+    _ -> Error(store.StoreDefect(detail: "expected at most one reservation"))
   }
 }
 
@@ -84,12 +84,12 @@ fn decide(
   measured: domain.Measured,
   row: sql.LockReservationRow,
   settler: Settler,
-) -> Result(domain.Step, ports.StoreError) {
+) -> Result(domain.Step, store.StoreError) {
   use state <- result.try(shared.state(row.state))
   use earlier <- result.try(find_earlier(transaction, request_id, state))
   use step <- result.try(
     domain.settle(state, earlier, measured)
-    |> result.map_error(fn(refusal) { ports.Refused(refusal) }),
+    |> result.map_error(fn(refusal) { store.Refused(refusal) }),
   )
   case step {
     domain.AlreadyDone -> Ok(domain.AlreadyDone)
@@ -102,7 +102,7 @@ fn find_earlier(
   transaction: pog.Connection,
   request_id: String,
   state: domain.State,
-) -> Result(Option(domain.Measured), ports.StoreError) {
+) -> Result(Option(domain.Measured), store.StoreError) {
   case state {
     domain.Settled -> {
       use returned <- result.try(
@@ -110,7 +110,7 @@ fn find_earlier(
       )
       case returned.rows {
         [] ->
-          Error(ports.StoreDefect(detail: "a settled reservation has no charge"))
+          Error(store.StoreDefect(detail: "a settled reservation has no charge"))
         [row] ->
           domain.measured(
             model_actual: row.model_actual,
@@ -122,9 +122,9 @@ fn find_earlier(
           )
           |> result.map(fn(measured) { Some(measured) })
           |> result.map_error(fn(_) {
-            ports.StoreDefect(detail: "the stored charge is invalid")
+            store.StoreDefect(detail: "the stored charge is invalid")
           })
-        _ -> Error(ports.StoreDefect(detail: "expected at most one charge"))
+        _ -> Error(store.StoreDefect(detail: "expected at most one charge"))
       }
     }
     domain.Reserved | domain.Sent | domain.Released -> Ok(None)
@@ -137,7 +137,7 @@ fn apply(
   measured: domain.Measured,
   row: sql.LockReservationRow,
   settler: Settler,
-) -> Result(domain.Step, ports.StoreError) {
+) -> Result(domain.Step, store.StoreError) {
   let cost = domain.cost_micro(measured)
   use _ <- result.try(
     shared.query(sql.settle_reservation(transaction, request_id)),
@@ -189,7 +189,7 @@ fn note(
   request_id: String,
   cost: Int,
   settler: Settler,
-) -> Result(Nil, ports.StoreError) {
+) -> Result(Nil, store.StoreError) {
   case settler {
     Meter -> Ok(Nil)
     Operator ->

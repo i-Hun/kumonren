@@ -8,15 +8,16 @@ import pog
 import tasks/claim/sql
 import tasks/claim_rows
 import tasks/domain
-import tasks/ports
+import tasks/failure
+import tasks/persistence
 import tasks/postgres as shared
 
 /// Of two workers that claim at once, one gets the task.
 pub fn claim(
   database: pog.Connection,
-  journal: shared.Journal,
+  journal: persistence.Journal,
   request: domain.ClaimRequest,
-) -> Result(domain.Lease, ports.StoreError) {
+) -> Result(domain.Lease, failure.Error) {
   use transaction <- shared.transaction(database)
   use #(row, current) <- result.try(shared.lock(
     transaction,
@@ -26,7 +27,7 @@ pub fn claim(
   // A concurrent settlement may have stopped retries before we got the lock.
   use <- bool.guard(
     row.review_stop != None,
-    Error(ports.Refused(domain.NotAllowed)),
+    Error(failure.Refused(domain.NotAllowed)),
   )
   use returned <- result.try(
     shared.query(sql.read_key(transaction, request.claim_key)),
@@ -37,7 +38,7 @@ pub fn claim(
       use _ <- result.try(case request.recover {
         Some(previous)
           if previous != current.claim_no || current.status != domain.Running
-        -> Error(ports.Refused(domain.StaleClaim))
+        -> Error(failure.Refused(domain.StaleClaim))
         Some(_) | None -> Ok(Nil)
       })
       use _ <- result.try(
@@ -63,7 +64,7 @@ pub fn claim(
         earlier.task_id == request.task_id
         && earlier.worker_id == request.worker_id
       {
-        False -> Error(ports.Refused(domain.ClaimKeyReused))
+        False -> Error(failure.Refused(domain.ClaimKeyReused))
         True -> {
           use _ <- result.map(
             shared.rule(domain.check_live(current, earlier.claim_no)),
@@ -72,7 +73,7 @@ pub fn claim(
         }
       }
     }
-    _ -> Error(ports.StoreDefect(detail: "expected at most one claim key"))
+    _ -> Error(failure.Defect(detail: "expected at most one claim key"))
   }
 }
 
@@ -81,7 +82,7 @@ fn take(
   request: domain.ClaimRequest,
   current: domain.Current,
   choice: #(Option(String), Option(String)),
-) -> Result(domain.Lease, ports.StoreError) {
+) -> Result(domain.Lease, failure.Error) {
   use status <- result.try(claim_rows.expire(
     transaction,
     request.task_id,
@@ -105,7 +106,7 @@ fn take(
   )
   use claim_no <- result.try(case started.rows {
     [sql.StartTaskRow(claim_no:)] -> Ok(claim_no)
-    _ -> Error(ports.StoreDefect(detail: "expected to start exactly one task"))
+    _ -> Error(failure.Defect(detail: "expected to start exactly one task"))
   })
   use inserted <- result.try(
     shared.query(sql.insert_claim(
@@ -120,6 +121,6 @@ fn take(
   )
   case inserted.count {
     1 -> Ok(domain.Lease(claim_no:, seconds: request.ttl_seconds))
-    _ -> Error(ports.Refused(domain.ClaimKeyReused))
+    _ -> Error(failure.Refused(domain.ClaimKeyReused))
   }
 }

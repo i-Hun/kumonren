@@ -3,8 +3,7 @@
 
 import api_keys/admit_key/sql
 import api_keys/domain.{type Shown, Key, Shown}
-import api_keys/ports.{type StoreError}
-import api_keys/store
+import api_keys/store.{type StoreError}
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import pog

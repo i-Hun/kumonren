@@ -21,7 +21,7 @@ fn store() -> mcp_hub.Catalog {
 pub fn the_address_is_that_of_the_provider_test() -> Nil {
   let begin = fn(person) {
     let assert Ok(Some(#(cookie, address))) =
-      mcp_hub.person_keys.begin(
+      mcp_hub.begin_person_sign_in(
         store(),
         catalog_support.everything,
         "crm",
@@ -57,7 +57,7 @@ pub fn the_address_is_that_of_the_provider_test() -> Nil {
 
 pub fn only_a_server_with_personal_keys_has_a_sign_in_test() -> Nil {
   let begin = fn(scopes, server) {
-    mcp_hub.person_keys.begin(store(), scopes, server, "ada", back)
+    mcp_hub.begin_person_sign_in(store(), scopes, server, "ada", back)
   }
   assert begin(catalog_support.everything, "mail") == Ok(None)
   assert begin(catalog_support.everything, "broken") == Ok(None)
@@ -69,6 +69,12 @@ pub fn only_a_server_with_personal_keys_has_a_sign_in_test() -> Nil {
 
 pub fn a_store_that_is_away_is_no_missing_server_test() -> Nil {
   let away = catalog_support.away()
-  assert mcp_hub.person_keys.begin(away, ["installation"], "crm", "ada", back)
+  assert mcp_hub.begin_person_sign_in(
+      away,
+      ["installation"],
+      "crm",
+      "ada",
+      back,
+    )
     == Error(storage.Unavailable)
 }

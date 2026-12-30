@@ -6,6 +6,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import pog
+import session_activity
 import session_erasure
 import session_task
 import sessions
@@ -16,7 +17,7 @@ fn page(
   database: pog.Connection,
   ids: List(String),
 ) -> List(#(String, String)) {
-  let assert Ok(page) = sessions.conversations.page_of(database, ids, None, 100)
+  let assert Ok(page) = session_activity.page_of(database, ids, None, 100)
   assert page.next == None
   list.map(page.entries, fn(entry) { #(entry.session_id, entry.title) })
 }
@@ -38,8 +39,8 @@ fn walk(
 }
 
 fn rename(database: pog.Connection, id: String, text: String) -> Bool {
-  let assert Some(title) = sessions.conversations.title(text)
-  let assert Ok(found) = sessions.conversations.rename(database, id, title)
+  let assert Some(title) = session_activity.title(text)
+  let assert Ok(found) = session_activity.rename(database, id, title)
   found
 }
 
@@ -58,8 +59,7 @@ pub fn the_time_is_that_of_the_last_message_test() -> Nil {
   use _, messages, database <- support.with_turns
   let id = support.fresh("list")
   let micros = fn() {
-    let assert Ok(page) =
-      sessions.conversations.page_of(database, [id], None, 1)
+    let assert Ok(page) = session_activity.page_of(database, [id], None, 1)
     let assert [entry] = page.entries
     entry.last_message_micros
   }
@@ -80,8 +80,7 @@ pub fn pages_have_no_gap_and_no_repeat_at_one_moment_test() -> Nil {
   let ids = list.append(first, second)
   let newest_first = fn(ids) { list.sort(ids, string.compare) |> list.reverse }
   let read = fn(after) {
-    let assert Ok(page) =
-      sessions.conversations.page_of(database, ids, after, 2)
+    let assert Ok(page) = session_activity.page_of(database, ids, after, 2)
     #(list.map(page.entries, fn(entry) { entry.session_id }), page.next)
   }
   let pages = walk(read, None)
@@ -109,7 +108,7 @@ pub fn a_full_last_page_has_no_next_test() -> Nil {
   use _, messages, database <- support.with_turns
   let ids = support.ids("list", 2)
   list.each(ids, support.message(messages, _, "Hello"))
-  let assert Ok(page) = sessions.conversations.page_of(database, ids, None, 2)
+  let assert Ok(page) = session_activity.page_of(database, ids, None, 2)
   assert list.length(page.entries) == 2
   assert page.next == None
 }
@@ -118,14 +117,12 @@ pub fn every_session_but_some_test() -> Nil {
   use _, messages, database <- support.with_turns
   let assert [a, b, c] = support.ids("list", 3)
   list.each([a, b, c], support.message(messages, _, "Hello"))
-  let assert Ok(page) =
-    sessions.conversations.page_except(database, [b], None, 1)
+  let assert Ok(page) = session_activity.page_except(database, [b], None, 1)
   assert list.map(page.entries, fn(entry) { entry.session_id }) == [c]
   let assert Ok(page) =
-    sessions.conversations.page_except(database, [b], page.next, 1)
+    session_activity.page_except(database, [b], page.next, 1)
   assert list.map(page.entries, fn(entry) { entry.session_id }) == [a]
-  let assert Ok(page) =
-    sessions.conversations.page_except(database, [], None, 3)
+  let assert Ok(page) = session_activity.page_except(database, [], None, 3)
   assert list.map(page.entries, fn(entry) { entry.session_id }) == [c, b, a]
 }
 
@@ -133,11 +130,10 @@ pub fn a_position_made_by_hand_is_checked_test() -> Nil {
   use _, messages, database <- support.with_turns
   let id = support.fresh("list")
   support.message(messages, id, "Hello")
-  let position = sessions.conversations.position
+  let position = session_activity.position
   let largest = 9_223_372_036_854_775_807
   let assert Some(late) = position(largest, "z")
-  let assert Ok(page) =
-    sessions.conversations.page_of(database, [id], Some(late), 1)
+  let assert Ok(page) = session_activity.page_of(database, [id], Some(late), 1)
   assert list.length(page.entries) == 1
   assert position(largest + 1, "z") == None
   assert position(-1, "z") == None
@@ -183,19 +179,18 @@ pub fn a_removed_conversation_is_hidden_until_a_new_message_test() -> Nil {
   support.message(messages, id, "Hello")
   support.message(messages, other, "Hello")
   let assert Ok(before) = sessions.read_session(turns, session_id: id)
-  assert sessions.conversations.remove(database, id) == Ok(True)
+  assert session_activity.remove(database, id) == Ok(True)
   assert ids_of(page(database, [id, other])) == [other]
-  let assert Ok(rest) =
-    sessions.conversations.page_except(database, [], None, 1)
+  let assert Ok(rest) = session_activity.page_except(database, [], None, 1)
   assert list.map(rest.entries, fn(entry) { entry.session_id }) == [other]
   // Its text stays, and neither a second removal nor a name shows it again.
   assert sessions.read_session(turns, session_id: id) == Ok(before)
-  assert sessions.conversations.remove(database, id) == Ok(True)
+  assert session_activity.remove(database, id) == Ok(True)
   assert rename(database, id, "Mine")
   assert ids_of(page(database, [id, other])) == [other]
   support.message(messages, id, "Again")
   assert page(database, [id, other]) == [#(id, "Mine"), #(other, "Hello")]
-  assert sessions.conversations.remove(database, id) == Ok(True)
+  assert session_activity.remove(database, id) == Ok(True)
   assert ids_of(page(database, [id, other])) == [other]
 }
 
@@ -207,7 +202,7 @@ pub fn erasing_the_latest_correction_respects_removal_and_keeps_sequence_ids_tes
   }
   let first = start(visible)
   let second = start(hidden)
-  assert sessions.conversations.remove(db, hidden) == Ok(True)
+  assert session_activity.remove(db, hidden) == Ok(True)
   support.message(messages, other, "Between")
   let assert Ok(Nil) =
     storage.transaction(db, fn(error) { error }, fn(tx) {
@@ -233,7 +228,7 @@ pub fn a_running_turn_goes_on_after_the_removal_test() -> Nil {
   support.drain(turns, 1)
   let id = support.fresh("list")
   let turn_id = support.claimed_turn(turns, messages, id, "Hello")
-  assert sessions.conversations.remove(database, id) == Ok(True)
+  assert session_activity.remove(database, id) == Ok(True)
   assert sessions.complete_turn(
       turns,
       turn_id:,
@@ -249,7 +244,7 @@ pub fn an_unknown_session_is_neither_renamed_nor_removed_test() -> Nil {
   use _, _, database <- support.with_turns
   let id = support.fresh("list")
   assert !rename(database, id, "Mine")
-  assert sessions.conversations.remove(database, id) == Ok(False)
+  assert session_activity.remove(database, id) == Ok(False)
 }
 
 pub fn both_changes_belong_to_the_transaction_of_the_caller_test() -> Nil {
@@ -262,7 +257,7 @@ pub fn both_changes_belong_to_the_transaction_of_the_caller_test() -> Nil {
       on_failure: fn(failure) { failure },
       run: fn(transaction) {
         assert rename(transaction, id, "Mine")
-        assert sessions.conversations.remove(transaction, id) == Ok(True)
+        assert session_activity.remove(transaction, id) == Ok(True)
         Error(storage.Unavailable)
       },
     )

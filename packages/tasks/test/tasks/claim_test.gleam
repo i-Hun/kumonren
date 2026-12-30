@@ -1,13 +1,10 @@
 import gleam/list
 import gleam/option.{Some}
 import gleam/string
-import tasks/claim/handler
+import tasks/checks
 import tasks/domain.{ClaimRequest}
-import tasks/fake
-import tasks/ports
 
-pub fn a_bad_claim_never_reaches_the_store_test() -> Nil {
-  let store = fake.unreachable()
+pub fn a_bad_claim_is_refused_test() -> Nil {
   let good = ClaimRequest("b", "t", "w", "k", 60, option.None, option.None)
   use #(given, field) <- list.each([
     #(ClaimRequest(..good, board_id: ""), "board_id"),
@@ -20,6 +17,5 @@ pub fn a_bad_claim_never_reaches_the_store_test() -> Nil {
     #(ClaimRequest(..good, ttl_seconds: 0), "ttl_seconds"),
     #(ClaimRequest(..good, ttl_seconds: 86_401), "ttl_seconds"),
   ])
-  assert handler.handle(store, given)
-    == Error(ports.Refused(domain.Invalid(field)))
+  assert checks.check_claim(given) == Error(domain.Invalid(field))
 }

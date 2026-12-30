@@ -13,16 +13,15 @@ import sessions/store
 import storage
 
 /// Every opening is a transaction of its own.
-pub fn adapter(
+pub fn open(
   database: pog.Connection,
-) -> fn(domain.Open) -> Result(domain.Opened, StoreError) {
-  fn(request) {
-    use transaction <- storage.transaction(
-      database,
-      on_failure: store.store_error,
-    )
-    within(transaction, request)
-  }
+  request: domain.Open,
+) -> Result(domain.Opened, StoreError) {
+  use transaction <- storage.transaction(
+    database,
+    on_failure: store.store_error,
+  )
+  within(transaction, request)
 }
 
 /// The session row locks first, so equal opens of one session wait for each

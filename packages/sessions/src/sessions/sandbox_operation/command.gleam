@@ -18,14 +18,18 @@ pub fn lock(
   turn_id: String,
   claim_number: Int,
 ) -> Result(Option(String), storage.Failure) {
-  use id <- handler.with_id(operation_id, fn() { Ok(None) })
-  use command <- result.map(
-    sql.lock_command(transaction, id, sandbox, turn_id, claim_number)
-    |> result.map_error(storage.failure),
-  )
-  case command.rows {
-    [] -> None
-    _ -> Some(id)
+  case handler.parse(operation_id) {
+    None -> Ok(None)
+    Some(id) -> {
+      use command <- result.map(
+        sql.lock_command(transaction, id, sandbox, turn_id, claim_number)
+        |> result.map_error(storage.failure),
+      )
+      case command.rows {
+        [] -> None
+        _ -> Some(id)
+      }
+    }
   }
 }
 

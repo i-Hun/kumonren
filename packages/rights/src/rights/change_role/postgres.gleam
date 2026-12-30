@@ -8,9 +8,33 @@ import rights/domain
 import rights/ports
 import rights/postgres as shared
 import rights/records
+import storage
 
-/// Runs in a transaction.
+/// A refused request is recorded after its transaction has rolled back.
 pub fn change(
+  database: pog.Connection,
+  new: ports.NewRole,
+) -> Result(domain.Outcome, ports.StoreError) {
+  let ports.NewRole(scope:, member:, role:, person:, ..) = new
+  let outcome =
+    storage.transaction(
+      database,
+      on_failure: shared.store_error,
+      run: change_in(_, new),
+    )
+  records.refused(
+    database,
+    outcome,
+    records.role_changed,
+    by: person,
+    scope: domain.scope_to_text(scope),
+    member: Some(member),
+    role:,
+  )
+}
+
+/// Runs inside the caller's transaction.
+pub fn change_in(
   transaction: pog.Connection,
   new: ports.NewRole,
 ) -> Result(domain.Outcome, ports.StoreError) {

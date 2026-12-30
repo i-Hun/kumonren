@@ -1,55 +1,52 @@
-//// Behaviour of the slice with a fake store. No database needed.
-
 import gleam/option.{None, Some}
-import history/domain.{type Recorded, Said, ToolResult, User}
+import history
 import history/excerpt
-import history/ports
-import history/read_result/handler.{Command, Part}
+import history/read_result/handler
 import history/support
 import qcheck
 
-fn events(content: String) -> List(Recorded) {
-  support.numbered([
-    Said(User("task")),
-    support.reply(["a"]),
-    Said(ToolResult("a", content, None)),
-  ])
-}
-
-const command = Command(turn_id: "turn", result: 3, offset: 0, bytes: 4)
-
 pub fn a_result_is_read_in_parts_test() -> Nil {
-  let store = support.holding(events("abcdef"))
-  assert handler.handle(store, command) == Ok(Part("abcd", Some(4), 6))
-  assert handler.handle(store, Command(..command, offset: 4))
-    == Ok(Part("ef", None, 6))
-  assert handler.handle(store, Command(..command, offset: 6))
-    == Ok(Part("", None, 6))
+  use store, _ <- support.with_store
+  let turn_id = support.fresh_turn()
+  let reply =
+    history.Said(
+      history.ModelReply("", "", [history.ToolCall("a", "read", "{}")]),
+    )
+  assert history.record_event(
+      store,
+      turn_id:,
+      request_key: "call",
+      event: reply,
+    )
+    == Ok(history.Added(1))
+  let result = history.Said(history.ToolResult("a", "abcdef", None))
+  assert history.record_event(
+      store,
+      turn_id:,
+      request_key: "result",
+      event: result,
+    )
+    == Ok(history.Added(2))
+  let read = fn(offset) {
+    history.read_result(store, turn_id:, result: 2, offset:, bytes: 4)
+  }
+  assert read(0) == Ok(history.Part("abcd", Some(4), 6))
+  assert read(4) == Ok(history.Part("ef", None, 6))
+  assert read(6) == Ok(history.Part("", None, 6))
+  assert read(7) == Error(history.InvalidNumber)
+  assert history.read_result(store, turn_id:, result: 2, offset: 0, bytes: 3)
+    == Error(history.InvalidNumber)
+  assert history.read_result(store, turn_id:, result: 1, offset: 0, bytes: 4)
+    == Error(history.UnknownResult)
+  assert history.read_result(store, turn_id:, result: 9, offset: 0, bytes: 4)
+    == Error(history.UnknownResult)
+  assert history.read_result(store, turn_id: "", result: 2, offset: 0, bytes: 4)
+    == Error(history.InvalidTurnId)
 }
 
-pub fn a_wrong_position_is_refused_test() -> Nil {
-  let store = support.holding(events("Жук"))
-  let refused = Error(handler.Rejected(domain.InvalidNumber))
-  assert handler.handle(store, Command(..command, offset: 1)) == refused
-  assert handler.handle(store, Command(..command, offset: 7)) == refused
-  assert handler.handle(store, Command(..command, offset: -1)) == refused
-  assert handler.handle(store, Command(..command, bytes: 3)) == refused
-}
-
-pub fn only_a_result_is_read_test() -> Nil {
-  let store = support.holding(events("abc"))
-  assert handler.handle(store, Command(..command, result: 2))
-    == Error(handler.UnknownResult)
-  assert handler.handle(store, Command(..command, result: 9))
-    == Error(handler.UnknownResult)
-}
-
-pub fn refusals_are_typed_test() -> Nil {
-  let handle = fn(error) { handler.handle(support.failing(error), command) }
-  assert handle(ports.StoreUnavailable) == Error(handler.TryAgain)
-  assert handle(ports.StoreDefect("x")) == Error(handler.Failed("x"))
-  assert handler.handle(support.holding([]), Command(..command, turn_id: ""))
-    == Error(handler.Rejected(domain.InvalidTurnId))
+pub fn an_offset_between_character_boundaries_is_refused_test() -> Nil {
+  assert handler.part("Жук", 1, 4) == Error(excerpt.NoBorder(1))
+  assert handler.part("Жук", -1, 4) == Error(excerpt.NoBorder(-1))
 }
 
 pub fn the_parts_give_the_full_result_test() -> Nil {
@@ -57,21 +54,15 @@ pub fn the_parts_give_the_full_result_test() -> Nil {
     support.text(),
     qcheck.bounded_int(4, 300),
   ))
-  assert join(support.holding(events(content)), 0, bytes, "") == content
+  assert join(content, 0, bytes, "") == content
 }
 
-fn join(
-  store: ports.HistoryStore,
-  offset: Int,
-  bytes: Int,
-  read: String,
-) -> String {
-  let assert Ok(part) =
-    handler.handle(store, Command(..command, offset:, bytes:))
+fn join(content: String, offset: Int, bytes: Int, read: String) -> String {
+  let assert Ok(part) = handler.part(content, offset, bytes)
   assert excerpt.size(part.content) <= bytes
   let read = read <> part.content
   case part.next {
-    Some(next) -> join(store, next, bytes, read)
+    Some(next) -> join(content, next, bytes, read)
     None -> read
   }
 }

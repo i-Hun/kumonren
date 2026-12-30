@@ -2,8 +2,9 @@
 
 import gleam/bool
 import gleam/result
+import skill_hub/change_access/postgres
 import skill_hub/domain
-import skill_hub/ports
+import skill_hub/store
 
 /// `seen` is the number of the last change that the person saw, 0 without one.
 pub type Command {
@@ -19,16 +20,16 @@ pub type Command {
 /// Only the owner may do it. The same change of the same person again is
 /// `Repeated`.
 pub fn handle(
-  store: ports.Store(refusal),
+  database: store.Database,
   command: Command,
-) -> Result(domain.Outcome, domain.Refusal(refusal)) {
+) -> Result(domain.Outcome, store.Refusal) {
   use _ <- result.try(checked(command))
   // A skill never disappears and never changes its owner, so this stays true
   // until the change is written.
   use _ <- result.try(
-    store.owned(command.skill) |> result.map_error(domain.Refused),
+    postgres.owned(database, command.skill) |> result.map_error(domain.Refused),
   )
-  change(store, command, FirstLook)
+  change(database, command, FirstLook)
 }
 
 fn checked(command: Command) -> Result(Nil, domain.Refusal(refusal)) {
@@ -53,27 +54,32 @@ type Look {
 /// Two people may write the same number at once. The slower one looks again:
 /// now the last change is there, so the second look always decides.
 fn change(
-  store: ports.Store(refusal),
+  database: store.Database,
   command: Command,
   look: Look,
-) -> Result(domain.Outcome, domain.Refusal(refusal)) {
+) -> Result(domain.Outcome, store.Refusal) {
   let Command(skill:, with:, grant:, seen:, person:) = command
   use last <- result.try(
-    store.last_access(skill, with) |> result.map_error(domain.Refused),
+    postgres.last(database.connection, skill, with)
+    |> result.map_error(domain.Refused),
   )
   use outcome <- result.try(domain.change_access(last, grant:, seen:, person:))
   use <- bool.guard(when: outcome == domain.Repeated, return: Ok(outcome))
   use written <- result.try(
-    store.add_access(
+    postgres.add(
+      database.connection,
       skill,
-      ports.NewAccess(with:, number: seen + 1, grant:, person:),
+      with:,
+      number: seen + 1,
+      grant:,
+      person:,
     )
     |> result.map_error(domain.Refused),
   )
   case written, look {
-    ports.AccessWritten, FirstLook | ports.AccessWritten, SecondLook ->
+    postgres.AccessWritten, FirstLook | postgres.AccessWritten, SecondLook ->
       Ok(domain.Done)
-    ports.NumberTaken, FirstLook -> change(store, command, SecondLook)
-    ports.NumberTaken, SecondLook -> Error(domain.AccessChanged)
+    postgres.NumberTaken, FirstLook -> change(database, command, SecondLook)
+    postgres.NumberTaken, SecondLook -> Error(domain.AccessChanged)
   }
 }

@@ -2,6 +2,7 @@
 
 import gleam/option.{Some}
 import pog
+import session_sandboxes
 import sessions
 import sessions/forced_end/sql as forced
 import sessions/support
@@ -69,7 +70,7 @@ pub fn an_open_operation_blocks_only_its_sandbox_test() -> Nil {
   let #(a, first, one) = open(turns, messages)
   assert next(turns) == Ok(sessions.Claimed(first, a, "task", 1, one))
   let operation = support.operation()
-  assert sessions.sandbox_operations.admit(
+  assert session_sandboxes.admit(
       database,
       operation,
       one,
@@ -86,7 +87,7 @@ pub fn an_open_operation_blocks_only_its_sandbox_test() -> Nil {
   let #(b, second, two) = open(turns, messages)
   assert next(turns) == Ok(sessions.Claimed(second, b, "task", 1, two))
   assert next(turns) == Ok(sessions.NothingToClaim)
-  assert sessions.sandbox_operations.finish(database, operation)
+  assert session_sandboxes.finish(database, operation)
     == Ok(sessions.operation_changed)
   assert next(turns) == Ok(sessions.Claimed(held, c, "task", 1, one))
 }

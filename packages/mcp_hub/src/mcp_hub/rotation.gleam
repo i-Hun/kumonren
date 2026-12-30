@@ -7,8 +7,7 @@ import gleam/result
 import gleam/string
 import mcp_hub/ports
 import mcp_hub/reseal_keys/handler
-import mcp_hub/reseal_keys/postgres
-import mcp_hub/vault.{type Vault}
+import mcp_hub/vault.{type Vault} as _
 import pog
 
 pub type Report =
@@ -19,21 +18,9 @@ pub type Stopped {
   Stopped(reason: String)
 }
 
-pub type Operations {
-  Operations(
-    /// The same vault, which opens what the previous secret has sealed too.
-    accepting: fn(Vault, String) -> Result(Vault, vault.VaultError),
-    /// Seals every key with the secret of now and words what is left, for the
-    /// operator.
-    /// The last argument seals a token of the hub's own again.
-    reseal: fn(pog.Connection, Vault, fn(String) -> String) ->
-      Result(String, Stopped),
-  )
-}
-
-pub const operations = Operations(accepting: vault.accepting, reseal: run)
-
-fn run(
+/// Seals every key with the current secret and tells the operator what is left.
+/// The last argument reseals a token of the hub's own.
+pub fn reseal_for_operator(
   database: pog.Connection,
   vault: Vault,
   token: fn(String) -> String,
@@ -47,7 +34,7 @@ pub fn reseal(
   vault: Vault,
   token: fn(String) -> String,
 ) -> Result(Report, Stopped) {
-  handler.handle(postgres.store(database), vault, token)
+  handler.handle(database, vault, token)
   |> result.map_error(fn(refusal) {
     Stopped(case refusal {
       handler.NotSealed -> "not encrypted"

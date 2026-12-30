@@ -8,22 +8,24 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import memory/domain
+import memory/index_store/postgres as index_store
 import memory/ports
+import pog.{type Connection}
 
 const batch = 50
 
 /// Works under the lease of the index and gives it back, whatever happened.
 pub fn with_lease(
-  store: ports.IndexStore,
+  database: Connection,
   work: fn(ports.Lease) -> Result(Option(a), ports.StoreError),
 ) -> Result(Option(a), ports.StoreError) {
-  use lease <- result.try(store.take())
+  use lease <- result.try(index_store.take(database))
   case lease {
     None -> Ok(None)
     Some(lease) -> {
       let outcome = work(lease)
       // A lease that cannot be given back ends by itself.
-      let _ = store.release(lease)
+      let _ = index_store.release(database, lease)
       outcome
     }
   }
@@ -31,30 +33,30 @@ pub fn with_lease(
 
 /// Empties the index and fills it with the records in the engine's audience.
 pub fn build(
-  store: ports.IndexStore,
+  database: Connection,
   engine: ports.Engine,
   lease: ports.Lease,
 ) -> Result(Option(domain.Built), ports.StoreError) {
-  use started <- result.try(store.start(lease, engine.name))
+  use started <- result.try(index_store.start(database, lease, engine.name))
   use <- bool.guard(when: started == ports.Lost, return: Ok(None))
   use _ <- result.try(asked(engine, engine.clear()))
-  use filling <- result.try(store.fill(lease, engine.name))
+  use filling <- result.try(index_store.fill(database, lease, engine.name))
   use <- bool.guard(when: filling == ports.Lost, return: Ok(None))
-  fill(store, engine, lease)
+  fill(database, engine, lease)
 }
 
 /// Goes on with a build from the records that the engine still lacks. When it
 /// breaks off, the next pass goes on from there.
 pub fn fill(
-  store: ports.IndexStore,
+  database: Connection,
   engine: ports.Engine,
   lease: ports.Lease,
 ) -> Result(Option(domain.Built), ports.StoreError) {
-  use refused <- result.try(catch_up(store, engine, lease))
+  use refused <- result.try(catch_up(database, engine, lease))
   case refused {
     None -> Ok(None)
     Some(refused) ->
-      store.finish(lease, engine.name)
+      index_store.finish(database, lease, engine.name)
       |> result.map(option.map(_, domain.Built(_, refused:)))
   }
 }
@@ -62,18 +64,18 @@ pub fn fill(
 /// Tells the engine about every change, until there is none. Returns the records
 /// that it refused.
 pub fn catch_up(
-  store: ports.IndexStore,
+  database: Connection,
   engine: ports.Engine,
   lease: ports.Lease,
 ) -> Result(Option(List(String)), ports.StoreError) {
-  next_batch(Work(store:, engine:, lease:), [])
+  next_batch(Work(database:, engine:, lease:), [])
   |> result.map_error(fn(broken) {
     after_refusals(broken.error, list.reverse(broken.refused))
   })
 }
 
 type Work {
-  Work(store: ports.IndexStore, engine: ports.Engine, lease: ports.Lease)
+  Work(database: Connection, engine: ports.Engine, lease: ports.Lease)
 }
 
 /// An error, and the records that the engine had refused before it.
@@ -85,9 +87,9 @@ type Outcome =
   Result(Option(List(String)), Broken)
 
 fn next_batch(work: Work, refused: List(String)) -> Outcome {
-  let Work(store:, engine:, ..) = work
+  let Work(database:, engine:, ..) = work
   use <- holding(work, refused)
-  use changes <- attempt(store.changes(batch), refused)
+  use changes <- attempt(index_store.changes(database, batch), refused)
   use <- bool.guard(
     when: changes == [],
     return: Ok(Some(list.reverse(refused))),
@@ -103,7 +105,7 @@ fn next_batch(work: Work, refused: List(String)) -> Outcome {
       // absent; removing a missing id is a no-op.
       let ids = list.map(gone, fn(change) { change.record_id })
       use _ <- result.try(asked(engine, engine.remove(ids)))
-      store.done(gone)
+      index_store.done(database, gone)
     }
   }
   use _ <- attempt(removed, refused)
@@ -119,7 +121,7 @@ fn next_batch(work: Work, refused: List(String)) -> Outcome {
         | Error(ports.EngineUnavailable(..)) as answer
         | Error(ports.EngineDefect(..)) as answer -> {
           use _ <- attempt(asked(engine, answer), refused)
-          use _ <- attempt(store.done(there), refused)
+          use _ <- attempt(index_store.done(database, there), refused)
           next_batch(work, refused)
         }
       }
@@ -143,7 +145,8 @@ fn eligible(
         })
       case skipped {
         [] -> Ok(personal)
-        _ -> work.store.done(skipped) |> result.replace(personal)
+        _ ->
+          index_store.done(work.database, skipped) |> result.replace(personal)
       }
     }
   }
@@ -155,7 +158,7 @@ fn one_by_one(
   changes: List(ports.Change),
   refused: List(String),
 ) -> Outcome {
-  let Work(store:, engine:, ..) = work
+  let Work(database:, engine:, ..) = work
   case changes {
     [] -> next_batch(work, refused)
     [change, ..rest] -> {
@@ -166,14 +169,14 @@ fn one_by_one(
           use <- holding(work, refused)
           // The engine may have an older text of it.
           use _ <- attempt(asked(engine, engine.remove([id])), refused)
-          use _ <- attempt(store.refuse(change), refused)
+          use _ <- attempt(index_store.refuse(database, change), refused)
           one_by_one(work, rest, [id, ..refused])
         }
         Ok(Nil) as answer
         | Error(ports.EngineUnavailable(..)) as answer
         | Error(ports.EngineDefect(..)) as answer -> {
           use _ <- attempt(asked(engine, answer), refused)
-          use _ <- attempt(store.done([change]), refused)
+          use _ <- attempt(index_store.done(database, [change]), refused)
           one_by_one(work, rest, refused)
         }
       }
@@ -202,7 +205,7 @@ fn holding(
   refused: List(String),
   next: fn() -> Outcome,
 ) -> Outcome {
-  use held <- attempt(work.store.renew(work.lease), refused)
+  use held <- attempt(index_store.renew(work.database, work.lease), refused)
   case held {
     ports.Held -> next()
     ports.Lost -> Ok(None)

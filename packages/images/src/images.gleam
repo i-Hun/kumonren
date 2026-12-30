@@ -11,10 +11,8 @@ import images/erase/sql as erase_sql
 import images/find_image/postgres as find_postgres
 import images/forget_turn/postgres as forget_postgres
 import images/keep_image/handler as keep_image
-import images/keep_image/postgres as keep_postgres
 import images/list_objects/postgres as objects_postgres
 import images/list_turns/postgres as turns_postgres
-import images/ports
 import images/store
 import objects.{type Bucket}
 import pog
@@ -66,13 +64,12 @@ pub fn upload(
   content content: BitArray,
 ) -> Result(Uploaded, Refusal) {
   use checked <- result.try(
-    keep_postgres.open(database)
-    |> keep_image.check(turn_id:, content:)
+    keep_image.check(database, turn_id:, content:)
     |> result.map_error(keep_refusal),
   )
   case checked {
-    keep_image.There(image) -> Ok(AlreadyKept(kept(image)))
-    keep_image.New(image) ->
+    domain.There(image) -> Ok(AlreadyKept(kept(image)))
+    domain.New(image) ->
       objects.upload(database, bucket, content)
       |> store.object
       |> result.map(Uploaded(turn_id, image, _))
@@ -89,8 +86,7 @@ pub fn keep(
   case uploaded {
     AlreadyKept(kept) -> Ok(kept)
     Uploaded(turn_id:, image:, object:) ->
-      keep_postgres.open(transaction)
-      |> keep_image.keep(turn_id:, image:, object:)
+      keep_image.keep(transaction, turn_id:, image:, object:)
       |> result.map(kept)
       |> result.map_error(keep_refusal)
   }
@@ -140,17 +136,17 @@ fn kept(image: domain.Image) -> Kept {
 
 fn keep_refusal(refusal: keep_image.Refusal) -> Refusal {
   case refusal {
-    keep_image.NotAnImage -> NotAnImage
-    keep_image.TooLarge -> TooLarge
-    keep_image.TooMany -> TooMany
+    keep_image.Rejected(domain.NotAnImage) -> NotAnImage
+    keep_image.Rejected(domain.TooLarge) -> TooLarge
+    keep_image.Rejected(domain.TooMany) -> TooMany
     keep_image.NotStored(error) -> store_refusal(error)
   }
 }
 
-fn store_refusal(error: ports.StoreError) -> Refusal {
+fn store_refusal(error: store.StoreError) -> Refusal {
   case error {
-    ports.StoreUnavailable -> TryAgain
-    ports.StoreDefect(detail:) -> Failed(detail)
+    store.StoreUnavailable -> TryAgain
+    store.StoreDefect(detail:) -> Failed(detail)
   }
 }
 

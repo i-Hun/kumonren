@@ -3,7 +3,7 @@
 import gleam/result
 import pog
 import tasks/domain
-import tasks/ports
+import tasks/failure
 import tasks/postgres as shared
 import tasks/priority
 
@@ -12,11 +12,11 @@ pub fn get(
   database: pog.Connection,
   board_id: String,
   task_id: String,
-) -> Result(domain.Task, ports.StoreError) {
+) -> Result(domain.Task, failure.Error) {
   use #(row, current) <- result.try(shared.read(database, board_id, task_id))
   use priority <- result.try(
     priority.from_rank(row.priority)
-    |> result.replace_error(ports.StoreDefect(detail: "unknown priority")),
+    |> result.replace_error(failure.Defect(detail: "unknown priority")),
   )
   use block <- result.map(shared.block(
     row.block_reason,

@@ -30,54 +30,13 @@ pub type Page {
   Page(entries: List(Entry), next: Option(Position))
 }
 
-/// The use cases that work on conversations as a list. A title and a removal
-/// answer `False` when there is no such session, may be repeated, and join the
-/// transaction of the caller.
-pub type Conversations {
-  Conversations(
-    /// One line of 1 to 200 characters, trimmed.
-    title: fn(String) -> Option(Title),
-    title_text: fn(Title) -> String,
-    position: fn(Int, String) -> Option(Position),
-    /// The newest of these sessions after a position, at most so many.
-    page_of: fn(pog.Connection, List(String), Option(Position), Int) ->
-      Result(Page, storage.Failure),
-    /// The same of every session but these.
-    page_except: fn(pog.Connection, List(String), Option(Position), Int) ->
-      Result(Page, storage.Failure),
-    /// The newest of these sessions with a running turn, at most so many.
-    running_of: fn(pog.Connection, List(String), Int) ->
-      Result(List(Entry), storage.Failure),
-    /// The same of every session but these.
-    running_except: fn(pog.Connection, List(String), Int) ->
-      Result(List(Entry), storage.Failure),
-    rename: fn(pog.Connection, String, Title) -> Result(Bool, storage.Failure),
-    /// Only hides: the text stays, a running turn goes on, and a new message
-    /// brings the conversation back.
-    remove: fn(pog.Connection, String) -> Result(Bool, storage.Failure),
-  )
-}
-
-pub const conversations =
-  Conversations(
-    title: title.new,
-    title_text: title.text,
-    position:,
-    page_of:,
-    page_except:,
-    running_of:,
-    running_except:,
-    rename:,
-    remove:,
-  )
-
-fn position(micros: Int, session_id: String) -> Option(Position) {
+pub fn position(micros: Int, session_id: String) -> Option(Position) {
   let valid = micros >= 0 && micros <= end_of_time && values.is_id(session_id)
   use <- bool.guard(!valid, None)
   Some(#(micros, session_id))
 }
 
-fn page_of(
+pub fn page_of(
   database: pog.Connection,
   ids: List(String),
   after: Option(Position),
@@ -86,7 +45,7 @@ fn page_of(
   page(database, Listing(except: False, running: False), ids, after, limit)
 }
 
-fn page_except(
+pub fn page_except(
   database: pog.Connection,
   ids: List(String),
   after: Option(Position),
@@ -95,7 +54,7 @@ fn page_except(
   page(database, Listing(except: True, running: False), ids, after, limit)
 }
 
-fn running_of(
+pub fn running_of(
   database: pog.Connection,
   ids: List(String),
   limit: Int,
@@ -105,7 +64,7 @@ fn running_of(
   |> result.map(fn(page) { page.entries })
 }
 
-fn running_except(
+pub fn running_except(
   database: pog.Connection,
   ids: List(String),
   limit: Int,
@@ -156,7 +115,7 @@ fn entry(row: sql.ListPageRow) -> Entry {
   Entry(row.session_id, title, row.micros)
 }
 
-fn rename(
+pub fn rename(
   database: pog.Connection,
   session_id: String,
   title: Title,
@@ -165,7 +124,7 @@ fn rename(
   |> changed
 }
 
-fn remove(
+pub fn remove(
   database: pog.Connection,
   session_id: String,
 ) -> Result(Bool, storage.Failure) {

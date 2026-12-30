@@ -1,30 +1,28 @@
-//// Behaviour of the list of scopes with a fake store.
-
-import gleam/list
+import gleam/option.{Some}
 import rights
-import rights/fake
-import rights/ports
-
-fn scopes(
-  person: String,
-  action: rights.Action,
-) -> Result(List(String), rights.Refusal) {
-  rights.scopes(fake.people(), person:, action:)
-}
+import rights/database
 
 pub fn the_scopes_follow_the_role_test() -> Nil {
-  assert scopes("ann", rights.Publish) == Ok(["personal/ann", "team/finance"])
-  assert scopes("bob", rights.Publish) == Ok(["personal/bob"])
-  assert scopes("bob", rights.Use)
-    == Ok(["personal/bob", "company", "team/finance"])
-  assert scopes("eve", rights.Publish) == Ok(["personal/eve", "company"])
+  use database <- database.with_db
+  let store = rights.postgres(database)
+  let admin = database.uuid(database)
+  let lead = database.uuid(database)
+  let member = database.uuid(database)
+  let name = database.uuid(database)
+  let team = database.initial_team(store, name:, administrator: admin, lead:)
+  let assert Ok(rights.Done) =
+    database.change(store, team, member, Some(rights.Member), 0, lead)
+  assert rights.scopes(store, person: lead, action: rights.Publish)
+    == Ok(["personal/" <> lead, team])
+  assert rights.scopes(store, person: member, action: rights.Publish)
+    == Ok(["personal/" <> member])
+  assert rights.scopes(store, person: member, action: rights.Use)
+    == Ok(["personal/" <> member, "company", team])
+  assert rights.scopes(store, person: admin, action: rights.Publish)
+    == Ok(["personal/" <> admin, "company"])
 }
 
-pub fn without_an_answer_there_is_no_list_test() -> Nil {
-  assert rights.scopes(fake.unreachable(), person: "", action: rights.Use)
+pub fn an_invalid_person_is_refused_test() -> Nil {
+  assert rights.scopes(database.disconnected(), person: "", action: rights.Use)
     == Error(rights.Invalid("person"))
-  use #(error, refusal) <- list.each(fake.errors())
-  let store = ports.Store(..fake.unreachable(), held: fn(_) { Error(error) })
-  assert rights.scopes(store, person: "ann", action: rights.Use)
-    == Error(refusal)
 }

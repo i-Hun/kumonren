@@ -1,6 +1,6 @@
-import gleam/option.{None, Some}
-import triggers/create/handler.{Store}
-import triggers/domain.{Calendar, Draft, Once, Start}
+import gleam/option.{type Option, None, Some}
+import triggers/create/handler
+import triggers/domain.{type Draft, type Start, Calendar, Once}
 
 fn calendar() -> domain.Calendar(String) {
   Calendar(
@@ -11,17 +11,12 @@ fn calendar() -> domain.Calendar(String) {
   )
 }
 
-fn store(count: Int) -> handler.Store(String) {
-  Store(count: fn(_) { Ok(count) }, add: fn(_, _, _, _) { Ok(True) })
-}
-
-fn make(
-  store: handler.Store(String),
+fn planned(
   name: String,
   at: Int,
-) -> Result(Bool, handler.NotCreated(String)) {
+) -> Result(#(Draft, Option(Start)), handler.NotCreated(String)) {
   let draft =
-    Draft(
+    domain.Draft(
       team: None,
       name:,
       prompt: "Do it",
@@ -30,25 +25,16 @@ fn make(
       script: None,
       report: domain.Kept,
     )
-  handler.handle(store, calendar(), id: "t1", person_id: "p1", draft:, now: 100)
+  handler.planned(calendar(), draft, now: 100)
 }
 
-pub fn a_checked_draft_is_stored_with_its_first_start_test() -> Nil {
-  let scheduled =
-    Store(..store(0), add: fn(_, _, _, start) {
-      case start {
-        Some(Start(101, 101)) -> Ok(True)
-        Some(Start(..)) | None -> Error("wrong first start")
-      }
-    })
-  assert make(scheduled, "Report", 101) == Ok(True)
+pub fn planning_trims_the_name_and_finds_the_first_start_test() -> Nil {
+  let assert Ok(#(draft, Some(start))) = planned("  Report  ", 101)
+  assert draft.name == "Report"
+  assert start == domain.Start(101, 101)
 }
 
-pub fn what_cannot_be_is_not_stored_test() -> Nil {
-  assert make(store(0), "", 101) == Error(handler.Invalid(domain.InvalidName))
-  assert make(store(0), "Report", 100)
-    == Error(handler.Invalid(domain.NeverStarts))
-  assert make(store(domain.per_person), "Report", 101) == Error(handler.TooMany)
-  let broken = Store(..store(0), count: fn(_) { Error("away") })
-  assert make(broken, "Report", 101) == Error(handler.NotStored("away"))
+pub fn an_invalid_name_is_reported_before_a_past_start_test() -> Nil {
+  assert planned("", 100) == Error(handler.Invalid(domain.InvalidName))
+  assert planned("Report", 100) == Error(handler.Invalid(domain.NeverStarts))
 }

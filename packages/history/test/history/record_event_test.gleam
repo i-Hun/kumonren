@@ -1,74 +1,74 @@
-//// Behaviour of the slice with a fake store. No database needed.
-
-import gleam/list
 import gleam/option.{None}
 import gleam/string
+import history
 import history/codec
-import history/domain.{Compacted, ModelReply, Said, Summarized, ToolCall, User}
-import history/ports
-import history/record_event/handler.{Command}
+import history/domain.{ModelReply, Said, ToolCall}
 import history/support
+import storage
 
-const hello =
-  Command(turn_id: "turn", request_key: "key", event: Said(User("Hello")))
-
-fn answering(receipt: ports.Receipt) -> ports.HistoryStore {
-  ports.HistoryStore(..support.holding([]), record: fn(entry) {
-    assert domain.turn_id(entry) == "turn"
-    assert domain.request_key(entry) == "key"
-    assert domain.event(entry) == Said(User("Hello"))
-    Ok(receipt)
-  })
-}
-
-pub fn an_event_is_added_or_was_there_test() -> Nil {
-  assert handler.handle(answering(ports.Added(1)), hello) == Ok(ports.Added(1))
-  assert handler.handle(answering(ports.AlreadyThere(1)), hello)
-    == Ok(ports.AlreadyThere(1))
-}
-
-pub fn an_invalid_event_never_reaches_the_store_test() -> Nil {
-  let store = support.holding([])
-  assert handler.handle(store, Command(..hello, turn_id: ""))
-    == Error(handler.Rejected(domain.InvalidTurnId))
-  assert handler.handle(
+pub fn invalid_events_are_refused_without_writing_test() -> Nil {
+  use store, database <- support.with_store
+  let turn_id = support.fresh_turn()
+  let valid = history.Said(history.User("one"))
+  let invalid = history.Compacted(history.Summarized(1, ""))
+  assert history.record_event(
       store,
-      Command(..hello, event: Compacted(Summarized(1, ""))),
+      turn_id: "",
+      request_key: "k",
+      event: valid,
     )
-    == Error(handler.Rejected(domain.EmptySummary))
+    == Error(history.InvalidTurnId)
+  assert history.record_event(store, turn_id:, request_key: "k", event: invalid)
+    == Error(history.EmptySummary)
+  let assert Ok(Nil) =
+    storage.transaction(
+      database,
+      on_failure: fn(_) { history.TryAgain },
+      run: fn(transaction) {
+        assert history.record_batch(
+            transaction,
+            turn_id:,
+            request_key: "k",
+            events: [valid, invalid],
+            replay: None,
+          )
+          == Error(history.EmptySummary)
+        assert history.read_history(history.postgres(transaction), turn_id:)
+          == Ok([])
+        Ok(Nil)
+      },
+    )
+  Nil
 }
 
-pub fn store_errors_stay_typed_test() -> Nil {
-  let handle = fn(error) { handler.handle(support.failing(error), hello) }
-  assert handle(ports.StoreUnavailable) == Error(handler.TryAgain)
-  assert handle(ports.StoreDefect("x")) == Error(handler.Failed("x"))
-  assert handle(ports.StoreRefused(domain.CallsOpen))
-    == Error(handler.Refused(domain.CallsOpen))
-}
-
-pub fn every_event_of_a_list_has_a_key_of_its_own_test() -> Nil {
-  let append = fn(entries) {
-    assert list.map(entries, domain.request_key) == ["key-1", "key-2"]
-    Ok([ports.Added(1), ports.Added(2)])
-  }
-  let events = [Said(User("one")), Said(User("two"))]
-  assert handler.handle_all(append, "turn", "key", events, None)
-    == Ok([ports.Added(1), ports.Added(2)])
-}
-
-pub fn one_invalid_event_refuses_the_list_test() -> Nil {
-  let append = fn(_) { panic as "the store must not be written" }
-  let events = [Said(User("one")), Compacted(Summarized(1, ""))]
-  assert handler.handle_all(append, "turn", "key", events, None)
-    == Error(handler.Rejected(domain.EmptySummary))
-}
-
-/// A repeat brings the same list. One that is known in part is another list.
-pub fn a_list_known_in_part_is_refused_test() -> Nil {
-  let append = fn(_) { Ok([ports.AlreadyThere(1), ports.Added(9)]) }
-  let events = [Said(User("one")), Said(User("two"))]
-  assert handler.handle_all(append, "turn", "key", events, None)
-    == Error(handler.Refused(domain.RequestKeyReused))
+pub fn legacy_batch_members_keep_their_numbered_request_keys_test() -> Nil {
+  use store, database <- support.with_store
+  let turn_id = support.fresh_turn()
+  let first = history.Said(history.User("one"))
+  let second = history.Said(history.User("two"))
+  assert storage.transaction(
+      database,
+      on_failure: fn(_) { history.TryAgain },
+      run: fn(transaction) {
+        history.record_batch(
+          transaction,
+          turn_id:,
+          request_key: "k",
+          events: [first, second],
+          replay: None,
+        )
+      },
+    )
+    == Ok(history.Written)
+  assert history.record_event(store, turn_id:, request_key: "k-1", event: first)
+    == Ok(history.AlreadyThere(1))
+  assert history.record_event(
+      store,
+      turn_id:,
+      request_key: "k-2",
+      event: second,
+    )
+    == Ok(history.AlreadyThere(2))
 }
 
 pub fn a_stored_reply_keeps_its_reasoning_test() -> Nil {

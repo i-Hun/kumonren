@@ -6,6 +6,7 @@ import gleam/result
 import mcp_hub/adapters
 import mcp_hub/add_document/handler as add
 import mcp_hub/catalog
+import mcp_hub/catalog_store/handler as catalog_store
 import mcp_hub/catalog_store/postgres as catalog_postgres
 import mcp_hub/decide_call/ext_mcp
 import mcp_hub/describe_tool/handler as describe
@@ -15,6 +16,7 @@ import mcp_hub/find_tools/handler as find
 import mcp_hub/gateway_config
 import mcp_hub/give_key/handler as give_key
 import mcp_hub/keep_key/handler as keep_key
+import mcp_hub/key_store/handler as key_store
 import mcp_hub/key_store/postgres as key_postgres
 import mcp_hub/list_routes/handler as list_routes
 import mcp_hub/list_scope_servers/handler as list_scope_servers
@@ -22,19 +24,15 @@ import mcp_hub/list_tools/handler as list_tools
 import mcp_hub/offered
 import mcp_hub/person_keys
 import mcp_hub/ports
-import mcp_hub/publish_server/handler as publish
 import mcp_hub/read_document/handler as read
-import mcp_hub/rotation
 import mcp_hub/server_key
-import mcp_hub/server_sign_in
-import mcp_hub/site_password
-import mcp_hub/store_keys
 import mcp_hub/vault
 import mcp_hub/verify_citations/handler as verify
+import pog.{type Connection}
 
-/// Its functions are for this module; other packages only pass it on.
+/// The database that holds the documents and their reads.
 pub type DocumentStore =
-  ports.DocumentStore
+  Connection
 
 /// The digest. `AlreadyThere`: the same body came before, nothing was written.
 pub type Added {
@@ -75,7 +73,9 @@ pub type Refusal {
 pub const read_tool = domain.read_tool
 
 /// The documents in the database of the hub.
-pub const postgres = adapters.documents
+pub fn postgres(database: Connection) -> DocumentStore {
+  database
+}
 
 /// Stores a document under a name. The operator's configuration calls it, no model.
 pub fn add_document(
@@ -291,6 +291,9 @@ pub type CatalogRefusal {
 /// The catalog in the database. A new version is in use at once or not at all.
 pub const catalog = catalog_postgres.catalog
 
+/// Turn off all enabled servers after a restore. The installation did it.
+pub const switch_all_off = catalog_postgres.switch_all_off
+
 /// Hold the catalog stable while authorizing an automatic decision.
 pub const hold_catalog = catalog_postgres.hold
 
@@ -350,12 +353,10 @@ pub const valid_server_name = catalog.valid_name
 
 pub const valid_header = vault.valid_header
 
-/// Puts a server into use, or its next version. `body` is JSON: `description`,
-/// `protocol` (`2026-07-28` or `2025-11-25`), `url`, `key` (`"shared"`, or how each
-/// person signs in, see `catalog.SignIn`) and `tools`. Each has `name`, `description`,
-/// `input_schema`, `mode` (`allow`, `ask` or `ask_alone`), `output_schema`, the fields
-/// that the model sees (`{"type": "string"}` shows all) and maybe `opens` and
-/// `turn_limit`, see `catalog.Tool`. The caller checks who may publish.
+/// Puts a server version into use. The caller checks who may publish.
+/// `body` is JSON with the description, protocol, URL, key and tools; see
+/// `catalog.SignIn` and `catalog.Tool`. Each tool must declare its mode and
+/// output schema (`{"type": "string"}` shows all fields).
 pub fn publish_server(
   store: Catalog,
   scope scope: String,
@@ -363,7 +364,7 @@ pub fn publish_server(
   body body: String,
   person person: String,
 ) -> Result(Published, CatalogRefusal) {
-  publish.Command(scope:, name:, body:, audience: None, person:)
+  catalog_store.Command(scope:, name:, body:, audience: None, person:)
   |> published(store, _)
 }
 
@@ -376,21 +377,21 @@ pub fn publish_server_for(
   audience audience: Audience,
   person person: String,
 ) -> Result(Published, CatalogRefusal) {
-  publish.Command(scope:, name:, body:, audience: Some(audience), person:)
+  catalog_store.Command(scope:, name:, body:, audience: Some(audience), person:)
   |> published(store, _)
 }
 
 fn published(
   store: Catalog,
-  command: publish.Command,
+  command: catalog_store.Command,
 ) -> Result(Published, CatalogRefusal) {
-  case publish.handle(store, command) {
+  case catalog_store.publish(store.database, command) {
     Ok(ports.NewVersion(version)) -> Ok(Published(version))
     Ok(ports.SameVersion(version)) -> Ok(Unchanged(version))
-    Error(publish.InvalidServerName) -> Error(BadServerName)
-    Error(publish.InvalidServer(problem:)) -> Error(BadServer(problem:))
-    Error(publish.NameTaken) -> Error(ServerNameTaken)
-    Error(publish.Store(error)) -> Error(catalog_error(error))
+    Error(catalog_store.InvalidServerName) -> Error(BadServerName)
+    Error(catalog_store.InvalidServer(problem:)) -> Error(BadServer(problem:))
+    Error(catalog_store.NameTaken) -> Error(ServerNameTaken)
+    Error(catalog_store.Store(error)) -> Error(catalog_error(error))
   }
 }
 
@@ -409,7 +410,7 @@ pub fn switch_server(
   to to: Switch,
   person person: String,
 ) -> Result(Nil, CatalogRefusal) {
-  case store.switch(entry(scope, name), to, person) {
+  case catalog_store.switch(store.database, entry(scope, name), to, person) {
     Ok(ports.Switched) -> Ok(Nil)
     Ok(ports.NoServer) -> Error(NoSuchServer)
     Ok(ports.ReviewRequired) | Ok(ports.ReviewedDefinitionChanged) ->
@@ -511,11 +512,20 @@ pub const ask_provider = adapters.ask
 
 pub const trusting = adapters.trusting
 
-/// What a person sees and does about their own keys.
-pub const person_keys = person_keys.operations
+/// List, connect, disconnect and forget personal keys.
+pub const list_connections = person_keys.list
 
-/// Seals the passwords of websites.
-pub const site_passwords = site_password.operations
+pub const begin_person_sign_in = person_keys.begin
+
+pub const next_person_sign_in = person_keys.next
+
+pub const finish_person_sign_in = person_keys.finish
+
+pub const disconnect_person_key = person_keys.disconnect
+
+pub const forget_person_keys = person_keys.forget
+
+pub const forget_all_person_keys = person_keys.forget_all
 
 pub type Asked =
   ports.Asked
@@ -527,16 +537,6 @@ pub const by_sign_in = ports.BySignIn
 /// One request on the way to a server or its provider.
 pub type Web =
   ports.Web
-
-/// The sign-in of an administrator at a server of which only the address is
-/// known.
-pub const server_sign_in = server_sign_in.operations
-
-/// Keys that stay in the secret store of the company.
-pub const store_keys = store_keys.operations
-
-/// A change of the secret of the vault.
-pub const rotation = rotation.operations
 
 /// Keeps the key that a server wants in this header and gives the address of now, the
 /// only one it is for. `http`, and the gateway for 2025-11-25, get it in clear text.
@@ -571,7 +571,7 @@ pub fn forget_server_key(
   server server: String,
   person person: String,
 ) -> Result(ports.KeyRemoval, CatalogRefusal) {
-  keys.forget(entry(scope, server), person)
+  key_store.forget(keys.database, entry(scope, server), person)
   |> result.map_error(catalog_error)
 }
 

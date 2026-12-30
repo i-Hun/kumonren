@@ -82,6 +82,17 @@ pub fn only_the_first_message_can_choose_a_model_test() -> Nil {
   assert sessions.session_model(database, session_id:) == Ok(Some("b"))
 }
 
+pub fn the_first_choice_preserves_a_bind_error_without_trying_the_old_model_test() -> Nil {
+  use database <- support.with_unavailable
+  let never = fn() { panic as "the first message does not read the old model" }
+  assert sessions.select_model(database, "s", True, None, never, ["a"])
+    == Error(sessions.ModelNotSelected)
+  assert sessions.select_model(database, "s", True, Some("bad"), never, ["a"])
+    == Error(sessions.ModelUnavailable)
+  assert sessions.select_model(database, "s", True, Some("a"), never, ["a"])
+    == Error(sessions.TryAgain)
+}
+
 pub fn an_unbound_older_session_cannot_be_assigned_a_model_test() -> Nil {
   use _, messages, database <- support.with_turns
   let session_id = support.fresh("legacy")

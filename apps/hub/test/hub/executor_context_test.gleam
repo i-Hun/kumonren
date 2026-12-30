@@ -14,6 +14,7 @@ import hub/reply_text
 import hub/support
 import mcp_calls
 import pog
+import session_sandboxes
 import sessions
 import storage
 import usage
@@ -231,7 +232,7 @@ pub fn launcher_dispatch_can_outlive_a_stopped_attempt_test() -> Nil {
   let turn = support.claimed(hub, session)
   let id = bit_array.base16_encode(crypto.strong_random_bytes(16))
   let assert Ok(_) =
-    sessions.sandbox_operations.admit(
+    session_sandboxes.admit(
       db,
       id,
       name,
@@ -246,7 +247,7 @@ pub fn launcher_dispatch_can_outlive_a_stopped_attempt_test() -> Nil {
   let assert #(200, _) =
     support.call(hub, turn, turn.token, "stopped", "stopped", [])
   let open = uncertain(db, turn.id)
-  let assert Ok(_) = sessions.sandbox_operations.finish(db, id)
+  let assert Ok(_) = session_sandboxes.finish(db, id)
   assert open
   assert !uncertain(db, turn.id)
 }

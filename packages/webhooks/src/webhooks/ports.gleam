@@ -1,5 +1,4 @@
-//// What this module needs from the outside. A port is a record of functions;
-//// tests pass a fake, the application passes an adapter.
+//// Messages and outcomes at the delivery boundary.
 
 import webhooks/domain.{type Notice}
 
@@ -36,13 +35,4 @@ pub type SendError {
   CertificateRefused
   NoConnection
   ConnectionBroke
-}
-
-/// One notice.
-pub type Store {
-  Store(
-    find: fn() -> Result(Standing, StoreError),
-    delivered: fn() -> Result(Nil, StoreError),
-    failed: fn(Message) -> Result(Nil, StoreError),
-  )
 }

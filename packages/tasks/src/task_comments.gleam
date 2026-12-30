@@ -15,6 +15,7 @@ import tasks
 import tasks/checks
 import tasks/comments/sql
 import tasks/domain
+import tasks/persistence
 import tasks/postgres as shared
 import tasks/priority.{type Priority}
 import tasks/sql as task_sql
@@ -224,7 +225,7 @@ fn rewrite(
   )
   shared.record(
     tx,
-    shared.Recorded(audit.Person(actor)),
+    persistence.Recorded(audit.Person(actor)),
     "task.edit",
     board,
     task,
@@ -256,9 +257,16 @@ pub fn prioritize(
     shared.changed(sql.set_priority(tx, task, priority.rank(wanted)))
     |> tasks.answered(fn(x) { x }),
   )
-  shared.record_facts(tx, shared.Recorded(actor), "task.priority", board, task, [
-    #("priority", audit.Code(priority.to_text(wanted))),
-  ])
+  shared.record_facts(
+    tx,
+    persistence.Recorded(actor),
+    "task.priority",
+    board,
+    task,
+    [
+      #("priority", audit.Code(priority.to_text(wanted))),
+    ],
+  )
   |> tasks.answered(fn(x) { x })
 }
 
@@ -296,7 +304,7 @@ fn record(
   name: String,
   id: String,
 ) -> Result(Nil, tasks.Refusal) {
-  shared.record_facts(tx, shared.Recorded(actor), name, board, task, [
+  shared.record_facts(tx, persistence.Recorded(actor), name, board, task, [
     #("comment", audit.Code(id)),
   ])
   |> tasks.answered(fn(x) { x })

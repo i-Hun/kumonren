@@ -5,19 +5,14 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import mattermost/ports.{type Card, type Failure, type Message, Card, Message}
-import mattermost/postgres as shared
+import mattermost/postgres.{type Store} as shared
 import mattermost/posts/sql
-import pog
 import storage
 
 /// Whether the post was seen before, with or without a result.
-pub fn is_handled(
-  database: pog.Connection,
-  post_id: String,
-  surface: String,
-) -> Result(Bool, Failure) {
+pub fn is_handled(store: Store, post_id: String) -> Result(Bool, Failure) {
   use returned <- result.map(
-    shared.query(sql.is_handled(database, post_id, surface)),
+    shared.query(sql.is_handled(store.database, post_id, store.surface)),
   )
   list.any(returned.rows, fn(row) { row.handled })
 }
@@ -25,19 +20,18 @@ pub fn is_handled(
 /// Adds a post with nothing left to do. One that is there already stays as it
 /// is.
 pub fn handled(
-  database: pog.Connection,
+  store: Store,
   post_id: String,
   channel_id: String,
   user_id: String,
-  surface: String,
 ) -> Result(Nil, Failure) {
   shared.query(
-    storage.write(database, sql.add_handled(
+    storage.write(store.database, sql.add_handled(
       _,
       post_id,
       channel_id,
       user_id,
-      surface,
+      store.surface,
     )),
   )
   |> result.replace(Nil)
@@ -46,20 +40,24 @@ pub fn handled(
 /// Adds a post that waits for its result. One that is there already stays as it
 /// is.
 pub fn accepted(
-  database: pog.Connection,
-  post: Message,
-  surface: String,
+  store: Store,
+  post_id: String,
+  channel_id: String,
+  user_id: String,
+  person_id: String,
+  session_id: String,
+  sequence: Int,
 ) -> Result(Nil, Failure) {
   shared.query(
-    storage.write(database, sql.add_message(
+    storage.write(store.database, sql.add_message(
       _,
-      post.post_id,
-      post.channel_id,
-      post.user_id,
-      post.person_id,
-      post.session_id,
-      post.sequence,
-      surface,
+      post_id,
+      channel_id,
+      user_id,
+      person_id,
+      session_id,
+      sequence,
+      store.surface,
     )),
   )
   |> result.replace(Nil)
@@ -68,23 +66,22 @@ pub fn accepted(
 /// Whether a post of the message that opened a turn, or of one that it took in
 /// earlier, brings the answer.
 pub fn brought(
-  database: pog.Connection,
+  store: Store,
   session_id: String,
   opened: Int,
   taken: List(Int),
 ) -> Result(Bool, Failure) {
   use returned <- result.map(
-    shared.query(sql.brought(database, session_id, opened, taken)),
+    shared.query(sql.brought(store.database, session_id, opened, taken)),
   )
   list.any(returned.rows, fn(row) { row.brought })
 }
 
 /// The oldest first.
-pub fn pending(
-  database: pog.Connection,
-  surface: String,
-) -> Result(List(Message), Failure) {
-  use returned <- result.map(shared.query(sql.pending(database, surface)))
+pub fn pending(store: Store) -> Result(List(Message), Failure) {
+  use returned <- result.map(
+    shared.query(sql.pending(store.database, store.surface)),
+  )
   use row <- list.map(returned.rows)
   Message(
     row.post_id,
@@ -99,14 +96,19 @@ pub fn pending(
 
 /// Only cards that this account saw in this channel.
 pub fn cards(
-  database: pog.Connection,
+  store: Store,
   user_id: String,
   channel_id: String,
   prefix: String,
-  surface: String,
 ) -> Result(List(Message), Failure) {
   use returned <- result.map(
-    shared.query(sql.cards(database, user_id, channel_id, prefix, surface)),
+    shared.query(sql.cards(
+      store.database,
+      user_id,
+      channel_id,
+      prefix,
+      store.surface,
+    )),
   )
   use row <- list.map(returned.rows)
   Message(
@@ -123,12 +125,11 @@ pub fn cards(
 /// Account and direct channel of a person and when they last wrote there, in
 /// milliseconds; none while they are not linked.
 pub fn chat_of(
-  database: pog.Connection,
-  surface: String,
+  store: Store,
   person_id: String,
 ) -> Result(Option(#(String, String, Int)), Failure) {
   use returned <- result.map(
-    shared.query(sql.chat_of(database, surface, person_id)),
+    shared.query(sql.chat_of(store.database, store.surface, person_id)),
   )
   case returned.rows {
     [] -> None
@@ -149,43 +150,36 @@ fn card(
 }
 
 /// A repeat changes nothing.
-pub fn done(
-  database: pog.Connection,
-  post_id: String,
-  surface: String,
-) -> Result(Nil, Failure) {
-  shared.query(storage.write(database, sql.mark_done(_, post_id, surface)))
+pub fn done(store: Store, post_id: String) -> Result(Nil, Failure) {
+  shared.query(
+    storage.write(store.database, sql.mark_done(_, post_id, store.surface)),
+  )
   |> result.replace(Nil)
 }
 
 /// Replaces the card that was there before.
 pub fn card_sent(
-  database: pog.Connection,
+  store: Store,
   post_id: String,
   approval_id: String,
   action_digest: String,
-  surface: String,
 ) -> Result(Nil, Failure) {
   shared.query(
-    storage.write(database, sql.card_sent(
+    storage.write(store.database, sql.card_sent(
       _,
       post_id,
       approval_id,
       action_digest,
-      surface,
+      store.surface,
     )),
   )
   |> result.replace(Nil)
 }
 
 /// 0 for a post that is not there.
-pub fn sent_parts(
-  database: pog.Connection,
-  post_id: String,
-  surface: String,
-) -> Result(Int, Failure) {
+pub fn sent_parts(store: Store, post_id: String) -> Result(Int, Failure) {
   use returned <- result.map(
-    shared.query(sql.sent_parts(database, post_id, surface)),
+    shared.query(sql.sent_parts(store.database, post_id, store.surface)),
   )
   case returned.rows {
     [row] -> row.sent_parts
@@ -194,25 +188,25 @@ pub fn sent_parts(
 }
 
 pub fn part_sent(
-  database: pog.Connection,
+  store: Store,
   post_id: String,
   count: Int,
-  surface: String,
 ) -> Result(Nil, Failure) {
   shared.query(
-    storage.write(database, sql.part_sent(_, post_id, count, surface)),
+    storage.write(store.database, sql.part_sent(
+      _,
+      post_id,
+      count,
+      store.surface,
+    )),
   )
   |> result.replace(Nil)
 }
 
 /// 0 for a new channel, and never before the floor of a restore.
-pub fn cursor(
-  database: pog.Connection,
-  surface: String,
-  channel_id: String,
-) -> Result(Int, Failure) {
+pub fn cursor(store: Store, channel_id: String) -> Result(Int, Failure) {
   use returned <- result.map(
-    shared.query(sql.read_cursor(database, surface, channel_id)),
+    shared.query(sql.read_cursor(store.database, store.surface, channel_id)),
   )
   case returned.rows {
     [] -> 0
@@ -222,23 +216,26 @@ pub fn cursor(
 
 /// A cursor never goes back.
 pub fn move_cursor(
-  database: pog.Connection,
-  surface: String,
+  store: Store,
   channel_id: String,
   cursor_ms: Int,
 ) -> Result(Nil, Failure) {
   shared.query(
-    storage.write(database, sql.move_cursor(_, surface, channel_id, cursor_ms)),
+    storage.write(store.database, sql.move_cursor(
+      _,
+      store.surface,
+      channel_id,
+      cursor_ms,
+    )),
   )
   |> result.replace(Nil)
 }
 
 /// The channels, and from which time in milliseconds each is asked again.
-pub fn ask_again(
-  database: pog.Connection,
-  surface: String,
-) -> Result(List(#(String, Int)), Failure) {
-  use returned <- result.map(shared.query(sql.ask_again(database, surface)))
+pub fn ask_again(store: Store) -> Result(List(#(String, Int)), Failure) {
+  use returned <- result.map(
+    shared.query(sql.ask_again(store.database, store.surface)),
+  )
   use row <- list.map(returned.rows)
   #(row.channel_id, row.since_ms)
 }

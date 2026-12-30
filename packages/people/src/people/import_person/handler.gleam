@@ -17,26 +17,19 @@ pub type Command {
 }
 
 /// Why nothing was done.
-pub type Refusal(error) {
+pub type Refusal {
   /// The issuer or the subject is empty, or holds the null character.
   NotIdentified
   /// The local user is nobody's to make: they are here or not.
   LocalIssuer
-  Failed(error)
 }
 
-pub fn handle(
-  write: fn(Command) -> Result(written, error),
-  command: Command,
-) -> Result(written, Refusal(error)) {
+pub fn prepare(command: Command) -> Result(Command, Refusal) {
   let Command(issuer:, subject:, name:, ..) = command
   let unusable = fn(text) {
     string.trim(text) == "" || string.contains(text, "\u{0000}")
   }
   use <- bool.guard(unusable(issuer) || unusable(subject), Error(NotIdentified))
   use <- bool.guard(issuer == domain.local_issuer, Error(LocalIssuer))
-  case write(Command(..command, name: domain.shown_name(name, subject))) {
-    Ok(written) -> Ok(written)
-    Error(error) -> Error(Failed(error))
-  }
+  Ok(Command(..command, name: domain.shown_name(name, subject)))
 }
