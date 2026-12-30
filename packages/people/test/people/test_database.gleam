@@ -72,7 +72,12 @@ pub fn provider(
 }
 
 pub fn word(subject: String) -> ports.Confirmed {
-  ports.Confirmed(subject:, name: "Ada", refresh_token: Some("refresh-token"))
+  ports.Confirmed(
+    subject:,
+    name: "Ada",
+    verified_email: None,
+    refresh_token: Some("refresh-token"),
+  )
 }
 
 pub fn sign_in(
@@ -89,7 +94,15 @@ pub fn sign_in_at(
 ) -> Result(people.SignedIn, people.Refusal) {
   let attempt = people.new_attempt()
   let state = attempt.state(attempt)
-  people.sign_in_company(store, provider, door:, attempt:, state:, code: "code")
+  people.sign_in_company(
+    store,
+    provider,
+    door:,
+    attempt:,
+    state:,
+    code: "code",
+    open: fn(named, start) { start(store, named != None) },
+  )
 }
 
 /// The browser of a signed-in person comes back with a background grant.

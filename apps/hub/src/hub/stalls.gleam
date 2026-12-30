@@ -19,6 +19,7 @@ import hub/send_record
 import hub/video_setting
 import mcp_calls
 import pog
+import sessions
 import storage
 import turn_progress as progress
 import wisp.{type Response}
@@ -84,6 +85,11 @@ pub fn written(
     | Error(Nil) -> False
   }
   let outcome = {
+    use Nil <- result.try(sessions.script_mailboxes.remember(
+      tx,
+      id,
+      script_calls(events) |> list.map(agent_loop.script_mailbox_path(id, _)),
+    ))
     use Nil <- result.try(progress.journal(
       tx,
       id,
@@ -105,6 +111,26 @@ pub fn written(
     | Error(storage.Unavailable as failure)
     | Error(storage.Defect(_) as failure) ->
       Error(context_plan.refusal(failure))
+  }
+}
+
+/// Register from the assistant event, not a later dispatch or tool result.
+fn script_calls(events: List(history.Event)) -> List(String) {
+  use event <- list.flat_map(events)
+  case event {
+    history.Said(history.ModelReply(tool_calls:, ..)) -> {
+      use call <- list.filter_map(tool_calls)
+      case call.name {
+        "run_script" -> Ok(call.id)
+        _ -> Error(Nil)
+      }
+    }
+    history.Said(history.System(_))
+    | history.Said(history.User(_))
+    | history.Said(history.ToolResult(..))
+    | history.Compacted(_)
+    | history.CallStarted(_)
+    | history.CallHeld(_) -> []
   }
 }
 

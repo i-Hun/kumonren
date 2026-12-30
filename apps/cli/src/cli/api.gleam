@@ -17,6 +17,7 @@ pub type Operation {
   Ways
   Me
   Setup
+  SetupStatus
   CheckModel
   SaveModel
   SaveChat
@@ -35,7 +36,14 @@ pub type Operation {
 
 pub fn method(operation: Operation) -> Method {
   case operation {
-    Ways | Me | Setup | Spend | Conversations(..) | Events(..) | Read(..) -> Get
+    Ways
+    | Me
+    | Setup
+    | SetupStatus
+    | Spend
+    | Conversations(..)
+    | Events(..)
+    | Read(..) -> Get
     CheckModel
     | Send(..)
     | StopTurn(..)
@@ -54,6 +62,7 @@ pub fn template(operation: Operation) -> String {
     Ways -> "/api/v1/sign-in"
     Me -> "/api/v1/me"
     Setup -> "/api/v1/setup"
+    SetupStatus -> "/api/v1/setup/status"
     CheckModel -> "/api/v1/setup/check"
     SaveModel -> "/api/v1/setup/model"
     SaveChat -> "/api/v1/setup/chat"
@@ -87,6 +96,7 @@ pub fn path(operation: Operation) -> String {
     Ways
     | Me
     | Setup
+    | SetupStatus
     | CheckModel
     | SaveModel
     | SaveChat

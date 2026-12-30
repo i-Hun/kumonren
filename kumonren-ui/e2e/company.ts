@@ -8,6 +8,9 @@ import { createServer } from 'node:https'
 const issuer = process.env.KUMONREN_OIDC_ISSUER!
 const hub = process.env.KUMONREN_PUBLIC_URL!
 const files = process.env.KUMONREN_MCP_CERTIFICATES!
+const teamPort = process.env.TEAM_TEST_PORT
+const authorization = teamPort ? `${issuer}/authorize` : 'https://localhost:4461/authorize'
+const adminEmail = process.env.TEAM_TEST_ADMIN_EMAIL
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
 const key = { ...publicKey.export({ format: 'jwk' }), alg: 'RS256', use: 'sig', kid: 'company' }
 const codes = new Map<
@@ -114,6 +117,7 @@ async function token(req: IncomingMessage, res: ServerResponse) {
     sub: attempt.subject,
     aud: 'kumonren',
     name: attempt.name,
+    ...(adminEmail && attempt.name === 'Admin' ? { email: adminEmail, email_verified: true } : {}),
     iat,
     exp: iat + 300,
     nonce: attempt.nonce,
@@ -132,13 +136,13 @@ createServer(tls, (req, res) => {
     case '/.well-known/openid-configuration':
       return json(res, {
         issuer,
-        authorization_endpoint: 'https://localhost:4461/authorize',
+        authorization_endpoint: authorization,
         token_endpoint: `${issuer}/token`,
         jwks_uri: `${issuer}/keys`,
         response_types_supported: ['code'],
         subject_types_supported: ['public'],
         id_token_signing_alg_values_supported: ['RS256'],
-        scopes_supported: ['openid', 'profile', 'offline_access'],
+        scopes_supported: ['openid', 'profile', 'offline_access', ...(adminEmail ? ['email'] : [])],
         code_challenge_methods_supported: ['S256'],
       })
     case '/keys':
@@ -150,4 +154,4 @@ createServer(tls, (req, res) => {
     default:
       res.writeHead(404).end()
   }
-}).listen(4461, process.env.BIND)
+}).listen(Number(teamPort ?? 4461), process.env.BIND)

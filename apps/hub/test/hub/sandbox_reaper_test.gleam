@@ -73,11 +73,21 @@ fn pass(
 ) -> List(String) {
   let asked: Subject(String) = process.new_subject()
   let assert Ok(Nil) =
-    sandbox_reaper.pass(database, fn(name) {
-      process.send(asked, name)
-      outcome(name)
-    })
+    sandbox_reaper.pass(
+      database,
+      removal(fn(name) {
+        process.send(asked, name)
+        outcome(name)
+      }),
+    )
   received(asked)
+}
+
+/// A stand-in for tests of sandbox removal, not mailbox cleanup.
+pub fn removal(remove: sandbox_reaper.Remove) -> sandbox_reaper.Launcher {
+  sandbox_reaper.Launcher(remove:, clear_mailbox: fn(_, _) {
+    Error(sandbox_reaper.SandboxNotAbsent("unknown"))
+  })
 }
 
 fn received(asked: Subject(String)) -> List(String) {
@@ -222,7 +232,7 @@ pub fn the_launcher_is_asked_with_its_token_test() -> Nil {
     sandbox_reaper.launcher(
       "http://127.0.0.1:" <> int.to_string(port),
       "launcher-token",
-    )
+    ).remove
   assert remove("turn-ok") == Ok(Nil)
   let assert Error(_) = remove("turn-no")
   let assert Ok(#(method, path, token)) = process.receive(seen, 0)

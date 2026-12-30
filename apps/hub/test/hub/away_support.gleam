@@ -78,6 +78,7 @@ pub fn sign_in(company: Company) -> String {
       attempt:,
       state: people.attempt_state(attempt),
       code: "code",
+      open: fn(_, start) { start(company.hub.context.people, False) },
     )
   person.id
 }

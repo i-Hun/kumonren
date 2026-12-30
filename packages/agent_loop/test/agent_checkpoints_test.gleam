@@ -60,6 +60,81 @@ pub fn a_restore_brings_back_changed_removed_and_added_files_test() -> Nil {
     == "twon!\n"
 }
 
+pub fn checkpoints_leave_only_the_root_script_mailboxes_alone_test() -> Nil {
+  use home <- in_new_directory
+  let git = "git --git-dir=.kumonren-checkpoints/git --work-tree=. "
+  assert sh(home, checkpoints.take("first")).0 == 0
+  assert sh(home, "set -e
+mkdir -p .kumonren/scripts/old nested/.kumonren/scripts
+chmod 711 .kumonren
+printf old > .kumonren/scripts/old/result
+printf old > .kumonren/preferences
+printf old > .kumonren/scripts-extra
+printf old > nested/.kumonren/scripts/result
+" <> git <> "add -f -- .kumonren/scripts").0 == 0
+  assert sh(home, checkpoints.take("turn-1")).0 == 0
+  let project =
+    ".kumonren/preferences\n.kumonren/scripts-extra\nnested/.kumonren/scripts/result\n"
+  assert sh(home, git <> "ls-tree -r --name-only refs/checkpoints/turn-1")
+    == #(0, project)
+
+  assert sh(
+      home,
+      "set -e
+rm -r .kumonren/scripts/old
+mkdir .kumonren/scripts/current
+chmod 700 .kumonren .kumonren/scripts/current
+printf live > .kumonren/scripts/current/result
+for f in .kumonren/preferences .kumonren/scripts-extra nested/.kumonren/scripts/result; do printf new > \"$f\"; done",
+    ).0
+    == 0
+  let assert #(0, output) = sh(home, checkpoints.changes("turn-1"))
+  let found = checkpoints.parse_changes(output)
+  assert found.files
+    == [
+      checkpoints.File("changed", ".kumonren/preferences"),
+      checkpoints.File("changed", ".kumonren/scripts-extra"),
+      checkpoints.File("changed", "nested/.kumonren/scripts/result"),
+    ]
+  assert !string.contains(found.patch, ".kumonren/scripts/old")
+  assert !string.contains(found.patch, ".kumonren/scripts/current")
+
+  restored(home)
+  assert sh(
+      home,
+      "set -e
+test ! -e .kumonren/scripts/old
+cat .kumonren/preferences .kumonren/scripts-extra nested/.kumonren/scripts/result .kumonren/scripts/current/result
+stat -c %a .kumonren .kumonren/scripts/current",
+    )
+    == #(0, "oldoldoldlive700\n700\n")
+  assert sh(
+      home,
+      git <> "ls-tree -r --name-only refs/checkpoints/turn-1.undo-1",
+    )
+    == #(0, project)
+}
+
+pub fn a_restore_leaves_a_script_mailbox_under_a_conflicting_path_test() -> Nil {
+  use home <- in_new_directory
+  assert sh(home, "ln -s missing .kumonren; printf old > ordinary").0 == 0
+  assert sh(home, checkpoints.take("turn-1")).0 == 0
+  assert sh(
+      home,
+      "set -e
+rm .kumonren
+mkdir -p .kumonren/scripts/live
+printf live > .kumonren/scripts/live/result
+chmod 000 .kumonren
+printf new > ordinary",
+    ).0
+    == 0
+  restored(home)
+  let check =
+    "set -e; stat -c %a .kumonren; chmod 700 .kumonren; cat ordinary .kumonren/scripts/live/result"
+  assert sh(home, check) == #(0, "0\noldlive")
+}
+
 /// Git that is killed while it writes leaves these behind.
 pub fn a_lock_of_a_killed_git_does_not_stop_later_checkpoints_test() -> Nil {
   use home <- with_changes

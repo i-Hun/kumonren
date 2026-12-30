@@ -18,6 +18,7 @@ import agent_loop/sandbox_tools/files
 import agent_loop/sandbox_tools/handler as sandbox_handler
 import agent_loop/sandbox_tools/ports as sandbox
 import agent_loop/sandbox_tools/processes as background
+import agent_loop/sandbox_tools/script_mailboxes
 import agent_loop/sandbox_tools/view_image
 import agent_loop/text as report_text
 import agent_loop/tools
@@ -317,6 +318,10 @@ pub fn with_keyed_resume(
   turn.Ports(..ports, resume_keyed: resume)
 }
 
+/// Also look up previously dispatched calls of an exclusive tool. The tool
+/// must still be offered. Any matcher already installed takes precedence.
+pub const with_additional_keyed_resume = turn.with_additional_keyed_resume
+
 /// `request_limit` counts all replies in the journal, also those from before a
 /// restart. A request asks for less than `max_output_tokens` when
 /// `context_window` has no room for so many.
@@ -511,6 +516,12 @@ pub type LookError =
 
 /// Exit code when the process directory no longer exists.
 pub const no_process = background.no_process
+
+pub const script_mailbox_path = script_mailboxes.path
+
+pub const script_mailbox_clear = script_mailboxes.clear
+
+pub const script_mailbox = script_mailboxes.protocol
 
 /// `run` runs the text of a command in the sandbox for so many seconds.
 pub fn run_sandbox_tool(

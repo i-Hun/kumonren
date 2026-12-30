@@ -73,7 +73,7 @@ pub fn connect(
         // The names that a plan offers change; the person says which one.
         let name = case wizard.model, wizard.interactive {
           Some(name), _ -> name
-          None, True -> ask.pick(world, [])
+          None, True -> ask.pick(world.terminal, [])
           None, False -> ""
         }
         case name {

@@ -79,6 +79,13 @@ pub fn use_attempt(
   |> database.changed(yes: ports.FirstReturn, no: ports.RepeatedReturn)
 }
 
+/// Reaps expired sessions before the sign-in transaction takes a person lock.
+pub fn forget_expired_sessions(
+  scope: database.Scope,
+) -> Result(Nil, StoreError) {
+  database.together(scope, forget_sessions)
+}
+
 /// Sessions that are over and that no request will end any more.
 fn forget_sessions(transaction: pog.Connection) -> Result(Nil, StoreError) {
   use ended <- result.try(
@@ -99,9 +106,6 @@ pub fn start_session(
   person: ports.NewPerson,
   session: ports.NewSession,
 ) -> Result(ports.Start, StoreError) {
-  // Not in the transaction below: everybody else locks a person first and
-  // the sessions after that. A caller's open transaction owns both operations.
-  use _ <- result.try(database.together(scope, forget_sessions))
   use transaction <- database.together(scope)
   let ports.NewPerson(id:, issuer:, subject:, name:, admission:) = person
   use saved <- result.try(

@@ -1,61 +1,45 @@
-//// The tool `run_script`: a Python program in the sandbox that calls tools of
-//// servers, with loops and conditions between the calls. Only what it prints
-//// reaches the model.
-////
-//// The program has no connection to the hub. When it asks for a call that has
-//// no answer yet, it writes the request down and ends; the engine makes the
-//// call like any other and runs the program from its start again, which now
-//// reads the answer. So a wait for a person or a restart of the engine needs no
-//// running program: an answer stays in a file of the program, and the hub keeps
-//// each call it made under its number.
+//// A sandbox program asks for one call at a time. Only the engine contacts
+//// the hub, by the ordinary tool route and with a stable child call ID.
 
 import agent_loop.{
-  type SandboxFailure, type SandboxOutput, type ToolCall, type ToolReport,
-  type TurnTool,
+  type SandboxOutput, type ToolCall, type ToolReport, type TurnTool,
 }
 import engine/call_files
+import engine/commands.{type Commands}
 import engine/hub_client.{type Send, type Turn}
-import engine/script_runner
-import engine/sending.{Done, Failed, Ready, Showed, Waiting}
+import engine/launcher.{type Launcher}
+import engine/sandbox
+import engine/script_mailbox.{
+  type Cursor, type Mailbox, type Problem, InFlight, Waiting,
+}
+import engine/send_tool
+import engine/sending
 import engine/tools
-import gleam/bit_array
+import ffi
 import gleam/bool
 import gleam/dynamic/decode
 import gleam/int
 import gleam/json
 import gleam/list
-import gleam/option.{type Option, None, Some}
+import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 
 pub const name = "run_script"
 
-/// Calls of one program. Each runs the program once more.
-pub const calls_limit = 100
+pub const cleanup_pending = "\n[the program may still be running in the sandbox]"
 
-/// Bytes of all answers of a program.
-const answers_limit = 20_000_000
-
-/// Bytes of one request, as of a file of `call_tools`.
-const request_limit = 1_000_000
-
-/// Seconds of one run of the program, without the calls.
-const seconds = 300
-
-/// Characters of the output that the model gets.
 const shown = 30_000
 
-/// How the hub begins to refuse a number that stands for another call.
 const reused = "not sent: this call was made before with other arguments"
 
 const description =
-  "Run a Python 3 program in the sandbox that calls found tools, with loops and conditions between the calls. Use it to go through many items, to choose the next call from an answer or to filter large answers: you get only what the program prints. call_tool(\"server/tool\", {...}) returns the text of the tool, often JSON itself, and raises ToolError when the tool fails or the call is not allowed; .left_out of the result is True if it is not all of the answer. Find and describe the tools first. A person who has to allow a call is asked for each such call; for many calls that are known in advance use call_tools, which asks once. After each call the program runs again from its start and gets the earlier answers without calling again, so it has to make the same calls in the same order each time: no random values or clock in the arguments, and no writing of files that changes what it does. Everything before a call runs again, so change nothing outside the program except through call_tool: a request of its own that writes would be sent each time. Up to 100 calls, one at a time."
+  "Run one Python 3 program in the sandbox. It keeps its variables, files and place in the code across tool calls and approval waits. call_tool(\"server/tool\", {...}) returns the tool's text (often JSON), with .left_out if incomplete, or raises ToolError on a refusal. Find and describe the tools first. Calls are checked one at a time and each may require approval. For known calls that can be approved together use call_tools. Only the program's output is shown, not individual answers. If the program or an in-flight answer is lost, it stops without replay; earlier effects are not undone."
 
-/// Offered where `call_tools` is, to an agent with a sandbox.
 pub fn offered(turn: Turn) -> List(TurnTool) {
   case list.contains(turn.tools, call_files.name) {
     True -> [
-      agent_loop.recorded_tool(
+      agent_loop.exclusive_tool(
         name,
         description,
         sending.object([#("script", "string", "The Python program.")]),
@@ -65,199 +49,234 @@ pub fn offered(turn: Turn) -> List(TurnTool) {
   }
 }
 
-type Run =
-  fn(String, Int) -> Result(SandboxOutput, SandboxFailure)
-
-/// Why the program was not run to its end.
-type Halt {
-  /// A call needs a person.
-  NeedsPerson
-  Stopped(why: String)
-  /// Nobody can tell whether a call was made.
-  Unknown(why: String)
-}
-
 type Program {
-  Program(
-    send: Send,
-    turn: Turn,
-    run: Run,
-    call: ToolCall,
-    /// Of its files in the sandbox, from the home directory.
-    directory: String,
-  )
+  Program(send: Send, turn: Turn, box: Mailbox, id: String)
 }
 
-/// Runs a call of `run_script`, and leaves any other to the agent.
+type Outcome {
+  Finished(made: Int, output: SandboxOutput)
+  NeedsPerson
+  Stopped(made: Int, why: String)
+  Unknown(made: Int, why: String)
+}
+
+/// Only the first dispatch enters this path and starts a program.
 pub fn run_or(
   send: Send,
   turn: Turn,
-  run: Run,
+  launcher: Launcher,
+  door: Commands,
   call: ToolCall,
   otherwise: fn() -> ToolReport,
 ) -> ToolReport {
   use <- bool.lazy_guard(call.name != name, otherwise)
-  let arguments = decode.at(["script"], decode.string)
-  case json.parse(call.arguments, arguments) {
-    // The loop offers the tool only where the claim lists it.
+  case json.parse(call.arguments, decode.at(["script"], decode.string)) {
     Error(_) -> agent_loop.errored(call.id, "error: invalid arguments")
     Ok(script) -> {
-      let directory =
-        ".kumonren/scripts/" <> tools.digest(turn.id <> "/" <> call.id)
-      let program = Program(send:, turn:, run:, call:, directory:)
-      let prepared = {
-        use _ <- result.try(write(program, "run.py", script_runner.source))
-        write(program, "script.py", script)
+      use <- bool.lazy_guard(!commands.enter(door), fn() {
+        agent_loop.aborted(call.id)
+      })
+      let box = mailbox(turn, launcher, door, call.id)
+      let program = Program(send:, turn:, box:, id: call.id)
+      let initial = fn(command, seconds) {
+        sandbox.run(launcher, door, command, seconds)
       }
-      case prepared {
-        Error(halt) -> report(program, 0, halt)
-        Ok(Nil) -> go_on(program, 0, 0)
+      let outcome = case script_mailbox.start(box, initial, script) {
+        Ok(Nil) -> proceed(program, script_mailbox.opening)
+        Error(problem) -> stopped(0, problem)
       }
+      report(program, door, outcome)
     }
   }
 }
 
-/// `made` calls have their answers in the files of the program.
-fn go_on(program: Program, made: Int, bytes: Int) -> ToolReport {
-  case step(program, made) {
-    Error(halt) -> report(program, made, halt)
-    Ok(Ended(output)) -> finished(program, made, output)
-    Ok(Asks(request)) -> {
-      let number = made + 1
-      let answered = case number > calls_limit, kept(program, number, request) {
-        True, _ ->
-          Error(Stopped(
-            "a program may make " <> int.to_string(calls_limit) <> " calls",
-          ))
-        False, Some(size) -> Ok(bytes + size)
-        False, None -> make(program, number, request, bytes)
-      }
-      case answered {
-        Error(halt) -> report(program, made, halt)
-        Ok(bytes) -> go_on(program, number, bytes)
-      }
-    }
+/// The journal already counts this program, even if its last entry was Held.
+/// Looking it up never creates a mailbox or starts a Python process.
+pub fn resume(
+  send: Send,
+  turn: Turn,
+  launcher: Launcher,
+  door: Commands,
+  call: ToolCall,
+) -> List(ToolReport) {
+  let box = mailbox(turn, launcher, door, call.id)
+  let program = Program(send:, turn:, box:, id: call.id)
+  let outcome = case script_mailbox.attach(box) {
+    Ok(cursor) -> recover(program, cursor)
+    Error(problem) -> stopped(0, problem)
   }
+  [report(program, door, outcome)]
 }
 
-type Step {
-  Ended(SandboxOutput)
-  Asks(request: String)
+/// A changed tool grant can close the program but cannot run any of its calls.
+pub fn discard(
+  turn: Turn,
+  launcher: Launcher,
+  door: Commands,
+  id: String,
+) -> Nil {
+  let _ = clear(mailbox(turn, launcher, door, id), door)
+  Nil
 }
 
-fn step(program: Program, made: Int) -> Result(Step, Halt) {
-  use _ <- result.try(write(program, "request.json", ""))
-  let command =
-    "PYTHONHASHSEED=0 python3 '"
-    <> program.directory
-    <> "/run.py' '"
-    <> program.directory
-    <> "' "
-    <> int.to_string(made)
-  use output <- result.try(
-    program.run(command, seconds)
-    |> result.map_error(fn(_) { Stopped("the sandbox did not run the program") }),
+fn mailbox(
+  turn: Turn,
+  launcher: Launcher,
+  door: Commands,
+  id: String,
+) -> Mailbox {
+  script_mailbox.Mailbox(
+    directory: agent_loop.script_mailbox_path(turn.id, id),
+    run: fn(command, seconds) { sandbox.send(launcher, door, command, seconds) },
   )
-  use request <- result.try(
-    agent_loop.read_sandbox_file(
-      program.run,
-      program.directory <> "/request.json",
-      request_limit,
-    )
-    |> result.map_error(file_problem),
-  )
-  case bit_array.to_string(request) {
-    Ok("") -> Ok(Ended(output))
-    Ok(request) -> Ok(Asks(request))
-    Error(Nil) -> Error(Stopped("a request of the program is not UTF-8 text"))
-  }
 }
 
-/// The size of the answer that an earlier run got for this request. It is used
-/// again: the hub does not record every refusal, so the same call asked twice
-/// could succeed and lead the program another way. In a new sandbox the files
-/// are gone and the hub answers from its records. The sandbox compares and prints
-/// only the size: the answer is not needed here.
-fn kept(program: Program, number: Int, request: String) -> Option(Int) {
-  let path = program.directory <> "/" <> int.to_string(number) <> ".json"
-  let head = head(request)
-  let size = string.code_unit_size(head)
-  let command =
-    "[ -f '"
-    <> path
-    <> "' ] && [ \"$(head -c "
-    <> int.to_string(size)
-    <> " '"
-    <> path
-    <> "' | sha256sum)\" = '"
-    <> string.lowercase(tools.sha256(head))
-    <> "  -' ] && wc -c < '"
-    <> path
-    <> "'"
-  case program.run(command, 60) {
-    Ok(output) if output.exit_code == 0 ->
-      case int.parse(string.trim(output.text)) {
-        Ok(bytes) if bytes > size && bytes <= answers_limit * 2 ->
-          Some(bytes - size - 1)
-        Ok(_) | Error(Nil) -> None
+fn recover(program: Program, cursor: Cursor) -> Outcome {
+  case cursor.phase {
+    InFlight(hash) ->
+      case script_mailbox.published(program.box, cursor, hash) {
+        Ok(Some(next)) -> proceed(program, next)
+        Ok(None) ->
+          Unknown(
+            cursor.number - 1,
+            "the engine was interrupted while the call was in flight",
+          )
+        Error(problem) -> Unknown(cursor.number - 1, problem_text(problem))
       }
-    Ok(_) | Error(_) -> None
+    script_mailbox.Ready | Waiting(_) -> proceed(program, cursor)
   }
 }
 
-/// How the file of a call begins; its answer and a brace follow.
-fn head(request: String) -> String {
-  "{\"request\":" <> json.to_string(json.string(request)) <> ",\"reply\":"
+fn proceed(program: Program, cursor: Cursor) -> Outcome {
+  // The worker has its own computation timer. This also bounds polling if it
+  // cannot end normally. Neither timer spans a wait for the hub or a person.
+  let until = ffi.monotonic_ms() + { script_mailbox.seconds + 3 } * 1000
+  await(program, cursor, until)
 }
 
-/// Makes one call and puts its answer where the next run finds it. Gives the
-/// bytes of all answers so far.
-fn make(
+fn await(program: Program, cursor: Cursor, until: Int) -> Outcome {
+  let made = cursor.number - 1
+  case script_mailbox.poll(program.box, cursor.number) {
+    Ok(script_mailbox.Pending) ->
+      case ffi.monotonic_ms() < until {
+        True -> await(program, cursor, until)
+        False ->
+          Stopped(
+            made,
+            "the program ran for more than "
+              <> int.to_string(script_mailbox.seconds)
+              <> " seconds",
+          )
+      }
+    Ok(script_mailbox.Ended(output)) -> Finished(made, output)
+    Ok(script_mailbox.Request(request)) ->
+      dispatch(program, cursor, made, request)
+    Error(problem) -> stopped(made, problem)
+  }
+}
+
+fn dispatch(
   program: Program,
-  number: Int,
+  cursor: Cursor,
+  made: Int,
   request: String,
-  bytes: Int,
-) -> Result(Int, Halt) {
+) -> Outcome {
+  let request_object = {
+    use _ <- decode.field("tool", decode.string)
+    use _ <- decode.field(
+      "arguments",
+      decode.dict(decode.string, decode.dynamic),
+    )
+    decode.success(Nil)
+  }
+  use <- bool.guard(
+    cursor.number > script_mailbox.calls_limit,
+    Stopped(
+      made,
+      "a program may make "
+        <> int.to_string(script_mailbox.calls_limit)
+        <> " calls",
+    ),
+  )
+  use <- bool.guard(
+    string.code_unit_size(request) > script_mailbox.request_limit,
+    stopped(made, script_mailbox.BigRequest),
+  )
+  let hash = string.lowercase(tools.sha256(request))
+  let matches = case cursor.phase {
+    script_mailbox.Ready -> True
+    Waiting(expected) -> expected == hash
+    InFlight(_) -> False
+  }
+  case matches, json.parse(request, request_object) {
+    True, Ok(Nil) ->
+      case script_mailbox.flight(program.box, cursor, hash) {
+        Ok(flight) -> send_child(program, flight, made, hash, request)
+        Error(problem) -> stopped(made, problem)
+      }
+    _, _ ->
+      Stopped(made, "the program's request is invalid or changed while waiting")
+  }
+}
+
+fn send_child(
+  program: Program,
+  cursor: Cursor,
+  made: Int,
+  hash: String,
+  request: String,
+) -> Outcome {
   let call =
     agent_loop.tool_call(
-      id: program.call.id <> "/" <> int.to_string(number),
+      id: program.id <> "/" <> int.to_string(cursor.number),
       name: "call_tool",
       arguments: request,
     )
-  use reply <- result.try(
-    case sending.request(program.send, program.turn, call, whole: True) {
-      Waiting -> Error(NeedsPerson)
-      Ready(_) -> Error(Unknown(sending.unknown_text))
-      Failed(message) ->
-        // The hub refused: nothing was sent.
-        case string.starts_with(message, "error: ") {
-          True -> Error(Stopped(message))
-          False -> Error(Unknown(message))
-        }
-      // A program gets the words of a screenshot, never the image.
-      Done(content) | Showed(content:, image: _) ->
-        case string.starts_with(content, reused) {
-          True -> Error(Stopped(content))
-          False -> Ok(reply(content))
-        }
-    },
-  )
-  let bytes = bytes + string.code_unit_size(reply)
-  use <- bool.guard(
-    bytes > answers_limit,
-    Error(Stopped(
-      "the answers of the program have more than 20 MB; call "
-      <> int.to_string(number)
-      <> " was made",
-    )),
-  )
-  let file = head(request) <> reply <> "}"
-  use _ <- result.map(write(program, int.to_string(number) <> ".json", file))
-  bytes
+  case send_tool.script_request(program.send, program.turn, call) {
+    send_tool.Waiting ->
+      case script_mailbox.waiting(program.box, cursor, hash) {
+        Ok(Nil) -> NeedsPerson
+        Error(problem) -> stopped(made, problem)
+      }
+    send_tool.Ready(_) ->
+      Unknown(made, "the hub did not give a result for the call")
+    send_tool.Failed(message) ->
+      case string.starts_with(message, "error: ") {
+        True -> Stopped(made, message)
+        False -> Unknown(made, message)
+      }
+    send_tool.Done(content) | send_tool.Showed(content:, image: _) ->
+      case string.starts_with(content, reused) {
+        True -> Stopped(made, content)
+        False -> publish(program, cursor, hash, reply(content))
+      }
+  }
 }
 
-/// The hub writes the answer of a tool as JSON, and anything else as a plain
-/// text, which the program must not take for what the tool said.
+fn publish(
+  program: Program,
+  cursor: Cursor,
+  hash: String,
+  reply: String,
+) -> Outcome {
+  let made = cursor.number
+  use <- bool.guard(
+    cursor.bytes + string.code_unit_size(reply) > script_mailbox.answers_limit,
+    Stopped(made, "the answers of the program have more than 20 MB"),
+  )
+  case script_mailbox.answer(program.box, cursor, hash, reply) {
+    Ok(next) -> proceed(program, next)
+    Error(problem) ->
+      Stopped(
+        made,
+        "the call finished but its answer could not be published: "
+          <> problem_text(problem),
+      )
+  }
+}
+
+/// Give the program the tool's own result (including left_out), not an image
+/// or a non-tool refusal from the hub.
 fn reply(content: String) -> String {
   let has = fn(field) {
     json.parse(content, decode.at([field], decode.string)) |> result.is_ok
@@ -268,25 +287,79 @@ fn reply(content: String) -> String {
   }
 }
 
-fn write(program: Program, file: String, text: String) -> Result(Nil, Halt) {
-  agent_loop.write_sandbox_file(program.run, program.directory <> "/" <> file, <<
-    text:utf8,
-  >>)
-  |> result.map_error(file_problem)
+fn stopped(made: Int, problem: Problem) -> Outcome {
+  Stopped(made, problem_text(problem))
 }
 
-fn file_problem(problem: agent_loop.FileProblem) -> Halt {
-  Stopped(agent_loop.file_problem_to_string(problem))
+fn problem_text(problem: Problem) -> String {
+  case problem {
+    script_mailbox.Lost -> "the program was lost; it was not replayed"
+    script_mailbox.Unavailable ->
+      "the sandbox did not confirm the program's state"
+    script_mailbox.Invalid -> "the program mailbox is invalid"
+    script_mailbox.BigRequest ->
+      "a program request has more than "
+      <> int.to_string(script_mailbox.request_limit)
+      <> " bytes"
+    script_mailbox.File(problem) -> agent_loop.file_problem_to_string(problem)
+  }
 }
 
-/// The files hold whole answers of tools, and a program that is over needs none.
-fn clear(program: Program) -> Nil {
-  let _ = program.run("rm -rf -- '" <> program.directory <> "'", 30)
-  Nil
+fn clear(box: Mailbox, door: Commands) -> Bool {
+  case script_mailbox.clear(box) {
+    Ok(Nil) -> {
+      commands.leave(door)
+      True
+    }
+    Error(_) -> False
+  }
 }
 
-fn finished(program: Program, made: Int, output: SandboxOutput) -> ToolReport {
-  clear(program)
+fn report(program: Program, door: Commands, outcome: Outcome) -> ToolReport {
+  case outcome {
+    NeedsPerson -> agent_loop.needs_human(program.id)
+    Finished(made, output) -> {
+      let #(success, text) = finished(made, output)
+      completed(program, door, success, text)
+    }
+    Stopped(made, why) ->
+      completed(
+        program,
+        door,
+        False,
+        "stopped: " <> why <> "\n[" <> calls(made) <> "]" <> effects,
+      )
+    Unknown(made, why) ->
+      completed(
+        program,
+        door,
+        False,
+        "the call outcome is unknown: "
+          <> why
+          <> "\n[the program stopped at call "
+          <> int.to_string(made + 1)
+          <> "; "
+          <> int.to_string(made)
+          <> " before it]"
+          <> effects,
+      )
+  }
+}
+
+fn completed(
+  program: Program,
+  door: Commands,
+  success: Bool,
+  text: String,
+) -> ToolReport {
+  case clear(program.box, door), success {
+    True, True -> agent_loop.returned(program.id, text)
+    True, False -> agent_loop.errored(program.id, text)
+    False, _ -> agent_loop.errored(program.id, text <> cleanup_pending)
+  }
+}
+
+fn finished(made: Int, output: SandboxOutput) -> #(Bool, String) {
   let cut =
     string.length(output.text) > shown || output.extent != agent_loop.whole
   let printed = case cut {
@@ -296,57 +369,19 @@ fn finished(program: Program, made: Int, output: SandboxOutput) -> ToolReport {
     False -> output.text
   }
   let text = printed <> "\n[" <> calls(made) <> "]"
-  case output.exit_code == 0 && output.ending == agent_loop.exited {
-    True -> agent_loop.returned(program.call.id, text)
-    False ->
-      agent_loop.errored(
-        program.call.id,
-        text
-          <> "\n[exit code "
-          <> int.to_string(output.exit_code)
-          <> "]"
-          <> why_it_ended(output)
-          <> may_have_changed(made),
-      )
-  }
-}
-
-fn why_it_ended(output: SandboxOutput) -> String {
-  case output.ending == agent_loop.exited {
-    True -> ""
-    False ->
-      "\n[the program ran for more than "
-      <> int.to_string(seconds)
-      <> " seconds]"
-  }
-}
-
-fn report(program: Program, made: Int, halt: Halt) -> ToolReport {
-  case halt {
-    // Its files stay: the program goes on from them after the answer.
-    NeedsPerson -> agent_loop.needs_human(program.call.id)
-    Stopped(why) -> {
-      clear(program)
-      agent_loop.errored(
-        program.call.id,
-        "stopped: "
-          <> why
-          <> "\n["
-          <> calls(made)
-          <> "]"
-          <> may_have_changed(made),
-      )
-    }
-    Unknown(why) -> {
-      clear(program)
-      agent_loop.errored(
-        program.call.id,
-        why
-          <> "\n[the program stopped at call "
-          <> int.to_string(made + 1)
-          <> "; "
-          <> int.to_string(made)
-          <> " before it]",
+  case output.exit_code, output.ending {
+    0, ending if ending == agent_loop.exited -> #(True, text)
+    code, ending -> {
+      let why = case ending == agent_loop.timed_out {
+        True ->
+          "\n[the program ran for more than "
+          <> int.to_string(script_mailbox.seconds)
+          <> " seconds]"
+        False -> ""
+      }
+      #(
+        False,
+        text <> "\n[exit code " <> int.to_string(code) <> "]" <> why <> effects,
       )
     }
   }
@@ -359,12 +394,5 @@ fn calls(made: Int) -> String {
   }
 }
 
-/// A program comes here again after a break or an answer of a person, and may
-/// then fail before the hub was asked what it knows of its calls.
-fn may_have_changed(made: Int) -> String {
-  case made {
-    0 ->
-      " If this program was interrupted before, some of its calls may have been made: check what happened before you run it again."
-    _ -> " The calls were made, so do not repeat those that change something."
-  }
-}
+const effects =
+  " Earlier calls may have had effects; check what happened before starting a new program."

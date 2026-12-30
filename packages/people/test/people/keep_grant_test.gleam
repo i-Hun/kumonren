@@ -65,7 +65,12 @@ pub fn a_grant_must_match_the_signed_in_person_and_have_a_token_test() -> Nil {
   let foreign = ports.Provider(..base, issuer: "https://another.example")
   let without_token =
     ports.Provider(..base, exchange: fn(_, _) {
-      Ok(ports.Confirmed(subject:, name: "Ada", refresh_token: None))
+      Ok(ports.Confirmed(
+        subject:,
+        name: "Ada",
+        verified_email: None,
+        refresh_token: None,
+      ))
     })
   assert test_database.give(store, other, person.id)
     == Error(people.ProviderRefused("another person"))

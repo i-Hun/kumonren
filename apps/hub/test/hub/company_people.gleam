@@ -47,14 +47,16 @@ fn sign_in(
   let provider = provider(300, fn(_) { Ok(word) }, fn(_) { Ok(word) })
   let attempt = people.new_attempt()
   let state = people.attempt_state(attempt)
+  let store = people.postgres(database)
   let answer =
     people.sign_in_company(
-      people.postgres(database),
+      store,
       provider,
       door:,
       attempt:,
       state:,
       code: "code",
+      open: fn(_, start) { start(store, False) },
     )
   #(subject, answer)
 }

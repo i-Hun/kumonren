@@ -55,7 +55,7 @@ fn visit(ada: Granted, cookie: String) -> Result(people.Visit, people.Refusal) {
 }
 
 fn yes(token: String) -> Result(ports.Confirmed, ports.ProviderError) {
-  Ok(ports.Confirmed("subject", "Ada", Some(token)))
+  Ok(ports.Confirmed("subject", "Ada", None, Some(token)))
 }
 
 fn silence() -> Result(ports.Confirmed, ports.ProviderError) {
