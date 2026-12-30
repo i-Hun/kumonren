@@ -60,7 +60,7 @@ Skills are instructions for jobs; [the curator](skill-curator.md) tidies them.
 
 Your personal agent can remember facts across conversations. By default it recalls up to 20 records (8,000 characters): word matches first, then recent records. Team agents only read. Saving after outside input needs approval. The report demo has no memory.
 
-In **Memory**, see record sources and search, add, correct or delete your records. **Share** copies a record for team members to see; the sharer and team leads can edit or delete it. **Export** saves the list. Search matches words by default.
+In **Memory**, search, add, correct or delete your records and see their sources. **Share** copies a record for team members; the sharer and team leads can edit or delete it. **Export** saves the list. See [how search works](memory.md).
 
 ## Your cards
 
@@ -84,7 +84,7 @@ Estimated cost divides settled charges for accepted tasks by their count, includ
 
 ## Schedules and events
 
-**Schedules and events** (`/app/schedules`) starts an agent without you: once, again and again by a cron expression in a time zone, or when another program sends an event. Each start is a message from you, with your rights and limits; its result can go to your chat. The page shows the past starts, pauses and removes. For events it shows the program's address and secret once. Your agent can also schedule, if asked.
+**Schedules and events** (`/app/schedules`) runs your agent with your rights and limits: once, by cron in a time zone, or on an event. Results can go to chat. View past runs, pause or remove schedules, and see event addresses and secrets once. In a personal conversation, ask your agent to list, cancel, or start loops with run and spending limits, fixed or adaptive intervals, and an optional stop condition.
 
 **Review every pull request.** Connect the forge in **Your accounts** and allow **Work while you are away**. Create an event trigger specifying what to review and where to reply (in the pull request). Set **Only when this field** as follows:
 

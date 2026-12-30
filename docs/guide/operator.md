@@ -99,7 +99,7 @@ Set the company limit with `KUMONREN_AUTONOMY` (`hub.autonomy` in Helm): `revers
 - Configure a bot, or one of each kind, in [Helm](../../deploy/helm/kumonren/values.yaml) or [Compose](../../deploy/compose/compose.yaml): Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp. For approval buttons turn on Slack app interactivity; Mattermost must reach the hub.
 - Allow shared chats in `/app/mattermost`. For Telegram, disable BotFather privacy (`/setprivacy`) and re-add the bot to existing groups.
 - Mattermost calls: [live voice](mattermost-calls.md).
-- Memory searches by word outside the [demo](install.md#on-one-computer). For semantic search, configure [Compose memory](../../deploy/compose/memory.yaml), or run the Kubernetes memory servers and set `KUMONREN_HINDSIGHT_*` or `KUMONREN_MEMORY_ENGINE` in the Secret.
+- [Memory search](memory.md): opt in to personal semantic recall, switch engines, or erase old provider banks.
 - Programs use keys or MCP.
 
 [Quarantine a faulty agent](quarantine.md).

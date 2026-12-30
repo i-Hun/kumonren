@@ -129,6 +129,7 @@ pub type Invalid {
   InvalidHeader
   InvalidScript
   InvalidFilter
+  InvalidLoop
 }
 
 /// The expression gives no next time, or cannot be read.

@@ -63,6 +63,7 @@ pub type Refusal {
 pub type Where {
   /// Their own and those of every team that they belong to.
   Everywhere
+  PersonalOnly
   InTeam(name: String)
 }
 
@@ -146,6 +147,14 @@ pub fn scope(owner: Owner) -> String {
   case owner {
     Personal(person:) -> "person/" <> person
     Team(name:) -> "team/" <> name
+  }
+}
+
+/// Exactly one person, never a team or an empty tag.
+pub fn is_person_scope(scope: String) -> Bool {
+  case scope {
+    "person/" <> person -> person != "" && !string.contains(person, "/")
+    _ -> False
   }
 }
 

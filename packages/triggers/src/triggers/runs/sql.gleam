@@ -223,6 +223,7 @@ pub type ListDueRow {
     event: String,
     script: String,
     report: String,
+    loop_session_id: String,
   )
 }
 
@@ -249,6 +250,7 @@ pub fn list_due(
     use event <- decode.field(11, decode.string)
     use script <- decode.field(12, decode.string)
     use report <- decode.field(13, decode.string)
+    use loop_session_id <- decode.field(14, decode.string)
     decode.success(ListDueRow(
       trigger_id:,
       slot:,
@@ -264,6 +266,7 @@ pub fn list_due(
       event:,
       script:,
       report:,
+      loop_session_id:,
     ))
   }
 
@@ -272,6 +275,11 @@ with found as (
   select r.trigger_id, r.slot
   from triggers.run r
   where r.state = 'due'
+    and not exists (
+      select 1 from triggers.conversation_loop l join triggers.trigger t on t.id = l.trigger_id
+      where l.trigger_id = r.trigger_id
+        and (t.paused or t.removed_at is not null or l.terminal_reason is not null)
+    )
   order by r.looked_at nulls first, r.planned_at
   limit 100
   for update skip locked
@@ -299,9 +307,11 @@ select
   coalesce(t.conversation, '') as conversation,
   coalesce(l.event, '') as event,
   coalesce(t.script, '') as script,
-  t.report
+  t.report,
+  coalesce(c.session_id, '') as loop_session_id
 from looked l
-join triggers.trigger t on t.id = l.trigger_id;
+join triggers.trigger t on t.id = l.trigger_id
+left join triggers.conversation_loop c on c.trigger_id = l.trigger_id;
 "
   |> pog.query
   |> pog.returning(decoder)
