@@ -108,7 +108,7 @@ describe('schedules and events', () => {
     expect(page.text()).toContain('/hooks/t2')
     expect(page.text()).toContain('The secret comes in the header x-token.')
     expect(page.find('a[href$="/t/ops/on-call"]').exists()).toBe(true)
-    expect(page.text()).toContain('Once. Nothing is left to start.')
+    expect(page.text()).toContain('Once. No further scheduled starts.')
     // A time that has started cannot be paused; an event can.
     expect(page.find('button[aria-label="Pause Past"]').exists()).toBe(false)
     expect(page.find('button[aria-label="Pause Alarms"]').exists()).toBe(true)

@@ -145,6 +145,9 @@ returning extract(epoch from now() - failing_since)::bigint as seconds;
 pub type HistoryRow {
   HistoryRow(
     planned_at: Int,
+    slot: Int,
+    session_id: Option(String),
+    message_sequence: Option(Int),
     state: String,
     note: String,
     conversation: String,
@@ -165,13 +168,19 @@ pub fn history(
 ) -> Result(pog.Returned(HistoryRow), pog.QueryError) {
   let decoder = {
     use planned_at <- decode.field(0, decode.int)
-    use state <- decode.field(1, decode.string)
-    use note <- decode.field(2, decode.string)
-    use conversation <- decode.field(3, decode.string)
-    use delivery <- decode.field(4, decode.string)
-    use delivery_note <- decode.field(5, decode.string)
+    use slot <- decode.field(1, decode.int)
+    use session_id <- decode.field(2, decode.optional(decode.string))
+    use message_sequence <- decode.field(3, decode.optional(decode.int))
+    use state <- decode.field(4, decode.string)
+    use note <- decode.field(5, decode.string)
+    use conversation <- decode.field(6, decode.string)
+    use delivery <- decode.field(7, decode.string)
+    use delivery_note <- decode.field(8, decode.string)
     decode.success(HistoryRow(
       planned_at:,
+      slot:,
+      session_id:,
+      message_sequence:,
       state:,
       note:,
       conversation:,
@@ -183,6 +192,9 @@ pub fn history(
   "-- The newest runs of a trigger of this person. An empty text stands for none.
 select
   extract(epoch from r.planned_at)::bigint as planned_at,
+  r.slot,
+  r.session_id,
+  r.message_sequence,
   r.state,
   coalesce(r.note, '') as note,
   coalesce(r.conversation, '') as conversation,
@@ -191,7 +203,7 @@ select
 from triggers.run r
 join triggers.trigger t on t.id = r.trigger_id
 where t.id = $1 and t.person_id = $2
-order by r.planned_at desc
+order by r.planned_at desc, r.slot asc
 limit 100;
 "
   |> pog.query
@@ -307,7 +319,7 @@ select
   coalesce(t.conversation, '') as conversation,
   coalesce(l.event, '') as event,
   coalesce(t.script, '') as script,
-  t.report,
+  case when l.slot < 0 then 'kept' else t.report end as report,
   coalesce(c.session_id, '') as loop_session_id
 from looked l
 join triggers.trigger t on t.id = l.trigger_id

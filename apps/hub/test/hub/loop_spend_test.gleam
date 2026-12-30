@@ -1,20 +1,15 @@
 //// Loop money is enforced before a provider receives a request.
 
-import autonomy_store
 import gleam/erlang/process.{type Subject}
 import gleam/json
 import gleam/option.{None, Some}
-import gleam/time/timestamp
-import hub/autonomy
 import hub/context.{type Context, Context}
-import hub/send_support
 import hub/support.{type Turn, Turn}
 import hub/trigger_loop
 import identity
 import models
-import person_autonomy
 import sessions
-import storage
+import trigger_loops
 import triggers
 import usage
 import usage_loop
@@ -28,51 +23,28 @@ fn running_loop(
   use database <- support.with_database
   let sends = process.new_subject()
   let provider = support.provider(sends, support.model, fn() { Nil })
-  let context =
-    Context(..support.hub(database, Some(provider)), autonomy: autonomy.Full)
+  let context = support.hub(database, Some(provider))
   let session = support.fresh("loop-spend")
   let opening = support.claimed(context, session)
-  let assert Ok(Nil) = {
-    use tx <- storage.transaction(database, autonomy_store.NotStored)
-    autonomy_store.set_conversation(
-      tx,
-      person: "local",
+  let id = support.fresh("spend-loop")
+  let now = context.clock.now()
+  let assert Ok(True) =
+    trigger_loops.create(
+      database,
+      id:,
+      person_id: "local",
+      name: "Check the order",
+      prompt: "Check the order",
+      conversation: session,
       session_id: session,
-      value: Some(person_autonomy.Conversation(
-        person_autonomy.Chosen(person_autonomy.Yolo),
-        None,
-      )),
+      settings: trigger_loops.Settings(3, spend, 5, 5, None),
+      now:,
     )
-  }
-  let args =
-    json.object([
-      #("action", json.string("add")),
-      #("name", json.string(support.fresh("loop-spend"))),
-      #("prompt", json.string("Check the order")),
-      #(
-        "loop",
-        json.object([
-          #("max_ticks", json.int(3)),
-          #("spend_micro", json.int(spend)),
-          #("interval_seconds", json.int(5)),
-        ]),
-      ),
-    ])
-  let scheduled =
-    support.call(context, opening, opening.token, "send", "send-loop", [
-      #("call_id", json.string("schedule-loop")),
-      #("tool", json.string("schedule")),
-      #("arguments", json.string(json.to_string(args))),
-    ])
-    |> send_support.content
-  let assert "scheduled, id: " <> id = scheduled
   // A paid personal turn in the same conversation isn't part of this loop.
   let assert #(200, _) = ask(context, opening, "personal")
   assert support.count(sends) == 1
   finish(context, opening)
-  let #(now, _) =
-    timestamp.system_time() |> timestamp.to_unix_seconds_and_nanoseconds
-  let now = now + 2
+  let now = context.clock.now() + 2
   trigger_loop.pass(context, now:)
   let assert [_, tick] = entries(context, session)
   run(context, session, id, now, claim(context, tick), sends)
