@@ -38,7 +38,7 @@ fn setup_fixture() -> flow.Setup {
     environment: setup_support.settings(),
     load: fn() { Ok(flow.Stored(dict.new(), 0, 0)) },
     store: fn(_) { Ok(1) },
-    store_checked: fn(_, _) { Ok(1) },
+    store_checked: fn(_, _, _) { Ok(1) },
     probe: fn(_) { Ok(Nil) },
     probe_langfuse: fn(_) { Ok("123456789abcdef0123456789abcdef0") },
     restart: fn() { Nil },
@@ -114,9 +114,14 @@ pub fn setup_operation(of: Operation) -> Nil {
     }
     Put, "/api/v1/setup/chat" -> {
       let request = calls.raw(signed, "{\"kind\":\"none\"}")
+      let changed =
+        Setup(..setup, store_checked: fn(_, _, _) { Error(flow.StoreChanged) })
+      let down =
+        Setup(..setup, store_checked: fn(_, _, _) { Error(flow.StoreFailed) })
       [
         calls.expect(context, of, 202, request),
-        run(cannot_store, 503, request),
+        run(changed, 409, request) |> expect_error("setup_changed"),
+        run(down, 503, request) |> expect_error("try_again"),
         ..write_errors(
           context,
           of,
@@ -130,9 +135,9 @@ pub fn setup_operation(of: Operation) -> Nil {
     Put, "/api/v1/setup/langfuse" -> {
       let request = calls.raw(signed, langfuse)
       let changed =
-        Setup(..setup, store_checked: fn(_, _) { Error(flow.StoreChanged) })
+        Setup(..setup, store_checked: fn(_, _, _) { Error(flow.StoreChanged) })
       let down =
-        Setup(..setup, store_checked: fn(_, _) { Error(flow.StoreFailed) })
+        Setup(..setup, store_checked: fn(_, _, _) { Error(flow.StoreFailed) })
       let false_positive =
         Setup(..setup, probe_langfuse: fn(_) {
           Error(collector.InvalidAcknowledgement)
@@ -155,9 +160,9 @@ pub fn setup_operation(of: Operation) -> Nil {
     }
     Delete, "/api/v1/setup/langfuse" -> {
       let changed =
-        Setup(..setup, store_checked: fn(_, _) { Error(flow.StoreChanged) })
+        Setup(..setup, store_checked: fn(_, _, _) { Error(flow.StoreChanged) })
       let down =
-        Setup(..setup, store_checked: fn(_, _) { Error(flow.StoreFailed) })
+        Setup(..setup, store_checked: fn(_, _, _) { Error(flow.StoreFailed) })
       [
         calls.expect(context, of, 202, signed),
         calls.expect(context, of, 403, unsigned)

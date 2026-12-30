@@ -67,7 +67,7 @@ fn store(
   revision: Int,
   values: List(#(String, String)),
 ) -> Result(Int, Failure) {
-  setup.store_checked(revision, values)
+  setup.store_checked(revision, [], values)
   |> result.map_error(fn(failure) {
     case failure {
       flow.StoreChanged -> SetupChanged

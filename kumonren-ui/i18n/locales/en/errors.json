@@ -7,6 +7,7 @@
     "browser_only": "This can be done only in the browser.",
     "no_effect": "This choice has no effect in this conversation.",
     "try_again": "The hub cannot do this right now. Try again.",
+    "setup_changed": "The setup was saved somewhere else meanwhile. Reload the page and try again.",
     "internal": "The hub failed. Try again, and tell your administrator if it happens again.",
     "unauthorized": "You are not signed in.",
     "invalid_form_key": "Your session has changed. Try again.",

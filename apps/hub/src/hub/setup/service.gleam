@@ -46,8 +46,14 @@ fn backed_by(
       installation.save(database, seals, replaced: [], values:)
       |> result.replace_error(flow.StoreDown)
     },
-    store_checked: fn(revision, values) {
-      installation.save_if_current(database, seals, revision:, values:)
+    store_checked: fn(revision, replaced, values) {
+      installation.save_if_current(
+        database,
+        seals,
+        revision:,
+        replaced:,
+        values:,
+      )
       |> result.map_error(fn(failure) {
         case failure {
           installation.Changed -> flow.StoreChanged

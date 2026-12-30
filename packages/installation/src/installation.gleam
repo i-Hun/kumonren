@@ -63,9 +63,10 @@ pub fn save_if_current(
   database: pog.Connection,
   seals: Seals,
   revision revision: Int,
+  replaced replaced: List(String),
   values values: List(#(String, String)),
 ) -> Result(Int, Failure) {
-  save_with(database, seals, Some(revision), [], values)
+  save_with(database, seals, Some(revision), replaced, values)
 }
 
 fn save_with(

@@ -37,12 +37,12 @@ Some settings are read by two of them. Give each such setting a path of its own,
 
 | Path | Holds | Read by the roles of |
 |---|---|---|
-| `kumonren/hub` | secrets of the hub alone | hub |
+| `kumonren/hub` | secrets of the hub alone, `DATABASE_DIRECT_URL` among them | hub |
 | `kumonren/engine` | `KUMONREN_ENGINE_TOKEN` | hub, engine |
 | `kumonren/launcher` | `LAUNCHER_TOKEN` | hub, launcher |
-| `kumonren/database` | `DATABASE_URL`, `DATABASE_DIRECT_URL` | hub, migrations |
+| `kumonren/database` | `DATABASE_URL` | hub, migrations |
 
-The migrations use `vault.migrate.role`, and the role of the hub without it. The launcher signs in as `kumonren-launcher`, which the chart makes; the others as the accounts that you name.
+A Job of the migrations uses `vault.migrate.role`: give it `kumonren/database` alone. Without that role it signs in as the hub and may read all that the hub may. Migrations in an init container of the hub always sign in as the hub. The launcher signs in as `<release>-launcher`, which the chart makes; the others as the accounts that you name.
 
 ```sh
 kubectl --namespace kumonren create serviceaccount kumonren-engine
@@ -57,11 +57,11 @@ Make the same for the other roles, with the paths of the table: for the hub `hub
 
 ## Restore
 
-A restore reads the address of the database in a temporary pod before anything is installed. Keep in the store, or make again before you restore:
+A restore reads the address of the database in a temporary pod before anything is installed. That pod signs in as a Job of the migrations does. Keep in the store, or make again before you restore:
 
-- the service account of the migrations, or of the hub without a role for them;
-- that role and its policy, which reads `kumonren/database`;
-- the secrets of the time of the backup.
+- the account, role and policy of the hub;
+- with `vault.migrate.role`, also the account, role and policy of the migrations: the temporary pod uses them, and migrations in an init container use those of the hub;
+- the values of the new installation: `DATABASE_URL` and `DATABASE_DIRECT_URL` name the new, empty database, and the tokens of the installation are new, also in the store. Only `KUMONREN_MCP_SECRET` stays that of the backup, as [Backup](../BACKUP.md#restore) says.
 
 The restore stops if the address cannot be read.
 
