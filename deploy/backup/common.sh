@@ -32,6 +32,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 manifest_header=$'kumonren-backup\t1'
 LAUNCHER_URL='' LAUNCHER_TOKEN=''
 S3_URL='' S3_REGION='' S3_BUCKET='' S3_ACCESS_KEY='' S3_SECRET_KEY=''
+S3_PREFIX='' S3_OBJECT_URL='' S3_SCOPE=''
 # Set while a sandbox runs only because of us.
 woken=''
 
@@ -81,22 +82,75 @@ stop_woken() {
   [ "$reply" = ' 204' ] || { echo "sandbox $name does not stop: $reply" >&2; return 1; }
 }
 
-# With OLD_ the bucket before that one. Without one S3_URL is empty.
+# With OLD_ the previous scope. S3_URL is empty if it is absent or unchanged.
 open_bucket() { # SHELL [OLD_]: hub_shell or restored_shell
-  local settings script='' name
-  for name in URL REGION BUCKET ACCESS_KEY SECRET_KEY; do
-    name="KUMONREN_S3_${2:-}$name"
+  local settings script scope reachable="$S3_URL"
+  # shellcheck disable=SC2016 # these settings belong to the hub's shell
+  script="old=${2:+yes}"'
+    export LC_ALL=C
+    prefix=${KUMONREN_S3_PREFIX:-}
+    prefix_setting=KUMONREN_S3_PREFIX
+    old_url=
+    if [ -n "$old" ]; then
+      if [ -n "${KUMONREN_S3_OLD_URL:-}" ]; then
+        old_url=$KUMONREN_S3_OLD_URL
+      elif [ "${KUMONREN_S3_OLD_PREFIX+x}" ]; then
+        : # Same connection, including when the old scope is the root.
+      elif [ ! "${KUMONREN_S3_OLD_URL+x}" ] && [ -z "$prefix" ]; then
+        old_url=${KUMONREN_S3_DEFAULT_OLD_URL:-}
+        [ -n "$old_url" ] || exit 0
+      else
+        exit 0
+      fi
+      prefix=${KUMONREN_S3_OLD_PREFIX:-}
+      prefix_setting=KUMONREN_S3_OLD_PREFIX
+    fi
+    if [ -n "$prefix" ]; then
+      case "/$prefix/" in
+        *//* | */./* | */../* | *[!A-Za-z0-9._~/-]*)
+          printf "%s must be a plain S3 path\n" "$prefix_setting" >&2
+          exit 1 ;;
+      esac
+    fi
     # One that stays in the secret store: only the hub reads it.
-    script+="case \"\${$name:-}\" in
-      vault:*) /app/entrypoint.sh run setting $name || exit 1 ;;
-      *) printf '%s\\n' \"\${$name:-}\" ;;
-    esac
-    "
-  done
+    scope_names=KUMONREN_S3_
+    [ -z "$old_url" ] || scope_names=KUMONREN_S3_OLD_
+    for key in URL REGION BUCKET ACCESS_KEY SECRET_KEY; do
+      name=$scope_names$key
+      eval "value=\${$name:-}"
+      [ "$key" != URL ] || [ -z "$old_url" ] || value=$old_url
+      case $value in
+        vault:*) /app/entrypoint.sh run setting "$name" || exit 1 ;;
+        *) printf "%s\n" "$value" ;;
+      esac
+    done
+    printf "%s\n" "$prefix" .
+  '
   settings="$("$1" "$script")" || fail "the hub does not tell its bucket"
-  { read -r S3_URL && read -r S3_REGION && read -r S3_BUCKET &&
-    read -r S3_ACCESS_KEY && read -r S3_SECRET_KEY; } <<<"$settings"
-  [ -z "$S3_URL" ] || reach_bucket
+  if [ -z "$settings" ]; then
+    S3_URL='' S3_OBJECT_URL='' S3_SCOPE=''
+    return
+  fi
+  {
+    IFS= read -r S3_URL
+    IFS= read -r S3_REGION
+    IFS= read -r S3_BUCKET
+    IFS= read -r S3_ACCESS_KEY
+    IFS= read -r S3_SECRET_KEY
+    IFS= read -r S3_PREFIX
+  } <<<"$settings"
+  scope="$S3_URL"$'\n'"$S3_BUCKET"$'\n'"$S3_PREFIX"
+  if [ -n "${2:-}" ] && [ "$scope" = "$S3_SCOPE" ]; then
+    S3_URL='' S3_OBJECT_URL='' S3_SCOPE=''
+    return
+  fi
+  if [ "$S3_URL" = "${S3_SCOPE%%$'\n'*}" ]; then
+    S3_URL="$reachable"
+  else
+    reach_bucket
+  fi
+  S3_SCOPE="$scope"
+  S3_OBJECT_URL="$S3_URL/$S3_BUCKET/${S3_PREFIX:+$S3_PREFIX/}"
 }
 
 # The key goes through a pipe, like the token of the launcher.

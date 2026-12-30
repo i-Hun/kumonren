@@ -24,8 +24,11 @@ const helm = `helm install kumonren \\
           <h3>In Kubernetes, with Helm</h3>
           <CommandBlock :command="helm" />
           <p>
-            Prepare the namespace, a Secret, PostgreSQL 18 and an S3 bucket first.
-            <NuxtLink to="/docs/guide/install">Read the install guide</NuxtLink>
+            Prepare the namespace, a Secret, PostgreSQL 18 and an S3 bucket or a directory in an
+            existing one. Give the storage key list, read, write and delete rights in that location.
+            Bucket-wide readers can still see the files; exclude the directory from lifecycle
+            expiration.
+            <NuxtLink to="/docs/guide/install#object-storage">Read the install guide</NuxtLink>
           </p>
         </div>
       </div>

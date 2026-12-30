@@ -42,18 +42,18 @@ Targets: lose at most 15 minutes, recover within 4 hours. Monitor the reported f
 
 ## Restore
 
-Only into a clean installation, with the code of the backup or newer. The scripts refuse a database in use, a bucket with objects and sandboxes that exist.
+`restore.sh` also needs Python 3. Restore into a clean installation running the backup's code or newer. Use an empty database, no existing sandboxes and an [empty S3 destination](guide/object-storage.md#backup-and-restore-scope).
 
 **Compose.** Move the old `deploy/compose/.env` away, run `docker compose --profile web down --volumes`, and as root remove the containers of sandboxes and `/var/lib/kumonren-openshell`. Write the secrets that were not copied into a new `.env`; the restore names a missing one. It makes the other secrets itself.
 
-**Kubernetes.** Make the namespace, an empty database, an empty bucket, the admission policy, your ConfigMaps, [store accounts](guide/secrets.md#restore) and a Secret with **new** random values. Never take the old tokens, only a `KUMONREN_MCP_SECRET` if you had one. Set `KUMONREN_VALUES` to your values file.
+**Kubernetes.** Prepare the namespace, database, storage, admission policy, ConfigMaps, [store accounts](guide/secrets.md#restore) and a Secret with **new** random values. Keep `KUMONREN_MCP_SECRET` if set, but no old tokens. Set `KUMONREN_VALUES` to your values file.
 
 ```sh
 deploy/backup/restore.sh /srv/kumonren-backups/20270115T101500Z \
   --rights /srv/kumonren-backups/rights.tsv
 ```
 
-Restore checks the backup, loads, migrates and secures the database, restores objects and disks, then starts services. On failure remove the installation, empty its bucket and retry.
+Restore checks the backup, loads, migrates and secures the database, restores objects and disks, then starts services. On failure remove the incomplete installation and retry with a clean destination.
 
 Kubernetes restores one hub with Helm `--wait` (explicit zero stays zero). To return to HA, reapply the original values **without `--wait`**:
 
