@@ -1,5 +1,6 @@
 //// A distribution update and a due run meet at inbox admission.
 
+import audit
 import exception
 import gleam/erlang/process
 import gleam/int
@@ -7,6 +8,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import gleam/time/timestamp
+import hub/action_log_support
 import hub/company_people
 import hub/context.{type Context, Context}
 import hub/mattermost_support
@@ -233,6 +235,7 @@ pub fn a_cancelled_legacy_run_is_refused_without_a_chat_result_test() -> Nil {
   assert before.outcome == None
   let assert [_, queued] = mattermost_support.entries(hub, person)
   assert session_queue.cancel(hub.database, session, queued.sequence) == Ok(Nil)
+  let before_audit = action_log_support.mark(hub.database)
 
   trigger_loop.pass(context, now:)
 
@@ -240,4 +243,11 @@ pub fn a_cancelled_legacy_run_is_refused_without_a_chat_result_test() -> Nil {
   assert after.outcome == Some(triggers.Refused("message_cancelled"))
   let post = "run-" <> id <> "-" <> int.to_string(run.slot)
   assert mattermost.is_handled(hub.store, post) == Ok(False)
+  let recorded =
+    action_log_support.after(hub.database, before_audit)
+    |> action_log_support.targeting("trigger/" <> id)
+    |> action_log_support.named("trigger.run")
+    |> action_log_support.who
+  assert recorded
+    == [#("trigger.run", audit.Engine, Some(person.id), audit.Denied)]
 }

@@ -465,3 +465,40 @@ for update;
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
+
+/// A row you get from running the `was_sent` query
+/// defined in `./src/triggers/runs/sql/was_sent.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type WasSentRow {
+  WasSentRow(sent: Bool)
+}
+
+/// Only a settled run has a decision that the sender can audit.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn was_sent(
+  db: pog.Connection,
+  trigger_id: String,
+  slot: Int,
+) -> Result(pog.Returned(WasSentRow), pog.QueryError) {
+  let decoder = {
+    use sent <- decode.field(0, decode.bool)
+    decode.success(WasSentRow(sent:))
+  }
+
+  "-- Only a settled run has a decision that the sender can audit.
+select state = 'sent' as sent
+from triggers.run
+where trigger_id = $1 and slot = $2 and state in ('sent', 'refused');
+"
+  |> pog.query
+  |> pog.parameter(pog.text(trigger_id))
+  |> pog.parameter(pog.int(slot))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}

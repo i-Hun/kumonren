@@ -118,7 +118,8 @@ fn report(failed: String, outcome: Result(a, storage.Failure)) -> Nil {
 
 fn run(context: Context, waiting: Waiting) -> Nil {
   case send(context, waiting) {
-    Ok(Nil) -> record_outcome(context, waiting, audit.Allowed)
+    Ok(Some(decision)) -> record_outcome(context, waiting, decision)
+    Ok(None) -> Nil
     Error(Later) if waiting.late_seconds <= gives_up_after_seconds -> Nil
     Error(Later) -> refuse(context, waiting, "no_answer", pause: False)
     Error(Never(code)) -> refuse(context, waiting, code, pause: False)
@@ -190,7 +191,10 @@ fn record_outcome(
 }
 
 /// Stores the run's inbox entry, history and optional chat outbox together.
-fn send(context: Context, waiting: Waiting) -> Result(Nil, Stays) {
+fn send(
+  context: Context,
+  waiting: Waiting,
+) -> Result(Option(audit.Outcome), Stays) {
   use Nil <- result.try(may_start(context, waiting.person_id))
   use Nil <- result.try(may_use(context, waiting.person_id, waiting.team))
   let name = case waiting.conversation {
@@ -239,9 +243,34 @@ fn send(context: Context, waiting: Waiting) -> Result(Nil, Stays) {
         },
       )
   }
-  context.accept_with_choice(session_id, key, message, sandbox_name, choice)
-  |> result.replace(Nil)
-  |> result.map_error(not_accepted)
+  use receipt <- result.map(
+    context.accept_with_choice(session_id, key, message, sandbox_name, choice)
+    |> result.map_error(not_accepted),
+  )
+  case receipt, waiting.loop_session_id {
+    sessions.Replayed(_), None -> replayed_decision(context, waiting)
+    sessions.Accepted(_), _ | sessions.Replayed(_), Some(_) ->
+      Some(audit.Allowed)
+  }
+}
+
+fn replayed_decision(
+  context: Context,
+  waiting: Waiting,
+) -> Option(audit.Outcome) {
+  // Intake may have settled a legacy due run as refused without sending it.
+  case triggers.was_sent(context.database, waiting.trigger_id, waiting.slot) {
+    Ok(Some(True)) -> Some(audit.Allowed)
+    Ok(Some(False)) -> Some(audit.Denied)
+    Ok(None) -> {
+      wisp.log_warning("no settled decision for a replayed trigger run")
+      None
+    }
+    Error(_) as failure -> {
+      report("replayed trigger decision not read", failure)
+      None
+    }
+  }
 }
 
 fn not_accepted(refusal: sessions.Refusal) -> Stays {

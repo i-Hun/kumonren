@@ -114,6 +114,20 @@ pub fn end(
   |> result.map_error(storage.failure)
 }
 
+pub fn was_sent(
+  database: pog.Connection,
+  trigger_id: String,
+  slot: Int,
+) -> Result(Option(Bool), storage.Failure) {
+  use returned <- result.map(
+    sql.was_sent(database, trigger_id, slot)
+    |> result.map_error(storage.failure),
+  )
+  list.first(returned.rows)
+  |> option.from_result
+  |> option.map(fn(row) { row.sent })
+}
+
 pub fn refuse_if_due(
   database: pog.Connection,
   trigger_id: String,

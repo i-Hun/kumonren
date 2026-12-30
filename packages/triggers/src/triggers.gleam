@@ -326,6 +326,9 @@ pub fn end(
   |> result.replace(Nil)
 }
 
+/// Whether this exact run was sent, if it has settled.
+pub const was_sent = runs.was_sent
+
 /// Refuse the run if still waiting. True if this decision won.
 pub const refuse_if_due = runs.refuse_if_due
 
