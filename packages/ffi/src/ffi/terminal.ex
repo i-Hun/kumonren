@@ -54,7 +54,12 @@ defmodule Ffi.Terminal do
       _ -> {:error, :unavailable}
     end
   end
-
+  def worker_send(port, data), do: (try do Port.command(port, data, [:nosuspend]) rescue ArgumentError -> false end)
+  def worker(path) do
+    {:ok, Port.open({:spawn_executable, ~c"/usr/bin/env"}, [:binary, :exit_status, {:packet, 4}, args: [~c"-i", ~c"PATH=/usr/bin:/bin", path]])}
+  rescue
+    _ in [ArgumentError, ErlangError] -> {:error, :unavailable}
+  end
   def run(path, args, state, fold) do
     case start(path, args) do
       {:ok, port} -> collect(port, state, fold)

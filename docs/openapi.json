@@ -5,9 +5,9 @@
   "paths": {
     "/api/v1/setup": {
       "get": {
-        "summary": "The model and chat of a personal installation. Secrets are never returned.",
+        "summary": "The model, chat and voice services of a personal installation. Secrets are never returned.",
         "responses": {
-          "200": {"description": "The settings in effect.", "content": {"application/json": {"schema": {"type": "object", "required": ["connected", "revision", "live", "model", "key_set", "chat"], "properties": {"connected": {"type": "boolean"}, "revision": {"type": "integer"}, "live": {"type": "boolean"}, "model": {"type": "object", "required": ["url", "model", "profile", "context_tokens", "max_output_tokens", "timeout_seconds", "input_price", "output_price", "budget_micro", "turn_limit_micro"], "properties": {"url": {"type": "string"}, "model": {"type": "string"}, "profile": {"type": "string"}, "context_tokens": {"type": "integer"}, "max_output_tokens": {"type": "integer"}, "timeout_seconds": {"type": "integer"}, "input_price": {"type": "integer"}, "output_price": {"type": "integer"}, "budget_micro": {"type": "integer"}, "turn_limit_micro": {"type": "integer"}}, "additionalProperties": false}, "key_set": {"type": "boolean"}, "chat": {"type": "object", "required": ["kind", "url", "token_set"], "properties": {"kind": {"type": "string", "enum": ["none", "mattermost", "slack", "telegram", "other"]}, "url": {"type": "string"}, "token_set": {"type": "boolean"}}, "additionalProperties": false}}, "additionalProperties": false}}}},
+          "200": {"description": "The settings in effect.", "content": {"application/json": {"schema": {"type": "object", "required": ["connected", "revision", "live", "model", "key_set", "chat", "media_urls", "speech", "transcription"], "properties": {"connected": {"type": "boolean"}, "revision": {"type": "integer"}, "live": {"type": "boolean"}, "model": {"type": "object", "required": ["url", "model", "profile", "context_tokens", "max_output_tokens", "timeout_seconds", "input_price", "output_price", "budget_micro", "turn_limit_micro"], "properties": {"url": {"type": "string"}, "model": {"type": "string"}, "profile": {"type": "string"}, "context_tokens": {"type": "integer"}, "max_output_tokens": {"type": "integer"}, "timeout_seconds": {"type": "integer"}, "input_price": {"type": "integer"}, "output_price": {"type": "integer"}, "budget_micro": {"type": "integer"}, "turn_limit_micro": {"type": "integer"}}, "additionalProperties": false}, "key_set": {"type": "boolean"}, "chat": {"type": "object", "required": ["kind", "url", "token_set"], "properties": {"kind": {"type": "string", "enum": ["none", "mattermost", "slack", "telegram", "other"]}, "url": {"type": "string"}, "token_set": {"type": "boolean"}}, "additionalProperties": false}, "media_urls": {"type": "array", "items": {"type": "string"}}, "speech": {"$ref": "#/components/schemas/MediaSetup"}, "transcription": {"$ref": "#/components/schemas/MediaSetup"}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "404": {"description": "not_available: not a personal installation with setup in the web UI, or not its administrator.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["not_available"]}}, "additionalProperties": false}}}},
           "500": {"$ref": "#/components/responses/Failure"},
@@ -78,6 +78,30 @@
       "put": {
         "summary": "Set the one chat of the hub, or none. An omitted Mattermost token stays only for an unchanged URL.",
         "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["kind"], "properties": {"kind": {"type": "string", "enum": ["none", "mattermost", "slack", "telegram"]}, "url": {"type": "string"}, "token": {"type": "string"}, "app_token": {"type": "string"}, "bot_token": {"type": "string"}}, "additionalProperties": false}}}},
+        "responses": {
+          "202": {"description": "Stored; the hub restarts to apply it. Read the setup until live is true at this revision or later.", "content": {"application/json": {"schema": {"type": "object", "required": ["revision"], "properties": {"revision": {"type": "integer"}}, "additionalProperties": false}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/InvalidFormKey"},
+          "404": {"description": "not_available: not a personal installation with setup in the web UI, or not its administrator.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["not_available"]}}, "additionalProperties": false}}}},
+          "413": {"$ref": "#/components/responses/TooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedType"},
+          "422": {"description": "invalid_body: the JSON does not have the expected shape; invalid: the named setting.", "content": {"application/json": {"schema": {"oneOf": [
+            {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body"]}}, "additionalProperties": false},
+            {"type": "object", "required": ["error", "field"], "properties": {"error": {"type": "string", "enum": ["invalid"]}, "field": {"type": "string"}}, "additionalProperties": false}
+          ]}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/setup/media": {
+      "put": {
+        "summary": "Choose an approved OpenAI-compatible provider for speech or transcription, or turn that service off. An omitted key stays only for an unchanged URL. Speech also needs a voice.",
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"oneOf": [
+          {"type": "object", "required": ["service", "enabled"], "properties": {"service": {"type": "string", "enum": ["speech", "transcription"]}, "enabled": {"type": "boolean", "enum": [false]}}, "additionalProperties": false},
+          {"type": "object", "required": ["service", "enabled", "url", "model", "price"], "properties": {"service": {"type": "string", "enum": ["speech", "transcription"]}, "enabled": {"type": "boolean", "enum": [true]}, "url": {"type": "string"}, "model": {"type": "string"}, "price": {"type": "integer", "description": "Microdollars per minute for transcription, per million characters for speech."}, "voice": {"type": "string"}, "key": {"type": "string"}}, "additionalProperties": false}
+        ]}}}},
         "responses": {
           "202": {"description": "Stored; the hub restarts to apply it. Read the setup until live is true at this revision or later.", "content": {"application/json": {"schema": {"type": "object", "required": ["revision"], "properties": {"revision": {"type": "integer"}}, "additionalProperties": false}}}},
           "400": {"$ref": "#/components/responses/BadRequest"},
@@ -6510,6 +6534,7 @@
       "Unavailable": {"description": "try_again", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["try_again"]}}, "additionalProperties": false}}}}
     },
     "schemas": {
+      "MediaSetup": {"type": "object", "required": ["url", "model", "voice", "price", "key_set"], "properties": {"url": {"type": "string"}, "model": {"type": "string"}, "voice": {"type": "string"}, "price": {"type": "integer"}, "key_set": {"type": "boolean"}}, "additionalProperties": false},
       "TeamMark": {"type": "string", "enum": ["users", "compass", "flask-conical", "layers", "rocket", "shield"], "description": "The initial team mark is users."},
       "TeamProfile": {"type": "object", "required": ["slug", "name", "mark", "may_edit"], "properties": {"slug": {"type": "string"}, "name": {"type": "string"}, "mark": {"$ref": "#/components/schemas/TeamMark"}, "may_edit": {"type": "boolean", "description": "True only for a lead of this team."}}, "additionalProperties": false},
       "SignIn": {"type": "object", "required": ["address", "username"], "properties": {"address": {"type": "string"}, "username": {"type": "string"}}, "additionalProperties": false},
