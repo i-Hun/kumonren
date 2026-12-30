@@ -95,6 +95,7 @@ fn lock_for_model(
         sessions.TryAgain -> models.meter_unavailable
         sessions.ModelNotSelected
         | sessions.OtherModel
+        | sessions.OtherAgent
         | sessions.ModelUnavailable
         | sessions.AgentQuarantined
         | sessions.InvalidSessionId

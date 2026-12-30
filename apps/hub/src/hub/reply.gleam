@@ -64,6 +64,7 @@ pub fn refuse(refusal: sessions.Refusal) -> Response {
   case refusal {
     sessions.ModelNotSelected -> problem("model_not_selected", 409)
     sessions.OtherModel -> problem("other_model", 412)
+    sessions.OtherAgent -> problem("other_agent", 409)
     sessions.ModelUnavailable -> problem("model_unavailable", 409)
     sessions.AgentQuarantined -> problem("agent_quarantined", 409)
     sessions.InvalidSessionId -> problem("invalid_session_id", 422)

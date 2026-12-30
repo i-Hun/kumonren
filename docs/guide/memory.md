@@ -2,6 +2,16 @@
 
 PostgreSQL holds the records and decides who can see them. With no engine or Hindsight address and key configured, the hub searches by word in PostgreSQL. Setting just the Hindsight address and key still selects legacy `hindsight`, as does naming it explicitly. The [Compose memory overlay](../../deploy/compose/memory.yaml) defaults to that mode. The `postgres` semantic engine keeps its index in the hub database; see the model server settings in [Helm values](../../deploy/helm/kumonren/values.yaml).
 
+## Named personal agents
+
+A [named personal agent](person.md#agents) with `remember` and `recall` keeps its own records across conversations and new published versions. Memory follows `person/<owner>/<name>`, not the conversation or the version. Named agents always use PostgreSQL word search, with recent records as a fallback. Their queries and records never go to a semantic engine. Other agents cannot recall those records, and named conversations do not feed the default personal wiki.
+
+The owner can see, correct, delete, and export named records in **Memory**. The list and export identify the agent; ordinary memory search and sharing to teams exclude these records.
+
+Named chats stay visible in your conversation search, but not in the default agent's searches. A named agent can split work only with the same agent.
+
+On upgrade, queued inputs captured under a named personal choice are skipped before the wiki model sees them. Dated inputs captured before a later legacy choice still count as default inputs. Previously published wiki facts are not removed by the upgrade.
+
 ## Personal semantic recall
 
 Set `KUMONREN_MEMORY_ENGINE=hindsight-personal`, `KUMONREN_HINDSIGHT_URL` (an HTTPS base URL such as `https://memory.example`, without a trailing slash), and `KUMONREN_HINDSIGHT_KEY` (a separate key of at least 32 characters). Use the Compose `.env` with the base configuration or the hub's Kubernetes Secret. Leave `KUMONREN_HINDSIGHT_LOCAL_HTTP` unset for hosted providers.

@@ -13,15 +13,28 @@ watch(() => chat.writtenRevision, reload)
 const none = 'none'
 const path = computed(() => pathOf(address))
 
-const chosen = computed({
+const chosen = computed<string>({
   get: () => (started ? chat.conversation?.agent : chat.writtenChoices.get(path.value)) ?? none,
   set: (value) => {
-    if (value !== none && !invokable.value.some((one) => one.agent === value)) return
+    if (fixed.value || (value !== none && !selectable.value.some((one) => one.agent === value)))
+      return
     if (started) void chat.changeAgent(value === none ? null : value)
     else if (value === none) chat.writtenChoices.delete(path.value)
     else chat.writtenChoices.set(path.value, value)
   },
 })
+
+function isPersonal(agent: string) {
+  return agent.startsWith('personal/') || agent.startsWith('person/')
+}
+
+const fixed = computed(() => started && isPersonal(chosen.value))
+const selectable = computed(() =>
+  started ? invokable.value.filter((one) => !isPersonal(one.agent)) : invokable.value,
+)
+const offerNew = computed(
+  () => started && (fixed.value || invokable.value.some((one) => isPersonal(one.agent))),
+)
 
 const unavailable = computed(
   () => chosen.value !== none && !invokable.value.some((one) => one.agent === chosen.value),
@@ -36,7 +49,7 @@ const finishing = computed(
 // Never send to the base agent in place of an unavailable choice without asking.
 const blocked = computed(() => unavailable.value && !finishing.value)
 const items = computed(() => {
-  const choices = invokable.value.map((one) => ({
+  const choices = selectable.value.map((one) => ({
     // Two scopes may have an agent of one name.
     label: invokable.value.some((other) => other !== one && other.name === one.name)
       ? `${one.name} (${one.scope})`
@@ -52,7 +65,7 @@ const items = computed(() => {
   }
   return [base, current, ...choices]
 })
-const available = computed(() => items.value.length > 1)
+const available = computed(() => !fixed.value && items.value.length > 1)
 defineExpose({ available, blocked })
 </script>
 
@@ -63,6 +76,9 @@ defineExpose({ available, blocked })
     :text="problem"
     :actions="[{ label: t('library.readAgain'), onClick: reload }]"
   />
+  <ULink v-if="offerNew" to="/" class="text-sm">
+    {{ t('library.chooseAgentInNewConversation') }}
+  </ULink>
   <USelect
     v-if="available"
     v-model="chosen"

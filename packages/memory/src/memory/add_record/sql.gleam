@@ -5,6 +5,7 @@
 ////
 
 import gleam/dynamic/decode
+import gleam/option.{type Option}
 import pog
 
 /// Runs the `insert_record` query
@@ -44,12 +45,13 @@ pub fn insert_remembered(
   arg_2: String,
   arg_3: String,
   arg_4: String,
+  arg_5: String,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- A record that the agent of this person wrote in this turn.
-insert into memory.record (record_id, person, author, text, turn_id)
-values ($1, $2, $2, $3, $4)
+insert into memory.record (record_id, person, author, text, turn_id, agent)
+values ($1, $2, $2, $3, $4, nullif($5::text, ''))
 on conflict (record_id) do nothing;
 "
   |> pog.query
@@ -57,6 +59,7 @@ on conflict (record_id) do nothing;
   |> pog.parameter(pog.text(arg_2))
   |> pog.parameter(pog.text(arg_3))
   |> pog.parameter(pog.text(arg_4))
+  |> pog.parameter(pog.text(arg_5))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -68,7 +71,7 @@ on conflict (record_id) do nothing;
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type ReadAddedRow {
-  ReadAddedRow(text: String)
+  ReadAddedRow(text: String, agent: Option(String))
 }
 
 /// The personal record of this person under this id, if it is theirs.
@@ -83,11 +86,12 @@ pub fn read_added(
 ) -> Result(pog.Returned(ReadAddedRow), pog.QueryError) {
   let decoder = {
     use text <- decode.field(0, decode.string)
-    decode.success(ReadAddedRow(text:))
+    use agent <- decode.field(1, decode.optional(decode.string))
+    decode.success(ReadAddedRow(text:, agent:))
   }
 
   "-- The personal record of this person under this id, if it is theirs.
-select text from memory.record where record_id = $1 and person = $2;
+select text, agent from memory.record where record_id = $1 and person = $2;
 "
   |> pog.query
   |> pog.parameter(pog.text(record_id))

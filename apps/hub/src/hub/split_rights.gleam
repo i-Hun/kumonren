@@ -18,7 +18,7 @@ import hub/agent_powers
 import hub/context.{type Context}
 import hub/key_session
 import hub/reply
-import hub/skills
+import hub/skills.{type Address, Address}
 import hub/split_guard
 import hub/split_scope
 import hub/written_agent
@@ -43,28 +43,19 @@ pub fn address(
   wanted: String,
   lead_version: String,
 ) -> Option(#(String, String)) {
-  let named = case wanted, lead_version {
-    "", "" -> Error(Nil)
-    // `scope/name:number` of the lead.
-    "", version ->
-      string.split_once(version, ":") |> result.map(fn(split) { split.0 })
-    wanted, _ -> Ok(wanted)
-  }
-  case named {
-    Error(Nil) -> None
-    Ok(named) ->
-      case list.reverse(string.split(named, "/")) {
-        [name, first, ..rest] ->
-          Some(#(string.join(list.reverse([first, ..rest]), "/"), name))
-        _ -> None
-      }
-  }
+  written_agent.executor_address(wanted, lead_version)
+  |> option.map(fn(agent) { #(agent.scope, agent.name) })
 }
 
 /// The token names the version of the lead, but its tool list alone is not
 /// enough: even an old grant must obey that version and the team boundary.
 pub type Lead {
-  Lead(right: SessionRight, team: String, agent: Option(Agent))
+  Lead(
+    right: SessionRight,
+    team: String,
+    agent: Option(Agent),
+    address: Option(Address),
+  )
 }
 
 pub fn lead(context: Context, grant: identity.Grant) -> Result(Lead, Stop) {
@@ -90,13 +81,12 @@ pub fn lead(context: Context, grant: identity.Grant) -> Result(Lead, Stop) {
     )
     |> result.map_error(chain_error),
   )
-  case current.agent {
-    Some(agent) -> {
-      use <- bool.guard(!agent_powers.may_split(agent), denied)
-      Ok(Lead(right, team, Some(agent)))
-    }
-    None -> Ok(Lead(right, team, None))
-  }
+  let address = option.then(grant.written_agent, written_agent.pinned_address)
+  use <- bool.guard(
+    option.map(current.agent, agent_powers.may_split) == Some(False),
+    denied,
+  )
+  Ok(Lead(right, team, current.agent, address))
 }
 
 /// The parts of a personal split reach the private tools of the person. A
@@ -148,10 +138,18 @@ pub fn check(
   context: Context,
   right: SessionRight,
   lead: Option(Agent),
+  from: Option(Address),
   wanted: String,
 ) -> Result(String, Stop) {
+  use address <- result.try(
+    written_agent.address(context, wanted) |> result.map_error(stopped),
+  )
+  use <- bool.guard(
+    !agent_chain.same_memory_scope(from, Some(address)),
+    Error(Refused("that would use a different personal agent")),
+  )
   use #(agent, description) <- result.try(
-    written_agent.usable(context, right, wanted) |> result.map_error(stopped),
+    written_agent.usable(context, right, address) |> result.map_error(stopped),
   )
   case lead {
     None -> Ok(description)
@@ -238,7 +236,10 @@ pub fn of_claim(
     next([])
   })
   let lead = option.map(written, fn(answering) { answering.agent })
-  let own = option.map(written, fn(answering) { answering.version })
+  let own =
+    option.then(written, fn(answering) {
+      written_agent.pinned_address(answering.version)
+    })
   let mode = case lead {
     Some(agent) if agent.delegation == skill_hub.prefer -> "prefer"
     Some(agent) if agent.delegation == skill_hub.orchestrator -> "orchestrator"
@@ -251,11 +252,11 @@ pub fn of_claim(
     use card <- list.try_map(found)
     let name = card.scope <> "/" <> card.name
     use <- bool.guard(
-      string.starts_with(option.unwrap(own, ""), name <> ":"),
+      own == Some(Address(written_agent.catalog_scope(card.scope), card.name)),
       Ok(None),
     )
     let eligible = {
-      use description <- result.try(check(context, right, lead, name))
+      use description <- result.try(check(context, right, lead, own, name))
       unblocked(context.database, card.scope, card.name)
       |> result.replace(description)
     }
@@ -305,7 +306,13 @@ pub fn resume(
   case address(part.agent, split.lead_agent) {
     None -> Ok(Nil)
     Some(#(scope, name)) ->
-      check(context, lead.right, lead.agent, scope <> "/" <> name)
+      check(
+        context,
+        lead.right,
+        lead.agent,
+        written_agent.pinned_address(split.lead_agent),
+        scope <> "/" <> name,
+      )
       |> result.replace(Nil)
   }
 }

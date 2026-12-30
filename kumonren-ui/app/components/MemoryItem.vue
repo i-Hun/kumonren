@@ -87,6 +87,7 @@ async function share() {
         t('library.corrected', { when: dateTime(record.updated_at) })
       }}</template>
       <template v-if="record.team">{{ t('library.inTeam', { team: record.team }) }}</template>
+      <template v-if="record.agent">{{ t('library.forAgent', { agent: record.agent }) }}</template>
     </p>
     <div v-if="record.may_change" class="flex flex-wrap items-center gap-2">
       <UButton
@@ -107,7 +108,7 @@ async function share() {
       >
         {{ t('library.delete') }}
       </UButton>
-      <template v-if="record.team === null && teams.length">
+      <template v-if="record.team === null && !record.agent && teams.length">
         <USelect
           v-model="chosen"
           :items="teams"
