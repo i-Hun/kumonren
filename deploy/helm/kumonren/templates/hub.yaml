@@ -217,7 +217,7 @@ spec:
               valueFrom:
                 secretKeyRef: {name: {{ $.Values.secret | quote }}, key: {{ . }}, optional: true}
             {{- end }}
-            {{- range list "KUMONREN_SCIM_TOKEN" "KUMONREN_SCIM_TOKEN_OTHER" "KUMONREN_SCIM_CLAIM" "KUMONREN_SCIM_GROUPS" }}
+            {{- range list "KUMONREN_SCIM_TOKEN" "KUMONREN_SCIM_TOKEN_OTHER" "KUMONREN_SCIM_CLAIM" "KUMONREN_SCIM_GROUPS" "KUMONREN_SCIM_ALLOWED_GROUPS" }}
             - name: {{ . }}
               valueFrom:
                 secretKeyRef: {name: {{ $.Values.secret | quote }}, key: {{ . }}, optional: true}

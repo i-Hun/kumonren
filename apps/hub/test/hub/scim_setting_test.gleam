@@ -93,11 +93,27 @@ pub fn groups_give_roles_test() -> Nil {
       ),
     ])
   assert found
-    == Scim(token:, other: None, issuer:, claim: "sub", groups: [
-      #("platform engineers", rights.Grant("team/platform", rights.Member)),
-      #("a=b", rights.Grant("company", rights.Lead)),
-      #("audit", rights.Grant("company", rights.Auditor)),
-    ])
+    == Scim(
+      token:,
+      other: None,
+      issuer:,
+      claim: "sub",
+      groups: [
+        #("platform engineers", rights.Grant("team/platform", rights.Member)),
+        #("a=b", rights.Grant("company", rights.Lead)),
+        #("audit", rights.Grant("company", rights.Auditor)),
+      ],
+      allowed: [],
+    )
+}
+
+pub fn a_list_of_groups_that_names_none_is_refused_test() -> Nil {
+  let name = "KUMONREN_SCIM_ALLOWED_GROUPS"
+  let with = fn(list) { read([#("KUMONREN_SCIM_TOKEN", token), #(name, list)]) }
+  let assert Ok(Some(found)) = with(" Staff ; a=b;")
+  assert found.allowed == ["staff", "a=b"]
+  assert with(" ; ") == Error(Invalid(name))
+  assert read([#(name, "Staff")]) == Error(Missing("KUMONREN_SCIM_TOKEN"))
 }
 
 pub fn a_mapping_that_gives_nothing_is_refused_test() -> Nil {

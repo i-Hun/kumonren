@@ -24,6 +24,10 @@ const claim_name = "KUMONREN_SCIM_CLAIM"
 /// `;` between two.
 const groups_name = "KUMONREN_SCIM_GROUPS"
 
+/// Names of groups with a `;` between two. Without it the directory admits
+/// everybody whom it holds.
+const allowed_name = "KUMONREN_SCIM_ALLOWED_GROUPS"
+
 const token_minimum = 32
 
 /// The directory is off without a token. The answer is the company with its
@@ -57,11 +61,13 @@ fn directory(
     }
   }
   case get(token_name) {
-    None ->
-      case option.values(list.map([other_name, claim_name, groups_name], get)) {
+    None -> {
+      let others = [other_name, claim_name, groups_name, allowed_name]
+      case option.values(list.map(others, get)) {
         [] -> Ok(None)
         [_, ..] -> Error(Missing(token_name))
       }
+    }
     Some(token) -> {
       use company <- result.try(option.to_result(
         company,
@@ -78,6 +84,7 @@ fn directory(
       )
       let claim = get(claim_name) |> option.unwrap("sub")
       use <- bool.guard(string.contains(claim, " "), Error(Invalid(claim_name)))
+      use allowed <- result.try(allowed(get(allowed_name)))
       use groups <- result.map(
         groups(get(groups_name) |> option.unwrap(""))
         |> result.replace_error(Invalid(groups_name)),
@@ -88,6 +95,7 @@ fn directory(
         issuer: company.settings.issuer,
         claim:,
         groups:,
+        allowed:,
       ))
     }
   }
@@ -103,6 +111,23 @@ pub fn token_for(scim: Scim, request: Request) -> String {
         False -> scim.token
       }
     None -> scim.token
+  }
+}
+
+/// A list that names no group would shut out everybody or let everybody in:
+/// neither is meant.
+fn allowed(setting: Option(String)) -> Result(List(String), Problem) {
+  case setting {
+    None -> Ok([])
+    Some(text) ->
+      case
+        string.split(text, ";")
+        |> list.map(fn(name) { string.lowercase(string.trim(name)) })
+        |> list.filter(fn(name) { name != "" })
+      {
+        [] -> Error(Invalid(allowed_name))
+        names -> Ok(names)
+      }
   }
 }
 

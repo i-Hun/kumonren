@@ -135,8 +135,9 @@
 #     person signs in once before work starts without their browser
 #   KUMONREN_SCIM_TOKEN   optional, only with hub.signIn.issuer: the key of the
 #     company directory, one more such random value. With it the hub serves SCIM
-#     at <publicUrl>/scim/v2. KUMONREN_SCIM_GROUPS and KUMONREN_SCIM_CLAIM go
-#     beside it.
+#     at <publicUrl>/scim/v2. KUMONREN_SCIM_GROUPS, KUMONREN_SCIM_CLAIM and
+#     KUMONREN_SCIM_ALLOWED_GROUPS go beside it. The last one, names with `;`
+#     between, lets only the members of these groups work here
 #   KUMONREN_SCIM_TOKEN_OTHER   optional, one more key that is only accepted, while
 #     the directory changes keys. Set it to a new value and restart the hub, give
 #     the directory that value, then move it to KUMONREN_SCIM_TOKEN, remove this

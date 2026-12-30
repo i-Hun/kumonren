@@ -87,6 +87,8 @@ services:
       # One more key that is accepted while the directory changes keys.
       KUMONREN_SCIM_TOKEN_OTHER: ${KUMONREN_SCIM_TOKEN_OTHER:-}
       KUMONREN_SCIM_GROUPS: ${KUMONREN_SCIM_GROUPS:-}
+      # Only the members of these groups may work here; without it, everybody.
+      KUMONREN_SCIM_ALLOWED_GROUPS: ${KUMONREN_SCIM_ALLOWED_GROUPS:-}
       KUMONREN_SCIM_CLAIM: ${KUMONREN_SCIM_CLAIM:-}
       KUMONREN_ENGINE_TOKEN: ${KUMONREN_ENGINE_TOKEN:?run up.sh}
       KUMONREN_TURN_KEY: ${KUMONREN_TURN_KEY:?run up.sh}

@@ -227,8 +227,8 @@ fn groups(
   }
 }
 
-/// Those whose place in a group that gives a role has changed: who joined or
-/// left, and everybody after a change of the name.
+/// Those whose place in a group that gives a role or admits has changed: who
+/// joined or left, and everybody after a change of the name.
 fn members_follow(
   transaction: pog.Connection,
   copy: directory.Store,
@@ -236,11 +236,13 @@ fn members_follow(
   before: Option(Group),
   after: Option(Group),
 ) -> Result(List(String), Stop) {
-  let gives_a_role = fn(group: Option(Group)) {
+  let counts = fn(group: Option(Group)) {
     case group {
-      Some(group) ->
-        list.key_find(scim.groups, string.lowercase(group.name))
-        |> result.is_ok
+      Some(group) -> {
+        let name = string.lowercase(group.name)
+        list.contains(scim.allowed, name)
+        || result.is_ok(list.key_find(scim.groups, name))
+      }
       None -> False
     }
   }
@@ -254,7 +256,7 @@ fn members_follow(
     option.map(group, fn(group) { string.lowercase(group.name) })
   }
   let #(old, new) = #(members(before), members(after))
-  let changed = case gives_a_role(before) || gives_a_role(after) {
+  let changed = case counts(before) || counts(after) {
     False -> []
     True ->
       case name(before) == name(after) {

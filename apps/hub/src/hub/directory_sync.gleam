@@ -42,7 +42,8 @@ pub fn follow(
     None -> Ok([])
     Some(subject) -> {
       use person <- result.try(expect(transaction, scim, subject, user.name))
-      case user.active {
+      use stays <- result.try(may_work(transaction, scim, user))
+      case stays {
         False ->
           shut_out(transaction, user, person)
           |> result.replace([person.person_id])
@@ -50,6 +51,32 @@ pub fn follow(
       }
     }
   }
+}
+
+/// Active, and in one of the groups that the settings name, if they name any.
+fn may_work(
+  transaction: pog.Connection,
+  scim: Scim,
+  user: directory.User,
+) -> Result(Bool, Stop) {
+  case user.active, scim.allowed {
+    False, _ -> Ok(False)
+    True, [] -> Ok(True)
+    True, allowed -> {
+      use names <- result.map(group_names(transaction, user))
+      list.any(names, list.contains(allowed, _))
+    }
+  }
+}
+
+/// In lower case, as the settings hold them.
+fn group_names(
+  transaction: pog.Connection,
+  user: directory.User,
+) -> Result(List(String), Stop) {
+  directory.group_names(directory.postgres(transaction), user.id)
+  |> result.map(list.map(_, string.lowercase))
+  |> result.map_error(Copy)
 }
 
 /// The directory means somebody else now: the roles that it gave go.
@@ -213,11 +240,7 @@ fn let_in(
   case may {
     False -> Ok(Nil)
     True -> {
-      use names <- result.try(
-        directory.group_names(directory.postgres(transaction), user.id)
-        |> result.map_error(Copy),
-      )
-      let names = list.map(names, string.lowercase)
+      use names <- result.try(group_names(transaction, user))
       let grants =
         list.filter_map(scim.groups, fn(group) {
           case list.contains(names, group.0) {

@@ -47,6 +47,7 @@ fn with_directory(run: fn(Context, String, String) -> Nil) -> Nil {
         ),
         #(string.lowercase(admins), rights.Grant("company", rights.Lead)),
       ],
+      allowed: [],
     )
   let context = Context(..support.hub(database, option.None), scim: Some(scim))
   run(context, engineers, admins)
@@ -281,6 +282,31 @@ pub fn a_role_goes_with_the_group_and_a_role_given_by_hand_stays_test() -> Nil {
   assert send(context, Patch, "Groups/" <> group_id, remove).0 == 200
   assert !holds(context.database, id, team_of(context, engineers))
   assert holds(context.database, id, "team/" <> by_hand)
+}
+
+pub fn with_a_list_of_groups_only_their_members_are_let_in_test() -> Nil {
+  use context, _, _ <- with_directory
+  let staff = support.fresh("Staff")
+  let assert Some(scim) = context.scim
+  let context =
+    Context(
+      ..context,
+      scim: Some(Scim(..scim, allowed: [string.lowercase(staff)])),
+    )
+  let subject = api_session_support.fresh_subject()
+  let user = add(context, subject)
+  turned_away(context, subject)
+
+  let group_id = group(context, staff, [user])
+  let #(cookie, _) = enter(context, subject)
+
+  let remove =
+    "{\"Operations\":[{\"op\":\"remove\",\"path\":\"members[value eq \\\""
+    <> user
+    <> "\\\"]\"}]}"
+  assert send(context, Patch, "Groups/" <> group_id, remove).0 == 200
+  assert me(context, cookie).0 == 401
+  turned_away(context, subject)
 }
 
 pub fn what_an_administrator_decided_stands_test() -> Nil {
