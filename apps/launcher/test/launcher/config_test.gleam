@@ -1,3 +1,4 @@
+import envoy
 import gleam/dict
 import gleam/option.{None, Some}
 import gleam/result
@@ -256,4 +257,20 @@ pub fn ssh_refuses_what_it_cannot_give_test() -> Nil {
     == Error(Missing("SANDBOX_SSH_KEYS"))
   assert read_ssh([#("SANDBOX_SSH_HOST_KEY", "ssh-ed25519 AAAA")])
     == Error(Invalid("SANDBOX_SSH_HOST_KEY"))
+}
+
+/// A place in the secret store is not taken for the secret itself.
+pub fn the_token_may_stay_in_the_secret_store_test() -> Nil {
+  let name = "LAUNCHER_TOKEN"
+  let before = envoy.get(name)
+  envoy.set(name, "vault:secret/data/kumonren/launcher#token")
+  let loaded = config.load()
+  case before {
+    Ok(value) -> envoy.set(name, value)
+    Error(Nil) -> envoy.unset(name)
+  }
+  let assert Error(config.NotRead(_) as error) = loaded
+  assert config.describe(error)
+    == name
+    <> " cannot be read from the secret store: KUMONREN_VAULT_ADDR is not set"
 }

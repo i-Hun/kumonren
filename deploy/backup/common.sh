@@ -83,9 +83,15 @@ stop_woken() {
 
 # With OLD_ the bucket before that one. Without one S3_URL is empty.
 open_bucket() { # SHELL [OLD_]: hub_shell or restored_shell
-  local settings script='printf "%s\n"' name
+  local settings script='' name
   for name in URL REGION BUCKET ACCESS_KEY SECRET_KEY; do
-    script+=" \"\${KUMONREN_S3_${2:-}$name:-}\""
+    name="KUMONREN_S3_${2:-}$name"
+    # One that stays in the secret store: only the hub reads it.
+    script+="case \"\${$name:-}\" in
+      vault:*) /app/entrypoint.sh run setting $name || exit 1 ;;
+      *) printf '%s\\n' \"\${$name:-}\" ;;
+    esac
+    "
   done
   settings="$("$1" "$script")" || fail "the hub does not tell its bucket"
   { read -r S3_URL && read -r S3_REGION && read -r S3_BUCKET &&

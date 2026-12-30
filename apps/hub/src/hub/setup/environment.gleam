@@ -34,7 +34,7 @@ pub fn over(values: Dict(String, String), get: Get) -> Get {
 /// The settings of the hub at its start. With stored values that cannot be
 /// used it starts with the environment alone and logs why.
 pub fn load() -> Result(Config, ConfigError) {
-  use get <- config.command_setting
+  use get <- result.try(config.settings())
   case enabled(get), get("DATABASE_URL") {
     True, Some(url) -> load_stored(get, url)
     _, _ -> config.read(get)
@@ -99,7 +99,7 @@ pub fn use_stored(
     Error(error) -> without(get, config.describe(error))
     Ok(found) -> {
       mark_applied()
-      Ok(found)
+      Ok(config.Config(..found, setting: get))
     }
   }
 }

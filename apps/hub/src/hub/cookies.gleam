@@ -1,6 +1,7 @@
 //// The cookies of the hub: their names, how they are set and how they are read.
 
 import gleam/bit_array
+import gleam/crypto
 import gleam/http
 import gleam/http/request.{type Request as HttpRequest, Request}
 import gleam/list
@@ -11,6 +12,14 @@ import people
 import wisp.{type Request, type Response}
 
 const session_cookie = "kumonren"
+
+/// Signs the cookie of a begun sign-in: the same in every hub and after a restart.
+pub fn signing_key(access_token: String) -> String {
+  crypto.hmac(<<"kumonren.hub.cookies":utf8>>, crypto.Sha256, <<
+    access_token:utf8,
+  >>)
+  |> bit_array.base16_encode
+}
 
 /// Who signs in at this hub.
 pub type Users {

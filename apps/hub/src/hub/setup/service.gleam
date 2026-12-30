@@ -21,8 +21,7 @@ pub type Dependencies {
 /// How long the answer of a save has to leave before the hub ends.
 const restart_after_ms = 500
 
-pub fn live() -> Dependencies {
-  use get <- config.command_setting
+pub fn live(get: fn(String) -> Option(String)) -> Dependencies {
   Dependencies(setting: get, setup: fn(database, seals) {
     backed_by(database, get, seals)
   })

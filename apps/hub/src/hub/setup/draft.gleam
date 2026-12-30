@@ -10,6 +10,7 @@ import gleam/string
 import hub/config.{type Config}
 import hub/setup/environment
 import installation
+import secret_store
 
 type Get =
   fn(String) -> Option(String)
@@ -159,6 +160,8 @@ fn valid(get: Get, values: List(#(String, String))) -> Result(Draft, Invalid) {
     Error(config.Missing(name))
     | Error(config.Invalid(name))
     | Error(config.Served(name))
-    | Error(config.TooLow(name, _)) -> Error(Invalid(name))
+    | Error(config.TooLow(name, _))
+    | Error(config.NotRead(secret_store.NotRead(name:, ..))) ->
+      Error(Invalid(name))
   }
 }

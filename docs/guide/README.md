@@ -4,6 +4,7 @@ These guides describe the code in this checkout. Published releases may behave d
 
 - [Install](install.md): on one computer or in Kubernetes. CI runs its commands.
 - [Run it](operator.md): sign-in, people, models, tools, limits, backup, upgrade and troubleshooting.
+- [Secrets in Vault or OpenBao](secrets.md): keep the keys of the installation in your secret store.
 - [Your ChatGPT plan](chatgpt-plan.md): use it instead of an API key, on your own computer.
 - [Web search](web-search.md): switch it on, with SearXNG or Exa.
 - [Browser](browser.md): test forms and take screenshots in the standard sandbox.

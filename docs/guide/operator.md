@@ -11,7 +11,7 @@ hub() { docker compose --project-directory deploy/compose exec -T hub /app/entry
 hub() { kubectl --namespace kumonren exec -i deploy/kumonren-hub -c hub -- /app/entrypoint.sh run "$@"; }
 ```
 
-Settings: [values.yaml](../../deploy/helm/kumonren/values.yaml).
+Settings: [values.yaml](../../deploy/helm/kumonren/values.yaml). Secrets may also stay in [Vault or OpenBao](secrets.md).
 
 | | One computer | Kubernetes |
 |---|---|---|

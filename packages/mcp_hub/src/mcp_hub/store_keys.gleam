@@ -4,9 +4,8 @@
 import gleam/result
 import mcp_hub/keep_key/handler as keep_key
 import mcp_hub/ports
-import mcp_hub/secret_store
-import mcp_hub/secret_store/http
 import mcp_hub/vault.{type Vault}
+import secret_store.{type Store}
 
 /// Why no place was kept, in words for the operator.
 pub type NotKept {
@@ -15,9 +14,8 @@ pub type NotKept {
 
 pub type Operations {
   Operations(
-    /// The same vault, which also reads the store at this address, over the HTTP
-    /// API of Vault and OpenBao, with the token in this file.
-    reading: fn(Vault, String, String) -> Vault,
+    /// The same vault, which also reads this store.
+    reading: fn(Vault, Store) -> Vault,
     /// Keeps that the shared key of a server, or the secret of our client, stays
     /// at a place of the store, as `secret/data/crm#token`, and gives the address
     /// that it goes to. The strings are the scope, the server, the header, the
@@ -29,8 +27,8 @@ pub type Operations {
 
 pub const operations = Operations(reading:, keep:)
 
-fn reading(vault: Vault, address: String, token_file: String) -> Vault {
-  vault.reading_from(vault, http.reader(address, token_file))
+fn reading(vault: Vault, store: Store) -> Vault {
+  vault.reading_from(vault, secret_store.read(store, _))
 }
 
 fn keep(
@@ -50,8 +48,7 @@ fn keep(
 
 fn words(unkept: keep_key.Unkept) -> String {
   case unkept {
-    keep_key.Unread(secret_store.Away) -> "the secret store does not answer"
-    keep_key.Unread(secret_store.Unfit(why:)) -> why
+    keep_key.Unread(failure) -> secret_store.failure_to_string(failure)
     keep_key.Refused(keep_key.InvalidHeader) -> "this header cannot carry a key"
     keep_key.Refused(keep_key.InvalidValue) -> "this is no place of a key"
     keep_key.Refused(keep_key.NoSuchServer) ->

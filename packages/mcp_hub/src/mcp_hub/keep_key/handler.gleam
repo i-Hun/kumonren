@@ -12,7 +12,6 @@ import gleam/string
 import mcp_hub/catalog
 import mcp_hub/offered
 import mcp_hub/ports
-import mcp_hub/secret_store
 import mcp_hub/vault
 
 /// `value` is the key itself: do not log this record.
@@ -41,7 +40,7 @@ pub type Refusal {
 /// Why no place in the secret store was kept.
 pub type Unkept {
   /// The store gave no key from it.
-  Unread(secret_store.Failure)
+  Unread(vault.Unread)
   Refused(Refusal)
 }
 
