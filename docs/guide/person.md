@@ -10,7 +10,7 @@ Sign in at your company's address or at <http://127.0.0.1:4000/app/> with your i
 - If enabled, dictate, or press **Talk with the agent**: a pause sends, speaking interrupts.
 - See status and cost below the composer.
 - Use the chat menu to rename or hide without deleting.
-- **Branch from this message** and **Branch from this reply** copy text through the selected point into a new chat. The original stays unchanged. Approvals and sandbox files are not copied or rewound.
+- **Branch from this message** or **Branch from this reply** copies text through that point into a new chat. The original stays unchanged; approvals and sandbox files stay behind. Copied text counts as outside input: sources aren't copied.
 - Search chats or ask your agent. Results open at the matching turn.
 
 Choose or write an answer before the default applies.

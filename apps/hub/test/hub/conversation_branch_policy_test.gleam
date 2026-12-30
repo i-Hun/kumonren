@@ -4,16 +4,21 @@ import delegation
 import gleam/http
 import gleam/http/request as gleam_request
 import gleam/json
+import gleam/list
 import gleam/option.{None, Some}
 import gleam/time/timestamp
 import hub/agent_support
-import hub/api_session_support as browser
+import hub/api_session_support.{type Browser} as browser
 import hub/context.{type Context, Context}
+import hub/delegation_support
 import hub/key_support
 import hub/message_intake
+import hub/outside
+import hub/person_calls
 import hub/send_support
 import hub/support
 import hub/team_board_support as team
+import hub/unasked
 import mattermost_rooms
 import people
 import rights
@@ -22,10 +27,10 @@ import session_machines
 import sessions
 import wisp.{type Request}
 
-fn branch(path: String, key: String) -> Request {
+fn branch(path: String, key: String, from: String) -> Request {
   support.post(path <> "/branch", support.access_token, key, [
     #("sequence", json.int(1)),
-    #("from", json.string("user")),
+    #("from", json.string(from)),
   ])
 }
 
@@ -33,7 +38,7 @@ pub fn only_a_first_party_browser_with_its_form_key_can_branch_test() -> Nil {
   use database <- support.with_database
   let context = support.hub(database, None)
   let path = "/api/v1/sessions/" <> support.fresh("branch")
-  let request = branch(path, "branch")
+  let request = branch(path, "branch", "user")
   assert support.send(context, request).0 == 403
   let session = browser.sign_in(context)
   assert support.send(context, browser.with_cookie(request, session.cookie)).0
@@ -50,18 +55,13 @@ pub fn team_branch_replay_requires_the_original_member_to_still_belong_test() ->
   let name = support.fresh("branch")
   let path = "/api/v1/teams/" <> world.team <> "/sessions/" <> name
   let session = browser.sign_in(context)
-  let signed = fn(request) {
-    request
-    |> browser.with_cookie(session.cookie)
-    |> browser.with_key(session.form_key)
-  }
   let message =
     support.post(path <> "/messages", "", "opening", [
       #("text", json.string("Keep this")),
       #("model", json.string(context.model)),
     ])
-  let assert #(202, _) = support.send(context, signed(message))
-  let request = branch(path, "branch") |> signed
+  let assert #(202, _) = support.send(context, signed(session, message))
+  let request = branch(path, "branch", "user") |> signed(session, _)
   let assert #(201, created) = support.send(context, request)
   assert support.send(context, request) == #(201, created)
   let changed =
@@ -69,7 +69,7 @@ pub fn team_branch_replay_requires_the_original_member_to_still_belong_test() ->
       #("sequence", json.int(2)),
       #("from", json.string("user")),
     ])
-    |> signed
+    |> signed(session, _)
   assert support.send(context, changed)
     == key_support.problem("idempotency_key_reused", 409)
   let destination = support.text_of(created, "name")
@@ -93,7 +93,7 @@ pub fn team_branch_replay_requires_the_original_member_to_still_belong_test() ->
       person: world.admin,
     )
   let attempt =
-    branch(path, "branch")
+    branch(path, "branch", "user")
     |> browser.with_cookie(bystander.cookie)
     |> browser.with_key(bystander.form_key)
   assert support.send(other, attempt).0 == 404
@@ -118,20 +118,20 @@ pub fn a_legacy_session_cannot_acquire_ownership_by_branching_test() -> Nil {
   let session = browser.sign_in(context)
   let path = "/api/v1/sessions/" <> name
   let request =
-    branch(path, "branch")
+    branch(path, "branch", "user")
     |> browser.with_cookie(session.cookie)
     |> browser.with_key(session.form_key)
   assert support.send(context, request)
     == key_support.problem("branch_unavailable", 409)
 }
 
-fn signed(session: browser.Browser, request: Request) -> Request {
+fn signed(session: Browser, request: Request) -> Request {
   request
   |> browser.with_cookie(session.cookie)
   |> browser.with_key(session.form_key)
 }
 
-fn opened(context: Context) -> #(String, browser.Browser) {
+fn opened(context: Context) -> #(String, Browser) {
   let name = support.fresh("source")
   let session = browser.sign_in(context)
   let path = "/api/v1/sessions/" <> name <> "/messages"
@@ -144,13 +144,9 @@ fn opened(context: Context) -> #(String, browser.Browser) {
   #(name, session)
 }
 
-fn attempt(
-  context: Context,
-  name: String,
-  session: browser.Browser,
-) -> #(Int, String) {
+fn attempt(context: Context, name: String, session: Browser) -> #(Int, String) {
   let path = "/api/v1/sessions/" <> name
-  support.send(context, signed(session, branch(path, "branch")))
+  support.send(context, signed(session, branch(path, "branch", "user")))
 }
 
 pub fn a_browser_owner_cannot_escape_a_program_key_by_branching_test() -> Nil {
@@ -320,16 +316,24 @@ pub fn changing_installation_does_not_let_a_historical_comparison_branch_test() 
     == key_support.problem("branch_unavailable", 409)
 }
 
+fn set_mode(
+  context: Context,
+  user: Browser,
+  name: String,
+  mode: String,
+) -> Int {
+  let path = "/api/v1/sessions/" <> name <> "/autonomy"
+  let request =
+    support.post(path, "", mode, [#("mode", json.string(mode))])
+    |> gleam_request.set_method(http.Put)
+  support.send(context, signed(user, request)).0
+}
+
 pub fn a_conversations_ask_about_all_rule_survives_the_branch_test() -> Nil {
   use database <- support.with_database
   let context = support.hub(database, None)
   let #(name, session) = opened(context)
-  let path = "/api/v1/sessions/" <> name <> "/autonomy"
-  let ask =
-    support.post(path, "", "ask", [#("mode", json.string("ask"))])
-    |> gleam_request.set_method(http.Put)
-    |> signed(session, _)
-  let assert #(204, _) = support.send(context, ask)
+  assert set_mode(context, session, name, "ask") == 204
   let assert #(201, created) = attempt(context, name, session)
   let destination = support.text_of(created, "name")
   let get =
@@ -340,6 +344,35 @@ pub fn a_conversations_ask_about_all_rule_survives_the_branch_test() -> Nil {
     )
   let assert #(200, rules) = support.send(context, get)
   assert support.text_of(rules, "mode") == "ask"
+}
+
+pub fn copied_history_requires_fresh_confirmation_under_careful_policy_test() -> Nil {
+  use database <- support.with_database
+  let context = support.hub(database, None)
+  let #(name, session) = opened(context)
+  assert set_mode(context, session, name, "limited") == 204
+  let #(turn, _) = agent_support.claimed(context, "Keep " <> name)
+  delegation_support.finish(context, turn, "Public reply")
+  let decision = fn(id) {
+    let assert Ok(governed) = person_calls.of(context, id)
+    #(
+      outside.reached(context, id),
+      outside.for_skill(database, id),
+      unasked.way(context, id, governed, settled: False),
+    )
+  }
+  assert decision(name) == #(Ok(False), Ok(False), Ok(unasked.AtOnce(False)))
+
+  use from <- list.each(["user", "assistant"])
+  let copy = fn(source) {
+    let request = branch("/api/v1/sessions/" <> source, from, from)
+    let assert #(201, created) = support.send(context, signed(session, request))
+    support.text_of(created, "name")
+  }
+  let direct = copy(name)
+  let expected = #(Ok(True), Ok(True), Ok(unasked.AskFirst))
+  assert decision(direct) == expected
+  assert decision(copy(direct)) == expected
 }
 
 pub fn a_pending_approval_stays_only_in_its_original_conversation_test() -> Nil {
