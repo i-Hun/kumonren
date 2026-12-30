@@ -41,6 +41,7 @@ const askedOn = computed(() =>
       </p>
     </div>
     <div class="flex shrink-0 gap-2">
+      <SandboxDiagnostics v-if="person.access === 'admitted'" :person="person" />
       <UButton
         v-if="person.access !== 'admitted'"
         :color="waiting ? 'primary' : 'neutral'"
