@@ -25,8 +25,15 @@ const changes_limit = 60_000
 
 const script_mailboxes = mailboxes.directory
 
-// A snapshot from before this path was reserved may still have it.
-const checked_paths = " -- ':(top,exclude,literal)" <> script_mailboxes <> "'"
+pub const worktrees = ".kumonren/worktrees"
+
+// A snapshot from before either path was reserved may still have it.
+const checked_paths =
+  " -- ':(top,exclude,literal)"
+  <> script_mailboxes
+  <> "' ':(top,exclude,literal)"
+  <> worktrees
+  <> "'"
 
 /// How long one of these commands may run.
 pub const seconds = 60
@@ -119,8 +126,8 @@ pub fn restore(name: String, undo undo: String) -> String {
     "now=$(git write-tree)",
     differ("A", "added"),
     differ("DMT", "back"),
-    // A file at the parent cannot be restored over a current mailbox.
-    "if keep_script_parent; then sed -zi '/^\\.kumonren$/d' \"$store/back\"; fi",
+    // A file at the parent cannot be restored over reserved state.
+    "if keep_admin_parent; then sed -zi '/^\\.kumonren$/d' \"$store/back\"; fi",
     "export REPLACED=\"$store/replaced/" <> undo <> "\"",
     "remove_added",
     "xargs -0 -r sh -c \"$clear_the_way\" sh < \"$store/back\"",
@@ -128,6 +135,8 @@ pub fn restore(name: String, undo undo: String) -> String {
     "git read-tree " <> ref(name),
     "git ls-files -z -- "
       <> script_mailboxes
+      <> " "
+      <> worktrees
       <> " | git update-index -z --force-remove --stdin",
     "put_back " <> name,
   ])
@@ -248,12 +257,17 @@ mkdir -p \"$GIT_DIR/info\"
 printf '* -text -eol -filter -ident -working-tree-encoding\\n' > \"$GIT_DIR/info/attributes\"
 # What vanishes meanwhile makes find fail, but it has listed all the rest.
 walk() {
-  find . \\( -name .git -o -name node_modules -o -name .venv -o -name venv -o -name __pycache__ -o -name target -o -name .cache -o -path ./" <> directory <> " -o -path ./" <> script_mailboxes <> " -o -path ./.npm -o -path ./.cargo -o -path ./.rustup -o -path ./.local \\) -prune -o \\( \"$@\" \\) || true
+  find . \\( -name .git -o -name node_modules -o -name .venv -o -name venv -o -name __pycache__ -o -name target -o -name .cache -o -path ./" <> directory <> " -o -path ./" <> script_mailboxes <> " -o -path ./" <> worktrees <> " -o -path ./.npm -o -path ./.cargo -o -path ./.rustup -o -path ./.local \\) -prune -o \\( \"$@\" \\) || true
 }
-# A closed parent may contain a mailbox too.
-keep_script_parent() {
+has_admin_children() {
+  for leaf in " <> script_mailboxes <> " " <> worktrees <> "; do
+    [ ! -e \"$1/${leaf#*/}\" ] && [ ! -L \"$1/${leaf#*/}\" ] || return 0
+  done
+  return 1
+}
+keep_admin_parent() {
   [ -d ./.kumonren ] && [ ! -L ./.kumonren ] &&
-    { [ ! -x ./.kumonren ] || [ -e ./" <> script_mailboxes <> " ] || [ -L ./" <> script_mailboxes <> " ]; }
+    { [ ! -x ./.kumonren ] || has_admin_children ./.kumonren; }
 }
 closed() { walk -type d \\( ! -readable -o ! -executable \\) -prune \"$@\"; }
 files() { closed -o \\( -type f -size -8192k -readable -o -type l \\) \"$@\"; }
@@ -312,8 +326,7 @@ keep_replaced() {
   sort -z \"$store/back\" | comm -z -12 - \"$store/present\" > \"$store/aside\"
   [ ! -s \"$store/aside\" ] || { mkdir -p \"$REPLACED\"; xargs -0 -r cp -P -l --parents -t \"$REPLACED\" -- < \"$store/aside\"; }
 }
-# For a closed script parent, open_up cannot know if it is protecting a mailbox
-# until after it has opened the directory. Keep its entry mode even on failure.
+# A closed admin parent may hold reserved state. Keep its entry mode on failure.
 remember_closed_parent() {
   [ ! -L ./.kumonren ] && [ -d ./.kumonren ] &&
     ! { [ -r ./.kumonren ] && [ -x ./.kumonren ]; } || return 0
@@ -330,8 +343,7 @@ close_script_parent() (
   cd -P ./.kumonren || return 1
   current=$(stat -c '%d:%i:%a' -- .) || return 1
   [ \"${current%:*}\" = \"${script_parent%:*}\" ] && [ \"$current\" != \"$script_parent\" ] || return 0
-  mailbox='" <> script_mailboxes <> "'
-  [ -e \"./${mailbox#*/}\" ] || [ -L \"./${mailbox#*/}\" ] || return 0
+  has_admin_children . || return 0
   chmod \"0000${script_parent##*:}\" -- .
 )
 # Opens to their owner the directories that the checkpoint could read and that
@@ -341,7 +353,7 @@ open_up() {
   git cat-file blob \"refs/modes/$1\" 2>/dev/null | xargs -0 -r sh -c '
     for entry; do
       p=./${entry#* }
-      case \"$p\" in ./" <> script_mailboxes <> "|./" <> script_mailboxes <> "/*) continue ;; esac
+      case \"$p\" in ./" <> script_mailboxes <> "|./" <> script_mailboxes <> "/*|./" <> worktrees <> "|./" <> worktrees <> "/*) continue ;; esac
       if [ -d \"$p\" ] && ! { [ -r \"$p\" ] && [ -x \"$p\" ]; } && [ \"$(realpath -- \"$p\")\" = \"$(pwd -P)/${entry#* }\" ]; then chmod u+rwx \"$p\" || true; fi
     done' sh
 }
@@ -361,8 +373,8 @@ put_back() {
 # One chmod for each mode. Zeros in front also clear the setgid of a directory.
 give_modes() {
   modes ! -path . -user \"$(id -u)\" | sort -z > \"$store/modes\"
-  # Leave a mailbox reachable even when the saved parent mode was closed.
-  if keep_script_parent; then sed -zi '/^[0-7]* \\.kumonren$/d' \"$store/modes\"; fi
+  # Leave reserved state reachable even when the saved parent mode was closed.
+  if keep_admin_parent; then sed -zi '/^[0-7]* \\.kumonren$/d' \"$store/modes\"; fi
   sed -z 's/^[0-7]* //' \"$store/modes\" | sort -z > \"$store/mine\"
   git cat-file blob \"refs/modes/$1\" | sort -z | comm -z -23 - \"$store/modes\" > \"$store/differ\"
   for mode in $(sed -nz 's/^\\([0-7]\\{1,4\\}\\) .*/\\1/p' \"$store/differ\" | sort -zu | tr '\\0' ' '); do

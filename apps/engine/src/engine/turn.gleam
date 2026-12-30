@@ -6,7 +6,6 @@ import engine/assignment.{type Assignment}
 import engine/commands
 import engine/comparison
 import engine/hub_client.{type Send, type Turn}
-import engine/journal
 import engine/launcher.{type Launcher}
 import engine/model
 import engine/personal
@@ -15,11 +14,14 @@ import engine/renewal
 import engine/sandbox
 import engine/script
 import engine/sending
+import engine/turn_opening
+import engine/turn_ports
+import engine/worktree_claim
+import engine/worktree_scope
+import engine/worktree_turn
 import gleam/bool
 import gleam/erlang/process
-import gleam/list
 import gleam/option.{type Option, None, Some}
-import gleam/result
 
 /// How this engine's part of the turn ended.
 pub type End {
@@ -56,9 +58,6 @@ type Settings {
 
 /// The hub holds the limit of a turn; this one only ends a loop without it.
 const request_limit = 100
-
-/// How often a running batch of calls is looked at.
-const poll_ms = 1000
 
 /// How long a person waits at most until the commands of a stopped turn end.
 const stop_limit_ms = 30_000
@@ -110,6 +109,7 @@ fn run_at(
       context: fn() { None },
     )
   let nothing_runs = fn() { Ok(Nil) }
+  let request = worktree_claim.requested(turn.worktree)
   case turn.reports, turn.sandbox {
     [report_a, report_b], _ -> {
       use tool_send <- conduct(send, turn, stops, nothing_runs)
@@ -119,20 +119,42 @@ fn run_at(
     }
     [], Some(sandbox) -> {
       let launcher = connect(sandbox)
-      // Another engine may have left a command running. Until the journal tells,
-      // one counts as open.
-      let door = commands.start(open: 1)
+      // A normal journal may have commands left open by an earlier engine.
+      // A switch tracks its one shell operation directly through this door.
+      let door =
+        commands.start(open: case request {
+          None -> 1
+          Some(_) -> 0
+        })
       let end = {
         use tool_send <- conduct(send, turn, stops, fn() {
           sandbox.silence(launcher, door, stop_limit_ms)
         })
-        let check = fn() { script.check(turn, launcher, door) }
-        let script = fn() { script.run(turn, launcher, door) }
-        let context = fn() { project_context.read(turn, launcher, door) }
+        use <- before_model(
+          send,
+          turn,
+          request,
+          Some(#(launcher, door)),
+          draining,
+        )
+        case request {
+          Some(_) -> {
+            let _ = commands.enter(door)
+            Nil
+          }
+          None -> Nil
+        }
+        let scope = worktree_scope.of_turn(turn, launcher, door)
+        let prefix = worktree_scope.prefix(scope)
+        let check = fn() { script.check(turn, launcher, door, prefix) }
+        let script = fn() { script.run(turn, launcher, door, prefix) }
+        let context = fn() {
+          project_context.read(turn, launcher, door, prefix)
+        }
         work(
           send,
           turn,
-          personal.assignment(tool_send, turn, launcher, door),
+          personal.assignment(tool_send, turn, launcher, door, scope),
           Settings(..settings, check:, script:, context:),
         )
       }
@@ -141,6 +163,7 @@ fn run_at(
     }
     [], None -> {
       use tool_send <- conduct(send, turn, stops, nothing_runs)
+      use <- before_model(send, turn, request, None, draining)
       let context = fn() { project_context.without_sandbox(turn) }
       let settings = Settings(..settings, context:)
       work(send, turn, personal.without_sandbox(tool_send, turn), settings)
@@ -150,6 +173,27 @@ fn run_at(
       case draining() {
         True -> Handoff
         False -> give_up(send, turn, "no_reports")
+      }
+    }
+  }
+}
+
+fn before_model(
+  send: Send,
+  turn: Turn,
+  request: Option(#(String, worktree_claim.Request)),
+  connected: Option(#(Launcher, commands.Commands)),
+  draining: fn() -> Bool,
+  next: fn() -> End,
+) -> End {
+  case request {
+    None -> next()
+    Some(#(key, command)) -> {
+      use <- bool.guard(draining(), Handoff)
+      case worktree_turn.run(send, turn, key, command, connected) {
+        Ok(worktree_turn.Finished) -> Answered
+        Ok(worktree_turn.Continue) -> next()
+        Error(error) -> ended_without(error, fn() { Unconfirmed })
       }
     }
   }
@@ -211,7 +255,16 @@ fn work(
       context_window: 0,
       max_output_tokens: 0,
     )
-  case opened(send, turn, assignment, config, settings) {
+  case
+    turn_opening.read(
+      send,
+      turn,
+      assignment,
+      config,
+      settings.script,
+      settings.context,
+    )
+  {
     Ok(#(entries, None)) ->
       continue(send, turn, assignment, config, entries, settings)
     Ok(#(entries, Some(text))) -> {
@@ -223,36 +276,6 @@ fn work(
   }
 }
 
-/// The journal of the turn. A new turn gets its first messages, and runs its
-/// script before them. With them comes the answer of a script that leaves the
-/// model nothing to do.
-fn opened(
-  send: Send,
-  turn: Turn,
-  assignment: Assignment,
-  config: agent_loop.TurnConfig,
-  settings: Settings,
-) -> Result(#(List(TurnEntry), Option(String)), PortError) {
-  use entries <- result.try(journal.read(send, turn))
-  assignment.journal_read(entries)
-  case entries {
-    [] -> {
-      let #(more, answer) = case settings.script() {
-        script.NoScript -> #([], None)
-        script.Nothing(answer:) -> #([], Some(answer))
-        script.Something(note:) -> #([agent_loop.user_message(note)], None)
-      }
-      let context = project_context.messages(settings.context, answer)
-      let opening =
-        list.flatten([assignment.opening, context, more])
-        |> list.map(agent_loop.said)
-      journal.record(send, turn, 0, opening, journal.Opening(config), [])
-      |> result.replace(#(opening, answer))
-    }
-    [_, ..] -> Ok(#(entries, None))
-  }
-}
-
 fn continue(
   send: Send,
   turn: Turn,
@@ -261,54 +284,15 @@ fn continue(
   entries: List(TurnEntry),
   settings: Settings,
 ) -> End {
-  let pending = process.new_subject()
-  let execute =
-    agent_loop.execute_in_processes(assignment.execute, fn() { False }, poll_ms)
-  let reported = fn(reports) {
-    process.send(pending, journal.Reports(reports))
-    reports
-  }
   let ports =
-    agent_loop.turn_ports(
-      complete: fn(request) {
-        let answer =
-          model.complete(
-            send,
-            turn,
-            request,
-            settings.model_pause_ms,
-            settings.draining,
-          )
-        use reply <- result.map(answer)
-        let replay =
-          journal.Completion(
-            request.number,
-            request.max_output_tokens,
-            reply.finish,
-          )
-        process.send(pending, replay)
-        reply
-      },
-      record: fn(position, entries, corrections) {
-        let replay = case process.receive(pending, within: 0) {
-          Ok(replay) -> replay
-          Error(Nil) -> journal.Record
-        }
-        journal.record(send, turn, position, entries, replay, corrections)
-      },
-      execute: fn(calls) { reported(execute(calls)) },
-      // A stop needs no port: the hub refuses the next request of the loop,
-      // and a renewal interrupts the loop with its running calls.
-      control: fn() {
-        case settings.draining() {
-          True -> agent_loop.pause_turn()
-          False -> agent_loop.continue_turn()
-        }
-      },
-      steering: fn() { journal.steering(send, turn) },
-      steer_policy: settings.steer_policy,
+    turn_ports.connect(
+      send,
+      turn,
+      assignment,
+      settings.model_pause_ms,
+      settings.draining,
+      settings.steer_policy,
     )
-    |> assignment.with_recovery(assignment, reported)
   let result = agent_loop.run_turn(ports, config, entries)
   case result.end {
     agent_loop.TurnFinished(text) -> {

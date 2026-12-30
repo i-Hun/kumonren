@@ -8,6 +8,7 @@ import engine/personal
 import engine/personal_script
 import engine/tools
 import engine/turn
+import engine/worktree_scope
 import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/json
@@ -94,7 +95,14 @@ pub fn only_a_running_task_on_the_turn_board_can_reach_the_sandbox_test() -> Nil
   let written = hub_client.WrittenAgent("agent", "", hub_client.NamesNoSkills)
   let listed = Ok(#(200, board))
   let refused = fn(turn, answer, call) {
-    let agent = personal.assignment(fn(_) { answer }, turn, fake.launcher, door)
+    let agent =
+      personal.assignment(
+        fn(_) { answer },
+        turn,
+        fake.launcher,
+        door,
+        worktree_scope.Home,
+      )
     assert agent_loop.report_outcome(agent.execute(call)) == "errored"
   }
   let valid = checkout("a", base)

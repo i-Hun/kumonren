@@ -66,6 +66,7 @@ fn read(
       turn,
       in_directory(dir, state, seen),
       commands.start(0),
+      "",
     )
   #(note, personal_script.received(seen))
 }

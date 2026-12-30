@@ -32,6 +32,7 @@ import hub/turn_access
 import hub/turn_sandbox
 import hub/wake_tool
 import hub/wiki_tools
+import hub/worktree_claim
 import hub/written_agent.{type Answering}
 import identity
 import mcp_hub
@@ -80,7 +81,6 @@ pub fn claim(request: Request, context: Context) -> Response {
             give_up,
           )
           use <- with_its_reports(context, turn_id, claim_number)
-          // Without sandboxes, as with reports, the name is empty.
           let own = case context.reports {
             [_, ..] -> Ok(True)
             [] -> turn_sandbox.is_own(context, right, turn_id, sandbox_name)
@@ -172,8 +172,7 @@ pub fn claim(request: Request, context: Context) -> Response {
   }
 }
 
-/// An executor works only while its split is open, and never with more than the
-/// lead. `next` hears whether this turn may split.
+/// Check the executor's split before granting its tools.
 fn as_part(
   context: Context,
   session_id: String,
@@ -231,7 +230,6 @@ fn give_up(
   }
 }
 
-/// An empty `sandbox_name` grants no sandbox.
 fn grant(
   context: Context,
   turn_id: String,
@@ -255,7 +253,7 @@ fn grant(
     None, [] -> [agent_powers.ask_agent, ..personal_tools]
     _, _ -> personal_tools
   }
-  use tools, personal_tools <- split_guard.for_executor(
+  use tools, personal_tools, executor <- split_guard.for_executor(
     context,
     session_id,
     turn_id,
@@ -309,19 +307,20 @@ fn grant(
   }
   let card =
     right.team != None || list.contains(personal_tools, task_reply.tool)
-  let sandbox = case access.sandbox(context), sandbox_name {
-    None, _ | Some(_), "" -> json.null()
-    Some(launcher), name ->
-      json.object([
-        #("url", json.string(launcher.url)),
-        #("name", json.string(name)),
-        #("key", json.string(launcher.key(name))),
-        #("home", json.string(turn_sandbox.home(card, other, turn_id, name))),
-      ])
-  }
+  let home = turn_sandbox.home(card, other, turn_id, sandbox_name)
+  let sandbox = turn_sandbox.granted(context, sandbox_name, home)
   use advice <- split_rights.of_claim(context, right, written, tools)
   use script <- trigger_script.of_claim(context, session_id, turn_id)
-  use <- stalls.outside(context.database, turn_id, check != [] || script != [])
+  let outside = check != [] || script != []
+  use worktree, switches <- worktree_claim.of_claim(
+    context,
+    grant,
+    right,
+    question,
+    home,
+    !executor && !outside,
+  )
+  use <- stalls.outside(context.database, turn_id, outside || switches)
   case
     identity.issue_turn_token(
       context.turn_key,
@@ -352,7 +351,7 @@ fn grant(
             #("token", json.string(token)),
             #("claim_seconds", json.int(context.claim_seconds)),
           ],
-          list.flatten([check, script, advice]),
+          list.flatten([check, script, advice, worktree]),
         ),
         200,
       )

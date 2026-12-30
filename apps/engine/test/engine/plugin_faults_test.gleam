@@ -8,6 +8,7 @@ import engine/personal_script
 import engine/plugin_hooks
 import engine/plugin_manifest as manifest
 import engine/plugins.{type Plugins}
+import engine/worktree_scope
 import gleam/list
 import gleam/string
 import shellout
@@ -214,6 +215,7 @@ fn opening(dir: String) -> String {
       personal_script.claimed,
       launcher,
       commands.start(open: 0),
+      worktree_scope.Home,
     )
   agent_loop.messages_json(agent.opening)
 }

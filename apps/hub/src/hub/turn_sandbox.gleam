@@ -1,9 +1,11 @@
 //// Which sandbox a turn may have, and whose files are in it.
 
+import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
+import hub/access
 import hub/context.{type Context}
 import hub/task_delivery
 import hub/team_board/shared.{type Board, type Problem}
@@ -80,6 +82,20 @@ pub fn home(card: Bool, other: Bool, turn_id: String, name: String) -> String {
     False, _ -> "kept"
     True, True -> "one_turn"
     True, False -> "main_busy"
+  }
+}
+
+/// An empty name grants no sandbox.
+pub fn granted(context: Context, name: String, home: String) -> json.Json {
+  case access.sandbox(context), name {
+    None, _ | Some(_), "" -> json.null()
+    Some(launcher), name ->
+      json.object([
+        #("url", json.string(launcher.url)),
+        #("name", json.string(name)),
+        #("key", json.string(launcher.key(name))),
+        #("home", json.string(home)),
+      ])
   }
 }
 
