@@ -246,10 +246,18 @@ fn store(
     None -> {
       let key = shared.digest(["peer", turn, call.id])
       let body = split_inbox.peer_text(from.part.task_id, turn, message.text)
-      use _ <- result.try(
-        sessions.notify_executor(tx, to.part.session_id, to.attempt, key, body)
-        |> result.map_error(admission_error),
+      use delivered <- result.try(
+        session_task.notify_peer(
+          tx,
+          to.part.session_id,
+          to.attempt,
+          key,
+          body,
+          #(turn, call.grant.claim_number),
+        )
+        |> result.map_error(executor_access.failed),
       )
+      use <- bool.guard(!delivered, Error(Denied))
       use _ <- result.map(
         delegation.save_command(
           tx,

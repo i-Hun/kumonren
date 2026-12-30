@@ -1,5 +1,6 @@
 //// A helper's only address is a live attempt in its persisted tree.
 
+import delegation
 import gleam/erlang/process
 import gleam/json
 import gleam/option.{Some}
@@ -9,15 +10,67 @@ import hub/context.{type Context, Context}
 import hub/delegation_support as split
 import hub/executor_board_test
 import hub/send_support
+import hub/sql
 import hub/steering_postgres_test as inbox
 import hub/support.{type Turn}
 import hub/team_board_support.{type World, World} as board
 import identity
+import pog
 import sessions
+import storage
 
 const sent = "sent"
 
 const unavailable = "not sent: no live helper at that address"
+
+pub fn a_recipient_that_expires_behind_the_split_lock_gets_no_message_test() -> Nil {
+  use world <- split.with_board
+  let context = live(world).context
+  let root = split.lead(world).turn
+  let #(_, sender, _) = helper(context, root, "sender")
+  let #(handle, attempt, title) = pending(context, root, "recipient")
+  use writer <- support.with_database
+  let done = process.new_subject()
+  let assert Ok(Nil) = {
+    // The sender's split is distinct from the recipient's. Hold it while the
+    // latter obtains a short lease and the send takes both early claim locks.
+    use tx <- storage.transaction(writer, fn(error) { error })
+    let assert Ok(_) = delegation.lock_group(tx, root.id, "sender")
+    let short = Context(..context, claim_seconds: 3)
+    let #(recipient, _) = split.take(short, title)
+    assert recipient.id == attempt
+    process.spawn(fn() {
+      process.send(
+        done,
+        send(context, sender, "expiry-race", handle, attempt, "Too late"),
+      )
+    })
+    await_waiter(tx, done, 200)
+    process.sleep(3100)
+    Ok(Nil)
+  }
+  let assert Ok(response) = process.receive(done, within: 5000)
+  assert send_support.content(response) == unavailable
+  let #(reclaimed, _) = split.take(context, title)
+  assert reclaimed.id == attempt
+  assert inbox.pending(context, reclaimed) == []
+}
+
+fn await_waiter(
+  tx: pog.Connection,
+  done: process.Subject(a),
+  attempts: Int,
+) -> Nil {
+  let assert Ok(waiting) = sql.waiting_on_us(tx)
+  case waiting.rows {
+    [_, ..] -> Nil
+    [] -> {
+      assert attempts > 0 as "send did not reach the split lock"
+      let assert Error(Nil) = process.receive(done, within: 10)
+      await_waiter(tx, done, attempts - 1)
+    }
+  }
+}
 
 fn live(world: World) -> World {
   let calls = process.new_subject()

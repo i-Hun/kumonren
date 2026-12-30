@@ -6,6 +6,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import pog
 import sessions
+import sessions/accept_message/postgres as message_postgres
 import sessions/sql as shared
 import sessions/steer_task/sql
 import sessions/store
@@ -134,6 +135,9 @@ pub fn lock_live_claim(
   )
   found.count == 1
 }
+
+/// No wake or new turn; both locked claims must still be live on append.
+pub const notify_peer = message_postgres.notify_peer
 
 pub fn attach(
   tx: pog.Connection,
