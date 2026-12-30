@@ -16,7 +16,7 @@ The repository is public. Remove keys, personal data and anything internal to yo
 2. Fork the repository and branch from `main`. One pull request does one thing.
 3. Read [Code](docs/CODE.md) before writing code, [DESIGN.md](DESIGN.md) before changing the web UI. Coding agents also follow [AGENTS.md](AGENTS.md).
 4. Add a test that fails without your change.
-5. Run the checks of what you changed, listed in [AGENTS.md](AGENTS.md#commands).
+5. Run the relevant [local checks](AGENTS.md#commands). See also the [opt-in real-service scenario](docs/guide/live-integrations.md).
 6. Open the pull request and fill in its template. A maintainer reviews the exact commit, builds it together with `main` and merges it.
 
 Ask first before you change `.github/`, the rules in `scripts/` or an applied migration. By contributing you agree that your work is under the [Apache License 2.0](LICENSE).
