@@ -24,6 +24,7 @@
     "unknown_file": "A file of this message is not there any more. Attach it again.",
     "unknown_session": "There is no such conversation.",
     "unknown_message": "There is no such message.",
+    "branch_unavailable": "Branching is not available for this conversation.",
     "message_taken": "The agent already took this message.",
     "queue_changed": "The queue changed. Check the order before moving the message again.",
     "no_chat": "This hub has no chat bot.",

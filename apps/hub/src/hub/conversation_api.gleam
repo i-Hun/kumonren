@@ -13,6 +13,7 @@ import hub/approval_api
 import hub/chat_command
 import hub/checkpoint_api
 import hub/context.{type Context}
+import hub/conversation_branch_api
 import hub/conversation_list_api
 import hub/conversation_queue
 import hub/conversation_settings
@@ -60,6 +61,7 @@ pub fn operations() -> List(
   let card = ["turns", "{turn_id}", "approvals", "{id}"]
   [
     #(Post, ["messages"], Opening, send_message),
+    #(Post, ["branch"], PersonOnly, branch),
     #(Get, card, PersonOnly, approval_card(_, review: True)),
     #(Post, card, PersonOnly, approval_card(_, review: False)),
     ..list.map(other_operations(), fn(operation) {
@@ -122,6 +124,34 @@ fn send_message(caller: Caller) -> Operation {
         #(own.0, own.1, first_party)
       })
     session_api.accept_message(request, context, session_id, sandbox_name, own)
+  }
+}
+
+fn branch(caller: Caller) -> Operation {
+  fn(request, context, person, agent, values) {
+    case caller {
+      api_caller.Browser(visit:, ..) -> {
+        use name <- only(values)
+        use session_id <- found(context, person, agent, name)
+        let team = case agent {
+          Personal -> None
+          Team(team) -> Some(team)
+        }
+        conversation_branch_api.create(
+          request,
+          context,
+          visit.person.id,
+          person.id,
+          team,
+          name,
+          session_id,
+        )
+      }
+      api_caller.TokenHolder -> reply.problem("browser_required", 403)
+      api_caller.Program(..) ->
+        api_caller.key_denied(context, "api", "not_for_keys")
+        |> api_caller.answer
+    }
   }
 }
 

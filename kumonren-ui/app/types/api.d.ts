@@ -4240,6 +4240,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sessions/{name}/branch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a new conversation with the same agent through the selected message or reply.
+         * @description The source remains unchanged. The same idempotency key and cutoff return the same branch. Branching does not rewind sandbox files or copy approvals, activity or costs.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description A repeat with the same key and text is accepted once. */
+                    "idempotency-key": components["parameters"]["IdempotencyKey"];
+                };
+                path: {
+                    /** @description Name of the conversation. */
+                    name: components["parameters"]["Name"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ConversationBranch"];
+                };
+            };
+            responses: {
+                201: components["responses"]["ConversationBranched"];
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["ConversationBranchForbidden"];
+                404: components["responses"]["ConversationBranchMissing"];
+                409: components["responses"]["ConversationBranchConflict"];
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                422: components["responses"]["InvalidConversationBranch"];
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sessions/{name}/undo": {
         parameters: {
             query?: never;
@@ -5997,6 +6048,59 @@ export interface paths {
             };
         };
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{team}/sessions/{name}/branch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a new conversation with the same team agent through the selected message or reply.
+         * @description The source remains unchanged. The same idempotency key and cutoff return the same branch. Branching does not rewind sandbox files or copy approvals, activity or costs.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description A repeat with the same key and text is accepted once. */
+                    "idempotency-key": components["parameters"]["IdempotencyKey"];
+                };
+                path: {
+                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
+                    team: components["parameters"]["Team"];
+                    /** @description Name of the conversation. */
+                    name: components["parameters"]["Name"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ConversationBranch"];
+                };
+            };
+            responses: {
+                201: components["responses"]["ConversationBranched"];
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["ConversationBranchForbidden"];
+                404: components["responses"]["ConversationBranchMissing"];
+                409: components["responses"]["ConversationBranchConflict"];
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                422: components["responses"]["InvalidConversationBranch"];
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -18064,12 +18168,30 @@ export interface components {
             tool: string;
             person: string | null;
         };
+        ConversationBranch: {
+            /** @description Sequence of the selected message, or of the row owning the selected reply even when it is displayed below a correction. */
+            sequence: number;
+            /**
+             * @description Inclusive cutoff. A message cutoff omits its reply; a reply cutoff includes it.
+             * @enum {string}
+             */
+            from: "user" | "assistant";
+        };
         Message: {
             /** @description The message and its answer were taken back with undo or retry. */
             undone: boolean;
             /** @description Stable message identifier. The order in the messages array, not this number, gives conversation order. */
             sequence: number;
             text: string;
+            /** @description Present only on immutable copied history in a branch, where turn is null. Null means a user message without a copied reply; empty text with a reply and without copied_attachment is a reply-only row. */
+            copied_answer?: string | null;
+            /**
+             * @description Present only on a copied user message that originally contained only attachments. Text is empty, no file metadata or contents are copied, and the row may also carry a copied answer.
+             * @enum {boolean}
+             */
+            copied_attachment?: true;
+            /** @description On a completed live turn, display the reply after the recorded correction row with this sequence and before later messages. To branch from the reply, send the owning row's sequence instead. */
+            answer_at?: number;
             /** @description True for a recorded correction, false for an unread correction, null otherwise (including cancelled messages). */
             correction_read: boolean | null;
             turn: components["schemas"]["Turn"];
@@ -18891,6 +19013,65 @@ export interface components {
                 "application/json": {
                     /** @enum {string} */
                     error: "other_model";
+                };
+            };
+        };
+        /** @description The new conversation in the source scope. */
+        ConversationBranched: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    name: string;
+                };
+            };
+        };
+        /** @description browser_required, invalid_form_key */
+        ConversationBranchForbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    error: "browser_required" | "invalid_form_key";
+                };
+            };
+        };
+        /** @description unknown_session, unknown_message */
+        ConversationBranchMissing: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    error: "unknown_session" | "unknown_message";
+                };
+            };
+        };
+        /** @description The key was used for another cutoff, or the source protection class cannot be branched. */
+        ConversationBranchConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    error: "idempotency_key_reused" | "branch_unavailable";
+                };
+            };
+        };
+        /** @description invalid_body, invalid_session_id, invalid_idempotency_key */
+        InvalidConversationBranch: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    error: "invalid_body" | "invalid_session_id" | "invalid_idempotency_key";
                 };
             };
         };

@@ -69,6 +69,9 @@ pub type ListEntriesRow {
     undone: Bool,
     answer: Option(String),
     private_draft: Option(String),
+    copied_answer: Option(String),
+    copied_attachment: Bool,
+    answer_at: Int,
   )
 }
 
@@ -96,6 +99,9 @@ pub fn list_entries(
     use undone <- decode.field(11, decode.bool)
     use answer <- decode.field(12, decode.optional(decode.string))
     use private_draft <- decode.field(13, decode.optional(decode.string))
+    use copied_answer <- decode.field(14, decode.optional(decode.string))
+    use copied_attachment <- decode.field(15, decode.bool)
+    use answer_at <- decode.field(16, decode.int)
     decode.success(ListEntriesRow(
       sequence:,
       text:,
@@ -111,6 +117,9 @@ pub fn list_entries(
       undone:,
       answer:,
       private_draft:,
+      copied_answer:,
+      copied_attachment:,
+      answer_at:,
     ))
   }
 
@@ -129,12 +138,17 @@ select
   t.failure_code,
   coalesce(t.undone_by, target.undone_by) is not null as undone,
   a.body as answer,
-  a.private_draft
+  a.private_draft,
+  m.copied_answer,
+  m.copied_attachment,
+  coalesce(nullif(reply.after_sequence, m.sequence), 0) as answer_at
 from sessions.message m
 left join sessions.turn t
   on t.session_id = m.session_id and t.message_sequence = m.sequence
 left join sessions.turn target on target.turn_id = m.target_turn_id
 left join sessions.answer a on a.turn_id = t.turn_id
+left join sessions.delivered_reply reply
+  on reply.session_id = m.session_id and reply.message_sequence = m.sequence
 where m.session_id = $1 and not m.turn_only
 order by coalesce(m.position, m.sequence);
 "

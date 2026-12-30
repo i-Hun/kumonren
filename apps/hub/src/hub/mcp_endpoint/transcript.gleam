@@ -16,6 +16,7 @@ import hub/context.{type Context}
 import hub/question_api
 import hub/reply
 import questions
+import session_branches
 import sessions
 import wisp.{type Response}
 
@@ -135,10 +136,16 @@ fn message(context: Context, entry: sessions.Entry) -> Result(Json, Response) {
       [#("turn_id", json.string(turn.turn_id)), ..fields]
     }
     None ->
-      case entry.correction {
-        Some(sessions.Cancelled) -> Ok(state("cancelled"))
-        Some(sessions.Read) -> Ok(state("joined_the_turn_before"))
-        Some(sessions.Unread) | None -> Ok(state("queued"))
+      case entry.copied {
+        Some(answer) -> Ok(copied_fields(answer, entry.copied_attachment))
+        None ->
+          Ok(
+            state(case entry.correction {
+              Some(sessions.Cancelled) -> "cancelled"
+              Some(sessions.Read) -> "joined_the_turn_before"
+              Some(sessions.Unread) | None -> "queued"
+            }),
+          )
       }
   })
   json.object([
@@ -146,6 +153,23 @@ fn message(context: Context, entry: sessions.Entry) -> Result(Json, Response) {
     #("text", json.string(entry.text)),
     ..turn
   ])
+}
+
+fn copied_fields(
+  answer: option.Option(String),
+  attachment: Bool,
+) -> List(#(String, Json)) {
+  let fields = case answer {
+    Some(answer) -> [#("answer", json.string(answer)), ..state("done")]
+    None -> state("done")
+  }
+  case attachment {
+    True -> [
+      #("attachment_notice", json.string(session_branches.attachment_notice)),
+      ..fields
+    ]
+    False -> fields
+  }
 }
 
 fn state_fields(
