@@ -50,4 +50,34 @@ start_rest 2>"$tunnel_log" || status=$?
 printf 'hub: {replicas: 0}\nengine: {replicas: 0}\n' >"$KUMONREN_VALUES"
 start_rest
 [ "$requested" = 0 ]
+
+# No client of the database runs without its address: it would use its defaults.
+clients="$(mktemp -d)"
+trap 'close_platform; rm -rf "$clients"; rm -f "$KUMONREN_VALUES"' EXIT
+for client in psql pg_dump pg_restore; do
+  printf '#!/bin/sh\necho ran >>"%s/ran"\n' "$clients" >"$clients/$client"
+  chmod +x "$clients/$client"
+done
+: >"$clients/empty"
+# The pod: what follows `--` runs here, with the clients above.
+kube() {
+  while [ "$1" != -- ]; do shift; done
+  shift
+  env -u DATABASE_URL PATH="$clients:$PATH" DATABASE_URL_FILE="$address_file" "$@"
+}
+database_pod=database
+for address_file in "$clients/missing" "$clients/empty"; do
+  for command in dump_database load_database 'database_answer select'; do
+    # shellcheck disable=SC2086 # the second word is the argument
+    if $command 2>/dev/null </dev/null; then
+      echo "$command ran without an address" >&2
+      exit 1
+    fi
+  done
+done
+[ ! -e "$clients/ran" ] || { echo 'a client ran without an address' >&2; exit 1; }
+printf 'postgres://db/kumonren\n' >"$clients/address"
+address_file="$clients/address"
+dump_database
+[ -e "$clients/ran" ]
 echo 'Kubernetes restore: ok'

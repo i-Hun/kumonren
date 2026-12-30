@@ -1,4 +1,4 @@
-{{- if ((.Values.mcp).vault).address }}
+{{- if hasKey (.Values.mcp | default dict) "vault" }}
 {{- fail "mcp.vault is now vault, beside mcp: move address and tokenSecret there" }}
 {{- end }}
 {{- $vault := include "kumonren.vaultWay" (list . "hub") }}

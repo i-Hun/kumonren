@@ -31,17 +31,42 @@ With a role, the component exchanges the token of its service account at the [Ku
 
 ## In Kubernetes
 
-Set `vault` in [values.yaml](../../deploy/helm/kumonren/values.yaml). Before the install, make the service accounts and, for each component, a role that reads only its own path, so that the engine cannot read the key of the model:
+Set `vault` in [values.yaml](../../deploy/helm/kumonren/values.yaml). Before the install, make the service accounts and the roles of the store. Each component has its own role, so that the engine cannot read the key of the model.
+
+Some settings are read by two of them. Give each such setting a path of its own, so that sharing it gives away nothing else:
+
+| Path | Holds | Read by the roles of |
+|---|---|---|
+| `kumonren/hub` | secrets of the hub alone | hub |
+| `kumonren/engine` | `KUMONREN_ENGINE_TOKEN` | hub, engine |
+| `kumonren/launcher` | `LAUNCHER_TOKEN` | hub, launcher |
+| `kumonren/database` | `DATABASE_URL`, `DATABASE_DIRECT_URL` | hub, migrations |
+
+The migrations use `vault.migrate.role`, and the role of the hub without it. The launcher signs in as `kumonren-launcher`, which the chart makes; the others as the accounts that you name.
 
 ```sh
-kubectl --namespace kumonren create serviceaccount kumonren-hub
-vault policy write kumonren-hub - <<< 'path "secret/data/kumonren/hub" { capabilities = ["read"] }'
-vault write auth/kubernetes/role/kumonren-hub policies=kumonren-hub token_type=batch token_ttl=1m \
-  bound_service_account_names=kumonren-hub bound_service_account_namespaces=kumonren
+kubectl --namespace kumonren create serviceaccount kumonren-engine
+for path in engine; do
+  echo "path \"secret/data/kumonren/$path\" { capabilities = [\"read\"] }"
+done | vault policy write kumonren-engine -
+vault write auth/kubernetes/role/kumonren-engine policies=kumonren-engine token_type=batch token_ttl=1m \
+  bound_service_account_names=kumonren-engine bound_service_account_namespaces=kumonren
 ```
+
+Make the same for the other roles, with the paths of the table: for the hub `hub engine launcher database`.
+
+## Restore
+
+A restore reads the address of the database in a temporary pod before anything is installed. Keep in the store, or make again before you restore:
+
+- the service account of the migrations, or of the hub without a role for them;
+- that role and its policy, which reads `kumonren/database`;
+- the secrets of the time of the backup.
+
+The restore stops if the address cannot be read.
 
 The settings under `mcp.vault` of earlier charts are now `vault`. The chart refuses the old name.
 
 Images made by others read only their environment: `KUMONREN_MCP_SESSION_KEY`, `SEARXNG_SECRET` and, with `modelGateway.enabled`, `KUMONREN_MODEL_KEY`, `KUMONREN_LITELLM_KEY` and the keys of the providers stay in the Secret. An operator of the platform, such as External Secrets, can fill it.
 
-A start and a restore need the store.
+A start needs the store.

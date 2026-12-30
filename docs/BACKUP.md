@@ -46,7 +46,7 @@ Only into a clean installation, with the code of the backup or newer. The script
 
 **Compose.** Move the old `deploy/compose/.env` away, run `docker compose --profile web down --volumes`, and as root remove the containers of sandboxes and `/var/lib/kumonren-openshell`. Write the secrets that were not copied into a new `.env`; the restore names a missing one. It makes the other secrets itself.
 
-**Kubernetes.** Make the namespace, an empty database, an empty bucket, the admission policy, your ConfigMaps and a Secret with **new** random values. Never take the old tokens, only a `KUMONREN_MCP_SECRET` if you had one. Set `KUMONREN_VALUES` to your values file.
+**Kubernetes.** Make the namespace, an empty database, an empty bucket, the admission policy, your ConfigMaps, [store accounts](guide/secrets.md#restore) and a Secret with **new** random values. Never take the old tokens, only a `KUMONREN_MCP_SECRET` if you had one. Set `KUMONREN_VALUES` to your values file.
 
 ```sh
 deploy/backup/restore.sh /srv/kumonren-backups/20270115T101500Z \

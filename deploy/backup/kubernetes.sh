@@ -130,12 +130,16 @@ open_database() {
 }
 
 # The address of the database in its pod, which has it as a setting or in a file.
+# Without one the client would use its own defaults, so nothing runs then.
 # shellcheck disable=SC2016 # the pod knows the address
-address='"${DATABASE_URL:-$(cat "$DATABASE_URL_FILE")}"'
+address='url="${DATABASE_URL:-}"
+[ -n "$url" ] || url="$(cat "${DATABASE_URL_FILE:-}")" || exit 1
+[ -n "$url" ] || { echo "the address of the database is empty" >&2; exit 1; }
+'
 
 # The index of the memory engine `postgres` is built again from the records.
 dump_database() {
-  in_database_pod "pg_dump -Fc --exclude-table-data=memory.vector $address" </dev/null
+  in_database_pod "$address"'pg_dump -Fc --exclude-table-data=memory.vector "$url"' </dev/null
 }
 
 hub_command() {
@@ -173,11 +177,11 @@ start_database() {
 }
 
 database_answer() {
-  kube exec "$database_pod" -- sh -c "psql $address -XAtc \"\$1\"" sh "$1" </dev/null
+  kube exec "$database_pod" -- sh -c "$address"'psql "$url" -XAtc "$1"' sh "$1" </dev/null
 }
 
 load_database() {
-  in_database_pod "pg_restore -d $address --no-owner --no-acl --exit-on-error --single-transaction"
+  in_database_pod "$address"'pg_restore -d "$url" --no-owner --no-acl --exit-on-error --single-transaction'
 }
 
 # With migrate.mode job Helm migrates before it installs. With initContainer the pod
