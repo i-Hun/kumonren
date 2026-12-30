@@ -79,17 +79,105 @@ fn object() -> decode.Decoder(Dict(String, decode.Dynamic)) {
   decode.dict(decode.string, decode.dynamic)
 }
 
+const otel_job = "otel-ingestion-job"
+
 fn queued_job(fields: Dict(String, decode.Dynamic)) -> decode.Decoder(Nil) {
   // Langfuse returns the BullMQ job from publishToOtelIngestionQueue.
   case only_fields(fields, job_field) {
     False -> decode.failure(Nil, "OTLP response or Langfuse ingestion job")
     True -> {
       use _ <- decode.field("id", nonempty_string())
-      use _ <- decode.field("name", nonempty_string())
-      use _ <- decode.field("queueQualifiedName", nonempty_string())
-      use _ <- decode.field("data", object())
-      decode.success(Nil)
+      use _ <- decode.field("name", exact_string(otel_job))
+      use queue <- decode.field("queueQualifiedName", decode.string)
+      use _ <- decode.subfield(["data", "name"], exact_string(otel_job))
+      use _ <- decode.subfield(["data", "payload"], ingestion_payload())
+      case otel_queue(queue) {
+        True -> decode.success(Nil)
+        False -> decode.failure(Nil, "Langfuse OTLP queue")
+      }
     }
+  }
+}
+
+fn ingestion_payload() -> decode.Decoder(Nil) {
+  use _ <- decode.field("ingestionVersion", exact_string("4"))
+  use _ <- decode.subfield(["data", "fileKey"], nonempty_string())
+  use _ <- decode.subfield(["data", "publicKey"], nonempty_string())
+  use _ <- decode.subfield(["authCheck", "scope", "orgId"], nonempty_string())
+  use _ <- decode.subfield(
+    ["authCheck", "scope", "projectId"],
+    nonempty_string(),
+  )
+  use valid <- decode.subfield(["authCheck", "validKey"], decode.bool)
+  case valid {
+    True -> decode.success(Nil)
+    False -> decode.failure(Nil, "successful Langfuse key check")
+  }
+}
+
+fn exact_string(expected: String) -> decode.Decoder(Nil) {
+  use got <- decode.then(decode.string)
+  case got == expected {
+    True -> decode.success(Nil)
+    False -> decode.failure(Nil, expected)
+  }
+}
+
+fn otel_queue(qualified: String) -> Bool {
+  let bytes = bit_array.from_string(qualified)
+  // The standalone prefix and the cluster hash tag can both contain colons.
+  otel_queue_at_last_colon(bytes, bit_array.byte_size(bytes))
+}
+
+fn otel_queue_at_last_colon(qualified: BitArray, offset: Int) -> Bool {
+  case qualified {
+    <<namespace:bytes-size(offset), 58, queue:bytes>> ->
+      case bit_array.to_string(namespace), bit_array.to_string(queue) {
+        Ok(namespace), Ok(queue) ->
+          otel_shard(queue) && otel_namespace(namespace, queue)
+        _, _ -> False
+      }
+    _ if offset > 0 -> otel_queue_at_last_colon(qualified, offset - 1)
+    _ -> False
+  }
+}
+
+fn otel_namespace(namespace: String, queue: String) -> Bool {
+  case namespace {
+    "" -> False
+    "{" <> tag ->
+      // Langfuse v4.107.0 uses {queue} or {prefix:queue} in Redis Cluster.
+      case string.split_once(tag, on: "}") {
+        Ok(#(tag, "")) if tag == queue -> True
+        Ok(#(tag, "")) -> {
+          let suffix = ":" <> queue
+          string.code_unit_size(tag) > string.code_unit_size(suffix)
+          && string.ends_with(tag, suffix)
+        }
+        _ -> False
+      }
+    _ -> True
+  }
+}
+
+fn otel_shard(queue: String) -> Bool {
+  case queue {
+    "otel-ingestion-queue" -> True
+    "otel-ingestion-queue-" <> shard ->
+      case bit_array.from_string(shard) {
+        <<digit, rest:bytes>> if digit >= 49 && digit <= 57 ->
+          decimal_digits(rest)
+        _ -> False
+      }
+    _ -> False
+  }
+}
+
+fn decimal_digits(bytes: BitArray) -> Bool {
+  case bytes {
+    <<>> -> True
+    <<digit, rest:bytes>> if digit >= 48 && digit <= 57 -> decimal_digits(rest)
+    _ -> False
   }
 }
 

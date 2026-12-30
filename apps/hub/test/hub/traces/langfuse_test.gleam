@@ -30,9 +30,7 @@ const authorization = "Basic cGstdGVzdDpzay10ZXN0OmRhdGE="
 const partial_body =
   "{\"partialSuccess\":{\"rejectedSpans\":\"1\",\"errorMessage\":\"sk-test:data\"}}"
 
-// The job returned by Langfuse 4.107.0 when the trace is queued.
-const job_fields =
-  "\"id\":\"123\",\"name\":\"otel-ingestion-job\",\"queueQualifiedName\":\"bull:otel-ingestion\",\"data\":{}"
+const job_fields = receiver.otel_job_fields
 
 const job_extras =
   ",\"attemptsMade\":0,\"attemptsStarted\":0,\"opts\":{},\"priority\":0,\"progress\":0,\"returnvalue\":null,\"stacktrace\":null,\"stalledCounter\":0,\"timestamp\":1710000000000"
@@ -72,16 +70,23 @@ fn post_replies(
     let assert Ok(reply) = dict.get(by_path, got.path)
     reply
   })
-  use entry <- list.each(paths)
-  let #(path, reply) = entry
-  let answer = collector.otlp_http(base <> path, [], 1000)("{}")
-  assert expect(answer) as string.inspect(#(reply, answer))
-  assert collector.http(base <> path, 1000)("{}") == Ok(Nil)
-  let assert Ok(Received(path: got, ..)) = process.receive(requests, within: 0)
-  let assert Ok(Received(path: generic, ..)) =
-    process.receive(requests, within: 0)
-  assert got == path
-  assert generic == path
+  let failures =
+    list.filter_map(paths, fn(entry) {
+      let #(path, reply) = entry
+      let answer = collector.otlp_http(base <> path, [], 1000)("{}")
+      assert collector.http(base <> path, 1000)("{}") == Ok(Nil)
+      let assert Ok(Received(path: got, ..)) =
+        process.receive(requests, within: 0)
+      let assert Ok(Received(path: generic, ..)) =
+        process.receive(requests, within: 0)
+      assert got == path
+      assert generic == path
+      case expect(answer) {
+        True -> Error(Nil)
+        False -> Ok(#(reply, answer))
+      }
+    })
+  assert failures == []
 }
 
 pub fn supported_acknowledgements_are_accepted_test() -> Nil {
@@ -93,6 +98,26 @@ pub fn supported_acknowledgements_are_accepted_test() -> Nil {
     "{\"partialSuccess\":{\"errorMessage\":\"a warning\"}}",
     "{" <> job_fields <> job_extras <> "}",
     "{" <> job_fields <> ",\"partialSuccess\":{\"rejectedSpans\":0}}",
+    receiver.otel_job_with(
+      "bull:otel-ingestion-queue",
+      "bull:otel-ingestion-queue-12",
+    ),
+    receiver.otel_job_with(
+      "bull:otel-ingestion-queue",
+      "{otel-ingestion-queue-2}:otel-ingestion-queue-2",
+    ),
+    receiver.otel_job_with(
+      "bull:otel-ingestion-queue",
+      "other:otel-ingestion-queue",
+    ),
+    receiver.otel_job_with(
+      "bull:otel-ingestion-queue",
+      "deployment:prod:otel-ingestion-queue",
+    ),
+    receiver.otel_job_with(
+      "bull:otel-ingestion-queue",
+      "{deployment:prod:otel-ingestion-queue-2}:otel-ingestion-queue-2",
+    ),
   ]
   let mixed_case =
     Reply(200, [#("content-type", "Application/JSON ; Charset=UTF-8")], "{}")
@@ -151,15 +176,11 @@ pub fn unrelated_or_malformed_json_is_not_a_langfuse_acknowledgement_test() -> N
 
 pub fn an_unrelated_job_like_object_is_not_a_langfuse_acknowledgement_test() -> Nil {
   let bodies = [
-    "{\"id\":\"123\",\"name\":\"otel-ingestion-job\",\"data\":{}}",
-    "{\"id\":\"\",\"name\":\"otel-ingestion-job\",\"queueQualifiedName\":\"bull:otel-ingestion\",\"data\":{}}",
-    "{\"id\":\"123\",\"name\":1,\"queueQualifiedName\":\"bull:otel-ingestion\",\"data\":{}}",
-    "{\"id\":\"123\",\"name\":\"otel-ingestion-job\",\"queueQualifiedName\":\"\",\"data\":{}}",
-    "{\"id\":\"123\",\"name\":\"otel-ingestion-job\",\"queueQualifiedName\":\"bull:otel-ingestion\",\"data\":[]}",
     "{" <> job_fields <> ",\"unexpected\":true}",
     "{" <> job_fields <> ",\"partialSuccess\":null}",
     "{" <> job_fields <> ",\"partialSuccess\":{\"rejectedSpans\":\"none\"}}",
     "{" <> job_fields <> ",\"partialSuccess\":{\"errorMessage\":50}}",
+    ..receiver.malformed_otel_jobs()
   ]
   post_replies(list.map(bodies, receiver.json_reply), fn(answer) {
     answer == Error(collector.InvalidAcknowledgement)
@@ -351,7 +372,7 @@ pub fn an_ended_turn_goes_to_langfuse_without_text_even_when_opted_in_test() -> 
   assert !string.contains(body, "marker-")
 }
 
-pub fn an_invalid_acknowledgement_does_not_mark_the_turn_sent_test() -> Nil {
+pub fn a_webhook_job_does_not_mark_the_turn_sent_test() -> Nil {
   use database <- support.with_database
   ended_turns.forget_others(database)
   let context = ended_turns.hub(database)
@@ -359,7 +380,7 @@ pub fn an_invalid_acknowledgement_does_not_mark_the_turn_sent_test() -> Nil {
     ended_turns.done(context, ended_turns.direct(context), ended_turns.plain)
 
   use base, requests <- receiver.with_receiver(fn(_) {
-    receiver.json_reply("{\"error\":\"" <> secret_key <> "\"}")
+    receiver.json_reply(receiver.webhook_job)
   })
   let assert Ok(destination) =
     langfuse_settings.validate(base, public_key, secret_key)
@@ -368,7 +389,8 @@ pub fn an_invalid_acknowledgement_does_not_mark_the_turn_sent_test() -> Nil {
     |> exporter.pass
   let assert [[_, ..]] =
     ended_turns.traces_of([receive_langfuse(requests)], turn)
-  assert failed.end == exporter.ReceiverAway
-  assert ended_turns.fates(failed, [turn])
-    == [exporter.NotTaken(collector.InvalidAcknowledgement)]
+  assert #(failed.end, ended_turns.fates(failed, [turn]))
+    == #(exporter.ReceiverAway, [
+      exporter.NotTaken(collector.InvalidAcknowledgement),
+    ])
 }

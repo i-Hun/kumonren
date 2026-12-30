@@ -213,6 +213,7 @@ pub fn stale_checked_write_does_not_audit_or_restart_test() -> Nil {
 
 pub fn an_invalid_acknowledgement_cannot_save_or_restart_setup_test() -> Nil {
   use reply <- list.each([
+    receiver.json_reply(receiver.webhook_job),
     receiver.json_reply(
       "{\"ok\":true,\"detail\":\"remote credential or diagnostic\"}",
     ),
@@ -221,12 +222,19 @@ pub fn an_invalid_acknowledgement_cannot_save_or_restart_setup_test() -> Nil {
   use url, received <- receiver.with_receiver(fn(_) { reply })
   let events = process.new_subject()
   let setup = flow.Setup(..fixture(events), probe_langfuse: langfuse.check)
-  let response = as_local(request(url, public_key, secret_key), hub(setup))
+  let context =
+    Context(..hub(setup), record: fn(_) {
+      process.send(events, "audit")
+      Ok(Nil)
+    })
+  let response = as_local(request(url, public_key, secret_key), context)
   let assert Ok(_) = process.receive(received, 0)
-  assert response.status == 422
-  assert simulate.read_body(response)
-    == "{\"error\":\"langfuse_invalid_acknowledgement\"}"
-  assert process.receive(events, 0) == Error(Nil)
+  assert #(
+      response.status,
+      simulate.read_body(response),
+      list.filter_map([Nil, Nil, Nil], fn(_) { process.receive(events, 0) }),
+    )
+    == #(422, "{\"error\":\"langfuse_invalid_acknowledgement\"}", [])
 }
 
 pub fn disable_saves_exactly_three_blank_overrides_without_a_probe_test() -> Nil {

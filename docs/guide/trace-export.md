@@ -21,8 +21,9 @@ without echoing them. The hub sends one synthetic trace before sealing and
 storing the keys and scheduling a restart. An unreachable receiver, a refusal,
 or an invalid acknowledgement leaves the settings unchanged. Langfuse must
 return HTTP 200 with a JSON acknowledgement: a successful OTLP reply without
-rejected spans, or a Langfuse ingestion queue job. A generic success page is
-not an acknowledgement.
+rejected spans, or a Langfuse OTLP ingestion job with a default or custom Redis
+prefix. A generic success page or a job from another queue is not an
+acknowledgement.
 
 An operator can instead set all of `KUMONREN_LANGFUSE_URL`,
 `KUMONREN_LANGFUSE_PUBLIC_KEY` and `KUMONREN_LANGFUSE_SECRET_KEY` in the hub's
