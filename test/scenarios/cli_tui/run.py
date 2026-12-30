@@ -17,6 +17,7 @@ import subprocess
 import termios
 import threading
 import time
+from typing import cast
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
@@ -146,6 +147,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return self.reply(400, {"error": "unexpected_post"})
 
     def stream(self):
+        hub = cast(Hub, self.server)
         self.protocol_version = "HTTP/1.1"
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
@@ -168,10 +170,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             chunk(payload)
 
         event(1, "answer.delta", text=REPLY + ATTACK)
-        if self.server.approval.wait(WAIT):
-            self.server.phase = "waiting"
+        deadline = time.monotonic() + WAIT
+        # httpc can keep a chunk received with the headers until more bytes arrive.
+        while not hub.approval.wait(0.05) and time.monotonic() < deadline:
+            chunk(b": keep-alive\n\n")
+        if hub.approval.is_set():
+            hub.phase = "waiting"
             event(2, "approval.requested")
-            if self.server.approved.wait(WAIT):
+            if hub.approved.wait(WAIT):
                 event(3, "turn.done")
         chunk(b"")
 
