@@ -1,7 +1,7 @@
 //// Slice: a person makes a trigger.
 
 import gleam/bool
-import gleam/option.{type Option}
+import gleam/option.{type Option, None}
 import gleam/result
 import pog.{type Connection} as _
 import triggers/create/postgres
@@ -22,11 +22,14 @@ pub fn handle(
   now now: Int,
 ) -> Result(Bool, NotCreated(postgres.Failure)) {
   use #(draft, start) <- result.try(planned(calendar, draft, now:))
+  use Nil <- result.try(
+    postgres.lock_person(transaction, person_id) |> result.map_error(NotStored),
+  )
   use count <- result.try(
-    postgres.count(transaction, person_id) |> result.map_error(NotStored),
+    postgres.count(transaction, person_id, None) |> result.map_error(NotStored),
   )
   use <- bool.guard(count >= domain.per_person, Error(TooMany))
-  postgres.add(transaction, id, person_id, draft, start)
+  postgres.add(transaction, id, person_id, draft, start, managed: False)
   |> result.map_error(NotStored)
 }
 

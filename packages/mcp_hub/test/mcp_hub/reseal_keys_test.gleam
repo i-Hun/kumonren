@@ -51,7 +51,12 @@ fn keep(
   let assert Ok(sealed) =
     vault.seal(keys.vault, server, owner, vault.personal_header, url, value)
   let entry = Entry(name: server, scope: "installation", audience: Everybody)
-  let assert Ok(Nil) = keys.keep(sealed, seconds, entry, "ada")
+  let expected = case owner {
+    vault.Everybody -> catalog.Shared
+    vault.Person(_) -> catalog_support.personal_key()
+  }
+  let assert Ok(ports.KeyKept) =
+    keys.keep(sealed, seconds, entry, expected, "ada")
   sealed
 }
 

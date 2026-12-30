@@ -34,7 +34,7 @@ fn keys() -> ports.Keys {
     },
     connected: fn(_) { Ok([]) },
     left: fn(_) { Ok([]) },
-    keep: fn(_, _, _, _) { Ok(Nil) },
+    keep: fn(_, _, _, _, _) { Ok(ports.KeyKept) },
     age: fn(_) { Ok(ports.Fresh) },
     pause: fn() { Nil },
     renew: fn(_, _, _) { Ok(True) },

@@ -1,7 +1,7 @@
 //// Slice: puts a server into use, or its next version.
 
 import gleam/bool
-import gleam/option.{type Option, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import mcp_hub/catalog.{type Audience, type Entry, type Switch}
 import mcp_hub/catalog_store/postgres
@@ -55,7 +55,7 @@ pub fn switch(
   to: Switch,
   person: String,
 ) -> Result(ports.Switched, ports.StoreError) {
-  postgres.switch(database, entry, to, person)
+  postgres.switch(database, entry, to, person, None)
 }
 
 pub fn validate(command: Command) -> Result(Nil, Refusal) {

@@ -28,6 +28,22 @@ pub type Refusal {
 /// The text in use writes nothing, so a call whose answer was lost may be sent
 /// again.
 pub fn handle(database: Connection, command: Command) -> Result(Nil, Refusal) {
+  write(database, command, True) |> result.replace(Nil)
+}
+
+/// An operator may not adopt a newer version, even of equal text.
+pub fn reviewed(
+  database: Connection,
+  command: Command,
+) -> Result(Int, Refusal) {
+  write(database, command, False)
+}
+
+fn write(
+  database: Connection,
+  command: Command,
+  repeat: Bool,
+) -> Result(Int, Refusal) {
   let text = string.trim(command.text)
   use <- bool.guard(string.contains(text, "\u{0000}"), Error(NotText))
   use <- bool.guard(
@@ -37,10 +53,12 @@ pub fn handle(database: Connection, command: Command) -> Result(Nil, Refusal) {
   use newest <- result.try(
     postgres.newest(database, command.person) |> result.map_error(NotStored),
   )
-  use <- bool.guard(newest.text == text, Ok(Nil))
+  use <- bool.guard(repeat && newest.text == text, Ok(newest.number))
   use <- bool.guard(newest.number != command.seen, Error(Changed))
-  case postgres.add(database, command.person, newest.number + 1, text) {
-    Ok(postgres.Added) -> Ok(Nil)
+  use <- bool.guard(newest.text == text, Ok(newest.number))
+  let next = newest.number + 1
+  case postgres.add(database, command.person, next, text) {
+    Ok(postgres.Added) -> Ok(next)
     Ok(postgres.Taken) -> Error(Changed)
     Error(error) -> Error(NotStored(error))
   }

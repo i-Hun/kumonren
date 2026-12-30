@@ -59,6 +59,24 @@ pub fn a_new_text_is_trimmed_and_becomes_the_next_version_test() -> Nil {
   assert instructions.recent(database, person) == Ok([newest, old])
 }
 
+pub fn reviewed_write_does_not_adopt_newer_equal_text_test() -> Nil {
+  use database <- with_db
+  let person = fresh_person()
+  assert instructions.current_number(database, person:) == Ok(0)
+  assert instructions.write_reviewed(
+      database,
+      person:,
+      text: " New.\n",
+      seen: 0,
+    )
+    == Ok(1)
+  assert instructions.current_number(database, person:) == Ok(1)
+  assert instructions.write_reviewed(database, person:, text: "New.", seen: 0)
+    == Error(Changed)
+  assert instructions.write_reviewed(database, person:, text: "New.", seen: 1)
+    == Ok(1)
+}
+
 pub fn the_longest_text_fits_test() -> Nil {
   use database <- with_db
   let person = fresh_person()

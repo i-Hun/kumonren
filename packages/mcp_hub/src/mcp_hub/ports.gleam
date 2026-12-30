@@ -2,7 +2,7 @@
 //// tests pass a fake, the application passes an adapter.
 
 import gleam/option.{type Option}
-import mcp_hub/catalog.{type Entry, type Mode, type Switch}
+import mcp_hub/catalog.{type Entry, type KeyOwner, type Mode, type Switch}
 import mcp_hub/database.{type Database}
 import mcp_hub/vault.{type Owner, type Sealed, type Vault}
 
@@ -81,6 +81,8 @@ pub type Switched {
   Switched
   /// This scope has no such server.
   NoServer
+  ReviewRequired
+  ReviewedDefinitionChanged
 }
 
 /// The servers of the installation and their published texts.
@@ -129,6 +131,12 @@ pub type Age {
   Replaced
 }
 
+/// Whether the target of a sealed key was still current when it was saved.
+pub type KeySave {
+  KeyKept
+  KeyTargetChanged
+}
+
 /// The encrypted keys of servers: one for everybody, and one for each person.
 pub type Keys {
   Keys(
@@ -146,9 +154,11 @@ pub type Keys {
     connected: fn(String) -> Result(List(#(String, String)), StoreError),
     /// The servers that this person disconnected and has not connected since.
     left: fn(String) -> Result(List(String), StoreError),
-    /// Replaces the last one of the same owner. The number is for how many seconds
-    /// it holds, if anybody knows. Who did it comes last.
-    keep: fn(Sealed, Option(Int), Entry, String) -> Result(Nil, StoreError),
+    /// Replaces the last one of the same owner if its catalog target is still
+    /// current. The number is its lifetime in seconds, if known. Who did it
+    /// comes last.
+    keep: fn(Sealed, Option(Int), Entry, KeyOwner, String) ->
+      Result(KeySave, StoreError),
     /// After `Old` everybody else gets `Asked` for half a minute.
     age: fn(Sealed) -> Result(Age, StoreError),
     /// Half a second.

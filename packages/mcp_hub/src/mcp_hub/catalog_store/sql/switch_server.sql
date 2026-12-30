@@ -6,7 +6,7 @@ with server_before as (
   for update
 )
 update mcp_hub.server
-set enabled = $3
+set enabled = $3, distribution_managed = server.distribution_managed or $4
 from server_before
 where server.name = server_before.name
 returning server_before.enabled as was_enabled;

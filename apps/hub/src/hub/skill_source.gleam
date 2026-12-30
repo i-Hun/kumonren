@@ -8,7 +8,7 @@ import ffi
 import gleam/bool
 import gleam/int
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleam/uri
@@ -66,6 +66,25 @@ pub fn sources(more: List(#(String, Forge))) -> Sources {
       ffi.download(url, host, limit, timeout_ms)
     },
   )
+}
+
+pub fn configured(
+  get: fn(String) -> Option(String),
+) -> Result(List(#(String, Forge)), BadHosts) {
+  get("KUMONREN_SKILL_GIT_HOSTS") |> option.unwrap("") |> parse_hosts
+}
+
+pub fn message(problem: Problem) -> String {
+  case problem {
+    CommitRequired -> "a full lowercase commit hash is required"
+    InvalidUrl -> "invalid HTTPS repository URL"
+    HostNotAllowed -> "repository host is not approved"
+    PrivateAddress -> "the Git host has an unapproved address"
+    NotFoundAtSource -> "the exact commit archive was not found"
+    SourceRefused -> "the Git host refused the archive"
+    SourceUnreachable -> "could not reach the Git host"
+    TooLarge -> "the Git archive exceeds the size limit"
+  }
 }
 
 /// `host=gitlab,other=gitea`, the hosts of a company besides the public ones.

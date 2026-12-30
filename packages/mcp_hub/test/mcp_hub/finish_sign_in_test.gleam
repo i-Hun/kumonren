@@ -101,13 +101,13 @@ fn finish_after(
         process.send(asked, #(url, fields))
         given
       },
-      keep: fn(sealed: vault.Sealed, seconds, entry, person) {
+      keep: fn(sealed: vault.Sealed, seconds, entry, _, person) {
         assert sealed.owner == vault.Person(person)
         assert sealed.url == "https://crm.example/mcp"
         let assert Ok(text) = vault.open(catalog_support.vault(), sealed)
         let assert Ok(grant) = sign_in.grant_from_text(text)
         process.send(kept, Kept(grant:, seconds:, entry:, person:))
-        Ok(Nil)
+        Ok(ports.KeyKept)
       },
     )
   let #(cookie, state) = returned

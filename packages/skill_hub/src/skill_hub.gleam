@@ -459,8 +459,7 @@ pub type Source =
 pub type Imported =
   outside.Imported
 
-/// Why nothing of a package is imported. `code` is "path_escape", "same_path",
-/// "too_many_skills", "unreadable_path" or "nothing_to_import".
+/// Why none of a package is imported, and what was left out.
 pub type PackageRefusal {
   PackageRefusal(code: String, path: String, left_out: List(LeftOut))
 }
@@ -504,8 +503,7 @@ pub fn archive_source(path path: String, sha256 sha256: String) -> Source {
   outside.Source(kind: outside.Archive, url: "", commit: "", path:, sha256:)
 }
 
-/// Reads the files of a package, in the directory `under` or all of them. Pure:
-/// nothing of the package is run and nothing is stored.
+/// Reads a package or its `under` directory without running or storing it.
 pub fn read_package(
   entries: List(Entry),
   under under: String,
@@ -523,10 +521,8 @@ pub fn read_package(
   })
 }
 
-/// Makes a draft of each skill of the package, and keeps with each version
-/// where it came from, in one transaction. A skill with a draft already is left
-/// out. A draft is checked and reviewed like any other; nothing is put in use.
-/// The caller chooses `id` and checks that the person writes the scope.
+/// Makes drafts and records their origin, skipping names with an open draft.
+/// The caller chooses `id` and checks write access. Nothing is put in use.
 pub fn import_package(
   store: Store,
   id id: String,
@@ -541,6 +537,9 @@ pub fn import_package(
   )
   |> answer(fn(imported) { imported })
 }
+
+/// A single skill at the root, with only its instructions and basic metadata.
+pub const is_plain_skill = package.is_plain_skill
 
 /// The newest imports of these scopes.
 pub fn list_imports(

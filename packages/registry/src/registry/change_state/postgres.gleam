@@ -25,30 +25,73 @@ pub fn change(
   case outcome {
     domain.Repeated -> Ok(domain.Repeated)
     domain.Done -> {
-      let #(from, to) = domain.transition(step)
-      use _ <- result.try(
-        sql.set_state(
-          transaction,
-          domain.scope(target),
-          domain.kind_to_text(domain.kind(target)),
-          domain.name(target),
-          number,
-          domain.state_to_text(from),
-          domain.state_to_text(to),
-          person,
-        )
-        |> shared.written,
-      )
       let action = case step {
         domain.Submit -> "registry.submitted"
         domain.Publish -> "registry.published"
         domain.Reject -> "registry.rejected"
       }
-      shared.record(transaction, target, action, by: person, facts: [
-        #("version", audit.Number(number)),
-        #("sha256", audit.Code(sha256)),
-      ])
+      write(
+        transaction,
+        target,
+        number,
+        sha256,
+        person,
+        domain.transition(step),
+        action,
+      )
       |> result.replace(domain.Done)
     }
   }
+}
+
+pub fn supersede(
+  transaction: pog.Connection,
+  target: domain.Target,
+  number: Int,
+  sha256: String,
+  person: String,
+) -> Result(Nil, ports.StoreError) {
+  use versions <- result.try(shared.lock(transaction, target))
+  use Nil <- result.try(
+    domain.supersede(versions, number, sha256)
+    |> result.map_error(ports.Refused),
+  )
+  write(
+    transaction,
+    target,
+    number,
+    sha256,
+    person,
+    #(domain.Draft, domain.Rejected),
+    "registry.draft_superseded",
+  )
+}
+
+fn write(
+  transaction: pog.Connection,
+  target: domain.Target,
+  number: Int,
+  sha256: String,
+  person: String,
+  transition: #(domain.State, domain.State),
+  action: String,
+) -> Result(Nil, ports.StoreError) {
+  let #(from, to) = transition
+  use _ <- result.try(
+    sql.set_state(
+      transaction,
+      domain.scope(target),
+      domain.kind_to_text(domain.kind(target)),
+      domain.name(target),
+      number,
+      domain.state_to_text(from),
+      domain.state_to_text(to),
+      person,
+    )
+    |> shared.written,
+  )
+  shared.record(transaction, target, action, by: person, facts: [
+    #("version", audit.Number(number)),
+    #("sha256", audit.Code(sha256)),
+  ])
 }
