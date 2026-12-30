@@ -14,6 +14,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleam/uri
+import secret_store/together
 import simplifile
 
 pub type Failure {
@@ -171,14 +172,16 @@ pub fn settings(
           Error(WrongSetting(name:)) ->
             Error(NotRead(first, name <> " is missing or wrong"))
         })
-        use read <- signed_in(store, fn(failure) {
+        use document <- signed_in(store, fn(failure) {
           NotRead(first, failure_to_string(failure))
         })
-        use values, #(name, place) <- list.try_fold(elsewhere, environment)
-        read(place)
-        |> result.map(dict.insert(values, name, _))
-        |> result.map_error(fn(failure) {
-          NotRead(name, failure_to_string(failure))
+        together.values(elsewhere, parsed, document, fn(body, one) {
+          field_of(body, one.path, one.field)
+        })
+        |> result.map(dict.merge(environment, _))
+        |> result.map_error(fn(refused) {
+          let #(name, why) = together.told(refused, first, failure_to_string)
+          NotRead(name, why)
         })
       }
       |> result.map(fn(values) {
@@ -189,8 +192,10 @@ pub fn settings(
 
 /// Every read asks the store: a secret that changed there is in use at once.
 pub fn read(store: Store, text: String) -> Result(String, Failure) {
-  use read <- signed_in(store, fn(failure) { failure })
-  read(text)
+  use document <- signed_in(store, fn(failure) { failure })
+  use Place(path:, field:) <- result.try(place(text))
+  use body <- result.try(document(path))
+  field_of(body, path, field)
 }
 
 pub fn failure_to_string(failure: Failure) -> String {
@@ -205,23 +210,23 @@ pub fn not_read_to_string(failure: NotRead) -> String {
   failure.name <> " cannot be read from the secret store: " <> failure.why
 }
 
-/// `work` gets what reads one place. A token that the store made for us ends with
-/// the work.
+/// `work` gets what reads the secret at one path. A token that the store made
+/// for us ends with the work.
 fn signed_in(
   store: Store,
   refused: fn(Failure) -> error,
-  work: fn(fn(String) -> Result(String, Failure)) -> Result(value, error),
+  work: fn(fn(String) -> Result(BitArray, Failure)) -> Result(value, error),
 ) -> Result(value, error) {
   use held <- result.try(
     token_in(store.token_file) |> result.map_error(refused),
   )
   case store.kubernetes {
-    None -> work(read_with(store, held, _))
+    None -> work(document_at(store, held, _))
     Some(way) -> {
       use #(token, kept) <- result.try(
         log_in(store, way, held) |> result.map_error(refused),
       )
-      let done = work(read_with(store, token, _))
+      let done = work(document_at(store, token, _))
       // The store does not keep a batch token, and refuses to revoke one. When a
       // revocation fails, the token still ends at the time that its role says.
       let _ = case kept {
@@ -320,22 +325,14 @@ fn ask(
   }
 }
 
-fn read_with(
+fn document_at(
   store: Store,
   token: String,
-  text: String,
-) -> Result(String, Failure) {
-  use Place(path:, field:) <- result.try(place(text))
+  path: String,
+) -> Result(BitArray, Failure) {
   use #(status, body) <- result.try(ask(store, path, Some(token), ffi.HttpGet))
   case status {
-    200 ->
-      case
-        json.parse_bits(body, decode.at(["data", "data", field], decode.string))
-      {
-        Ok("") | Error(_) ->
-          Error(Unfit(path <> " has no text field " <> field))
-        Ok(value) -> Ok(value)
-      }
+    200 -> Ok(body)
     403 -> Error(Unfit("the store does not let our token read " <> path))
     404 ->
       Error(Unfit("there is no secret at " <> path <> ", or it was deleted"))
@@ -347,12 +344,29 @@ fn read_with(
   }
 }
 
+fn field_of(
+  body: BitArray,
+  path: String,
+  field: String,
+) -> Result(String, Failure) {
+  case
+    json.parse_bits(body, decode.at(["data", "data", field], decode.string))
+  {
+    Ok("") | Error(_) -> Error(Unfit(path <> " has no text field " <> field))
+    Ok(value) -> Ok(value)
+  }
+}
+
 /// A sealed store answers 503.
 fn refusal(status: Int, why: String) -> Failure {
   case status == 408 || status == 429 || status >= 500 {
     True -> Away
     False -> Unfit(why)
   }
+}
+
+fn parsed(text: String) -> Result(#(String, String), Failure) {
+  place(text) |> result.map(fn(found) { #(found.path, found.field) })
 }
 
 /// `secret/data/crm#token`. Only the key-value engine of version 2, whose paths

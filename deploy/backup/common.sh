@@ -88,6 +88,8 @@ open_bucket() { # SHELL [OLD_]: hub_shell or restored_shell
   # shellcheck disable=SC2016 # these settings belong to the hub's shell
   script="old=${2:+yes}"'
     export LC_ALL=C
+    nl="
+"
     prefix=${KUMONREN_S3_PREFIX:-}
     prefix_setting=KUMONREN_S3_PREFIX
     old_url=
@@ -115,15 +117,35 @@ open_bucket() { # SHELL [OLD_]: hub_shell or restored_shell
     # One that stays in the secret store: only the hub reads it.
     scope_names=KUMONREN_S3_
     [ -z "$old_url" ] || scope_names=KUMONREN_S3_OLD_
+    # One reading of the store, so that no old field meets a new one.
+    stored=
+    for key in URL REGION BUCKET ACCESS_KEY SECRET_KEY; do
+      name=$scope_names$key
+      eval "value=\${$name:-}"
+      [ "$key" != URL ] || [ -z "$old_url" ] || value=$old_url
+      case $value in vault:*) stored="$stored $name" ;; esac
+    done
+    lines=
+    if [ -n "$stored" ]; then
+      lines=$(/app/entrypoint.sh run settings $stored) || exit 1
+      lines="$lines$nl"
+    fi
     for key in URL REGION BUCKET ACCESS_KEY SECRET_KEY; do
       name=$scope_names$key
       eval "value=\${$name:-}"
       [ "$key" != URL ] || [ -z "$old_url" ] || value=$old_url
       case $value in
-        vault:*) /app/entrypoint.sh run setting "$name" || exit 1 ;;
-        *) printf "%s\n" "$value" ;;
+        vault:*)
+          value=${lines%%"$nl"*}
+          [ -n "$value" ] || { printf "%s was not read\n" "$name" >&2; exit 1; }
+          lines=${lines#*"$nl"} ;;
+        *"$nl"*)
+          printf "%s holds a line break\n" "$name" >&2
+          exit 1 ;;
       esac
+      printf "%s\n" "$value"
     done
+    [ -z "$lines" ] || { echo "more values than settings were read" >&2; exit 1; }
     printf "%s\n" "$prefix" .
   '
   settings="$("$1" "$script")" || fail "the hub does not tell its bucket"
@@ -138,6 +160,8 @@ open_bucket() { # SHELL [OLD_]: hub_shell or restored_shell
     IFS= read -r S3_ACCESS_KEY
     IFS= read -r S3_SECRET_KEY
     IFS= read -r S3_PREFIX
+    IFS= read -r end
+    [ "$end" = . ] && ! IFS= read -r end || fail "the hub tells its bucket in another form"
   } <<<"$settings"
   scope="$S3_URL"$'\n'"$S3_BUCKET"$'\n'"$S3_PREFIX"
   if [ -n "${2:-}" ] && [ "$scope" = "$S3_SCOPE" ]; then

@@ -187,7 +187,7 @@ leaves the address in memory: (list . "migrate"), or "hub" in the pod of the hub
 - name: database-url
   image: {{ (index . 0).Values.images.hub | quote }}
   {{- include "kumonren.container" (index . 0) | nindent 2 }}
-  command: [sh, -ec, "/app/entrypoint.sh run setting DATABASE_URL > /database/url"]
+  command: [sh, -ec, "/app/entrypoint.sh run settings DATABASE_URL > /database/url"]
   env:
     - name: DATABASE_URL
       valueFrom:

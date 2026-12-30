@@ -1,7 +1,6 @@
 //// Composition root of the hub: reads settings, wires adapters, starts the tree.
 
 import argv
-import ffi
 import gleam/erlang/process
 import gleam/io
 import gleam/list
@@ -41,6 +40,7 @@ import hub/retention_setting
 import hub/router
 import hub/sandbox_reaper
 import hub/serving_memory
+import hub/setting_lines
 import hub/setup/environment as setup_environment
 import hub/skill_curator
 import hub/split_parts
@@ -140,13 +140,8 @@ pub fn main() -> Nil {
         }
         Error(_) -> Error(UnknownServerCommand)
       }
-    ["setting", name] -> {
-      ffi.ready_stdio_for_protocol()
-      use get <- with_settings
-      get(name)
-      |> option.to_result(SettingMissing(config.Missing(name)))
-      |> result.map(io.println)
-    }
+    ["settings", ..names] ->
+      setting_lines.print(names) |> result.map_error(SettingMissing)
     ["bucket"] -> {
       use get <- with_settings
       use database <- result.try(one_connection())

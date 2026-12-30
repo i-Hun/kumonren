@@ -5,6 +5,7 @@ import { problemText, type Failure } from '~/utils/outcome'
 
 type Match = components['schemas']['SessionMatch']
 
+const { disabled } = defineProps<{ disabled?: boolean }>()
 const conversations = useConversationsStore()
 const field = useTemplateRef('field')
 const words = ref('')
@@ -19,7 +20,7 @@ function reset() {
   problem.value = undefined
 }
 
-watch(words, reset)
+watch([words, () => disabled], reset)
 onBeforeUnmount(reset)
 
 async function search() {
@@ -47,7 +48,9 @@ function clear() {
 </script>
 
 <template>
+  <slot v-if="disabled" />
   <form
+    v-else
     role="search"
     :data-searching="words.trim() ? '' : undefined"
     class="flex shrink-0 items-center gap-1 border-b border-default px-3 py-2"
@@ -81,7 +84,7 @@ function clear() {
       :loading="!!reading"
     />
   </form>
-  <div class="min-h-0 overflow-y-auto">
+  <div v-if="!disabled" class="min-h-0 overflow-y-auto">
     <p v-if="reading" role="status" class="px-4 py-3 text-muted">{{ t('chat.loading') }}</p>
     <ErrorNote
       v-else-if="problem"

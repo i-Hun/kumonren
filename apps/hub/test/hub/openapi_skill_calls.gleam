@@ -76,8 +76,11 @@ fn index(of: Operation, skills: Skills) -> Nil {
   )
   assert string.contains(shown.1, "\"agent\":false")
   assert string.contains(shown.1, "\"scope\":\"" <> skills.team <> "\"")
+  let missing =
+    http_request.set_query(request, [#("team", support.fresh("missing"))])
   openapi_calls.covered(of, [
     shown,
+    openapi_calls.expect(skills.context, of, 404, missing),
     openapi_calls.expect(
       skills.context,
       of,

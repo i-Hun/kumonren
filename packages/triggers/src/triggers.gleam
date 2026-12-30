@@ -230,12 +230,10 @@ fn not_created(reason: creating.NotCreated(storage.Failure)) -> NotCreated {
 }
 
 /// The triggers of a person, the newest first.
-pub fn of_person(
-  database: pog.Connection,
-  person_id: String,
-) -> Result(List(Trigger), storage.Failure) {
-  manage.list(database, person_id, "")
-}
+pub const of_person = manage.of_person
+
+/// A person's triggers of this exact team, the newest first.
+pub const of_team = manage.of_team
 
 /// False when the person has no such trigger. A repeat changes nothing.
 pub fn remove(
