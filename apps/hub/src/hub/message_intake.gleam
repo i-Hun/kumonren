@@ -57,7 +57,7 @@ pub type Private {
 pub type Choice {
   Choice(
     model: Selection,
-    agent: Option(fn(pog.Connection) -> Result(Nil, sessions.Refusal)),
+    agent: Option(fn(pog.Connection, Bool) -> Result(Nil, sessions.Refusal)),
     origin: Option(Private),
   )
   Automation(model: Selection)
@@ -174,7 +174,7 @@ pub fn accept(
     }
   })
   use _ <- result.try(case receipt, agent {
-    sessions.Accepted(..), Some(choose) -> choose(transaction)
+    sessions.Accepted(..), Some(choose) -> choose(transaction, first)
     sessions.Replayed(..), _ | sessions.Accepted(..), None -> Ok(Nil)
   })
   use _ <- result.try(admit(transaction, session_id))
@@ -350,6 +350,7 @@ pub fn not_accepted(reason: sessions.Refusal) -> AutomationFailure {
     | sessions.RequestKeyReused
     | sessions.ModelNotSelected
     | sessions.OtherModel
+    | sessions.OtherAgent
     | sessions.ModelUnavailable
     | sessions.TurnIdReused
     | sessions.UnknownMessage

@@ -177,15 +177,6 @@ pub fn lock_own(
   }
 }
 
-/// In the transaction of the change: `update_index` will bring the entry of this
-/// record in the index up to date.
-pub fn mark_changed(
-  transaction: pog.Connection,
-  record_id: String,
-) -> Result(Nil, ports.StoreError) {
-  query(sql.mark_changed(transaction, record_id)) |> result.replace(Nil)
-}
-
 /// The scope of a row. The table allows either a person or a team.
 pub fn owner(
   person: option.Option(String),
@@ -211,6 +202,13 @@ pub fn scopes(
     domain.InTeam(name:) ->
       require_member(database, person, name)
       |> result.replace([domain.scope(domain.Team(name))])
+    domain.InAgent(name:) -> {
+      use Nil <- result.try(
+        domain.check_agent(name) |> result.map_error(ports.Refused),
+      )
+      require_person(database, person)
+      |> result.replace(["agent/" <> person <> "/" <> name])
+    }
     domain.Everywhere -> {
       use _ <- result.try(require_person(database, person))
       use scopes <- result.map(

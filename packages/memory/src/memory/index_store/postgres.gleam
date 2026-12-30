@@ -7,7 +7,6 @@ import gleam/crypto
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
-import memory/domain
 import memory/index_store/sql
 import memory/ports
 import memory/postgres as shared
@@ -123,13 +122,12 @@ fn changes(
 ) -> Result(List(ports.Change), ports.StoreError) {
   use found <- result.try(shared.query(sql.read_changes(database, most)))
   list.try_map(found.rows, fn(row) {
-    let sql.ReadChangesRow(record_id:, version:, person:, team:, text:) = row
-    use document <- result.map(case text {
-      None -> Ok(None)
-      Some(text) -> {
-        use owner <- result.map(shared.owner(person, team))
-        Some(ports.Document(record_id:, scope: domain.scope(owner), text:))
-      }
+    let sql.ReadChangesRow(record_id:, version:, scope:, text:) = row
+    use document <- result.map(case scope, text {
+      None, None -> Ok(None)
+      Some(scope), Some(text) ->
+        Ok(Some(ports.Document(record_id:, scope:, text:)))
+      _, _ -> Error(ports.StoreDefect("incomplete index record"))
     })
     ports.Change(record_id:, version:, document:)
   })

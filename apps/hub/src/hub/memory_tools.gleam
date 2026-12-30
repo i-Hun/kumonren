@@ -22,15 +22,17 @@ import hub/held_call.{type Allowed, type Call}
 import hub/key_session
 import hub/memory_consent
 import hub/outside
+import hub/paying_session
 import hub/person_calls
 import hub/reply
 import hub/send_record
 import hub/send_reply
 import hub/turn_access
 import hub/unasked
+import hub/written_agent.{type Answering}
 import memory
 import person_autonomy
-import rights
+import rights.{type SessionRight}
 import storage
 import wisp.{type Response}
 
@@ -62,18 +64,35 @@ pub fn is_ours(tool: String) -> Bool {
   tool == memory_consent.recall_tool || tool == memory_consent.remember_tool
 }
 
-/// Those that the claim of a turn of this session lists: none where reports are
-/// compared, and the agent of a team conversation only recalls. A program with
-/// a key of a person opens no memory of that person.
+/// Memory tools in a claim, subject to its agent, session right and payer.
 pub fn offered(
   context: Context,
   session_id: String,
-  team: Option(String),
+  right: SessionRight,
+  written: Option(Answering),
 ) -> Result(List(String), access.Obstacle) {
-  case context.reports, team {
-    [], None -> of_person(context, session_id)
-    [], Some(_) -> Ok([memory_consent.recall_tool])
-    _, _ -> Ok([])
+  use <- bool.guard(context.reports != [], Ok([]))
+  case scope(right, option.map(written, fn(one) { one.version })) {
+    Some(memory.Everywhere) | Some(memory.InAgent(_)) ->
+      of_person(context, session_id)
+    Some(memory.InTeam(_)) -> Ok([memory_consent.recall_tool])
+    None -> Ok([])
+  }
+}
+
+fn scope(right: SessionRight, pinned: Option(String)) -> Option(memory.Where) {
+  case pinned, right.team {
+    None, None -> Some(memory.Everywhere)
+    None, Some(team) -> Some(memory.InTeam(string.replace(team, "team/", "")))
+    Some(version), None -> {
+      let own = "personal/" <> right.person
+      case written_agent.pinned_address(version) {
+        Some(address) if address.scope == own ->
+          Some(memory.InAgent(address.name))
+        Some(_) | None -> None
+      }
+    }
+    Some(_), Some(_) -> None
   }
 }
 
@@ -81,7 +100,11 @@ fn of_person(
   context: Context,
   session_id: String,
 ) -> Result(List(String), access.Obstacle) {
-  case api_keys.payer(context.database, session_id:) {
+  use paying <- result.try(
+    paying_session.of(context.database, session_id)
+    |> result.replace_error(access.Unknown),
+  )
+  case api_keys.payer(context.database, session_id: paying) {
     Ok(None) -> Ok([memory_consent.recall_tool, memory_consent.remember_tool])
     Ok(Some(_)) -> Ok([])
     Error(trouble) -> {
@@ -94,39 +117,53 @@ fn of_person(
 /// Runs a call of one of our tools that the grant of the turn has.
 pub fn run(context: Context, call: Call) -> Response {
   use right <- turn_access.require_claim(context, call.grant)
-  case call.tool == memory_consent.recall_tool {
-    True -> recall(context, right, call)
-    False -> remember(context, right.person, call)
+  case
+    scope(right, call.grant.written_agent),
+    call.tool == memory_consent.recall_tool
+  {
+    Some(memory.InTeam(_) as where), True ->
+      recall(context, right.person, where, call)
+    Some(memory.InTeam(_)), False -> reply.problem("tool_denied", 403)
+    Some(memory.Everywhere as where), recalling
+    | Some(memory.InAgent(_) as where), recalling
+    -> {
+      use <- turn_access.require_no_key(context, call.grant)
+      case recalling {
+        True -> recall(context, right.person, where, call)
+        False -> remember(context, right.person, where, call)
+      }
+    }
+    None, _ -> reply.problem("tool_denied", 403)
   }
 }
 
 fn recall(
   context: Context,
-  right: rights.SessionRight,
+  person: String,
+  where: memory.Where,
   call: Call,
 ) -> Response {
   case query(call.arguments) {
     Error(_) -> send_reply.done(memory_consent.query_shape)
     Ok(query) -> {
-      let where = case right.team {
-        None -> memory.Everywhere
-        Some(scope) -> memory.InTeam(string.replace(scope, "team/", ""))
-      }
-      let found = case context.memory_engine {
-        Some(engine) ->
+      let found = case context.memory_engine, where {
+        Some(engine), memory.Everywhere | Some(engine), memory.InTeam(_) ->
           memory.search(
             context.database,
             engine,
-            person: right.person,
+            person:,
             where:,
             query:,
             limit: found_limit,
           )
         // The model picks what answers its question.
-        None ->
+        None, memory.Everywhere
+        | None, memory.InTeam(_)
+        | _, memory.InAgent(_)
+        ->
           memory.search_words(
             context.database,
-            person: right.person,
+            person:,
             where:,
             query:,
             newest: True,
@@ -199,10 +236,17 @@ fn shown(record: memory.Record) -> json.Json {
   ])
 }
 
-/// At once where the person is not asked, else only when they allow it: in
-/// Limited mode also after something from outside reached the conversation. A
-/// call that was put to the person stays theirs to decide.
-fn remember(context: Context, person: String, call: Call) -> Response {
+/// Respect the conversation's consent policy, including pending decisions.
+fn remember(
+  context: Context,
+  person: String,
+  where: memory.Where,
+  call: Call,
+) -> Response {
+  let agent = case where {
+    memory.InAgent(name) -> Some(name)
+    memory.Everywhere | memory.InTeam(_) -> None
+  }
   case answer.personal(call.arguments) {
     Error(_) -> send_reply.done(text_shape)
     Ok(text) -> {
@@ -225,7 +269,8 @@ fn remember(context: Context, person: String, call: Call) -> Response {
         Ok(unasked.AtOnce(outside:)) ->
           case gateway.hides(text) {
             True -> send_reply.done(hidden_text)
-            False -> at_once(context, governed, person, call, text, outside)
+            False ->
+              at_once(context, governed, person, agent, call, text, outside)
           }
         Ok(unasked.AskFirst) -> {
           use allowed <- held_call.run(
@@ -233,7 +278,7 @@ fn remember(context: Context, person: String, call: Call) -> Response {
             call,
             view: held_call.view(text),
           )
-          once_allowed(context, person, call, text, allowed)
+          once_allowed(context, person, agent, call, text, allowed)
         }
       }
     }
@@ -250,17 +295,24 @@ type Stored {
 }
 
 /// The turn and the call give the id, so the same call again adds nothing.
-fn store(context: Context, person: String, call: Call, text: String) -> Stored {
+fn store(
+  context: Context,
+  person: String,
+  agent: Option(String),
+  call: Call,
+  text: String,
+) -> Stored {
   let key = send_record.request_id(call.grant.turn_id, call.id)
   let digest = crypto.hash(crypto.Sha256, <<key:utf8>>)
   let record_id = "mem-" <> string.lowercase(bit_array.base16_encode(digest))
   let stored =
-    memory.remember(
+    memory.remember_in(
       memory.postgres(context.database),
       person:,
       record_id:,
       turn_id: call.grant.turn_id,
       text:,
+      agent:,
     )
   case stored {
     Ok(memory.Applied) -> Remembered("remembered, id: " <> record_id)
@@ -279,6 +331,7 @@ fn at_once(
   context: Context,
   governed: person_calls.Governed,
   person: String,
+  agent: Option(String),
   call: Call,
   text: String,
   outside: Bool,
@@ -287,7 +340,7 @@ fn at_once(
     use tx <- storage.transaction(context.database, fn(failure) {
       NoAnswer(string.inspect(failure))
     })
-    case store(Context(..context, database: tx), person, call, text) {
+    case store(Context(..context, database: tx), person, agent, call, text) {
       Remembered(answer) ->
         unasked.record_call(
           tx,
@@ -318,6 +371,7 @@ fn at_once(
 fn once_allowed(
   context: Context,
   person: String,
+  agent: Option(String),
   call: Call,
   text: String,
   allowed: Allowed,
@@ -329,7 +383,7 @@ fn once_allowed(
         context,
         call,
         allowed,
-        case store(context, person, call, text) {
+        case store(context, person, agent, call, text) {
           Remembered(answer) | Answered(answer) -> Some(answer)
           NoAnswer(detail:) | Broken(detail:) -> {
             wisp.log_error("remember: " <> detail)

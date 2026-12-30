@@ -23,6 +23,9 @@ pub fn handle(
     domain.check_search(text, limit) |> result.map_error(ports.Refused),
   )
   case engine.audience, where {
+    ports.PersonalRecords, domain.InAgent(_)
+    | ports.AllRecords, domain.InAgent(_)
+    -> store.by_words(person, where, text, True, limit)
     ports.PersonalRecords, domain.InTeam(_) ->
       store.by_words(person, where, text, False, limit)
     ports.PersonalRecords, domain.Everywhere

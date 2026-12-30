@@ -1,4 +1,4 @@
-select record_id, author, turn_id, text,
+select record_id, author, turn_id, agent, text,
   created_at at time zone 'utc' as created_at,
   updated_at at time zone 'utc' as updated_at
 from memory.record

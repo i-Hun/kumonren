@@ -117,7 +117,12 @@ pub fn claim(request: Request, context: Context) -> Response {
                           written,
                         )
                       case
-                        memory_tools.offered(context, session_id, right.team),
+                        memory_tools.offered(
+                          context,
+                          session_id,
+                          right,
+                          written,
+                        ),
                         wake_tool.offered(
                           context,
                           session_id,
@@ -217,8 +222,7 @@ fn with_its_reports(
   }
 }
 
-/// The person may not have this turn any more, so no engine gets it. The engine
-/// hears that there is nothing to do and asks for the next one.
+/// Settles an unclaimable turn so the engine can ask for the next one.
 fn give_up(
   context: Context,
   turn_id: String,
@@ -249,8 +253,7 @@ fn grant(
     [] -> #("personal", [])
     [_, ..] -> #("compare_reports", [mcp_hub.read_tool])
   }
-  // A replacement claim must preserve the paid route even before the
-  // provider reconnects. Check provider availability at dispatch instead.
+  // Keep the paid route in replacement claims; check the provider at dispatch.
   let personal_tools = case right.team, context.reports {
     None, [] -> [agent_powers.ask_agent, ..personal_tools]
     _, _ -> personal_tools
@@ -269,7 +272,6 @@ fn grant(
     claim_number,
     right,
   )
-  // A queued cycle acquires its task binding in goal_check, not at enqueue.
   use context <- model_choice.at_claim(context, session_id, turn_id, give_up(
     context,
     turn_id,

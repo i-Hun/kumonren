@@ -79,6 +79,7 @@ fn model_refused(refusal: sessions.Refusal) -> Judgement {
     | sessions.RequestKeyReused
     | sessions.ModelNotSelected
     | sessions.OtherModel
+    | sessions.OtherAgent
     | sessions.ModelUnavailable
     | sessions.AgentQuarantined
     | sessions.TurnIdReused

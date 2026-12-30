@@ -45,7 +45,7 @@ fn read(
   use found <- result.try(shared.query(sql.read_found(database, ids, scopes)))
   list.try_map(found.rows, fn(row) {
     record(
-      #(row.record_id, row.person, row.team),
+      #(row.record_id, row.person, row.team, None),
       #(row.author, row.source_id, row.turn_id),
       row.text,
       #(row.created_at, row.updated_at),
@@ -67,7 +67,7 @@ fn by_words(
   )
   list.try_map(found.rows, fn(row) {
     record(
-      #(row.record_id, row.person, row.team),
+      #(row.record_id, row.person, row.team, row.agent),
       #(row.author, row.source_id, row.turn_id),
       row.text,
       #(row.created_at, row.updated_at),
@@ -76,12 +76,12 @@ fn by_words(
 }
 
 fn record(
-  named: #(String, Option(String), Option(String)),
+  named: #(String, Option(String), Option(String), Option(String)),
   written: #(String, Option(String), Option(String)),
   text: String,
   dates: #(Timestamp, Timestamp),
 ) -> Result(domain.Record, ports.StoreError) {
-  let #(record_id, person, team) = named
+  let #(record_id, person, team, agent) = named
   let #(author, source_id, turn_id) = written
   use owner <- result.map(shared.owner(person, team))
   domain.Record(
@@ -91,6 +91,7 @@ fn record(
       Some(source_id) -> domain.Shared(author, source_id)
       None -> domain.written(author, turn_id)
     },
+    agent:,
     text:,
     created_at: dates.0,
     updated_at: dates.1,

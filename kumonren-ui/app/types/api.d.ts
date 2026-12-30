@@ -18584,10 +18584,12 @@ export interface components {
         Memory: {
             id: string;
             text: string;
+            /** @description The namespace person/<owner>/<name>, present only for named personal agent memories. */
+            agent?: string;
             origin: {
                 author: string;
                 /**
-                 * @description agent: the personal agent of the author wrote it for them.
+                 * @description agent: a personal agent of the author wrote it for them.
                  * @enum {string}
                  */
                 kind: "person" | "shared" | "agent";
@@ -18611,7 +18613,7 @@ export interface components {
             origin: {
                 author: string;
                 /**
-                 * @description agent: the personal agent of the author wrote it for them.
+                 * @description agent: the default personal agent of the author wrote it for them.
                  * @enum {string}
                  */
                 kind: "person" | "shared" | "agent";

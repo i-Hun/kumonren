@@ -130,8 +130,7 @@ pub type Correction {
   Cancelled
 }
 
-/// Why nothing was done. After `TryAgain` the outcome may be unknown: repeat
-/// with the same key. `StoreDefect` is for the log, not for a person.
+/// On `TryAgain`, repeat with the same key. Keep `StoreDefect` out of replies.
 pub type Refusal {
   InvalidSessionId
   InvalidRequestKey
@@ -149,6 +148,7 @@ pub type Refusal {
   RequestKeyReused
   ModelNotSelected
   OtherModel
+  OtherAgent
   ModelUnavailable
   AgentQuarantined
   TurnIdReused

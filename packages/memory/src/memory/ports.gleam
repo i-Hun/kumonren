@@ -33,8 +33,8 @@ pub type Copy {
 /// The person comes first in every call: the store checks their access itself.
 pub type Store {
   Store(
-    /// Person, id, text and the turn in which their agent wrote it, if it did.
-    add: fn(String, String, String, Option(String)) ->
+    /// Person, id, text, optional source turn and optional named agent.
+    add: fn(String, String, String, Option(String), Option(String)) ->
       Result(domain.Step, StoreError),
     /// The person.
     list_own: fn(String) -> Result(List(domain.Record), StoreError),

@@ -44,10 +44,28 @@ pub type Answering {
 pub fn address(context: Context, wanted: String) -> Result(Address, Stop) {
   // An installation that compares reports has no other agent.
   use <- bool.guard(context.reports != [], Error(NotThere))
-  use #(scope, name) <- result.map(
-    split_last(wanted, "/") |> option.to_result(NotThere),
-  )
-  Address(scope, name)
+  parse_address(wanted) |> option.to_result(NotThere)
+}
+
+fn parse_address(wanted: String) -> Option(Address) {
+  use #(scope, name) <- option.map(split_last(wanted, "/"))
+  Address(catalog_scope(scope), name)
+}
+
+pub fn catalog_scope(scope: String) -> String {
+  case scope {
+    "person/" <> owner -> "personal/" <> owner
+    _ -> scope
+  }
+}
+
+/// Whether this address names a personal agent rather than a shared one.
+pub fn is_personal(address: Address) -> Bool {
+  personal_scope(address.scope)
+}
+
+pub fn personal_scope(scope: String) -> Bool {
+  string.starts_with(catalog_scope(scope), "personal/")
 }
 
 /// The agent of the conversation and since when.
@@ -60,7 +78,7 @@ pub fn chosen(
     dict.get(found, session_id)
     |> option.from_result
     |> option.map(fn(agent) {
-      #(Address(agent.scope, agent.name), agent.chosen_at)
+      #(Address(catalog_scope(agent.scope), agent.name), agent.chosen_at)
     })
   })
   |> result.map_error(refused)
@@ -176,7 +194,10 @@ pub fn at_claim(
         use events <- result.try(
           audit.events(transaction, turn_id) |> result.map_error(failed),
         )
-        use <- bool.guard(opened_before(events, since), Ok(None))
+        use <- bool.guard(
+          !is_personal(agent) && opened_before(events, since),
+          Ok(None),
+        )
         use current <- result.try(current)
         case recorded(events) {
           Some(version) -> Ok(Some(version))
@@ -247,14 +268,30 @@ pub fn of(
 
 /// The agent of a version named as `scope/name:number`.
 pub fn version(context: Context, named: String) -> Result(Agent, Stop) {
-  let parts = {
-    use #(agent, number) <- option.then(split_last(named, ":"))
-    use #(scope, name) <- option.then(split_last(agent, "/"))
-    use number <- option.map(int.parse(number) |> option.from_result)
-    #(Address(scope, name), number)
-  }
-  use #(agent, number) <- result.try(option.to_result(parts, NotThere))
+  use #(agent, number) <- result.try(
+    pinned(named) |> option.to_result(NotThere),
+  )
   load(context, agent, number)
+}
+
+/// Opens the identity pinned into a turn, without the publication revision.
+pub fn pinned_address(named: String) -> Option(Address) {
+  pinned(named) |> option.map(fn(parts) { parts.0 })
+}
+
+pub fn pinned(named: String) -> Option(#(Address, Int)) {
+  use #(agent, number) <- option.then(split_last(named, ":"))
+  use agent <- option.then(parse_address(agent))
+  use number <- option.map(int.parse(number) |> option.from_result)
+  #(agent, number)
+}
+
+/// A part with no explicit assignment inherits the lead's agent.
+pub fn executor_address(wanted: String, lead: String) -> Option(Address) {
+  case wanted {
+    "" -> pinned_address(lead)
+    _ -> parse_address(wanted)
+  }
 }
 
 /// The version in use of the agent `scope/name`, when the person of the
@@ -262,9 +299,8 @@ pub fn version(context: Context, named: String) -> Result(Agent, Stop) {
 pub fn usable(
   context: Context,
   right: SessionRight,
-  wanted: String,
+  agent: Address,
 ) -> Result(#(Agent, String), Stop) {
-  use agent <- result.try(address(context, wanted))
   use found <- result.try(published(context, right.person, right.team, agent))
   use text <- result.map(
     skill_hub.agent(found.files) |> option.to_result(NotThere),
