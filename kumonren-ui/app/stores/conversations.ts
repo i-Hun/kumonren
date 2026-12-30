@@ -1,13 +1,16 @@
 import { defineStore } from 'pinia'
 import type { Address, ListedConversation } from '~/types/chat'
 import {
+  branchConversation,
   listConversations,
   pathOf,
   removeConversation,
   renameConversation,
+  type BranchPoint,
 } from '~/utils/conversationApi'
 import { mergedFirstPage } from '~/utils/conversationGroups'
-import { problemText, type Failure, type Outcome } from '~/utils/outcome'
+import { mayRepeat, problemText, type Failure, type Outcome } from '~/utils/outcome'
+import { createOutbox } from '~/utils/outbox'
 
 /** One list, so a late answer for another person or team is dropped. */
 interface Listing {
@@ -47,6 +50,7 @@ export const useConversationsStore = defineStore('conversations', () => {
   const hasMore = computed(() => nextCursor.value !== null)
   const team = ref<string | null>(null)
   let listing = newListing(null)
+  let branches = createOutbox()
 
   function reset(scope: string | null) {
     listing = newListing(scope)
@@ -60,6 +64,7 @@ export const useConversationsStore = defineStore('conversations', () => {
 
   /** Another person is here, or nobody. */
   function forget() {
+    branches = createOutbox()
     reset(null)
   }
 
@@ -188,6 +193,16 @@ export const useConversationsStore = defineStore('conversations', () => {
     }
   }
 
+  async function branch(address: Address, point: BranchPoint): Promise<Outcome<{ name: string }>> {
+    const now = listing
+    const outbox = branches
+    const cutoff = `${pathOf(address)}#${point.from}-${point.sequence}`
+    const done = await branchConversation(useHub(), address, point, outbox.keyFor(cutoff, ''))
+    if (done.ok || !mayRepeat(done.status)) outbox.drop(cutoff)
+    if (done.ok && now === listing) void load()
+    return done
+  }
+
   function rename(address: Address, title: string) {
     return change(
       () => renameConversation(useHub(), address, title),
@@ -238,6 +253,7 @@ export const useConversationsStore = defineStore('conversations', () => {
     refresh,
     more,
     seen,
+    branch,
     rename,
     remove,
     forget,

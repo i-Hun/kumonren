@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import BranchConversation from '~/components/BranchConversation.vue'
 import type { Address, Message } from '~/types/chat'
 import { splitMessage } from '~/utils/attached'
-import { pathOf } from '~/utils/conversationApi'
+import { pathOf, type BranchPoint } from '~/utils/conversationApi'
 import { t } from '~/utils/i18n'
 import { teamPath } from '~/utils/teamSpace'
 
@@ -16,14 +17,50 @@ const session = useSessionStore()
 const messages = computed(() =>
   (chat.conversation?.messages ?? [])
     .filter((message) => !message.undone)
-    .map((message) => ({
-      ...message,
-      ...splitMessage(message.text),
-      moves: chat.moves.get(message.sequence),
-      anchor: message.turn ? `turn-${message.turn.turn_id}` : undefined,
-      given: chat.files.filter(({ turn_id }) => turn_id && turn_id === message.turn?.turn_id),
-    })),
+    .map((message) => {
+      const { text, files } =
+        message.copied_answer === undefined
+          ? splitMessage(message.text)
+          : { text: message.text, files: [] }
+      return {
+        ...message,
+        text,
+        files,
+        canBranch: Boolean(text.trim() || files.length || message.copied_attachment),
+        moves: chat.moves.get(message.sequence),
+        anchor: message.turn ? `turn-${message.turn.turn_id}` : undefined,
+        given: chat.files.filter(({ turn_id }) => turn_id && turn_id === message.turn?.turn_id),
+      }
+    }),
 )
+const replies = computed(() => {
+  const at = new Map<number, (typeof messages.value)[number][]>()
+  for (const message of messages.value) {
+    if (!message.turn && message.copied_answer == null && !message.given.length) continue
+    const sequence = message.answer_at ?? message.sequence
+    const existing = at.get(sequence)
+    if (existing) existing.push(message)
+    else at.set(sequence, [message])
+  }
+  return at
+})
+const branchPoint = shallowRef<BranchPoint>()
+const branching = ref(false)
+let branchTrigger: HTMLElement | null = null
+
+function chooseBranch(event: Event, sequence: number, from: BranchPoint['from']) {
+  branchTrigger = event.currentTarget as HTMLElement
+  branchPoint.value = { sequence, from }
+  branching.value = true
+}
+
+function closeBranch(event: Event) {
+  event.preventDefault()
+  if (branchTrigger?.isConnected) branchTrigger.focus()
+  else scroller.value?.focus()
+  branchTrigger = null
+}
+
 const title = computed(() => {
   const listed = conversations.titleOf(address)
   if (listed !== null) return listed
@@ -173,17 +210,19 @@ watch(
         </p>
         <div
           v-for="message in messages"
-          :id="message.anchor"
+          :id="message.answer_at === undefined ? message.anchor : undefined"
           :key="message.sequence"
-          :tabindex="message.anchor ? -1 : undefined"
+          :tabindex="message.anchor && message.answer_at === undefined ? -1 : undefined"
           class="grid scroll-mt-5 grid-cols-1 gap-4"
           :class="
             message.anchor &&
+            message.answer_at === undefined &&
             route.hash === `#${message.anchor}` &&
             'relative -mx-3 rounded-lg bg-selected px-3 py-2 before:absolute before:inset-y-0 before:left-0 before:w-0.75 before:bg-lead'
           "
         >
           <article
+            v-if="message.copied_answer === undefined || message.text || message.copied_attachment"
             :id="String(message.sequence)"
             tabindex="-1"
             :aria-current="route.hash === `#${message.sequence}` ? 'location' : undefined"
@@ -197,58 +236,101 @@ watch(
                 class="max-w-prose wrap-anywhere whitespace-pre-wrap"
                 v-text="message.text"
               />
+              <p v-if="message.copied_attachment" class="text-sm text-muted">
+                {{ t('chat.copiedAttachment') }}
+              </p>
               <FileLinks
                 v-if="message.files.length > 0"
                 :label="t('chat.messageFiles')"
                 :address="address"
                 :files="message.files"
               />
-              <p v-if="!message.turn" class="text-sm text-muted">{{ note(message) }}</p>
-              <div v-if="message.waiting" class="flex flex-wrap gap-1">
+              <p
+                v-if="!message.turn && message.copied_answer === undefined"
+                class="text-sm text-muted"
+              >
+                {{ note(message) }}
+              </p>
+              <div
+                v-if="message.canBranch || (message.waiting && message.copied_answer === undefined)"
+                class="flex flex-wrap gap-1"
+              >
                 <UButton
+                  v-if="message.canBranch"
                   color="neutral"
                   variant="ghost"
                   size="sm"
-                  :disabled="chat.busy !== null"
-                  @click="chat.cancel(message.sequence)"
+                  icon="i-lucide-git-branch"
+                  @click="chooseBranch($event, message.sequence, 'user')"
                 >
-                  {{ t('chat.cancelMessage') }}
+                  {{ t('chat.branchMessage') }}
                 </UButton>
-                <UButton
-                  v-for="(_, direction) in message.moves"
-                  :key="direction"
-                  color="neutral"
-                  variant="ghost"
-                  size="sm"
-                  :disabled="chat.busy !== null"
-                  @click="chat.move(message.sequence, direction)"
-                >
-                  {{ direction === 'up' ? t('chat.moveUp') : t('chat.moveDown') }}
-                </UButton>
+                <template v-if="message.waiting && message.copied_answer === undefined">
+                  <UButton
+                    color="neutral"
+                    variant="ghost"
+                    size="sm"
+                    :disabled="chat.busy !== null"
+                    @click="chat.cancel(message.sequence)"
+                  >
+                    {{ t('chat.cancelMessage') }}
+                  </UButton>
+                  <UButton
+                    v-for="(_, direction) in message.moves"
+                    :key="direction"
+                    color="neutral"
+                    variant="ghost"
+                    size="sm"
+                    :disabled="chat.busy !== null"
+                    @click="chat.move(message.sequence, direction)"
+                  >
+                    {{ direction === 'up' ? t('chat.moveUp') : t('chat.moveDown') }}
+                  </UButton>
+                </template>
               </div>
             </div>
           </article>
           <div
-            v-if="message.turn || message.given.length > 0"
-            class="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3"
+            v-for="reply in replies.get(message.sequence)"
+            :id="reply.answer_at === undefined ? undefined : reply.anchor"
+            :key="reply.sequence"
+            :tabindex="reply.answer_at === undefined ? undefined : -1"
+            class="grid scroll-mt-5 grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3"
+            :class="
+              reply.answer_at !== undefined &&
+              route.hash === `#${reply.anchor}` &&
+              'relative -mx-3 rounded-lg bg-selected px-3 py-2 before:absolute before:inset-y-0 before:left-0 before:w-0.75 before:bg-lead'
+            "
           >
             <FaceMark :name="agent" size="sm" />
             <div class="grid min-w-0 grid-cols-1 gap-2">
               <p class="flex min-h-7 items-center font-semibold text-highlighted">{{ agent }}</p>
               <TurnView
-                v-if="message.turn"
-                :turn="message.turn"
-                :model="message.turn === chat.liveTurn ? chat.conversation?.model : null"
-                :live-text="message.turn.turn_id === chat.liveTurn?.turn_id ? chat.liveText : ''"
-                :past="past?.has(message.turn.turn_id)"
+                v-if="reply.turn"
+                :turn="reply.turn"
+                :model="reply.turn === chat.liveTurn ? chat.conversation?.model : null"
+                :live-text="reply.turn.turn_id === chat.liveTurn?.turn_id ? chat.liveText : ''"
+                :past="past?.has(reply.turn.turn_id)"
                 :team="address.team"
               />
+              <AnswerText v-else-if="reply.copied_answer != null" :answer="reply.copied_answer" />
               <FileLinks
-                v-if="message.given.length > 0"
+                v-if="reply.given.length > 0"
                 :label="t('chat.agentFiles')"
                 :address="address"
-                :files="message.given"
+                :files="reply.given"
               />
+              <div v-if="reply.copied_answer != null || reply.turn?.state === 'done'">
+                <UButton
+                  color="neutral"
+                  variant="ghost"
+                  size="sm"
+                  icon="i-lucide-git-branch"
+                  @click="chooseBranch($event, reply.sequence, 'assistant')"
+                >
+                  {{ t('chat.branchReply') }}
+                </UButton>
+              </div>
             </div>
           </div>
         </div>
@@ -272,5 +354,12 @@ watch(
         </MessageBox>
       </div>
     </footer>
+    <BranchConversation
+      v-if="branchPoint"
+      v-model:open="branching"
+      :address="address"
+      :point="branchPoint"
+      @closed="closeBranch"
+    />
   </PageFrame>
 </template>

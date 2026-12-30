@@ -243,6 +243,17 @@ fn other_operation(of: Operation) -> Nil {
     _, "/api/v1/people" <> _ -> openapi_people_calls.people_operation(of)
     Delete, "/api/v1/sessions/{name}/content" ->
       openapi_personal_calls.own_erasure(of)
+    Post, "/api/v1/sessions/{name}/branch" -> {
+      use database <- support.with_database
+      let context = support.hub(database, None)
+      let root = "/api/v1/sessions/"
+      openapi_conversation_calls.branch(
+        of,
+        context,
+        root <> support.fresh("branch"),
+        root <> "missing-branch",
+      )
+    }
     Post, "/api/v1/session-search"
     | Get, "/api/v1/sessions"
     | Delete, "/api/v1/sessions/{name}"

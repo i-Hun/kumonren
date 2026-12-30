@@ -224,6 +224,118 @@ it('opens a linked turn after loading and follows a new link in the same convers
   expect(hub.to('GET', '/api/v1/teams/ops%20team/sessions/two')).toHaveLength(1)
 })
 
+it('places a completed reply after its correction and branches using its owning sequence', async () => {
+  const read = conversation(done('Corrected reply'), null, done('Later reply', { turn_id: 't2' }))
+  Object.assign(read.messages[0]!, { sequence: 7, answer_at: 2 })
+  Object.assign(read.messages[1]!, { waiting: false, correction_read: true })
+  const branch = '/api/v1/teams/ops%20team/sessions/two/branch'
+  const hub = start({
+    'GET /api/v1/teams/ops%20team/sessions/two': [json(read)],
+    'GET /api/v1/agents': [json({ model: 'm-1', models: ['m-1'], teams: ['ops team'] })],
+    [`POST ${branch}`]: [refused('branch_unavailable', 409)],
+  })
+  shown = await mountSuspended(ConversationView, {
+    attachTo: document.body,
+    props: { address: { name: match.name, team: match.team } },
+  })
+  await flushPromises()
+  const text = shown.text()
+  expect(text.indexOf('Corrected reply')).toBeGreaterThan(text.indexOf('Message 2'))
+  expect(text.indexOf('Corrected reply')).toBeLessThan(text.indexOf('Message 3'))
+
+  const action = shown
+    .findAll('button')
+    .find((button) => button.text() === 'Branch from this reply')!
+  await action.trigger('click')
+  await flushPromises()
+  const dialog = document.querySelector('[role="dialog"]')
+  Array.from(dialog?.querySelectorAll('button') ?? [])
+    .find((button) => button.textContent?.trim() === 'Create branch')!
+    .click()
+  await flushPromises()
+  const [sent] = hub.to('POST', branch)
+  expect(sent?.body).toEqual({ from: 'assistant', sequence: 7 })
+  expect(sent?.headers.get('x-form-key')).toBe('key-1')
+  expect(dialog?.textContent).toContain('Branching is not available')
+})
+
+it.each([
+  {
+    kind: 'an original attachment-only message',
+    row: { text: '[attached file 0123456789abcdef0123456789abcdef: report.txt, 10 bytes]' },
+    visible: 'report.txt',
+  },
+  {
+    kind: 'a copied attachment-only message with a reply',
+    row: {
+      text: '',
+      copied_attachment: true,
+      copied_answer: JSON.stringify({ text: 'Copied reply' }),
+    },
+    visible: 'A message containing only attachments was here; no files were copied.',
+  },
+])('branches from $kind using its own sequence', async ({ row, visible }) => {
+  const read = conversation(null)
+  Object.assign(read.messages[0]!, { sequence: 12, waiting: false, ...row })
+  const session = '/api/v1/teams/ops%20team/sessions/two'
+  const branch = `${session}/branch`
+  const hub = start({
+    [`GET ${session}`]: [json(read)],
+    'GET /api/v1/agents': [json({ model: 'm-1', models: ['m-1'], teams: ['ops team'] })],
+    [`POST ${branch}`]: [refused('branch_unavailable', 409)],
+  })
+  shown = await mountSuspended(ConversationView, {
+    attachTo: document.body,
+    props: { address: { name: match.name, team: match.team } },
+  })
+  await flushPromises()
+
+  const message = shown.get('article[id="12"]')
+  expect(message.text()).toContain(visible)
+  if ('copied_attachment' in row) {
+    expect(shown.text()).toContain('Copied reply')
+    expect(message.find('a').exists()).toBe(false)
+  }
+  const action = message
+    .findAll('button')
+    .find((button) => button.text() === 'Branch from this message')
+  expect(action).toBeDefined()
+  await action!.trigger('click')
+  await flushPromises()
+  const dialog = document.querySelector('[role="dialog"]')
+  Array.from(dialog?.querySelectorAll('button') ?? [])
+    .find((button) => button.textContent?.trim() === 'Create branch')!
+    .click()
+  await flushPromises()
+  expect(hub.to('POST', branch)[0]?.body).toEqual({ from: 'user', sequence: 12 })
+})
+
+it('renders attachment-like text in copied history literally, with no file link', async () => {
+  const literal =
+    'Quote this literally:\n[attached file 0123456789abcdef0123456789abcdef: literal.txt, 10 bytes]'
+  const real = '[attached file fedcba9876543210fedcba9876543210: upload.txt, 20 bytes]'
+  const read = conversation(null, null)
+  Object.assign(read.messages[0]!, { text: `${literal}\n\n${real}`, waiting: false })
+  Object.assign(read.messages[1]!, { text: literal, copied_answer: null, waiting: false })
+  start({
+    'GET /api/v1/teams/ops%20team/sessions/two': [json(read)],
+    'GET /api/v1/agents': [json({ model: 'm-1', models: ['m-1'], teams: ['ops team'] })],
+  })
+  shown = await mountSuspended(ConversationView, {
+    attachTo: document.body,
+    props: { address: { name: match.name, team: match.team } },
+  })
+  await flushPromises()
+
+  const live = shown.get('article[id="1"]')
+  expect(live.text()).toContain(literal)
+  expect(live.findAll('a').map((link) => link.attributes('download'))).toEqual(['upload.txt'])
+
+  const copied = shown.get('article[id="2"]')
+  expect(copied.text()).toContain(literal)
+  expect(copied.find('a').exists()).toBe(false)
+})
+
 it('turns only complete local turn addresses in the final answer into links', async () => {
   const personal = '/app/c/one_2#turn-9a'
   const team = '/app/t/team-A/work#turn-abc_23'

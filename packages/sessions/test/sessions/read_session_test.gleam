@@ -26,6 +26,9 @@ pub fn entries_come_back_in_order_test() -> Nil {
       correction: None,
       waiting: True,
       undone: False,
+      copied: None,
+      copied_attachment: False,
+      answer_at: None,
     ),
     domain.Entry(
       sequence: 2,
@@ -34,6 +37,9 @@ pub fn entries_come_back_in_order_test() -> Nil {
       correction: None,
       waiting: False,
       undone: False,
+      copied: None,
+      copied_attachment: False,
+      answer_at: None,
     ),
   ]
   let seen = fn(request) {

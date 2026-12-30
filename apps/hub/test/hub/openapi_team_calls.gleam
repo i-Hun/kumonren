@@ -53,6 +53,13 @@ pub fn team_operation(of: Operation) -> Nil {
     Post, "/api/v1/teams/{team}/sessions/{name}/messages" ->
       send_message(of, team)
     Get, "/api/v1/teams/{team}/sessions/{name}" -> read_session(of, team)
+    Post, "/api/v1/teams/{team}/sessions/{name}/branch" ->
+      conversation_calls.branch(
+        of,
+        context,
+        team.root <> support.fresh("branch"),
+        team.foreign <> "branch",
+      )
     Delete, "/api/v1/teams/{team}/sessions/{name}/messages/{sequence}"
     | Put, "/api/v1/teams/{team}/sessions/{name}/queue"
     | Put, "/api/v1/teams/{team}/sessions/{name}/settings"

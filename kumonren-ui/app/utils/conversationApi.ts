@@ -78,6 +78,28 @@ export function sendMessage(
       )
 }
 
+export type BranchPoint = components['schemas']['ConversationBranch']
+
+/** Starts a new conversation in the same scope, without sending a message. */
+export function branchConversation(
+  hub: Hub,
+  { team, name }: Address,
+  body: BranchPoint,
+  key: string,
+): Promise<Outcome<{ name: string }>> {
+  const header = { 'idempotency-key': key }
+  return team === null
+    ? outcome(
+        hub.POST('/api/v1/sessions/{name}/branch', { params: { path: { name }, header }, body }),
+      )
+    : outcome(
+        hub.POST('/api/v1/teams/{team}/sessions/{name}/branch', {
+          params: { path: { team, name }, header },
+          body,
+        }),
+      )
+}
+
 /** Takes the last message and its answer back; the reply has its text and files. */
 export function undoExchange(
   hub: Hub,

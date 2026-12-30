@@ -2012,6 +2012,28 @@
         }
       }
     },
+    "/api/v1/sessions/{name}/branch": {
+      "post": {
+        "summary": "Start a new conversation with the same agent through the selected message or reply.",
+        "description": "The source remains unchanged. The same idempotency key and cutoff return the same branch. Branching does not rewind sandbox files or copy approvals, activity or costs.",
+        "security": [{"session": [], "formKey": []}, {"localSession": [], "formKey": []}],
+        "parameters": [{"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/IdempotencyKey"}],
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ConversationBranch"}}}},
+        "responses": {
+          "201": {"$ref": "#/components/responses/ConversationBranched"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/ConversationBranchForbidden"},
+          "404": {"$ref": "#/components/responses/ConversationBranchMissing"},
+          "409": {"$ref": "#/components/responses/ConversationBranchConflict"},
+          "413": {"$ref": "#/components/responses/TooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedType"},
+          "422": {"$ref": "#/components/responses/InvalidConversationBranch"},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/v1/sessions/{name}/undo": {
       "post": {
         "summary": "Take back the last message with its answer. The agent no longer sees them; the transcript keeps them. The same key takes back once.",
@@ -2383,6 +2405,28 @@
           "413": {"$ref": "#/components/responses/TooLarge"},
           "415": {"$ref": "#/components/responses/UnsupportedType"},
           "422": {"description": "invalid_body, invalid_session_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "invalid_session_id"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/teams/{team}/sessions/{name}/branch": {
+      "post": {
+        "summary": "Start a new conversation with the same team agent through the selected message or reply.",
+        "description": "The source remains unchanged. The same idempotency key and cutoff return the same branch. Branching does not rewind sandbox files or copy approvals, activity or costs.",
+        "security": [{"session": [], "formKey": []}, {"localSession": [], "formKey": []}],
+        "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/IdempotencyKey"}],
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ConversationBranch"}}}},
+        "responses": {
+          "201": {"$ref": "#/components/responses/ConversationBranched"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/ConversationBranchForbidden"},
+          "404": {"$ref": "#/components/responses/ConversationBranchMissing"},
+          "409": {"$ref": "#/components/responses/ConversationBranchConflict"},
+          "413": {"$ref": "#/components/responses/TooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedType"},
+          "422": {"$ref": "#/components/responses/InvalidConversationBranch"},
           "500": {"$ref": "#/components/responses/Failure"},
           "503": {"$ref": "#/components/responses/Unavailable"}
         }
@@ -6375,6 +6419,7 @@
       "machine": {"type": "http", "scheme": "bearer", "description": "The credential issued to one registered machine. It grants no access to a person's session."},
       "session": {"type": "apiKey", "in": "cookie", "name": "__Host-kumonren", "description": "The session of a browser, where a company signs in."},
       "localSession": {"type": "apiKey", "in": "cookie", "name": "kumonren", "description": "The session of a browser of the local user."},
+      "formKey": {"type": "apiKey", "in": "header", "name": "x-form-key", "description": "The form key accompanying the signed-in browser session."},
       "programKey": {"type": "http", "scheme": "bearer", "description": "The secret of a key of a person or of a team, for a program."}
     },
     "parameters": {
@@ -6446,6 +6491,11 @@
       "InvalidQuarantineChange": {"description": "Invalid target, reason or revision.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_agent", "invalid_body"]}}, "additionalProperties": false}}}},
       "Changed": {"description": "Stored.", "content": {"application/json": {"schema": {"type": "object", "properties": {}, "additionalProperties": false}}}},
       "OtherModel": {"description": "other_model: the conversation already has a different model. Use PUT on the conversation’s settings to change it between turns.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["other_model"]}}, "additionalProperties": false}}}},
+      "ConversationBranched": {"description": "The new conversation in the source scope.", "content": {"application/json": {"schema": {"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}}, "additionalProperties": false}}}},
+      "ConversationBranchForbidden": {"description": "browser_required, invalid_form_key", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["browser_required", "invalid_form_key"]}}, "additionalProperties": false}}}},
+      "ConversationBranchMissing": {"description": "unknown_session, unknown_message", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session", "unknown_message"]}}, "additionalProperties": false}}}},
+      "ConversationBranchConflict": {"description": "The key was used for another cutoff, or the source protection class cannot be branched.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["idempotency_key_reused", "branch_unavailable"]}}, "additionalProperties": false}}}},
+      "InvalidConversationBranch": {"description": "invalid_body, invalid_session_id, invalid_idempotency_key", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "invalid_session_id", "invalid_idempotency_key"]}}, "additionalProperties": false}}}},
       "Unauthorized": {"description": "unauthorized, key_expired, key_revoked, person_not_active, not_for_keys", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unauthorized", "key_expired", "key_revoked", "person_not_active", "not_for_keys"]}}, "additionalProperties": false}}}},
       "HostListHidden": {"description": "Unknown team or not an administrator.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_team"]}}, "additionalProperties": false}}}},
       "HostListConflict": {"description": "No explicit list or the event does not identify this denied host.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["host_list_conflict"]}}, "additionalProperties": false}}}},
@@ -6921,7 +6971,8 @@
       "Models": {"type": "array", "description": "The models that answered in the turn, each once.", "items": {"type": "string"}},
       "Steps": {"type": "array", "description": "What the agent did, in order. A long text is cut and says so.", "items": {"$ref": "#/components/schemas/Step"}},
       "Step": {"oneOf": [{"type": "object", "required": ["kind", "model", "outcome", "spare"], "properties": {"kind": {"type": "string", "enum": ["model_call"]}, "model": {"type": "string"}, "outcome": {"type": "string", "enum": ["answered", "not_yet", "unknown", "not_sent"]}, "spare": {"type": "boolean", "description": "Whether it was asked in place of the model of the turn: the spare, or another model of a chain."}}, "additionalProperties": false}, {"type": "object", "required": ["kind", "name", "arguments", "outcome", "result"], "properties": {"kind": {"type": "string", "enum": ["tool_call"]}, "name": {"type": "string"}, "arguments": {"type": "string"}, "outcome": {"type": "string", "enum": ["returned", "started", "not_yet", "held", "unknown", "none"]}, "result": {"type": ["string", "null"]}, "suggestion": {"type": "object", "description": "A skill that the agent offers. Nothing of it is saved; a person keeps it with the requests about skills.", "required": ["name", "description", "skill_md"], "properties": {"name": {"type": "string"}, "description": {"type": "string"}, "skill_md": {"type": "string", "description": "SKILL.md, not cut."}}, "additionalProperties": false}}, "additionalProperties": false}, {"type": "object", "required": ["kind", "name"], "properties": {"kind": {"type": "string", "enum": ["document_read"]}, "name": {"type": "string"}}, "additionalProperties": false}, {"type": "object", "required": ["kind", "event", "tool", "person"], "properties": {"kind": {"type": "string", "enum": ["approval"]}, "event": {"type": "string", "enum": ["asked", "approved", "denied", "used", "cancelled"]}, "tool": {"type": "string"}, "person": {"type": ["string", "null"]}}, "additionalProperties": false}]},
-      "Message": {"type": "object", "required": ["sequence", "text", "waiting", "undone", "cancelled", "correction_read", "turn"], "properties": {"undone": {"type": "boolean", "description": "The message and its answer were taken back with undo or retry."}, "sequence": {"type": "integer", "description": "Stable message identifier. The order in the messages array, not this number, gives conversation order."}, "text": {"type": "string"}, "correction_read": {"type": ["boolean", "null"], "description": "True for a recorded correction, false for an unread correction, null otherwise (including cancelled messages)."}, "turn": {"$ref": "#/components/schemas/Turn"}, "waiting": {"type": "boolean", "description": "The message can still be cancelled or moved. An unread correction already offered to the engine is not waiting."}, "cancelled": {"type": "boolean", "description": "The message was cancelled and has no turn."}}, "additionalProperties": false},
+      "ConversationBranch": {"type": "object", "required": ["sequence", "from"], "properties": {"sequence": {"type": "integer", "minimum": 1, "description": "Sequence of the selected message, or of the row owning the selected reply even when it is displayed below a correction."}, "from": {"type": "string", "enum": ["user", "assistant"], "description": "Inclusive cutoff. A message cutoff omits its reply; a reply cutoff includes it."}}, "additionalProperties": false},
+      "Message": {"type": "object", "required": ["sequence", "text", "waiting", "undone", "cancelled", "correction_read", "turn"], "properties": {"undone": {"type": "boolean", "description": "The message and its answer were taken back with undo or retry."}, "sequence": {"type": "integer", "description": "Stable message identifier. The order in the messages array, not this number, gives conversation order."}, "text": {"type": "string"}, "copied_answer": {"type": ["string", "null"], "description": "Present only on immutable copied history in a branch, where turn is null. Null means a user message without a copied reply; empty text with a reply and without copied_attachment is a reply-only row."}, "copied_attachment": {"type": "boolean", "enum": [true], "description": "Present only on a copied user message that originally contained only attachments. Text is empty, no file metadata or contents are copied, and the row may also carry a copied answer."}, "answer_at": {"type": "integer", "minimum": 1, "description": "On a completed live turn, display the reply after the recorded correction row with this sequence and before later messages. To branch from the reply, send the owning row's sequence instead."}, "correction_read": {"type": ["boolean", "null"], "description": "True for a recorded correction, false for an unread correction, null otherwise (including cancelled messages)."}, "turn": {"$ref": "#/components/schemas/Turn"}, "waiting": {"type": "boolean", "description": "The message can still be cancelled or moved. An unread correction already offered to the engine is not waiting."}, "cancelled": {"type": "boolean", "description": "The message was cancelled and has no turn."}}, "additionalProperties": false},
       "File": {"type": "object", "required": ["id", "name", "bytes", "turn_id"], "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "bytes": {"type": "integer"}, "turn_id": {"type": ["string", "null"], "description": "The turn whose agent gave the file. Null when the person attached it."}}, "additionalProperties": false},
       "TurnEvent": {"type": "object", "required": ["sequence", "turn_id", "kind", "facts", "created_at"], "properties": {"sequence": {"type": "integer"}, "turn_id": {"type": "string"}, "kind": {"type": "string", "description": "Read the conversation again on turn.stalled, turn.recovering, turn.progressed or turn.paused. Recovery keeps the warning until progress, a pause replaces it with the reason, and progress or the end of the turn clears it."}, "facts": {"type": "object", "description": "Numbers and codes by name, by kind of the event."}, "created_at": {"type": "string", "description": "RFC 3339, UTC"}, "text": {"type": ["string", "null"], "description": "Only of a part of a reply; null when the text was deleted."}}, "additionalProperties": false},
       "BoardTask": {"type": "object", "required": ["id", "title", "status", "assignee", "assignment", "review_required", "revision", "waits_for", "block", "comment_count", "model", "model_source", "priority"], "properties": {"body": {"type": "string", "description": "Always in a list."}, "priority": {"type": "string", "enum": ["low", "normal", "high", "urgent"], "description": "A higher one starts first."}, "id": {"type": "string"}, "title": {"type": "string"}, "status": {"type": "string", "enum": ["todo", "ready", "running", "blocked", "review", "done", "cancelled"]}, "assignee": {"type": ["string", "null"], "description": "The agent (\"agent\"), a person, nobody, or a personal idea (\"draft\")."}, "assignment": {"type": "integer", "description": "How many times the assignee changed."}, "review_required": {"type": "boolean", "description": "Whether finishing the task sends it to review instead of done."}, "revision": {"type": "integer", "description": "The number of the latest attempt."}, "waits_for_person": {"type": "boolean", "description": "In the board list and the read of one task: the agent of the task waits for an approval or an answer."}, "asks": {"type": ["string", "null"], "enum": ["approval", "question", null], "description": "With waits_for_person: what the agent asks."}, "waits_for": {"type": "array", "items": {"type": "string"}}, "block": {"oneOf": [{"type": "object", "required": ["reason", "note", "code"], "properties": {"reason": {"type": "string", "enum": ["needs_input", "no_access", "transient"]}, "note": {"type": "string"}, "code": {"type": ["string", "null"], "enum": ["model_not_selected", "model_unavailable", "model_no_answer", "agent_needs_input", "run_stopped", "conversation_used", "conversation_not_opened", "conversation_deleted", "failed_after_actions", "restored", "agent_quarantined", "card_files_not_copied", "review_deadline", "review_budget", "review_unauthorized", "review_attempt_limit", "review_repeated_failure", "review_missing_agent_submission", "review_missing_submission", "review_agent_quarantined", "review_conversation_owned", "review_missing_reviewer", "review_invalid_evidence", "review_missing_answer", "review_missing_reviewer_turn", "review_missing_verification", "review_missing_evidence", "review_missing_worker_turn", "review_conversation_used", "review_model_unavailable", "review_stopped", "review_reviewer_failed", "review_reviewer_unavailable", "review_stale_pin", "review_stale_revision", "review_too_long", "review_self", "review_model_not_selected", null], "description": "Which of its own notices the hub wrote as the note. Null for written words."}}, "additionalProperties": false}, {"type": "null"}]}, "comment_count": {"type": "integer"}, "model": {"type": ["string", "null"], "description": "The effective model. An attempt keeps the model it started with."}, "model_source": {"$ref": "#/components/schemas/TaskModelSource"}}, "additionalProperties": false},
