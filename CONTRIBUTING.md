@@ -25,7 +25,7 @@ Ask first before you change `.github/`, the rules in `scripts/` or an applied mi
 
 Push to your fork under your own identity. Maintainers apply accepted changes to a checked branch. The [history workflow](.github/workflows/public-history.yml) checks incoming commits.
 
-Maintainers run `scripts/checked-push.sh` from the root. Both `origin` URLs must be `https://github.com/i-Hun/kumonren` (optional `.git`), without redirects. The wrapper refuses updates to `main`, force pushes and deletions. Checked commits require `Oleg Nagornyy <nagornyy.o@gmail.com>` as author and committer, with one exception: a two-parent merge with the exact committer `GitHub <noreply@github.com>` requires the author email `nagornyy.o@gmail.com` but allows any author display name. This checks metadata, not signatures or authenticity. The bans on AI attribution and reserved private paths still apply.
+Maintainers run `scripts/checked-push.sh` from the root. Both `origin` URLs must be `https://github.com/i-Hun/kumonren` (optional `.git`), without redirects. The wrapper refuses updates to `main`, force pushes and deletions. Checked commits require the name `Oleg Nagornyy` with `nagornyy.o@gmail.com` or `i.hun@ya.ru` as author and committer, with one exception: a two-parent merge with the exact committer `GitHub <noreply@github.com>` requires either author email but allows any author display name. This checks metadata, not signatures or authenticity. The bans on AI attribution and reserved private paths still apply.
 
 Verify the initial public commit independently. Replace the placeholder with its full lowercase SHA:
 

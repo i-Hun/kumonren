@@ -8,8 +8,8 @@ import sys
 import unicodedata
 
 
-OWNER_EMAIL = b"nagornyy.o@gmail.com"
-IDENTITY = b"Oleg Nagornyy <" + OWNER_EMAIL + b">"
+OWNER_EMAILS = (b"nagornyy.o@gmail.com", b"i.hun@ya.ru")
+IDENTITIES = tuple(b"Oleg Nagornyy <" + email + b">" for email in OWNER_EMAILS)
 GITHUB_COMMITTER = b"GitHub <noreply@github.com>"
 OID = re.compile(rb"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 
@@ -151,12 +151,12 @@ def check_commit(oid, base, parent_count):
     github_merge = parent_count == 2 and committer == GITHUB_COMMITTER
     if github_merge:
         name, _, email = author.partition(b"<")
-        valid_author = name.endswith(b" ") and email == OWNER_EMAIL + b">"
+        valid_author = name.endswith(b" ") and email[-1:] == b">" and email[:-1] in OWNER_EMAILS
     else:
-        valid_author = author == IDENTITY
+        valid_author = author in IDENTITIES
     if not valid_author:
         raise Rejected(f"{oid}: incorrect author identity")
-    if not github_merge and committer != IDENTITY:
+    if not github_merge and committer not in IDENTITIES:
         raise Rejected(f"{oid}: incorrect committer identity")
     try:
         encoding = fields.get(b"encoding", [b"utf-8"])[0].decode("ascii")

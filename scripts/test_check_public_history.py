@@ -13,6 +13,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 SCANNER = ROOT / "scripts/check_public_history.py"
 OWNER = ("Oleg Nagornyy", "nagornyy.o@gmail.com")
+OWNER_ALTERNATE = ("Oleg Nagornyy", "i.hun@ya.ru")
 GITHUB = ("GitHub", "noreply@github.com")
 
 
@@ -88,6 +89,20 @@ class PublicHistoryTest(GitFixture):
         base = self.commit()
         head = self.commit(base, committer=("oleg Nagornyy", OWNER[1]))
         self.rejects("committer identity", "--base", base, "--head", head)
+
+    def test_accepts_alternate_owner_email(self):
+        base = self.commit()
+        head = self.commit(base, author=OWNER_ALTERNATE, committer=OWNER_ALTERNATE)
+        self.passes("--base", base, "--head", head)
+        merge = self.commit(base, head, author=("i-Hun", OWNER_ALTERNATE[1]), committer=GITHUB)
+        self.passes("--base", base, "--head", merge)
+
+    def test_rejects_other_name_on_ordinary_commit(self):
+        base = self.commit()
+        for email in (OWNER[1], OWNER_ALTERNATE[1]):
+            with self.subTest(email=email):
+                head = self.commit(base, author=("Web Author", email))
+                self.rejects("author identity", "--base", base, "--head", head)
 
     def test_accepts_two_parent_github_merge(self):
         base = self.commit()
