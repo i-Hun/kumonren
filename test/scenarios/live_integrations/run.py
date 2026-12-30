@@ -106,7 +106,9 @@ CASES = (
 def git(checkout, *args):
     # Do not inherit credentials, alternate Git directories/indexes or Git config overrides.
     return subprocess.run(
-        ["git", "--no-replace-objects", "--no-optional-locks", "-c", "core.fsmonitor=false", *args],
+        ["git", "--no-replace-objects", "--no-optional-locks",
+         f"--git-dir={checkout / '.git'}", f"--work-tree={checkout}",
+         "-c", "core.fsmonitor=false", "-c", "core.filemode=true", *args],
         cwd=checkout,
         env={"PATH": os.environ.get("PATH", os.defpath),
              "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
@@ -117,6 +119,12 @@ def git(checkout, *args):
 
 
 def head_at(checkout):
+    top = git(checkout, "rev-parse", "--show-toplevel")
+    if top.returncode != 0:
+        return None
+    root = Path(os.fsdecode(top.stdout.removesuffix(b"\n")))
+    if not root.is_absolute() or root.resolve() != checkout:
+        return None
     head = git(checkout, "rev-parse", "--verify", "HEAD^{commit}")
     value = head.stdout.removesuffix(b"\n")
     if head.returncode == 0 and SHA.fullmatch(value):
@@ -163,7 +171,7 @@ def choose(prompt, choices):
         print("Invalid choice. Use one of the displayed options.", file=sys.stderr)
 
 
-def main(argv=None, *, checkout=Path(__file__).resolve().parent):
+def main(argv=None, *, checkout=Path(__file__).resolve().parents[3]):
     match sys.argv[1:] if argv is None else argv:
         case ["--preflight"]:
             requested = None
@@ -176,6 +184,7 @@ def main(argv=None, *, checkout=Path(__file__).resolve().parent):
     checks = [{"case": case, "status": "NOT_RUN"} for case, _ in CASES]
     commit, authorization = None, "unverified"
     try:
+        checkout = Path(checkout).resolve()
         commit = head_at(checkout)
         if commit is None:
             reason = "CHECKOUT_UNAVAILABLE"

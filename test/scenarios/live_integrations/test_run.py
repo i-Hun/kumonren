@@ -74,11 +74,11 @@ class RunnerTest(unittest.TestCase):
         ])
         self.assertEqual(datetime.fromisoformat(report["timestamp"]).utcoffset(), timedelta(0))
 
-    def assert_rejected(self, result, reason, prompts=0):
+    def assert_rejected(self, result, reason, prompts=0, *, checkout_available=True):
         code, report, _, count = result
         self.assertNotEqual(code, 0)
         self.assertEqual(report["evidence_mode"], "operator-observed")
-        self.assertEqual(report["commit"], self.sha)
+        self.assertEqual(report["commit"], self.sha if checkout_available else None)
         self.assertEqual(report["authorization"], "unverified")
         self.assertEqual(report["reason"], reason)
         self.assert_matrix(report, *(["NOT_RUN"] * len(CASES)))
@@ -128,6 +128,38 @@ class RunnerTest(unittest.TestCase):
                 self.assert_rejected(result, "DIRTY_CHECKOUT")
                 for canary in ("tracked.txt", "private-canary"):
                     self.assertNotIn(canary, json.dumps(result[1]) + result[2])
+
+    def test_live_rejects_dirty_checkout_with_redirected_worktree(self):
+        with tempfile.TemporaryDirectory() as directory:
+            pristine = Path(directory)
+            (pristine / self.file.name).write_bytes(self.file.read_bytes())
+            self.git("config", "core.worktree", str(pristine))
+            self.file.write_text("changed\n", encoding="utf-8")
+            self.assertEqual(self.git("status", "--porcelain=v1"), "")
+
+            self.assert_rejected(self.live(), "DIRTY_CHECKOUT")
+
+    @unittest.skipUnless(os.name == "posix", "requires POSIX executable bits")
+    def test_live_rejects_executable_bit_change_with_filemode_disabled(self):
+        self.git("config", "core.filemode", "false")
+        self.file.chmod(self.file.stat().st_mode | 0o100)
+
+        self.assert_rejected(self.live(), "DIRTY_CHECKOUT")
+
+    def test_live_checks_linked_worktree(self):
+        linked = self.checkout / "linked"
+        self.git("worktree", "add", "--quiet", "--detach", str(linked), self.sha)
+        self.checkout = linked
+        self.assert_rejected(self.live(("decline",)), "SCOPE_DECLINED", prompts=1)
+
+        (linked / self.file.name).write_text("changed\n", encoding="utf-8")
+        self.assert_rejected(self.live(), "DIRTY_CHECKOUT")
+
+    def test_live_does_not_discover_repo_above_checkout(self):
+        self.checkout = self.checkout / "nested"
+        self.checkout.mkdir()
+
+        self.assert_rejected(self.live(), "CHECKOUT_UNAVAILABLE", checkout_available=False)
 
     def test_live_rejects_checkout_clean_only_with_replacement(self):
         self.file.write_text("replacement fixture\n", encoding="utf-8")
