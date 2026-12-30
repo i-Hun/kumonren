@@ -27,10 +27,12 @@ hub_api() {
   curl -fsS -m 10 "$KUMONREN_URL/api/v1/sessions/$session$path" \
     -H "authorization: Bearer $KUMONREN_TOKEN" -H 'content-type: application/json' "$@"
 }
-ask() { # SESSION QUESTION
+ask() { # SESSION QUESTION [REQUEST_KEY]
+  local reply fresh
   session="$1-$id"
-  hub_api /messages -H "idempotency-key: $2-$id" -d "{\"text\":\"$2-$id\"}" |
-    jq -e '.replayed == false' >/dev/null
+  reply=$(hub_api /messages -H "idempotency-key: ${3:-$2}-$id" -d "{\"text\":\"$2-$id\"}")
+  fresh=$(jq -r '.replayed == false' <<<"$reply")
+  [[ $fresh == true ]] || fail 'message was not accepted as new' "$session: $reply"
 }
 latest() { hub_api '' | jq -ce '.messages[-1].turn'; }
 wait_turn() { # STATE DEADLINE
@@ -39,12 +41,15 @@ wait_turn() { # STATE DEADLINE
     turn=$(latest)
     state=$(jq -r .state <<<"$turn")
     [[ $state != "$1" ]] || return 0
-    [[ $state == running || $state == stopping ]] || fail "$session: $turn"
+    [[ $state == running || $state == stopping ]] ||
+      fail 'unexpected turn state' "$session: expected $1, got $turn"
     sleep 1
   done
-  fail "$session: timed out waiting for $1"
+  fail 'turn state timed out' "$session: timed out waiting for $1"
 }
-answered() {
-  wait_turn "done" "$((SECONDS + 150))"
-  jq -e --arg text "$1-$id" '(.answer | fromjson) == {text:$text}' <<<"$turn" >/dev/null || fail "$turn"
+answered() { # QUESTION [DEADLINE]
+  local matches
+  wait_turn "done" "${2:-$((SECONDS + 150))}"
+  matches=$(jq -r --arg text "$1-$id" 'try ((.answer | fromjson) == {text:$text}) catch false' <<<"$turn")
+  [[ $matches == true ]] || fail 'unexpected turn answer' "$session: expected $1-$id, got $turn"
 }
