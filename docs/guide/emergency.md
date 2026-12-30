@@ -35,7 +35,7 @@ If the only administrator is gone, no emergency account is needed: `hub administ
 
 ## Auditors
 
-An administrator names an auditor on `/app/people`, or a group of the company directory does. An auditor reads how the company is managed and changes nothing; conversations, memory and boards stay closed, as for an administrator. An older hub does not know the role and refuses every request of a person who has it, so take it away before you go back to an older version.
+An administrator names an auditor on `/app/people`, or a group of the company directory does. An auditor reads how the company is managed and changes nothing; conversations, memory and boards stay closed, as for an administrator. An older hub does not know the role: it refuses every request of a person who has it, so take it away before you go back to an older version. Taking it away does not make the earlier records readable: the older hub still cannot list role changes that name `auditor`.
 
 ## Check
 

@@ -113,6 +113,31 @@ pub fn what_is_left_of_a_retired_grant_opens_nothing_test() -> Nil {
   assert me(context, admin.cookie) == 200
 }
 
+/// Without the company sign-in a row of the recovery account is no session of
+/// the local user, although an ordinary one of theirs holds.
+pub fn a_left_over_row_opens_nothing_without_the_company_test() -> Nil {
+  use context, _, _ <- emergency_support.with_company
+  emergency_support.switch(context, True)
+  let old = emergency_support.entered(context)
+  refuse_tidying(context.database)
+  let off = emergency.switch(context.database, on: False, company: True)
+  allow_tidying(context.database)
+  let personal = Context(..context, company: None)
+  let as_person =
+    string.replace(old.cookie, emergency_support.cookie_name, "kumonren=")
+
+  assert result.is_ok(off)
+  assert sessions_of(context, people.local_user.id) == 1
+  assert me(personal, as_person) == 401
+  assert me(personal, old.cookie) == 401
+  assert me(personal, api_session_support.sign_in(personal).cookie) == 200
+  // The database is shared: later tests count the rows of the local user.
+  run(
+    context.database,
+    "delete from people.browser_session where person_id = 'local'",
+  )
+}
+
 /// The role is what ends the account: the sign-in of an administrator counts
 /// although the rows of its sessions stay.
 pub fn an_administrator_ends_it_although_its_rows_stay_test() -> Nil {
@@ -157,6 +182,41 @@ pub fn an_administrator_leaves_nothing_when_the_account_cannot_end_test() -> Nil
   assert in_a_terminal(context, subject).status == 200
   assert emergency.is_on(context) == Ok(False)
   assert sessions_of(context, bob) == before + 1
+  no_longer(context, bob)
+}
+
+/// The account is off and a role from before stays with the local user: the
+/// sign-in that cannot take it away hands out nothing, even where the row of
+/// its session cannot be deleted either.
+pub fn a_refused_sign_in_hands_out_no_session_test() -> Nil {
+  use context, _, _ <- emergency_support.with_company
+  let subject = api_session_support.fresh_subject()
+  let bob = an_administrator(context, subject)
+  emergency_support.left_over(context, bob)
+  refuse_withdrawals(context.database)
+  run(
+    context.database,
+    "create or replace function refuse_sign_out() returns trigger
+     language plpgsql as $$ begin raise exception 'refused'; end $$",
+  )
+  run(
+    context.database,
+    "create trigger refuse_sign_out before delete on people.browser_session
+     for each row when (old.person_id <> 'local')
+     execute function refuse_sign_out()",
+  )
+  let browser = api_session_support.through_provider(context, subject, "Bob")
+  let terminal = in_a_terminal(context, subject)
+  run(
+    context.database,
+    "drop trigger refuse_sign_out on people.browser_session",
+  )
+  run(context.database, "drop function refuse_sign_out()")
+  allow_withdrawals(context.database)
+
+  api_session_support.sign_in_failed(browser, "no_answer")
+  api_session_support.sign_in_failed(terminal, "no_answer")
+  assert in_a_terminal(context, subject).status == 200
   no_longer(context, bob)
 }
 

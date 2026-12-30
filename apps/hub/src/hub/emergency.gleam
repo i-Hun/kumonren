@@ -266,22 +266,25 @@ fn as_refusal(refusal: rights.Refusal) -> people.Refusal {
 
 /// Who vouches for the session of a browser. Nobody does for the local user, so
 /// at the hub of a company their session holds only under the grant that it
-/// began with: it is asked at every request.
+/// began with: it is asked at every request. Without a company such a session
+/// is none at all, whatever cookie carries it.
 pub fn provider(
   context: Context,
   emergency emergency: Bool,
   cookie cookie: String,
 ) -> Result(Option(people.Provider), people.Refusal) {
-  use <- bool.guard(!emergency, Ok(context.company))
-  use found <- result.try(granted(context))
-  case found {
-    None -> Error(people.NotSignedIn)
-    Some(grant) ->
-      case person_sessions.began_under(context.database, cookie:, grant:) {
-        Ok(True) -> Ok(None)
-        Ok(False) -> Error(people.NotSignedIn)
-        Error(failure) -> Error(people.TryAgain(failure.detail))
-      }
+  // With a company, a session of another issuer is over by itself.
+  use <- bool.guard(!emergency && context.company != None, Ok(context.company))
+  use grant <- result.try(case emergency {
+    False -> Ok(0)
+    True ->
+      granted(context)
+      |> result.try(option.to_result(_, people.NotSignedIn))
+  })
+  case person_sessions.began_under(context.database, cookie:, grant:) {
+    Ok(True) -> Ok(None)
+    Ok(False) -> Error(people.NotSignedIn)
+    Error(failure) -> Error(people.TryAgain(failure.detail))
   }
 }
 
@@ -320,10 +323,10 @@ pub fn company_sign_in(
   sign_in: fn(pog.Connection, people.Store) ->
     Result(people.SignedIn, people.Refusal),
 ) -> Result(people.SignedIn, people.Refusal) {
-  // When that cannot be read, what follows fails by itself.
-  case result.unwrap(grant(database), None) {
-    Some(_) -> ending_the_emergency(database, sign_in)
-    None -> {
+  case grant(database) {
+    // Also when that cannot be read: a failure then undoes all of the sign-in.
+    Ok(Some(_)) | Error(_) -> ending_the_emergency(database, sign_in)
+    Ok(None) -> {
       // Roles of the local user from before go with an administrator too.
       use signed <- result.try(sign_in(database, store))
       case retired_by(rights.postgres(database), signed.person.id) {
@@ -332,6 +335,8 @@ pub fn company_sign_in(
           Ok(signed)
         }
         Error(refusal) -> {
+          // Nobody gets the cookie of a refused sign-in, so a row that this
+          // cannot delete opens nothing.
           let _ = people.sign_out(store, cookie: signed.cookie)
           Error(refusal)
         }
