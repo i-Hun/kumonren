@@ -91,9 +91,24 @@ class PublicHistoryTest(GitFixture):
 
     def test_accepts_two_parent_github_merge(self):
         base = self.commit()
-        head = self.commit(base, self.commit(base), author=("Web Author", OWNER[1]),
-                           committer=GITHUB)
+        topic = self.commit(base)
+        head = self.commit(base, topic, author=("Web Author", OWNER[1]), committer=GITHUB)
         self.passes("--base", base, "--head", head)
+        other_merge = self.commit(base, topic, message="Different merge")
+        self.passes("--pull-request", "--base", other_merge, "--head", head)
+
+    def test_github_merge_exception_uses_supplied_parent_count(self):
+        base = self.commit()
+        head = self.commit(base, self.commit(base), committer=GITHUB)
+        # A valid merge object supplies metadata; the caller supplies the authoritative arity.
+        code = ("import sys; from check_public_history import check_commit; "
+                "check_commit(*sys.argv[1:], parent_count=1)")
+        result = subprocess.run(
+            [sys.executable, "-B", "-c", code, head, base], cwd=self.repo,
+            env=self.env | {"PYTHONPATH": str(SCANNER.parent)}, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("incorrect committer identity", result.stderr)
 
     def test_rejects_invalid_github_merges(self):
         base = self.commit()

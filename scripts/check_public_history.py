@@ -135,7 +135,7 @@ def commit_identity(oid, fields, role):
     return values[0].rsplit(b" ", 2)[0]
 
 
-def check_commit(oid, base):
+def check_commit(oid, base, parent_count):
     raw = git("cat-file", "commit", oid)
     headers, separator, message = raw.partition(b"\n\n")
     if not separator:
@@ -148,7 +148,7 @@ def check_commit(oid, base):
         raise Rejected(f"{oid}: outgoing history contains an unrelated root")
     author = commit_identity(oid, fields, b"author")
     committer = commit_identity(oid, fields, b"committer")
-    github_merge = len(fields.get(b"parent", ())) == 2 and committer == GITHUB_COMMITTER
+    github_merge = parent_count == 2 and committer == GITHUB_COMMITTER
     if github_merge:
         name, _, email = author.partition(b"<")
         valid_author = name.endswith(b" ") and email == OWNER_EMAIL + b">"
@@ -187,11 +187,13 @@ def check_history(args):
         check_ancestor(resolve(args.destination), head, "destination")
 
     exclusions = ("^" + base,) if base is not None else ()
-    commits = git("rev-list", head, *exclusions, "--").splitlines()
-    for oid in commits:
-        if not OID.fullmatch(oid):
+    # With no path filter, Git reports actual parents even across the excluded base.
+    commits = git("rev-list", "--parents", head, *exclusions, "--").splitlines()
+    for row in commits:
+        oids = row.split()
+        if not oids or any(not OID.fullmatch(oid) for oid in oids):
             raise Rejected("could not verify history")
-        check_commit(oid.decode("ascii"), base)
+        check_commit(oids[0].decode("ascii"), base, parent_count=len(oids) - 1)
 
 
 def main():
