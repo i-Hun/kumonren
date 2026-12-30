@@ -1,6 +1,7 @@
 //// The terminal of a chat: what the person types, when it counts, and what is
 //// on the screen.
 
+import cli/command.{type Place}
 import gleam/erlang/process.{type Subject}
 import gleam/option.{type Option, None, Some}
 import gleam/string
@@ -14,6 +15,17 @@ pub type Input {
 /// The terminal: the lines of the person and the screen.
 pub type Terminal {
   Terminal(lines: Subject(Input), print: fn(String) -> Nil)
+  Fullscreen(lines: Subject(Input), draw: fn(Display) -> Nil)
+}
+
+pub type Display {
+  Text(String)
+  Conversation(Place)
+  Panel(title: String, rows: List(String))
+  Transcript
+  Question(prompt: String, answers: Subject(Input))
+  QuestionEnded
+  Taken(Subject(Input))
 }
 
 pub opaque type Screen {
@@ -21,6 +33,8 @@ pub opaque type Screen {
     terminal: Terminal,
     /// Lines typed while a turn ran, to be taken after it.
     later: Subject(String),
+    /// The latest read-only fullscreen navigation to run after the turn.
+    navigation: Subject(String),
     /// Kept once the input has ended, which is told only once.
     over: Subject(Bool),
     /// Whether the last text on the screen left its line open.
@@ -37,6 +51,7 @@ pub fn new(terminal: Terminal) -> Screen {
     process.new_subject(),
     process.new_subject(),
     process.new_subject(),
+    process.new_subject(),
   )
 }
 
@@ -44,7 +59,11 @@ pub fn new(terminal: Terminal) -> Screen {
 pub fn next(screen: Screen) -> Input {
   case process.receive(screen.later, 0) {
     Ok(line) -> Typed(line)
-    Error(Nil) -> wait(screen)
+    Error(Nil) ->
+      case process.receive(screen.navigation, 0) {
+        Ok(command) -> Typed(command)
+        Error(Nil) -> wait(screen)
+      }
   }
 }
 
@@ -60,14 +79,29 @@ pub fn answer(
   question: String,
   open: fn() -> Bool,
 ) -> Option(Input) {
-  let earlier = put_aside(screen)
-  case earlier, cell(screen.leaving, False) {
+  case screen.terminal {
+    Terminal(lines:, ..) ->
+      after_earlier(screen, fn() {
+        ask(screen, question)
+        await(screen, lines, open)
+      })
+    Fullscreen(..) -> {
+      // Only the input channel used after the question is painted can answer it.
+      let answers = process.new_subject()
+      line_ended(screen)
+      display(screen, Question(question, answers))
+      let answer = after_earlier(screen, fn() { await(screen, answers, open) })
+      display(screen, QuestionEnded)
+      answer
+    }
+  }
+}
+
+fn after_earlier(screen: Screen, ask: fn() -> Option(Input)) -> Option(Input) {
+  case put_aside(screen), cell(screen.leaving, False) {
     Some(command), _ -> Some(Typed(command))
     None, True -> Some(Typed("/quit"))
-    None, False -> {
-      ask(screen, question)
-      await(screen, open)
-    }
+    None, False -> ask()
   }
 }
 
@@ -84,17 +118,24 @@ fn put_aside(screen: Screen) -> Option(String) {
   }
 }
 
-fn await(screen: Screen, open: fn() -> Bool) -> Option(Input) {
+fn await(
+  screen: Screen,
+  lines: Subject(Input),
+  open: fn() -> Bool,
+) -> Option(Input) {
   case cell(screen.over, False) {
     True -> Some(Closed)
     False ->
-      case process.receive(screen.terminal.lines, look_every_ms) {
-        Ok(input) -> Some(heard(screen, input))
+      case process.receive(lines, look_every_ms) {
+        Ok(input) -> Some(heard(screen, lines, input))
         Error(Nil) ->
           case open() {
-            True -> await(screen, open)
+            True -> await(screen, lines, open)
             False -> {
-              screen.terminal.print("\n")
+              case screen.terminal {
+                Terminal(print:, ..) -> print("\n")
+                Fullscreen(..) -> Nil
+              }
               None
             }
           }
@@ -104,29 +145,40 @@ fn await(screen: Screen, open: fn() -> Bool) -> Option(Input) {
 
 /// A line that has come already, without waiting for one.
 pub fn typed(screen: Screen) -> Option(Input) {
-  case process.receive(screen.terminal.lines, 0) {
-    Ok(input) -> Some(heard(screen, input))
+  let lines = screen.terminal.lines
+  case process.receive(lines, 0) {
+    Ok(input) -> Some(heard(screen, lines, input))
     Error(Nil) -> None
   }
 }
 
 /// Leaves a line for the prompt.
 pub fn keep(screen: Screen, line: String) -> Nil {
-  case line {
-    "/quit" | "/exit" -> cell_set(screen.leaving, True)
-    _ -> Nil
+  case line, fullscreen(screen) {
+    "/quit", _ | "/exit", _ -> {
+      cell_set(screen.leaving, True)
+      process.send(screen.later, line)
+    }
+    "/cards", True | "/chat", True | "/list", True | "/help", True ->
+      cell_set(screen.navigation, line)
+    // Full-screen input typed while busy cannot send a later message.
+    _, True -> Nil
+    _, False -> process.send(screen.later, line)
   }
-  process.send(screen.later, line)
 }
 
 fn wait(screen: Screen) -> Input {
   case cell(screen.over, False) {
     True -> Closed
-    False -> heard(screen, process.receive_forever(screen.terminal.lines))
+    False -> {
+      let lines = screen.terminal.lines
+      heard(screen, lines, process.receive_forever(lines))
+    }
   }
 }
 
-fn heard(screen: Screen, input: Input) -> Input {
+fn heard(screen: Screen, lines: Subject(Input), input: Input) -> Input {
+  display(screen, Taken(lines))
   case input {
     Closed -> cell_set(screen.over, True)
     Typed(_) -> Nil
@@ -141,29 +193,67 @@ pub fn is_over(screen: Screen) -> Bool {
 
 /// Text as it comes, which may stop in the middle of a line.
 pub fn part(screen: Screen, text: String) -> Nil {
-  screen.terminal.print(text)
+  display(screen, Text(text))
   cell_set(screen.open, !string.ends_with(text, "\n"))
 }
 
 /// Text on lines of its own.
 pub fn say(screen: Screen, text: String) -> Nil {
   line_ended(screen)
-  screen.terminal.print(text <> "\n")
+  display(screen, Text(text <> "\n"))
 }
 
 /// Asks on a line that the answer is typed behind.
 pub fn ask(screen: Screen, text: String) -> Nil {
   line_ended(screen)
-  screen.terminal.print(text)
+  case screen.terminal {
+    Terminal(print:, ..) -> print(text)
+    Fullscreen(..) -> Nil
+  }
 }
 
 pub fn line_ended(screen: Screen) -> Nil {
   case cell(screen.open, False) {
     True -> {
-      screen.terminal.print("\n")
+      display(screen, Text("\n"))
       cell_set(screen.open, False)
     }
     False -> Nil
+  }
+}
+
+pub fn fullscreen(screen: Screen) -> Bool {
+  case screen.terminal {
+    Terminal(..) -> False
+    Fullscreen(..) -> True
+  }
+}
+
+pub fn conversation(screen: Screen, place: Place) -> Nil {
+  display(screen, Conversation(place))
+}
+
+pub fn panel(screen: Screen, title: String, rows: List(String)) -> Nil {
+  display(screen, Panel(title, rows))
+}
+
+pub fn transcript(screen: Screen) -> Nil {
+  display(screen, Transcript)
+}
+
+fn display(screen: Screen, event: Display) -> Nil {
+  case screen.terminal {
+    Fullscreen(draw:, ..) -> draw(event)
+    Terminal(print:, ..) ->
+      case event {
+        Text(text) -> print(text)
+        Conversation(_)
+        | Panel(..)
+        | Transcript
+        | Question(..)
+        | QuestionEnded
+        | Taken(_) -> Nil
+      }
   }
 }
 

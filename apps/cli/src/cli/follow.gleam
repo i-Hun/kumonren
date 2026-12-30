@@ -8,6 +8,7 @@ import cli/command.{type Output, type Place}
 import cli/conversation.{type Message, type Turn}
 import cli/events.{type Event}
 import cli/exit
+import cli/follow_reply.{type Reply}
 import cli/hub.{type Hub}
 import cli/view
 import ffi
@@ -17,7 +18,6 @@ import gleam/io
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
-import gleam/string
 
 /// Which turn to watch.
 pub type Target {
@@ -63,7 +63,7 @@ pub opaque type Watch {
     after: Int,
     /// The model request whose reply is on the screen, and that reply so far.
     request: Option(String),
-    shown: String,
+    shown: Reply,
   )
 }
 
@@ -76,7 +76,11 @@ const look_every_ms = 2000
 const patience = 30
 
 pub fn watch(hub: Hub, place: Place, target: Target, screen: Screen) -> Watch {
-  Watch(hub, place, target, screen, None, None, 0, None, "")
+  Watch(hub, place, target, screen, None, None, 0, None, follow_reply.empty)
+}
+
+pub fn bounded(watch: Watch) -> Watch {
+  Watch(..watch, shown: follow_reply.bounded())
 }
 
 /// The same watch for another screen. Its stream is read anew, from the event
@@ -87,12 +91,12 @@ pub fn shown_on(watch: Watch, screen: Screen) -> Watch {
 
 /// What of a finished answer the screen has not had.
 pub fn unsaid(watch: Watch, answer: String) -> String {
-  rest(watch.shown, answer)
+  follow_reply.unsaid(watch.shown, answer)
 }
 
 /// Whether the screen has had text of the reply.
 pub fn has_said(watch: Watch) -> Bool {
-  watch.shown != ""
+  follow_reply.has_text(watch.shown)
 }
 
 /// The turn for the terminal.
@@ -142,15 +146,15 @@ fn ended(
     case output {
       command.Json -> io.println(body)
       command.Text ->
-        case watch.shown <> more {
-          "" -> Nil
-          _ -> io.println(view.clean(more))
+        case has_said(watch) || more != "" {
+          False -> Nil
+          True -> io.println(view.clean(more))
         }
     }
   }
   case turn.state {
     conversation.Done(answer) -> {
-      finish(rest(watch.shown, answer))
+      finish(unsaid(watch, answer))
       exit.Success
     }
     conversation.Failed(code) -> {
@@ -227,7 +231,7 @@ fn of(watch: Watch, turn: Turn) -> Watch {
         stream: None,
         after: 0,
         request: None,
-        shown: "",
+        shown: follow_reply.reset(watch.shown),
       )
   }
 }
@@ -246,18 +250,6 @@ fn act(watch: Watch, body: String, turn: Turn) -> Result(Rest, hub.Failure) {
       watch.screen.meanwhile(turn)
       watch |> open |> listen(look_every_ms) |> until_rest
     }
-  }
-}
-
-/// What the person has not seen of the answer.
-fn rest(shown: String, answer: String) -> String {
-  case shown {
-    "" -> answer
-    _ ->
-      case string.starts_with(answer, shown) {
-        True -> string.drop_start(answer, string.length(shown))
-        False -> "\n" <> answer
-      }
   }
 }
 
@@ -380,15 +372,19 @@ fn show(watch: Watch, event: Event) -> Watch {
       let before = case watch.request == event.request {
         True -> watch.shown
         False -> {
-          case watch.shown {
-            "" -> Nil
-            _ -> watch.screen.say("\n")
+          case has_said(watch) {
+            False -> Nil
+            True -> watch.screen.say("\n")
           }
-          ""
+          follow_reply.reset(watch.shown)
         }
       }
       watch.screen.say(text)
-      Watch(..watch, request: event.request, shown: before <> text)
+      Watch(
+        ..watch,
+        request: event.request,
+        shown: follow_reply.append(before, text),
+      )
     }
   }
 }

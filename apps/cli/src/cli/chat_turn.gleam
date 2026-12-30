@@ -105,6 +105,10 @@ fn watch(
     )
   let target = follow.AnswerTo(sequence)
   let watch = follow.watch(watched.at.hub, watched.at.place, target, screen)
+  let watch = case chat_screen.fullscreen(watched.at.screen) {
+    True -> follow.bounded(watch)
+    False -> watch
+  }
   case go_on(watched, watch, []) {
     Ended(turn) -> settle(watched, sent, [turn, ..shown])
     GivenUp -> Stays
