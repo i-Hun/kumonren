@@ -1,6 +1,7 @@
 //// Authority of a synchronous hop. The child has only a text model, even
 //// when both agents have other powers. Neither token goes to the provider.
 
+import audit
 import gleam/bit_array
 import gleam/bool
 import gleam/crypto
@@ -9,7 +10,9 @@ import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import hub/agent_powers
-import hub/context.{type Context}
+import hub/claimed_meter
+import hub/context.{type Context, Context, Conversations}
+import hub/key_owner
 import hub/model_choice
 import hub/purpose
 import hub/skills.{type Address, Address}
@@ -17,6 +20,7 @@ import hub/split_guard
 import hub/turn_access
 import hub/written_agent
 import identity
+import people
 import pog
 import rights
 import sessions
@@ -277,17 +281,60 @@ fn owns_claim(context: Context, parent: identity.Grant) -> Bool {
   result.is_ok(locked)
 }
 
-/// Check both tokens, the live owner and both publications before sending
-/// and before releasing even a cached answer.
+/// Check both tokens, the claim, the live owner and both publications.
 pub fn live(context: Context, hop: Hop) -> Bool {
-  let Hop(parent:, parent_token:, child:, token:, person:, target:) = hop
+  tokens(context, hop)
+  && owns_claim(context, hop.parent)
+  && permitted(context, hop)
+}
+
+/// The caller already holds the claim and target locks. Read standing and
+/// publications on that connection, without asking a sign-in provider.
+pub fn live_in_transaction(
+  context: Context,
+  transaction: pog.Connection,
+  hop: Hop,
+) -> Bool {
+  use <- bool.guard(!tokens(context, hop), False)
+  let conversations = context.conversations
+  let checked =
+    Context(
+      ..context,
+      database: transaction,
+      conversations: Conversations(
+        ..conversations,
+        right: claimed_meter.session_right(
+          rights.in_transaction(transaction),
+          _,
+        ),
+      ),
+      turns: sessions.postgres_turns(transaction),
+      is_active: key_owner.or_service(
+        fn(person) {
+          people.is_active(
+            people.in_transaction(transaction),
+            person_id: person,
+          )
+        },
+        service: True,
+      ),
+      record: audit.record_action(transaction, _),
+    )
+  permitted(checked, hop)
+}
+
+fn tokens(context: Context, hop: Hop) -> Bool {
+  let Hop(parent:, parent_token:, child:, token:, ..) = hop
   let verify = identity.verify_turn_token
-  let name = target.address.scope <> "/" <> target.address.name
   verify(context.turn_key, context.clock, parent_token, parent.turn_id)
   == Ok(parent)
   && verify(context.turn_key, context.clock, token, child.turn_id) == Ok(child)
-  && owns_claim(context, parent)
-  && case turn_access.authority(context, parent) {
+}
+
+fn permitted(context: Context, hop: Hop) -> Bool {
+  let Hop(parent:, person:, target:, ..) = hop
+  let name = target.address.scope <> "/" <> target.address.name
+  case turn_access.authority(context, parent) {
     Ok(allowed) -> allowed.right.person == person && allowed.right.team == None
     Error(_) -> False
   }

@@ -26,6 +26,7 @@ pub type Step {
 type Failure {
   Stored(storage.Failure)
   Claim(sessions.Refusal)
+  AccessLost
   Quarantined
   Retired
   OtherQuestion
@@ -67,6 +68,11 @@ pub fn run(
         parent.claim_number,
       )
       |> result.map_error(Claim),
+    )
+    use <- bool.guard(
+      step == Answering
+        && !consultation.live_in_transaction(context, transaction, hop),
+      Error(AccessLost),
     )
     use current <- result.try(
       consultation.current(transaction, hop.person, selection)
@@ -130,7 +136,8 @@ pub fn run(
   }
   case decision {
     Ok(Nil) -> next()
-    Error(Quarantined) | Error(Retired) -> send_reply.done(denied)
+    Error(AccessLost) | Error(Quarantined) | Error(Retired) ->
+      send_reply.done(denied)
     Error(OtherQuestion) -> reply.problem("idempotency_key_reused", 409)
     Error(AdvisorChanged) -> send_reply.done(consultation.advisor_unavailable)
     Error(TooLate) -> send_reply.done("no answer: consultation deadline passed")

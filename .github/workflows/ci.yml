@@ -258,6 +258,8 @@ jobs:
           (cd apps/engine && gleam export erlang-shipment)
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE advisor_scenario TEMPLATE postgres'
           DATABASE_URL="${DATABASE_URL%/*}/advisor_scenario" python3 test/scenarios/advisor/run.py
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE advisor_tight_scenario TEMPLATE postgres'
+          DATABASE_URL="${DATABASE_URL%/*}/advisor_tight_scenario" python3 test/scenarios/advisor/run.py --tight-budget
           python3 -m venv "$RUNNER_TEMP/readers"
           source "$RUNNER_TEMP/readers/bin/activate"
           python -m pip install playwright==1.66.1

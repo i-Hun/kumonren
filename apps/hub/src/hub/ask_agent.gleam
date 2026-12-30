@@ -24,6 +24,7 @@ import hub/refused_call
 import hub/reply
 import hub/send_reply
 import identity
+import model_routes
 import models
 import rights
 import sessions
@@ -70,7 +71,16 @@ pub fn run(
                   send_reply.done(consultation.advisor_unavailable)
                 None -> reply.problem("provider_not_configured", 503)
                 Some(provider) ->
-                  ask(context, selected, provider, hop, id, question, selection)
+                  ask(
+                    context,
+                    parent,
+                    selected,
+                    provider,
+                    hop,
+                    id,
+                    question,
+                    selection,
+                  )
               }
           }
       }
@@ -133,6 +143,7 @@ fn input(instructions: String, question: String) -> String {
 
 fn ask(
   catalogue: Context,
+  lead: Context,
   context: Context,
   provider: models.Provider,
   hop: Hop,
@@ -184,10 +195,12 @@ fn ask(
     Ok(once) -> {
       let #(turn_limit_micro, turn_request_limit) = case selection.mode {
         Specialist -> #(context.turn_limit_micro, context.turn_request_limit)
-        // Leave room for at least the smallest lead continuation.
         Advisor -> #(
           context.turn_limit_micro
-            - models.smallest_request_micro(context.answer_route),
+            - model_routes.maximum_admissible_micro(
+            lead.answer_route,
+            lead.input_tokens,
+          ),
           context.turn_request_limit - 1,
         )
       }
