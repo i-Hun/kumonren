@@ -43,6 +43,10 @@ is_one_of() { # NAME LIST
 in_environment() { printenv "$1" >/dev/null; }
 in_env_file() { grep -qs "^$1=" "$compose_dir/.env"; }
 
+is_s3_migration_setting() {
+  [[ $1 == KUMONREN_S3_OLD_* || $1 == KUMONREN_S3_DEFAULT_OLD_* ]]
+}
+
 close_platform() { [ -z "$shared" ] || rm -rf -- "${shared:?}"; }
 
 open_launcher() {
@@ -89,6 +93,7 @@ copy_settings() {
   while IFS= read -r line || [ -n "$line" ]; do
     [[ $line =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]] || continue
     name="${BASH_REMATCH[1]}"
+    is_s3_migration_setting "$name" && continue
     # An address may hold a password: https://user:password@host.
     if [[ ${BASH_REMATCH[2]} != *@* ]] && is_one_of "$name" "$settings"; then
       printf '%s\n' "$line"
@@ -111,6 +116,7 @@ check_clean() {
   done
   # shellcheck disable=SC2013 # names without spaces
   for name in "$kept_secret" $(sed -n "s/^# left out: //p" "$1/config.env" | grep -vx "$kept_secret"); do
+    is_s3_migration_setting "$name" && continue
     if ! is_one_of "$name" "$old_secrets" && ! in_environment "$name" && ! in_env_file "$name"; then
       missing+=" $name"
     fi

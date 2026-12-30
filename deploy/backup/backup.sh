@@ -94,15 +94,20 @@ copy_disks() {
 }
 
 # Many in one call: it keeps the connections.
-get_objects() { # Reads names, and gets the objects that are not here yet
-  local name
+get_objects() { # LIST: gets the objects that are not here yet
+  local name wanted="$partial/wanted"
   while IFS= read -r name; do
-    [ -s "$partial/objects/$name" ] ||
-      printf 'url = "%s/%s/%s"\noutput = "%s"\n' "$S3_URL" "$S3_BUCKET" "$name" "$name"
-  done >"$partial/wanted"
-  [ ! -s "$partial/wanted" ] ||
-    bucket --parallel --remove-on-error --output-dir "$partial/objects" -K "$partial/wanted" || return 1
-  rm "$partial/wanted"
+    [ -f "$partial/objects/$name" ] ||
+      printf 'url = "%s%s"\noutput = "%s"\n' "$S3_OBJECT_URL" "$name" "$name"
+  done <"$1" >"$wanted"
+  if [ -s "$wanted" ]; then
+    bucket --parallel --remove-on-error --output-dir "$partial/objects" -K "$wanted" || return 1
+  fi
+  rm "$wanted"
+  # Curl can report success when only the last of its transfers succeeded.
+  while IFS= read -r name; do
+    [ -f "$partial/objects/$name" ] || return 1
+  done <"$1"
 }
 
 # After the database, so nothing that it names is missing. An object never changes:
@@ -124,11 +129,11 @@ copy_objects() {
       echo "$name" >>"$new"
     fi
   done <"$list"
-  # While the hub copies them to another bucket, some are only in the old one.
-  if ! get_objects <"$new"; then
+  # During migration some objects are only in the old scope.
+  if ! get_objects "$new"; then
     open_bucket hub_shell OLD_
     [ -n "$S3_URL" ] || fail "the objects were not copied"
-    get_objects <"$new" || fail "the objects were not copied"
+    get_objects "$new" || fail "the objects were not copied"
   fi
   check_objects "$partial/objects" "$new" || fail "an object was not copied whole"
   echo "objects: $(wc -l <"$list"), new ones $(wc -l <"$new")"

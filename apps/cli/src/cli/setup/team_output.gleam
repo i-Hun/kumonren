@@ -5,6 +5,7 @@ import cli/config
 import cli/setup/team_input.{type Inputs, type Problem, Invalid, OutputRefused}
 import cli/setup/team_settings.{type Settings}
 import cli/setup/team_status.{type Status}
+import cli/setup/team_storage
 import gleam/bit_array
 import gleam/bool
 import gleam/crypto
@@ -18,7 +19,13 @@ import shellout
 import simplifile
 
 pub type Deployment {
-  ComposeInputs(registry: String, version: String, mirror: String, port: Int)
+  ComposeInputs(
+    registry: String,
+    version: String,
+    mirror: String,
+    port: Int,
+    storage: Settings,
+  )
   HelmInputs(
     registry: String,
     version: String,
@@ -76,14 +83,15 @@ pub fn deployment(
   )
   case target {
     Compose -> {
-      use port <- result.map(team_input.number(
+      use port <- result.try(team_input.number(
         input,
         "KUMONREN_PORT",
         "Local port for the HTTPS proxy to reach the hub [4000]",
         "4000",
         65_535,
       ))
-      ComposeInputs(registry:, version:, mirror:, port:)
+      use storage <- result.map(team_storage.compose(input))
+      ComposeInputs(registry:, version:, mirror:, port:, storage:)
     }
     Helm -> {
       let secret =
@@ -101,7 +109,7 @@ pub fn deployment(
         }),
         Error(Invalid("KUMONREN_SETUP_SECRET_NAME")),
       )
-      use infrastructure <- result.map(infrastructure(input))
+      use infrastructure <- result.map(team_storage.helm(input))
       HelmInputs(registry:, version:, secret_name: secret, infrastructure:)
     }
   }
@@ -124,61 +132,6 @@ fn registry_prefix(value: String) -> Bool {
       })
     _ -> False
   }
-}
-
-fn infrastructure(input: Inputs) -> Result(Settings, Problem) {
-  let secret = fn(name, prompt, default) {
-    team_input.secret(input, name, prompt, default)
-  }
-  let required = fn(name, prompt) {
-    team_input.text(input, name, prompt, "") |> team_input.required(name)
-  }
-  use database <- result.try(secret(
-    "DATABASE_URL",
-    "PostgreSQL URL including credentials",
-    "",
-  ))
-  use <- bool.guard(
-    !string.starts_with(database, "postgres://")
-      && !string.starts_with(database, "postgresql://"),
-    Error(Invalid("DATABASE_URL")),
-  )
-  // No prompt for the address needed only with a database pooler.
-  let unattended = team_input.Inputs(..input, interactive: False)
-  use direct <- result.try(
-    case
-      input.get("DATABASE_DIRECT_URL"),
-      input.get("DATABASE_DIRECT_URL_FILE")
-    {
-      None, None -> Ok([])
-      _, _ ->
-        team_input.secret(unattended, "DATABASE_DIRECT_URL", "", "")
-        |> result.map(fn(value) { [#("DATABASE_DIRECT_URL", value)] })
-    },
-  )
-  use url <- result.try(required("KUMONREN_S3_URL", "S3 address"))
-  use address <- result.try(team_input.address(url, "KUMONREN_S3_URL", False))
-  use <- bool.guard(
-    address.path != "" && address.path != "/",
-    Error(Invalid("KUMONREN_S3_URL")),
-  )
-  use region <- result.try(required("KUMONREN_S3_REGION", "S3 region"))
-  use bucket <- result.try(required("KUMONREN_S3_BUCKET", "S3 bucket"))
-  use access <- result.try(secret(
-    "KUMONREN_S3_ACCESS_KEY",
-    "S3 access key ID",
-    "",
-  ))
-  use key <- result.map(secret("KUMONREN_S3_SECRET_KEY", "S3 secret key", ""))
-  [
-    #("DATABASE_URL", database),
-    #("KUMONREN_S3_URL", url),
-    #("KUMONREN_S3_REGION", region),
-    #("KUMONREN_S3_BUCKET", bucket),
-    #("KUMONREN_S3_ACCESS_KEY", access),
-    #("KUMONREN_S3_SECRET_KEY", key),
-    ..direct
-  ]
 }
 
 pub fn absolute(directory: String) -> Result(String, Problem) {
@@ -222,7 +175,7 @@ pub fn write(
   ]
   let skipped = string.join(status.skipped, ",")
   let inputs = case target {
-    ComposeInputs(registry:, version:, mirror:, port:) -> {
+    ComposeInputs(registry:, version:, mirror:, port:, storage:) -> {
       let ca_settings = case ca {
         Some(_) -> [#("KUMONREN_CA_FILE", path <> "/ca.pem")]
         None -> []
@@ -234,6 +187,7 @@ pub fn write(
           chat,
           secrets,
           ca_settings,
+          storage,
           [
             #("KUMONREN_TEAM_SETUP", skipped),
             #("KUMONREN_REGISTRY", registry),
