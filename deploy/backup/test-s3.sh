@@ -65,7 +65,7 @@ from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from sys import argv
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 from xml.sax.saxutils import escape
 
 root = Path(argv[1])
@@ -110,12 +110,14 @@ class S3(BaseHTTPRequestHandler):
             contents = f"<Contents><Key>{escape(found)}</Key></Contents>" if found is not None else ""
             count = int(found is not None)
             xml = ('<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">'
+                   f"<EncodingType>url</EncodingType><Prefix>{quote(prefix, safe='')}</Prefix>"
                    f"<IsTruncated>false</IsTruncated><KeyCount>{count}</KeyCount>{contents}</ListBucketResult>")
             return self.reply(200, xml.encode())
         path = self.object()
         return self.reply(200, path.read_bytes()) if path.is_file() else self.reply(404)
 
     def do_PUT(self):
+        (root / "put-requested").touch()
         if not self.signed():
             return self.reply(403)
         body = self.rfile.read(int(self.headers["Content-Length"]))
@@ -206,9 +208,9 @@ restore_unconfirmed_emptiness() {
   local object="$work/s3/shared/$KUMONREN_S3_PREFIX/$tracked"
   while IFS='|' read -r case_name xml; do
     printf '%s' "$xml" >"$work/s3/list-reply"
-    if run restore.sh "$work/backup" --without-rights || [ -e "$object" ]; then
+    if run restore.sh "$work/backup" --without-rights || [ -e "$work/s3/put-requested" ]; then
       accepted+=" $case_name"
-      rm -f -- "$object"
+      rm -f -- "$object" "$work/s3/put-requested"
     fi
   done <<CASES
 proxy|<html>Proxy error</html>
@@ -222,12 +224,27 @@ delimiter|<ListBucketResult>$complete<Delimiter>/</Delimiter></ListBucketResult>
 grouped|<ListBucketResult>$complete<CommonPrefixes><Prefix>a/</Prefix></CommonPrefixes></ListBucketResult>
 nonzero-count|<ListBucketResult>$complete<KeyCount>1</KeyCount></ListBucketResult>
 namespaced-key|<ListBucketResult xmlns:s3="http://s3.amazonaws.com/doc/2006-03-01/">$complete<s3:Key>foreign</s3:Key></ListBucketResult>
+wrong-prefix|<ListBucketResult>$complete<EncodingType>url</EncodingType><Prefix>different%2Fscope%2F</Prefix><KeyCount>0</KeyCount></ListBucketResult>
+undeclared-encoding|<ListBucketResult>$complete<Prefix>applications%2Fkumonren%2F</Prefix></ListBucketResult>
+duplicate-prefix|<ListBucketResult>$complete<Prefix>applications/kumonren/</Prefix><Prefix>applications/kumonren/</Prefix></ListBucketResult>
+incoming-token|<ListBucketResult>$complete<ContinuationToken>different</ContinuationToken></ListBucketResult>
+duplicate-incoming-token|<ListBucketResult>$complete<ContinuationToken/><ContinuationToken/></ListBucketResult>
 CASES
   [ -z "$accepted" ] || fail "restore accepted listings that did not confirm emptiness:$accepted"
   printf '<ListBucketResult>%s</ListBucketResult>' "$complete" >"$work/s3/list-reply"
   run restore.sh "$work/backup" --without-rights ||
     fail "restore refused a complete empty listing without optional KeyCount: $(<"$work/result")"
   [ "$(<"$object")" = 'tracked bytes' ]
+}
+
+restore_root_accepts_explicit_empty_echoes() {
+  : >"$work/s3/list-prefix"
+  make_backup
+  printf '%s' '<ListBucketResult><Prefix/><ContinuationToken/><IsTruncated>false</IsTruncated></ListBucketResult>' \
+    >"$work/s3/list-reply"
+  run restore.sh "$work/backup" --without-rights ||
+    fail "restore refused the empty root listing: $(<"$work/result")"
+  cmp "$work/backup/objects/$tracked" "$work/s3/shared/$tracked"
 }
 
 restore_late_collision() {
@@ -390,11 +407,12 @@ backup_rejects_invalid_old_prefix() {
 if [ "$#" -eq 0 ]; then
   set -- restore_scope restore_occupied backup_between_prefixes backup_from_root \
     backup_explicit_old_connection backup_legacy_default backup_without_old_source backup_same_scope \
-    restore_rejects_invalid_prefix backup_rejects_invalid_old_prefix restore_unconfirmed_emptiness restore_late_collision \
+    restore_rejects_invalid_prefix backup_rejects_invalid_old_prefix restore_unconfirmed_emptiness \
+    restore_root_accepts_explicit_empty_echoes restore_late_collision \
     compose_copy_omits_old_s3 compose_restore_ignores_legacy_old_s3
 fi
 for test in "$@"; do
   (export KUMONREN_BACKUP_DIR="$work/backups-$test"; "$test")
   echo "S3 $test: ok"
-  rm -rf -- "$work/backup" "$work/s3/"{shared,before,requests,list-reply,late-object}
+  rm -rf -- "$work/backup" "$work/s3/"{shared,before,requests,list-reply,late-object,put-requested}
 done

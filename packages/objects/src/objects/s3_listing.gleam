@@ -59,15 +59,24 @@ type XmlFailure {
   InvalidXml
 }
 
-pub fn page(directory: String, text: String) -> Result(Page, Failure) {
-  parse(directory, text)
+pub fn page(
+  directory: String,
+  after: String,
+  text: String,
+) -> Result(Page, Failure) {
+  parse(directory, after, text)
   |> result.replace_error(ports.Defect("S3: invalid listing pagination"))
 }
 
-fn parse(directory: String, text: String) -> Result(Page, XmlFailure) {
+fn parse(
+  directory: String,
+  after: String,
+  text: String,
+) -> Result(Page, XmlFailure) {
   let prefix_length = string.length(directory)
   use nodes <- result.try(document(text))
   use <- bool.guard(!only_elements(nodes), Error(InvalidXml))
+  use _ <- result.try(check_scope(nodes, directory, after))
   use marker <- result.try(value(nodes, "IsTruncated"))
   use next <- result.try(case marker, elements(nodes, "NextContinuationToken") {
     "false", [] -> Ok(None)
@@ -98,6 +107,43 @@ fn parse(directory: String, text: String) -> Result(Page, XmlFailure) {
     }),
   )
   ports.Page(names: list.reverse(names), next:)
+}
+
+fn check_scope(
+  nodes: List(Node),
+  directory: String,
+  after: String,
+) -> Result(Nil, XmlFailure) {
+  // Only the prefix uses the declared URL encoding; the incoming token is opaque.
+  use _ <- result.try(check_echo(nodes, "ContinuationToken", after, Ok))
+  check_echo(nodes, "Prefix", directory, fn(prefix) {
+    case elements(nodes, "EncodingType") {
+      [] -> Ok(prefix)
+      [children] -> {
+        use encoding <- result.try(text_value(children))
+        use <- bool.guard(encoding != "url", Error(InvalidXml))
+        uri.percent_decode(prefix) |> result.replace_error(InvalidXml)
+      }
+      _ -> Error(InvalidXml)
+    }
+  })
+}
+
+fn check_echo(
+  nodes: List(Node),
+  name: String,
+  expected: String,
+  decode: fn(String) -> Result(String, XmlFailure),
+) -> Result(Nil, XmlFailure) {
+  case elements(nodes, name) {
+    [] -> Ok(Nil)
+    [children] -> {
+      use echoed <- result.try(text_value(children) |> result.try(decode))
+      use <- bool.guard(echoed != expected, Error(InvalidXml))
+      Ok(Nil)
+    }
+    _ -> Error(InvalidXml)
+  }
 }
 
 fn check_count(

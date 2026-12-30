@@ -1,18 +1,15 @@
 //// The client of S3 against a server that answers as it is told. A real one
 //// is in the smoke tests of Compose and Kubernetes.
 
-import gleam/bytes_tree
 import gleam/erlang/process.{type Subject}
 import gleam/http.{Delete, Get, Put}
-import gleam/http/request
-import gleam/http/response
 import gleam/int
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/string
-import mist
 import objects
 import objects/ports
+import objects/s3_fixture.{type Got}
 
 const missing = "<Error><Code>NoSuchKey</Code><Message>words</Message></Error>"
 
@@ -28,47 +25,14 @@ const current_query =
 const old_query =
   "delimiter=%2F&encoding-type=url&list-type=2&max-keys=1000&prefix=old%2F"
 
-/// What the server got: the method, the path with its query, the host and the
-/// content.
-type Got =
-  #(http.Method, String, String, BitArray)
-
 /// Runs a server that gives every request this answer.
 fn answering(
   status: Int,
   body: String,
   run: fn(objects.Bucket, Subject(Got)) -> Nil,
 ) -> Nil {
-  use url, got <- serving(fn(_, _) { #(status, body) })
+  use url, got <- s3_fixture.serving(fn(_, _) { #(status, body) })
   run(bucket(url), got)
-}
-
-fn serving(
-  answer: fn(http.Method, String) -> #(Int, String),
-  run: fn(String, Subject(Got)) -> Nil,
-) -> Nil {
-  let got = process.new_subject()
-  let opened = process.new_subject()
-  let assert Ok(server) =
-    fn(request) {
-      let assert Ok(whole) = mist.read_body(request, 1000)
-      let assert Ok(host) = request.get_header(whole, "host")
-      let path = case whole.query {
-        Some(query) -> whole.path <> "?" <> query
-        None -> whole.path
-      }
-      process.send(got, #(whole.method, path, host, whole.body))
-      let #(status, body) = answer(whole.method, path)
-      response.new(status)
-      |> response.set_body(mist.Bytes(bytes_tree.from_string(body)))
-    }
-    |> mist.new
-    |> mist.port(0)
-    |> mist.after_start(fn(port, _, _) { process.send(opened, port) })
-    |> mist.start
-  let assert Ok(port) = process.receive(opened, 1000)
-  run("http://localhost:" <> int.to_string(port), got)
-  process.send_exit(server.pid)
 }
 
 fn bucket(url: String) -> objects.Bucket {
@@ -116,25 +80,36 @@ fn page(records: String, next: String) -> String {
   <> "</ListBucketResult>"
 }
 
+fn expect_requests(got: Subject(Got), targets: List(String)) -> Nil {
+  list.each(targets, fn(target) {
+    let assert Ok(#(Get, received, _, _)) = process.receive(got, 0)
+    assert received == target
+  })
+  assert process.receive(got, 0) == Error(Nil)
+}
+
 pub fn checked_scope_absence_lets_a_read_fall_back_test() -> Nil {
   let path = "/kumonren/current/" <> managed()
   let old = "/kumonren/old/" <> managed()
   let first = "/kumonren?" <> current_query
-  let last = "/kumonren?continuation-token=page%2B%26%3D&" <> current_query
-  use url, got <- serving(fn(_, target) {
+  let last = "/kumonren?continuation-token=page%2B%26%3D%252F&" <> current_query
+  use url, got <- s3_fixture.serving(fn(_, target) {
     case target {
       _ if target == path -> #(403, denied)
       _ if target == first -> #(
         200,
         page(
-          "<CommonPrefixes><Prefix>current%2Felse%2F</Prefix></CommonPrefixes>",
-          "page+&amp;=",
+          "<Prefix>current/</Prefix>"
+            <> "<CommonPrefixes><Prefix>current%2Felse%2F</Prefix></CommonPrefixes>",
+          "page+&amp;=%2F",
         ),
       )
       _ if target == last -> #(
         200,
         page(
-          record("current%2Fdeep%2F" <> managed())
+          "<EncodingType>url</EncodingType><Prefix>current%2F</Prefix>"
+            <> "<ContinuationToken>page+&amp;=%2F</ContinuationToken>"
+            <> record("current%2Fdeep%2F" <> managed())
             <> record("current-old%2F" <> managed()),
           "",
         ),
@@ -144,11 +119,7 @@ pub fn checked_scope_absence_lets_a_read_fall_back_test() -> Nil {
     }
   })
   assert migration(url).get(managed()) == Ok(Some(<<"old bytes":utf8>>))
-  list.each([path, first, last, old], fn(target) {
-    let assert Ok(#(Get, received, _, _)) = process.receive(got, 0)
-    assert received == target
-  })
-  assert process.receive(got, 0) == Error(Nil)
+  expect_requests(got, [path, first, last, old])
 }
 
 pub fn a_denied_managed_key_that_is_listed_does_not_fall_back_test() -> Nil {
@@ -156,7 +127,7 @@ pub fn a_denied_managed_key_that_is_listed_does_not_fall_back_test() -> Nil {
   let old = "/kumonren/old/" <> managed()
   let first = "/kumonren?" <> current_query
   let last = "/kumonren?continuation-token=more&" <> current_query
-  use url, got <- serving(fn(_, target) {
+  use url, got <- s3_fixture.serving(fn(_, target) {
     case target {
       _ if target == current -> #(403, denied)
       _ if target == first -> #(200, page("", "more"))
@@ -167,11 +138,25 @@ pub fn a_denied_managed_key_that_is_listed_does_not_fall_back_test() -> Nil {
   })
   assert migration(url).get(managed())
     == Error(ports.Defect("S3: status 403 AccessDenied"))
-  list.each([current, first, last], fn(target) {
-    let assert Ok(#(Get, received, _, _)) = process.receive(got, 0)
-    assert received == target
-  })
-  assert process.receive(got, 0) == Error(Nil)
+  expect_requests(got, [current, first, last])
+}
+
+pub fn a_wrong_prefix_cannot_authorize_fallback_test() -> Nil {
+  use reply <- list.each([
+    "<EncodingType>url</EncodingType><Prefix>other%2F</Prefix>",
+    "<Prefix>current%2F</Prefix>",
+    "<Prefix>current/</Prefix><Prefix>current/</Prefix>",
+  ])
+  refused_after_listing(Some(page(reply, "")), #(500, ""))
+}
+
+pub fn a_wrong_second_page_token_cannot_authorize_fallback_test() -> Nil {
+  use reply <- list.each([
+    "<ContinuationToken>other</ContinuationToken>",
+    "<ContinuationToken/>",
+    "<ContinuationToken>again</ContinuationToken><ContinuationToken>again</ContinuationToken>",
+  ])
+  refused_after_listing(None, #(200, page(reply, "")))
 }
 
 pub fn a_failed_incomplete_malformed_or_stalled_list_keeps_the_read_error_test() -> Nil {
@@ -187,24 +172,35 @@ pub fn a_failed_incomplete_malformed_or_stalled_list_keeps_the_read_error_test()
     #(200, page("<KeyCount>1</KeyCount>", "")),
     #(200, page("", "again")),
   ])
+  refused_after_listing(None, outcome)
+}
+
+fn refused_after_listing(
+  first_page: Option(String),
+  outcome: #(Int, String),
+) -> Nil {
   let current = "/kumonren/current/" <> managed()
   let first = "/kumonren?" <> current_query
   let last = "/kumonren?continuation-token=again&" <> current_query
-  use url, got <- serving(fn(_, target) {
+  let old = "/kumonren/old/" <> managed()
+  use url, got <- s3_fixture.serving(fn(_, target) {
     case target {
       _ if target == current -> #(403, denied)
-      _ if target == first -> #(200, page("", "again"))
+      _ if target == first -> #(
+        200,
+        option.unwrap(first_page, page("", "again")),
+      )
       _ if target == last -> outcome
-      _ -> #(200, "old bytes")
+      _ if target == old -> #(200, "old bytes")
+      _ -> #(500, "")
     }
   })
   assert migration(url).get(managed())
     == Error(ports.Defect("S3: status 403 AccessDenied"))
-  list.each([current, first, last], fn(target) {
-    let assert Ok(#(Get, received, _, _)) = process.receive(got, 0)
-    assert received == target
-  })
-  assert process.receive(got, 0) == Error(Nil)
+  case first_page {
+    Some(_) -> expect_requests(got, [current, first])
+    None -> expect_requests(got, [current, first, last])
+  }
 }
 
 pub fn the_old_port_distinguishes_absence_from_an_alias_and_a_denied_read_test() -> Nil {
@@ -212,7 +208,7 @@ pub fn the_old_port_distinguishes_absence_from_an_alias_and_a_denied_read_test()
   let probe = "/kumonren/old/" <> managed()
   let listing = "/kumonren?" <> old_query
   let old_record = record("old%2F" <> managed())
-  use url, got <- serving(fn(_, target) {
+  use url, got <- s3_fixture.serving(fn(_, target) {
     case target, status {
       _, 200 if target == probe -> #(200, "probe bytes")
       _, _ if target == probe -> #(403, denied)
@@ -242,7 +238,7 @@ pub fn the_old_port_distinguishes_absence_from_an_alias_and_a_denied_read_test()
 
 pub fn startup_needs_a_readable_probe_and_does_not_list_to_check_it_test() -> Nil {
   use failure <- list.each([#(403, denied), #(404, missing)])
-  use url, got <- serving(fn(method, _) {
+  use url, got <- s3_fixture.serving(fn(method, _) {
     case method {
       Put | Delete -> #(200, "")
       _ -> failure
@@ -264,9 +260,9 @@ pub fn root_listing_walks_past_a_full_foreign_page_using_the_server_token_test()
     list.repeat(Nil, 1000)
     |> list.index_map(fn(_, i) { record("000-foreign-" <> int.to_string(i)) })
     |> string.concat
-  use url, got <- serving(fn(_, target) {
+  use url, got <- s3_fixture.serving(fn(_, target) {
     case target {
-      _ if target == first -> #(200, page(foreign, "root/&amp;="))
+      _ if target == first -> #(200, page("<Prefix/>" <> foreign, "root/&amp;="))
       _ if target == last -> #(
         200,
         page(
@@ -282,11 +278,7 @@ pub fn root_listing_walks_past_a_full_foreign_page_using_the_server_token_test()
     }
   })
   assert objects.missing(bucket(url), [managed()]) == Ok([])
-  list.each([first, last], fn(target) {
-    let assert Ok(#(Get, received, _, _)) = process.receive(got, 0)
-    assert received == target
-  })
-  assert process.receive(got, 0) == Error(Nil)
+  expect_requests(got, [first, last])
 }
 
 pub fn an_object_goes_out_whole_under_its_name_test() -> Nil {
@@ -329,7 +321,7 @@ pub fn a_list_names_the_objects_test() -> Nil {
 }
 
 pub fn a_check_uses_everything_and_leaves_nothing_test() -> Nil {
-  use url, got <- serving(fn(_, path) {
+  use url, got <- s3_fixture.serving(fn(_, path) {
     case path {
       "/kumonren/kumonren-check" -> #(200, "check")
       _ -> #(200, page("", ""))

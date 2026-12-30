@@ -55,9 +55,10 @@ restore_disks() { # NAME...: the sandboxes of the restored database
 }
 
 # Status 2 means occupied. A partial or unrecognized reply cannot prove emptiness.
-empty_listing() {
+empty_listing() { # Expected prefix, empty for a bucket root
   python3 -c '
 import sys
+from urllib.parse import unquote
 from xml.etree import ElementTree
 
 try:
@@ -73,7 +74,32 @@ for node in listing.iter():
     tag = node.tag.rsplit("}", 1)[-1]
     if tag in ("Contents", "Key"):
         sys.exit(2)
-    if tag in ("Delimiter", "CommonPrefixes", "StartAfter", "ContinuationToken", "NextContinuationToken"):
+    if tag in ("Delimiter", "CommonPrefixes", "StartAfter", "NextContinuationToken"):
+        sys.exit(1)
+    if tag == "ContinuationToken" and node not in listing:
+        sys.exit(1)
+
+def optional_text(tag):
+    nodes = [node for node in listing if node.tag.rsplit("}", 1)[-1] == tag]
+    if not nodes:
+        return None
+    if len(nodes) != 1 or nodes[0].tag != namespace + tag or len(nodes[0]):
+        sys.exit(1)
+    return nodes[0].text or ""
+
+if optional_text("ContinuationToken") not in (None, ""):
+    sys.exit(1)
+prefix = optional_text("Prefix")
+if prefix is not None:
+    encoding = optional_text("EncodingType")
+    if encoding == "url":
+        try:
+            prefix = unquote(prefix, errors="strict")
+        except UnicodeError:
+            sys.exit(1)
+    elif encoding is not None:
+        sys.exit(1)
+    if prefix != sys.argv[1]:
         sys.exit(1)
 
 def has_value(nodes, value):
@@ -82,19 +108,20 @@ def has_value(nodes, value):
 count = listing.findall(namespace + "KeyCount")
 if not has_value(listing.findall(namespace + "IsTruncated"), "false") or (count and not has_value(count, "0")):
     sys.exit(1)
-'
+' "$1"
 }
 
 # Only what the restored database knows, and only into an empty destination:
 # even a foreign key below the prefix would stay there for ever.
 restore_objects() {
-  local name names count=0 destination="the bucket" list=() status
+  local name names count=0 destination="the bucket" list=() status prefix
   open_bucket restored_shell
-  if [ -n "$S3_PREFIX" ]; then
-    list=(--get --data-urlencode "prefix=$S3_PREFIX/")
-    destination="the prefix $S3_PREFIX/ in bucket"
+  prefix="${S3_PREFIX:+$S3_PREFIX/}"
+  if [ -n "$prefix" ]; then
+    list=(--get --data-urlencode "prefix=$prefix")
+    destination="the prefix $prefix in bucket"
   fi
-  bucket "${list[@]}" "$S3_URL/$S3_BUCKET?list-type=2&max-keys=1&encoding-type=url" | empty_listing || {
+  bucket "${list[@]}" "$S3_URL/$S3_BUCKET?list-type=2&max-keys=1&encoding-type=url" | empty_listing "$prefix" || {
     status=("${PIPESTATUS[@]}")
     [ "${status[0]}" -eq 0 ] || fail "$destination $S3_BUCKET does not answer"
     [ "${status[1]}" -ne 2 ] || fail "$destination $S3_BUCKET holds objects already: give an empty one"

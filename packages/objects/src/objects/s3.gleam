@@ -217,7 +217,7 @@ fn list(settings: Settings, after: String) -> Result(Page, Failure) {
   case reply {
     Ok(#(200, _, body)) ->
       case bit_array.to_string(body) {
-        Ok(text) -> s3_listing.page(settings.directory, text)
+        Ok(text) -> s3_listing.page(settings.directory, after, text)
         Error(Nil) -> Error(ports.Defect("S3: a list that is no text"))
       }
     _ -> Error(failure(reply))
