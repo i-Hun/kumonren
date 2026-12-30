@@ -10,6 +10,7 @@ import mcp_hub
 import mcp_hub/catalog_support
 import mcp_hub/ports
 import mcp_hub/server_sign_in
+import mcp_server_sign_in
 
 const server = "https://crm.example/mcp"
 
@@ -48,16 +49,15 @@ fn keys() -> mcp_hub.Keys {
 
 pub fn the_way_there_and_back_test() -> Nil {
   let keys = keys()
-  let sign_in = mcp_hub.server_sign_in
   let assert Ok(begun) =
-    sign_in.begin(keys, "crm", server, "ada", callback <> "crm")
+    mcp_server_sign_in.begin(keys, "crm", server, "ada", callback <> "crm")
   let assert Ok(#("https://login.example/authorize", query)) =
     string.split_once(begun.address, "?")
   let assert Ok(fields) = uri.parse_query(query)
   let assert Ok(state) = list.key_find(fields, "state")
   assert list.key_find(fields, "client_id") == Ok("made-for-us")
   let back = fn(name, person, state, iss) {
-    sign_in.returned(begun.keep, name, person, state, iss)
+    mcp_server_sign_in.returned(begun.keep, name, person, state, iss)
   }
   let issuer = Some("https://login.example")
   assert back("crm", "ada", state, issuer) == Some(server_sign_in.Way(False))
@@ -71,12 +71,18 @@ pub fn the_way_there_and_back_test() -> Nil {
   assert back("crm", "ada", state, None) == Some(server_sign_in.Way(True))
 
   let assert Ok(read) =
-    sign_in.finish(keys, begun.keep, "ada", callback, "the-code")
+    mcp_server_sign_in.finish(keys, begun.keep, "ada", callback, "the-code")
   assert read.server == "crm"
   assert read.url == server
   assert read.header == #("authorization", "Bearer at-1")
   assert json.to_string(read.key)
     == "{\"authorization_endpoint\":\"https://login.example/authorize\",\"token_endpoint\":\"https://login.example/token\",\"client_id\":\"made-for-us\",\"scope\":\"\"}"
-  assert sign_in.finish(keys, begun.keep, "bob", callback, "the-code")
+  assert mcp_server_sign_in.finish(
+      keys,
+      begun.keep,
+      "bob",
+      callback,
+      "the-code",
+    )
     == Error(server_sign_in.Failure("the sign-in is over"))
 }

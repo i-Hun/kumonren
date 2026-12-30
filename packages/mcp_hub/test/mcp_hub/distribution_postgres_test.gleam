@@ -326,7 +326,7 @@ pub fn erasure_removes_the_personal_name_without_touching_other_scopes_test() ->
       person: erasing,
     )
     == Ok(endpoint)
-  assert mcp_hub.person_keys.disconnect(database, unrelated, erasing)
+  assert mcp_hub.disconnect_person_key(database, unrelated, erasing)
     == Ok(False)
   let assert Ok(Nil) =
     storage.transaction(database, on_failure: fn(error) { error }, run: fn(tx) {

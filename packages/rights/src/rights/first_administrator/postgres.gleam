@@ -8,9 +8,20 @@ import rights/domain
 import rights/ports
 import rights/postgres as shared
 import rights/records
+import storage
 
-/// Runs in a transaction.
 pub fn appoint(
+  database: pog.Connection,
+  person: String,
+) -> Result(domain.Outcome, ports.StoreError) {
+  storage.transaction(database, on_failure: shared.store_error, run: appoint_in(
+    _,
+    person,
+  ))
+}
+
+/// Runs inside the caller's transaction.
+pub fn appoint_in(
   transaction: pog.Connection,
   person: String,
 ) -> Result(domain.Outcome, ports.StoreError) {

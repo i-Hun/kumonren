@@ -26,9 +26,10 @@ import pog
 import registry
 import rights
 import session_machines
+import session_sandboxes
 import sessions
 import simplifile
-import skill_hub
+import skill_restore
 import storage
 import task_restore
 import tasks
@@ -134,10 +135,8 @@ pub fn rights_now(database: pog.Connection) -> Result(String, Failure) {
     rights.current_roles(database)
     |> result.map_error(fn(error) { RolesNotReached(string.inspect(error)) }),
   )
-  use shares <- result.try(
-    skill_hub.postgres(database).current_shares()
-    |> result.map_error(SharesNotReached),
-  )
+  let shares = skill_restore.current_shares(database)
+  use shares <- result.try(result.map_error(shares, SharesNotReached))
   use everybody <- result.try(
     people.everybody(people.postgres(database))
     |> result.map_error(PeopleNotReached),
@@ -223,11 +222,11 @@ pub fn restored(
     |> result.map_error(CardsNotBlocked),
   )
   use ended <- result.try(
-    sessions.postgres_turns(database).end_unfinished()
+    sessions.end_unfinished(database)
     |> result.map_error(fn(error) { TurnsNotEnded(string.inspect(error)) }),
   )
   use finished <- result.try(
-    sessions.sandbox_operations.finish_all(database)
+    session_sandboxes.finish_all(database)
     |> result.map_error(OperationsNotFinished),
   )
   // After the turns ended, so that nothing keeps a conversation busy.
@@ -248,13 +247,13 @@ pub fn restored(
     |> result.map_error(MattermostNotRestored),
   )
   use servers <- result.try(
-    mcp_hub.catalog(database).switch_all_off()
+    mcp_hub.switch_all_off(database)
     |> result.map_error(fn(error) {
       ServersNotSwitchedOff(string.inspect(error))
     }),
   )
   use keys <- result.try(
-    mcp_hub.person_keys.forget_all(database)
+    mcp_hub.forget_all_person_keys(database)
     |> result.map_error(PersonKeysNotDeleted),
   )
   // One deleted since the backup would be back.
@@ -317,7 +316,7 @@ fn withdraw(
     |> result.map_error(fn(error) { RolesNotReached(string.inspect(error)) }),
   )
   use shares <- result.try(
-    skill_hub.postgres(transaction).limit_shares(newer.shares, installation)
+    skill_restore.limit_shares(transaction, newer.shares, installation)
     |> result.map_error(SharesNotReached),
   )
   use everybody <- result.try(

@@ -11,6 +11,11 @@ pub const longest_seconds = 31_622_400
 /// Keys of one owner that work at the same time.
 pub const owner_limit = 50
 
+/// Whether there is room for this request, excluding the key it may repeat.
+pub fn has_room(other_keys: Int) -> Bool {
+  other_keys < owner_limit
+}
+
 /// Requests of one owner in a minute, with all their keys together.
 pub const minute_limit = 120
 

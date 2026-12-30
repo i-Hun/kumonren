@@ -5,7 +5,7 @@ import gleam/list
 import gleam/result
 import pog
 import storage
-import tasks/ports
+import tasks/failure
 import tasks/postgres as shared
 import tasks/running/sql
 
@@ -13,7 +13,7 @@ import tasks/running/sql
 pub fn running(
   database: pog.Connection,
   assignee: String,
-) -> Result(List(#(String, String)), ports.StoreError) {
+) -> Result(List(#(String, String)), failure.Error) {
   use returned <- result.map(shared.query(sql.list_running(database, assignee)))
   list.map(returned.rows, fn(row) { #(row.board_id, row.task_id) })
 }

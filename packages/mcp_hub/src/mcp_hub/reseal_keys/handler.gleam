@@ -5,24 +5,11 @@
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
-import mcp_hub/catalog.{type Entry}
 import mcp_hub/ports
+import mcp_hub/reseal_keys/postgres.{type Stored}
 import mcp_hub/sign_in
-import mcp_hub/vault.{type Sealed, type Vault}
-
-/// A key with the server that it belongs to.
-pub type Stored {
-  Stored(sealed: Sealed, entry: Entry)
-}
-
-pub type Store {
-  Store(
-    all: fn() -> Result(List(Stored), ports.StoreError),
-    /// Puts the second in the place of the first. `False`: the first is gone, or
-    /// a call is asking the provider for the next key of this person.
-    replace: fn(Stored, Sealed) -> Result(Bool, ports.StoreError),
-  )
-}
+import mcp_hub/vault.{type Vault}
+import pog.{type Connection} as _
 
 /// A key that the previous secret is still needed for, or that nothing opens.
 pub type Left {
@@ -43,14 +30,14 @@ pub type Refusal {
 /// `token` gives a token that the hub itself has issued to a person, sealed
 /// with the secret of now.
 pub fn handle(
-  store: Store,
+  database: Connection,
   vault: Vault,
   token: fn(String) -> String,
 ) -> Result(Report, Refusal) {
-  use found <- result.try(old(store, vault))
+  use found <- result.try(old(database, vault))
   use resealed <- result.try(
     list.try_fold(found, 0, fn(count, stored) {
-      use done <- result.map(reseal(store, vault, token, stored))
+      use done <- result.map(reseal(database, vault, token, stored))
       case done {
         True -> count + 1
         False -> count
@@ -58,7 +45,7 @@ pub fn handle(
     }),
   )
   // Read again: only what is stored now says what still needs the old secret.
-  use rest <- result.map(old(store, vault))
+  use rest <- result.map(old(database, vault))
   let left =
     list.map(rest, fn(stored) {
       let owner = case stored.sealed.owner {
@@ -71,8 +58,8 @@ pub fn handle(
   Report(resealed:, left:)
 }
 
-fn old(store: Store, vault: Vault) -> Result(List(Stored), Refusal) {
-  use all <- result.map(store.all() |> result.map_error(Failed))
+fn old(database: Connection, vault: Vault) -> Result(List(Stored), Refusal) {
+  use all <- result.map(postgres.all(database) |> result.map_error(Failed))
   list.filter(all, fn(stored) { !vault.is_current(vault, stored.sealed) })
 }
 
@@ -97,7 +84,7 @@ fn renewed(
 }
 
 fn reseal(
-  store: Store,
+  database: Connection,
   vault: Vault,
   token: fn(String) -> String,
   stored: Stored,
@@ -117,7 +104,7 @@ fn reseal(
         )
         |> result.replace_error(NotSealed),
       )
-      store.replace(stored, next) |> result.map_error(Failed)
+      postgres.replace(database, stored, next) |> result.map_error(Failed)
     }
   }
 }

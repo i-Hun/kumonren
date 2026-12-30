@@ -22,6 +22,7 @@ import hub/record
 import hub/sandbox_look.{Box, Report}
 import pog
 import rights
+import session_sandboxes
 import sessions
 import storage
 import task_disks
@@ -158,7 +159,7 @@ pub fn pass(
   let remove = launcher.remove
   use Nil <- result.try(erased(database, remove))
   use Nil <- result.try(closed_cards(database, remove))
-  use ended <- result.try(sessions.sandbox_operations.ended(database))
+  use ended <- result.try(session_sandboxes.ended(database))
   list.try_each(ended, fn(sandbox) {
     case remove(sandbox.name), sandbox.mark_removed {
       Ok(Nil), Some(mark) ->
@@ -226,10 +227,7 @@ fn closed_cards(
 ) -> Result(Nil, storage.Failure) {
   use disks <- result.try(task_disks.closed(database))
   use disk <- list.try_each(disks)
-  use released <- result.try(sessions.sandbox_operations.release(
-    database,
-    disk.name,
-  ))
+  use released <- result.try(session_sandboxes.release(database, disk.name))
   use <- bool.guard(!released, Ok(Nil))
   case remove(disk.name) {
     Ok(Nil) -> task_disks.forget(database, disk.name)

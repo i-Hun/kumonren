@@ -2,24 +2,16 @@ import audit
 import gleam/erlang/process
 import gleam/float
 import gleam/list
-import gleam/option.{Some}
 import gleam/result
 import gleam/time/duration
 import gleam/time/timestamp
 import people
-import people/domain
-import people/fake
-import people/list_people/handler
-import people/ports
 import people/test_database
 
 pub fn no_answer_is_not_an_empty_list_test() -> Nil {
-  use error <- list.each([ports.StoreUnavailable, ports.StoreDefect("broken")])
-  let store =
-    ports.Store(..fake.store(process.new_subject()), list_people: fn() {
-      Error(error)
-    })
-  assert handler.handle(store) == Error(error)
+  use database <- test_database.with_unavailable
+  let store = people.postgres(database)
+  assert people.everybody(store) == Error(people.TryAgain("database"))
 }
 
 /// Whoever is shut out by mistake must be found again.
@@ -57,10 +49,16 @@ fn listed(
 }
 
 pub fn an_old_word_of_the_provider_is_not_active_test() -> Nil {
-  let store =
-    ports.Store(..fake.store(process.new_subject()), list_people: fn() {
-      Ok([fake.known(fake.person, domain.Admitted, Some(1_000_000))])
+  use database <- test_database.with_db
+  let store = people.postgres(database)
+  let subject = test_database.fresh()
+  let provider =
+    test_database.provider(process.new_subject(), subject, fn() {
+      Ok(test_database.word(subject))
     })
-  let assert Ok([listed]) = handler.handle(store)
-  assert listed.status == handler.MustSignIn
+  let assert Ok(people.SignedIn(person:, ..)) =
+    test_database.sign_in(store, provider)
+  test_database.age_word(database, person.id, 36_000.0)
+  let assert Ok(person) = listed(store, person)
+  assert person.status == people.MustSignIn
 }

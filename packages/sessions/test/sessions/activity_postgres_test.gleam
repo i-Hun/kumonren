@@ -101,14 +101,12 @@ pub fn only_conversations_with_a_running_turn_are_active_test() -> Nil {
   let turn = support.open_turn(turns, done, 1)
   let assert Ok(_) = sessions.stop_turn(turns, session_id: done, turn_id: turn)
   let _ = support.open_turn(turns, running, 1)
-  let of =
-    sessions.conversations.running_of(database, [done, running, quiet], 10)
+  let of = session_activity.running_of(database, [done, running, quiet], 10)
   let assert Ok([entry]) = of
   assert entry.session_id == running
-  assert sessions.conversations.running_of(database, [done, quiet], 10)
-    == Ok([])
+  assert session_activity.running_of(database, [done, quiet], 10) == Ok([])
   let assert Ok(except) =
-    sessions.conversations.running_except(database, [running], 9)
+    session_activity.running_except(database, [running], 9)
   assert !list.any(except, fn(entry) {
     entry.session_id == running || entry.session_id == done
   })

@@ -6,8 +6,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import images/domain.{type Image, Image}
 import images/find_image/sql
-import images/ports.{type StoreError}
-import images/store
+import images/store.{type StoreError}
 import objects
 import pog
 

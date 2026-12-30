@@ -5,9 +5,12 @@ import gleam/bool
 import gleam/option.{None, Some}
 import gleam/result
 import people/attempt.{type Attempt}
+import people/database
 import people/domain
+import people/grant_store
 import people/ports
 import people/secret
+import people/session_store
 import people/vault
 
 pub type Command {
@@ -27,7 +30,7 @@ pub type Refusal {
 
 /// The attempt is spent before the code is, as at sign-in.
 pub fn handle(
-  store: ports.Store,
+  store: database.Scope,
   provider: ports.Provider,
   command: Command,
 ) -> Result(Nil, Refusal) {
@@ -37,14 +40,15 @@ pub fn handle(
     Error(NotYours),
   )
   use return <- result.try(
-    store.use_attempt(attempt.id(attempt)) |> result.map_error(Store),
+    session_store.use_attempt(store, attempt.id(attempt))
+    |> result.map_error(Store),
   )
   use <- bool.guard(return == ports.RepeatedReturn, Error(NotYours))
   use confirmed <- result.try(
     provider.exchange(code, attempt) |> result.map_error(Provider),
   )
   use known <- result.try(
-    store.read_person(person_id) |> result.map_error(Store),
+    session_store.read_person(store, person_id) |> result.map_error(Store),
   )
   use person <- result.try(case known {
     None -> Error(UnknownPerson)
@@ -66,7 +70,7 @@ pub fn handle(
     |> result.replace_error(Store(ports.StoreDefect("not sealed"))),
   )
   use given <- result.try(
-    store.grants.give(person_id, sealed) |> result.map_error(Store),
+    grant_store.give(store, person_id, sealed) |> result.map_error(Store),
   )
   case given {
     ports.GrantKept -> Ok(Nil)

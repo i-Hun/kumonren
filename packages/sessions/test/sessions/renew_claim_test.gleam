@@ -1,55 +1,37 @@
-//// Behaviour of the renew slice with a fake store. No database needed.
+//// Validation and the refusal mapping shared by renewal, completion and failure.
 
 import gleam/list
+import sessions
 import sessions/domain
-import sessions/fake
 import sessions/ports
 import sessions/refusal
 import sessions/renew_claim/handler
-
-fn store(
-  renew: fn(domain.Renew) -> Result(Nil, ports.StoreError),
-) -> ports.TurnStore {
-  ports.TurnStore(..fake.turns(), renew:)
-}
+import sessions/support
 
 const command =
   handler.Command(turn_id: "turn-1", claim_number: 7, lease_seconds: 60)
 
-fn answered(error: ports.StoreError) -> Result(Nil, refusal.Refusal) {
-  handler.handle(store(fn(_) { Error(error) }), command)
-}
-
 fn refused(command: handler.Command) -> domain.Invalid {
-  let unreachable =
-    store(fn(_) { Error(ports.StoreDefect("the store must not be called")) })
   let assert Error(refusal.Rejected(invalid)) =
-    handler.handle(unreachable, command)
+    handler.handle(sessions.postgres_turns(support.offline()), command)
   invalid
 }
 
-pub fn the_claim_is_renewed_test() -> Nil {
-  let seen = fn(request) {
-    let assert #("turn-1", 7, 60) = domain.renew_parts(request)
-    Ok(Nil)
-  }
-  assert handler.handle(store(seen), command) == Ok(Nil)
-}
-
 pub fn refusals_are_typed_test() -> Nil {
-  use #(refusal, expected) <- list.each([
+  use #(reason, expected) <- list.each([
     #(domain.UnknownTurn, refusal.UnknownTurn),
     #(domain.NotClaimed, refusal.NotClaimed),
     #(domain.ClaimLost, refusal.ClaimLost),
     #(domain.TurnFinished, refusal.TurnFinished),
     #(domain.TurnStopped, refusal.TurnStopped),
   ])
-  assert answered(ports.StoreRefused(refusal)) == Error(expected)
+  assert refusal.claimed_turn(ports.StoreRefused(reason)) == expected
 }
 
 pub fn store_errors_stay_typed_test() -> Nil {
-  assert answered(ports.StoreUnavailable) == Error(refusal.TryAgain)
-  assert answered(ports.StoreDefect("x")) == Error(refusal.StoreDefect("x"))
+  assert refusal.claimed_turn(ports.StoreUnavailable) == refusal.TryAgain
+  assert refusal.claimed_turn(ports.StoreDefect("x"))
+    == refusal.StoreDefect("x")
 }
 
 pub fn invalid_input_never_reaches_the_store_test() -> Nil {

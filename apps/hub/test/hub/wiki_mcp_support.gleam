@@ -27,12 +27,18 @@ pub fn connect(
   let scopes = [scope, "company"]
   let callback = "https://hub.example/connections/callback/" <> server
   let assert Ok(Some(#(cookie, url))) =
-    mcp_hub.person_keys.begin(tools.catalog, scopes, server, person, callback)
+    mcp_hub.begin_person_sign_in(
+      tools.catalog,
+      scopes,
+      server,
+      person,
+      callback,
+    )
   let assert Ok(address) = uri.parse(url)
   let assert Some(query) = address.query
   let assert Ok(query) = uri.parse_query(query)
   let assert Ok(state) = list.key_find(query, "state")
-  assert mcp_hub.person_keys.finish(
+  assert mcp_hub.finish_person_sign_in(
       tools.catalog,
       tools.keys,
       scopes,

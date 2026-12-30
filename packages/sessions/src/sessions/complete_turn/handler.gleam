@@ -1,8 +1,9 @@
 //// Slice: complete a claimed turn with an answer.
 
 import gleam/result
+import sessions/adapters.{type TurnStore}
+import sessions/complete_turn/postgres
 import sessions/domain
-import sessions/ports.{type StoreError, type TurnStore}
 import sessions/refusal.{type Refusal}
 
 /// The request as it came. `private_draft` may be empty, `answer` may not.
@@ -30,25 +31,6 @@ pub fn handle(
     )
     |> result.map_error(refusal.Rejected),
   )
-  store.complete(request) |> result.map_error(store_refusal)
-}
-
-fn store_refusal(error: StoreError) -> Refusal {
-  case error {
-    ports.StoreUnavailable -> refusal.TryAgain
-    ports.StoreDefect(detail:) -> refusal.StoreDefect(detail)
-    ports.StoreRefused(domain.NotClaimed) -> refusal.NotClaimed
-    ports.StoreRefused(domain.ClaimLost) -> refusal.ClaimLost
-    ports.StoreRefused(domain.TurnFinished) -> refusal.TurnFinished
-    ports.StoreRefused(domain.TurnStopped) -> refusal.TurnStopped
-    ports.StoreRefused(domain.UnknownTurn) -> refusal.UnknownTurn
-    ports.StoreRefused(domain.UnknownMessage)
-    | ports.StoreRefused(domain.TurnIdReused)
-    | ports.StoreRefused(domain.ClaimFinished)
-    | ports.StoreRefused(domain.SandboxBusy)
-    | ports.StoreRefused(domain.UnknownSession)
-    | ports.StoreRefused(domain.StopNotRequested)
-    | ports.StoreRefused(domain.Retry) ->
-      refusal.StoreDefect("unexpected refusal")
-  }
+  postgres.complete(store.database, store.pending, store.tell, request)
+  |> result.map_error(refusal.claimed_turn)
 }

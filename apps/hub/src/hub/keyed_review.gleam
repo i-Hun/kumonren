@@ -25,6 +25,7 @@ import hub/send_record
 import identity
 import pog
 import rights.{type SessionRight}
+import session_sandboxes
 import sessions
 import storage
 
@@ -212,7 +213,7 @@ fn reserve(
     approvals.Used -> recorded(tx, scope, question.request_id)
     approvals.Approved -> {
       use hold <- result.try(
-        sessions.sandbox_operations.hold_locked(
+        session_sandboxes.hold_locked(
           tx,
           id,
           scope.sandbox,
@@ -334,7 +335,7 @@ fn command(
     }),
   )
   use locked <- result.try(
-    sessions.sandbox_operations.lock_command(
+    session_sandboxes.lock_command(
       tx,
       scope.operation,
       scope.sandbox,

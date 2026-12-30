@@ -9,9 +9,8 @@ import gleam/result
 import gleam/time/timestamp.{type Timestamp}
 import history/codec
 import history/domain.{type Recorded}
-import history/ports.{type StoreError}
 import history/read_history/sql
-import history/store
+import history/store.{type StoreError}
 import pog
 import storage
 
@@ -106,7 +105,7 @@ pub fn reported(
       let #(expected, rows) = state
       use #(event, member) <- result.try(
         codec.stored(row.kind, row.body, codec.Reading)
-        |> result.replace_error(ports.StoreDefect("invalid journal member")),
+        |> result.replace_error(store.StoreDefect("invalid journal member")),
       )
       let recorded = domain.Recorded(row.sequence, event)
       case member {
@@ -148,7 +147,7 @@ pub fn opening(
         Ok(#(_, Some(member))) -> Ok(member.replay)
         Ok(#(_, None)) -> Ok(None)
         Error(codec.UnknownKind(kind: _)) | Error(codec.UnreadableBody(_)) ->
-          Error(ports.StoreDefect("the first event cannot be read"))
+          Error(store.StoreDefect("the first event cannot be read"))
       }
   }
 }
@@ -164,7 +163,7 @@ pub fn members(
       Ok(#(event, Some(member))) ->
         Ok(#(domain.Recorded(row.sequence, event), member))
       _ ->
-        Error(ports.StoreDefect(
+        Error(store.StoreDefect(
           "missing or invalid batch at event " <> int.to_string(row.sequence),
         ))
     }

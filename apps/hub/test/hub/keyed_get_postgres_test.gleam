@@ -15,7 +15,7 @@ import hub/keyed_get_support as fixture
 import hub/support
 import identity
 import people
-import sessions
+import session_sandboxes
 
 pub fn silence_during_a_lost_callback_does_not_release_the_sandbox_test() -> Nil {
   use hub, name, turn, _ <- fixture.personal
@@ -48,8 +48,7 @@ pub fn silence_during_a_lost_callback_does_not_release_the_sandbox_test() -> Nil
   // The launcher lost the reply and saw a stopped sandbox. The hub's
   // single-connection pool must still be usable while DNS is paused.
   assert fixture.finish(hub, id) == 204
-  assert sessions.sandbox_operations.unconfirmed(hub.database, turn.id)
-    == Ok(True)
+  assert session_sandboxes.unconfirmed(hub.database, turn.id) == Ok(True)
   assert fixture.callback(
       hub,
       fixture.launcher,
@@ -62,8 +61,7 @@ pub fn silence_during_a_lost_callback_does_not_release_the_sandbox_test() -> Nil
     == 403
   process.send(resume, Nil)
   assert process.receive(done, 5000) == Ok(#(200, "204"))
-  assert sessions.sandbox_operations.unconfirmed(hub.database, turn.id)
-    == Ok(False)
+  assert session_sandboxes.unconfirmed(hub.database, turn.id) == Ok(False)
 }
 
 pub fn only_an_open_command_can_dispatch_and_only_once_test() -> Nil {

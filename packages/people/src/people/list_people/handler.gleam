@@ -3,8 +3,10 @@
 import gleam/list
 import gleam/result
 import gleam/time/timestamp.{type Timestamp}
+import people/database
 import people/domain.{type Person}
 import people/ports
+import people/session_store
 
 /// Somebody who signed in or asked to, and whether they may work now.
 pub type Listed {
@@ -22,8 +24,8 @@ pub type Status {
 }
 
 /// Checks no right: the caller does.
-pub fn handle(store: ports.Store) -> Result(List(Listed), ports.StoreError) {
-  use known <- result.map(store.list_people())
+pub fn handle(store: database.Scope) -> Result(List(Listed), ports.StoreError) {
+  use known <- result.map(session_store.list_people(store))
   list.map(known, fn(known) {
     let ports.Known(person:, standing:, vouched:, created_at:) = known
     let active = domain.is_active(person, standing:, vouched:)

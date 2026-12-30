@@ -2,12 +2,13 @@
 //// once.
 
 import gleam/bool
-import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import history/domain
-import history/ports.{type HistoryStore, type Receipt}
+import history/record_event/postgres.{type Receipt, type WriteResult}
+import history/store.{type StoreError}
+import pog.{type Connection} as _
 
 /// The same key with the same event may be sent again.
 pub type Command {
@@ -24,7 +25,7 @@ pub type Refusal {
 
 /// Records the event, or finds that the same one is there already.
 pub fn handle(
-  store: HistoryStore,
+  database: Connection,
   command: Command,
 ) -> Result(Receipt, Refusal) {
   use entry <- result.try(
@@ -35,23 +36,18 @@ pub fn handle(
     )
     |> result.map_error(Rejected),
   )
-  store.record(entry) |> result.map_error(store_refusal)
+  postgres.record(database, entry) |> result.map_error(store_refusal)
 }
 
-/// The key of one event of a list. `index` counts from 0.
-pub fn event_key(request_key: String, index: Int) -> String {
-  request_key <> "-" <> int.to_string(index + 1)
-}
-
-/// `append` stores every entry or none. Each event has the request key of the
-/// list and its place in it, so a repeat of the list finds all of them.
+/// Each event has the request key of the list and its place in it, so a repeat
+/// of the list finds all of them. The caller rolls back on any refusal.
 pub fn handle_all(
-  append: fn(List(domain.Entry)) -> Result(List(Receipt), ports.StoreError),
+  transaction: Connection,
   turn_id: String,
   request_key: String,
   events: List(domain.Event),
   replay: Option(String),
-) -> Result(List(Receipt), Refusal) {
+) -> Result(WriteResult, Refusal) {
   use <- bool.guard(
     replay != None && events == [],
     Error(Rejected(domain.InvalidNumber)),
@@ -62,7 +58,7 @@ pub fn handle_all(
     })
   use entries <- result.try(
     list.index_map(events, fn(event, index) {
-      let request_key = event_key(request_key, index)
+      let request_key = domain.batch_event_key(request_key, index)
       let member = case first {
         None -> None
         Some(_) if index == 0 -> first
@@ -74,25 +70,14 @@ pub fn handle_all(
     |> result.all
     |> result.map_error(Rejected),
   )
-  use receipts <- result.try(append(entries) |> result.map_error(store_refusal))
-  let #(new, known) = list.partition(receipts, is_new)
-  case new, known {
-    [_, ..], [_, ..] -> Error(Refused(domain.RequestKeyReused))
-    _, _ -> Ok(receipts)
-  }
+  postgres.append_all(transaction, turn_id, entries)
+  |> result.map_error(store_refusal)
 }
 
-fn is_new(receipt: Receipt) -> Bool {
-  case receipt {
-    ports.Added(_) -> True
-    ports.AlreadyThere(_) -> False
-  }
-}
-
-fn store_refusal(error: ports.StoreError) -> Refusal {
+fn store_refusal(error: StoreError) -> Refusal {
   case error {
-    ports.StoreRefused(refusal) -> Refused(refusal)
-    ports.StoreUnavailable -> TryAgain
-    ports.StoreDefect(detail:) -> Failed(detail)
+    store.StoreRefused(refusal) -> Refused(refusal)
+    store.StoreUnavailable -> TryAgain
+    store.StoreDefect(detail:) -> Failed(detail)
   }
 }

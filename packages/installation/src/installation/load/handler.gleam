@@ -4,7 +4,9 @@ import gleam/dict.{type Dict}
 import gleam/list
 import gleam/result
 import installation/domain.{type Row}
-import installation/ports.{type Reader, type Seals, type StoreError}
+import installation/load/postgres
+import installation/ports.{type Seals, type StoreError}
+import pog.{type Connection} as _
 
 pub type Stored {
   Stored(values: Dict(String, String), revision: Int, applied: Int)
@@ -16,18 +18,24 @@ pub type Failure {
   NotRead(StoreError)
 }
 
-pub fn handle(reader: Reader, seals: Seals) -> Result(Stored, Failure) {
+pub fn handle(database: Connection, seals: Seals) -> Result(Stored, Failure) {
   // The revision first: a save in between then counts as not applied.
   use #(revision, applied) <- result.try(
-    reader.revision() |> result.map_error(NotRead),
+    postgres.revision(database) |> result.map_error(NotRead),
   )
-  use rows <- result.try(reader.rows() |> result.map_error(NotRead))
-  use values <- result.map(
-    rows
-    |> list.filter(fn(row) { domain.allowed(row.name) })
-    |> list.try_map(open(seals, _)),
-  )
-  Stored(values: dict.from_list(values), revision:, applied:)
+  use rows <- result.try(postgres.rows(database) |> result.map_error(NotRead))
+  use values <- result.map(opened_values(seals, rows))
+  Stored(values:, revision:, applied:)
+}
+
+pub fn opened_values(
+  seals: Seals,
+  rows: List(Row),
+) -> Result(Dict(String, String), Failure) {
+  rows
+  |> list.filter(fn(row) { domain.allowed(row.name) })
+  |> list.try_map(open(seals, _))
+  |> result.map(dict.from_list)
 }
 
 fn open(seals: Seals, row: Row) -> Result(#(String, String), Failure) {

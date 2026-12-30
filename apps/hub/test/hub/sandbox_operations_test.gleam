@@ -17,6 +17,7 @@ import hub/launcher_setting
 import hub/support.{type Turn}
 import identity
 import people
+import session_sandboxes
 import sessions
 import storage
 import wisp/simulate
@@ -388,7 +389,7 @@ pub fn an_admission_that_cannot_be_recorded_is_not_given_test() -> Nil {
   let turn = support.claimed(context, support.fresh("session"))
   let id = operation()
   let refused =
-    sessions.sandbox_operations.admit(
+    session_sandboxes.admit(
       context.database,
       id,
       name,

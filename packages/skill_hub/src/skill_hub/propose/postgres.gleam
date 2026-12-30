@@ -4,16 +4,42 @@
 import gleam/result
 import pog
 import registry
-import skill_hub/ports
 import skill_hub/postgres as shared
 import skill_hub/propose/sql
+import skill_hub/versions
 import storage
+
+pub const list_shared = shared.list_shared
+
+pub const shown = versions.shown
+
+pub const find = shared.find_proposal
+
+/// `body` is the bundle of the files and `sha256` its digest.
+pub type NewProposal {
+  NewProposal(
+    id: String,
+    scope: String,
+    name: String,
+    from: String,
+    base: Int,
+    body: String,
+    sha256: String,
+    note: String,
+    person: String,
+  )
+}
+
+pub type ProposalWrite {
+  ProposalWritten
+  IdTaken
+}
 
 /// The id decides whether the proposal is new.
 pub fn add(
   database: pog.Connection,
-  new: ports.NewProposal,
-) -> Result(ports.ProposalWrite, registry.Refusal) {
+  new: NewProposal,
+) -> Result(ProposalWrite, registry.Refusal) {
   use written <- result.map(
     shared.query(
       storage.write(database, sql.insert_proposal(
@@ -31,7 +57,7 @@ pub fn add(
     ),
   )
   case written.count == 1 {
-    True -> ports.ProposalWritten
-    False -> ports.IdTaken
+    True -> ProposalWritten
+    False -> IdTaken
   }
 }

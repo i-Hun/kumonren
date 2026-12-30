@@ -5,6 +5,8 @@ import gleam/list
 import gleam/result
 import mcp_hub/domain
 import mcp_hub/ports
+import mcp_hub/read_document/postgres
+import pog.{type Connection} as _
 
 /// `granted_tools` are those of the token of the turn.
 pub type Command {
@@ -35,7 +37,7 @@ pub type Refusal {
 
 /// From now on the turn may cite this document.
 pub fn handle(
-  store: ports.DocumentStore,
+  database: Connection,
   command: Command,
 ) -> Result(Document, Refusal) {
   use _ <- result.try(allowed(command.tool, command.granted_tools))
@@ -48,7 +50,7 @@ pub fn handle(
     |> result.map_error(fn(_) { UnknownDocument }),
   )
   use found <- result.try(
-    store.read(domain.name_value(name), domain.turn_id_value(turn))
+    postgres.read(database, domain.name_value(name), domain.turn_id_value(turn))
     |> result.map_error(store_refusal),
   )
   case found {

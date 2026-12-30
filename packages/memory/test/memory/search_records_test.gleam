@@ -5,10 +5,8 @@ import gleam/string
 import memory
 import memory/database
 import memory/database/sql
-import memory/domain
 import memory/engine_contract
 import memory/ports
-import memory/search_records/handler
 import memory/word_engine
 import pog
 import rights
@@ -127,32 +125,6 @@ pub fn a_rebuild_that_starts_during_a_search_is_not_ready_test() -> Nil {
     == Error(memory.IndexNotReady)
 }
 
-/// What the slice asks for, and the answers it gets.
-fn store(state: ports.IndexState) -> ports.SearchStore {
-  ports.SearchStore(
-    scopes: fn(_, _) { Ok(["person/ann"]) },
-    state: fn() { Ok(state) },
-    read: fn(_, _, _) { Ok([]) },
-    by_words: fn(_, _, _, _, _) { Ok([]) },
-  )
-}
-
-fn ask(
-  engine: ports.Engine,
-  text: String,
-  limit: Int,
-) -> Result(List(domain.Record), ports.StoreError) {
-  let state = ports.IndexState(engine: Some("words"), stage: domain.Ready)
-  handler.handle(
-    store(state),
-    engine,
-    person: "ann",
-    where: domain.Everywhere,
-    text:,
-    limit:,
-  )
-}
-
 fn by_words(
   conn: pog.Connection,
   person: String,
@@ -253,37 +225,58 @@ pub fn words_find_only_what_the_person_may_see_test() -> Nil {
 }
 
 pub fn a_question_is_text_of_a_limited_length_test() -> Nil {
+  use conn <- database.with_db
+  let ann = database.someone(conn)
   let words = word_engine.start("words")
-  let invalid = fn(field) { Error(ports.Refused(domain.Invalid(field))) }
-  let store = store(ports.IndexState(engine: None, stage: domain.Empty))
-  assert ask(words, string.repeat("ё", 1000), 1) == Ok([])
-  assert ask(words, "tea", 20) == Ok([])
+  let assert Ok(Some(_)) = memory.rebuild_index(conn, words)
+  let ask = fn(query, limit) {
+    memory.search(
+      conn,
+      words,
+      person: ann,
+      where: memory.Everywhere,
+      query:,
+      limit:,
+    )
+  }
+  assert ask(string.repeat("ё", 1000), 1) == Ok([])
+  assert ask("tea", 20) == Ok([])
+  assert memory.forget_index(conn) == Ok(Nil)
+  let by_words = fn(query, limit) {
+    memory.search_words(
+      conn,
+      person: ann,
+      where: memory.Everywhere,
+      query:,
+      newest: True,
+      limit:,
+    )
+  }
   list.each(
     ["", " \n", "\u{00A0}", "a\u{0000}b", string.repeat("a", 1001)],
     fn(text) {
-      assert ask(words, text, 5) == invalid("query")
-      assert handler.by_words(store, "ann", domain.Everywhere, text, True, 5)
-        == invalid("query")
+      assert ask(text, 5) == Error(memory.Invalid("query"))
+      assert by_words(text, 5) == Error(memory.Invalid("query"))
     },
   )
+  assert ask("", 0) == Error(memory.Invalid("query"))
+  assert by_words("", 0) == Error(memory.Invalid("query"))
   list.each([0, -1, 21], fn(limit) {
-    assert ask(words, "tea", limit) == invalid("limit")
+    assert ask("tea", limit) == Error(memory.Invalid("limit"))
+    assert by_words("tea", limit) == Error(memory.Invalid("limit"))
   })
 }
 
 pub fn a_failure_of_the_engine_is_a_refusal_test() -> Nil {
-  assert ask(
-      word_engine.broken("words", ports.EngineUnavailable("status 500")),
-      "tea",
-      5,
-    )
-    == Error(ports.StoreUnavailable("engine words: status 500"))
-  assert ask(
-      word_engine.broken("words", ports.EngineDefect("status 401")),
-      "tea",
-      5,
-    )
-    == Error(ports.StoreDefect(detail: "engine words: status 401"))
+  use conn <- database.with_db
+  let ann = database.someone(conn)
+  let assert Ok(Some(_)) =
+    memory.rebuild_index(conn, word_engine.start("words"))
+  let ask = memory.search(conn, _, ann, memory.Everywhere, "tea", 5)
+  assert ask(word_engine.broken("words", ports.EngineUnavailable("status 500")))
+    == Error(memory.TryAgain("engine words: status 500"))
+  assert ask(word_engine.broken("words", ports.EngineDefect("status 401")))
+    == Error(memory.Failed("engine words: status 401"))
 }
 
 pub fn a_database_that_is_away_is_a_refusal_test() -> Nil {

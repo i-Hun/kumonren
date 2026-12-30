@@ -71,13 +71,21 @@ fn next_at(database: pog.Connection, person: String) -> Option(Int) {
 pub fn a_single_time_runs_once_test() -> Nil {
   use database <- with_db
   let person = person()
-  let assert Ok(id) =
-    triggers.create(
-      database,
-      person,
-      draft(triggers.once(new_year + hour)),
-      now: new_year,
+  let plan = triggers.once(new_year + hour)
+  let draft =
+    triggers.draft(
+      None,
+      "  Report  ",
+      "Which orders are late?",
+      None,
+      plan,
+      None,
+      triggers.kept,
     )
+  let assert Ok(id) = triggers.create(database, person, draft, now: new_year)
+  let assert Ok([stored]) = triggers.of_person(database, person)
+  assert stored.name == "Report"
+  assert stored.next_at == Some(new_year + hour)
   fire(database, new_year)
   assert waiting(database, id) == []
   fire(database, new_year + hour)
@@ -200,6 +208,13 @@ pub fn a_person_has_a_limit_of_triggers_test() -> Nil {
     let assert Ok(_) = make()
   })
   assert make() == Error(triggers.TooMany)
+  assert triggers.create(
+      database,
+      person,
+      draft(triggers.once(new_year)),
+      now: new_year,
+    )
+    == Error(triggers.Invalid(triggers.never_starts))
   clear(database, person)
 }
 

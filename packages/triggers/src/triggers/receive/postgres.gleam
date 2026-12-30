@@ -4,22 +4,25 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import pog
 import storage
-import triggers/domain
-import triggers/receive/handler.{type Hook, type Store, Hook, Store}
+import triggers/domain.{type Check, type Only}
 import triggers/receive/sql
 
-pub fn store(database: pog.Connection) -> Store(storage.Failure) {
-  Store(
-    find: fn(id) { find(database, id) },
-    add: fn(id, slot, at, body, within) {
-      storage.write(database, sql.add_event(_, id, slot, at, body, within))
-      |> result.map(fn(returned) { returned.count > 0 })
-      |> result.map_error(storage.failure)
-    },
+pub type Failure =
+  storage.Failure
+
+/// A trigger that waits for events.
+pub type Hook {
+  Hook(
+    check: Check,
+    only: Option(Only),
+    salt: String,
+    paused: Bool,
+    waiting: Int,
   )
 }
 
-fn find(
+/// Locks the trigger through insertion of its run.
+pub fn find(
   database: pog.Connection,
   id: String,
 ) -> Result(Option(Hook), storage.Failure) {
@@ -41,4 +44,19 @@ fn find(
     }
     _ -> None
   }
+}
+
+/// Adds the run unless the event was already taken, including equal bodies
+/// received within `within` seconds when that window is positive.
+pub fn add(
+  database: pog.Connection,
+  id: String,
+  slot: Int,
+  at: Int,
+  body: String,
+  within: Int,
+) -> Result(Bool, storage.Failure) {
+  storage.write(database, sql.add_event(_, id, slot, at, body, within))
+  |> result.map(fn(returned) { returned.count > 0 })
+  |> result.map_error(storage.failure)
 }

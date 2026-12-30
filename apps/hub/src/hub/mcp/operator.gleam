@@ -19,6 +19,7 @@ import hub/mcp/settings
 import hub/record
 import mcp_calls
 import mcp_hub
+import mcp_vault
 import people
 import pog
 import rights
@@ -70,7 +71,6 @@ pub type Failure {
   FileNotRead(path: String, reason: simplifile.FileError)
   Refused(mcp_hub.CatalogRefusal)
   ReviewedEnableRefused(mcp_hub.DistributionRefusal)
-  /// Why no place in the secret store was kept.
   PlaceNotKept(reason: String)
 }
 
@@ -143,7 +143,7 @@ pub fn run(
     ResealKeys -> {
       use vault <- result.try(vault() |> result.map_error(NoSecret))
       use keys <- result.try(
-        mcp_hub.rotation.reseal(database, vault, airflows.resealed)
+        mcp_vault.reseal_keys(database, vault, airflows.resealed)
         |> result.map_error(fn(stopped) { NotResealed(stopped.reason) }),
       )
       browser_reseal.run(database, vault)
@@ -214,7 +214,7 @@ pub fn run(
         }
         KeepKeyFromStore(header:, place:) -> {
           use keys <- result.try(keys(database, vault))
-          mcp_hub.store_keys.keep(
+          mcp_vault.keep_store_key(
             catalog,
             keys,
             scope,

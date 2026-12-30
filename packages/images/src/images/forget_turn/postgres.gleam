@@ -4,8 +4,7 @@
 import gleam/list
 import gleam/result
 import images/forget_turn/sql
-import images/ports.{type StoreError}
-import images/store
+import images/store.{type StoreError}
 import objects
 import pog
 

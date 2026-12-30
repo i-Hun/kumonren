@@ -4,9 +4,8 @@
 import gleam/list
 import gleam/result
 import history/domain.{type TextPart, TextPart}
-import history/ports.{type StoreError}
 import history/show_text/sql
-import history/store
+import history/store.{type StoreError}
 import pog
 
 /// Runs inside the transaction of the caller, which has locked the turn: two
@@ -19,7 +18,7 @@ pub fn append(
   use added <- result.try(store.query(sql.add_part(transaction, turn_id, text)))
   case added.rows {
     [row] -> Ok(row.number)
-    _ -> Error(ports.StoreDefect("expected exactly one part of a text"))
+    _ -> Error(store.StoreDefect("expected exactly one part of a text"))
   }
 }
 

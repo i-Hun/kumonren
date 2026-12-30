@@ -2,13 +2,15 @@
 
 import gleam/option.{None}
 import gleam/result
+import people/database
 import people/domain.{type Person}
 import people/ports
 import people/secret.{type Secret}
+import people/session_store
 
 /// The first sign-in creates the local user, later ones find the same.
 pub fn handle(
-  store: ports.Store,
+  store: database.Scope,
   secret: Secret,
 ) -> Result(Person, ports.StoreError) {
   let issuer = domain.local_issuer
@@ -21,8 +23,8 @@ pub fn handle(
       admission: domain.Admit,
     )
   let session = ports.NewSession(id: secret.digest(secret), refresh_token: None)
-  use _ <- result.try(store.forget_expired_sessions())
-  use started <- result.try(store.start_session(person, session))
+  use _ <- result.try(session_store.forget_expired_sessions(store))
+  use started <- result.try(session_store.start_session(store, person, session))
   case started {
     ports.Started(person:) -> Ok(person)
     ports.Waiting | ports.ShutOut ->

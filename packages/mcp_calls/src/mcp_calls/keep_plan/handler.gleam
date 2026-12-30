@@ -9,8 +9,10 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import mcp_calls/keep_plan/postgres
 import mcp_calls/plan.{type Answer, type Line}
-import mcp_calls/ports.{type Steps, type StoreError}
+import mcp_calls/store_error.{type StoreError}
+import pog.{type Connection} as _
 
 /// Where a line stands: the turn, the id of its list and its number.
 pub type Place {
@@ -18,7 +20,7 @@ pub type Place {
 }
 
 pub fn keep(
-  steps: Steps,
+  database: Connection,
   turn_id: String,
   list_id: String,
   lines: List(Line),
@@ -30,9 +32,14 @@ pub fn keep(
       list.filter(takes, fn(take) { take.from == number })
       |> list.map(fn(take) { take.place })
       |> list.unique
-    ports.NewStep(number:, digest: digest(line.text), wanted:, tool: line.tool)
+    postgres.NewStep(
+      number:,
+      digest: digest(line.text),
+      wanted:,
+      tool: line.tool,
+    )
   })
-  |> steps.keep(turn_id, list_id, _)
+  |> postgres.keep(database, turn_id, list_id, _)
 }
 
 pub type Turn {
@@ -49,12 +56,12 @@ pub type Turn {
 
 /// What may be done with a line now. The same line gives the same arguments.
 pub fn next(
-  steps: Steps,
+  database: Connection,
   place: Place,
   text: String,
 ) -> Result(Turn, StoreError) {
   let Place(turn_id:, list_id:, number:) = place
-  use found <- result.try(steps.find(turn_id, list_id, number))
+  use found <- result.try(postgres.find(database, turn_id, list_id, number))
   let stopped = fn(why) { Ok(Stopped(why)) }
   let same = digest(text)
   case found, plan.read_line(text) {
@@ -66,7 +73,12 @@ pub fn next(
       )
       use <- bool.guard(step.waits, Ok(Later))
       let sources = list.map(line.takes, fn(take) { take.from }) |> list.unique
-      use answers <- result.try(steps.values(turn_id, list_id, sources))
+      use answers <- result.try(postgres.values(
+        database,
+        turn_id,
+        list_id,
+        sources,
+      ))
       let values =
         list.try_map(line.takes, fn(take) {
           list.key_find(answers, take.from)
@@ -108,7 +120,7 @@ pub type End {
 /// Ends a line with the answer of its tool, or with the reason why there is none.
 /// With a `look` a line that waits may still go on waiting.
 pub fn finish(
-  steps: Steps,
+  database: Connection,
   place: Place,
   text: String,
   look: Option(Int),
@@ -116,17 +128,23 @@ pub fn finish(
 ) -> Result(End, StoreError) {
   let Place(turn_id:, list_id:, number:) = place
   let find = fn() {
-    use step <- result.try(steps.find(turn_id, list_id, number))
-    option.to_result(step, ports.StoreDefect("a finished line without a plan"))
+    use step <- result.try(postgres.find(database, turn_id, list_id, number))
+    option.to_result(
+      step,
+      store_error.StoreDefect("a finished line without a plan"),
+    )
   }
   use step <- result.try(find())
   use line <- result.try(
     plan.read_line(text)
-    |> result.replace_error(ports.StoreDefect("a finished line without a call")),
+    |> result.replace_error(store_error.StoreDefect(
+      "a finished line without a call",
+    )),
   )
   let failed = fn(why) {
     let why = string.replace(why, "\n", " ") |> string.slice(0, longest_reason)
-    steps.stop(turn_id, list_id, number, why) |> result.replace(Failed(why))
+    postgres.stop(database, turn_id, list_id, number, why)
+    |> result.replace(Failed(why))
   }
   let wait =
     option.then(look, fn(look) {
@@ -135,7 +153,8 @@ pub fn finish(
   case plan.still(option.map(wait, fn(wait) { wait.0 }), answer), wait {
     Some(why), Some(#(wait, look)) -> {
       let minutes = wait.minutes
-      use _ <- result.try(steps.look_again(
+      use _ <- result.try(postgres.look_again(
+        database,
         turn_id,
         list_id,
         number,
@@ -157,7 +176,7 @@ pub fn finish(
             Error(unmet) -> failed(plan.unmet_to_string(unmet))
             Ok(Nil) ->
               plan.found(text, step.wanted)
-              |> steps.finish(turn_id, list_id, number, _)
+              |> postgres.finish(database, turn_id, list_id, number, _)
               |> result.replace(Done)
           }
       }
@@ -168,8 +187,8 @@ pub fn finish(
 const longest_reason = 300
 
 /// The sentence stored beside an answer for replay.
-pub fn end_to_string(end: ports.PlanEnd) -> String {
-  let ports.PlanEnd(calls:, done:, tool:, stopped:, ..) = end
+pub fn end_to_string(end: postgres.PlanEnd) -> String {
+  let postgres.PlanEnd(calls:, done:, tool:, stopped:, ..) = end
   let of = fn(number) {
     int.to_string(number) <> " of " <> int.to_string(calls)
   }

@@ -7,23 +7,37 @@ import gleam/erlang/process
 import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/string
 import pog
 import storage
 
-/// Runs in one transaction, which is rolled back at the end.
-fn with_copy(run: fn(directory.Store) -> Nil) -> Nil {
+fn with_database(run: fn(pog.Connection) -> Nil) -> Nil {
   let assert Ok(address) = envoy.get("DATABASE_URL")
   let assert Ok(config) =
     storage.pool(process.new_name("test_pool"), address, 2)
   let assert Ok(started) = pog.start(config)
+  run(started.data)
+  process.send_exit(started.pid)
+}
+
+fn with_copy(run: fn(directory.Store) -> Nil) -> Nil {
+  use database <- with_database
+  rolled_back(database, run)
+}
+
+/// Runs in one transaction, which is rolled back at the end.
+fn rolled_back(
+  database: pog.Connection,
+  run: fn(directory.Store) -> Nil,
+) -> Nil {
   let assert Error(pog.TransactionRolledBack(Nil)) =
-    pog.transaction(started.data, fn(transaction) {
+    pog.transaction(database, fn(transaction) {
       let copy = directory.postgres(transaction)
       let assert Ok(Nil) = directory.lock(copy)
       run(copy)
       Error(Nil)
     })
-  process.send_exit(started.pid)
+  Nil
 }
 
 fn unique(name: String) -> String {
@@ -34,7 +48,9 @@ pub fn a_person_is_found_replaced_removed_and_named_again_test() -> Nil {
   use copy <- with_copy
   let name = unique("ann")
   let ann = NewUser(name, Some(unique("x")), "Ann", True)
-  let assert Ok(made) = directory.create_user(copy, ann, subject: None)
+  let subject = Some(unique("sub"))
+  let assert Ok(made) = directory.create_user(copy, ann, subject:)
+  assert !made.shut
   assert directory.user(copy, made.id) == Ok(made)
   assert directory.users(copy, Search("", name, "")) == Ok([made])
   assert directory.create_user(copy, ann, subject: None)
@@ -49,10 +65,67 @@ pub fn a_person_is_found_replaced_removed_and_named_again_test() -> Nil {
   let assert Ok(_) = directory.remove_user(copy, made.id)
   assert directory.user(copy, made.id) == Error(directory.NotFound)
   assert directory.remove_user(copy, made.id) == Error(directory.NotFound)
+  assert directory.replace_user(copy, made.id, ann, subject: None)
+    == Error(directory.NotFound)
 
   let assert Ok(back) = directory.create_user(copy, ann, subject: None)
   assert back.id == made.id
   assert back.shut
+  assert back.subject == subject
+  assert back.active
+  assert directory.user(copy, back.id) == Ok(back)
+}
+
+pub fn a_person_without_an_external_id_is_known_by_user_name_test() -> Nil {
+  use copy <- with_copy
+  let name = unique("ann")
+  let new = NewUser(name, Some(""), "Ann", True)
+  let assert Ok(made) = directory.create_user(copy, new, subject: None)
+  assert made.external_id == None
+  let assert Ok(Some(learnt)) =
+    directory.learn_subject(copy, lookup: name, subject: unique("sub"))
+  assert learnt.user.id == made.id
+}
+
+pub fn a_user_name_belongs_to_one_person_test() -> Nil {
+  use copy <- with_copy
+  let name = unique("ann")
+  let new = NewUser(name, Some(unique("oid-ann")), "Ann", True)
+  let assert Ok(ann) = directory.create_user(copy, new, subject: None)
+  let other =
+    NewUser(
+      ..new,
+      user_name: string.uppercase(name),
+      external_id: Some(unique("oid-other")),
+    )
+  assert directory.create_user(copy, other, subject: None)
+    == Error(directory.Taken("userName"))
+  assert directory.users(copy, Search("", name, "")) == Ok([ann])
+}
+
+pub fn only_a_person_who_is_there_is_replaced_test() -> Nil {
+  use copy <- with_copy
+  let name = unique("ann")
+  let new = NewUser(name, None, "Ann", True)
+  assert directory.replace_user(copy, "missing-user", new, subject: None)
+    == Error(directory.NotFound)
+  assert directory.users(copy, Search("", name, "")) == Ok([])
+}
+
+pub fn a_replaced_person_cannot_take_another_persons_lookup_test() -> Nil {
+  use copy <- with_copy
+  let ann = NewUser(unique("ann"), Some(unique("oid-ann")), "Ann", True)
+  let assert Ok(_) = directory.create_user(copy, ann, subject: None)
+  let bob = NewUser(unique("bob"), Some(unique("oid-bob")), "Bob", True)
+  let assert Ok(made) = directory.create_user(copy, bob, subject: None)
+  assert directory.replace_user(
+      copy,
+      made.id,
+      NewUser(..bob, external_id: ann.external_id),
+      subject: None,
+    )
+    == Error(directory.Taken("externalId"))
+  assert directory.user(copy, made.id) == Ok(made)
 }
 
 pub fn a_group_keeps_its_members_until_they_are_removed_test() -> Nil {
@@ -66,10 +139,12 @@ pub fn a_group_keeps_its_members_until_they_are_removed_test() -> Nil {
   let #(ann, bob) = #(user("ann"), user("bob"))
   let name = unique("Engineering")
   let assert Ok(group) =
-    directory.create_group(copy, NewGroup(name, Some("g-1"), [ann, bob]))
+    directory.create_group(copy, NewGroup(name, Some("g-1"), [ann, bob, ann]))
+  assert group.members == [ann, bob]
   assert directory.group_names(copy, ann) == Ok([name])
   let assert Ok(found) = directory.group(copy, group.id)
-  assert list.length(found.members) == 2
+  assert list.sort(found.members, string.compare)
+    == list.sort([ann, bob], string.compare)
 
   let assert Ok(_) =
     directory.replace_group(copy, group.id, NewGroup(name, None, [bob]))
@@ -79,6 +154,59 @@ pub fn a_group_keeps_its_members_until_they_are_removed_test() -> Nil {
   assert left.members == []
   let assert Ok(_) = directory.remove_group(copy, group.id)
   assert directory.group(copy, group.id) == Error(directory.NotFound)
+}
+
+pub fn an_unknown_member_prevents_a_group_from_being_created_test() -> Nil {
+  use copy <- with_copy
+  let assert Ok(member) =
+    directory.create_user(
+      copy,
+      NewUser(unique("ann"), None, "Ann", True),
+      subject: None,
+    )
+  let name = unique("Engineering")
+  let group = NewGroup(name, None, [member.id, "missing-user"])
+  assert directory.create_group(copy, group)
+    == Error(directory.Invalid("members"))
+  assert directory.groups(copy, Search("", name, "")) == Ok([])
+}
+
+pub fn a_name_belongs_to_one_group_test() -> Nil {
+  use copy <- with_copy
+  let name = unique("Engineering")
+  let assert Ok(made) = directory.create_group(copy, NewGroup(name, None, []))
+  assert directory.create_group(
+      copy,
+      NewGroup(string.uppercase(name), None, []),
+    )
+    == Error(directory.Taken("displayName"))
+  assert directory.groups(copy, Search("", name, "")) == Ok([made])
+}
+
+pub fn only_a_group_that_is_there_is_replaced_test() -> Nil {
+  use copy <- with_copy
+  let name = unique("Engineering")
+  let group = NewGroup(name, None, [])
+  assert directory.replace_group(copy, "missing-group", group)
+    == Error(directory.NotFound)
+  assert directory.groups(copy, Search("", name, "")) == Ok([])
+}
+
+pub fn a_caller_rollback_discards_directory_writes_test() -> Nil {
+  use database <- with_database
+  let user_name = unique("ann")
+  let group_name = unique("Engineering")
+  let new = NewUser(user_name, None, "Ann", True)
+  rolled_back(database, fn(copy) {
+    let assert Ok(made) = directory.create_user(copy, new, subject: None)
+    let assert Ok(_) =
+      directory.create_group(copy, NewGroup(group_name, None, [made.id]))
+    assert directory.group_names(copy, made.id) == Ok([group_name])
+  })
+  rolled_back(database, fn(copy) {
+    assert directory.users(copy, Search("", user_name, "")) == Ok([])
+    assert directory.groups(copy, Search("", group_name, "")) == Ok([])
+  })
 }
 
 pub fn a_subject_is_learnt_once_and_names_one_person_test() -> Nil {
