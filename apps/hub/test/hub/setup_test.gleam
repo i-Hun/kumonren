@@ -74,7 +74,9 @@ fn setup(
       process.send(saved, values)
       Ok(1)
     },
+    store_checked: fn(_, _) { panic as "not a Langfuse save" },
     probe: fn(_) { probe },
+    probe_langfuse: fn(_) { panic as "not a Langfuse check" },
     restart: fn() { process.send(restarts, Nil) },
   )
 }

@@ -160,5 +160,7 @@ fn valid(get: Get, values: List(#(String, String))) -> Result(Draft, Invalid) {
     | Error(config.Invalid(name))
     | Error(config.Served(name))
     | Error(config.TooLow(name, _)) -> Error(Invalid(name))
+    Error(config.TraceDestinationConflict) ->
+      Error(Invalid(config.generic_traces_url_name))
   }
 }

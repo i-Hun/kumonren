@@ -2,6 +2,7 @@
 //// UI, kept by their names of the environment. The only file that other
 //// packages import.
 
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import installation/domain
 import installation/load/handler as load_handler
@@ -35,6 +36,7 @@ pub type Failure {
   NotSealed
   NotOpened
   Unavailable
+  Changed
   Broken(detail: String)
 }
 
@@ -53,7 +55,32 @@ pub fn save(
   replaced replaced: List(String),
   values values: List(#(String, String)),
 ) -> Result(Int, Failure) {
-  save_handler.handle(save_postgres.store(database), seals, replaced, values)
+  save_with(database, seals, None, replaced, values)
+}
+
+/// Saves only against the revision observed before checking the new settings.
+pub fn save_if_current(
+  database: pog.Connection,
+  seals: Seals,
+  revision revision: Int,
+  values values: List(#(String, String)),
+) -> Result(Int, Failure) {
+  save_with(database, seals, Some(revision), [], values)
+}
+
+fn save_with(
+  database: pog.Connection,
+  seals: Seals,
+  expected: Option(Int),
+  replaced: List(String),
+  values: List(#(String, String)),
+) -> Result(Int, Failure) {
+  save_handler.handle(
+    save_postgres.store(database, expected),
+    seals,
+    replaced,
+    values,
+  )
   |> result.map_error(fn(failure) {
     case failure {
       save_handler.NotAllowed(name) -> NotAllowed(name)
@@ -97,6 +124,7 @@ pub fn keep_latest(
 fn store_failure(error: ports.StoreError) -> Failure {
   case error {
     ports.Unavailable -> Unavailable
+    ports.Changed -> Changed
     ports.Broken(detail) -> Broken(detail)
   }
 }
