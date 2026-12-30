@@ -16,4 +16,4 @@ with recent as (
 )
 insert into mattermost.post (post_id, channel_id, mattermost_user_id, surface, done_at)
 select request_id, room_id, sender_id, 'telegram', clock_timestamp() from removed
-on conflict (post_id) do nothing;
+on conflict (surface, post_id) do nothing;

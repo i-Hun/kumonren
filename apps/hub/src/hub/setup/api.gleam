@@ -96,7 +96,7 @@ fn show(setup: Setup) -> Response {
           #("live", json.bool(stored.applied >= stored.revision)),
           #("model", json.object(model)),
           #("key_set", json.bool(text("KUMONREN_MODEL_KEY") != "")),
-          #("chats", chats(text)),
+          ..chat_fields(chats(text))
         ],
         200,
       )
@@ -105,7 +105,7 @@ fn show(setup: Setup) -> Response {
 }
 
 /// The chats that are set. `other` is one that only the environment sets.
-fn chats(text: fn(String) -> String) -> json.Json {
+fn chats(text: fn(String) -> String) -> List(#(String, String, String)) {
   let other =
     text("KUMONREN_DISCORD_TOKEN")
     <> text("KUMONREN_TEAMS_APP_ID")
@@ -122,13 +122,21 @@ fn chats(text: fn(String) -> String) -> json.Json {
   |> list.map(fn(chat) { #(chat.0, chat.1, text(chat.2)) })
   |> list.append([#("other", "", other)])
   |> list.filter(fn(chat) { chat.1 <> chat.2 != "" })
-  |> json.array(fn(chat) {
+}
+
+/// `chat` is for a client of the version with one chat: the first of `chats`.
+fn chat_fields(
+  found: List(#(String, String, String)),
+) -> List(#(String, json.Json)) {
+  let shown = fn(chat: #(String, String, String)) {
     json.object([
       #("kind", json.string(chat.0)),
       #("url", json.string(chat.1)),
       #("token_set", json.bool(chat.2 != "")),
     ])
-  })
+  }
+  let first = list.first(found) |> result.unwrap(#("none", "", ""))
+  [#("chat", shown(first)), #("chats", json.array(found, shown))]
 }
 
 fn check(

@@ -3,7 +3,7 @@
 
 import gleam/json
 import gleam/list
-import gleam/option.{None}
+import gleam/option.{None, Some}
 import gleam/string
 import mattermost
 import mattermost/database
@@ -111,8 +111,19 @@ pub fn mattermost_takes_only_a_press_that_the_hub_sealed_test() -> Nil {
     )
   let value = "approve a"
   let seal = mattermost_press.seal("token", channel, value)
-  let take = fn(body) { mattermost_press.receive(database, "token", body) }
+  let take_from = fn(origin, body) {
+    mattermost_press.receive(database, "token", origin, body)
+  }
+  let take = take_from(fn(_, _) { Ok(Some("account")) }, _)
   let not_ours = Error(mattermost_press.NotOurs)
+  // The seal is right and the server knows the account as another, or the
+  // channel or the post not at all.
+  let sealed = press(channel, value, seal)
+  assert take_from(fn(_, _) { Ok(Some("another")) }, sealed) == not_ours
+  assert take_from(fn(_, _) { Ok(None) }, sealed) == not_ours
+  let down = mattermost.refused(500)
+  assert take_from(fn(_, _) { Error(down) }, sealed)
+    == Error(mattermost_press.Unchecked(down))
   assert take(press(channel, value, "forged")) == not_ours
   assert take(press(channel, "deny a", seal)) == not_ours
   assert take(press(channel <> "x", value, seal)) == not_ours
@@ -129,4 +140,25 @@ pub fn mattermost_takes_only_a_press_that_the_hub_sealed_test() -> Nil {
   assert mattermost.partner(found.name, bot: "bot") == Ok("account")
   let assert Ok([post]) = api.posts(found.id, 0)
   assert post.message == value && post.user_id == "account"
+}
+
+pub fn only_the_other_account_of_a_direct_channel_presses_under_a_post_of_the_bot_test() -> Nil {
+  let of = fn(kind, name, by, under) {
+    mattermost_press.partner_of(
+      <<"{\"id\":\"bot\"}":utf8>>,
+      <<
+        { "{\"type\":\"" <> kind <> "\",\"name\":\"" <> name <> "\"}" }:utf8,
+      >>,
+      <<
+        { "{\"user_id\":\"" <> by <> "\",\"channel_id\":\"" <> under <> "\"}" }:utf8,
+      >>,
+      "here",
+    )
+  }
+  assert of("D", "bot__account", "bot", "here") == Some("account")
+  assert of("D", "account__bot", "bot", "here") == Some("account")
+  assert of("O", "bot__account", "bot", "here") == None
+  assert of("D", "one__two", "bot", "here") == None
+  assert of("D", "bot__account", "account", "here") == None
+  assert of("D", "bot__account", "bot", "elsewhere") == None
 }

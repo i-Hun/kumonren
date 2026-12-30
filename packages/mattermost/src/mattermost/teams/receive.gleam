@@ -133,8 +133,9 @@ fn keep(
       delivered.keep(database, surface.Teams, kept, settle_ms: 0)
     }
     activity.Edited(post_id:, message:) ->
-      delivered.edit(database, post_id, message)
-    activity.Deleted(post_id:) -> delivered.drop(database, post_id)
+      delivered.edit(database, surface.Teams, post_id, message)
+    activity.Deleted(post_id:) ->
+      delivered.drop(database, surface.Teams, post_id)
     activity.Nothing -> Ok(Nil)
   }
 }

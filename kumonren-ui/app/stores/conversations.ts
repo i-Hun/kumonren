@@ -1,13 +1,16 @@
 import { defineStore } from 'pinia'
 import type { Address, ListedConversation } from '~/types/chat'
 import {
+  branchConversation,
   listConversations,
   pathOf,
   removeConversation,
   renameConversation,
+  type BranchPoint,
 } from '~/utils/conversationApi'
 import { mergedFirstPage } from '~/utils/conversationGroups'
-import { problemText, type Failure, type Outcome } from '~/utils/outcome'
+import { mayRepeat, problemText, type Failure, type Outcome } from '~/utils/outcome'
+import { createOutbox } from '~/utils/outbox'
 
 /** The list of one person, so that a late answer to another is dropped. */
 interface Listing {
@@ -44,10 +47,12 @@ export const useConversationsStore = defineStore('conversations', () => {
   const problem = computed(() => failure.value && problemText(failure.value))
   const hasMore = computed(() => nextCursor.value !== null)
   let listing = newListing()
+  const branches = createOutbox()
 
   /** Another person is here, or nobody. */
   function forget() {
     listing = newListing()
+    branches.clear()
     entries.value = null
     active.value = []
     nextCursor.value = null
@@ -178,6 +183,17 @@ export const useConversationsStore = defineStore('conversations', () => {
     }
   }
 
+  async function branch(address: Address, point: BranchPoint): Promise<Outcome<{ name: string }>> {
+    const now = listing
+    const cutoff = `${pathOf(address)}#${point.from}-${point.sequence}`
+    const done = await branchConversation(useHub(), address, point, branches.keyFor(cutoff, ''))
+    if (now === listing) {
+      if (done.ok || !mayRepeat(done.status)) branches.drop(cutoff)
+      if (done.ok) void load()
+    }
+    return done
+  }
+
   function rename(address: Address, title: string) {
     return change(
       () => renameConversation(useHub(), address, title),
@@ -227,6 +243,7 @@ export const useConversationsStore = defineStore('conversations', () => {
     refresh,
     more,
     seen,
+    branch,
     rename,
     remove,
     forget,

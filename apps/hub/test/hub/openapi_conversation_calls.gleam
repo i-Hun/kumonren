@@ -8,7 +8,7 @@ import gleam/list
 import gleam/option.{None}
 import gleam/string
 import hub/api_session_support
-import hub/context.{type Context}
+import hub/context.{type Context, Context}
 import hub/openapi.{type Operation}
 import hub/openapi_broken as broken
 import hub/openapi_calls
@@ -53,6 +53,67 @@ pub fn personal(of: Operation, foreign: fn(Context) -> String) -> Nil {
     "/api/v1/session-search" -> search(of, context)
     _ -> change(of, Agent(context, root, root <> foreign(context), start))
   }
+}
+
+pub fn branch(
+  of: Operation,
+  context: Context,
+  path: String,
+  foreign: String,
+) -> Nil {
+  let browser = api_session_support.sign_in(context)
+  let browser_request = fn(request) {
+    request
+    |> api_session_support.with_cookie(browser.cookie)
+    |> api_session_support.with_key(browser.form_key)
+  }
+  let asked =
+    openapi_calls.post(path <> "/messages", "ask", [
+      #("text", json.string("Start here")),
+    ])
+  assert support.send(context, browser_request(asked)).0 == 202
+  let ask = fn(at, key, sequence, from) {
+    openapi_calls.post(at <> "/branch", key, [
+      #("sequence", json.int(sequence)),
+      #("from", json.string(from)),
+    ])
+  }
+  let request = ask(path, "branch", 1, "user")
+  let try = fn(status, request) {
+    openapi_calls.expect(context, of, status, request)
+  }
+  let browser_try = fn(status, request) {
+    try(status, browser_request(request))
+  }
+  let created = browser_try(201, request)
+  openapi_calls.covered(of, [
+    created,
+    browser_try(400, openapi_calls.raw(request, "{")),
+    try(401, openapi_calls.without_token(request)),
+    try(403, request),
+    browser_try(404, ask(foreign, "branch", 1, "user")),
+    browser_try(404, ask(path, "unfinished", 1, "assistant")),
+    browser_try(409, ask(path, "branch", 1, "assistant")),
+    browser_try(413, ask(path, "branch", 1, string.repeat("x", 200_000))),
+    browser_try(415, simulate.string_body(request, "branch")),
+    browser_try(422, ask(path, "branch", 0, "user")),
+    broken.database_defect(context, fn(broken) {
+      openapi_calls.expect(
+        Context(..context, database: broken.database),
+        of,
+        500,
+        browser_request(request),
+      )
+    }),
+    broken.database_away(context, fn(broken) {
+      openapi_calls.expect(
+        Context(..context, database: broken.database),
+        of,
+        503,
+        browser_request(request),
+      )
+    }),
+  ])
 }
 
 pub fn change(of: Operation, agent: Agent) -> Nil {

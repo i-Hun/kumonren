@@ -203,6 +203,8 @@ pub fn what_is_read_holds_no_secret_test() -> Nil {
     dict.get(dict.from_list(support.settings()), "KUMONREN_MODEL_KEY")
   assert !string.contains(body, key)
   assert string.contains(body, "\"key_set\":true")
+  // A client of the version with one chat reads that field.
+  assert string.contains(body, "\"chat\":{\"kind\":\"none\"")
 }
 
 fn installation_hub(

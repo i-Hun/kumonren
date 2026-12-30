@@ -49,6 +49,9 @@ const long_text =
 
 const unlinked_text = "not sent: your person has linked no chat account"
 
+const gone_text =
+  "not sent: the chat of this question is not linked any more; ask again"
+
 const window_text =
   "not sent: the chat takes messages only after your person writes to the bot again"
 
@@ -83,6 +86,13 @@ pub fn with_schedule(
   }
 }
 
+type Destination {
+  To(home: home.Home, bound: String)
+  Unlinked
+  /// The chat of the question is not linked any more.
+  Gone
+}
+
 pub fn run(context: Context, call: Call) -> Response {
   use right <- turn_access.require_claim(context, call.grant)
   case answer.personal(call.arguments) {
@@ -93,8 +103,9 @@ pub fn run(context: Context, call: Call) -> Response {
       use <- settled(context, call, asked)
       case destination(context, call, right.person, asked) {
         Error(_) -> reply.problem("try_again", 503)
-        Ok(None) -> send_reply.done(unlinked_text)
-        Ok(Some(#(home.Home(bot:, channel:, ..), bound))) -> {
+        Ok(Unlinked) -> send_reply.done(unlinked_text)
+        Ok(Gone) -> send_reply.done(gone_text)
+        Ok(To(home.Home(bot:, channel:, ..), bound)) -> {
           let block = mattermost.code_block(bot.api.surface, text)
           use <- bool.lazy_guard(
             bit_array.byte_size(<<block:utf8>>) > most_bytes,
@@ -121,23 +132,34 @@ pub fn run(context: Context, call: Call) -> Response {
 
 /// The chat to write to, and the arguments bound to it. A question that was
 /// asked keeps its chat: the answer may come from another one, and the person
-/// wrote there last then.
+/// wrote there last then. A question of a version with one chat named the
+/// channel alone. `None` for `asked` takes the chat where the person wrote last.
 fn destination(
   context: Context,
   call: Call,
   person: String,
   asked: Option(String),
-) -> Result(Option(#(home.Home, String)), mattermost.Failure) {
+) -> Result(Destination, mattermost.Failure) {
   use homes <- result.map(home.all(context, person))
-  let bound =
+  let bound = fn(one: home.Home, place: String) {
+    #(one, target.bind(call.arguments, target.fingerprint(place)))
+  }
+  let now =
     list.map(homes, fn(one) {
       let place = mattermost.conversation(one.bot.api.surface)
-      let place = target.fingerprint(place <> ":" <> one.channel)
-      #(one, target.bind(call.arguments, place))
+      bound(one, place <> ":" <> one.channel)
     })
-  list.find(bound, fn(one) { Some(one.1) == asked })
-  |> result.lazy_or(fn() { list.first(bound) })
-  |> option.from_result
+  case asked, now {
+    _, [] -> Unlinked
+    None, [first, ..] -> To(first.0, first.1)
+    Some(asked), _ -> {
+      let before = list.map(homes, fn(one) { bound(one, one.channel) })
+      case list.append(now, before) |> list.find(fn(one) { one.1 == asked }) {
+        Ok(one) -> To(one.0, one.1)
+        Error(Nil) -> Gone
+      }
+    }
+  }
 }
 
 fn settled(

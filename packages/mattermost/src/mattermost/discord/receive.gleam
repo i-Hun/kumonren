@@ -42,8 +42,9 @@ pub fn keep(
         Ok(_) | Error(web.NotNumber) -> Ok(Nil)
       }
     protocol.Edited(post_id:, message:) ->
-      delivered.edit(database, post_id, message)
-    protocol.Deleted(post_id:) -> delivered.drop(database, post_id)
+      delivered.edit(database, surface.Discord, post_id, message)
+    protocol.Deleted(post_id:) ->
+      delivered.drop(database, surface.Discord, post_id)
     protocol.Pressed(post_id:, channel_id:, user_id:, message:, ..) -> {
       let posted =
         protocol.Posted(post_id:, channel_id:, user_id:, message:, files: [])

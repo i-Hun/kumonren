@@ -15,7 +15,7 @@ import pog
 ///
 pub fn add_handled(
   db: pog.Connection,
-  arg_1: String,
+  post_id: String,
   arg_2: String,
   arg_3: String,
   arg_4: String,
@@ -23,13 +23,14 @@ pub fn add_handled(
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- A post with nothing left to do. What the chat delivered of it is not needed now.
-with forgotten as (delete from mattermost.delivered_post where post_id = $1)
+with forgotten as (delete from mattermost.delivered_post
+  where post_id = $1 and surface = $4)
 insert into mattermost.post (post_id, channel_id, mattermost_user_id, surface, done_at)
 values ($1, $2, $3, $4, clock_timestamp())
-on conflict (post_id) do nothing;
+on conflict (surface, post_id) do nothing;
 "
   |> pog.query
-  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(post_id))
   |> pog.parameter(pog.text(arg_2))
   |> pog.parameter(pog.text(arg_3))
   |> pog.parameter(pog.text(arg_4))
@@ -44,7 +45,7 @@ on conflict (post_id) do nothing;
 ///
 pub fn add_message(
   db: pog.Connection,
-  arg_1: String,
+  post_id: String,
   arg_2: String,
   arg_3: String,
   arg_4: String,
@@ -55,14 +56,15 @@ pub fn add_message(
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- A post that became a message and waits for its result.
-with forgotten as (delete from mattermost.delivered_post where post_id = $1)
+with forgotten as (delete from mattermost.delivered_post
+  where post_id = $1 and surface = $7)
 insert into mattermost.post
   (post_id, channel_id, mattermost_user_id, person_id, session_id, sequence, surface)
 values ($1, $2, $3, $4, $5, $6, $7)
-on conflict (post_id) do nothing;
+on conflict (surface, post_id) do nothing;
 "
   |> pog.query
-  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(post_id))
   |> pog.parameter(pog.text(arg_2))
   |> pog.parameter(pog.text(arg_3))
   |> pog.parameter(pog.text(arg_4))
@@ -172,20 +174,22 @@ select exists (
 ///
 pub fn card_sent(
   db: pog.Connection,
-  arg_1: String,
+  post_id: String,
   arg_2: String,
   action_digest: String,
+  arg_4: String,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- The card that the person got last.
 update mattermost.post set approval_id = $2, action_digest = $3
-where post_id = $1;
+where post_id = $1 and surface = $4;
 "
   |> pog.query
-  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(post_id))
   |> pog.parameter(pog.text(arg_2))
   |> pog.parameter(pog.text(action_digest))
+  |> pog.parameter(pog.text(arg_4))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -345,6 +349,7 @@ pub type IsHandledRow {
 pub fn is_handled(
   db: pog.Connection,
   post_id: String,
+  surface: String,
 ) -> Result(pog.Returned(IsHandledRow), pog.QueryError) {
   let decoder = {
     use handled <- decode.field(0, decode.bool)
@@ -353,11 +358,12 @@ pub fn is_handled(
 
   "-- Whether a post was handled before.
 select exists (
-  select 1 from mattermost.post where post_id = $1
+  select 1 from mattermost.post where post_id = $1 and surface = $2
 ) as handled;
 "
   |> pog.query
   |> pog.parameter(pog.text(post_id))
+  |> pog.parameter(pog.text(surface))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -370,15 +376,17 @@ select exists (
 pub fn mark_done(
   db: pog.Connection,
   post_id: String,
+  surface: String,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- Nothing is left to deliver.
 update mattermost.post set done_at = clock_timestamp()
-where post_id = $1 and done_at is null;
+where post_id = $1 and surface = $2 and done_at is null;
 "
   |> pog.query
   |> pog.parameter(pog.text(post_id))
+  |> pog.parameter(pog.text(surface))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -417,17 +425,19 @@ do update set cursor_ms = greatest(mattermost.channel.cursor_ms, excluded.cursor
 ///
 pub fn part_sent(
   db: pog.Connection,
-  arg_1: String,
+  post_id: String,
   sent_parts: Int,
+  arg_3: String,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- The chat took this many messages of the result.
-update mattermost.post set sent_parts = $2 where post_id = $1;
+update mattermost.post set sent_parts = $2 where post_id = $1 and surface = $3;
 "
   |> pog.query
-  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(post_id))
   |> pog.parameter(pog.int(sent_parts))
+  |> pog.parameter(pog.text(arg_3))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -558,7 +568,8 @@ pub type SentPartsRow {
 ///
 pub fn sent_parts(
   db: pog.Connection,
-  arg_1: String,
+  post_id: String,
+  arg_2: String,
 ) -> Result(pog.Returned(SentPartsRow), pog.QueryError) {
   let decoder = {
     use sent_parts <- decode.field(0, decode.int)
@@ -566,10 +577,11 @@ pub fn sent_parts(
   }
 
   "-- How many messages of the result went to the chat.
-select sent_parts from mattermost.post where post_id = $1;
+select sent_parts from mattermost.post where post_id = $1 and surface = $2;
 "
   |> pog.query
-  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(post_id))
+  |> pog.parameter(pog.text(arg_2))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

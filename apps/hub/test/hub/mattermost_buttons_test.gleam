@@ -176,7 +176,12 @@ pub fn mattermost_posts_a_press_to_the_hub_test() -> Nil {
   let context =
     Context(
       ..hub.context,
-      presses: Some(mattermost_press.receive(hub.database, "token", _)),
+      presses: Some(mattermost_press.receive(
+        hub.database,
+        "token",
+        fn(_, _) { Ok(Some("account")) },
+        _,
+      )),
     )
   let channel = support.fresh("channel")
   let send = fn(context: Context, seal) {

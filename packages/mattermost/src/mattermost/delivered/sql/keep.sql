@@ -23,8 +23,9 @@ select $1, $2, $3, $4, $5,
   case when $6::int > 0 then given.now_ms + $6::int else 0 end,
   $7
 from given
-where not exists (select 1 from mattermost.post where post_id = $1)
-on conflict (post_id) do update set
+where not exists (
+  select 1 from mattermost.post where post_id = $1 and surface = $7)
+on conflict (surface, post_id) do update set
   message = coalesce(nullif(excluded.message, ''), kept.message),
   files = (kept.files::jsonb || excluded.files::jsonb)::text,
   -- A message that was read already is not hidden again.

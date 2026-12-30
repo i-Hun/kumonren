@@ -63,15 +63,17 @@ group by channel_id, user_id;
 ///
 pub fn drop(
   db: pog.Connection,
-  arg_1: String,
+  post_id: String,
+  arg_2: String,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- A message that was deleted while it waited.
-delete from mattermost.delivered_post where post_id = $1;
+delete from mattermost.delivered_post where post_id = $1 and surface = $2;
 "
   |> pog.query
-  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(post_id))
+  |> pog.parameter(pog.text(arg_2))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -83,17 +85,19 @@ delete from mattermost.delivered_post where post_id = $1;
 ///
 pub fn edit(
   db: pog.Connection,
-  arg_1: String,
+  post_id: String,
   message: String,
+  arg_3: String,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- A message that was changed while it waited.
-update mattermost.delivered_post set message = $2 where post_id = $1;
+update mattermost.delivered_post set message = $2 where post_id = $1 and surface = $3;
 "
   |> pog.query
-  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(post_id))
   |> pog.parameter(pog.text(message))
+  |> pog.parameter(pog.text(arg_3))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -109,7 +113,7 @@ update mattermost.delivered_post set message = $2 where post_id = $1;
 ///
 pub fn keep(
   db: pog.Connection,
-  arg_1: String,
+  post_id: String,
   arg_2: String,
   arg_3: String,
   arg_4: String,
@@ -144,8 +148,9 @@ select $1, $2, $3, $4, $5,
   case when $6::int > 0 then given.now_ms + $6::int else 0 end,
   $7
 from given
-where not exists (select 1 from mattermost.post where post_id = $1)
-on conflict (post_id) do update set
+where not exists (
+  select 1 from mattermost.post where post_id = $1 and surface = $7)
+on conflict (surface, post_id) do update set
   message = coalesce(nullif(excluded.message, ''), kept.message),
   files = (kept.files::jsonb || excluded.files::jsonb)::text,
   -- A message that was read already is not hidden again.
@@ -156,7 +161,7 @@ on conflict (post_id) do update set
 where not kept.files::jsonb @> excluded.files::jsonb;
 "
   |> pog.query
-  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(post_id))
   |> pog.parameter(pog.text(arg_2))
   |> pog.parameter(pog.text(arg_3))
   |> pog.parameter(pog.text(arg_4))

@@ -145,8 +145,10 @@ pub fn presses(
 ) -> Option(Presses) {
   use chat <- first(chats)
   case chat {
-    settings.Mattermost(token:, presses: Some(_), ..) ->
-      Some(mattermost_press.receive(database, token, _))
+    settings.Mattermost(url:, token:, presses: Some(_)) -> {
+      let origin = mattermost_press.origin(url, token)
+      Some(mattermost_press.receive(database, token, origin, _))
+    }
     settings.Mattermost(presses: None, ..)
     | settings.Slack(..)
     | settings.Telegram(..)

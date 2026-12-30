@@ -371,17 +371,17 @@ pub fn the_images_of_a_turn_that_is_over_leave_test() -> Nil {
   let until = Some("2100-01-01T00:00:00Z")
   let assert Ok(Nil) = sessions.wait_claim(database, waiting.id, 1, until)
   // What the finished turn sends does not reach the bucket.
-  let assert Ok(objects) = context.bucket.list("")
+  let assert Ok(page) = context.bucket.list("")
   assert upload(context, ended, png(2))
     == #(409, "{\"error\":\"turn_finished\"}")
-  assert context.bucket.list("") == Ok(objects)
+  assert context.bucket.list("") == Ok(page)
   let find = fn(turn: Turn) {
     images.find(database, context.bucket, turn_id: turn.id, sha256: name)
   }
   let copied = fn() {
     let assert Ok(names) = kept_objects.for_copy(database)
     let names = string.split(names, "\n")
-    list.count(objects, list.contains(names, _))
+    list.count(page.names, list.contains(names, _))
   }
   assert copied() == 4
   let assert Ok(removed) = spent_images.remove(database)

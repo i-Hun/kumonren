@@ -3,6 +3,7 @@
 These guides describe the code in this checkout. Published releases may behave differently.
 
 - [Install](install.md): on one computer or in Kubernetes. CI runs its commands.
+- [Object storage](object-storage.md): configure an S3 bucket or directory, move objects and choose a restore destination.
 - [Set up a team](team-setup.md): guide company sign-in, model, spending and installation from the terminal.
 - [Run it](operator.md): sign-in, people, models, tools, limits, backup, upgrade and troubleshooting.
 - [Model providers](model-providers.md): add them in the web, with a key or a role of a cloud account.

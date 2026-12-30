@@ -23,7 +23,7 @@ pub fn postgres(database: pog.Connection, surface: Surface) -> ports.Store {
     link: fn(digest, user) { accounts.link(database, surface, digest, user) },
     person_of: accounts.person_of(database, surface, _),
     unlink: accounts.unlink(database, surface, _),
-    is_handled: posts.is_handled(database, _),
+    is_handled: posts.is_handled(database, _, surface),
     handled: fn(post, channel, user) {
       posts.handled(database, post, channel, user, surface)
     },
@@ -35,12 +35,14 @@ pub fn postgres(database: pog.Connection, surface: Surface) -> ports.Store {
     cards: fn(user, channel, prefix) {
       posts.cards(database, user, channel, prefix, surface)
     },
-    done: posts.done(database, _),
+    done: posts.done(database, _, surface),
     card_sent: fn(post, approval, digest) {
-      posts.card_sent(database, post, approval, digest)
+      posts.card_sent(database, post, approval, digest, surface)
     },
-    sent_parts: posts.sent_parts(database, _),
-    part_sent: fn(post, count) { posts.part_sent(database, post, count) },
+    sent_parts: posts.sent_parts(database, _, surface),
+    part_sent: fn(post, count) {
+      posts.part_sent(database, post, count, surface)
+    },
     cursor: posts.cursor(database, surface, _),
     move_cursor: fn(channel, ms) {
       posts.move_cursor(database, surface, channel, ms)

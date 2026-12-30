@@ -51,6 +51,23 @@ function script(messages: Message[]): (string | Call)[] {
   )
   const asked = textOf(messages[lastUser]!)
   const results = messages.slice(lastUser).filter(({ role }) => role === 'tool')
+  const branch = /^Check (reply|message) branch history ([0-9a-f]{8})$/.exec(asked)
+  if (branch) {
+    const [, boundary, tag] = branch
+    const history = messages.slice(0, lastUser)
+    const priorUser = history.filter(({ role }) => role === 'user').map(textOf)
+    const opening = `First path ${tag}`
+    const priorReply = history.some(
+      (message) =>
+        message.role === 'assistant' && textOf(message).includes(`You wrote: ${opening}`),
+    )
+    const matches =
+      priorUser.some((text) => text.includes(opening)) &&
+      priorReply === (boundary === 'reply') &&
+      !history.some((message) => textOf(message).includes(`Discarded path ${tag}`)) &&
+      !priorUser.some((text) => text.includes(`Check reply branch history ${tag}`))
+    return [matches ? 'Branch history matches.' : 'Branch history differs.']
+  }
   // A lead splits its card: one executor asks, so that it can be directed.
   if (asked.includes('Divide the yearly check.')) {
     if (results.length > 0) return ['Both parts are in.']
