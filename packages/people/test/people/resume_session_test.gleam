@@ -1,240 +1,183 @@
 import gleam/erlang/process
 import gleam/list
-import gleam/option.{type Option, None, Some}
-import people/domain.{Person, Session}
-import people/fake
+import gleam/option.{None, Some}
+import people
+import people/domain.{Session}
 import people/ports
-import people/resume_session/handler
-import people/secret.{type Secret}
+import people/secret
+import people/test_database
+import people/test_database/sql
 
-fn session(secret: Secret) -> domain.Session {
-  let assert Ok(sealed) = secret.seal(secret, "refresh-1")
-  Session(
-    person: fake.person,
-    standing: domain.Admitted,
-    age: 0,
-    idle: 0,
-    unconfirmed: 0,
-    refresh_token: Some(sealed),
-  )
-}
-
-/// What the request gets, and the calls that it took.
-fn resume(
-  secret: Secret,
-  found: Option(domain.Session),
-  answer: Result(ports.Confirmed, ports.ProviderError),
-) -> #(Result(domain.Person, handler.Refusal), List(String)) {
-  resume_with(secret, found, answer, fn(store) { store })
-}
-
-fn resume_with(
-  secret: Secret,
-  found: Option(domain.Session),
-  answer: Result(ports.Confirmed, ports.ProviderError),
-  change: fn(ports.Store) -> ports.Store,
-) -> #(Result(domain.Person, handler.Refusal), List(String)) {
-  let calls = process.new_subject()
-  let store =
-    ports.Store(..fake.store(calls), read_session: fn(id) {
-      assert id == secret.digest(secret)
-      Ok(found)
-    })
-    |> change
-  let provider = fake.provider(calls, answer)
-  let wait = fn() { process.send(calls, "wait") }
-  let outcome =
-    handler.handle(store, Some(provider), secret, wait, 2, unattended: False)
-  #(outcome, fake.calls(calls))
-}
-
-const unused = Error(ports.Unanswered("unused"))
-
-pub fn a_fresh_session_needs_only_the_database_test() -> Nil {
-  let secret = secret.new()
-  let session = session(secret)
-  assert resume(secret, Some(session), unused) == #(Ok(fake.person), [])
-  let later =
-    Session(
-      ..session,
-      idle: domain.idle_limit - 1,
-      unconfirmed: 899,
-      age: 35_999,
-    )
-  assert resume(secret, Some(later), unused) == #(Ok(fake.person), ["seen"])
-}
-
-pub fn a_session_that_is_over_ends_test() -> Nil {
-  let secret = secret.new()
-  let session = session(secret)
-  let over = #(Error(handler.NotSignedIn), ["end_session"])
-  let other = Person(..fake.person, issuer: "https://old.example")
+pub fn a_session_cannot_outlive_its_provider_test() -> Nil {
+  let company = domain.Person("id", "https://login.example", "ada", "Ada")
   let local = domain.Person("local", "local", "local", "Local user")
-  use session <- list.each([
-    Session(..session, idle: domain.idle_limit),
-    Session(..session, age: domain.age_limit),
-    Session(..session, standing: domain.ShutOut),
-    Session(..session, standing: domain.Waiting),
-    // From before the installation changed its provider.
-    Session(..session, person: other),
-    Session(..session, person: local),
-    // Nothing to ask the provider with.
-    Session(..session, unconfirmed: domain.confirm_limit, refresh_token: None),
-  ])
-  assert resume(secret, Some(session), unused) == over
+  let session = Session(company, domain.Admitted, 0, 0, 900, Some(<<1>>))
+  assert domain.judge(session, company.issuer) == domain.Unconfirmed(<<1>>)
+  assert domain.judge(session, "https://another.example") == domain.Over
+  assert domain.judge(session, local.issuer) == domain.Over
+  assert domain.judge(Session(..session, person: local), local.issuer)
+    == domain.Good
+  assert domain.judge(Session(..session, person: local), company.issuer)
+    == domain.Over
 }
 
 pub fn an_unknown_cookie_is_nobody_test() -> Nil {
-  assert resume(secret.new(), None, unused) == #(Error(handler.NotSignedIn), [])
+  use database <- test_database.with_db
+  let store = people.postgres(database)
+  let cookie = secret.to_text(secret.new())
+  assert people.resume_session(store, None, cookie:, unattended: False)
+    == Error(people.NotSignedIn)
 }
 
 pub fn without_a_provider_only_the_local_user_has_sessions_test() -> Nil {
-  let calls = process.new_subject()
-  let secret = secret.new()
-  let local = domain.Person("local", "local", "local", "Local user")
-  let resume = fn(session) {
-    ports.Store(..fake.store(calls), read_session: fn(_) { Ok(Some(session)) })
-    |> handler.handle(None, secret, fn() { Nil }, 0, unattended: False)
-  }
-  let session = session(secret)
-  // A long time after the sign-in nobody asks a provider.
-  assert resume(Session(..session, person: local, unconfirmed: 30_000))
-    == Ok(local)
-  assert resume(session) == Error(handler.NotSignedIn)
+  use database <- test_database.with_db
+  let store = people.postgres(database)
+  let assert Ok(local) = people.sign_in_local(store)
+  test_database.age(database, local.cookie, 30_000.0, 0.0, 30_000.0)
+  let assert Ok(visit) =
+    people.resume_session(store, None, cookie: local.cookie, unattended: False)
+  assert visit.person == local.person
+  let provider =
+    test_database.provider(process.new_subject(), test_database.fresh(), fn() {
+      panic as "unexpected refresh"
+    })
+  let assert Ok(people.SignedIn(cookie:, ..)) =
+    test_database.sign_in(store, provider)
+  assert people.resume_session(store, None, cookie:, unattended: False)
+    == Error(people.NotSignedIn)
+  let assert Ok(row) = sql.read_row(database, test_database.digest(cookie))
+  assert row.rows == []
+}
+
+pub fn a_confirmation_due_without_a_refresh_token_ends_the_session_test() -> Nil {
+  use database <- test_database.with_db
+  let store = people.postgres(database)
+  let subject = test_database.fresh()
+  let asked = process.new_subject()
+  let base =
+    test_database.provider(asked, subject, fn() { panic as "unexpected refresh" })
+  let provider =
+    ports.Provider(..base, exchange: fn(_, _) {
+      Ok(ports.Confirmed(
+        subject:,
+        name: "Ada",
+        verified_email: None,
+        refresh_token: None,
+      ))
+    })
+  let assert Ok(people.SignedIn(cookie:, ..)) =
+    test_database.sign_in(store, provider)
+  test_database.age(database, cookie, 1000.0, 0.0, 900.0)
+
+  assert people.resume_session(
+      store,
+      Some(provider),
+      cookie:,
+      unattended: False,
+    )
+    == Error(people.NotSignedIn)
+  let assert Ok(row) = sql.read_row(database, test_database.digest(cookie))
+  assert row.rows == []
+  assert process.receive(asked, 0) == Error(Nil)
+}
+
+pub fn a_confirmation_without_a_new_token_keeps_the_old_one_and_updates_the_name_test() -> Nil {
+  use database <- test_database.with_db
+  let store = people.postgres(database)
+  let subject = test_database.fresh()
+  let asked = process.new_subject()
+  let provider =
+    test_database.provider(asked, subject, fn() {
+      Ok(ports.Confirmed(subject, "Ada L.", None, None))
+    })
+  let assert Ok(people.SignedIn(cookie:, person:)) =
+    test_database.sign_in(store, provider)
+  use _ <- list.each([Nil, Nil])
+  test_database.age(database, cookie, 1000.0, 0.0, 900.0)
+  let assert Ok(visit) =
+    people.resume_session(store, Some(provider), cookie:, unattended: False)
+  assert visit.person == people.Person(..person, name: "Ada L.")
+  assert process.receive(asked, 0) == Ok("refresh-token")
+  assert process.receive(asked, 0) == Error(Nil)
 }
 
 pub fn the_provider_confirms_every_quarter_of_an_hour_test() -> Nil {
-  let secret = secret.new()
-  let stale = Session(..session(secret), unconfirmed: domain.confirm_limit)
-  let kept = process.new_subject()
-  let answer =
-    Ok(ports.Confirmed(
-      "subject-1",
-      "Ada L.",
-      verified_email: None,
-      refresh_token: Some("refresh-2"),
-    ))
-  let #(outcome, calls) =
-    resume_with(secret, Some(stale), answer, fn(store) {
-      ports.Store(..store, confirm: fn(session, name, _) {
-        process.send(kept, #(session, name))
-        Ok(ports.Kept)
-      })
+  use database <- test_database.with_db
+  let store = people.postgres(database)
+  let subject = test_database.fresh()
+  let asked = process.new_subject()
+  let provider =
+    test_database.provider(asked, subject, fn() {
+      Ok(ports.Confirmed(subject, "Ada L.", None, Some("refresh-2")))
     })
-  assert outcome == Ok(Person(..fake.person, name: "Ada L."))
-  assert calls == ["ask_provider", "refresh refresh-1 of subject-1"]
-  let assert Ok(#(session, "Ada L.")) = process.receive(kept, 0)
-  let assert Some(sealed) = session.refresh_token
-  assert secret.unseal(secret, sealed) == Ok("refresh-2")
+  let assert Ok(people.SignedIn(cookie:, person:)) =
+    test_database.sign_in(store, provider)
+  test_database.age(database, cookie, 1000.0, 0.0, 890.0)
+  let assert Ok(visit) =
+    people.resume_session(store, Some(provider), cookie:, unattended: False)
+  assert visit.person == person
+  assert process.receive(asked, 0) == Error(Nil)
+
+  use token <- list.each(["refresh-token", "refresh-2"])
+  test_database.age(database, cookie, 1000.0, 0.0, 900.0)
+  let assert Ok(visit) =
+    people.resume_session(store, Some(provider), cookie:, unattended: False)
+  assert visit.person == people.Person(..person, name: "Ada L.")
+  assert process.receive(asked, 0) == Ok(token)
+  assert process.receive(asked, 0) == Error(Nil)
 }
 
-pub fn a_provider_without_a_new_token_keeps_the_old_one_test() -> Nil {
-  let secret = secret.new()
-  let stale = Session(..session(secret), unconfirmed: domain.confirm_limit)
-  let #(outcome, _) =
-    resume_with(secret, Some(stale), Ok(fake.confirmed(None)), fn(store) {
-      ports.Store(..store, confirm: fn(session: ports.NewSession, _, _) {
-        let assert Some(sealed) = session.refresh_token
-        assert secret.unseal(secret, sealed) == Ok("refresh-1")
-        Ok(ports.Kept)
-      })
+pub fn an_untrusted_confirmation_ends_the_session_test() -> Nil {
+  use database <- test_database.with_db
+  let store = people.postgres(database)
+  let provider =
+    test_database.provider(process.new_subject(), test_database.fresh(), fn() {
+      Error(ports.Untrusted("sub_invalid"))
     })
-  assert outcome == Ok(fake.person)
+  let assert Ok(people.SignedIn(cookie:, ..)) =
+    test_database.sign_in(store, provider)
+  test_database.age(database, cookie, 1000.0, 0.0, 900.0)
+  assert people.resume_session(
+      store,
+      Some(provider),
+      cookie:,
+      unattended: False,
+    )
+    == Error(people.NotSignedIn)
+  let assert Ok(row) = sql.read_row(database, test_database.digest(cookie))
+  assert row.rows == []
 }
 
-/// Revoked access ends an open session.
-pub fn a_person_whom_the_provider_refuses_is_out_test() -> Nil {
-  let secret = secret.new()
-  let stale = Session(..session(secret), unconfirmed: domain.confirm_limit)
-  let out = #(Error(handler.NotSignedIn), [
-    "ask_provider", "refresh refresh-1 of subject-1", "refuse",
-  ])
-  assert resume(secret, Some(stale), Error(ports.Denied("invalid_grant")))
-    == out
-  assert resume(secret, Some(stale), Error(ports.Untrusted("sub_invalid")))
-    == out
-}
-
-pub fn a_silent_provider_gives_no_access_and_ends_nothing_test() -> Nil {
-  let secret = secret.new()
-  let stale = Session(..session(secret), unconfirmed: domain.confirm_limit)
-  assert resume(secret, Some(stale), Error(ports.Unanswered("timeout")))
-    == #(Error(handler.TryAgain("provider: timeout")), [
-      "ask_provider", "refresh refresh-1 of subject-1", "stop_asking",
-    ])
-}
-
-pub fn one_request_asks_and_the_others_wait_test() -> Nil {
-  let secret = secret.new()
-  let stale = Session(..session(secret), unconfirmed: domain.confirm_limit)
-  let busy = fn(store) {
-    ports.Store(..store, ask_provider: fn(_) { Ok(ports.AnotherRequest) })
-  }
-  assert resume_with(secret, Some(stale), unused, busy)
-    == #(Error(handler.TryAgain("another request asks the provider")), [
-      "wait", "wait",
-    ])
-}
-
-pub fn a_session_that_ended_meanwhile_stays_ended_test() -> Nil {
-  let secret = secret.new()
-  let stale = Session(..session(secret), unconfirmed: domain.confirm_limit)
-  let gone = fn(store) {
-    ports.Store(..store, confirm: fn(_, _, _) { Ok(ports.SessionGone) })
-  }
-  let #(outcome, _) =
-    resume_with(secret, Some(stale), Ok(fake.confirmed(None)), gone)
-  assert outcome == Error(handler.NotSignedIn)
+pub fn a_session_that_ended_while_asking_stays_ended_test() -> Nil {
+  use database <- test_database.with_db
+  let store = people.postgres(database)
+  let subject = test_database.fresh()
+  let base =
+    test_database.provider(process.new_subject(), subject, fn() {
+      panic as "unused refresh"
+    })
+  let assert Ok(people.SignedIn(cookie:, ..)) =
+    test_database.sign_in(store, base)
+  test_database.age(database, cookie, 1000.0, 0.0, 900.0)
+  let provider =
+    ports.Provider(..base, refresh: fn(_, _) {
+      assert people.sign_out(store, cookie:) == Ok(Nil)
+      Ok(test_database.word(subject))
+    })
+  assert people.resume_session(
+      store,
+      Some(provider),
+      cookie:,
+      unattended: False,
+    )
+    == Error(people.NotSignedIn)
+  assert people.session_holds(store, Some(provider), cookie:) == Ok(False)
 }
 
 pub fn no_answer_of_the_database_gives_no_access_test() -> Nil {
-  let secret = secret.new()
-  let down = fn(store) {
-    ports.Store(..store, read_session: fn(_) { Error(ports.StoreUnavailable) })
-  }
-  assert resume_with(secret, None, unused, down)
-    == #(Error(handler.TryAgain("database")), [])
-}
-
-/// A request that no person caused does not keep an idle session.
-pub fn an_unattended_request_does_not_count_as_seen_test() -> Nil {
-  let calls = process.new_subject()
-  let secret = secret.new()
-  let idle = Session(..session(secret), idle: domain.idle_limit - 1)
-  let store =
-    ports.Store(..fake.store(calls), read_session: fn(_) { Ok(Some(idle)) })
-  assert handler.handle(store, None, secret, fn() { Nil }, 0, unattended: True)
-    == Error(handler.NotSignedIn)
-  let local = domain.Person("local", "local", "local", "Local user")
-  let store =
-    ports.Store(..store, read_session: fn(_) {
-      Ok(Some(Session(..idle, person: local)))
-    })
-  let _ = fake.calls(calls)
-  assert handler.handle(store, None, secret, fn() { Nil }, 0, unattended: True)
-    == Ok(local)
-  assert fake.calls(calls) == []
-}
-
-pub fn an_unattended_confirmation_keeps_when_the_person_was_seen_test() -> Nil {
-  let secret = secret.new()
-  let stale = Session(..session(secret), unconfirmed: domain.confirm_limit)
-  let kept = process.new_subject()
-  let store =
-    ports.Store(
-      ..fake.store(process.new_subject()),
-      read_session: fn(_) { Ok(Some(stale)) },
-      confirm: fn(_, _, unattended) {
-        process.send(kept, unattended)
-        Ok(ports.Kept)
-      },
-    )
-  let provider = fake.provider(process.new_subject(), Ok(fake.confirmed(None)))
-  let resume = fn(unattended) {
-    handler.handle(store, Some(provider), secret, fn() { Nil }, 0, unattended:)
-  }
-  assert resume(True) == Ok(fake.person)
-  assert process.receive(kept, 0) == Ok(True)
-  assert resume(False) == Ok(fake.person)
-  assert process.receive(kept, 0) == Ok(False)
+  use database <- test_database.with_unavailable
+  let store = people.postgres(database)
+  let cookie = secret.to_text(secret.new())
+  assert people.resume_session(store, None, cookie:, unattended: False)
+    == Error(people.TryAgain("database"))
 }

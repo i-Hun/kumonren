@@ -37,7 +37,7 @@ pub fn count(tally: Tally, error: ModelError, times: Int) -> Nil {
 
 /// The hub cannot work without its database.
 pub fn ready(database: pog.Connection) -> Bool {
-  result.is_ok(sessions.measures.reachable(database))
+  result.is_ok(sessions.reachable(database))
 }
 
 pub fn families(
@@ -50,9 +50,7 @@ pub fn families(
 ) -> List(Family) {
   // A database that did not answer is not asked again: a second wait would take
   // the scrape past the time Prometheus gives it.
-  let stored = case
-    sessions.measures.load(database, sandboxes, turns_per_person)
-  {
+  let stored = case sessions.load(database, sandboxes, turns_per_person) {
     Ok(load) ->
       list.flatten([[up(1)], turns(load), budget(database, account, period)])
     Error(_) -> [up(0)]

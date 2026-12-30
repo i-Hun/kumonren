@@ -11,7 +11,9 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
-import triggers/domain.{type Check, type Only, Only}
+import pog.{type Connection} as _
+import triggers/domain.{type Only, Only}
+import triggers/receive/postgres.{type Hook}
 
 /// How far the time of a signed event may be from ours.
 const tolerance_seconds = 300
@@ -22,26 +24,6 @@ const repeat_seconds = 600
 
 /// How many events of one trigger wait to be sent.
 pub const waiting_limit = 100
-
-/// A trigger that waits for events.
-pub type Hook {
-  Hook(
-    check: Check,
-    only: Option(Only),
-    salt: String,
-    paused: Bool,
-    waiting: Int,
-  )
-}
-
-pub type Store(failure) {
-  Store(
-    find: fn(String) -> Result(Option(Hook), failure),
-    /// Trigger, key of the run, instant, body and for how many seconds before it
-    /// an equal body is the same event. False for a repeat.
-    add: fn(String, Int, Int, String, Int) -> Result(Bool, failure),
-  )
-}
 
 pub type Event {
   Event(
@@ -60,7 +42,7 @@ pub type Received {
   Ignored
 }
 
-pub type NotReceived(failure) {
+pub type NotReceived {
   /// No such trigger, or the check did not pass. The sender learns no more.
   Unauthorized
   TriggerPaused
@@ -69,7 +51,7 @@ pub type NotReceived(failure) {
   /// The trigger reads a field of the body, and the body is not JSON.
   NotJson
   TooMany
-  NotStored(failure)
+  NotStored(postgres.Failure)
 }
 
 /// The secret of one trigger, as a person gives it to their program. It is
@@ -84,13 +66,13 @@ fn key(master: String, salt: String) -> BitArray {
 }
 
 pub fn handle(
-  store: Store(failure),
+  transaction: Connection,
   master: String,
   event: Event,
   now now: Int,
-) -> Result(Received, NotReceived(failure)) {
+) -> Result(Received, NotReceived) {
   use found <- result.try(
-    store.find(event.trigger_id) |> result.map_error(NotStored),
+    postgres.find(transaction, event.trigger_id) |> result.map_error(NotStored),
   )
   use hook <- result.try(option.to_result(found, Unauthorized))
   use event_key <- result.try(
@@ -114,7 +96,14 @@ pub fn handle(
     )
     domain.Standard | domain.Signed(..) -> #(event_key, 0)
   }
-  store.add(event.trigger_id, slot(name), now, body, repeat_within)
+  postgres.add(
+    transaction,
+    event.trigger_id,
+    slot(name),
+    now,
+    body,
+    repeat_within,
+  )
   |> result.map_error(NotStored)
   |> result.map(fn(added) {
     case added {

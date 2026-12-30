@@ -11,6 +11,7 @@ import gleam/uri
 import hub/company.{type Problem, Invalid, Missing}
 import hub/gateway
 import mcp_hub
+import mcp_vault
 import secret_store
 import simplifile
 
@@ -198,7 +199,7 @@ fn with_secret_store(
 ) -> Result(mcp_hub.Vault, VaultRefusal) {
   case secret_store.from_settings(get) {
     Ok(None) -> Ok(vault)
-    Ok(Some(store)) -> Ok(mcp_hub.store_keys.reading(vault, store))
+    Ok(Some(store)) -> Ok(mcp_vault.with_secret_store(vault, store))
     Error(secret_store.WrongSetting(name:)) -> Error(Store(name))
   }
 }
@@ -221,7 +222,7 @@ fn sealing_vault(
         list.contains(others, previous),
         Error(RepeatedPrevious),
       )
-      mcp_hub.rotation.accepting(vault, previous)
+      mcp_vault.accept_previous_secret(vault, previous)
       |> result.replace_error(PreviousTooShort)
     }
   }

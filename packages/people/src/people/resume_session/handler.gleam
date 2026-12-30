@@ -3,9 +3,12 @@
 
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import people/database
 import people/domain.{type Person, type Session}
 import people/ports
+import people/resume_session/polling
 import people/secret.{type Secret}
+import people/session_store
 
 /// Only `NotSignedIn` may send the person to the sign-in.
 pub type Refusal {
@@ -18,51 +21,61 @@ pub type Refusal {
 /// `seen_at` is written at most once a minute.
 const seen_every = 60
 
-/// `wait` pauses while another request asks the provider; it runs at most
-/// `turns` times. Without a provider only the local user has sessions. An
+/// While another request asks the provider, this polls for its answer up to
+/// the wait budget. Without a provider only the local user has sessions. An
 /// `unattended` request is one that the person did not cause: it gets the same
 /// answer and does not count against the idle limit.
 pub fn handle(
-  store: ports.Store,
+  store: database.Scope,
   provider: Option(ports.Provider),
   secret: Secret,
-  wait: fn() -> Nil,
-  turns: Int,
   unattended unattended: Bool,
 ) -> Result(Person, Refusal) {
+  resume(store, provider, secret, domain.waits, unattended)
+}
+
+fn resume(
+  store: database.Scope,
+  provider: Option(ports.Provider),
+  secret: Secret,
+  turns: Int,
+  unattended: Bool,
+) -> Result(Person, Refusal) {
   let id = secret.digest(secret)
-  use found <- result.try(store.read_session(id) |> result.map_error(broken))
+  use found <- result.try(
+    session_store.read_session(store, id) |> result.map_error(broken),
+  )
   use session <- result.try(option.to_result(found, NotSignedIn))
   case domain.judge(session, ports.issuer(provider)), provider {
     domain.Good, _ -> {
       use _ <- result.map(case !unattended && session.idle >= seen_every {
-        True -> store.seen(id) |> result.map_error(broken)
+        True -> session_store.seen(store, id) |> result.map_error(broken)
         False -> Ok(Nil)
       })
       session.person
     }
     domain.Unconfirmed(refresh_token:), Some(provider) -> {
       use asker <- result.try(
-        store.ask_provider(id) |> result.map_error(broken),
+        session_store.ask_provider(store, id) |> result.map_error(broken),
       )
       case asker {
         ports.ThisRequest ->
           ask(store, provider, secret, session, refresh_token, unattended)
         ports.AnotherRequest if turns > 0 -> {
-          wait()
-          let turns = turns - 1
-          handle(store, Some(provider), secret, wait, turns, unattended:)
+          polling.pause()
+          resume(store, Some(provider), secret, turns - 1, unattended)
         }
         ports.AnotherRequest ->
           Error(TryAgain("another request asks the provider"))
       }
     }
-    domain.Over, _ | domain.Unconfirmed(..), None -> end(store.end_session, id)
+    domain.Over, _ | domain.Unconfirmed(..), None ->
+      ended(session_store.end_session(store, id))
   }
 }
 
 fn ask(
-  store: ports.Store,
+  store: database.Scope,
   provider: ports.Provider,
   secret: Secret,
   session: Session,
@@ -74,12 +87,12 @@ fn ask(
     Ok(token) -> refresh(store, provider, secret, session, token, unattended)
     // Written for another cookie: nothing can ask the provider with it.
     Error(secret.NotOpened) | Error(secret.NotText) ->
-      end(store.end_session, id)
+      ended(session_store.end_session(store, id))
   }
 }
 
 fn refresh(
-  store: ports.Store,
+  store: database.Scope,
   provider: ports.Provider,
   secret: Secret,
   session: Session,
@@ -97,7 +110,12 @@ fn refresh(
         |> result.replace_error(Broken("not sealed")),
       )
       use confirmation <- result.try(
-        store.confirm(ports.NewSession(id, Some(sealed)), name, unattended)
+        session_store.confirm(
+          store,
+          ports.NewSession(id, Some(sealed)),
+          name,
+          unattended,
+        )
         |> result.map_error(broken),
       )
       case confirmation {
@@ -106,19 +124,19 @@ fn refresh(
       }
     }
     // After an answer that cannot be trusted the token may be spent.
-    Error(ports.Denied(_)) | Error(ports.Untrusted(_)) -> end(store.refuse, id)
+    Error(ports.Denied(_)) | Error(ports.Untrusted(_)) ->
+      ended(session_store.refuse(store, id))
     Error(ports.Unanswered(detail:)) -> {
-      use _ <- result.try(store.stop_asking(id) |> result.map_error(broken))
+      use _ <- result.try(
+        session_store.stop_asking(store, id) |> result.map_error(broken),
+      )
       Error(TryAgain("provider: " <> detail))
     }
   }
 }
 
-fn end(
-  how: fn(String) -> Result(Nil, ports.StoreError),
-  id: String,
-) -> Result(Person, Refusal) {
-  use _ <- result.try(how(id) |> result.map_error(broken))
+fn ended(answer: Result(Nil, ports.StoreError)) -> Result(Person, Refusal) {
+  use _ <- result.try(answer |> result.map_error(broken))
   Error(NotSignedIn)
 }
 

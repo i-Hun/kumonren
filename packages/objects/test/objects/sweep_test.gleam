@@ -1,52 +1,68 @@
-//// What a pass over the strays does, with fakes.
+//// What a pass over the strays does, through PostgreSQL.
 
 import gleam/erlang/process
-import gleam/result
-import objects/memory
-import objects/ports.{Bucket, Strays}
-import objects/sweep/handler
+import gleam/list
+import gleam/option.{None, Some}
+import objects
+import objects/database
+import objects/ports.{Bucket}
+import pog
 
-fn received(subject: process.Subject(String)) -> List(String) {
-  case process.receive(subject, 0) {
-    Ok(name) -> [name, ..received(subject)]
-    Error(Nil) -> []
-  }
+fn uploaded(
+  database: pog.Connection,
+  bucket: objects.Bucket,
+  content: BitArray,
+) -> String {
+  let assert Ok(name) = objects.upload(database, bucket, content)
+  name
 }
 
-/// One bad object must not keep the ones after it, and it stays a stray.
+/// One bad object must not keep the others, and it stays a stray.
 pub fn a_failure_is_told_and_holds_up_nothing_test() -> Nil {
-  let forgotten = process.new_subject()
-  let forget = fn(name) {
-    process.send(forgotten, name)
-    Ok(Nil)
-  }
-  // Two steps are due, then nothing.
-  let due = process.new_subject()
-  let strays =
-    Strays(
-      doom: fn() { process.receive(due, 0) |> result.unwrap([]) |> Ok },
-      forget:,
-    )
-  process.send(due, ["a", "b", "c"])
-  process.send(due, ["b"])
-  let good = memory.bucket()
-  let delete = fn(name) {
-    case name {
-      "b" -> Error(ports.Unavailable)
-      _ -> Ok(Nil)
-    }
-  }
-  assert handler.handle(strays, Bucket(..good, delete:))
-    == Error(ports.Unavailable)
-  assert received(forgotten) == ["a", "c"]
-  process.send(due, ["b", "d"])
-  process.send(due, ["e"])
-  assert handler.handle(strays, good) == Ok(3)
+  use database <- database.with_db
+  let bucket = objects.in_memory()
+  let names = list.map([1, 1, 1], fn(_) { uploaded(database, bucket, <<1>>) })
+  let failures = process.new_subject()
+  let broken =
+    Bucket(..bucket, delete: fn(name) {
+      case list.contains(names, name) {
+        False -> bucket.delete(name)
+        True -> {
+          // Fail on the first fixture returned, and on any retry of it.
+          let stuck = case process.receive(failures, 0) {
+            Ok(stuck) -> stuck
+            Error(Nil) -> name
+          }
+          process.send(failures, stuck)
+          case name == stuck {
+            True -> Error(ports.Unavailable)
+            False -> bucket.delete(name)
+          }
+        }
+      }
+    })
+  assert objects.sweep(database, broken, older_than_seconds: -60)
+    == Error(objects.TryAgain)
+  let assert Ok(stuck) = process.receive(failures, 0)
+  assert bucket.get(stuck) == Ok(Some(<<1>>))
+  assert objects.keep(database, stuck) == Error(objects.TryAgain)
+  names
+  |> list.filter(fn(name) { name != stuck })
+  |> list.each(fn(name) {
+    assert bucket.get(name) == Ok(None)
+  })
+
+  let next = uploaded(database, bucket, <<4>>)
+  let end = uploaded(database, bucket, <<5>>)
+  assert objects.sweep(database, bucket, older_than_seconds: -60) == Ok(3)
+  list.each([stuck, next, end], fn(name) {
+    assert bucket.get(name) == Ok(None)
+  })
 }
 
 pub fn without_the_database_nothing_is_deleted_test() -> Nil {
-  let doom = fn() { Error(ports.Unavailable) }
-  let strays = Strays(doom:, forget: fn(_) { panic as "forget" })
-  let bucket = Bucket(..memory.bucket(), delete: fn(_) { panic as "delete" })
-  assert handler.handle(strays, bucket) == Error(ports.Unavailable)
+  use database <- database.without_db
+  let bucket = Bucket(..objects.in_memory(), delete: fn(_) { panic as "delete" })
+  assert objects.sweep(database, bucket, older_than_seconds: -60)
+    == Error(objects.TryAgain)
 }

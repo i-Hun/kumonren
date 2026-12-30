@@ -26,7 +26,7 @@ import hub/wiki_extract
 import mcp_calls
 import models
 import pog
-import sessions
+import session_sandboxes
 import storage
 
 pub type Snapshot {
@@ -101,7 +101,7 @@ fn unconfirmed(
   turn: String,
   rows: List(#(history.Recorded, Option(String))),
 ) -> Result(Bool, storage.Failure) {
-  use open <- result.try(sessions.sandbox_operations.unconfirmed(tx, turn))
+  use open <- result.try(session_sandboxes.unconfirmed(tx, turn))
   use <- bool.guard(open, Ok(True))
   use sent <- result.try(approvals.unconfirmed(tx, turn))
   use <- bool.guard(sent, Ok(True))

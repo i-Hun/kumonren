@@ -6,6 +6,7 @@ import gleam/int
 import gleam/list
 import gleam/result
 import mcp_hub
+import mcp_vault
 import pog
 import storage
 
@@ -18,15 +19,29 @@ pub fn run(
   use #(sealed, left) <- result.map(
     list.try_fold(all, #(0, []), fn(done, one) {
       let #(sealed, left) = done
-      let passwords = mcp_hub.site_passwords
       let current =
-        passwords.is_current(vault, one.person, one.origin, one.sealed)
+        mcp_vault.site_password_is_current(
+          vault,
+          one.person,
+          one.origin,
+          one.sealed,
+        )
       case current {
         True -> Ok(done)
         False -> {
           let again =
-            passwords.open(vault, one.person, one.origin, one.sealed)
-            |> result.try(passwords.seal(vault, one.person, one.origin, _))
+            mcp_vault.open_site_password(
+              vault,
+              one.person,
+              one.origin,
+              one.sealed,
+            )
+            |> result.try(mcp_vault.seal_site_password(
+              vault,
+              one.person,
+              one.origin,
+              _,
+            ))
           let kept = #(sealed, [one.origin <> " of " <> one.person, ..left])
           case again {
             Error(_) -> Ok(kept)

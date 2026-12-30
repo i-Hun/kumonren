@@ -8,95 +8,160 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import mcp_calls/keep_plan/sql
-import mcp_calls/ports.{type Steps, type StoreError}
-import mcp_calls/value
+import mcp_calls/store_error.{type StoreError}
+import mcp_calls/value.{type Value}
 import pog
 import storage
 
-pub fn steps(database: pog.Connection) -> Steps {
-  ports.Steps(
-    keep: fn(turn_id, list_id, steps) {
-      let wanted = fn(step: ports.NewStep) {
-        json.array(step.wanted, json.string) |> json.to_string
-      }
-      query(
-        storage.write(database, sql.insert_steps(
-          _,
-          turn_id,
-          list_id,
-          list.map(steps, fn(step) { step.number }),
-          list.map(steps, fn(step) { step.digest }),
-          list.map(steps, wanted),
-          list.map(steps, fn(step) { step.tool }),
-        )),
-      )
-      |> result.replace(Nil)
-    },
-    find: fn(turn_id, list_id, number) {
-      use found <- result.map(
-        query(sql.find_step(database, turn_id, list_id, number)),
-      )
-      case found.rows {
-        [sql.FindStepRow(digest:, wanted:, may_go:, looks:, waits:), ..] ->
-          Some(ports.Step(digest:, wanted:, may_go:, looks:, waits:))
-        [] -> None
-      }
-    },
-    values: fn(turn_id, list_id, numbers) {
-      use found <- result.try(
-        query(sql.find_values(database, turn_id, list_id, numbers)),
-      )
-      use row <- list.try_map(found.rows)
-      let decoder = decode.dict(decode.string, value.decoder())
-      option.to_result(row.found, Nil)
-      |> result.try(fn(text) {
-        json.parse(text, decoder) |> result.replace_error(Nil)
-      })
-      |> result.map(fn(values) { #(row.number, dict.to_list(values)) })
-      |> result.replace_error(ports.StoreDefect("the values of a line"))
-    },
-    finish: fn(turn_id, list_id, number, values) {
-      let text =
-        list.map(values, fn(value) { #(value.0, value.to_json(value.1)) })
-        |> json.object
-        |> json.to_string
-      query(
-        storage.write(database, sql.finish_step(
-          _,
-          turn_id,
-          list_id,
-          number,
-          text,
-        )),
-      )
-      |> result.replace(Nil)
-    },
-    look_again: fn(turn_id, list_id, number, look, minutes) {
-      query(
-        storage.write(database, sql.look_again(
-          _,
-          turn_id,
-          list_id,
-          number,
-          look,
-          minutes,
-        )),
-      )
-      |> result.replace(Nil)
-    },
-    stop: fn(turn_id, list_id, number, why) {
-      query(
-        storage.write(database, sql.stop_step(_, turn_id, list_id, number, why)),
-      )
-      |> result.replace(Nil)
-    },
-    ends: fn(turn_id) {
-      use found <- result.map(query(sql.plan_ends(database, turn_id)))
-      use row <- list.map(found.rows)
-      let sql.PlanEndsRow(list_id:, calls:, done:, tool:, stopped:) = row
-      ports.PlanEnd(list_id:, calls:, done:, tool:, stopped:)
-    },
+/// A line of a plan to write down.
+pub type NewStep {
+  NewStep(
+    number: Int,
+    digest: String,
+    /// The places in its answer from which later lines take values.
+    wanted: List(String),
+    tool: String,
   )
+}
+
+/// How far a plan came. `tool` is that of the first line that is not done, and
+/// `stopped` says why it was not. Both may be empty.
+pub type PlanEnd {
+  PlanEnd(list_id: String, calls: Int, done: Int, tool: String, stopped: String)
+}
+
+pub type Step {
+  Step(
+    digest: String,
+    wanted: List(String),
+    /// The line before it is done, or there is none.
+    may_go: Bool,
+    /// How many looks of a line that waits are over.
+    looks: Int,
+    /// The next look comes later.
+    waits: Bool,
+  )
+}
+
+pub fn keep(
+  database: pog.Connection,
+  turn_id: String,
+  list_id: String,
+  steps: List(NewStep),
+) -> Result(Nil, StoreError) {
+  let wanted = fn(step: NewStep) {
+    json.array(step.wanted, json.string) |> json.to_string
+  }
+  store_error.map_query(
+    storage.write(database, sql.insert_steps(
+      _,
+      turn_id,
+      list_id,
+      list.map(steps, fn(step) { step.number }),
+      list.map(steps, fn(step) { step.digest }),
+      list.map(steps, wanted),
+      list.map(steps, fn(step) { step.tool }),
+    )),
+  )
+  |> result.replace(Nil)
+}
+
+pub fn find(
+  database: pog.Connection,
+  turn_id: String,
+  list_id: String,
+  number: Int,
+) -> Result(Option(Step), StoreError) {
+  use found <- result.map(
+    store_error.map_query(sql.find_step(database, turn_id, list_id, number)),
+  )
+  case found.rows {
+    [sql.FindStepRow(digest:, wanted:, may_go:, looks:, waits:), ..] ->
+      Some(Step(digest:, wanted:, may_go:, looks:, waits:))
+    [] -> None
+  }
+}
+
+pub fn values(
+  database: pog.Connection,
+  turn_id: String,
+  list_id: String,
+  numbers: List(Int),
+) -> Result(List(#(Int, List(#(String, Value)))), StoreError) {
+  use found <- result.try(
+    store_error.map_query(sql.find_values(database, turn_id, list_id, numbers)),
+  )
+  use row <- list.try_map(found.rows)
+  let decoder = decode.dict(decode.string, value.decoder())
+  option.to_result(row.found, Nil)
+  |> result.try(fn(text) {
+    json.parse(text, decoder) |> result.replace_error(Nil)
+  })
+  |> result.map(fn(values) { #(row.number, dict.to_list(values)) })
+  |> result.replace_error(store_error.StoreDefect("the values of a line"))
+}
+
+pub fn finish(
+  database: pog.Connection,
+  turn_id: String,
+  list_id: String,
+  number: Int,
+  values: List(#(String, Value)),
+) -> Result(Nil, StoreError) {
+  let text =
+    list.map(values, fn(value) { #(value.0, value.to_json(value.1)) })
+    |> json.object
+    |> json.to_string
+  store_error.map_query(
+    storage.write(database, sql.finish_step(_, turn_id, list_id, number, text)),
+  )
+  |> result.replace(Nil)
+}
+
+pub fn look_again(
+  database: pog.Connection,
+  turn_id: String,
+  list_id: String,
+  number: Int,
+  look: Int,
+  minutes: Int,
+) -> Result(Nil, StoreError) {
+  store_error.map_query(
+    storage.write(database, sql.look_again(
+      _,
+      turn_id,
+      list_id,
+      number,
+      look,
+      minutes,
+    )),
+  )
+  |> result.replace(Nil)
+}
+
+pub fn stop(
+  database: pog.Connection,
+  turn_id: String,
+  list_id: String,
+  number: Int,
+  why: String,
+) -> Result(Nil, StoreError) {
+  store_error.map_query(
+    storage.write(database, sql.stop_step(_, turn_id, list_id, number, why)),
+  )
+  |> result.replace(Nil)
+}
+
+pub fn ends(
+  database: pog.Connection,
+  turn_id: String,
+) -> Result(List(PlanEnd), StoreError) {
+  use found <- result.map(
+    store_error.map_query(sql.plan_ends(database, turn_id)),
+  )
+  use row <- list.map(found.rows)
+  let sql.PlanEndsRow(list_id:, calls:, done:, tool:, stopped:) = row
+  PlanEnd(list_id:, calls:, done:, tool:, stopped:)
 }
 
 pub fn list_receipt(
@@ -104,11 +169,13 @@ pub fn list_receipt(
   turn_id: String,
   list_id: String,
 ) -> Result(Option(String), StoreError) {
-  use found <- result.try(query(sql.list_receipt(database, turn_id, list_id)))
+  use found <- result.try(
+    store_error.map_query(sql.list_receipt(database, turn_id, list_id)),
+  )
   case found.rows {
     [] -> Ok(None)
     [row] -> Ok(row.result)
-    [_, _, ..] -> Error(ports.StoreDefect("ambiguous list receipt"))
+    [_, _, ..] -> Error(store_error.StoreDefect("ambiguous list receipt"))
   }
 }
 
@@ -117,11 +184,13 @@ pub fn step_receipt(
   turn_id: String,
   call_id: String,
 ) -> Result(Option(#(String, String)), StoreError) {
-  use found <- result.try(query(sql.step_receipt(database, turn_id, call_id)))
+  use found <- result.try(
+    store_error.map_query(sql.step_receipt(database, turn_id, call_id)),
+  )
   case found.rows {
     [] -> Ok(None)
     [row] -> Ok(Some(#(row.list_id, row.receipt)))
-    [_, _, ..] -> Error(ports.StoreDefect("ambiguous plan step"))
+    [_, _, ..] -> Error(store_error.StoreDefect("ambiguous plan step"))
   }
 }
 
@@ -130,17 +199,10 @@ pub fn next_look(
   database: pog.Connection,
   turn_id: String,
 ) -> Result(Option(String), StoreError) {
-  use found <- result.map(query(sql.next_look(database, turn_id)))
+  use found <- result.map(
+    store_error.map_query(sql.next_look(database, turn_id)),
+  )
   list.first(found.rows)
   |> result.map(fn(row) { row.look_at })
   |> option.from_result
-}
-
-fn query(result: Result(value, pog.QueryError)) -> Result(value, StoreError) {
-  use error <- result.map_error(result)
-  case storage.failure(error) {
-    storage.Unavailable -> ports.StoreUnavailable
-    storage.Constraint(name:) -> ports.StoreDefect("constraint " <> name)
-    storage.Defect(detail:) -> ports.StoreDefect(detail)
-  }
 }

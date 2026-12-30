@@ -11,7 +11,7 @@ hub() { docker compose --project-directory deploy/compose exec -T hub /app/entry
 hub() { kubectl --namespace kumonren exec -i deploy/kumonren-hub -c hub -- /app/entrypoint.sh run "$@"; }
 ```
 
-Settings: [values.yaml](../../deploy/helm/kumonren/values.yaml). Secrets may also stay in [Vault or OpenBao](secrets.md).
+Settings: [values.yaml](../../deploy/helm/kumonren/values.yaml). Secrets: also [Vault or OpenBao](secrets.md).
 
 | | One computer | Kubernetes |
 |---|---|---|
@@ -33,6 +33,8 @@ Without company sign-in, `KUMONREN_TOKEN` grants access as the local user. For c
 | `KUMONREN_ADMISSION` | `hub.signIn.admission` | `everybody` whom the provider knows, or `approval` |
 
 Use an OIDC issuer (Keycloak, Entra ID, Okta, Google, GitLab or Dex) or an OIDC bridge to Active Directory or SAML.
+
+[Install an optional interface language pack](interface-language-pack.md).
 
 ## People and teams
 

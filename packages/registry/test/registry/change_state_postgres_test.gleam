@@ -2,6 +2,7 @@
 //// disposable database with every migration applied.
 
 import gleam/list
+import gleam/option.{Some}
 import pog
 import registry
 import registry/database
@@ -49,6 +50,30 @@ pub fn publish_and_reject_at_once_give_one_answer_test() -> Nil {
       assert database.states(store, record) == [#(1, registry.Rejected)]
     }
   }
+}
+
+pub fn a_rejected_version_cannot_be_changed_or_labelled_test() -> Nil {
+  use database <- database.with_db
+  let store = registry.postgres(database)
+  let record = database.fresh()
+  let assert Ok(registry.Done) = database.start(store, record, 1, "a")
+  let assert Ok(registry.Done) =
+    database.step(store, record, 1, "a", registry.Submit)
+  let assert Ok(registry.Done) =
+    database.step(store, record, 1, "a", registry.Reject)
+  let refusal = Error(registry.WrongState(registry.Rejected))
+  assert database.step(store, record, 1, "a", registry.Publish) == refusal
+  assert database.move(store, record, 1, 0, "ann") == refusal
+  assert registry.save_draft(
+      store,
+      scopes: [record.scope],
+      record:,
+      version: 1,
+      body: "b",
+      seen: Some(database.digest("a")),
+      person: "ann",
+    )
+    == refusal
 }
 
 pub fn one_version_is_in_review_test() -> Nil {

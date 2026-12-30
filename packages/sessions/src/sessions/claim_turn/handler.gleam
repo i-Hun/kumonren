@@ -1,8 +1,10 @@
 //// Slice: an engine claims the oldest turn that no engine holds.
 
 import gleam/result
+import sessions/adapters.{type TurnStore}
+import sessions/claim_turn/postgres
 import sessions/domain
-import sessions/ports.{type StoreError, type TurnStore}
+import sessions/ports.{type StoreError}
 import sessions/refusal.{type Refusal}
 
 /// `claim_key` is new for every claim and stays the same for its repeats.
@@ -20,11 +22,12 @@ pub fn handle(
     domain.claim(command.claim_key, command.lease_seconds, command.sandboxes)
     |> result.map_error(refusal.Rejected),
   )
-  store.claim(request) |> result.try_recover(store_refusal)
+  postgres.claim(store.database, turns_per_person: store.limit, request:)
+  |> result.try_recover(store_refusal)
 }
 
 /// A busy sandbox is no error: the engine finds nothing to claim.
-fn store_refusal(error: StoreError) -> Result(domain.Claimed, Refusal) {
+pub fn store_refusal(error: StoreError) -> Result(domain.Claimed, Refusal) {
   case error {
     ports.StoreRefused(domain.SandboxBusy) -> Ok(domain.NothingToClaim)
     ports.StoreUnavailable | ports.StoreRefused(domain.Retry) ->

@@ -9,21 +9,21 @@
 //// id.
 
 import directory/domain
-import directory/ports
-import directory/postgres as adapter
 import directory/save_group/handler as save_group
 import directory/save_user/handler as save_user
+import directory/store as adapter
 import gleam/bit_array
 import gleam/crypto
 import gleam/list
 import gleam/option.{type Option}
 import gleam/result
 import gleam/string
-import pog
+import pog.{type Connection}
 
-/// Its functions are for this module; other packages only pass it on.
-pub type Store =
-  ports.Store
+/// The copy as seen in the caller's open PostgreSQL transaction.
+pub opaque type Store {
+  Store(transaction: Connection)
+}
 
 /// A person as the directory has them.
 pub type User {
@@ -84,13 +84,13 @@ pub const everything = Search(id: "", name: "", external_id: "")
 
 /// The copy in the database of the hub, inside the open transaction of the
 /// caller. After an `Error` the caller rolls back.
-pub fn postgres(transaction: pog.Connection) -> Store {
-  adapter.store(transaction)
+pub fn postgres(transaction: Connection) -> Store {
+  Store(transaction:)
 }
 
 /// Until the transaction ends nobody else changes the copy. Call it first.
 pub fn lock(store: Store) -> Result(Nil, Refusal) {
-  store.lock() |> result.map_error(store_refused)
+  adapter.lock(store.transaction) |> result.map_error(database_refused)
 }
 
 /// What the directory and the sign-in provider know a new person by.
@@ -99,9 +99,9 @@ pub fn lookup(user: NewUser) -> String {
 }
 
 pub fn users(store: Store, search: Search) -> Result(List(User), Refusal) {
-  store.users(to_search(search))
+  adapter.users(store.transaction, to_search(search))
   |> result.map(list.map(_, user_of))
-  |> result.map_error(store_refused)
+  |> result.map_error(database_refused)
 }
 
 pub fn user(store: Store, id id: String) -> Result(User, Refusal) {
@@ -134,9 +134,9 @@ pub fn replace_user(
 /// active.
 pub fn remove_user(store: Store, id id: String) -> Result(User, Refusal) {
   use found <- result.try(user(store, id))
-  store.remove_user(id)
+  adapter.remove_user(store.transaction, id)
   |> result.replace(User(..found, active: False))
-  |> result.map_error(store_refused)
+  |> result.map_error(database_refused)
 }
 
 /// Whether the directory is the one that shut this person out.
@@ -145,7 +145,8 @@ pub fn set_shut(
   id id: String,
   shut shut: Bool,
 ) -> Result(Nil, Refusal) {
-  store.set_shut(id, shut) |> result.map_error(store_refused)
+  adapter.set_shut(store.transaction, id, shut)
+  |> result.map_error(database_refused)
 }
 
 /// What a sign-in told the directory that it did not know yet.
@@ -163,7 +164,8 @@ pub fn learn_subject(
   subject subject: String,
 ) -> Result(Option(Learnt), Refusal) {
   use learnt <- result.try(
-    store.learn_subject(lookup, subject) |> result.map_error(store_refused),
+    adapter.learn_subject(store.transaction, lookup, subject)
+    |> result.map_error(database_refused),
   )
   case learnt {
     option.Some(before) -> {
@@ -171,11 +173,11 @@ pub fn learn_subject(
         "" -> option.None
         subject -> option.Some(subject)
       }
-      store.by_lookup(lookup)
+      adapter.by_lookup(store.transaction, lookup)
       |> result.map(
         option.map(_, fn(found) { Learnt(user_of(found.user), before) }),
       )
-      |> result.map_error(store_refused)
+      |> result.map_error(database_refused)
     }
     option.None -> Ok(option.None)
   }
@@ -186,13 +188,14 @@ pub fn group_names(
   store: Store,
   id id: String,
 ) -> Result(List(String), Refusal) {
-  store.group_names(id) |> result.map_error(store_refused)
+  adapter.group_names(store.transaction, id)
+  |> result.map_error(database_refused)
 }
 
 pub fn groups(store: Store, search: Search) -> Result(List(Group), Refusal) {
-  store.groups(to_search(search))
+  adapter.groups(store.transaction, to_search(search))
   |> result.map(list.map(_, group_of))
-  |> result.map_error(store_refused)
+  |> result.map_error(database_refused)
 }
 
 pub fn group(store: Store, id id: String) -> Result(Group, Refusal) {
@@ -218,9 +221,9 @@ pub fn replace_group(
 /// The answer is the group that is gone.
 pub fn remove_group(store: Store, id id: String) -> Result(Group, Refusal) {
   use found <- result.try(group(store, id))
-  store.remove_group(id)
+  adapter.remove_group(store.transaction, id)
   |> result.replace(found)
-  |> result.map_error(store_refused)
+  |> result.map_error(database_refused)
 }
 
 fn save(
@@ -230,12 +233,12 @@ fn save(
   subject: Option(String),
 ) -> Result(User, Refusal) {
   save_user.Command(change:, user: to_new_user(user), subject:)
-  |> save_user.handle(store, _)
+  |> save_user.handle(store.transaction, _)
   |> result.map(user_of)
   |> result.map_error(fn(error) {
     case error {
       save_user.Refused(refusal) -> refused(refusal)
-      save_user.Store(error) -> store_refused(error)
+      save_user.Database(error) -> database_refused(error)
     }
   })
 }
@@ -247,12 +250,12 @@ fn keep(
 ) -> Result(Group, Refusal) {
   let NewGroup(name:, external_id:, members:) = group
   let group = domain.NewGroup(name:, external_id:, members:)
-  save_group.handle(store, save_group.Command(change:, group:))
+  save_group.handle(store.transaction, save_group.Command(change:, group:))
   |> result.map(group_of)
   |> result.map_error(fn(error) {
     case error {
       save_group.Refused(refusal) -> refused(refusal)
-      save_group.Store(error) -> store_refused(error)
+      save_group.Database(error) -> database_refused(error)
     }
   })
 }
@@ -280,9 +283,9 @@ fn group_of(group: domain.Group) -> Group {
   Group(id:, name:, external_id:, members:)
 }
 
-fn to_search(search: Search) -> ports.Search {
+fn to_search(search: Search) -> adapter.Search {
   let Search(id:, name:, external_id:) = search
-  ports.Search(id:, name:, external_id:)
+  adapter.Search(id:, name:, external_id:)
 }
 
 fn refused(refusal: domain.Refusal) -> Refusal {
@@ -293,10 +296,10 @@ fn refused(refusal: domain.Refusal) -> Refusal {
   }
 }
 
-fn store_refused(error: ports.StoreError) -> Refusal {
+fn database_refused(error: adapter.Failure) -> Refusal {
   case error {
-    ports.StoreUnavailable -> TryAgain
-    ports.StoreDefect(detail:) -> Failed(detail:)
+    adapter.Unavailable -> TryAgain
+    adapter.Defect(detail:) -> Failed(detail:)
   }
 }
 

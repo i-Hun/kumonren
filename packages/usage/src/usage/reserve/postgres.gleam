@@ -9,13 +9,9 @@ import gleam/result
 import pog
 import storage
 import usage/domain
-import usage/ports
 import usage/postgres as shared
 import usage/reserve/sql
-
-/// Microdollars and requests to leave unused, read under the turn budget lock.
-pub type Headroom =
-  fn(pog.Connection, String) -> Result(#(Int, Int), storage.Failure)
+import usage/store
 
 /// Changes to the work sharing a turn's limits take this same lock.
 pub fn lock_turn(
@@ -41,7 +37,7 @@ pub fn lock_turn(
 pub fn reserve(
   database: pog.Connection,
   request: domain.Request,
-) -> Result(domain.Step, ports.StoreError) {
+) -> Result(domain.Step, store.StoreError) {
   storage.transaction(
     database,
     on_failure: shared.store_error,
@@ -82,10 +78,10 @@ pub fn series_reservations(
 /// In the transaction of the caller, with the locks of `reserve`.
 pub fn reserve_in(
   transaction: pog.Connection,
-  leave: Option(Headroom),
+  leave: Option(store.Headroom),
   request: domain.Request,
   payer_headroom_micro payer_headroom_micro: Int,
-) -> Result(domain.Step, ports.StoreError) {
+) -> Result(domain.Step, store.StoreError) {
   let turn_id = domain.turn_id(request)
   use _ <- result.try(
     lock_turn(transaction, turn_id) |> result.map_error(shared.store_error),
@@ -124,7 +120,7 @@ pub fn reserve_in(
       })
       create(transaction, request, room, payer_headroom_micro)
     }
-    _ -> Error(ports.StoreDefect(detail: "expected at most one reservation"))
+    _ -> Error(store.StoreDefect(detail: "expected at most one reservation"))
   }
 }
 
@@ -133,7 +129,7 @@ fn create(
   request: domain.Request,
   room: #(Int, Int),
   payer_headroom_micro: Int,
-) -> Result(domain.Step, ports.StoreError) {
+) -> Result(domain.Step, store.StoreError) {
   let turn_id = domain.turn_id(request)
   use turn <- result.try(
     shared.one(sql.turn_used(transaction, turn_id), fn(row) {
@@ -202,7 +198,7 @@ fn hold(
   transaction: pog.Connection,
   request: domain.Request,
   payer_headroom_micro: Int,
-) -> Result(domain.Step, ports.StoreError) {
+) -> Result(domain.Step, store.StoreError) {
   use held <- result.try(
     shared.query(sql.hold_budget(
       transaction,
@@ -214,9 +210,9 @@ fn hold(
   )
   case held.rows {
     // The reservation refers to the budget, so it exists.
-    [] -> Error(ports.Refused(domain.BudgetExhausted))
+    [] -> Error(store.Refused(domain.BudgetExhausted))
     [_] -> Ok(domain.Apply)
-    _ -> Error(ports.StoreDefect(detail: "expected at most one budget"))
+    _ -> Error(store.StoreDefect(detail: "expected at most one budget"))
   }
 }
 
@@ -227,7 +223,7 @@ fn refuse(
   request: domain.Request,
   refusal: domain.Refusal,
   payer_headroom_micro: Int,
-) -> Result(domain.Step, ports.StoreError) {
+) -> Result(domain.Step, store.StoreError) {
   use returned <- result.try(
     shared.query(sql.read_budget(
       transaction,
@@ -245,11 +241,11 @@ fn refuse(
           settled_micro: row.settled_micro,
         )),
       )
-    _ -> Error(ports.StoreDefect(detail: "expected at most one budget"))
+    _ -> Error(store.StoreDefect(detail: "expected at most one budget"))
   }
   use budget <- result.try(budget)
   Error(
-    ports.Refused(domain.first_refusal(
+    store.Refused(domain.first_refusal(
       budget,
       request,
       refusal,
@@ -261,7 +257,7 @@ fn refuse(
 fn caps(
   transaction: pog.Connection,
   request: domain.Request,
-) -> Result(List(domain.Cap), ports.StoreError) {
+) -> Result(List(domain.Cap), store.StoreError) {
   use caps <- result.map(
     shared.query(sql.read_caps(
       transaction,
@@ -277,14 +273,14 @@ fn caps(
   )
 }
 
-fn insert_error(error: pog.QueryError) -> ports.StoreError {
+fn insert_error(error: pog.QueryError) -> store.StoreError {
   let failure = storage.failure(error)
   case failure {
     // The id was taken at the same moment by another turn.
     storage.Constraint(name: "reservation_pkey") ->
-      ports.Refused(domain.RequestIdReused)
+      store.Refused(domain.RequestIdReused)
     storage.Constraint(name: "reservation_account_period_fkey") ->
-      ports.Refused(domain.UnknownBudget)
+      store.Refused(domain.UnknownBudget)
     storage.Constraint(..) | storage.Unavailable | storage.Defect(..) ->
       shared.store_error(failure)
   }

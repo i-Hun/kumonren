@@ -49,13 +49,10 @@ pub fn plan(
   use owner <- result.map(
     list.try_fold(positions, None, fn(owner, entry) {
       let #(position, #(_, slot)) = entry
-      use claimed <- result.map(
-        model_routes.claimed(
-          context.database,
-          model_routes.route_id(id, slot),
-          usage.has_reservation(context.database, _),
-        ),
-      )
+      use claimed <- result.map(model_routes.claimed(
+        context.database,
+        model_routes.route_id(id, slot),
+      ))
       case claimed {
         True -> Some(position)
         False -> owner

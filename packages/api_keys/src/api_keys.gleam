@@ -6,13 +6,12 @@
 
 import api_keys/admit_key/postgres as admit_postgres
 import api_keys/create_key/handler as create_key
-import api_keys/create_key/postgres as create_postgres
 import api_keys/domain
 import api_keys/keep_session/postgres as keep_postgres
-import api_keys/ports
 import api_keys/read_keys/postgres as read_postgres
 import api_keys/revoke_key/postgres as revoke_postgres
 import api_keys/secret
+import api_keys/store
 import gleam/list
 import gleam/option.{type Option}
 import gleam/result
@@ -124,20 +123,18 @@ pub fn create(
   agent agent: Option(String),
   seconds seconds: Int,
 ) -> Result(Created, NotCreated) {
-  let owner = owner_to_domain(owner)
-  use store <- result.try(
-    create_postgres.locked(transaction, owner)
-    |> result.map_error(fn(error) { CreateTrouble(trouble(error)) }),
+  create_key.handle(
+    transaction,
+    owner_to_domain(owner),
+    request_key:,
+    name:,
+    team:,
+    agent:,
+    seconds:,
   )
-  let new = secret.new()
-  let key = domain.Key(id: secret.new_id(), owner:, name:, team:, agent:)
-  let digest = secret.digest(new)
-  create_key.handle(store, key, digest:, request_key:, seconds:)
-  |> result.map(fn(stored) {
-    // A repeat gives the id of the key that was there.
-    let principal = domain.principal(domain.Key(..key, id: stored.id))
-    let expires_at = stored.expires_at
-    Created(id: stored.id, principal:, secret: new, expires_at:)
+  |> result.map(fn(created) {
+    let create_key.Created(id:, principal:, secret:, expires_at:) = created
+    Created(id:, principal:, secret:, expires_at:)
   })
   |> result.map_error(fn(refusal) {
     case refusal {
@@ -209,7 +206,7 @@ pub fn of_everybody(database: pog.Connection) -> Result(List(Listed), Trouble) {
 }
 
 fn listed(
-  found: Result(List(read_postgres.Listed), ports.StoreError),
+  found: Result(List(read_postgres.Listed), store.StoreError),
 ) -> Result(List(Listed), Trouble) {
   use found <- result.map(result.map_error(found, trouble))
   use row <- list.map(found)
@@ -364,9 +361,9 @@ fn domain_state_to_public(state: domain.State) -> State {
   }
 }
 
-fn trouble(error: ports.StoreError) -> Trouble {
+fn trouble(error: store.StoreError) -> Trouble {
   case error {
-    ports.StoreUnavailable -> TryAgain
-    ports.StoreDefect(detail:) -> Failed(detail)
+    store.StoreUnavailable -> TryAgain
+    store.StoreDefect(detail:) -> Failed(detail)
   }
 }

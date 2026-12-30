@@ -9,15 +9,15 @@ import pog
 import storage
 import usage/domain
 import usage/mark_sent/sql
-import usage/ports
 import usage/postgres as shared
+import usage/store
 
 /// Lock order: the reservation row, read after the lock in its own statement.
 /// No budget is read here, because the counters do not change.
 pub fn mark_sent(
   database: pog.Connection,
   request_id: String,
-) -> Result(Nil, ports.StoreError) {
+) -> Result(Nil, store.StoreError) {
   storage.transaction(
     database,
     on_failure: shared.store_error,
@@ -29,14 +29,14 @@ pub fn mark_sent(
 pub fn sent_age_ms(
   database: pog.Connection,
   request_id: String,
-) -> Result(Int, ports.StoreError) {
+) -> Result(Int, store.StoreError) {
   use returned <- result.try(
     shared.query(sql.read_sent_age(database, request_id)),
   )
   case returned.rows {
-    [] -> Error(ports.Refused(domain.UnknownRequest))
+    [] -> Error(store.Refused(domain.UnknownRequest))
     [row] -> Ok(row.age_ms)
-    _ -> Error(ports.StoreDefect(detail: "expected at most one reservation"))
+    _ -> Error(store.StoreDefect(detail: "expected at most one reservation"))
   }
 }
 
@@ -45,14 +45,14 @@ pub fn mark_in(
   transaction: pog.Connection,
   sender: Option(String),
   request_id: String,
-) -> Result(Nil, ports.StoreError) {
+) -> Result(Nil, store.StoreError) {
   use returned <- result.try(
     shared.query(sql.lock_reservation(transaction, request_id)),
   )
   case returned.rows {
-    [] -> Error(ports.Refused(domain.UnknownRequest))
+    [] -> Error(store.Refused(domain.UnknownRequest))
     [row] -> change(transaction, sender, request_id, row)
-    _ -> Error(ports.StoreDefect(detail: "expected at most one reservation"))
+    _ -> Error(store.StoreDefect(detail: "expected at most one reservation"))
   }
 }
 
@@ -61,11 +61,11 @@ fn change(
   sender: Option(String),
   request_id: String,
   row: sql.LockReservationRow,
-) -> Result(Nil, ports.StoreError) {
+) -> Result(Nil, store.StoreError) {
   use state <- result.try(shared.state(row.state))
   use _ <- result.try(
     domain.mark_sent(state)
-    |> result.map_error(fn(refusal) { ports.Refused(refusal) }),
+    |> result.map_error(fn(refusal) { store.Refused(refusal) }),
   )
   use _ <- result.try(
     shared.query(sql.mark_reservation_sent(transaction, request_id)),

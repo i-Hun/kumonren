@@ -131,6 +131,37 @@ group by r.scope, r.person;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `fresh_uuid` query
+/// defined in `./test/rights/database/sql/fresh_uuid.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type FreshUuidRow {
+  FreshUuidRow(id: String)
+}
+
+/// An identity that cannot pick up any role saved by another test run.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn fresh_uuid(
+  db: pog.Connection,
+) -> Result(pog.Returned(FreshUuidRow), pog.QueryError) {
+  let decoder = {
+    use id <- decode.field(0, decode.string)
+    decode.success(FreshUuidRow(id:))
+  }
+
+  "-- An identity that cannot pick up any role saved by another test run.
+select gen_random_uuid()::text as id;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `hold_company` query
 /// defined in `./test/rights/database/sql/hold_company.sql`.
 ///

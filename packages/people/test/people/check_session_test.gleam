@@ -1,57 +1,70 @@
 import gleam/erlang/process
 import gleam/list
-import gleam/option.{type Option, None, Some}
-import people/check_session/handler
+import gleam/option.{None, Some}
+import people
 import people/domain.{Session}
-import people/fake
 import people/ports
 import people/secret
+import people/test_database
+import people/test_database/sql
 
-const session =
-  Session(
-    person: fake.person,
-    standing: domain.Admitted,
-    age: 0,
-    idle: 0,
-    unconfirmed: 0,
-    refresh_token: Some(<<"sealed":utf8>>),
-  )
+const company = domain.Person("id", "https://login.example", "ada", "Ada")
 
-/// The answer and the calls beside the reading of the session.
-fn check(
-  found: Result(Option(domain.Session), ports.StoreError),
-) -> #(Result(Bool, ports.StoreError), List(String)) {
-  let calls = process.new_subject()
-  let secret = secret.new()
-  let store =
-    ports.Store(..fake.store(calls), read_session: fn(id) {
-      assert id == secret.digest(secret)
-      found
-    })
-  let provider = fake.provider(calls, Error(ports.Unanswered("unused")))
-  #(handler.handle(store, Some(provider), secret), fake.calls(calls))
-}
+const session = Session(company, domain.Admitted, 0, 0, 0, Some(<<1>>))
 
-/// A look at a session is no request: it does not put off its end.
-pub fn a_session_that_holds_is_only_read_test() -> Nil {
-  assert check(Ok(Some(session))) == #(Ok(True), [])
-  let idle = Session(..session, idle: domain.idle_limit - 1)
-  assert check(Ok(Some(idle))) == #(Ok(True), [])
-}
-
-pub fn a_session_that_is_over_or_unconfirmed_does_not_hold_test() -> Nil {
-  assert check(Ok(None)) == #(Ok(False), [])
+pub fn exact_session_limits_are_not_extendable_test() -> Nil {
+  assert domain.judge(
+      Session(
+        ..session,
+        age: domain.age_limit - 1,
+        idle: domain.idle_limit - 1,
+        unconfirmed: domain.confirm_limit - 1,
+      ),
+      company.issuer,
+    )
+    == domain.Good
   use session <- list.each([
     Session(..session, idle: domain.idle_limit),
     Session(..session, age: domain.age_limit),
     Session(..session, standing: domain.ShutOut),
     Session(..session, standing: domain.Waiting),
-    Session(..session, unconfirmed: domain.confirm_limit),
+    Session(..session, unconfirmed: domain.confirm_limit, refresh_token: None),
   ])
-  assert check(Ok(Some(session))) == #(Ok(False), [])
+  assert domain.judge(session, company.issuer) == domain.Over
+}
+
+pub fn a_session_check_neither_keeps_it_alive_nor_asks_the_provider_test() -> Nil {
+  use database <- test_database.with_db
+  let store = people.postgres(database)
+  let asked = process.new_subject()
+  let provider =
+    test_database.provider(asked, test_database.fresh(), fn() {
+      Error(ports.Unanswered("unused"))
+    })
+  let assert Ok(people.SignedIn(cookie:, ..)) =
+    test_database.sign_in(store, provider)
+  let id = test_database.digest(cookie)
+  test_database.age(database, cookie, 2000.0, 1700.0, 0.0)
+  let assert Ok(before) = sql.read_row(database, id)
+  assert people.session_holds(store, Some(provider), cookie:) == Ok(True)
+  let assert Ok(after) = sql.read_row(database, id)
+  assert before.rows == after.rows
+  test_database.age(database, cookie, 2000.0, 1700.0, 900.0)
+  assert people.session_holds(store, Some(provider), cookie:) == Ok(False)
+  assert process.receive(asked, 0) == Error(Nil)
+  assert people.session_holds(
+      store,
+      Some(provider),
+      cookie: secret.to_text(secret.new()),
+    )
+    == Ok(False)
 }
 
 pub fn a_silent_database_says_nothing_about_the_session_test() -> Nil {
-  assert check(Error(ports.StoreUnavailable))
-    == #(Error(ports.StoreUnavailable), [])
+  use database <- test_database.with_unavailable
+  let store = people.postgres(database)
+  let cookie = secret.to_text(secret.new())
+  assert people.session_holds(store, None, cookie:)
+    == Error(people.TryAgain("database"))
+  assert people.session_holds(store, None, cookie: "not a cookie") == Ok(False)
 }

@@ -3,27 +3,33 @@
 
 import api_keys/create_key/sql
 import api_keys/domain.{type NewKey, type Owner}
-import api_keys/ports.{type Store, type StoreError, type Stored, Store, Stored}
-import api_keys/store
+import api_keys/store.{type StoreError}
 import gleam/int
 import gleam/list
 import gleam/option.{type Option}
 import gleam/result
 import pog
 
-/// Until the end of the transaction nobody else makes a key for this owner:
-/// two requests would otherwise pass the limit together.
-pub fn locked(
-  transaction: pog.Connection,
-  owner: Owner,
-) -> Result(Store, StoreError) {
-  use _ <- result.map(
-    store.query(sql.lock_owner(transaction, domain.owner_to_text(owner))),
-  )
-  Store(others: others(transaction, _), add: add(transaction, _))
+/// A key as it was stored: its id and the Unix second when it ends.
+pub type Stored {
+  Stored(id: String, expires_at: Int)
 }
 
-fn others(transaction: pog.Connection, new: NewKey) -> Result(Int, StoreError) {
+/// Until the end of the transaction nobody else makes a key for this owner:
+/// two requests would otherwise pass the limit together.
+pub fn lock_owner(
+  transaction: pog.Connection,
+  owner: Owner,
+) -> Result(Nil, StoreError) {
+  store.query(sql.lock_owner(transaction, domain.owner_to_text(owner)))
+  |> result.replace(Nil)
+}
+
+/// The keys of the owner that work, without the one of this request.
+pub fn count_others(
+  transaction: pog.Connection,
+  new: NewKey,
+) -> Result(Int, StoreError) {
   use counted <- result.map(
     store.query(sql.count_others(
       transaction,
@@ -34,7 +40,8 @@ fn others(transaction: pog.Connection, new: NewKey) -> Result(Int, StoreError) {
   list.fold(counted.rows, 0, fn(total, row) { total + row.found })
 }
 
-fn add(
+/// `None` when the request key belongs to another key or no longer repeats.
+pub fn add(
   transaction: pog.Connection,
   new: NewKey,
 ) -> Result(Option(Stored), StoreError) {

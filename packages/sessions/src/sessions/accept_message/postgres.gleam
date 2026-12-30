@@ -5,10 +5,9 @@ import gleam/bool
 import gleam/list
 import gleam/result
 import pog
-import sessions/accept_message/handler
 import sessions/accept_message/sql
 import sessions/domain.{type Message, type Stored, Added, AlreadyThere}
-import sessions/ports.{type MessageStore, type StoreError, MessageStore}
+import sessions/ports.{type StoreError}
 import sessions/refusal.{type Refusal}
 import sessions/sql as shared
 import sessions/store
@@ -16,14 +15,15 @@ import sessions/values
 import storage
 
 /// Every message is stored in a transaction of its own.
-pub fn store(database: pog.Connection) -> MessageStore {
-  MessageStore(append: fn(message) {
-    use transaction <- storage.transaction(
-      database,
-      on_failure: store.store_error,
-    )
-    append(transaction, message, automated: False, next_only: False)
-  })
+pub fn accept(
+  database: pog.Connection,
+  message: Message,
+) -> Result(Stored, StoreError) {
+  use transaction <- storage.transaction(
+    database,
+    on_failure: store.store_error,
+  )
+  append(transaction, message, automated: False, next_only: False)
 }
 
 /// The target is fixed. Take the session lock before checking the turn and
@@ -44,11 +44,11 @@ pub fn notify_executor(
     Error(refusal.Rejected(domain.InvalidTurnId)),
   )
   use transaction <- storage.transaction(database, fn(error) {
-    handler.store_refusal(store.store_error(error))
+    refusal.message_store(store.store_error(error))
   })
   use parent <- result.try(
     store.query(shared.lock_session(transaction, session_id))
-    |> result.map_error(handler.store_refusal),
+    |> result.map_error(refusal.message_store),
   )
   use <- bool.guard(parent.rows == [], Error(refusal.TurnFinished))
   let request = executor_key(turn_id, key)
@@ -60,7 +60,7 @@ pub fn notify_executor(
       request,
       text,
     ))
-    |> result.map_error(handler.store_refusal),
+    |> result.map_error(refusal.message_store),
   )
   case written.rows {
     [] -> Error(refusal.TurnFinished)

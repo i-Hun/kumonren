@@ -12,16 +12,10 @@ import storage
 
 /// Each call ends at most one turn. `None` when no stopped turn has a silent
 /// engine.
-pub fn adapter(
-  database: pog.Connection,
-  tell: store.Tell,
-) -> fn() -> Result(Option(String), StoreError) {
-  fn() { close(database, tell) }
-}
-
+///
 /// The query may read the clock before it gets the lock, so the lease is read
 /// again under it.
-fn close(
+pub fn close(
   database: pog.Connection,
   tell: store.Tell,
 ) -> Result(Option(String), StoreError) {

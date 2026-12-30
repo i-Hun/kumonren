@@ -246,43 +246,6 @@ order by revision desc limit 1;
   |> pog.execute(db)
 }
 
-/// A row you get from running the `lock_agent` query
-/// defined in `./src/skill_hub/quarantine/sql/lock_agent.sql`.
-///
-/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
-/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
-///
-pub type LockAgentRow {
-  LockAgentRow(locked: Bool)
-}
-
-/// Separate statement: after waiting, read the decision in a fresh snapshot.
-///
-/// > 🐿️ This function was generated automatically using v4.7.0 of
-/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
-///
-pub fn lock_agent(
-  db: pog.Connection,
-  arg_1: String,
-  arg_2: String,
-) -> Result(pog.Returned(LockAgentRow), pog.QueryError) {
-  let decoder = {
-    use locked <- decode.field(0, decode.bool)
-    decode.success(LockAgentRow(locked:))
-  }
-
-  "-- Separate statement: after waiting, read the decision in a fresh snapshot.
-select true as locked from pg_advisory_xact_lock(
-  hashtextextended('skill_hub.agent:' || $1::text || '/' || $2::text, 0)
-);
-"
-  |> pog.query
-  |> pog.parameter(pog.text(arg_1))
-  |> pog.parameter(pog.text(arg_2))
-  |> pog.returning(decoder)
-  |> pog.execute(db)
-}
-
 /// A row you get from running the `try_hold_agent` query
 /// defined in `./src/skill_hub/quarantine/sql/try_hold_agent.sql`.
 ///

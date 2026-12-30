@@ -2,7 +2,9 @@
 
 import gleam/list
 import gleam/result
+import pog.{type Connection} as _
 import rights/domain
+import rights/list_managed/postgres
 import rights/ports
 
 /// The person who asks about themselves.
@@ -23,15 +25,15 @@ pub type Managed {
 
 /// An administrator gets every team, a lead only their own.
 pub fn handle(
-  store: ports.Store,
+  database: Connection,
   command: Command,
 ) -> Result(Managed, ports.StoreError) {
   let Command(person:) = command
   use _ <- result.try(
     domain.check_person(person, "person") |> result.map_error(ports.Refused),
   )
-  use held <- result.try(store.held(person))
-  use teams <- result.map(store.list_teams())
+  use held <- result.try(postgres.held(database, person))
+  use teams <- result.map(postgres.teams(database))
   Managed(
     team_creation: case domain.administers(held) {
       Ok(Nil) -> Permitted

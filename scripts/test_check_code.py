@@ -13,8 +13,13 @@ RULES = Path(__file__).with_name("code_rules.toml")
 GOOD = {
     "packages/a/gleam.toml": 'name = "a"\n[dependencies]\npog = "1"\nany_hex_package = "1"\n',
     "packages/a/src/a.gleam": "import a/one/handler\n\npub type Kind {\n  One\n  Two\n}\n",
-    "packages/a/src/a/domain.gleam": "import gleam/list\n// panic or echo in a comment is fine\n",
-    "packages/a/src/a/one/handler.gleam": 'import a/domain\nconst x = "let assert; echo"\n',
+    "packages/a/src/a/domain.gleam": "import gleam/list\nimport a/shared\n// panic or echo in a comment is fine\n",
+    "packages/a/src/a/shared.gleam": "pub fn size() -> Int { 1 }\n",
+    "packages/a/src/a/one/handler.gleam": (
+        'import a/domain import a / one / postgres\nimport pog.{\n  type Connection,\n} as _\n'
+        'const x = "let assert; echo; import envoy"\n// import pog\ntype Card {\n  Card(id: Int)\n}\n'
+        'fn run(db: Connection, pog: Card) -> Int { postgres.find(db) + pog.id }\n'
+    ),
     "packages/a/src/a/one/postgres.gleam": "import a/one/sql\nimport pog.{type Connection}\n",
     "packages/a/src/a/one/sql.gleam": 'fn f() { pog.query("select 1") }\n',
     "packages/a/src/a/one/sql/find.sql": "with b as (select 1) select x from a.t join b on true for update;",
@@ -85,7 +90,28 @@ BROKEN = [
     ("long file", "packages/a/src/a/x.gleam", "\n" * 401, "longer than"),
     ("foreign internals", "packages/b/src/b/x.gleam", "import a/domain\n", "not its internal"),
     ("impure domain", "packages/a/src/a/domain.gleam", "import pog\n", "must not depend on pog"),
-    ("handler knows its adapter", "packages/a/src/a/one/handler.gleam", "import a/one/postgres\n", "must not depend"),
+    ("domain imports postgres", "packages/a/src/a/domain.gleam", "import a/one/postgres\n", "must not depend"),
+    ("domain imports SQL", "packages/a/src/a/domain.gleam", "import a/one/sql\n", "must not depend"),
+    ("ports import postgres", "packages/a/src/a/ports.gleam", "import a/one/postgres\n", "must not depend"),
+    ("ports import SQL", "packages/a/src/a/ports.gleam", "import a/one/sql\n", "must not depend"),
+    ("domain imports handler", "packages/a/src/a/domain.gleam", "import a/one/handler\n", "must not depend"),
+    ("ports import handler", "packages/a/src/a/ports.gleam", "import a/one/handler\n", "must not depend"),
+    ("handler imports another slice's postgres", "packages/a/src/a/one/handler.gleam", "import a/two/postgres\n", "must not import slice two"),
+    ("handler imports foreign postgres", "packages/a/src/a/one/handler.gleam", "import b/one/postgres\n", "not its internal"),
+    ("handler imports external IO", "packages/a/src/a/one/handler.gleam", "import gleam/http\n", "must not depend"),
+    ("handler imports SQL directly", "packages/a/src/a/one/handler.gleam", "import a/one/sql\n", "must not depend"),
+    ("handler imports package-level postgres", "packages/a/src/a/one/handler.gleam", "import a/postgres\n", "must not depend on a/postgres"),
+    ("nested handler imports postgres", "packages/a/src/a/one/nested/handler.gleam", "import a/one/postgres\n", "must not depend"),
+    ("handler imports bare pog", "packages/a/src/a/one/handler.gleam", "import pog\n", "must not depend"),
+    ("handler keeps the pog qualifier", "packages/a/src/a/one/handler.gleam", "import pog.{type Connection}\n", "must not depend on pog"),
+    ("handler discards a bare pog import", "packages/a/src/a/one/handler.gleam", "import pog as _\n", "must not depend on pog"),
+    ("handler discards pog but imports a function", "packages/a/src/a/one/handler.gleam", "import pog.{type Connection, transaction} as _\n", "must not depend on pog"),
+    ("handler discards pog but imports another type", "packages/a/src/a/one/handler.gleam", "import pog.{type Query} as _\n", "must not depend on pog"),
+    ("handler aliases pog", "packages/a/src/a/one/handler.gleam", "import pog.{type Connection} as db\n", "must not depend"),
+    ("handler imports pog function", "packages/a/src/a/one/handler.gleam", "import pog.{\n  type Connection,\n  transaction,\n}\n", "must not depend"),
+    ("handler calls pog", "packages/a/src/a/one/handler.gleam", "import pog.{type Connection}\nfn run(db: Connection) -> Int { pog.transaction(db) }\n", "must not depend"),
+    ("handler imports other pog type", "packages/a/src/a/one/handler.gleam", "import pog.{type Query}\n", "must not depend"),
+    ("domain imports connection type", "packages/a/src/a/domain.gleam", "import pog.{type Connection}\n", "must not depend"),
     ("slice imports slice", "packages/a/src/a/two/x.gleam", "import a/one/handler\n", "must not import slice one"),
     ("environment read", "packages/a/src/a/x.gleam", "import envoy\n", "environment"),
     ("dependency without a checksum", "packages/b/gleam.toml", 'name = "b"\n[dependencies]\nx = { git = "https://x", ref = "1" }\n', "from Hex"),
@@ -216,12 +242,261 @@ class CheckerTest(unittest.TestCase):
     def test_good_tree_is_green(self):
         self.assertEqual(Checker(self.root).run(), [])
 
+    def test_import_guards_use_the_whole_path_and_report_the_import_line(self):
+        handler = "packages/a/src/a/one/handler.gleam"
+        domain = "packages/a/src/a/domain.gleam"
+        adapter = "packages/a/src/a/one/postgres.gleam"
+        for name, text, line, expected in (
+            (handler, "import a/one/postgres import pog\n", 1, "must not depend on pog"),
+            (handler, "import a/one/postgres import gleam / http\n", 1, "must not depend on gleam/http"),
+            (domain, "\nimport a/one/\n  handler\n", 2, "must not depend on a/one/handler"),
+            (domain, "import a / one / sql\n", 1, "must not depend on a/one/sql"),
+            (handler, "import a / two/ postgres\n", 1, "must not import slice two"),
+            (adapter, "import a/one/sql import pog.{type Connection}\n  as p\n", 1, "under its own name"),
+            (adapter, "import a/one/sql import pog.{query}\n", 1, "under its own name"),
+            ("packages/b/test/b_test.gleam", "import a import a / one / postgres\n", 1, "not its internal a/one/postgres"),
+        ):
+            with self.subTest(text=text):
+                self.write(name, text)
+                reports = Checker(self.root).run()
+                self.assertTrue(any(report.startswith(f"{name}:{line}: ") and expected in report
+                                    for report in reports), reports)
+                if name in GOOD:
+                    self.write(name, GOOD[name])
+                else:
+                    (self.root / name).unlink()
+
+    def test_value_imports_and_postgres_seeds(self):
+        src = "packages/a/src/"
+        self.write(src + "a.gleam", GOOD[src + "a.gleam"] + "pub fn read() -> Int { 1 }\n")
+        annotations = ('type Alias = fn(entry.Kind) -> List(entry.Kind)\n'
+                       'fn same(x: entry.Kind) -> entry.Kind { let y: entry.Kind = x\n y }\n'
+                       '// entry.Kind\nconst example = "entry.read()"\n')
+        for statement, other, effect in (
+            ("a/db_types", "", True),
+            ("a/one/sql", "", True),
+            ("a/db_types.{type Kind}", "type Alias = Kind\n", False),
+            ("a/db_types.{type Kind} as _", "type Alias = Kind\n", False),
+            ("a.{\n  type Kind,\n}", "type Alias = Kind\n", False),
+            ("a.{type Kind} as entry", annotations, False),
+            ("a.{type Kind} as entry", "fn get() -> Int { entry.read() }\n", True),
+            ("a/db_types.{type Kind} as entry", "const size = entry.size\n", True),
+            ("a/db_types.{type Kind} as entry", "fn get() -> Int { entry.read() }\n", True),
+            ("a/db_types.{type Kind} as entry", "fn make() -> Box { Box(inner: entry.Kind) }\n", True),
+            ("a/db_types.{type Kind, Kind} as _", "", True),
+            ("pog", "", True),
+            ("pog.{type Connection}", "pub type Shared = Connection\n", False),
+            ("pog.{type Connection} as _", "// import a/one/sql\npub type Shared = Connection\n", False),
+            ("pog.{type Connection}", "pub type Shared = pog.Connection\n", False),
+            ("pog.{type Connection}", "fn run(db: Connection) -> Int { pog.transaction(db) }\n", True),
+        ):
+            with self.subTest(statement=statement, use=other):
+                from_driver = statement.startswith("pog")
+                declaration = f"import {statement}\n{other}"
+                self.write(src + "a/db_types.gleam", declaration if from_driver else "import pog\npub type Kind { Kind }\n")
+                self.write(src + "a/shared.gleam", "import a/db_types\n" if from_driver else declaration)
+                self.write(src + "a/domain.gleam", declaration if statement == "a/db_types.{type Kind}" else "\nimport a/shared\n")
+                expected = [f"{src}a/domain.gleam:2: domain.gleam must not depend on a/shared"] if effect else []
+                self.assertEqual(Checker(self.root).run(), expected)
+
+    def test_graph_resolves_source_and_follows_cycles_across_multiple_roots(self):
+        src = "packages/a/src/"
+        self.write("packages/b/src/gleam/foreign_helper.gleam", "import pog\n")
+        self.write("packages/a/dev/gleam/dev_helper.gleam", "import pog\n")
+        self.write(src + "gleam/local_helper.gleam", "import a/shared import a/two/postgres\n")
+        self.write(src + "a/two/postgres.gleam", "import pog\n")
+        self.write(src + "a/domain.gleam", "import gleam/local_helper import gleam/foreign_helper import gleam/dev_helper\n")
+        self.write(src + "a/shared.gleam", "import gleam/local_helper import facade\n")
+        self.write(src + "facade.gleam", "import a\n")
+        self.write(src + "a/another/domain.gleam", "import a/shared\n")
+        self.assertEqual(Checker(self.root).run(), [
+            f"{src}a/another/domain.gleam:1: domain.gleam must not depend on a/shared",
+            f"{src}a/domain.gleam:1: domain.gleam must not depend on gleam/local_helper",
+            f"{src}a/one/handler.gleam:1: handler.gleam must not depend on a/domain: reaches persistence in slice two",
+        ])
+
+    def test_handlers_can_reach_shared_and_own_but_not_sibling_persistence(self):
+        src, handler = "packages/a/src/", "a/one/handler"
+        for module, code in {
+            handler: "import a/shared import a/one/postgres import a/removal",
+            "a/domain": "", "a/ports": "import a/removal", "a/removal": "import a/postgres",
+            "a/postgres": "import a/sql",
+            "a/two/handler": "import a/two/postgres", "a/two/postgres": "import a/two/sql",
+            "a/two/records": "import pog", "a/two/sql": "", "a/sql": "",
+        }.items():
+            self.write(src + module + ".gleam", code + "\n")
+        for name in ("a/two", "a"):
+            self.write(f"{src}{name}/sql/find.sql", "select 1 from a.t;\n")
+        self.write("packages/a/test/a/two_test.gleam", "pub fn works_test() -> Nil { Nil }\n")
+        violation = f"{src}{handler}.gleam:1: handler.gleam must not depend on a/shared: reaches persistence in slice two"
+        siblings = ("a/two/postgres", "a/two/records", "a/two/sql")
+        for dependency in ("a/removal", "a/one/postgres", "a/two/postgres.{type Row}", *siblings):
+            with self.subTest(dependency=dependency):
+                self.write(src + "a/shared.gleam", f"import {dependency}\n")
+                self.assertEqual(Checker(self.root).run(), [violation] if dependency in siblings else [])
+
+    def test_handler_cannot_reach_nested_sql_without_a_sibling_handler(self):
+        src = "packages/a/src/"
+        handler = src + "a/one/handler.gleam"
+        self.write(src + "a/branch/sql/find.sql", "select 1 from a.t;\n")
+        self.write(src + "a/branch/sql.gleam", "pub fn read() -> Int { 1 }\n")
+        self.write(src + "a/review_probe.gleam", "import a/branch/sql\npub fn read() -> Int { sql.read() }\n")
+        for dependency, messages in (
+            ("sql", ("handler.gleam must not depend on a/branch/sql", "slice one must not import slice branch")),
+            ("review_probe", ("handler.gleam must not depend on a/review_probe: reaches persistence in slice branch",)),
+        ):
+            with self.subTest(dependency=dependency):
+                module = "a/branch/sql" if dependency == "sql" else "a/review_probe"
+                self.write(handler, f"import {module}\npub fn run() -> Int {{ {dependency}.read() }}\n")
+                self.assertEqual(Checker(self.root).run(), [f"{handler}:1: {message}" for message in messages])
+
+    def test_shared_query_does_not_make_the_sibling_adapter_shared(self):
+        src = "packages/a/src/"
+        self.write(src + "a/sql/read.sql", "select 1 from a.t;\n")
+        self.write(src + "a/sql.gleam", "pub fn read() -> Int { 1 }\n")
+        self.write(src + "a/two/postgres.gleam", "import a/sql\npub fn read() -> Int { sql.read() }\n")
+        self.write(src + "a/two/handler.gleam", "import a/two/postgres\npub fn run() -> Int { postgres.read() }\n")
+        self.write("packages/a/test/a/two_test.gleam", "pub fn works_test() -> Nil { Nil }\n")
+        self.write(src + "a/wrapper.gleam", "import a/two/postgres\npub fn read() -> Int { postgres.read() }\n")
+        handler = src + "a/one/handler.gleam"
+        self.write(handler, "import a/wrapper\npub fn run() -> Int { wrapper.read() }\n")
+        self.assertEqual(Checker(self.root).run(), [
+            f"{handler}:1: handler.gleam must not depend on a/wrapper: reaches persistence in slice two",
+        ])
+
+    def test_declared_shared_sql_is_only_shared_through_the_graph(self):
+        src = "packages/a/src/"
+        self.write("scripts/code_rules.toml",
+                   RULES.read_text().replace('shared_sql = [', 'shared_sql = ["a/store/sql",', 1))
+        for directory in ("store", "branch"):
+            self.write(f"{src}a/{directory}/sql/read.sql", "select 1 from a.t;\n")
+        self.write(src + "a/branch/sql.gleam", "pub fn read() -> Int { 1 }\n")
+        self.write(src + "a/store/sql.gleam", "pub fn read() -> Int { 1 }\n")
+        self.write(src + "a/store/adapter.gleam", """import a/store/sql
+import pog
+
+pub fn read(_db: pog.Connection) -> Int { sql.read() }
+""")
+        self.write(src + "a/facade.gleam", """import a/store/adapter
+import pog
+
+pub fn read(db: pog.Connection) -> Int { adapter.read(db) }
+""")
+        handler = src + "a/one/handler.gleam"
+        self.write(handler, """import a/facade
+import pog.{type Connection} as _
+
+pub fn run(db: Connection) -> Int { facade.read(db) }
+""")
+        self.assertEqual(Checker(self.root).run(), [])
+
+        domain = src + "a/domain.gleam"
+        self.write(domain, "import a/facade\npub const read = facade.read\n")
+        self.assertEqual(Checker(self.root).run(), [
+            f"{domain}:1: domain.gleam must not depend on a/facade",
+        ])
+        self.write(domain, GOOD[domain])
+        self.write(handler, "import a/store/sql\npub const run = sql.read\n")
+        self.assertEqual(Checker(self.root).run(), [
+            f"{handler}:1: handler.gleam must not depend on a/store/sql",
+            f"{handler}:1: slice one must not import slice store",
+        ])
+        self.write(handler, """import a/facade
+import pog.{type Connection} as _
+
+pub fn run(db: Connection) -> Int { facade.read(db) }
+""")
+        adapter = src + "a/store/adapter.gleam"
+        type_only = (self.root / adapter).read_text()
+        self.write(adapter, """import a/store/sql
+import pog
+
+pub fn read(db: pog.Connection) -> Int {
+  case pog.transaction(db, fn(_tx) { Ok(sql.read()) }) {
+    Ok(value) -> value
+    Error(_) -> 0
+  }
+}
+""")
+        self.assertEqual(Checker(self.root).run(), [
+            f"{handler}:1: handler.gleam must not depend on a/facade: reaches persistence in slice store",
+        ])
+        self.write(adapter, type_only)
+        self.write(src + "a/store/sql.gleam",
+                   "import a/branch/sql as branch\npub const read = branch.read\n")
+        self.assertEqual(Checker(self.root).run(), [
+            f"{src}a/store/sql.gleam:1: slice store must not import slice branch",
+            f"{handler}:1: handler.gleam must not depend on a/facade: reaches persistence in slice branch",
+        ])
+
+    def test_type_import_alias_is_not_a_record_receiver(self):
+        src = "packages/a/src/"
+        self.write(src + "a_types.gleam", """import a/one/sql
+
+pub type Db { Db }
+pub fn number() -> Int { sql.number() }
+pub const fallback = 3
+""")
+        self.write(src + "a/one/sql.gleam", "pub fn number() -> Int { 3 }\n")
+        domain = src + "a/domain.gleam"
+        self.write(domain, "import a/shared\npub type Db = shared.DbAlias\npub const project = shared.project\n"
+                           "pub const touched = shared.extra\n")
+        header = """import a_types.{type Db} as entry
+
+pub type Card { Card(number: Int) }
+pub type LocalCard = Card
+pub type AliasCard = LocalCard
+pub type DbAlias = Db
+pub fn project(entry: Card, _db: Db) -> Int { entry.number }
+"""
+        for label, extra, runtime in (
+            ("parameter", "pub const extra = project\n", False),
+            ("record alias", "pub fn extra(entry: AliasCard) -> Int { entry.number }\n", False),
+            ("record alias missing a field", "pub fn extra(entry: AliasCard) -> Int { entry.number + entry.fallback }\n", True),
+            ("let", "pub fn extra(card: Card) -> Int { let entry = card entry.number }\n", False),
+            ("use", """fn with_card(next: fn(Card) -> Int) -> Int { next(Card(1)) }
+pub fn extra() -> Int { use entry: Card <- with_card() entry.number }
+""", False),
+            ("case", "pub fn extra(card: Card) -> Int { case card { entry -> entry.number } }\n", False),
+            ("separate function", "pub fn extra() -> Int { entry.number() }\n", True),
+            ("binding initializer", """pub fn extra() -> Int {
+  let entry = Card(entry.number())
+  entry.number
+}
+""", True),
+            ("separate arm", """pub fn extra(card: Card, flag: Bool) -> Int {
+  case card, flag {
+    entry, True -> entry.number
+    _, False -> entry.number()
+  }
+}
+""", True),
+            ("constructor with local receiver", """pub fn extra(entry: Card) -> #(Int, Db) {
+  #(entry.number, entry.Db)
+}
+""", True),
+            ("runtime value with local receiver", """pub fn extra(entry: Card) -> Int {
+  entry.number + entry.fallback
+}
+""", True),
+        ):
+            with self.subTest(label=label):
+                self.write(src + "a/shared.gleam", header + extra)
+                expected = [f"{domain}:1: domain.gleam must not depend on a/shared"] if runtime else []
+                self.assertEqual(Checker(self.root).run(), expected)
+
     def test_each_violation_is_red(self):
         for title, name, text, expected in BROKEN:
             with self.subTest(title):
                 self.write(name, text)
                 found = Checker(self.root).run()
-                self.assertTrue(any(expected in line for line in found), found)
+                self.assertTrue(
+                    any(
+                        expected in line and (line.startswith(f"{name}:") or line.endswith(f" {name}"))
+                        for line in found
+                    ),
+                    found,
+                )
                 if name in GOOD:
                     self.write(name, GOOD[name])
                 else:

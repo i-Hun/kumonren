@@ -42,10 +42,7 @@ pub fn write(
   text text: String,
   seen seen: Int,
 ) -> Result(Nil, Refusal) {
-  write_handler.handle(
-    write_postgres.store(database),
-    write_handler.Command(person:, text:, seen:),
-  )
+  write_handler.handle(database, write_handler.Command(person:, text:, seen:))
   |> result.map_error(refusal)
 }
 
@@ -57,10 +54,7 @@ pub fn write_reviewed(
   text text: String,
   seen seen: Int,
 ) -> Result(Int, Refusal) {
-  write_handler.reviewed(
-    write_postgres.store(database),
-    write_handler.Command(person:, text:, seen:),
-  )
+  write_handler.reviewed(database, write_handler.Command(person:, text:, seen:))
   |> result.map_error(refusal)
 }
 
@@ -69,7 +63,7 @@ pub fn current_number(
   database: pog.Connection,
   person person: String,
 ) -> Result(Int, Refusal) {
-  write_postgres.store(database).newest(person)
+  write_postgres.newest(database, person)
   |> result.map(fn(version) { version.number })
   |> result.map_error(store_error)
 }
@@ -83,10 +77,10 @@ fn refusal(refusal: write_handler.Refusal) -> Refusal {
   }
 }
 
-fn store_error(error: write_handler.StoreError) -> Refusal {
+fn store_error(error: write_postgres.StoreError) -> Refusal {
   case error {
-    write_handler.Unavailable -> Unavailable
-    write_handler.Broken(detail) -> Failed(detail)
+    write_postgres.Unavailable -> Unavailable
+    write_postgres.Broken(detail) -> Failed(detail)
   }
 }
 

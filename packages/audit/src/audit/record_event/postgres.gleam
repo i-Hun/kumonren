@@ -4,7 +4,6 @@
 import audit/domain
 import audit/record_event/sql
 import gleam/bool
-import gleam/json
 import gleam/option.{None, Some}
 import gleam/result
 import pog
@@ -19,7 +18,13 @@ pub fn append(
   transaction: pog.Connection,
   event: domain.Event,
 ) -> Result(Nil, storage.Failure) {
-  store(transaction, event, sql.append_event)
+  sql.append_event(
+    transaction,
+    domain.turn_id(event),
+    domain.kind(event),
+    domain.facts_to_json(domain.facts(event)),
+  )
+  |> checked
 }
 
 /// Like `append`, and closes the journal: the turn takes no event after this
@@ -28,7 +33,13 @@ pub fn append_final(
   transaction: pog.Connection,
   event: domain.Event,
 ) -> Result(Nil, storage.Failure) {
-  store(transaction, event, sql.append_final_event)
+  sql.append_final_event(
+    transaction,
+    domain.turn_id(event),
+    domain.kind(event),
+    domain.facts_to_json(domain.facts(event)),
+  )
+  |> checked
 }
 
 /// Money of an admitted request. While the turn runs it is a step of its
@@ -58,7 +69,7 @@ pub fn append_late(
     [] -> Error(storage.Defect("audit late event: unknown turn"))
     [counter] ->
       case counter.final_sequence {
-        None -> store(transaction, event, sql.append_event)
+        None -> append(transaction, event)
         Some(_) -> store_late(transaction, event)
       }
     _ -> Error(storage.Defect("audit late event: expected one counter row"))
@@ -84,21 +95,10 @@ fn store_late(
   }
 }
 
-fn store(
-  transaction: pog.Connection,
-  event: domain.Event,
-  query: fn(pog.Connection, String, String, json.Json) ->
-    Result(pog.Returned(Nil), pog.QueryError),
+fn checked(
+  write: Result(pog.Returned(Nil), pog.QueryError),
 ) -> Result(Nil, storage.Failure) {
-  use returned <- result.try(
-    query(
-      transaction,
-      domain.turn_id(event),
-      domain.kind(event),
-      domain.facts_to_json(domain.facts(event)),
-    )
-    |> result.map_error(storage.failure),
-  )
+  use returned <- result.try(result.map_error(write, storage.failure))
   case returned.count {
     0 -> Error(storage.Constraint(turn_has_ended))
     _ -> Ok(Nil)

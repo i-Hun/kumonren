@@ -7,17 +7,18 @@ import gleam/result
 import pog
 import tasks/change_link/sql
 import tasks/domain
-import tasks/ports
+import tasks/failure
+import tasks/persistence
 import tasks/postgres as shared
 
 /// The board is held, so of two links that would close a cycle together the
 /// second one sees the first.
 pub fn change_link(
   database: pog.Connection,
-  journal: shared.Journal,
+  journal: persistence.Journal,
   link: domain.Link,
   change: domain.LinkChange,
-) -> Result(domain.Step, ports.StoreError) {
+) -> Result(domain.Step, failure.Error) {
   let domain.Link(board_id:, parent_id:, child_id:) = link
   use transaction <- shared.transaction(database)
   use _ <- result.try(shared.lock_board(transaction, board_id))
@@ -57,13 +58,13 @@ fn keep_member(
   transaction: pog.Connection,
   part: String,
   project: String,
-) -> Result(Nil, ports.StoreError) {
+) -> Result(Nil, failure.Error) {
   use returned <- result.try(
     shared.query(sql.member_edge(transaction, part, project)),
   )
   case returned.rows {
     [sql.MemberEdgeRow(member: False)] -> Ok(Nil)
-    _ -> Error(ports.Refused(domain.NotAllowed))
+    _ -> Error(failure.Refused(domain.NotAllowed))
   }
 }
 
@@ -71,7 +72,7 @@ fn write(
   transaction: pog.Connection,
   link: domain.Link,
   change: domain.LinkChange,
-) -> Result(Nil, ports.StoreError) {
+) -> Result(Nil, failure.Error) {
   let domain.Link(board_id:, parent_id:, child_id:) = link
   case change {
     domain.Remove ->
@@ -88,7 +89,7 @@ fn write(
             child_id,
             board_id,
           ))
-        _ -> Error(ports.Refused(domain.Cycle))
+        _ -> Error(failure.Refused(domain.Cycle))
       }
     }
   }

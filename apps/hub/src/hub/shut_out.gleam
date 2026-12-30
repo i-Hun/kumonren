@@ -33,7 +33,7 @@ pub fn disable(
   use done <- result.try(shut_out(database, person_id))
   // Once more: whoever came back from a provider before the commit still counted
   // as active and kept a key.
-  mcp_hub.person_keys.forget(database, person_id)
+  mcp_hub.forget_person_keys(database, person_id)
   |> result.try(fn(_) { browser.forget(database, person_id) })
   |> result.replace(done)
   |> result.map_error(NotStored)
@@ -53,7 +53,7 @@ fn shut_out(
     |> result.map_error(PersonRefused),
   )
   use _ <- result.try(
-    mcp_hub.person_keys.forget(transaction, person_id)
+    mcp_hub.forget_person_keys(transaction, person_id)
     |> result.map_error(NotStored),
   )
   use _ <- result.try(

@@ -1,101 +1,81 @@
-//// Behaviour of the search with a fake store.
+//// Search words match the name or the description, including shared cards.
 
-import gleam/dict
 import gleam/list
+import registry
 import skill_hub
-import skill_hub/domain.{Card, Listed}
+import skill_hub/database
 import skill_hub/fake
-import skill_hub/ports
 
-fn holding() -> skill_hub.Store {
-  let shared = [#("team/sales", "quote")]
-  ports.Store(
-    ..fake.unreachable(),
-    list_shared: fn(scopes) {
-      assert scopes == ["team/finance"]
-      Ok(ports.Reach(shared:, archived: [#("team/finance", "put-away")]))
-    },
-    list_label: fn(scopes, singles, label) {
-      assert #(scopes, singles, label)
-        == #(["team/finance"], shared, "production")
-      Ok([
-        Listed("team/finance", "month-report", 2, "a"),
-        Listed("team/finance", "past-the-check", 1, "b"),
-        Listed("team/finance", "other-card", 1, "c"),
-        Listed("team/sales", "quote", 5, "d"),
-        Listed("team/finance", "put-away", 1, "e"),
-      ])
-    },
-    find_cards: fn(digests) {
-      assert digests == ["a", "b", "c", "d"]
-      Ok(
-        dict.from_list([
-          #("a", Card("month-report", "Makes the report of a Month.", False)),
-          #("c", Card("month-report", "Belongs to another skill.", False)),
-          #("d", Card("quote", "Writes an offer, not a report.", True)),
-        ]),
-      )
-    },
-  )
-}
-
-fn find(words: String) -> List(String) {
-  let assert Ok(found) =
-    skill_hub.find_skills(
-      holding(),
-      scopes: ["team/finance"],
+pub fn all_words_must_match_the_own_or_shared_card_test() -> Nil {
+  use database <- database.with_db
+  let store = skill_hub.postgres(database)
+  let owner = database.fresh()
+  let other = database.fresh()
+  database.in_use(database, owner)
+  let agent = [
+    skill_hub.File(
+      "AGENT.md",
+      "---\nname: month-report\ndescription: Writes an offer.\n---\nWrite it.\n",
+    ),
+  ]
+  let assert Ok(registry.Done) =
+    database.save(store, other, 1, database.skill(other))
+  let assert Ok(registry.Done) = database.step(store, other, 1, registry.Submit)
+  let assert Ok(registry.Done) = database.step(store, other, 1, registry.Reject)
+  let assert Ok(registry.Done) = database.save(store, other, 2, agent)
+  let assert Ok(registry.Done) = database.step(store, other, 2, registry.Submit)
+  let assert Ok(registry.Done) =
+    database.step(store, other, 2, registry.Publish)
+  let assert Ok(registry.Done) =
+    registry.move_label(
+      registry.postgres(database),
+      scopes: [other],
+      record: database.record(other),
       label: "production",
-      words:,
+      version: 2,
+      seen: 0,
+      person: "ann",
     )
-  list.map(found, fn(skill) { skill.name })
-}
-
-pub fn own_and_shared_skills_come_with_their_cards_test() -> Nil {
-  assert skill_hub.find_skills(
-      holding(),
-      scopes: ["team/finance"],
-      label: "production",
-      words: "",
-    )
-    == Ok([
-      skill_hub.Found(
-        scope: "team/finance",
-        name: "month-report",
-        description: "Makes the report of a Month.",
-        version: 2,
-        sha256: "a",
-        agent: False,
-      ),
-      skill_hub.Found(
-        scope: "team/sales",
-        name: "quote",
-        description: "Writes an offer, not a report.",
-        version: 5,
-        sha256: "d",
-        agent: True,
-      ),
-    ])
-}
-
-pub fn every_word_has_to_match_test() -> Nil {
-  assert find("report") == ["month-report", "quote"]
-  assert find("REPORT month") == ["month-report"]
-  assert find("  offer ") == ["quote"]
-  assert find("offer month") == []
-}
-
-pub fn a_refusal_of_a_store_is_passed_on_test() -> Nil {
-  let refused = Error(skill_hub.Refused(fake.unused))
-  use store <- list.each([
-    ports.Store(..holding(), list_shared: fn(_) { Error(fake.unused) }),
-    ports.Store(..holding(), list_label: fn(_, _, _) { Error(fake.unused) }),
-    ports.Store(..holding(), find_cards: fn(_) { Error(fake.unused) }),
-  ])
-  assert skill_hub.find_skills(
+  let assert Ok(registry.Done) =
+    skill_hub.change_access(
       store,
-      scopes: ["team/finance"],
-      label: "production",
-      words: "",
+      scopes: [other],
+      scope: other,
+      name: "month-report",
+      with: owner,
+      grant: skill_hub.given,
+      seen: 0,
+      person: "ann",
     )
-    == refused
+  let own =
+    skill_hub.Found(
+      scope: owner,
+      name: "month-report",
+      description: fake.card.description,
+      version: 1,
+      sha256: database.inspect(store, owner, 1).sha256,
+      agent: False,
+    )
+  let shared =
+    skill_hub.Found(
+      scope: other,
+      name: "month-report",
+      description: "Writes an offer.",
+      version: 2,
+      sha256: database.inspect(store, other, 2).sha256,
+      agent: True,
+    )
+  let find = fn(words) {
+    let assert Ok(found) =
+      skill_hub.find_skills(store, scopes: [owner], label: "production", words:)
+    found
+  }
+  let all = find("")
+  assert list.length(all) == 2
+  assert list.contains(all, own)
+  assert list.contains(all, shared)
+  assert find("REPORT month") == all
+  assert find("  offer ") == [shared]
+  assert find("tables month") == [own]
+  assert find("offer tables") == []
 }

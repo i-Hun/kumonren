@@ -12,6 +12,7 @@ import hub/sandbox_reaper
 import hub/support
 import mist
 import pog
+import session_sandboxes
 import sessions
 
 type Ended {
@@ -99,7 +100,7 @@ fn received(asked: Subject(String)) -> List(String) {
 fn removes(database: pog.Connection, turn: String) -> Bool {
   list.contains(
     pass(database, fn(_) { Ok(Nil) }),
-    sessions.sandbox_operations.turn_name(turn),
+    session_sandboxes.turn_name(turn),
   )
 }
 
@@ -165,7 +166,7 @@ pub fn an_open_operation_leaves_the_sandbox_to_be_removed_again_test() -> Nil {
   use database, turns <- database
   let turn = claimed(database)
   let id = operation()
-  assert sessions.sandbox_operations.admit(
+  assert session_sandboxes.admit(
       database,
       id,
       turn.name,
@@ -179,7 +180,7 @@ pub fn an_open_operation_leaves_the_sandbox_to_be_removed_again_test() -> Nil {
   let assert Ok(_) = sessions.fail_turn(turns, turn.id, turn.number, "broke")
   assert removes(database, turn.id)
   assert removes(database, turn.id)
-  assert sessions.sandbox_operations.finish(database, id)
+  assert session_sandboxes.finish(database, id)
     == Ok(sessions.operation_changed)
   assert removes(database, turn.id)
   assert !removes(database, turn.id)
