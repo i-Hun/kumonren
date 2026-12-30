@@ -30,6 +30,7 @@ pub type ListTriggersRow {
     only_field: String,
     only_values: List(String),
     report: String,
+    loop_status: String,
   )
 }
 
@@ -41,9 +42,8 @@ pub type ListTriggersRow {
 ///
 pub fn list_triggers(
   db: pog.Connection,
-  person_id: String,
+  t_person_id: String,
   arg_2: String,
-  arg_3: String,
 ) -> Result(pog.Returned(ListTriggersRow), pog.QueryError) {
   let decoder = {
     use id <- decode.field(0, decode.string)
@@ -61,6 +61,7 @@ pub fn list_triggers(
     use only_field <- decode.field(12, decode.string)
     use only_values <- decode.field(13, decode.list(decode.string))
     use report <- decode.field(14, decode.string)
+    use loop_status <- decode.field(15, decode.string)
     decode.success(ListTriggersRow(
       id:,
       team:,
@@ -77,6 +78,7 @@ pub fn list_triggers(
       only_field:,
       only_values:,
       report:,
+      loop_status:,
     ))
   }
 
@@ -97,17 +99,73 @@ select
   coalesce(script, '') as script,
   coalesce(only_field, '') as only_field,
   coalesce(only_values, '{}') as only_values,
-  report
-from triggers.trigger
-where person_id = $1 and removed_at is null
-  and ($2 = '' or id = $2)
-  and ($3 = '' or team = $3)
+  t.report,
+  coalesce(case when l.trigger_id is not null then coalesce(l.terminal_reason, 'active') end, '') as loop_status
+from triggers.trigger t
+left join triggers.conversation_loop l on l.trigger_id = t.id
+where t.person_id = $1 and t.removed_at is null
+  and ($2 = '' or t.team = $2)
 order by created_at desc, id;
 "
   |> pog.query
-  |> pog.parameter(pog.text(person_id))
+  |> pog.parameter(pog.text(t_person_id))
   |> pog.parameter(pog.text(arg_2))
-  |> pog.parameter(pog.text(arg_3))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `lock_for_resume` query
+/// defined in `./src/triggers/manage/sql/lock_for_resume.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type LockForResumeRow {
+  LockForResumeRow(
+    paused: Bool,
+    waits_for_events: Bool,
+    cron: String,
+    zone: String,
+    next_at: Int,
+  )
+}
+
+/// Take the trigger lock used by tick resolution before reading its deadline.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn lock_for_resume(
+  db: pog.Connection,
+  id: String,
+  person_id: String,
+) -> Result(pog.Returned(LockForResumeRow), pog.QueryError) {
+  let decoder = {
+    use paused <- decode.field(0, decode.bool)
+    use waits_for_events <- decode.field(1, decode.bool)
+    use cron <- decode.field(2, decode.string)
+    use zone <- decode.field(3, decode.string)
+    use next_at <- decode.field(4, decode.int)
+    decode.success(LockForResumeRow(
+      paused:,
+      waits_for_events:,
+      cron:,
+      zone:,
+      next_at:,
+    ))
+  }
+
+  "-- Take the trigger lock used by tick resolution before reading its deadline.
+select paused, check_kind is not null as waits_for_events,
+  coalesce(cron, '') as cron, coalesce(zone, '') as zone,
+  coalesce(extract(epoch from next_at)::bigint, 0) as next_at
+from triggers.trigger
+where id = $1 and person_id = $2 and removed_at is null
+for update;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(id))
+  |> pog.parameter(pog.text(person_id))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -139,7 +197,11 @@ pub fn pause_conversations(
   }
 
   "-- A name alone is not an address: it is local to both the owner and team.
-update triggers.trigger t set paused = true
+update triggers.trigger t set paused = true,
+  next_at = case
+    when exists (select 1 from triggers.conversation_loop l where l.trigger_id = t.id)
+    then null else t.next_at
+  end
 from unnest($1::text[], $2::text[], $3::text[]) as chosen(person, scope, name)
 where t.person_id = chosen.person and t.conversation = chosen.name
   and coalesce('team/' || t.team, '') = chosen.scope and t.removed_at is null
@@ -167,7 +229,10 @@ pub fn pause_every(
   "update triggers.trigger
 set paused = true
 where not paused and removed_at is null
-  and (next_at is not null or check_kind is not null);
+  and (next_at is not null or check_kind is not null or exists (
+    select 1 from triggers.conversation_loop l
+    where l.trigger_id = triggers.trigger.id and l.terminal_reason is null
+  ));
 "
   |> pog.query
   |> pog.returning(decoder)
@@ -210,6 +275,11 @@ pub fn refuse_quarantined(
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- A fresh snapshot after pausing also sees runs fired while acquiring the locks.
+with stopped as (
+  update triggers.conversation_loop
+  set terminal_reason = 'agent_quarantined'
+  where trigger_id = any($1::text[]) and terminal_reason is null
+)
 update triggers.run set state = 'refused', note = 'agent_quarantined', ended_at = now()
 where state = 'due' and trigger_id = any($1::text[]);
 "
@@ -236,7 +306,12 @@ pub fn refuse_waiting(
 update triggers.run
 set state = 'refused', ended_at = now(),
   note = case when slot = $2 then $3::text else 'stopped' end
-where state = 'due' and ($1 = '' or trigger_id = $1);
+where state = 'due' and ($1 = '' or trigger_id = $1)
+  -- A paused loop keeps an unsent slot. A removal still refuses it.
+  and not exists (
+    select 1 from triggers.conversation_loop l join triggers.trigger t on t.id = l.trigger_id
+    where l.trigger_id = triggers.run.trigger_id and t.removed_at is null
+  );
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
@@ -283,6 +358,10 @@ with found as (
   from found
   where t.id = found.id and found.live
   returning t.id
+), cancelled as (
+  update triggers.conversation_loop l
+  set terminal_reason = coalesce(l.terminal_reason, 'cancelled')
+  from removed r where l.trigger_id = r.id
 )
 select exists(select 1 from removed) as changed
 from found;
@@ -315,7 +394,10 @@ update triggers.trigger
 set paused = false, next_at = to_timestamp(nullif($3::bigint, 0)),
   next_wall = nullif($4::bigint, 0)
 where id = $1 and person_id = $2 and removed_at is null
-  and (next_at is not null or check_kind is not null);
+  and (next_at is not null or check_kind is not null or exists (
+    select 1 from triggers.conversation_loop l
+    where l.trigger_id = triggers.trigger.id and l.terminal_reason is null
+  ));
 "
   |> pog.query
   |> pog.parameter(pog.text(id))
