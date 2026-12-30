@@ -1,7 +1,5 @@
-//// Persisted work can cross more than one edge. Creating another split via
-//// an executor token remains forbidden, even for an agent naming split_task.
+//// The current authority of every ancestor limits all its descendants.
 
-import audit
 import delegation
 import gleam/erlang/process
 import gleam/json
@@ -16,11 +14,8 @@ import hub/paying_session
 import hub/send_support
 import hub/split_parts
 import hub/support
-import hub/team_board/shared
-import hub/team_board/start
 import hub/team_board_support.{type World} as board
 import identity
-import people
 import sessions
 import skill_hub
 
@@ -63,7 +58,7 @@ fn lead(world: World, name: String) -> support.Turn {
   split.take(world.context, text).0
 }
 
-fn nested(world: World) -> #(String, String) {
+fn nested(world: World) -> #(String, String, String) {
   let scope = "team/" <> support.fresh("other")
   let tools = "tools: [split_task, sandbox]\n"
   agent_support.publish(world.database, scope, "lead", 1, tools, "Lead.")
@@ -79,50 +74,12 @@ fn nested(world: World) -> #(String, String) {
   )
   let parent = lead(world, scope <> "/lead")
   let work = split.part(support.fresh("Middle"), "company/" <> middle)
-  assert split.split(world.context, parent, [work]) == send_support.waiting
+  let _ = split.background(world.context, parent, "parent", work)
   let #(worker, claim) = split.take(world.context, work.title)
-  assert split.split(world.context, worker, split.two()).0 == 403
-  let assert Ok(grant) =
-    identity.read_turn_token(
-      world.context.turn_key,
-      world.context.clock,
-      worker.token,
-    )
-  let assert Some(version) = grant.written_agent
-  let task = delegation.task_id(worker.id, "stored", 0)
-  let team = shared.new(world.context, world.team, audit.Engine)
-  let person = people.local_user.id
-  let assert Ok(session) =
-    start.conversation(team, person, shared.conversation_name(1, task))
+  assert list.contains(split.tools(claim), "split_task")
   let work = split.part(support.fresh("Nested"), "")
-  let assert Ok(stored) =
-    delegation.add(
-      world.database,
-      delegation.New(
-        lead_turn_id: worker.id,
-        call_id: "stored",
-        background: True,
-        lead_session_id: grant.session_id,
-        person:,
-        team: world.team,
-        digest: delegation.digest([work], 60),
-        lead_agent: version,
-        lead_model: support.text_of(claim, "model"),
-        wait_seconds: 3600,
-      ),
-      [
-        delegation.Part(
-          0,
-          task,
-          session,
-          work.title,
-          work.instructions,
-          work.agent,
-        ),
-      ],
-    )
-  let assert Ok(Nil) = split_parts.start(world.context, stored, stored.parts)
-  #(scope, work.title)
+  let #(_, attempt) = split.background(world.context, worker, "nested", work)
+  #(scope, work.title, attempt)
 }
 
 pub fn a_resumed_specialist_still_depends_on_the_leads_share_test() -> Nil {
@@ -170,16 +127,22 @@ pub fn a_resumed_specialist_still_depends_on_the_leads_share_test() -> Nil {
 }
 
 pub fn revoked_grandparent_blocks_background_claim_test() -> Nil {
-  use world <- board.with_world
-  let #(scope, marker) = nested(world)
+  use world <- split.with_board
+  use <- split.with_depth(world.context, 2)
+  let #(scope, marker, attempt) = nested(world)
+  assert sessions.read_turn(world.database, attempt) == Ok(sessions.Running)
   share(world, scope, skill_hub.not_given, 1)
   assert !split.claimable(world.context, marker)
+  assert sessions.read_turn(world.database, attempt)
+    == Ok(sessions.Failed("agent_not_available"))
 }
 
 pub fn revoked_grandparent_stops_an_already_claimed_executor_test() -> Nil {
-  use world <- board.with_world
-  let #(scope, marker) = nested(world)
+  use world <- split.with_board
+  use <- split.with_depth(world.context, 2)
+  let #(scope, marker, attempt) = nested(world)
   let #(turn, _) = split.take(world.context, marker)
+  assert turn.id == attempt
   let assert Ok(grant) =
     identity.read_turn_token(
       world.context.turn_key,
@@ -242,9 +205,11 @@ pub fn a_queued_background_answer_is_checked_again_at_delivery_test() -> Nil {
 }
 
 pub fn a_model_answer_is_not_delivered_after_revocation_during_the_send_test() -> Nil {
-  use world <- board.with_world
-  let #(scope, marker) = nested(world)
+  use world <- split.with_board
+  use <- split.with_depth(world.context, 2)
+  let #(scope, marker, attempt) = nested(world)
   let #(turn, _) = split.take(world.context, marker)
+  assert turn.id == attempt
   let sends = process.new_subject()
   let provider =
     support.provider(sends, support.model, fn() {

@@ -44,6 +44,27 @@ describe('autonomy page', () => {
     expect(page.text()).toContain('The card stays on the board and waits for you.')
   })
 
+  it('shows the saved delegation depth and lets the person change it', async () => {
+    const path = '/api/v1/autonomy/delegation'
+    const { to } = start({
+      'GET /api/v1/autonomy': [settings()],
+      [`GET ${path}`]: [json({ max_depth: 1 }), json({ max_depth: 2 })],
+      [`PUT ${path}`]: [done],
+    })
+    const page = await opened()
+    await vi.waitFor(() => expect(page.find('input[type="number"]').exists()).toBe(true))
+    const field = page.get<HTMLInputElement>('input[type="number"]')
+    expect(field.element.value).toBe('1')
+    await field.setValue(2)
+    await page.get('form:has(input[type="number"])').trigger('submit')
+    await vi.waitFor(() => {
+      const [asked] = to('PUT', path)
+      expect(asked?.body).toEqual({ max_depth: 2 })
+      expect(asked?.headers.get('x-form-key')).toBe('key-1')
+    })
+    expect(field.element.value).toBe('2')
+  })
+
   it('stores the chosen mode and reads the settings again', async () => {
     const { to } = start({
       'GET /api/v1/autonomy': [settings(), settings('full')],
