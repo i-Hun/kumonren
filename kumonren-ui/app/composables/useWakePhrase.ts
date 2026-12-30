@@ -115,7 +115,7 @@ export function useWakePhrase(box: VoiceBox) {
       problemKey.value = 'chat.wakeUnsupported'
       return
     }
-    const release = claimMicrophone()
+    const release = claimMicrophone(local.device)
     if (!release) return
     const { device, check } = local
     const expected = wordsOnly(phrase.value, lang)
