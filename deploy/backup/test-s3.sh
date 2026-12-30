@@ -592,8 +592,19 @@ if [ "$#" -eq 0 ]; then
     backup_rejects_a_connection_in_two_secrets open_rejects_blank_records_at_the_end \
     restore_rejects_a_broken_record backup_checks_the_old_connection_first \
     backup_rejects_values_that_the_hub_refuses backup_rejects_the_answer_of_a_failed_command \
-    backup_reads_one_connection_for_both_prefixes
+    backup_reads_one_connection_for_both_prefixes check_takes_the_addresses_of_servers
 fi
+check_takes_the_addresses_of_servers() {
+  local url
+  for url in http://garage:3900 https://s3.eu-central-1.amazonaws.com http://127.0.0.1 \
+    'http://[::1]:9000' 'HTTPS://[fd00::1:2]' http://minio_s3:9000 http://s3.internal.; do
+    (
+      S3_URL="$url" S3_REGION=local S3_BUCKET=shared S3_ACCESS_KEY=key S3_PREFIX=''
+      check_connection
+    ) || fail "backup refused the address $url"
+  done
+}
+
 # The object is in the current scope, so only the checks can stop the backup.
 backup_rejects_values_that_the_hub_refuses() {
   old_connection
@@ -611,6 +622,24 @@ backup_rejects_values_that_the_hub_refuses() {
 KUMONREN_S3_URL|URL/path
 KUMONREN_S3_URL|URL/
 KUMONREN_S3_URL|ftp://127.0.0.1
+KUMONREN_S3_URL|http://exa mple.test:9000
+KUMONREN_S3_OLD_URL|http://exa mple.test:9000
+KUMONREN_S3_URL|http://s3	example:9000
+KUMONREN_S3_OLD_URL|http://s3	example:9000
+KUMONREN_S3_URL|http://s3example
+KUMONREN_S3_OLD_URL|http://s3example
+KUMONREN_S3_URL|http://<host>:9000
+KUMONREN_S3_OLD_URL|http://<host>:9000
+KUMONREN_S3_URL|http://s3"example
+KUMONREN_S3_OLD_URL|http://s3"example
+KUMONREN_S3_URL|http://s3{region}.test
+KUMONREN_S3_OLD_URL|http://s3{region}.test
+KUMONREN_S3_URL|http://s3\example
+KUMONREN_S3_OLD_URL|http://s3\example
+KUMONREN_S3_URL|http://s3%zz.test
+KUMONREN_S3_OLD_URL|http://s3%zz.test
+KUMONREN_S3_URL|http://[::1 ]:9000
+KUMONREN_S3_OLD_URL|http://[::1 ]:9000
 KUMONREN_S3_REGION|two words
 KUMONREN_S3_BUCKET|shared/other
 KUMONREN_S3_ACCESS_KEY|fixture?key

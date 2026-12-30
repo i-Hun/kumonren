@@ -208,7 +208,9 @@ parse_record() { # RECORD [OLD_]
 # The rules of the hub, packages/objects: what it would not use, neither do we.
 check_connection() { # [OLD_]
   local LC_ALL=C name='^[A-Za-z0-9._-]+$' segment segments
-  local address='^[Hh][Tt][Tt][Pp][Ss]?://(\[[0-9A-Fa-f:.]+\]|[^][/?#@:]+)(:[0-9]*)?$'
+  # A host: what RFC 3986 allows in a name, or an IPv6 address in brackets.
+  local host="([A-Za-z0-9._~!\$&'()*+,;=-]|%[0-9A-Fa-f]{2})+"
+  local address="^[Hh][Tt][Tt][Pp][Ss]?://(\[[0-9A-Fa-f:.]+\]|$host)(:[0-9]*)?\$"
   [[ $S3_URL =~ $address ]] || fail "KUMONREN_S3_${1}URL is not the address of a server"
   [[ $S3_REGION =~ $name ]] || fail "KUMONREN_S3_${1}REGION is not a name"
   [[ $S3_BUCKET =~ $name ]] || fail "KUMONREN_S3_${1}BUCKET is not a name"
