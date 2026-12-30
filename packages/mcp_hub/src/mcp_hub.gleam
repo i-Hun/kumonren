@@ -413,7 +413,7 @@ pub fn switch_server(
     Ok(ports.Switched) -> Ok(Nil)
     Ok(ports.NoServer) -> Error(NoSuchServer)
     Ok(ports.ReviewRequired) | Ok(ports.ReviewedDefinitionChanged) ->
-      Error(BadServer("Pass the reviewed definition digest with --reviewed."))
+      Error(BadServer(distribution.review_hint))
     Error(error) -> Error(catalog_error(error))
   }
 }

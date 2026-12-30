@@ -91,6 +91,8 @@ fn enable(
   }
 }
 
+pub const review_hint = "Pass the reviewed definition digest with --reviewed."
+
 fn message(refusal: Refusal) -> String {
   case refusal {
     InvalidServer -> "An MCP server or tool definition is invalid."
@@ -101,8 +103,7 @@ fn message(refusal: Refusal) -> String {
     EndpointHasKeys ->
       "An MCP endpoint with stored credentials cannot be changed by a distribution."
     NoSuchServer -> "This scope has no such MCP server."
-    ReviewRequired ->
-      "Review the MCP definition and use server on PERSON_ID SCOPE NAME --reviewed SHA256."
+    ReviewRequired -> review_hint
     ReviewedDefinitionChanged ->
       "The current MCP definition does not match the reviewed SHA-256. Review it again before enabling."
     Unavailable -> "The MCP catalog could not be checked or changed."
