@@ -8,6 +8,7 @@ import change_github.{
 import change_observation.{type Target, Complete, More, Moved, Reader, Target} as observation
 import engine/github_refusal
 import engine/hub_client.{type Send, type Turn}
+import engine/send_tool
 import engine/sending
 import gleam/bit_array
 import gleam/bool
@@ -193,16 +194,17 @@ fn request(
   id: String,
   tool: String,
   arguments: String,
-) -> sending.Answer {
+) -> send_tool.Answer {
   let call = agent_loop.tool_call(id, tool, arguments)
-  sending.request(client.send, client.turn, call, whole: True)
+  send_tool.request(client.send, client.turn, call, whole: True)
 }
 
 fn read(client: Client, id: String, line: String) -> Result(String, Problem) {
   case request(client, id, "call_tool", line) {
-    sending.Waiting -> Error(Waiting)
-    sending.Done(content) -> observation.answer(content)
-    sending.Ready(_) | sending.Showed(..) | sending.Failed(_) -> Error(Refused)
+    send_tool.Waiting -> Error(Waiting)
+    send_tool.Done(content) -> observation.answer(content)
+    send_tool.Ready(_) | send_tool.Showed(..) | send_tool.Failed(_) ->
+      Error(Refused)
   }
 }
 
@@ -211,11 +213,11 @@ fn read(client: Client, id: String, line: String) -> Result(String, Problem) {
 /// only a tool's own error says that GitHub was the cause.
 fn early(client: Client, id: String, line: String) -> Result(String, Problem) {
   case request(client, id, "call_tool", line) {
-    sending.Waiting -> Error(Waiting)
-    sending.Done(content) ->
+    send_tool.Waiting -> Error(Waiting)
+    send_tool.Done(content) ->
       observation.answer(content)
       |> result.map_error(cause(content, _))
-    sending.Ready(_) | sending.Showed(..) | sending.Failed(_) ->
+    send_tool.Ready(_) | send_tool.Showed(..) | send_tool.Failed(_) ->
       Error(github.Unopened)
   }
 }
@@ -245,12 +247,12 @@ fn publish(
   let plan = github.plan(pin)
   let #(id, lines) = github.publication(binding.task, binding.operation, plan)
   use Nil <- result.try(case request(client, id, "call_tools", lines) {
-    sending.Ready(True) -> Ok(Nil)
-    sending.Waiting -> Error(Waiting)
-    sending.Ready(False)
-    | sending.Failed(_)
-    | sending.Done(_)
-    | sending.Showed(..) -> Error(Refused)
+    send_tool.Ready(True) -> Ok(Nil)
+    send_tool.Waiting -> Error(Waiting)
+    send_tool.Ready(False)
+    | send_tool.Failed(_)
+    | send_tool.Done(_)
+    | send_tool.Showed(..) -> Error(Refused)
   })
   use repo <- result.try(early(client, id <> "/1", plan.repository))
   use Nil <- result.try(github.repository(pin, repo))
@@ -271,11 +273,11 @@ fn publish(
   use pending <- result.try(save(client, binding, "{\"pending\":true}", proof))
   // Never trust the create response for identity, even on apparent success.
   case request(client, id <> "/5", "call_tool", plan.create) {
-    sending.Waiting -> Error(Waiting)
-    sending.Failed(_)
-    | sending.Done(_)
-    | sending.Showed(..)
-    | sending.Ready(_) -> Ok(pending)
+    send_tool.Waiting -> Error(Waiting)
+    send_tool.Failed(_)
+    | send_tool.Done(_)
+    | send_tool.Showed(..)
+    | send_tool.Ready(_) -> Ok(pending)
   }
 }
 

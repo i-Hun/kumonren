@@ -317,6 +317,10 @@ pub fn with_keyed_resume(
   turn.Ports(..ports, resume_keyed: resume)
 }
 
+/// Also look up previously dispatched calls of an exclusive tool. The tool
+/// must still be offered. Any matcher already installed takes precedence.
+pub const with_additional_keyed_resume = turn.with_additional_keyed_resume
+
 /// `request_limit` counts all replies in the journal, also those from before a
 /// restart. A request asks for less than `max_output_tokens` when
 /// `context_window` has no room for so many.

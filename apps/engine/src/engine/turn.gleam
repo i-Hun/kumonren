@@ -308,11 +308,7 @@ fn continue(
       steering: fn() { journal.steering(send, turn) },
       steer_policy: settings.steer_policy,
     )
-    |> agent_loop.with_keyed_resume(
-      option.map(assignment.resume_keyed, fn(resume) {
-        fn(call, started) { reported(resume(call, started)) }
-      }),
-    )
+    |> assignment.with_recovery(assignment, reported)
   let result = agent_loop.run_turn(ports, config, entries)
   case result.end {
     agent_loop.TurnFinished(text) -> {
