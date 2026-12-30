@@ -4,9 +4,10 @@
 import gleam/erlang/process
 import gleam/http.{Get}
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
+import hub/api_session_support
 import hub/context.{type Context}
 import hub/emergency
 import hub/emergency_support
@@ -93,6 +94,39 @@ pub fn a_store_that_cannot_take_the_roles_lets_nobody_in_test() -> Nil {
   assert ask(context, key.secret, "/api/v1/keys/" <> key.id <> "/notifications")
     == 200
   assert holds(context) == []
+}
+
+/// The sign-in that would end the account is no sign-in until it has.
+pub fn an_administrator_is_refused_while_the_account_cannot_end_test() -> Nil {
+  use context, _, _ <- emergency_support.with_company
+  emergency_support.switch(context, True)
+  let subject = api_session_support.fresh_subject()
+  let _ = api_session_support.through_provider(context, subject, "Bob")
+  let assert Ok(everybody) = people.everybody(context.people)
+  let assert Ok(bob) =
+    list.find(everybody, fn(one) { one.person.subject == subject })
+  let store = rights.postgres(context.database)
+  let assert Ok(_) =
+    rights.change_role(
+      store,
+      scope: "company",
+      member: bob.person.id,
+      role: Some(rights.Lead),
+      seen: 0,
+      person: people.local_user.id,
+    )
+  refuse_withdrawals(context.database)
+  let refused = api_session_support.through_provider(context, subject, "Bob")
+  allow_withdrawals(context.database)
+  let still_on = emergency.is_on(context)
+  let signed_in = api_session_support.through_provider(context, subject, "Bob")
+  let ended = emergency.is_on(context)
+  let assert Ok(Nil) =
+    rights.remove_person(store, member: bob.person.id, by: "installation")
+  assert api_session_support.session_of(refused) == None
+  assert still_on == Ok(True)
+  assert api_session_support.session_of(signed_in) != None
+  assert ended == Ok(False)
 }
 
 /// `emergency on` commits between the look for a grant and the withdrawal.
