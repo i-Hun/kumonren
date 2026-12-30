@@ -54,26 +54,16 @@ team_config() { # verify|check
   run+=(-e "KUMONREN_CONFIG=$file")
 }
 
-team_client() { # wizard|verify|check SETUP-ARGUMENTS...
-  local mode=$1 version registry name arg file output='' has_output=no next=no interactive=no
+team_client() { # MODE HAS-OUTPUT OUTPUT NON-INTERACTIVE SETUP-ARGUMENTS...
+  local mode=$1 has_output=$2 output=$3 non_interactive=$4
+  local version registry name file interactive=no
   local -a run=(docker run --rm --pull never -i)
   local -A mounted=()
-  shift
+  shift 4
   if [ -t 0 ] && [ -t 1 ]; then
     run+=(-t)
-    interactive=yes
+    [ "$non_interactive" = yes ] || interactive=yes
   fi
-  for arg do
-    if [ "$next" = yes ]; then
-      output=$arg
-      next=no
-    elif [ "$arg" = --output ]; then
-      has_output=yes
-      next=yes
-    elif [ "$arg" = --non-interactive ]; then
-      interactive=no
-    fi
-  done
 
   version=${KUMONREN_VERSION:-}
   if [ -z "$version" ] && [ -f "$here/version" ]; then
@@ -122,13 +112,45 @@ team_client() { # wizard|verify|check SETUP-ARGUMENTS...
   exec "${run[@]}" "$registry/kumonren-cli:$version" setup "$@"
 }
 
+# Only classify what the host needs to launch the CLI. Leave validation and the
+# original argument vector to cli/command.gleam.
 setup_command() {
-  local arg
-  case "${1-}" in
-    check | verify) team_client "$1" "$@" ;;
-  esac
-  for arg do
-    if [ "$arg" = --team ]; then team_client wizard "$@"; fi
+  local i words=0 verb='' team=no mode=wizard output='' has_output=no non_interactive=no
+  for ((i = 1; i <= $#; i++)); do
+    case "${!i}" in
+      --)
+        if ((words == 0 && i < $#)); then
+          ((i += 1))
+          verb=${!i}
+        fi
+        break ;;
+      --help) break ;;
+      --output)
+        ((i < $#)) || break
+        ((i += 1))
+        output=${!i}
+        has_output=yes ;;
+      --non-interactive) non_interactive=yes ;;
+      --team)
+        case "$words:$verb" in
+          0: | 1:check | 1:verify) team=yes ;;
+          *) ((i += 1)) ;;
+        esac ;;
+      --provider | --url | --chat | --chat-url | --project | --model | \
+      --target | --idempotency-key | --cursor) ((i += 1)) ;;
+      --*) ;;
+      *)
+        if ((words == 0)); then verb=${!i}; fi
+        ((words += 1)) ;;
+    esac
   done
-  cmd_setup "$@"
+  case "$verb" in
+    check | verify) mode=$verb ;;
+    *)
+      if [ "$team" = no ]; then
+        cmd_setup "$@"
+        return
+      fi ;;
+  esac
+  team_client "$mode" "$has_output" "$output" "$non_interactive" "$@"
 }

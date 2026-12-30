@@ -78,23 +78,58 @@ transcript=$(env -u KUMONREN_CA_FILE script -qec "$wizard --non-interactive" /de
 transcript=$(env -u KUMONREN_CA_FILE "$WRAPPER" setup --team --target compose --output new/nested </dev/null)
 [[ $transcript != *"$prompt"* ]]
 
+run_setup_as() {
+  local image=$1
+  shift
+  "$WRAPPER" setup "$@" || return
+  diff -u <(printf '%s\n' "$image" setup "$@") \
+    <(tail -n "$(($# + 2))" "$DOCKER_ARGUMENTS")
+}
+
 team_dir="$KUMONREN_HOME/team-client"
 team_file="$team_dir/client.json"
-"$WRAPPER" setup verify --team https://team.invalid
-expect mirror.example.test/team/ghcr.io/i-hun/kumonren-cli:0.2.0
-expect never
-expect verify
-expect https://team.invalid
-expect "KUMONREN_CONFIG=$team_file"
-expect "type=bind,\"source=$team_dir\",\"target=$team_dir\""
-expect "type=bind,\"source=$ca\",\"target=$ca\",readonly"
-expect "KUMONREN_CA_FILE=$ca"
-[[ $(grep -c '^type=bind,' "$DOCKER_ARGUMENTS") = 2 ]]
-[[ $(stat -c %a "$team_dir") = 700 && -O "$team_dir" ]]
-expect_absent KUMONREN_TOKEN
-expect_absent KUMONREN_URL
-expect_absent "$KUMONREN_HOME/client"
-[ ! -e "$KUMONREN_HOME/.env" ]
+team_image=mirror.example.test/team/ghcr.io/i-hun/kumonren-cli:0.2.0
+mkdir -- check verify --team
+while read -r mode output arguments; do
+  read -r -a args <<<"$arguments"
+  run_setup_as "$team_image" "${args[@]}"
+  expect never
+  case $mode in
+    verify)
+      expect host
+      expect "KUMONREN_CONFIG=$team_file"
+      expect "type=bind,\"source=$team_dir\",\"target=$team_dir\""
+      expect "type=bind,\"source=$ca\",\"target=$ca\",readonly"
+      expect "KUMONREN_CA_FILE=$ca"
+      [[ $(grep -c '^type=bind,' "$DOCKER_ARGUMENTS") = 2 ]]
+      [[ $(stat -c %a "$team_dir") = 700 && -O "$team_dir" ]] ;;
+    offline)
+      path="$work/cwd/$output"
+      expect none
+      expect "type=bind,\"source=$path\",\"target=$path\",readonly"
+      expect_absent KUMONREN_CA_FILE
+      expect_absent KUMONREN_CONFIG
+      [[ $(grep -c '^type=bind,' "$DOCKER_ARGUMENTS") = 1 ]] ;;
+  esac
+  expect_absent KUMONREN_TOKEN
+  expect_absent KUMONREN_URL
+  expect_absent "$KUMONREN_HOME/client"
+  [ ! -e "$KUMONREN_HOME/.env" ]
+done <<'CASES'
+verify - verify --team https://team.invalid
+verify - --team verify https://team.invalid
+verify - --team -- verify https://team.invalid
+verify - verify --team -- https://team.invalid
+offline check check --output check
+offline check --output check check
+offline verify --output verify check
+offline --team --output --team check
+offline check --output check -- check
+CASES
+
+transcript=$(printf '\n' | env -u KUMONREN_CA_FILE script -qec "$wizard --model --non-interactive" /dev/null)
+[[ $(grep -Fc "$prompt" <<<"$transcript") = 1 ]]
+expect KUMONREN_CA_FILE=
 
 printf '{}\n' > "$team_file"
 "$WRAPPER" setup check
@@ -175,8 +210,12 @@ expect installed.example.test/kumonren/kumonren-cli:0.2.0
 expect "KUMONREN_CONFIG=$KUMONREN_HOME/client/client.json"
 expect_absent never
 
-"$work/release/kumonren" setup
-expect KUMONREN_SEND_HOOK
-expect "KUMONREN_CONFIG=$KUMONREN_HOME/client/client.json"
-expect_absent never
+# A value, or a literal after `--`, must not select a team route on the host.
+for arguments in '' '--model check' '--url verify' '--model --team' '-- --team' '-- --output check'; do
+  read -r -a args <<<"$arguments"
+  run_setup_as installed.example.test/kumonren/kumonren-cli:0.2.0 "${args[@]}"
+  expect KUMONREN_SEND_HOOK
+  expect "KUMONREN_CONFIG=$KUMONREN_HOME/client/client.json"
+  expect_absent never
+done
 [ ! -e "$DOCKER_ARGUMENTS.curl" ]
