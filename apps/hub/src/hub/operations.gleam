@@ -6,6 +6,7 @@ import hub/account_api
 import hub/autonomy_waiting
 import hub/context.{type Context}
 import hub/setup/api as setup_api
+import hub/setup/status as setup_status
 import hub/setup/updates
 import hub/sign_ins_api
 import hub/skill_curator_api
@@ -25,6 +26,7 @@ pub fn all() -> List(
     skill_curator_api.operations(),
     sign_ins_api.operations(),
     setup_api.operations(),
+    setup_status.operations(),
     updates.operations(),
   ])
 }

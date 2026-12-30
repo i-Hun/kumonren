@@ -37,6 +37,7 @@ pub fn nothing_set_means_one_local_user_test() -> Nil {
     #(callback, ""),
     #("KUMONREN_ADMISSION", ""),
     #("KUMONREN_FIRST_ADMINISTRATOR", ""),
+    #("KUMONREN_FIRST_ADMINISTRATOR_EMAIL", ""),
   ]
   assert read(list.append(optional, empty)) == Ok(None)
 }
@@ -68,7 +69,10 @@ pub fn a_provider_gets_more_parameters_and_must_say_a_claim_test() -> Nil {
     ])
   assert found.params == [#("access_type", "offline"), #("prompt", "consent")]
   assert found.required_claim == Some(#("department", "Sales and=support"))
-  assert door == people.ApprovedOnly(first_administrator: Some("subject-1"))
+  assert door
+    == people.ApprovedOnly(
+      first_administrator: Some(people.AdministratorSubject("subject-1")),
+    )
 }
 
 pub fn a_setting_that_says_nothing_clear_is_refused_test() -> Nil {
@@ -111,9 +115,13 @@ pub fn the_installation_decides_who_enters_test() -> Nil {
     == people.ApprovedOnly(first_administrator: None)
   let named = #("KUMONREN_FIRST_ADMINISTRATOR", "subject-1")
   assert door([named])
-    == people.Everybody(first_administrator: Some("subject-1"))
+    == people.Everybody(
+      first_administrator: Some(people.AdministratorSubject("subject-1")),
+    )
   assert door([named, #("KUMONREN_ADMISSION", "approval")])
-    == people.ApprovedOnly(first_administrator: Some("subject-1"))
+    == people.ApprovedOnly(
+      first_administrator: Some(people.AdministratorSubject("subject-1")),
+    )
 }
 
 pub fn an_unclear_admission_is_refused_test() -> Nil {
@@ -127,6 +135,39 @@ pub fn a_first_administrator_with_space_around_it_is_refused_test() -> Nil {
   use value <- list.each(["subject-1\n", "subject-1 ", "\tsubject-1", " "])
   assert read([#("KUMONREN_FIRST_ADMINISTRATOR", value), ..settings])
     == Error(Invalid("KUMONREN_FIRST_ADMINISTRATOR"))
+}
+
+pub fn a_first_administrator_email_requires_a_provider_test() -> Nil {
+  assert read([#("KUMONREN_FIRST_ADMINISTRATOR_EMAIL", "admin@example.com")])
+    == Error(Missing("KUMONREN_OIDC_ISSUER"))
+}
+
+pub fn the_first_administrator_cannot_be_named_both_ways_test() -> Nil {
+  assert read([
+      #("KUMONREN_FIRST_ADMINISTRATOR", "subject-1"),
+      #("KUMONREN_FIRST_ADMINISTRATOR_EMAIL", "admin@example.com"),
+      ..settings
+    ])
+    == Error(Invalid("KUMONREN_FIRST_ADMINISTRATOR_EMAIL"))
+}
+
+pub fn a_first_administrator_email_is_requested_from_the_provider_test() -> Nil {
+  let assert Ok(Some(Company(settings: found, ..))) =
+    read([
+      #("KUMONREN_FIRST_ADMINISTRATOR_EMAIL", "admin@example.com"),
+      #("KUMONREN_OIDC_SCOPES", "offline_access"),
+      ..settings
+    ])
+  assert list.contains(found.scopes, "email")
+}
+
+pub fn an_unclear_first_administrator_email_is_refused_test() -> Nil {
+  use email <- list.each([
+    "admin", "@example.com", "admin@", "admin@@example.com",
+    "admin@example.com\n", "admin @example.com", "admin@example.com ",
+  ])
+  assert read([#("KUMONREN_FIRST_ADMINISTRATOR_EMAIL", email), ..settings])
+    == Error(Invalid("KUMONREN_FIRST_ADMINISTRATOR_EMAIL"))
 }
 
 pub fn sign_in_settings_without_a_provider_are_refused_test() -> Nil {

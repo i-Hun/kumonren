@@ -15,6 +15,7 @@ import hub/person_answers
 import hub/record
 import hub/reply
 import hub/setup/api as setup_api
+import hub/setup/status as setup_status
 import hub/setup/updates
 import hub/sign_in
 import people.{type Person}
@@ -129,6 +130,10 @@ pub fn me(context: Context, caller: Caller) -> Response {
           #(
             "setup_available",
             json.bool(option.is_some(setup_api.seals_for(context, person))),
+          ),
+          #(
+            "team_setup_available",
+            json.bool(administrator && setup_status.available(context)),
           ),
           #(
             "version_available",

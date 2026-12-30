@@ -23,6 +23,7 @@ export const useSessionStore = defineStore('session', () => {
   /** Whether the hub reads a text aloud. */
   const speech = ref(false)
   const setupAvailable = ref(false)
+  const teamSetupAvailable = ref(false)
   const versionAvailable = ref(false)
   const formKey = ref<string | null>(null)
   const way = ref<SignInWay | null>(null)
@@ -68,6 +69,7 @@ export const useSessionStore = defineStore('session', () => {
     dictation?: boolean
     speech?: boolean
     setup_available?: boolean
+    team_setup_available?: boolean
     version_available?: boolean
     language?: Language | null
   }) {
@@ -80,6 +82,7 @@ export const useSessionStore = defineStore('session', () => {
     dictation.value = me.dictation === true
     speech.value = me.speech === true
     setupAvailable.value = me.setup_available === true
+    teamSetupAvailable.value = me.team_setup_available === true
     versionAvailable.value = me.version_available === true
     formKey.value = me.form_key
     failure.value = undefined
@@ -131,6 +134,7 @@ export const useSessionStore = defineStore('session', () => {
     administrator.value = false
     auditor.value = false
     setupAvailable.value = false
+    teamSetupAvailable.value = false
     versionAvailable.value = false
     formKey.value = null
     const ways = await outcome(api().GET('/api/v1/sign-in'))
@@ -174,6 +178,7 @@ export const useSessionStore = defineStore('session', () => {
     dictation,
     speech,
     setupAvailable,
+    teamSetupAvailable,
     versionAvailable,
     pagesOf,
     formKey,

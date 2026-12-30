@@ -1,6 +1,11 @@
 {
   "setup": {
     "title": "Model and chat",
+    "teamTitle": "Team setup",
+    "teamIntro": "Manage these settings in the deployment. This page shows what the setup wizard did not check.",
+    "chatSkipped": "Chat was skipped.",
+    "publicAddressNotChecked": "The public address was not checked.",
+    "signInNotChecked": "The setup wizard did not test signing in.",
     "intro": "Connect the model that your agent uses. The hub restarts to apply a change.",
     "notHere": "This installation is not set up here.",
     "modelSection": "Model",

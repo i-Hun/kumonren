@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { t } from '~/utils/i18n'
 
+const session = useSessionStore()
+const teamStatus = computed(() => session.administrator && session.teamSetupAvailable)
 const chat = useChatStore()
 const { setup, formSetup, problem, load, available, captureAccess, waitForLiveSetup } = useSetup()
 const pending = shallowRef<AbortSignal>()
@@ -26,42 +28,45 @@ async function apply(revision: number, access: AbortSignal) {
 </script>
 
 <template>
-  <ScrollPage :title="t('setup.title')">
-    <section class="space-y-3">
-      <p class="max-w-prose">{{ t('setup.intro') }}</p>
-      <p v-if="applying" role="status" class="text-muted">{{ t('setup.applying') }}</p>
-      <p v-if="applied" role="status">{{ t('setup.applied') }}</p>
-      <ErrorNote
-        v-if="lost"
-        :text="t('setup.lost')"
-        :actions="[{ label: t('chat.readAgain'), onClick: load }]"
-      />
-      <ErrorNote
-        v-if="problem"
-        :text="problemText(problem)"
-        :actions="[{ label: t('chat.readAgain'), onClick: load }]"
-      />
-      <p v-else-if="!setup" class="text-muted">{{ t('setup.notHere') }}</p>
-    </section>
-    <template v-if="formSetup">
-      <PageSection v-show="available" :title="t('setup.modelSection')">
-        <SetupModel
-          :key="version"
-          :setup="formSetup"
-          :busy="busy"
-          :capture-access="captureAccess"
-          @saved="apply"
+  <ScrollPage :title="t(teamStatus ? 'setup.teamTitle' : 'setup.title')">
+    <TeamSetupStatus v-if="teamStatus" :key="session.person?.id" />
+    <template v-else>
+      <section class="space-y-3">
+        <p class="max-w-prose">{{ t('setup.intro') }}</p>
+        <p v-if="applying" role="status" class="text-muted">{{ t('setup.applying') }}</p>
+        <p v-if="applied" role="status">{{ t('setup.applied') }}</p>
+        <ErrorNote
+          v-if="lost"
+          :text="t('setup.lost')"
+          :actions="[{ label: t('chat.readAgain'), onClick: load }]"
         />
-      </PageSection>
-      <PageSection v-show="available" :title="t('setup.chatSection')">
-        <SetupChat
-          :key="version"
-          :setup="formSetup"
-          :busy="busy"
-          :capture-access="captureAccess"
-          @saved="apply"
+        <ErrorNote
+          v-if="problem"
+          :text="problemText(problem)"
+          :actions="[{ label: t('chat.readAgain'), onClick: load }]"
         />
-      </PageSection>
+        <p v-else-if="!setup" class="text-muted">{{ t('setup.notHere') }}</p>
+      </section>
+      <template v-if="formSetup">
+        <PageSection v-show="available" :title="t('setup.modelSection')">
+          <SetupModel
+            :key="version"
+            :setup="formSetup"
+            :busy="busy"
+            :capture-access="captureAccess"
+            @saved="apply"
+          />
+        </PageSection>
+        <PageSection v-show="available" :title="t('setup.chatSection')">
+          <SetupChat
+            :key="version"
+            :setup="formSetup"
+            :busy="busy"
+            :capture-access="captureAccess"
+            @saved="apply"
+          />
+        </PageSection>
+      </template>
     </template>
   </ScrollPage>
 </template>

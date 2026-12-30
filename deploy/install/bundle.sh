@@ -12,13 +12,14 @@ stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
 mkdir "$stage/openshell" "$stage/reports" "$stage/provider" "$stage/models"
 cp "$compose/compose.yaml" "$compose/personal.yaml" "$compose/secrets.sh" "$compose/garage.toml" "$stage/"
+cp "$compose/team.yaml" "$compose/team-config.sh" "$compose/team-up.sh" "$stage/"
 cp "$compose/openshell/gateway.toml" "$stage/openshell/"
 # The model path of a ChatGPT plan.
 cp "$compose/models.yaml" "$stage/"
 cp "$compose/models/chatgpt.yaml" "$compose/models/gateway.yaml" "$compose/models/litellm.yaml" \
   "$compose/models/model-list.example.yaml" "$stage/models/"
 cp "$here/release.yaml" "$here/kumonren" "$here/manage.sh" "$here/update.sh" \
-  "$here/plan.sh" "$here/plan.yaml" "$stage/"
+  "$here/plan.sh" "$here/plan.yaml" "$here/team.sh" "$stage/"
 echo "$version" >"$stage/version"
 chmod -R u+rwX,go+rX,go-w "$stage"
 chmod 755 "$stage/kumonren"

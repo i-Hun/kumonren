@@ -114,8 +114,15 @@ const pages = computed(() =>
       to: '/models',
       exact: true,
     },
-    ...(session.administrator && setup.value
-      ? [{ label: t('setup.title'), icon: 'i-lucide-cable', to: '/setup', exact: true }]
+    ...(session.administrator && (setup.value || session.teamSetupAvailable)
+      ? [
+          {
+            label: t(session.teamSetupAvailable ? 'setup.teamTitle' : 'setup.title'),
+            icon: 'i-lucide-cable',
+            to: '/setup',
+            exact: true,
+          },
+        ]
       : []),
     {
       label: t('shell.spend'),

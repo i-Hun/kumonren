@@ -17,7 +17,7 @@ const name = "kumonren_attempt"
 pub type Errand {
   ForSession
   /// A sign-in for a program in a terminal: no browser session, a code to copy.
-  ForTerminal
+  ForTerminal(verification: Option(String))
   /// A silent grant continues a sign-in. Consent returns to the settings.
   ForGrant(silent: Bool)
 }
@@ -32,7 +32,8 @@ pub fn lead_away(
   use address <- result.map(address_of(attempt))
   let mark = case errand {
     ForSession -> "app:"
-    ForTerminal -> "terminal:"
+    ForTerminal(None) -> "terminal:"
+    ForTerminal(Some(challenge)) -> "setup:" <> challenge <> ":"
     ForGrant(silent: True) -> "grant:app:"
     ForGrant(silent: False) -> "grant:away:"
   }
@@ -49,7 +50,11 @@ pub fn kept(request: Request, context: Context) -> Option(#(Errand, String)) {
   )
   case value {
     "app:" <> rest -> Some(#(ForSession, rest))
-    "terminal:" <> rest -> Some(#(ForTerminal, rest))
+    "terminal:" <> rest -> Some(#(ForTerminal(None), rest))
+    "setup:" <> rest ->
+      string.split_once(rest, ":")
+      |> result.map(fn(pair) { #(ForTerminal(Some(pair.0)), pair.1) })
+      |> option.from_result
     "grant:app:" <> rest -> Some(#(ForGrant(silent: True), rest))
     "grant:away:" <> rest -> Some(#(ForGrant(silent: False), rest))
     _ -> None

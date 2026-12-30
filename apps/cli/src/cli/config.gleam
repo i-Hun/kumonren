@@ -22,6 +22,11 @@ pub fn variable(name: String) -> Option(String) {
   }
 }
 
+/// The installed wizard may explicitly select no extra authorities.
+pub fn team_ca_file() -> Option(String) {
+  envoy.get("KUMONREN_CA_FILE") |> option.from_result
+}
+
 /// Where the client keeps its files.
 pub fn client_directory() -> Result(String, Missing) {
   path() |> result.map(directory)
