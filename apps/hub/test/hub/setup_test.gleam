@@ -191,6 +191,40 @@ pub fn a_chat_is_set_beside_the_others_and_turned_off_alone_test() -> Nil {
     == Error(flow.Invalid("KUMONREN_TELEGRAM_TOKEN"))
 }
 
+/// A client of the version with one chat meant to replace it, and still does.
+pub fn a_write_without_keep_others_replaces_the_chat_that_was_set_test() -> Nil {
+  let saved = process.new_subject()
+  let setup = setup(Ok(Nil), saved, process.new_subject())
+  let base = setup_support.settings()
+  let environment = fn(name) {
+    case name {
+      "KUMONREN_SLACK_APP_TOKEN" -> Some("xapp-set")
+      "KUMONREN_SLACK_BOT_TOKEN" -> Some("xoxb-set")
+      _ -> base(name)
+    }
+  }
+  let hub = setup_support.with_setup(hub(), flow.Setup(..setup, environment:))
+  let put = fn(fields) {
+    let response =
+      model_request(Put, "chat", [
+        #("kind", json.string("telegram")),
+        #("token", json.string("1:abc")),
+        ..fields
+      ])
+      |> as_local(hub)
+    assert response.status == 202
+    let assert Ok(values) = process.receive(saved, 0)
+    values
+  }
+  let replaced = put([])
+  assert list.key_find(replaced, "KUMONREN_TELEGRAM_TOKEN") == Ok("1:abc")
+  assert list.key_find(replaced, "KUMONREN_SLACK_BOT_TOKEN") == Ok("")
+  assert list.key_find(replaced, "KUMONREN_SLACK_APP_TOKEN") == Ok("")
+  let added = put([#("keep_others", json.bool(True))])
+  assert list.key_find(added, "KUMONREN_TELEGRAM_TOKEN") == Ok("1:abc")
+  assert list.key_find(added, "KUMONREN_SLACK_BOT_TOKEN") == Error(Nil)
+}
+
 pub fn what_is_read_holds_no_secret_test() -> Nil {
   let setup = setup(Ok(Nil), process.new_subject(), process.new_subject())
   let response =

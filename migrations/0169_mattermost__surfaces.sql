@@ -22,27 +22,10 @@ language sql stable as $$
   end
 $$;
 
--- A number is a Telegram account or a phone of WhatsApp. One with no post or
--- WhatsApp chat of its own is placed by what else this installation holds. Where
--- that names no single chat, the link stays as `unknown`: nothing is sent to it,
--- and its person links it again.
-create function mattermost.number_surface() returns text
-language sql stable as $$
-  select case
-    when telegram and not whatsapp then 'telegram'
-    when whatsapp and not telegram then 'whatsapp'
-    else 'unknown'
-  end
-  from (
-    select
-      exists (
-        select from mattermost.post where post_id ~ '^-?[0-9]+-g?[0-9]+$'
-      ) as telegram,
-      exists (select from mattermost.whatsapp_chat)
-      or exists (select from mattermost.post where post_id ~ '^wa-') as whatsapp
-  ) traces
-$$;
-
+-- A number is a Telegram account or a phone of WhatsApp. Only a post of the
+-- account or a WhatsApp chat with it says which; what else the installation
+-- holds says nothing about this link. Without one it stays as `unknown`:
+-- nothing is sent to it, and its person links it again.
 create function mattermost.surface_of_account(id text) returns text
 language sql stable as $$
   select case
@@ -56,7 +39,7 @@ language sql stable as $$
       select from mattermost.post p
       where p.mattermost_user_id = id and p.post_id ~ '^wa-'
     ) then 'whatsapp'
-    else mattermost.number_surface()
+    else 'unknown'
   end
 $$;
 
@@ -129,12 +112,24 @@ drop index mattermost.delivered_post_channel;
 create index delivered_post_channel
   on mattermost.delivered_post (surface, channel_id, received_ms);
 
+-- The other tables of shared channels name a room by its id alone, so an id
+-- belongs to one chat. Only these three have shared channels, and each begins
+-- its ids as the others cannot: Mattermost with a small letter or a digit,
+-- Slack with a capital, a group of Telegram with a minus.
 alter table mattermost.room add column surface text;
 update mattermost.room set surface = mattermost.surface_of(room_id);
-alter table mattermost.room alter column surface set not null;
+alter table mattermost.room
+  alter column surface set not null,
+  add constraint room_id_of_its_chat check (
+    case surface
+      when 'mattermost' then room_id ~ '^[a-z0-9][a-z0-9_-]*$'
+      when 'slack' then room_id ~ '^[A-Z][A-Z0-9]+$'
+      when 'telegram' then room_id ~ '^-[0-9]+$'
+      else false
+    end
+  );
 
 drop function mattermost.surface_of_account(text);
-drop function mattermost.number_surface();
 drop function mattermost.surface_of(text);
 
 -- Each chat has a pass of its own, so a slow one holds up no other. A lease

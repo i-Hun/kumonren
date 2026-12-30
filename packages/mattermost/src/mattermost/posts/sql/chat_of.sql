@@ -12,7 +12,7 @@ join mattermost.post p
 where a.surface = $1 and a.person_id = $2
   and not exists (
     select from mattermost.room r
-    where r.room_id = split_part(p.channel_id, ':', 1)
+    where r.surface = a.surface and r.room_id = split_part(p.channel_id, ':', 1)
   )
 order by p.created_at desc
 limit 1;

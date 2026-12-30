@@ -2,32 +2,31 @@
 //// person presses on one chat settles only the question asked there.
 
 import approvals
-import gleam/bit_array
-import gleam/bytes_tree
-import gleam/erlang/process.{type Subject}
+import gleam/dict
+import gleam/erlang/process
 import gleam/http
-import gleam/http/response
 import gleam/int
 import gleam/json
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/string
 import gleam/time/timestamp
 import hub/company_people
+import hub/config
 import hub/context.{type Context, Context, Mattermost}
 import hub/mattermost/long_poll
 import hub/mattermost/poller
-import hub/mattermost_support.{type Hub, type Person}
+import hub/mattermost/settings
+import hub/mattermost_stand_in
+import hub/mattermost_support.{type Hub, type Person, Person}
 import hub/send_record
 import hub/send_support
 import hub/support
 import hub/telegram_stand_in.{type Stand, Called, Written}
 import mattermost
 import mattermost_press
-import mist
+import pog
 import wisp/simulate
-
-const token = "bot-token"
 
 type Both {
   Both(
@@ -37,68 +36,22 @@ type Both {
     /// The number of the person in Telegram.
     number: Int,
     person: Person,
-    /// What the hub posted to Mattermost with buttons.
-    posted: Subject(String),
-    plain: Subject(mattermost_support.Sent),
+    mattermost: mattermost_stand_in.Stand,
   )
 }
 
-/// A Mattermost that takes posts and tells their bodies.
-fn server(posted: Subject(String)) -> String {
-  let port = process.new_subject()
-  let assert Ok(_) =
-    mist.new(fn(asked) {
-      let assert Ok(read) = mist.read_body(asked, 100_000)
-      let assert Ok(body) = bit_array.to_string(read.body)
-      process.send(posted, body)
-      response.new(201)
-      |> response.set_body(mist.Bytes(bytes_tree.from_string("{\"id\":\"p\"}")))
-    })
-    |> mist.bind("127.0.0.1")
-    |> mist.port(0)
-    |> mist.after_start(fn(at, _, _) { process.send(port, at) })
-    |> mist.start
-  let assert Ok(at) = process.receive(port, 5000)
-  "http://127.0.0.1:" <> int.to_string(at)
+/// The next post of the bot in Mattermost that says this.
+fn posted(both: Both, saying: String) -> String {
+  let assert Ok(body) = process.receive(both.mattermost.posted, 10_000)
+    as "the bot posts in Mattermost"
+  case string.contains(body, saying) {
+    True -> body
+    False -> posted(both, saying)
+  }
 }
 
-/// The two bots, Mattermost with these new messages of the person.
-fn chats(both: Both, texts: List(String)) -> List(context.Mattermost) {
-  let posts = list.map(texts, mattermost_support.post(both.person, _))
-  let listed =
-    mattermost_support.with_mattermost(
-      both.hub,
-      [mattermost_support.newer(both.person.channel)],
-      list.map(posts, fn(post) { #(both.person.channel.id, post) }),
-      fn(channel, text) {
-        process.send(both.plain, mattermost_support.Sent(channel, text))
-        Ok(Nil)
-      },
-    )
-  let assert [bot] = listed.chats
-  let api =
-    mattermost_press.with_buttons(
-      bot.api,
-      both.hub.database,
-      server(both.posted),
-      token,
-      "https://hub.example/webhooks/mattermost",
-    )
-  let assert [_, telegram] = both.context.chats
-  [Mattermost(bot.store, api), telegram]
-}
-
-/// A pass of both bots; what each chat was told.
-fn pass(both: Both, texts: List(String)) -> #(List(String), List(String)) {
-  poller.pass(Context(..both.context, chats: chats(both, texts)))
-  let here =
-    mattermost_support.drain(both.plain)
-    |> list.filter(fn(sent) { sent.channel == both.person.channel.id })
-    |> list.map(fn(sent) { sent.text })
-  let cards =
-    mattermost_support.drain(both.posted)
-    |> list.filter(string.contains(_, both.person.channel.id))
-  #(list.append(here, cards), told(both))
+fn here(both: Both, text: String) -> Nil {
+  mattermost_stand_in.write(both.mattermost, both.person, text)
 }
 
 fn told(both: Both) -> List(String) {
@@ -113,14 +66,33 @@ fn told(both: Both) -> List(String) {
   })
 }
 
-/// Passes until Telegram is told something: its listener takes its time.
+/// Waits until Telegram is told something.
 fn until_told(both: Both, looks: Int) -> String {
   let assert True = looks > 0
-  case pass(both, []).1 {
+  case told(both) {
     [first, ..] -> first
     [] -> {
       process.sleep(100)
       until_told(both, looks - 1)
+    }
+  }
+}
+
+/// Waits until the poller has made a turn of what was written.
+fn until_claimed(both: Both, text: String, looks: Int) -> support.Turn {
+  let assert True = looks > 0
+  let key = support.fresh("claim")
+  let #(status, body) = support.claim(both.context, key)
+  case status == 200 && support.text_of(body, "question") == text {
+    True ->
+      support.Turn(
+        id: support.text_of(body, "turn_id"),
+        token: support.text_of(body, "token"),
+        claim_key: key,
+      )
+    False -> {
+      process.sleep(50)
+      until_claimed(both, text, looks - 1)
     }
   }
 }
@@ -170,37 +142,31 @@ fn press_on_telegram(both: Both, value: String) -> Int {
   ])
 }
 
-/// The server posts a press of a button of this card to the hub.
-fn press_on_mattermost(both: Both, value: String) -> Nil {
+/// The server posts a press of a button of this card to the hub, in the name
+/// of `account`.
+fn press_on_mattermost(
+  both: Both,
+  account: String,
+  value: String,
+) -> #(Int, String) {
   let channel = both.person.channel.id
-  let context =
-    Context(
-      ..both.context,
-      presses: Some(mattermost_press.receive(
-        both.hub.database,
-        token,
-        fn(_, _) { Ok(Some(both.person.account)) },
-        _,
-      )),
-    )
+  let seal = mattermost_press.seal(mattermost_stand_in.token, channel, value)
   let body =
     json.object([
-      #("user_id", json.string(both.person.account)),
+      #("user_id", json.string(account)),
       #("channel_id", json.string(channel)),
-      #("post_id", json.string(support.fresh("post"))),
+      #("post_id", json.string("card" <> int.to_string(unique()))),
       #(
         "context",
         json.object([
           #("value", json.string(value)),
-          #("seal", json.string(mattermost_press.seal(token, channel, value))),
+          #("seal", json.string(seal)),
         ]),
       ),
     ])
-  let answer =
-    simulate.request(http.Post, "/webhooks/mattermost")
-    |> simulate.json_body(body)
-    |> support.send(context, _)
-  assert answer == #(200, "{}")
+  simulate.request(http.Post, "/webhooks/mattermost")
+  |> simulate.json_body(body)
+  |> support.send(both.context, _)
 }
 
 fn unique() -> Int {
@@ -221,22 +187,50 @@ fn value(card: String, before: String) -> String {
   value
 }
 
+/// The bots of the two chats as the hub builds them from its settings. The hub
+/// takes only an `https` address of Mattermost and knows one address of the Bot
+/// API, so the addresses of the stand-ins are put in here.
 fn with_both(run: fn(Both) -> Nil) -> Nil {
   use hub <- mattermost_support.hub
   use stand <- telegram_stand_in.run
+  // A poller of the test before may have been stopped in the middle of a pass.
+  let assert Ok(_) =
+    pog.query("delete from mattermost.pass") |> pog.execute(hub.database)
   let approver = company_people.someone(hub.database, "Two chats")
-  let person = mattermost_support.linked_to(hub, approver.id)
+  let person = as_mattermost_writes_ids(approver.id)
+  mattermost_support.link(hub, person.account, person.id)
+  use server <- mattermost_stand_in.run(person)
+  let set =
+    list.append(support.settings(), [
+      #("KUMONREN_MATTERMOST_URL", "https://chat.example"),
+      #("KUMONREN_MATTERMOST_TOKEN", mattermost_stand_in.token),
+      #("KUMONREN_PUBLIC_URL", "https://hub.example"),
+      #("KUMONREN_TELEGRAM_TOKEN", telegram_stand_in.token),
+    ])
+  let assert Ok(read) = config.read(support.reader(dict.from_list(set)))
+  let chats =
+    list.map(read.chats, fn(chat) {
+      case chat {
+        settings.Mattermost(..) -> settings.Mattermost(..chat, url: server.url)
+        settings.Telegram(..)
+        | settings.Slack(..)
+        | settings.Discord(..)
+        | settings.Teams(..)
+        | settings.WhatsApp(..) -> chat
+      }
+    })
+  let configured =
+    context.build(hub.database, config.Config(..read, chats:), None)
+  let assert [mm, telegram] = configured.chats
   let api =
     mattermost.telegram(
       hub.database,
       api: stand.url,
       token: telegram_stand_in.token,
     )
-  let telegram = Mattermost(mattermost.postgres(hub.database, api.surface), api)
-  let assert [mm] =
-    mattermost_support.with_mattermost(hub, [], [], fn(_, _) { Ok(Nil) }).chats
-  let context = Context(..hub.context, chats: [mm, telegram])
-  // What the hub runs to hear Telegram.
+  let telegram = Mattermost(telegram.store, api)
+  let live =
+    Context(..hub.context, chats: [mm, telegram], presses: configured.presses)
   let assert Ok(listener) =
     long_poll.start(
       hub.database,
@@ -245,75 +239,117 @@ fn with_both(run: fn(Both) -> Nil) -> Nil {
       wait_seconds: 0,
       again_ms: 50,
     )
+  let assert Ok(of_mattermost) = poller.start(live, mm, period_ms: 200)
+  let assert Ok(of_telegram) = poller.start(live, telegram, period_ms: 200)
   let both =
     Both(
       hub:,
-      context:,
+      context: live,
       telegram: stand,
       number: unique(),
       person:,
-      posted: process.new_subject(),
-      plain: process.new_subject(),
+      mattermost: server,
     )
   let assert Ok(code) = mattermost.issue_code(telegram.store, approver.id)
   let _ = write(both, 1, "/link " <> code)
   assert string.contains(until_told(both, 100), "This account is linked")
   run(both)
-  process.unlink(listener.pid)
-  process.send_abnormal_exit(listener.pid, "shutdown")
+  list.each([listener.pid, of_mattermost.pid, of_telegram.pid], fn(pid) {
+    process.unlink(pid)
+    process.send_abnormal_exit(pid, "shutdown")
+  })
+}
+
+/// The ids of Mattermost are letters and digits only, and the hub asks for no
+/// other in an address.
+fn as_mattermost_writes_ids(person_id: String) -> Person {
+  let fresh = mattermost_support.person()
+  let plain = fn(id) {
+    string.lowercase(id)
+    |> string.to_graphemes
+    |> list.filter(string.contains("abcdefghijklmnopqrstuvwxyz0123456789", _))
+    |> string.concat
+  }
+  let account = plain(fresh.account)
+  let channel =
+    mattermost.Channel(
+      ..fresh.channel,
+      id: plain(fresh.channel.id),
+      name: account <> "__" <> mattermost_support.bot,
+    )
+  Person(id: person_id, account:, channel:)
+}
+
+/// The questions of one turn asked from each chat, both waiting.
+type Pair {
+  Pair(
+    of_mattermost: support.Turn,
+    of_telegram: support.Turn,
+    card: String,
+    asked: String,
+  )
+}
+
+fn two_questions(both: Both) -> Pair {
+  let from_here = support.fresh("here")
+  here(both, from_here)
+  let first = until_claimed(both, from_here, 200)
+  assert send_support.send(both.context, first, "c1", send_support.arguments)
+    == send_support.waiting
+  let assert #(200, _) = send_support.wait(both.context, first)
+  let card = posted(both, "\"actions\"")
+  let from_there = support.fresh("there")
+  let _ = write(both, 2, from_there)
+  let second = until_claimed(both, from_there, 200)
+  assert send_support.send(both.context, second, "c1", send_support.arguments)
+    == send_support.waiting
+  let assert #(200, _) = send_support.wait(both.context, second)
+  Pair(first, second, card, until_told(both, 100))
+}
+
+fn state(both: Both, turn: support.Turn) -> approvals.QuestionState {
+  let id = send_record.request_id(turn.id, "c1")
+  let assert Ok(Some(question)) = approvals.find_question(both.hub.database, id)
+  question.state
 }
 
 pub fn a_press_on_one_chat_leaves_the_question_of_the_other_test() -> Nil {
   use both <- with_both
-  let asking = mattermost_support.Hub(..both.hub, context: both.context)
-  // A question asked from Mattermost, and then one from Telegram.
-  let here = support.fresh("here")
-  assert pass(both, [here]) == #([], [])
-  let first = mattermost_support.claim(asking, here)
-  assert send_support.send(both.context, first, "c1", send_support.arguments)
-    == send_support.waiting
-  let assert #(200, _) = send_support.wait(both.context, first)
-  let assert #([card], []) = pass(both, [])
-  let there = support.fresh("there")
-  kept(both, write(both, 2, there), 200)
-  assert pass(both, []) == #([], [])
-  let second = mattermost_support.claim(asking, there)
-  assert send_support.send(both.context, second, "c1", send_support.arguments)
-    == send_support.waiting
-  let assert #(200, _) = send_support.wait(both.context, second)
-  let asked = until_told(both, 100)
-  let approve = value(card, "\"value\":\"")
-  let deny = "deny " <> value(asked, "\"callback_data\":\"deny ")
-  let state = fn(turn: support.Turn) {
-    let id = send_record.request_id(turn.id, "c1")
-    let assert Ok(Some(question)) =
-      approvals.find_question(both.hub.database, id)
-    question.state
+  let pair = two_questions(both)
+  let approve = value(pair.card, "\"value\":\"")
+  let deny = "deny " <> value(pair.asked, "\"callback_data\":\"deny ")
+  let states = fn() {
+    #(state(both, pair.of_mattermost), state(both, pair.of_telegram))
   }
   // The button of one chat answers nothing on the other.
   let _ = press_on_telegram(both, approve)
   assert string.contains(until_told(both, 100), "No such confirmation.")
-  assert state(first) == approvals.Open && state(second) == approvals.Open
+  assert states() == #(approvals.Open, approvals.Open)
   let _ = press_on_telegram(both, deny)
   assert string.contains(until_told(both, 100), "Denied.")
-  assert state(first) == approvals.Open && state(second) == approvals.Denial
-  press_on_mattermost(both, approve)
-  let assert #([answer], []) = pass(both, [])
-  assert string.contains(answer, "Approved.")
-  assert state(first) == approvals.Approved && state(second) == approvals.Denial
+  assert states() == #(approvals.Open, approvals.Denial)
+  // Mattermost says whose channel it is: nobody else presses there.
+  let assert #(401, _) = press_on_mattermost(both, "someone-else", approve)
+  process.sleep(300)
+  assert states() == #(approvals.Open, approvals.Denial)
+  let assert #(200, "{}") =
+    press_on_mattermost(both, both.person.account, approve)
+  let _ = posted(both, "Approved.")
+  assert states() == #(approvals.Approved, approvals.Denial)
 }
 
-/// Waits until the listener has kept the update and asks for the next one.
-fn kept(both: Both, update: Int, looks: Int) -> Nil {
-  let assert True = looks > 0
-  let confirmed = "\"offset\":" <> int.to_string(update + 1)
-  case process.receive(both.telegram.seen, 5000) {
-    Ok(Called("getUpdates", body)) ->
-      case string.contains(body, confirmed) {
-        True -> Nil
-        False -> kept(both, update, looks - 1)
-      }
-    Ok(Called(..)) -> kept(both, update, looks - 1)
-    Error(Nil) -> panic as "no poll"
+pub fn the_other_way_round_each_press_settles_its_own_question_test() -> Nil {
+  use both <- with_both
+  let pair = two_questions(both)
+  let deny = "deny " <> value(pair.card, "\"value\":\"deny ")
+  let approve = "approve " <> value(pair.asked, "\"callback_data\":\"approve ")
+  let states = fn() {
+    #(state(both, pair.of_mattermost), state(both, pair.of_telegram))
   }
+  let assert #(200, "{}") = press_on_mattermost(both, both.person.account, deny)
+  let _ = posted(both, "Denied.")
+  assert states() == #(approvals.Denial, approvals.Open)
+  let _ = press_on_telegram(both, approve)
+  assert string.contains(until_told(both, 100), "Approved.")
+  assert states() == #(approvals.Denial, approvals.Approved)
 }

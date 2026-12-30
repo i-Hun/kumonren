@@ -10,5 +10,7 @@ select
     0) as since_ms
 from mattermost.channel c
 where c.surface = $1
-  and not exists (select from mattermost.room r where r.room_id = c.channel_id)
+  and not exists (
+    select from mattermost.room r
+    where r.surface = c.surface and r.room_id = c.channel_id)
 order by cursor_ms desc;

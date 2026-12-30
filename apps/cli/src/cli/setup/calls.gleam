@@ -66,9 +66,10 @@ pub fn save_chat(
   hub: Hub,
   fields: List(#(String, String)),
 ) -> Result(Said(Int), hub.Failure) {
+  let given = list.map(fields, fn(field) { #(field.0, json.string(field.1)) })
+  // The wizard adds or changes a chat; `none` turns them all off all the same.
   let body =
-    fields
-    |> list.map(fn(field) { #(field.0, json.string(field.1)) })
+    [#("keep_others", json.bool(True)), ..given]
     |> json.object
     |> json.to_string
   asked(hub, api.SaveChat, body, stored())

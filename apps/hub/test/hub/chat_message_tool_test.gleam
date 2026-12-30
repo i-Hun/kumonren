@@ -8,11 +8,12 @@ import gleam/erlang/process
 import gleam/int
 import gleam/json
 import gleam/list
+import gleam/option.{Some}
 import gleam/string
 import hub/action_log_support
 import hub/approval_target
 import hub/autonomy
-import hub/context.{type Context, Context}
+import hub/context.{type Context, Context, Mattermost}
 import hub/mattermost_support.{type Hub, type Person}
 import hub/send_record
 import hub/send_support
@@ -231,6 +232,61 @@ pub fn a_question_for_a_chat_that_is_gone_sends_nothing_test() -> Nil {
     "not sent: the chat of this question",
   )
   assert mattermost_support.said(hub, person) == []
+}
+
+/// The same id of a channel in two chats, as a number can be: a question that
+/// named the channel alone does not say which chat asked.
+pub fn a_question_that_two_chats_match_goes_to_neither_test() -> Nil {
+  use hub <- mattermost_support.hub
+  let person = mattermost_support.linked(hub)
+  let context = chat(hub, person, Ok(Nil))
+  let #(text, turn) = started(hub, person, context)
+  assert call(context, turn, "c1", arguments) == send_support.waiting
+  asked_before_the_upgrade(context, turn, person.channel.id)
+  let assert #(200, _) = send_support.wait(context, turn)
+  mattermost_support.pass(hub, person, [])
+  let assert [card] = mattermost_support.said(hub, person)
+  let assert Ok(#(_, rest)) = string.split_once(card, "`approve ")
+  let assert Ok(#(code, _)) = string.split_once(rest, "`")
+  mattermost_support.pass(hub, person, [
+    mattermost_support.post(person, "approve " <> code),
+  ])
+  let _ = mattermost_support.said(hub, person)
+  let next =
+    mattermost_support.claim(mattermost_support.Hub(..hub, context:), text)
+  // Another chat has the person in a channel of that very id.
+  let other = other_chat(hub, context, person)
+  assert string.starts_with(
+    send_support.content(call(other, next, "c1", arguments)),
+    "not sent: the chat of this question",
+  )
+  assert mattermost_support.said(hub, person) == []
+}
+
+/// `context` with Telegram too, where the person wrote from a chat of that id.
+fn other_chat(hub: Hub, context: Context, person: Person) -> Context {
+  let api =
+    mattermost.telegram(
+      hub.database,
+      api: "http://telegram.invalid",
+      token: "1:abc",
+    )
+  let store = mattermost.postgres(hub.database, api.surface)
+  let account = support.fresh("account")
+  let assert Ok(code) = mattermost.issue_code(store, person.id)
+  let assert Ok(Some(_)) = mattermost.link(store, code, account)
+  let assert Ok(_) =
+    pog.query(
+      "insert into mattermost.post (surface, post_id, channel_id, mattermost_user_id) values ('telegram', $1, $2, $3)",
+    )
+    |> pog.parameter(pog.text(support.fresh("post")))
+    |> pog.parameter(pog.text(person.channel.id))
+    |> pog.parameter(pog.text(account))
+    |> pog.execute(hub.database)
+  Context(
+    ..context,
+    chats: list.append(context.chats, [Mattermost(store, api)]),
+  )
 }
 
 fn asked_before_the_upgrade(

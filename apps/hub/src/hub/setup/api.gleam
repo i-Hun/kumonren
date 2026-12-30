@@ -370,14 +370,22 @@ fn chat_decoder() -> Decoder(draft.Chat) {
   use app_token <- optional("app_token", decode.string)
   use bot_token <- optional("bot_token", decode.string)
   use off <- decode.optional_field("off", False, decode.bool)
+  use keep_others <- decode.optional_field("keep_others", False, decode.bool)
+  // Without `keep_others` a chat takes the place of the others, as before.
+  let chosen = fn(chat) {
+    case keep_others {
+      True -> decode.success(chat)
+      False -> decode.success(draft.Alone(chat))
+    }
+  }
   case kind {
     "none" -> decode.success(draft.AllOff)
     "mattermost" if off -> decode.success(draft.Off(draft.mattermost_names))
     "slack" if off -> decode.success(draft.Off(draft.slack_names))
     "telegram" if off -> decode.success(draft.Off(draft.telegram_names))
-    "mattermost" -> decode.success(draft.Mattermost(url:, token:))
-    "slack" -> decode.success(draft.Slack(app_token:, bot_token:))
-    "telegram" -> decode.success(draft.Telegram(token:))
+    "mattermost" -> chosen(draft.Mattermost(url:, token:))
+    "slack" -> chosen(draft.Slack(app_token:, bot_token:))
+    "telegram" -> chosen(draft.Telegram(token:))
     _ -> decode.failure(draft.AllOff, "ChatKind")
   }
 }

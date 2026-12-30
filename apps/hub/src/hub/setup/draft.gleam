@@ -33,6 +33,9 @@ pub type Chat {
   Mattermost(url: String, token: Option(String))
   Slack(app_token: Option(String), bot_token: Option(String))
   Telegram(token: Option(String))
+  /// The chat in place of every other, which is what a write meant while the
+  /// hub had one chat.
+  Alone(Chat)
 }
 
 /// The setting that is wrong. Its value is not told.
@@ -120,9 +123,14 @@ pub const slack_names = ["KUMONREN_SLACK_APP_TOKEN", "KUMONREN_SLACK_BOT_TOKEN"]
 
 pub const telegram_names = ["KUMONREN_TELEGRAM_TOKEN"]
 
-/// Changes one chat and leaves the others. One that is off is stored as empty,
-/// so a chat of the environment is off too.
+/// Changes one chat, and with `Alone` turns the others off. One that is off is
+/// stored as empty, so a chat of the environment is off too.
 pub fn chat(get: Get, wanted: Chat) -> Result(Draft, Invalid) {
+  use values <- result.try(changed(get, wanted))
+  valid(get, values)
+}
+
+fn changed(get: Get, wanted: Chat) -> Result(List(#(String, String)), Invalid) {
   let kept = fn(given: Option(String), name, may_keep) {
     case given, get(name) {
       Some(value), _ if value != "" -> Ok(value)
@@ -131,7 +139,15 @@ pub fn chat(get: Get, wanted: Chat) -> Result(Draft, Invalid) {
     }
   }
   let off = list.map(_, fn(name) { #(name, "") })
-  use values <- result.try(case wanted {
+  case wanted {
+    Alone(one) -> {
+      use values <- result.map(changed(get, one))
+      let others =
+        list.filter(installation.chat_names, fn(name) {
+          result.is_error(list.key_find(values, name))
+        })
+      list.append(values, off(others))
+    }
     AllOff -> Ok(off(installation.chat_names))
     Off(names:) -> Ok(off(names))
     Mattermost(url:, token:) -> {
@@ -152,8 +168,7 @@ pub fn chat(get: Get, wanted: Chat) -> Result(Draft, Invalid) {
       use token <- result.map(kept(token, "KUMONREN_TELEGRAM_TOKEN", True))
       [#("KUMONREN_TELEGRAM_TOKEN", token)]
     }
-  })
-  valid(get, values)
+  }
 }
 
 fn filled(value: String, name: String) -> Result(String, Invalid) {

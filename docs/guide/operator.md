@@ -142,10 +142,10 @@ Rehearse [backup and restore](../BACKUP.md) before launch. Save `.env` or `kumon
 
 **Before 0110**, scale unfenced hub Deployments to zero and await termination before Helm's migration Job. After election, upgrade or restore a backup offline (losing later writes); never roll back to builds that bypass epoch checks.
 
-**Before 0118 or 0169**, stop every hub first: old ones bypass new limits and lose chat messages. `helm rollback` undoes no migration; restore the backup. A link of no certain chat becomes `unknown`: link again.
+**Before 0118 or 0169**, stop every hub first: old ones bypass new limits and still change chat records. `helm rollback` undoes no migration; restore the backup. A number link without messages becomes `unknown`: link again.
 
 1. [Back up](../BACKUP.md#make-one), then `git pull`.
-2. Compose: `docker compose --project-directory deploy/compose stop hub`, then `./deploy/compose/up.sh`.
+2. Compose: `docker compose --project-directory deploy/compose stop hub` (HA: `stop hub hub-a hub-b`), check `ps` shows none, then `./deploy/compose/up.sh`.
 3. Kubernetes: `kubectl -n kumonren scale deploy/kumonren-hub --replicas=0`, `kubectl -n kumonren wait --for=delete pod -l app.kubernetes.io/component=hub`, [build and push](install.md#in-kubernetes) a new `TAG`, update `kumonren.yaml`, repeat `helm template` and `helm upgrade`. Keep the Secret.
 
 Migration is automatic. When upgrading from a version without configurable autonomy, set `read` to retain approval questions.

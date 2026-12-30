@@ -373,6 +373,8 @@ export interface paths {
                         bot_token?: string;
                         /** @description Turn off the chat of this kind. */
                         off?: boolean;
+                        /** @description Leave the other chats as they are. Without it the chat of this request takes the place of every other. */
+                        keep_others?: boolean;
                     };
                 };
             };
