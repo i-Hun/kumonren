@@ -1,7 +1,8 @@
 import { defineStore } from 'pinia'
 import type { Person, SignInWay } from '~/types/chat'
 import { outcome, problemText, type Failure, type Outcome } from '~/utils/outcome'
-import { browserLanguage, t, type Language } from '~/utils/i18n'
+import { browserLanguage, setInterfaceLocale, t, type Language } from '~/utils/i18n'
+import { rememberPackChoice, useLanguagePack } from '~/composables/useLanguagePack'
 import { useChatStore } from '~/stores/chat'
 import { useConversationsStore } from '~/stores/conversations'
 
@@ -23,8 +24,20 @@ export const useSessionStore = defineStore('session', () => {
   const versionAvailable = ref(false)
   const formKey = ref<string | null>(null)
   const way = ref<SignInWay | null>(null)
-  const { locale } = useNuxtApp().$i18n
   const preference = ref<Language | null>(null)
+  const browserDefault = ref(browserLanguage())
+  const pack = useLanguagePack()
+  const owner = computed(() =>
+    person.value ? `person:${person.value.id}` : status.value === 'out' ? 'visitor' : null,
+  )
+  const languageChoice = computed(() => {
+    const current = pack.value
+    return current && owner.value !== null && current.owners.has(owner.value)
+      ? current.locale
+      : (preference.value ?? '')
+  })
+  const effectiveLanguage = computed(() => languageChoice.value || browserDefault.value)
+  watch(effectiveLanguage, setInterfaceLocale, { immediate: true, flush: 'sync' })
   const savingLanguage = ref(false)
   const languageFailure = ref<Failure>()
   const failure = ref<Failure>()
@@ -83,20 +96,29 @@ export const useSessionStore = defineStore('session', () => {
   }
 
   function applyLanguage(choice: Language | null) {
+    if (choice === null) browserDefault.value = browserLanguage()
     preference.value = choice
-    locale.value = choice ?? browserLanguage()
     savingLanguage.value = false
     languageFailure.value = undefined
   }
 
-  async function chooseLanguage(choice: Language) {
+  async function chooseLanguage(choice: string) {
+    const scope = owner.value
+    if (scope === null || savingLanguage.value) return
+    if (pack.value?.locale === choice) {
+      rememberPackChoice(pack.value, scope, true)
+      languageFailure.value = undefined
+      return
+    }
+    if (choice !== 'en' && choice !== 'ru') return
     if (status.value === 'out') {
       // A signed-out visitor cannot change the next person's profile.
+      if (pack.value) rememberPackChoice(pack.value, scope, false)
       applyLanguage(choice)
       return
     }
-    if (!person.value || !formKey.value || savingLanguage.value) return
-    const owner = person.value
+    if (!person.value || !formKey.value) return
+    const savingFor = person.value
     savingLanguage.value = true
     languageFailure.value = undefined
     const answer = await outcome(
@@ -105,10 +127,12 @@ export const useSessionStore = defineStore('session', () => {
         body: { language: choice },
       }),
     )
-    if (person.value !== owner) return
+    if (person.value !== savingFor) return
     savingLanguage.value = false
-    if (answer.ok) applyLanguage(choice)
-    else if (answer.status === 401) await expired()
+    if (answer.ok) {
+      if (pack.value) rememberPackChoice(pack.value, scope, false)
+      applyLanguage(choice)
+    } else if (answer.status === 401) await expired()
     else if (answer.code === 'invalid_form_key') await load()
     else languageFailure.value = answer
   }
@@ -173,7 +197,8 @@ export const useSessionStore = defineStore('session', () => {
     formKey,
     way,
     problem,
-    preference,
+    pack,
+    languageChoice,
     chooseLanguage,
     savingLanguage,
     languageFailure,
