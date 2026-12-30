@@ -172,14 +172,13 @@ fn granted(
           #("tools", json.array(grant.tools, json.string)),
           #("reports", json.array([], json.string)),
           #("sandbox", json.null()),
-          // The engine gives a written agent without skills no board and no
-          // skill tool of its own.
           #(
             "agent",
             json.object([
               #("name", json.string("shared thread")),
               #("instructions", json.string(instructions)),
               #("skills", json.bool(False)),
+              #("shared", json.bool(True)),
             ]),
           ),
           #("own_instructions", json.string("")),
