@@ -6459,7 +6459,7 @@
       "Unavailable": {"description": "try_again", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["try_again"]}}, "additionalProperties": false}}}}
     },
     "schemas": {
-      "TeamMark": {"type": "string", "enum": ["users", "compass", "flask-conical", "layers", "rocket", "shield"], "default": "users"},
+      "TeamMark": {"type": "string", "enum": ["users", "compass", "flask-conical", "layers", "rocket", "shield"], "description": "The initial team mark is users."},
       "TeamProfile": {"type": "object", "required": ["slug", "name", "mark", "may_edit"], "properties": {"slug": {"type": "string"}, "name": {"type": "string"}, "mark": {"$ref": "#/components/schemas/TeamMark"}, "may_edit": {"type": "boolean", "description": "True only for a lead of this team."}}, "additionalProperties": false},
       "SignIn": {"type": "object", "required": ["address", "username"], "properties": {"address": {"type": "string"}, "username": {"type": "string"}}, "additionalProperties": false},
       "CuratorOwnSettings": {
