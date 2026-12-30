@@ -3,15 +3,31 @@
 
 import delegation
 import gleam/bool
+import gleam/list
 import gleam/result
 import gleam/string
 import history
+import hub/answer
+import hub/answer_note
 import hub/split_guard.{type Unread, Unread}
 import pog
 import session_task
 import sessions
 import storage
 import wisp
+
+pub fn completed(stored: String) -> String {
+  let shown = answer_note.present(stored)
+  let text = answer.personal(shown) |> result.unwrap(shown)
+  let points = string.to_utf_codepoints(text)
+  let clipped = case list.drop(points, delegation.answer_limit) {
+    [] -> text
+    _ ->
+      string.from_utf_codepoints(list.take(points, delegation.answer_limit))
+      <> "\n(cut here)"
+  }
+  "done\n\n" <> clipped
+}
 
 pub fn send(
   database: pog.Connection,

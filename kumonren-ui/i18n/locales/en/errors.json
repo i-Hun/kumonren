@@ -35,6 +35,7 @@
     "model_unavailable": "This model is no longer available. Choose another model to continue.",
     "agent_quarantined": "The agent is quarantined. An administrator has to release it first.",
     "agent_not_available": "This agent is no longer available for this work. Choose another agent.",
+    "delegation_depth": "This helper exceeds your maximum delegation depth. You can change the limit on the Autonomy page.",
     "invalid_model": "This model is not available. Choose a model from the list.",
     "invalid_purpose": "Choose a model purpose from the list.",
     "invalid_body": "The hub could not read the request. Check the details and try again.",

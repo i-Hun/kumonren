@@ -218,6 +218,34 @@ where t.status = 'running' and t.lease_until > clock_timestamp()
   |> pog.execute(db)
 }
 
+/// A Done continuation keeps the exact price route saved on the prior claim.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn keep_resume_model(
+  db: pog.Connection,
+  next_task_id: String,
+  prior_claim_no: Int,
+  next_claim_no: Int,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- A Done continuation keeps the exact price route saved on the prior claim.
+update tasks.claim next set model = prior.model, model_source = prior.model_source
+from tasks.claim prior
+where next.task_id = $1 and next.claim_no = $3 and next.outcome is null
+  and prior.task_id = next.task_id and prior.claim_no = $2
+  and prior.outcome = 'finished' and prior.model is not null;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(next_task_id))
+  |> pog.parameter(pog.int(prior_claim_no))
+  |> pog.parameter(pog.int(next_claim_no))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// Recovery keeps every receipt. Stop cancels unread comments: on explicit
 /// continuation keep only read ones and leave the old addresses for erasure.
 ///
@@ -338,6 +366,40 @@ order by d.comment_id, d.claim_no desc;
 "
   |> pog.query
   |> pog.parameter(pog.text(d_task_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Only the same completed automated run may reopen this card.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn reopen_done(
+  db: pog.Connection,
+  t_board_id: String,
+  t_ask_id: String,
+  r_session_id: String,
+  r_turn_id: String,
+  r_starter: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Only the same completed automated run may reopen this card.
+update tasks.task t set status = 'ready', completed_at = null
+from tasks.thread_run r
+join tasks.claim c on c.task_id = r.task_id and c.claim_no >= r.claim_no
+where t.board_id = $1 and t.task_id = $2 and t.status = 'done'
+  and c.task_id = t.task_id and c.claim_no = t.claim_no
+  and r.session_id = $3 and r.turn_id = $4 and r.starter = $5
+  and c.outcome = 'finished' and c.owner_answer is null and c.model is not null;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(t_board_id))
+  |> pog.parameter(pog.text(t_ask_id))
+  |> pog.parameter(pog.text(r_session_id))
+  |> pog.parameter(pog.text(r_turn_id))
+  |> pog.parameter(pog.text(r_starter))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

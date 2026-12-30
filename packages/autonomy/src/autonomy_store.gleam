@@ -1,6 +1,7 @@
 //// What a person set about their agent, kept in PostgreSQL. The rules are in
 //// `person_autonomy`. Every change needs the transaction of the caller.
 
+import autonomy/depth/postgres as depth
 import autonomy/erase/sql as erasing
 import autonomy/read/postgres as read
 import autonomy/write/handler as write_handler
@@ -28,6 +29,14 @@ pub const max_tool_characters = 200
 
 /// The most characters of the words of a person that a conversation keeps.
 pub const max_quote_characters = 500
+
+pub const max_delegation_depth = 8
+
+pub const delegation_depth = depth.read
+
+pub const set_delegation_depth = depth.set
+
+pub const lock_delegation_depth = depth.lock
 
 pub type Refusal {
   /// The installation asks about this.
