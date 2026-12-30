@@ -54,21 +54,87 @@ restore_disks() { # NAME...: the sandboxes of the restored database
   done
 }
 
-# Only what the restored database knows, and only into an empty bucket: anything
-# else would stay there for ever.
+# Status 2 means occupied. A partial or unrecognized reply cannot prove emptiness.
+empty_listing() { # Expected prefix, empty for a bucket root
+  python3 -c '
+import sys
+from urllib.parse import unquote
+from xml.etree import ElementTree
+
+try:
+    listing = ElementTree.parse(sys.stdin.buffer).getroot()
+except (ElementTree.ParseError, LookupError):
+    sys.exit(1)
+
+namespace = "{http://s3.amazonaws.com/doc/2006-03-01/}" if listing.tag.startswith("{") else ""
+if listing.tag != namespace + "ListBucketResult":
+    sys.exit(1)
+
+for node in listing.iter():
+    tag = node.tag.rsplit("}", 1)[-1]
+    if tag in ("Contents", "Key"):
+        sys.exit(2)
+    if tag in ("Delimiter", "CommonPrefixes", "StartAfter", "NextContinuationToken"):
+        sys.exit(1)
+    if tag == "ContinuationToken" and node not in listing:
+        sys.exit(1)
+
+def optional_text(tag):
+    nodes = [node for node in listing if node.tag.rsplit("}", 1)[-1] == tag]
+    if not nodes:
+        return None
+    if len(nodes) != 1 or nodes[0].tag != namespace + tag or len(nodes[0]):
+        sys.exit(1)
+    return nodes[0].text or ""
+
+if optional_text("ContinuationToken") not in (None, ""):
+    sys.exit(1)
+prefix = optional_text("Prefix")
+if prefix is not None:
+    encoding = optional_text("EncodingType")
+    if encoding == "url":
+        try:
+            prefix = unquote(prefix, errors="strict")
+        except UnicodeError:
+            sys.exit(1)
+    elif encoding is not None:
+        sys.exit(1)
+    if prefix != sys.argv[1]:
+        sys.exit(1)
+
+def has_value(nodes, value):
+    return len(nodes) == 1 and len(nodes[0]) == 0 and (nodes[0].text or "").strip() == value
+
+count = listing.findall(namespace + "KeyCount")
+if not has_value(listing.findall(namespace + "IsTruncated"), "false") or (count and not has_value(count, "0")):
+    sys.exit(1)
+' "$1"
+}
+
+# Only what the restored database knows, and only into an empty destination:
+# even a foreign key below the prefix would stay there for ever.
 restore_objects() {
-  local name names found count=0
+  local name names count=0 destination="the bucket" list=() status prefix
   open_bucket restored_shell
-  found="$(bucket "$S3_URL/$S3_BUCKET?list-type=2&max-keys=1")" || fail "the bucket does not answer"
-  [[ $found != *'<Key>'* ]] || fail "the bucket $S3_BUCKET holds objects already: give an empty one"
+  prefix="${S3_PREFIX:+$S3_PREFIX/}"
+  if [ -n "$prefix" ]; then
+    list=(--get --data-urlencode "prefix=$prefix")
+    destination="the prefix $prefix in bucket"
+  fi
+  bucket "${list[@]}" "$S3_URL/$S3_BUCKET?list-type=2&max-keys=1&encoding-type=url" | empty_listing "$prefix" || {
+    status=("${PIPESTATUS[@]}")
+    [ "${status[0]}" -eq 0 ] || fail "$destination $S3_BUCKET does not answer"
+    [ "${status[1]}" -ne 2 ] || fail "$destination $S3_BUCKET holds objects already: give an empty one"
+    fail "$destination $S3_BUCKET did not return a complete empty S3 listing"
+  }
   names="$(restored_command objects)" || fail "the hub does not name the objects"
   while IFS= read -r name; do
     [ -n "$name" ] || continue
     check_object_names <<<"$name"
     [ -f "$backup/objects/$name" ] || fail "object $name is not in the backup"
-    # The server compares the digest.
-    bucket -o /dev/null -T "$backup/objects/$name" -H "x-amz-content-sha256: ${name%%-*}" \
-      "$S3_URL/$S3_BUCKET/$name" </dev/null || fail "object $name was not restored"
+    # Ask the server to check the digest and create rather than replace the key.
+    bucket -o /dev/null -T "$backup/objects/$name" -H 'If-None-Match: *' -H "x-amz-content-sha256: ${name%%-*}" \
+      "$S3_OBJECT_URL$name" </dev/null || fail "object $name was not restored"
     count=$((count + 1))
   done <<<"$names"
   echo "objects: $count restored"

@@ -11,6 +11,11 @@ pub type Failure {
   Defect(detail: String)
 }
 
+/// One physical page, with managed names and a cursor even if none fit.
+pub type Page {
+  Page(names: List(String), next: Option(String))
+}
+
 /// Where the objects are.
 pub type Bucket {
   Bucket(
@@ -19,9 +24,8 @@ pub type Bucket {
     get: fn(String) -> Result(Option(BitArray), Failure),
     /// `Ok` also when there was none.
     delete: fn(String) -> Result(Nil, Failure),
-    /// Up to a thousand names after this one, in the order of the alphabet. An
-    /// empty list only when there are none.
-    list: fn(String) -> Result(List(String), Failure),
+    /// One physical page. An empty cursor starts the listing.
+    list: fn(String) -> Result(Page, Failure),
     /// Whether the key may do all of that. It answers soon.
     check: fn() -> Result(Nil, Failure),
     /// The bucket before this one, while objects may still be only there.

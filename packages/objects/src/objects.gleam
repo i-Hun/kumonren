@@ -55,6 +55,15 @@ pub fn settings(
   s3.settings(url:, region:, bucket:, access_key:, secret_key:)
 }
 
+/// Moves the settings to a directory in the same bucket. An empty prefix is
+/// the root.
+pub fn with_prefix(
+  settings: Settings,
+  prefix: String,
+) -> Result(Settings, Invalid) {
+  s3.with_prefix(settings, prefix)
+}
+
 /// The name of the setting that is wrong.
 pub fn setting_name(invalid: Invalid) -> String {
   case invalid {
@@ -63,12 +72,13 @@ pub fn setting_name(invalid: Invalid) -> String {
     s3.InvalidBucket -> "BUCKET"
     s3.InvalidAccessKey -> "ACCESS_KEY"
     s3.InvalidSecretKey -> "SECRET_KEY"
+    s3.InvalidPrefix -> "PREFIX"
   }
 }
 
 /// The bucket of an S3 server. With an `earlier` one it takes the place of that:
-/// what is only there is read from there, and `copy_rest` brings it over. Nothing
-/// else may keep its objects in either of them.
+/// what is only there is read from there, and `copy_rest` brings it over. Keep
+/// other installations in different, non-overlapping locations.
 pub fn bucket(settings: Settings, earlier earlier: Option(Settings)) -> Bucket {
   let current = s3.bucket(settings)
   case earlier {

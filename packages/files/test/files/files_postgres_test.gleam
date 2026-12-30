@@ -89,7 +89,8 @@ pub fn a_kept_file_with_missing_bytes_is_a_defect_test() -> Nil {
   use database, bucket <- with_db
   let session = fresh("s-")
   let assert Ok(file) = attach(database, bucket, session, bytes(1))
-  let assert Ok([object]) = bucket.list("")
+  let assert Ok(page) = bucket.list("")
+  let assert [object] = page.names
   assert files.read(
       database,
       objects.in_memory(),
@@ -104,7 +105,8 @@ pub fn a_file_insert_constraint_is_named_and_rolls_back_the_keep_test() -> Nil {
   let person = fresh("p-")
   let assert Ok(uploaded) =
     upload_to_limit(database, bucket, person, <<1>>, files.limited)
-  let assert Ok([object]) = bucket.list("")
+  let assert Ok(page) = bucket.list("")
+  let assert [object] = page.names
   let other = fresh("s-")
   let assert Ok(_) =
     keep_sql.add_file(
