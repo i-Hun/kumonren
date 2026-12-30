@@ -54,6 +54,8 @@ import rights/remove_person/handler as remove_person_handler
 import rights/require_administrator/handler as require_administrator_handler
 import rights/restore_roles/postgres as restore_roles
 import rights/shut_out/handler as shut_out_handler
+import rights/team_profile/handler as team_profile
+import rights/team_profile/postgres as team_profile_postgres
 
 /// A role in a team, or in `company`, where a lead is an administrator.
 pub type Role {
@@ -96,6 +98,30 @@ pub type SessionRight {
     /// As `scopes` answers for `Use`.
     scopes: List(String),
   )
+}
+
+/// The display identity of a team, with the reader's ability to change it.
+pub type TeamProfile =
+  team_profile.Profile
+
+pub fn team_profiles(
+  database: pog.Connection,
+  person: String,
+  team: Option(String),
+) -> Result(List(TeamProfile), Refusal) {
+  team_profile_postgres.read(database, person, team)
+  |> result.map_error(refusal)
+}
+
+pub fn put_team_profile(
+  database: pog.Connection,
+  person person: String,
+  team team: String,
+  name name: String,
+  mark mark: String,
+) -> Result(TeamProfile, Refusal) {
+  team_profile_postgres.save(database, person, team, name, mark)
+  |> result.map_error(refusal)
 }
 
 /// Whether a person may create a team.
@@ -430,6 +456,9 @@ pub fn session_owner(
 
 /// Which conversations a person has, and everybody's. These check no role.
 pub const sessions_of_person = list_sessions.of_person
+
+/// The conversations of one person in this exact team scope. Checks no role.
+pub const sessions_of_team = list_sessions.of_team
 
 pub const sessions_of_all = list_sessions.of_all
 

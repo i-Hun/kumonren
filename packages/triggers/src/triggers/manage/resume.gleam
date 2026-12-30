@@ -27,7 +27,7 @@ pub fn handle(
   use found <- result.try(
     case id {
       "" -> Ok([])
-      _ -> manage.list(transaction, person_id, id)
+      _ -> manage.list(transaction, person_id, id, "")
     }
     |> result.map_error(NotWritten),
   )

@@ -10,6 +10,11 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/v1/agents', (route) =>
     route.fulfill({ json: { teams: ['ops'], models, agents: [] } }),
   )
+  await page.route('**/api/v1/team-profiles', (route) =>
+    route.fulfill({
+      json: { teams: [{ slug: 'ops', name: 'ops', mark: 'users', may_edit: false }] },
+    }),
+  )
   await page.route('**/api/v1/spend', (route) => route.fulfill({ json: { warnings: [] } }))
   await page.route('**/api/v1/sessions*', (route) =>
     route.fulfill({ json: { sessions: [], active: [], next_cursor: null } }),

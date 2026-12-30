@@ -33,7 +33,11 @@ const reading = {
 }
 type Reply = () => Response | Promise<Response>
 
-async function open(reads: Reply[], puts: Reply[] = [ended]) {
+async function open(
+  reads: Reply[],
+  puts: Reply[] = [ended],
+  options: { team?: string; routes?: Parameters<typeof hubStandIn>[0] } = {},
+) {
   const hub = hubStandIn({
     'GET /api/v1/me': [json({ person: { id: 'reader', name: 'Ann' }, form_key: 'key' })],
     'GET /api/v1/agents': [json({ teams: ['ops', 'app'], models: ['m-1'], model: 'm-1' })],
@@ -60,10 +64,14 @@ async function open(reads: Reply[], puts: Reply[] = [ended]) {
     'GET /api/v1/wiki/sharing': [json({ teams: [], links: [] })],
     [`GET ${endpoint}`]: reads,
     [`PUT ${endpoint}`]: puts,
+    ...options.routes,
   })
   vi.stubGlobal('fetch', hub.fetch)
   await useSessionStore().load()
-  const list = await mountSuspended(WikiList, { route: '/wiki?team=ops' })
+  const list = await mountSuspended(WikiList, {
+    route: options.team ? `/teams/${options.team}/wiki` : '/wiki?team=ops',
+    props: { team: options.team },
+  })
   await flushPromises()
   return { hub, list }
 }
@@ -100,6 +108,41 @@ it('keeps the last readable pages and links to evidence and flagged pages after 
   expect(checks.text()).toContain('Missing citation')
   expect(checks.text()).toContain('Stale')
   list.unmount()
+})
+
+it('lists sources and links to scoped page checks on the team wiki', async () => {
+  const { hub, list } = await open([json(reading)], [ended], { team: 'ops' })
+  try {
+    expect(hub.to('GET', endpoint).map((one) => one.query)).toEqual([{ team: 'ops' }])
+    expect(list.get('[aria-label="Connected sources"]').text()).toContain(source.server)
+    expect(list.get('a[href="/app/teams/ops/wiki/wiki-1"]').text()).toBe('Roadmap')
+  } finally {
+    list.unmount()
+  }
+})
+
+it('reloads the selected legacy wiki after a sharing change', async () => {
+  const { hub, list } = await open([json(reading)], [ended], {
+    routes: {
+      'GET /api/v1/wiki/sharing': [
+        json({
+          teams: [],
+          links: [{ page: 'plan', team: 'ops', project: 'release', review: false, facts: [] }],
+        }),
+        json({ teams: [], links: [] }),
+      ],
+      'PUT /api/v1/wiki/sharing': [ended],
+    },
+  })
+  try {
+    const reads = () => hub.to('GET', '/api/v1/wiki/pages').map((one) => one.query)
+    const before = reads().length
+    expect(reads().at(-1)).toEqual({ team: 'ops' })
+    await press(list, 'Unlink')
+    expect(reads().slice(before)).toEqual([{ team: 'ops' }])
+  } finally {
+    list.unmount()
+  }
 })
 
 it('translates source status and checks in place without changing the evidence or cursor', async () => {

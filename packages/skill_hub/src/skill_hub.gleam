@@ -19,7 +19,7 @@ import skill_hub/check
 import skill_hub/choose_agent/postgres as choose_agent_postgres
 import skill_hub/decide_proposal/handler as decide_proposal_handler
 import skill_hub/domain
-import skill_hub/find_skills/handler as find_skills_handler
+import skill_hub/find_skills/handler as find
 import skill_hub/import_package/handler as import_package_handler
 import skill_hub/inspect/handler as inspect_handler
 import skill_hub/list_access/handler as list_access_handler
@@ -291,19 +291,17 @@ pub fn chosen_agents(
   choose_agent_postgres.chosen(database, conversations)
 }
 
-/// The skills under a label that the person may use. `words` are looked for in
-/// the name and the description, without regard to case; an empty text finds
-/// all.
+/// Leaves shared skills out of `find_skills`, but still hides archived skills.
+pub const owned_skill_list = find.owned_only
+
+/// Skills under a label, matching `words` in the name and description.
 pub fn find_skills(
   store: Store,
   scopes scopes: List(String),
   label label: String,
   words words: String,
 ) -> Result(List(Found), Refusal) {
-  find_skills_handler.handle(
-    store,
-    find_skills_handler.Command(scopes:, label:, words:),
-  )
+  find.handle(store, find.Command(scopes:, label:, words:))
   |> answer(
     list.map(_, fn(found) {
       let #(domain.Listed(scope:, name:, version:, sha256:), card) = found

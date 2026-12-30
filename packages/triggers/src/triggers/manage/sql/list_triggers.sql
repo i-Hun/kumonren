@@ -17,5 +17,7 @@ select
   coalesce(only_values, '{}') as only_values,
   report
 from triggers.trigger
-where person_id = $1 and removed_at is null and ($2 = '' or id = $2)
+where person_id = $1 and removed_at is null
+  and ($2 = '' or id = $2)
+  and ($3 = '' or team = $3)
 order by created_at desc, id;

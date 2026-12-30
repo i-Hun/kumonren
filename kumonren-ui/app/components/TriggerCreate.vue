@@ -6,13 +6,14 @@ import { mayRepeat, type Outcome } from '~/utils/outcome'
 type Body = paths['/api/v1/triggers']['post']['requestBody']['content']['application/json']
 
 const props = defineProps<{
+  team?: string
   busy: boolean
   change: (send: () => Promise<Outcome<unknown>>) => Promise<boolean>
 }>()
 const emit = defineEmits<{ events: [{ name: string; address: string; secret: string }] }>()
 
 const api = useHub()
-const agents = useAgents()
+const agents = props.team ? undefined : useAgents()
 const conversations = useConversationsStore()
 
 // A space in these values: no team or conversation can have them.
@@ -29,7 +30,7 @@ const check = ref<'standard' | 'signed' | 'token'>('standard')
 const header = ref('')
 const field = ref('')
 const values = ref('')
-const team = ref(personal)
+const selectedTeam = ref(personal)
 const conversation = ref(fresh)
 const script = ref('')
 const report = ref<'kept' | 'chat' | 'chat_if_news'>('kept')
@@ -52,19 +53,21 @@ const reports = computed<{ value: typeof report.value; label: string }[]>(() => 
 ])
 const teams = computed(() => [
   { label: t('admin.personal'), value: personal },
-  ...(agents.value?.teams ?? []).map((one) => ({
+  ...(agents?.value?.teams ?? []).map((one) => ({
     label: t('admin.teamName', { name: one }),
     value: one,
   })),
 ])
-const chosenTeam = computed(() => (team.value === personal ? null : team.value))
+const chosenTeam = computed(
+  () => props.team ?? (selectedTeam.value === personal ? null : selectedTeam.value),
+)
 const places = computed(() => [
   { label: t('admin.fresh'), value: fresh },
   ...(conversations.entries ?? [])
     .filter((entry) => entry.team === chosenTeam.value)
     .map((entry) => ({ label: entry.title, value: entry.name })),
 ])
-watch(team, () => (conversation.value = fresh))
+watch(selectedTeam, () => (conversation.value = fresh))
 
 const needsHeader = computed(() => kind.value === 'event' && check.value !== 'standard')
 /** The values that the person wrote, between commas. */
@@ -180,8 +183,13 @@ async function create() {
           />
         </UFormField>
       </template>
-      <UFormField v-if="teams.length > 1" :label="t('admin.agent')">
-        <USelect v-model="team" :items="teams" :aria-label="t('admin.agent')" class="w-full" />
+      <UFormField v-if="!props.team && teams.length > 1" :label="t('admin.agent')">
+        <USelect
+          v-model="selectedTeam"
+          :items="teams"
+          :aria-label="t('admin.agent')"
+          class="w-full"
+        />
       </UFormField>
       <UFormField :label="t('admin.conversation')">
         <USelect

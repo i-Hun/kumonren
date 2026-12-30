@@ -2,33 +2,38 @@
 import { numberText, t } from '~/utils/i18n'
 import type { WikiDraft } from '~/components/WikiForm.vue'
 import type { paths } from '~/types/api'
+import { teamPath } from '~/utils/teamSpace'
 
 type Page = paths['/api/v1/wiki/pages/{id}']['get']['responses'][200]['content']['application/json']
 
+const { team = undefined } = defineProps<{ team?: string }>()
 const api = useHub()
 const route = useRoute()
 const router = useRouter()
 const id = computed(() => String((route.params as { id?: string }).id ?? ''))
+const params = computed(() => ({ path: { id: id.value }, query: team ? { team } : undefined }))
 const page = ref<Page>()
 const draft = ref<WikiDraft | null>(null)
 const draftVersion = ref(0)
 const problem = shallowRef<() => string>()
 const busy = ref(false)
 const deleting = ref(false)
+let left = false
+onBeforeUnmount(() => (left = true))
 
 const current = computed(() => page.value?.history[0])
 const newer = computed(
   () => draft.value && current.value && current.value.version !== draftVersion.value,
 )
 const earlier = computed(() => page.value?.history.slice(1) ?? [])
-const list = computed(() =>
-  page.value?.team ? { path: '/wiki', query: { team: page.value.team } } : '/wiki',
-)
+const list = computed(() => {
+  if (team) return teamPath(team, 'wiki')
+  return page.value?.team ? { path: '/wiki', query: { team: page.value.team } } : '/wiki'
+})
 
 async function load() {
-  const answer = await outcome(
-    api.GET('/api/v1/wiki/pages/{id}', { params: { path: { id: id.value } } }),
-  )
+  const answer = await outcome(api.GET('/api/v1/wiki/pages/{id}', { params: params.value }))
+  if (left) return false
   page.value = answer.ok ? answer.data : undefined
   problem.value = answer.ok ? undefined : () => problemText(answer)
   return answer.ok
@@ -55,10 +60,11 @@ async function save() {
   }
   const done = await outcome(
     api.PUT('/api/v1/wiki/pages/{id}', {
-      params: { path: { id: id.value } },
+      params: params.value,
       body: { seen: current.value.version, ...draft.value },
     }),
   )
+  if (left) return
   if (!done.ok && done.status !== 409) {
     problem.value = () => problemText(done)
   } else if (await load()) {
@@ -77,9 +83,8 @@ async function save() {
 
 async function remove() {
   busy.value = true
-  const done = await outcome(
-    api.DELETE('/api/v1/wiki/pages/{id}', { params: { path: { id: id.value } } }),
-  )
+  const done = await outcome(api.DELETE('/api/v1/wiki/pages/{id}', { params: params.value }))
+  if (left) return
   busy.value = false
   deleting.value = false
   if (done.ok) await router.push(list.value)
