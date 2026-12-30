@@ -158,7 +158,9 @@ describe('the action log', () => {
 
   it('asks for nothing when the person leads no team', async () => {
     const { queries } = await hub({}, { administrator: false, teams: [] })
-    const page = await open('Only an administrator and a lead of a team read the action log.')
+    const page = await open(
+      'Only an administrator, an auditor and a lead of a team read the action log.',
+    )
     expect(queries()).toEqual([])
     expect(page.find('form').exists()).toBe(false)
   })

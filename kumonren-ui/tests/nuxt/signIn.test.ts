@@ -100,6 +100,25 @@ describe('returning from company sign-in', () => {
     )
   })
 
+  it('offers the token of the installation only at the emergency address', async () => {
+    const usual = await signIn('/')
+    expect(usual.find('input[name="token"]').exists()).toBe(false)
+
+    const hub = hubStandIn({
+      'POST /api/v1/browser-session': [refused('company_sign_in', 409)],
+    })
+    vi.stubGlobal('fetch', hub.fetch)
+    const page = await signIn('/?signin=emergency')
+    expect(page.find('a[href="/login/company?to=app"]').exists()).toBe(true)
+    await page.get('input[name="token"]').setValue('the-token')
+    await page.get('form').trigger('submit')
+
+    await vi.waitFor(() =>
+      expect(page.get('[role="alert"]').text()).toContain('Emergency access is off.'),
+    )
+    expect(hub.to('POST', '/api/v1/browser-session')[0]!.body).toEqual({ token: 'the-token' })
+  })
+
   it.each(['toString', '__proto__', 'refused&signin=disabled', 'untrusted%20words'])(
     'ignores %s instead of displaying query text',
     async (query) => {

@@ -12,7 +12,8 @@ const api = useHub()
 const session = useSessionStore()
 const route = useRoute()
 
-/** The teams whose log the person may read. All of them for an administrator. */
+/** The teams whose log the person may read. All of them for an administrator and
+ * an auditor. */
 const teams = ref<string[]>()
 const team = ref(company)
 const person = ref(anybody)
@@ -30,9 +31,9 @@ const names = ref(new Map<string, string>())
 /** Whose names are read: each reading of them is written into the log. */
 const read = new Set<string>()
 
-const reads = computed(() => session.administrator || !!teams.value?.length)
+const reads = computed(() => session.reviews || !!teams.value?.length)
 const places = computed(() => [
-  ...(session.administrator ? [{ label: t('admin.company'), value: company }] : []),
+  ...(session.reviews ? [{ label: t('admin.company'), value: company }] : []),
   ...(teams.value ?? []).map((one) => ({ label: t('admin.teamName', { name: one }), value: one })),
 ])
 const labels = computed(() => personLabels(names.value))
@@ -65,11 +66,11 @@ function page(query: ReturnType<typeof auditQuery> & { before?: number }) {
   return outcome(api.GET('/api/v1/audit', { params: { query } })) as Promise<Outcome<Listing>>
 }
 
-/** An administrator may read everybody, a lead the people of their team. */
+/** An administrator or an auditor may read everybody, a lead the people of their team. */
 async function readNames(of: string) {
-  const source = session.administrator ? company : of
+  const source = session.reviews ? company : of
   if (read.has(source)) return
-  const answer = session.administrator
+  const answer = session.reviews
     ? await outcome(api.GET('/api/v1/people'))
     : await outcome(api.GET('/api/v1/teams/{team}/members', { params: { path: { team: of } } }))
   if (!answer.ok) {
@@ -130,7 +131,7 @@ async function load() {
   if (first) {
     // The page of a team leads here with its name.
     const wanted = String(route.query.team ?? '')
-    const usual = session.administrator ? company : teams.value[0]!
+    const usual = session.reviews ? company : teams.value[0]!
     team.value = teams.value.includes(wanted) ? wanted : usual
   }
   await show()

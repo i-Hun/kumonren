@@ -12,7 +12,7 @@ import rights/postgres as shared
 import rights/records
 import rights/restore_roles/sql
 
-/// Scope, person and role, `member` or `lead`.
+/// Scope, person and role, `member`, `lead` or `auditor`.
 pub type Held =
   #(String, String, String)
 
@@ -30,7 +30,7 @@ pub fn current(
 }
 
 /// Withdraws every role that `keep` does not have, and lowers a lead whom it
-/// has as a member only. Nothing is granted or raised. Runs in the transaction
+/// has with a lower role. Nothing is granted or raised. Runs in the transaction
 /// of the caller. The answer is how many roles changed.
 pub fn limit(
   transaction: pog.Connection,

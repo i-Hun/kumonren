@@ -1,7 +1,7 @@
 //// Team roles as a person manages them through the public API.
 //// `packages/rights` alone decides who may see and change them: the signed-in
-//// person is passed on as the actor, and whoever may not manage a team gets the
-//// answer of a team that does not exist.
+//// person is passed on as the actor, and whoever may neither manage a team nor
+//// audit the company gets the answer of a team that does not exist.
 
 import api_keys
 import audit
@@ -36,9 +36,11 @@ pub type Change {
   Change(at: Timestamp, by: String, member: String, role: Option(rights.Role))
 }
 
-/// The people of a team, whom it may add, and every change so far.
+/// The people of a team, whom it may add, and every change so far. An auditor
+/// sees all of it and may change nothing.
 pub type Roster {
   Roster(
+    may_change: Bool,
     members: List(Member),
     candidates: List(Candidate),
     history: List(Change),
@@ -105,8 +107,12 @@ pub fn read(
     Ok(changes) -> {
       // Nothing is given before the entry is written.
       let entry = entry(person, "team.read", "team/" <> name, audit.Allowed)
+      use managed <- result.try(
+        management(context, person) |> result.map_error(Hidden),
+      )
+      let may_change = list.contains(managed.teams, name)
       case context.record(entry), people.everybody(context.people) {
-        Ok(Nil), Ok(everybody) -> Ok(roster(changes, everybody))
+        Ok(Nil), Ok(everybody) -> Ok(roster(changes, everybody, may_change))
         Ok(Nil), Error(refusal) -> Error(Nameless(refusal))
         Error(failure), _ -> {
           wisp.log_error("access not recorded: " <> string.inspect(failure))
@@ -168,6 +174,7 @@ fn entry(
 fn roster(
   changes: List(rights.RoleChange),
   everybody: List(people.Listed),
+  may_change: Bool,
 ) -> Roster {
   let names =
     everybody
@@ -225,7 +232,7 @@ fn roster(
         role: change.role,
       )
     })
-  Roster(members:, candidates:, history:)
+  Roster(may_change:, members:, candidates:, history:)
 }
 
 /// People choose their names, and two may choose the same one.

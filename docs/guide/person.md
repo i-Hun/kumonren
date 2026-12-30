@@ -96,7 +96,7 @@ Estimated cost divides settled charges for accepted tasks by their count, includ
 
 ## Action log
 
-**Action log** (`/app/audit`) says who did what, the newest first. An administrator reads all of it, a lead of a team what is of their team, from the page of the team. Choose a person, an action or days, and **Download** saves your choice. It holds no secrets or message text, and records its own reading.
+**Action log** (`/app/audit`) says who did what, the newest first. Administrators and auditors read all, a lead of a team what is of their team, from the page of the team. Choose a person, an action or days, and **Download** saves your choice. It holds no secrets or message text, and records its own reading.
 
 ## Elsewhere
 

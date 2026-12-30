@@ -1,4 +1,5 @@
-//// Company administrators inspect, quarantine and release a written agent.
+//// Company administrators inspect, quarantine and release a written agent. An
+//// auditor inspects it.
 
 import audit
 import gleam/dynamic/decode
@@ -8,6 +9,7 @@ import gleam/option.{None}
 import gleam/string
 import hub/agent_quarantine as quarantine
 import hub/context.{type Context}
+import hub/person_answers
 import hub/record
 import hub/reply
 import people.{type Person}
@@ -21,7 +23,12 @@ pub fn read(
   person: Person,
   _values: List(String),
 ) -> Response {
-  use <- administrator(context, person, "agent.quarantine.read")
+  use <- permitted(
+    context,
+    person,
+    "agent.quarantine.read",
+    person_answers.require_reviewer,
+  )
   let query = wisp.get_query(request)
   case list.key_find(query, "scope"), list.key_find(query, "name") {
     Ok(scope), Ok(name) -> {
@@ -38,7 +45,7 @@ pub fn stop(
   person: Person,
   _values: List(String),
 ) -> Response {
-  use <- administrator(context, person, "agent.quarantine")
+  use <- permitted(context, person, "agent.quarantine", administrator)
   change(request, context, person, True)
 }
 
@@ -48,18 +55,26 @@ pub fn release(
   person: Person,
   _values: List(String),
 ) -> Response {
-  use <- administrator(context, person, "agent.release")
+  use <- permitted(context, person, "agent.release", administrator)
   change(request, context, person, False)
 }
 
 fn administrator(
+  store: rights.Store,
+  person: String,
+) -> Result(Nil, rights.Refusal) {
+  rights.require_administrator(store, person:)
+}
+
+fn permitted(
   context: Context,
   person: Person,
   action: String,
+  require: fn(rights.Store, String) -> Result(Nil, rights.Refusal),
   run: fn() -> Response,
 ) -> Response {
   let store = rights.postgres(context.database)
-  case rights.require_administrator(store, person: person.id) {
+  case require(store, person.id) {
     Ok(Nil) -> run()
     Error(rights.Denied) -> {
       record.keep(
