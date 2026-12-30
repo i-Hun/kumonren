@@ -11,7 +11,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The model and chat of a personal installation. Secrets are never returned. */
+        /** The model, chat and voice services of a personal installation. Secrets are never returned. */
         get: {
             parameters: {
                 query?: never;
@@ -50,6 +50,9 @@ export interface paths {
                                 url: string;
                                 token_set: boolean;
                             };
+                            media_urls: string[];
+                            speech: components["schemas"]["MediaSetup"];
+                            transcription: components["schemas"]["MediaSetup"];
                         };
                     };
                 };
@@ -402,6 +405,99 @@ export interface paths {
                         "application/json": {
                             /** @enum {string} */
                             error: "setup_changed";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body: the JSON does not have the expected shape; invalid: the named setting. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body";
+                        } | {
+                            /** @enum {string} */
+                            error: "invalid";
+                            field: string;
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/setup/media": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Choose an approved OpenAI-compatible provider for speech or transcription, or turn that service off. An omitted key stays only for an unchanged URL. Speech also needs a voice. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        service: "speech" | "transcription";
+                        /** @enum {boolean} */
+                        enabled: false;
+                    } | {
+                        /** @enum {string} */
+                        service: "speech" | "transcription";
+                        /** @enum {boolean} */
+                        enabled: true;
+                        url: string;
+                        model: string;
+                        /** @description Microdollars per minute for transcription, per million characters for speech. */
+                        price: number;
+                        voice?: string;
+                        key?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Stored; the hub restarts to apply it. Read the setup until live is true at this revision or later. */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            revision: number;
+                        };
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                /** @description not_available: not a personal installation with setup in the web UI, or not its administrator. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_available";
                         };
                     };
                 };
@@ -10546,7 +10642,10 @@ export interface paths {
             };
         };
         put?: never;
-        /** Set a personal model for a purpose or clear it with null. Set the card default through /board/model. */
+        /**
+         * Set a personal model for a purpose or clear it with null. Set the card default through /board/model.
+         * @description The advisor is off unless a model is explicitly set. It has no backup models.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -11243,7 +11342,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read team model settings and inherited choices. Only the team lead sees recent model requests; other members get an empty list. */
+        /**
+         * Read team model settings and inherited choices. Only the team lead sees recent model requests; other members get an empty list.
+         * @description The advisor is only available in personal model settings.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -11275,7 +11377,10 @@ export interface paths {
             };
         };
         put?: never;
-        /** Set a team model for a purpose or clear it with null. Only the team lead may change it. Set the card default through the team’s /board/model. */
+        /**
+         * Set a team model for a purpose or clear it with null. Only the team lead may change it. Set the card default through the team’s /board/model.
+         * @description The advisor is not a team purpose; attempting to set it returns invalid_purpose.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -12691,6 +12796,8 @@ export interface paths {
                                 script: string | null;
                                 cron?: string;
                                 zone?: string;
+                                /** @description The displayed definition of a managed cron. Absent for other triggers. */
+                                definition_version?: number;
                                 event?: {
                                     /** @enum {string} */
                                     check: "standard" | "signed" | "token";
@@ -12905,6 +13012,8 @@ export interface paths {
                 content: {
                     "application/json": {
                         paused: boolean;
+                        /** @description To resume a managed cron, send the version of the definition you saw. */
+                        definition_version?: number;
                     };
                 };
             };
@@ -12931,9 +13040,21 @@ export interface paths {
                         };
                     };
                 };
+                /** @description trigger_definition_changed: the version was missing or no longer current; read the schedule before resuming it. never_starts: the plan gives no future time. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "trigger_definition_changed" | "never_starts";
+                        };
+                    };
+                };
                 413: components["responses"]["TooLarge"];
                 415: components["responses"]["UnsupportedType"];
-                /** @description invalid_body, never_starts */
+                /** @description invalid_body */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -12941,7 +13062,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "invalid_body" | "never_starts";
+                            error: "invalid_body";
                         };
                     };
                 };
@@ -14229,7 +14350,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Find the records that fit a question: one's own and those of every team of the person. */
+        /**
+         * Search memory records.
+         * @description With no team specified, word search and legacy semantic search cover your personal records and those of your teams. With hindsight-personal, the default covers only your personal records and falls back to local word search if the provider fails or its index is not ready. An explicit team searches only that team; with hindsight-personal this uses local word search.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -14245,13 +14369,13 @@ export interface paths {
                     "application/json": {
                         /** @description Not only whitespace, no null character. */
                         query: string;
-                        /** @description Name of a team of the person: only its records. */
+                        /** @description Name of a team you belong to. Omit for the installation's default search scope. */
                         team?: string;
                     };
                 };
             };
             responses: {
-                /** @description At most five records, the best first. Without a search engine: those that share a word with the question. With one, a record that was added or corrected a moment ago may be missing. */
+                /** @description At most five records, the best first. Local word search returns records that share a word with the question. With semantic search, a record that was added or corrected a moment ago may be missing. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -17585,6 +17709,13 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        MediaSetup: {
+            url: string;
+            model: string;
+            voice: string;
+            price: number;
+            key_set: boolean;
+        };
         /**
          * @description The initial team mark is users.
          * @enum {string}
@@ -17707,9 +17838,9 @@ export interface components {
             text?: string;
         };
         /** @enum {string} */
-        ModelPurpose: "chat" | "card" | "subagent" | "specialist" | "review" | "judge" | "scheduled" | "compaction" | "extraction";
+        ModelPurpose: "chat" | "card" | "subagent" | "specialist" | "review" | "judge" | "scheduled" | "compaction" | "extraction" | "advisor";
         /** @enum {string} */
-        ModelSource: "chat" | "card" | "subagent" | "specialist" | "review" | "judge" | "scheduled" | "compaction" | "extraction" | "session" | "lead" | "operator" | "explicit" | "setting" | "none";
+        ModelSource: "chat" | "card" | "subagent" | "specialist" | "review" | "judge" | "scheduled" | "compaction" | "extraction" | "advisor" | "session" | "lead" | "operator" | "explicit" | "setting" | "none";
         ModelPurposeSetting: {
             /** @description Whether backup models can be set for this purpose. */
             chainable: boolean;
@@ -17725,8 +17856,7 @@ export interface components {
         ModelPurposeChange: {
             /** @description Replaces the ordered backups; omit to keep them. Only the purposes marked chainable take any. For card, model must be null and is not changed. */
             backups?: string[];
-            /** @enum {string} */
-            purpose: "chat" | "card" | "subagent" | "specialist" | "review" | "judge" | "scheduled" | "compaction" | "extraction";
+            purpose: components["schemas"]["ModelPurpose"];
             model: string | null;
         };
         ModelOperation: {

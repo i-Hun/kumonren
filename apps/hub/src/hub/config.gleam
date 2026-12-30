@@ -238,9 +238,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     mcp_settings.read(get, secrets) |> result.map_error(problem),
   )
   use skill_hosts <- result.try(
-    skill_source.parse_hosts(
-      get("KUMONREN_SKILL_GIT_HOSTS") |> option.unwrap(""),
-    )
+    skill_source.configured(get)
     |> result.replace_error(Invalid("KUMONREN_SKILL_GIT_HOSTS")),
   )
   use airflow <- result.try(

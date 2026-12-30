@@ -24,6 +24,7 @@ import gleam/time/timestamp.{type Timestamp}
 import pog
 import registry/adapters
 import registry/change_state/handler as change_state_handler
+import registry/change_state/postgres as change_state_postgres
 import registry/domain
 import registry/erase/sql as erase_sql
 import registry/list_labelled/handler as list_labelled_handler
@@ -211,6 +212,31 @@ pub fn change_state(
   |> answer(outcome)
 }
 
+/// Archives an untouched, imported skill draft without submitting it for review.
+/// The caller must verify import ownership and save the replacement in this
+/// transaction. A published or reviewed version cannot be superseded this way.
+pub fn supersede_skill_draft(
+  transaction: pog.Connection,
+  scopes scopes: List(String),
+  scope scope: String,
+  name name: String,
+  version version: Int,
+  sha256 sha256: String,
+  person person: String,
+) -> Result(Nil, Refusal) {
+  let changed = {
+    use target <- result.try(allowed_target(scopes, Record(scope, Skill, name)))
+    change_state_postgres.supersede(
+      transaction,
+      target,
+      version,
+      sha256,
+      person,
+    )
+  }
+  answer(changed, fn(value) { value })
+}
+
 /// Points a label at a published version. `seen` is the number of the last
 /// move that the person saw in the history, 0 for a new label: of two people
 /// who saw the same place, the second gets `LabelMoved` and looks again.
@@ -331,6 +357,19 @@ pub fn resource_id(
     registry_postgres.resource_id(database, target)
   }
   answer(found, fn(id) { id })
+}
+
+/// Keep this record's versions and label stable without waiting for a writer.
+pub fn try_hold_record(
+  transaction: pog.Connection,
+  record: Record,
+) -> Result(Bool, storage.Failure) {
+  registry_postgres.try_hold_record(
+    transaction,
+    record.scope,
+    kind_to_domain(record.kind),
+    record.name,
+  )
 }
 
 /// Reads history with the same record lock used for versions and label moves.

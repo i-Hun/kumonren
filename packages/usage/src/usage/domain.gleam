@@ -329,10 +329,11 @@ pub fn admit(
   caps: List(Cap),
   turn: Turn,
   request: Request,
+  payer_headroom_micro payer_headroom_micro: Int,
 ) -> Result(Nil, Refusal) {
   use _ <- result.try(
     list.try_each(caps, fn(cap) {
-      case cap.used_micro > cap.limit_micro {
+      case cap.limit_micro - cap.used_micro < payer_headroom_micro {
         True -> Error(LimitReached(cap.account))
         False -> Ok(Nil)
       }
@@ -355,12 +356,17 @@ pub fn first_refusal(
   budget: Option(Budget),
   request: Request,
   found: Refusal,
+  payer_headroom_micro payer_headroom_micro: Int,
 ) -> Refusal {
   case budget {
     None -> UnknownBudget
     Some(Budget(limit_micro:, reserved_micro:, settled_micro:)) ->
       case
-        reserved_micro + settled_micro + request.maximum_micro > limit_micro
+        reserved_micro
+        + settled_micro
+        + request.maximum_micro
+        + payer_headroom_micro
+        > limit_micro
       {
         True if found != RequestIdReused -> BudgetExhausted
         _ -> found

@@ -31,6 +31,57 @@ pub fn zip_and_tar_give_the_same_package_test() -> Nil {
     == [#("s/link.md", "link")]
 }
 
+pub fn distribution_only_reads_git_tar_archives_test() -> Nil {
+  let input =
+    skill_packages.zip([skill_packages.item("dist/instructions.md", "Notes")])
+  assert skill_archive.read_plain(input) == Error(problem.Unsupported)
+}
+
+pub fn distribution_reads_regular_files_in_archive_order_test() -> Nil {
+  let archive =
+    skill_packages.tar_gz([
+      skill_packages.item("dist/", ""),
+      skill_packages.item("dist/instructions.md", "Notes"),
+      skill_packages.item("dist/kumonren-agent.json", "{}"),
+    ])
+  assert skill_archive.read_plain(archive)
+    == Ok([
+      skill_archive.File("dist/instructions.md", <<"Notes":utf8>>),
+      skill_archive.File("dist/kumonren-agent.json", <<"{}":utf8>>),
+    ])
+}
+
+pub fn distribution_requires_the_complete_tar_terminator_test() -> Nil {
+  let tar =
+    skill_packages.tar([skill_packages.item("dist/instructions.md", "Notes")])
+  let assert Ok(truncated) =
+    bit_array.slice(tar, 0, bit_array.byte_size(tar) - 512)
+  assert skill_archive.read_plain(skill_packages.gzip(truncated))
+    == Error(problem.Corrupt)
+}
+
+pub fn distribution_rejects_a_truncated_gzip_stream_test() -> Nil {
+  let gzip =
+    skill_packages.tar_gz([skill_packages.item("dist/instructions.md", "Notes")])
+  let assert Ok(truncated) =
+    bit_array.slice(gzip, 0, bit_array.byte_size(gzip) - 1)
+  assert skill_archive.read_plain(truncated) == Error(problem.Corrupt)
+}
+
+pub fn distribution_counts_directory_records_toward_the_limit_test() -> Nil {
+  let directories =
+    list.repeat(Nil, skill_archive.limit_entries)
+    |> list.index_map(fn(_, index) {
+      skill_packages.item("dir-" <> int.to_string(index) <> "/", "")
+    })
+  let archive =
+    skill_packages.tar_gz([
+      skill_packages.item("instructions.md", "Notes"),
+      ..directories
+    ])
+  assert skill_archive.read_plain(archive) == Error(problem.TooManyFiles)
+}
+
 pub fn what_is_no_archive_is_refused_test() -> Nil {
   assert skill_archive.read(<<"plain text":utf8>>) == Error(problem.Unsupported)
   assert skill_archive.read(<<0x1f, 0x8b, 1, 2, 3>>) == Error(problem.Corrupt)

@@ -9,6 +9,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import pog
+import storage
 
 /// A key as people see it. Times are Unix seconds.
 pub type Listed {
@@ -108,6 +109,15 @@ pub fn paid_sessions(
 /// The key of a conversation, whose it is and whether it still works.
 pub type Payer {
   Payer(key_id: String, owner: Owner, state: State)
+}
+
+pub fn try_hold_payer(
+  transaction: pog.Connection,
+  session_id: String,
+) -> Result(Nil, storage.Failure) {
+  sql.hold_payer(transaction, session_id)
+  |> result.replace(Nil)
+  |> result.map_error(storage.failure)
 }
 
 /// `None` for a conversation of a person.

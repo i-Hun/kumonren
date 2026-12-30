@@ -71,6 +71,20 @@ pub fn archive_if_revision(
   }
 }
 
+pub fn try_hold_archive(
+  tx: pog.Connection,
+  scope: String,
+  name: String,
+) -> Result(Bool, storage.Failure) {
+  use found <- result.map(
+    sql.try_hold_archive(tx, scope, name) |> result.map_error(storage.failure),
+  )
+  case found.rows {
+    [row] -> row.acquired
+    _ -> False
+  }
+}
+
 fn lock_archive(
   tx: pog.Connection,
   scope: String,

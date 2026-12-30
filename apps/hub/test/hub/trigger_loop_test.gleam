@@ -103,7 +103,7 @@ pub fn a_due_trigger_sends_its_prompt_once_test() -> Nil {
 }
 
 /// The hub stores the message and hears nothing of it.
-fn lost_receipt(context: Context) -> Context {
+pub fn lost_receipt(context: Context) -> Context {
   Context(
     ..context,
     accept_with_choice: fn(session, key, text, sandbox, choice) {
@@ -113,15 +113,15 @@ fn lost_receipt(context: Context) -> Context {
   )
 }
 
-pub fn a_message_that_was_stored_and_not_noted_is_not_sent_twice_test() -> Nil {
+pub fn a_lost_receipt_keeps_the_admission_and_does_not_send_again_test() -> Nil {
   use context <- with_hub
   let id = due(context, "local", None, 5)
   trigger_loop.pass(lost_receipt(context), now: now())
-  let assert [waiting] = past(context, "local", id)
-  assert waiting.outcome == None
-  trigger_loop.pass(context, now: now())
   let assert triggers.Sent(name) = ended(context, "local", id)
-  assert list.length(messages(context, name)) == 1
+  trigger_loop.pass(context, now: now())
+  assert ended(context, "local", id) == triggers.Sent(name)
+  let assert [_] = messages(context, name)
+  Nil
 }
 
 pub fn a_cancelled_run_is_not_sent_again_after_a_lost_receipt_test() -> Nil {
@@ -153,7 +153,7 @@ pub fn a_cancelled_run_is_not_sent_again_after_a_lost_receipt_test() -> Nil {
   assert session_queue.cancel(context.database, name, queued.sequence)
     == Ok(Nil)
   trigger_loop.pass(context, now: now())
-  assert ended(context, "local", id) == triggers.Refused("message_cancelled")
+  assert ended(context, "local", id) == triggers.Sent(name)
   assert outside.reached(context, name) == Ok(False)
   // Copying the text of the cancelled run must not start its command.
   let #(key, claim) = support.claim_until(context, first, 100)

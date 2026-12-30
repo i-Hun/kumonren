@@ -88,6 +88,22 @@ pub fn lock(
   |> result.replace(Nil)
 }
 
+/// Hold the same fence against quarantine and share changes without waiting.
+pub fn try_hold(
+  transaction: pog.Connection,
+  scope: String,
+  name: String,
+) -> Result(Bool, storage.Failure) {
+  use found <- result.map(
+    sql.try_hold_agent(transaction, scope, name)
+    |> result.map_error(storage.failure),
+  )
+  case found.rows {
+    [row] -> row.acquired
+    _ -> False
+  }
+}
+
 pub fn conversations(
   transaction: pog.Connection,
   scope: String,

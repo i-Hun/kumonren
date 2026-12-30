@@ -235,7 +235,7 @@ spec:
               valueFrom:
                 secretKeyRef: {name: {{ $.Values.secret | quote }}, key: {{ . }}, optional: true}
             {{- end }}
-            {{- range list "KUMONREN_MEMORY_ENGINE" "KUMONREN_HINDSIGHT_URL" "KUMONREN_HINDSIGHT_KEY" "KUMONREN_EMBEDDINGS_URL" "KUMONREN_RERANKER_URL" }}
+            {{- range list "KUMONREN_MEMORY_ENGINE" "KUMONREN_HINDSIGHT_URL" "KUMONREN_HINDSIGHT_KEY" "KUMONREN_HINDSIGHT_LOCAL_HTTP" "KUMONREN_EMBEDDINGS_URL" "KUMONREN_RERANKER_URL" }}
             - name: {{ . }}
               valueFrom:
                 secretKeyRef: {name: {{ $.Values.secret | quote }}, key: {{ . }}, optional: true}

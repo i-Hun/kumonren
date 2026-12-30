@@ -4,15 +4,19 @@
 //// is kept with the run, where the person sees it.
 
 import gleam/int
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/access
 import hub/context.{type Context}
 import hub/mattermost/log
+import hub/message_intake
 import mattermost
 import pog
 import rights
+import sessions
+import storage
 import triggers
 
 /// What the agent answers when a run that reports only news has none.
@@ -68,27 +72,88 @@ pub type NotKept {
   NotKept
 }
 
-/// Has the result of the message `sequence` of this session sent to the chat,
-/// and says what became of that so far: none when the trigger keeps its results.
-pub fn start(
-  context: Context,
+/// Settles a still-due run while intake holds the session and run locks.
+pub fn finish_admission(
+  transaction: pog.Connection,
+  waiting: triggers.Waiting,
+  name: String,
+  session_id: String,
+  message: String,
+  receipt: sessions.Receipt,
+  chat_enabled: Bool,
+) -> Result(Nil, sessions.Refusal) {
+  use refused <- result.try(prior_refusal(transaction, session_id, receipt))
+  case refused {
+    Some(code) ->
+      triggers.end(transaction, waiting, triggers.Refused(code), None)
+    None -> {
+      use Nil <- result.try(case waiting.script {
+        None -> Ok(Nil)
+        Some(_) ->
+          triggers.bind(
+            transaction,
+            waiting.trigger_id,
+            waiting.slot,
+            session_id,
+            message,
+          )
+      })
+      use delivery <- result.try(
+        start(transaction, waiting, session_id, receipt.sequence, chat_enabled:)
+        |> result.replace_error(storage.Unavailable),
+      )
+      triggers.end(transaction, waiting, triggers.Sent(name), delivery)
+    }
+  }
+  |> result.map_error(message_intake.failed)
+}
+
+fn prior_refusal(
+  transaction: pog.Connection,
+  session_id: String,
+  receipt: sessions.Receipt,
+) -> Result(Option(String), sessions.Refusal) {
+  case receipt {
+    sessions.Accepted(_) -> Ok(None)
+    sessions.Replayed(sequence) -> {
+      // Before atomic admission a cancelled inbox message could leave a due run.
+      use entries <- result.map(sessions.read_session(
+        sessions.postgres_turns(transaction),
+        session_id:,
+      ))
+      case list.find(entries, fn(entry) { entry.sequence == sequence }) {
+        Ok(entry) if entry.correction == Some(sessions.Cancelled) ->
+          Some("message_cancelled")
+        Ok(_) -> None
+        Error(Nil) -> Some("conversation_gone")
+      }
+    }
+  }
+}
+
+/// Queues the chat result in the same transaction as inbox admission. The
+/// poller sends it later, after the message and run have both committed.
+fn start(
+  transaction: pog.Connection,
   waiting: triggers.Waiting,
   session_id: String,
   sequence: Int,
+  chat_enabled chat_enabled: Bool,
 ) -> Result(Option(triggers.Delivery), NotKept) {
-  case waiting.report == triggers.kept, context.mattermost {
+  case waiting.report == triggers.kept, chat_enabled {
     True, _ -> Ok(None)
-    False, None -> Ok(Some(triggers.Failed("no_chat")))
-    False, Some(bot) -> {
+    False, False -> Ok(Some(triggers.Failed("no_chat")))
+    False, True -> {
+      let store = mattermost.postgres(transaction)
       use chat <- result.try(
-        mattermost.chat_of(bot.store, waiting.person_id)
+        mattermost.chat_of(store, waiting.person_id)
         |> result.replace_error(NotKept),
       )
       case chat {
         None -> Ok(Some(triggers.Failed("chat_not_linked")))
         Some(#(account, channel)) ->
           mattermost.accepted(
-            bot.store,
+            store,
             prefix <> waiting.trigger_id <> "-" <> int.to_string(waiting.slot),
             channel,
             account,

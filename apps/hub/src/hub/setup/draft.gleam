@@ -9,6 +9,7 @@ import gleam/result
 import gleam/string
 import hub/config.{type Config}
 import hub/setup/environment
+import hub/setup/media_settings
 import installation
 import secret_store
 
@@ -192,6 +193,18 @@ pub fn chat(
   }
   use draft <- result.map(valid(kept_after, list.append(typed, off)))
   Draft(..draft, replaced:)
+}
+
+pub fn media(
+  trusted: Get,
+  get: Get,
+  wanted: media_settings.Choice,
+) -> Result(Draft, Invalid) {
+  use values <- result.try(
+    media_settings.settings(trusted, get, wanted)
+    |> result.map_error(fn(error) { Invalid(error.setting) }),
+  )
+  valid(get, values)
 }
 
 fn filled(value: String, name: String) -> Result(String, Invalid) {

@@ -135,6 +135,43 @@ async function save() {
   await flushPromises()
 }
 
+it('sets and turns off a personal advisor without backups', async () => {
+  const path = '/api/v1/model-purposes'
+  const advisor = {
+    purpose: 'advisor',
+    model: null,
+    effective_model: null,
+    source: 'none',
+    chainable: false,
+    backups: [],
+  }
+  const hub = await open({
+    [`GET ${path}`]: [
+      json({ ...settings, purposes: [advisor] }),
+      json({
+        ...settings,
+        purposes: [{ ...advisor, model: 'Swift', effective_model: 'Swift', source: 'advisor' }],
+      }),
+      json({ ...settings, purposes: [advisor] }),
+    ],
+    [`POST ${path}`]: [json({ replayed: false }), json({ replayed: false })],
+  })
+  expect(page.text()).toContain('No backup model is used.')
+  await page.get('[aria-label="Change Advisor"]').trigger('click')
+  expect(page.get('[aria-label="Advisor"]').text()).toContain('Off')
+  expect(page.find('form fieldset').exists()).toBe(false)
+  await select('Advisor', 'Swift')
+  await save()
+  expect(page.text()).toContain('Swift · Set here')
+  await page.get('[aria-label="Change Advisor"]').trigger('click')
+  await select('Advisor', null)
+  await save()
+  expect(hub.to('POST', path).map(({ body }) => body)).toEqual([
+    { purpose: 'advisor', model: 'Swift' },
+    { purpose: 'advisor', model: null },
+  ])
+})
+
 it('translates an open editor, request costs and a refusal without changing the selection', async () => {
   const path = '/api/v1/model-purposes'
   const hub = await open({ [`POST ${path}`]: [refused('invalid_purpose', 422)] })

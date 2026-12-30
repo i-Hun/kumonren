@@ -170,7 +170,8 @@ describe('the memory page', () => {
       'PUT /api/v1/teams/ops/memories/m3': [stored],
     })
     const page = await open()
-    const field = page.find('input[aria-label="Search your memory and that of your teams"]')
+    const field = page.find('input[aria-label="Search default scope"]')
+    expect(page.text()).toContain('Your installation sets whether this includes team memory.')
 
     await field.setValue('server')
     await field.trigger('submit')

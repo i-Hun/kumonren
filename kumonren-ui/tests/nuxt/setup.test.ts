@@ -23,6 +23,7 @@ const model = {
   budget_micro: 20000000,
   turn_limit_micro: 2000000,
 }
+const mediaOff = { url: '', model: '', voice: '', price: 0, key_set: false }
 const setup = {
   connected: false,
   revision: 0,
@@ -30,6 +31,9 @@ const setup = {
   model,
   key_set: true,
   chat: { kind: 'none', url: '', token_set: false },
+  media_urls: ['https://api.openai.com/v1'],
+  speech: mediaOff,
+  transcription: mediaOff,
 }
 const agents = {
   model: 'connect-a-model',

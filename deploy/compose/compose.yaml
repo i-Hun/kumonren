@@ -151,6 +151,7 @@ services:
       # Without both there is no Mattermost bot.
       KUMONREN_MATTERMOST_URL: ${KUMONREN_MATTERMOST_URL:-}
       KUMONREN_MATTERMOST_TOKEN: ${KUMONREN_MATTERMOST_TOKEN:-}
+      KUMONREN_MATTERMOST_CALLS_WORKER: ${KUMONREN_MATTERMOST_CALLS_WORKER:-}
       # Or the bot of Slack, with both of its tokens: one chat for a hub.
       KUMONREN_SLACK_APP_TOKEN: ${KUMONREN_SLACK_APP_TOKEN:-}
       KUMONREN_SLACK_BOT_TOKEN: ${KUMONREN_SLACK_BOT_TOKEN:-}
@@ -175,11 +176,12 @@ services:
       # need the secret, which signs the messages.
       KUMONREN_WEBHOOK_HOSTS: ${KUMONREN_WEBHOOK_HOSTS:-}
       KUMONREN_WEBHOOK_SECRET: ${KUMONREN_WEBHOOK_SECRET:-}
-      # The search engine for memory records, see memory.yaml. Without an address
-      # PostgreSQL finds them by their words.
+      # Word search by default. For hosted personal recall, explicitly set
+      # hindsight-personal with an HTTPS URL and key. See docs/guide/memory.md.
       KUMONREN_MEMORY_ENGINE: ${KUMONREN_MEMORY_ENGINE:-}
       KUMONREN_HINDSIGHT_URL: ${KUMONREN_HINDSIGHT_URL:-}
       KUMONREN_HINDSIGHT_KEY: ${KUMONREN_HINDSIGHT_KEY:-}
+      KUMONREN_HINDSIGHT_LOCAL_HTTP: ${KUMONREN_HINDSIGHT_LOCAL_HTTP:-}
       KUMONREN_EMBEDDINGS_URL: ${KUMONREN_EMBEDDINGS_URL:-}
       KUMONREN_RERANKER_URL: ${KUMONREN_RERANKER_URL:-}
       # Where the trace of each ended turn goes: OTLP over HTTP, such as
@@ -203,6 +205,7 @@ services:
       # Spoken answers: the OpenAI-compatible address that reads text aloud, up
       # to the version, its key, its model, its voice and the price of a million
       # characters in microdollars. All or none.
+      KUMONREN_MEDIA_SETUP_URLS: ${KUMONREN_MEDIA_SETUP_URLS:-}
       KUMONREN_SPEECH_URL: ${KUMONREN_SPEECH_URL:-}
       KUMONREN_SPEECH_KEY: ${KUMONREN_SPEECH_KEY:-}
       KUMONREN_SPEECH_MODEL: ${KUMONREN_SPEECH_MODEL:-}
