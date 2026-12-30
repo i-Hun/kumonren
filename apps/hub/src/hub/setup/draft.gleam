@@ -9,6 +9,7 @@ import gleam/result
 import gleam/string
 import hub/config.{type Config}
 import hub/setup/environment
+import hub/setup/media_settings
 import installation
 
 type Get =
@@ -169,6 +170,18 @@ fn changed(get: Get, wanted: Chat) -> Result(List(#(String, String)), Invalid) {
       [#("KUMONREN_TELEGRAM_TOKEN", token)]
     }
   }
+}
+
+pub fn media(
+  trusted: Get,
+  get: Get,
+  wanted: media_settings.Choice,
+) -> Result(Draft, Invalid) {
+  use values <- result.try(
+    media_settings.settings(trusted, get, wanted)
+    |> result.map_error(fn(error) { Invalid(error.setting) }),
+  )
+  valid(get, values)
 }
 
 fn filled(value: String, name: String) -> Result(String, Invalid) {

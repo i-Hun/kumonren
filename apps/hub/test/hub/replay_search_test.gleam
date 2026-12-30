@@ -55,7 +55,7 @@ pub fn new_large_openings_require_the_discovery_marker_test() -> Nil {
   let assert #([opening, ..], _) = examples.fixture(examples.Success)
   let write = fn(fields) {
     let assert "v1:" <> body = opening_with(opening, 65, fields).replay
-    json.parse(body, input.metadata("synthetic-model", "personal", []))
+    json.parse(body, input.metadata("synthetic-model", "personal", [], []))
   }
   let assert Error(_) = write("")
   let assert Ok(_) = write(discovery)

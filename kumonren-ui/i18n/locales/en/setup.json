@@ -1,6 +1,6 @@
 {
   "setup": {
-    "title": "Model and chat",
+    "title": "Model, chat and voice",
     "teamTitle": "Team setup",
     "teamIntro": "Manage these settings in the deployment. This page shows what the setup wizard did not check.",
     "chatSkipped": "Chat was skipped.",
@@ -10,6 +10,14 @@
     "notHere": "This installation is not set up here.",
     "modelSection": "Model",
     "chatSection": "Chat (optional)",
+    "transcriptionSection": "Transcription (optional)",
+    "speechSection": "Speech (optional)",
+    "noMedia": "Off",
+    "mediaHelp": "Choose OpenAI or an endpoint approved by your operator.",
+    "voice": "Voice",
+    "transcriptionPrice": "Price per minute (millionths of a dollar)",
+    "speechPrice": "Price per million characters (millionths of a dollar)",
+    "saveMedia": "Save provider",
     "provider": "Provider",
     "otherProvider": "Other OpenAI-compatible",
     "url": "Address (URL)",

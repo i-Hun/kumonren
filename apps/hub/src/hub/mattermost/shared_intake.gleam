@@ -5,6 +5,7 @@ import audit
 import gleam/bool
 import gleam/option.{None, Some}
 import gleam/result
+import gleam/string
 import hub/access_record
 import hub/context.{type Context, type Mattermost}
 import hub/mattermost/log
@@ -37,6 +38,17 @@ pub fn handle(
   bot: Mattermost,
   mention: Mention,
 ) -> Result(Nil, log.Postponed) {
+  handle_with(context, bot, mention, fn(_, _) { None })
+}
+
+/// Only the Mattermost channel poller gives this a voice action. It is chosen
+/// and run after the same written-post authorization and replay checks.
+pub fn handle_with(
+  context: Context,
+  bot: Mattermost,
+  mention: Mention,
+  command: fn(Mention, Recipient) -> option.Option(fn() -> Nil),
+) -> Result(Nil, log.Postponed) {
   use before <- result.try(
     mattermost.is_handled(bot.store, mention.id) |> log.failed("a post"),
   )
@@ -46,7 +58,7 @@ pub fn handle(
   )
   case open {
     Some(open) if mention.written_ms >= open.since_ms ->
-      linked(context, bot, mention)
+      linked(context, bot, mention, command)
     Some(_) | None -> Ok(Nil)
   }
 }
@@ -55,6 +67,7 @@ fn linked(
   context: Context,
   bot: Mattermost,
   mention: Mention,
+  command: fn(Mention, Recipient) -> option.Option(fn() -> Nil),
 ) -> Result(Nil, log.Postponed) {
   use human <- result.try(mention.human())
   use <- bool.guard(!human, Ok(Nil))
@@ -75,9 +88,16 @@ fn linked(
       )
     Some(person) -> {
       let person = recipient.of(context.database, person)
-      use allowed <- result.try(may(context, person))
+      use allowed <- result.try(may_start(context, person.id))
       case allowed {
-        True -> asked(context, bot, mention, person)
+        True ->
+          case command(mention, person) {
+            None -> asked(context, bot, mention, person)
+            Some(run) -> {
+              use _ <- result.map(mark(bot, mention))
+              run()
+            }
+          }
         False ->
           turn_away(
             context,
@@ -92,12 +112,15 @@ fn linked(
 }
 
 /// Whether a linked person may start now, without disclosing the reason.
-fn may(context: Context, person: Recipient) -> Result(Bool, log.Postponed) {
+pub fn may_start(
+  context: Context,
+  person: String,
+) -> Result(Bool, log.Postponed) {
   use active <- result.try(
-    context.is_active(person.id) |> log.failed("whether a person is active"),
+    context.is_active(person) |> log.failed("whether a person is active"),
   )
   use <- bool.guard(!active, Ok(False))
-  case context.may_start(person.id) {
+  case context.may_start(person) {
     Ok(people.MayStart) -> Ok(True)
     Ok(people.AskAgain) -> Error(log.Waiting)
     Ok(people.NoAnswer(..))
@@ -154,7 +177,12 @@ fn accept(
   mention: Mention,
   person: Recipient,
 ) -> Result(Nil, log.Postponed) {
-  use session_id <- result.try(conversation(context, mention, person))
+  use session_id <- result.try(open_thread(
+    context,
+    mention.room,
+    mention.root,
+    person.id,
+  ))
   let key = "mm-" <> mention.id
   // A post accepted before keeps its message: the thread may have grown since.
   use earlier <- result.try(
@@ -194,25 +222,25 @@ fn accept(
 
 /// The conversation of this sender in this thread. It is marked as shared
 /// before it exists, so it never takes a message as an ordinary one.
-fn conversation(
+pub fn open_thread(
   context: Context,
-  mention: Mention,
-  person: Recipient,
+  room: String,
+  root: String,
+  person: String,
 ) -> Result(String, log.Postponed) {
+  let id = message_intake.new_turn_id()
+  let id = case string.starts_with(root, "call-") {
+    True -> "call-" <> id
+    False -> id
+  }
   use session_id <- result.try(
-    rooms.thread(
-      context.database,
-      mention.room,
-      mention.root,
-      person.id,
-      message_intake.new_turn_id(),
-    )
+    rooms.thread(context.database, room, root, person, id)
     |> log.failed("a thread"),
   )
   let found =
-    context.conversations.open(person.id, "thread-" <> session_id, session_id)
+    context.conversations.open(person, "thread-" <> session_id, session_id)
   use _ <- result.try(
-    access_record.conversation(context, person.id, found)
+    access_record.conversation(context, person, found)
     |> log.failed("the access to the conversation"),
   )
   use opened <- result.try(found |> log.failed("the conversation"))
@@ -244,13 +272,15 @@ fn settle(
   reply: String,
 ) -> Result(Nil, log.Postponed) {
   let address = mention.address
-  use Nil <- result.map(
-    mattermost.handled(bot.store, mention.id, address, mention.sender)
-    |> log.failed("a post"),
-  )
+  use Nil <- result.map(mark(bot, mention))
   let _ =
     bot.api.send(address, reply, [])
     |> result.map_error(mattermost.api_failure_to_string)
     |> log.failed("a reply")
   Nil
+}
+
+fn mark(bot: Mattermost, mention: Mention) -> Result(Nil, log.Postponed) {
+  mattermost.handled(bot.store, mention.id, mention.address, mention.sender)
+  |> log.failed("a post")
 }

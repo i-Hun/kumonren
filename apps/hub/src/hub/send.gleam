@@ -96,7 +96,7 @@ pub fn handle(request: Request, context: Context, turn_id: String) -> Response {
       let granted = list.contains(grant.tools, name)
       // The one tool of a shared thread; nothing else of it goes further.
       use <- bool.lazy_guard(grant.agent == shared_grant.agent, fn() {
-        case granted && name == shared_thread.create_card {
+        case granted && name == shared_grant.create_card {
           True -> {
             use <- holding(context, grant)
             shared_thread.run_card(context, grant, arguments)

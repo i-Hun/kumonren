@@ -3,3 +3,6 @@
 
 /// Every route of a turn token refuses this agent unless it says otherwise.
 pub const agent = "shared"
+
+/// The only tool a shared turn may be granted.
+pub const create_card = "create_card"

@@ -23,12 +23,17 @@ const model = {
   budget_micro: 20000000,
   turn_limit_micro: 2000000,
 }
+const mediaOff = { url: '', model: '', voice: '', price: 0, key_set: false }
 const setup = {
   connected: false,
   revision: 0,
   live: true,
   model,
   key_set: true,
+  chat: { kind: 'none', url: '', token_set: false },
+  media_urls: ['https://api.openai.com/v1'],
+  speech: mediaOff,
+  transcription: mediaOff,
   chats: [] as { kind: string; url: string; token_set: boolean }[],
 }
 const agents = {
@@ -371,27 +376,5 @@ describe('replacing an unsupported chat', () => {
     await flushPromises()
 
     expect(hub.to('PUT', '/api/v1/setup/chat')).toHaveLength(0)
-  })
-})
-
-describe('several chats', () => {
-  const set = (kind: string) => ({ kind, url: '', token_set: true })
-  const both = { ...setup, chats: [set('mattermost'), set('telegram')] }
-
-  it('shows the chats that work and turns off only the chosen one', async () => {
-    const { page, hub } = await open(Setup, {
-      'GET /api/v1/setup': [json(both)],
-      'PUT /api/v1/setup/chat': [json({ revision: 1 }, 202)],
-    })
-    const form = page.get('form[data-test="chat"]')
-    expect(form.text()).toContain('Connected: Mattermost, Telegram.')
-    form.getComponent({ name: 'USelect' }).vm.$emit('update:modelValue', 'telegram')
-    await nextTick()
-    const off = form.findAll('button').find((button) => button.text() === 'Turn this chat off')
-    await off!.trigger('click')
-    await flushPromises()
-    expect(hub.to('PUT', '/api/v1/setup/chat').map(({ body }) => body)).toEqual([
-      { kind: 'telegram', off: true },
-    ])
   })
 })

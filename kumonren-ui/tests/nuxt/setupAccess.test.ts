@@ -24,8 +24,65 @@ const setup = {
   live: true,
   model,
   key_set: true,
+  chat: { kind: 'mattermost', url: 'https://chat.example', token_set: true },
+  media_urls: ['https://api.openai.com/v1'],
+  speech: { url: '', model: '', voice: '', price: 0, key_set: false },
+  transcription: { url: '', model: '', voice: '', price: 0, key_set: false },
   chats: [{ kind: 'mattermost', url: 'https://chat.example', token_set: true }],
 }
+
+it('switches a speech provider without showing or reusing the previous key', async () => {
+  const url = 'https://voice.example/v1'
+  let current = {
+    ...setup,
+    media_urls: [...setup.media_urls, url],
+    speech: { url: setup.media_urls[0]!, model: 'old', voice: 'default', price: 80, key_set: true },
+  }
+  const hub = hubStandIn({
+    'GET /api/v1/me': [me('key-1')],
+    'GET /api/v1/setup': [() => json(current)()],
+    'PUT /api/v1/setup/media': [
+      () => {
+        current = { ...current, speech: { ...current.speech, url }, revision: 1 }
+        return json({ revision: 1 }, 202)()
+      },
+    ],
+  })
+  vi.stubGlobal('fetch', hub.fetch)
+  await useSessionStore().load()
+  const page = await mountSuspended(Setup)
+  onTestFinished(() => page.unmount())
+  await flushPromises()
+
+  const form = page.get('form[data-test="speech"]')
+  const key = form.get<HTMLInputElement>('input[type="password"]')
+  const save = form.get<HTMLButtonElement>('button[type="submit"]')
+  expect(key.element.value).toBe('')
+  form.getComponent({ name: 'USelect' }).vm.$emit('update:modelValue', url)
+  await nextTick()
+  expect(save.element.disabled).toBe(true)
+  await key.setValue('fresh-key')
+  expect(save.element.disabled).toBe(false)
+  await form.trigger('submit')
+  await flushPromises()
+  expect(hub.to('PUT', '/api/v1/setup/media').map(({ body }) => body)).toEqual([
+    {
+      service: 'speech',
+      enabled: true,
+      url,
+      model: 'old',
+      voice: 'default',
+      price: 80,
+      key: 'fresh-key',
+    },
+  ])
+  await vi.waitFor(() => expect(page.text()).toContain('The new settings are in effect'), 5000)
+  expect(page.get('form[data-test="speech"] input[type="password"]').element).toHaveProperty(
+    'value',
+    '',
+  )
+})
+
 const drafts = {
   model: 'unsaved-model',
   key: 'unsaved-provider-key',
