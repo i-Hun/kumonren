@@ -25,7 +25,7 @@ For when company sign-in does not work: the provider is away, its settings are w
    It also ends when an administrator signs in with the company. Its sessions end at once and for good. `on` and `off` need the company sign-in set, working or not.
 4. If others saw the token, [change it](operator.md#commands-and-settings) and restart the hub.
 
-Only `emergency on` opens the account. A local administrator left from before the company sign-in loses their roles when the hub starts, and before the token or a key of theirs is accepted.
+Only `emergency on` opens the account. Roles that the local user holds from before the company sign-in, in the company or in teams, go when the hub starts, and before the token or a key of theirs is accepted.
 
 The hub has to run and reach its database. If it does not start, correct the setting that its log names.
 

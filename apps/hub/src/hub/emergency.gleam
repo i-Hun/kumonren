@@ -18,6 +18,7 @@ import people
 import person_sessions
 import pog
 import rights
+import storage
 
 /// Who is written in the record of the rights.
 const installation = "installation"
@@ -91,18 +92,43 @@ fn end(database: pog.Connection) -> Result(Nil, Failure) {
   |> result.map_error(fn(failure) { Sessions(failure.detail) })
 }
 
-/// An administrator from before the company sign-in loses their roles. One that
-/// `emergency on` gave stays.
+/// Roles from before the company sign-in go, in teams too. Under a grant of
+/// `emergency on` the local user keeps what they hold.
 pub fn withdraw_left_over(
   database: pog.Connection,
 ) -> Result(Nil, rights.Refusal) {
-  let store = rights.postgres(database)
   let local = people.local_user.id
-  use administrator <- result.try(person_answers.is_administrator(store, local))
   use found <- result.try(grant(database))
-  use <- bool.guard(!administrator || found != None, Ok(Nil))
-  rights.remove_person(store, member: local, by: installation)
-  |> result.replace(Nil)
+  use <- bool.guard(found != None, Ok(Nil))
+  use scopes <- result.try(rights.scopes(
+    rights.postgres(database),
+    person: local,
+    action: rights.Write,
+  ))
+  use <- bool.guard(scopes == ["personal/" <> local], Ok(Nil))
+  withdraw_ungranted(database)
+}
+
+/// `emergency on` may commit after the look above, so the grant is asked again
+/// under the company lock, which every change of a role holds.
+fn withdraw_ungranted(database: pog.Connection) -> Result(Nil, rights.Refusal) {
+  let local = people.local_user.id
+  use transaction <- storage.transaction(database, on_failure: fn(_) {
+    rights.TryAgain
+  })
+  use Nil <- result.try(rights.check_locked(
+    transaction,
+    person: local,
+    action: rights.Use,
+    scope: "personal/" <> local,
+  ))
+  use found <- result.try(grant(transaction))
+  use <- bool.guard(found != None, Ok(Nil))
+  rights.remove_person(
+    rights.in_transaction(transaction),
+    member: local,
+    by: installation,
+  )
 }
 
 /// The number of the change by which `emergency on` gave the local user the
