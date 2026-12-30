@@ -11,7 +11,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The model and chat of a personal installation. Secrets are never returned. */
+        /** The model, chat and voice services of a personal installation. Secrets are never returned. */
         get: {
             parameters: {
                 query?: never;
@@ -50,6 +50,9 @@ export interface paths {
                                 url: string;
                                 token_set: boolean;
                             };
+                            media_urls: string[];
+                            speech: components["schemas"]["MediaSetup"];
+                            transcription: components["schemas"]["MediaSetup"];
                         };
                     };
                 };
@@ -363,6 +366,99 @@ export interface paths {
                         token?: string;
                         app_token?: string;
                         bot_token?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Stored; the hub restarts to apply it. Read the setup until live is true at this revision or later. */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            revision: number;
+                        };
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                /** @description not_available: not a personal installation with setup in the web UI, or not its administrator. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_available";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body: the JSON does not have the expected shape; invalid: the named setting. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body";
+                        } | {
+                            /** @enum {string} */
+                            error: "invalid";
+                            field: string;
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/setup/media": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Choose an approved OpenAI-compatible provider for speech or transcription, or turn that service off. An omitted key stays only for an unchanged URL. Speech also needs a voice. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        service: "speech" | "transcription";
+                        /** @enum {boolean} */
+                        enabled: false;
+                    } | {
+                        /** @enum {string} */
+                        service: "speech" | "transcription";
+                        /** @enum {boolean} */
+                        enabled: true;
+                        url: string;
+                        model: string;
+                        /** @description Microdollars per minute for transcription, per million characters for speech. */
+                        price: number;
+                        voice?: string;
+                        key?: string;
                     };
                 };
             };
@@ -17582,6 +17678,13 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        MediaSetup: {
+            url: string;
+            model: string;
+            voice: string;
+            price: number;
+            key_set: boolean;
+        };
         /**
          * @description The initial team mark is users.
          * @enum {string}

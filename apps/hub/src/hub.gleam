@@ -325,12 +325,7 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
           None -> tree
         }
       }
-      let second_surface = fn(tree) {
-        case context.mattermost {
-          Some(_) -> supervisor.add(tree, poller.supervised(context))
-          None -> tree
-        }
-      }
+      let second_surface = poller.second_surface(context, config.mattermost)
       let traces = fn(tree) {
         case config.traces {
           Some(settings) ->
