@@ -1,6 +1,4 @@
-//// The triggers of a person in the public API: make one, see them
-//// and their runs, pause, resume and remove. Each belongs to the person who
-//// made it, and nobody else sees it.
+//// A person's triggers and runs. Only that person can see or manage them.
 
 import audit
 import gleam/bool
@@ -17,6 +15,7 @@ import hub/keys_api
 import hub/record
 import hub/reply
 import hub/run_delivery
+import hub/team_scope
 import hub/trigger_body
 import hub/trigger_loop
 import people.{type Person}
@@ -27,15 +26,28 @@ import triggers
 import wisp.{type Request, type Response}
 
 pub fn index(
-  _request: Request,
+  request: Request,
   context: Context,
   person: Person,
-  _values: List(String),
+  _: List(String),
 ) -> Response {
+  case wisp.get_query(request) |> list.key_find("team") {
+    Ok(team) -> {
+      use _ <- team_scope.require(context, person, team)
+      listed(context, person, Some(team))
+    }
+    Error(Nil) -> listed(context, person, None)
+  }
+}
+
+fn listed(context: Context, person: Person, team: Option(String)) -> Response {
   let answer = {
     use away <- result.try(keys_api.works_while_away(context, person))
     use found <- result.map(
-      triggers.of_person(context.database, person.id)
+      case team {
+        None -> triggers.of_person(context.database, person.id)
+        Some(team) -> triggers.of_team(context.database, person.id, team)
+      }
       |> result.map_error(key_answers.not_stored),
     )
     reply.ok(
@@ -101,8 +113,7 @@ pub fn create(
   }
 }
 
-/// The id, and for events where to send them and the secret, which only this
-/// answer holds.
+/// For events, only creation returns the secret and destination.
 fn made_view(
   context: Context,
   id: String,
@@ -153,7 +164,6 @@ fn may_report(
   })
 }
 
-/// A script runs in a sandbox.
 fn has_sandbox(
   context: Context,
   script: Option(String),
@@ -200,7 +210,6 @@ fn not_created(reason: triggers.NotCreated) -> Response {
   }
 }
 
-/// A repeat changes nothing.
 pub fn remove(
   _request: Request,
   context: Context,

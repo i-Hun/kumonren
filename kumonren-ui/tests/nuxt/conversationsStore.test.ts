@@ -136,6 +136,61 @@ describe('the conversations', () => {
     await vi.waitFor(() => expect(names()).toEqual([to.name, 'one']))
   })
 
+  it.each([
+    { status: 'unknown', response: refused('try_again', 503), reuse: true },
+    { status: 'confirmed', response: json({ name: 'branch' }, 201), reuse: false },
+    { status: 'refused', response: refused('branch_unavailable', 409), reuse: false },
+  ])('handles a $status branch on a team switch', async ({ response, reuse }) => {
+    const first = later()
+    const branch = '/api/v1/teams/ops/sessions/one/branch'
+    const { conversations, hub, names } = start({
+      [list]: [page([listed('one', { team: 'ops' })]), page([listed('two', { team: 'qa' })])],
+      [`POST ${branch}`]: [first.answer, refused('try_again', 503)],
+    })
+    const address = { team: 'ops', name: 'one' }
+    const point = { from: 'assistant', sequence: 1 } as const
+    await conversations.load('ops')
+    const pending = conversations.branch(address, point)
+    await conversations.load('qa')
+    first.give(response)
+    await pending
+
+    expect(names()).toEqual(['two'])
+    await conversations.branch(address, point)
+
+    const keys = hub.to('POST', branch).map(({ headers }) => headers.get('idempotency-key'))
+    expect(keys).toEqual([expect.any(String), expect.any(String)])
+    expect(keys[0] === keys[1]).toBe(reuse)
+    expect(hub.to('GET', path).map(({ query }) => query.team)).toEqual(['ops', 'qa'])
+  })
+
+  it('does not share branch keys with another person or clear their retry on a late answer', async () => {
+    const first = later()
+    const branch = `${path}/one/branch`
+    const { conversations, hub, session } = start({
+      'GET /api/v1/me': [
+        json({ person: signedIn.person, form_key: signedIn.formKey }),
+        json({ person: { id: 'bob', name: 'Bob' }, form_key: 'key-2' }),
+      ],
+      [`POST ${branch}`]: [first.answer, refused('try_again', 503), refused('try_again', 503)],
+    })
+    const address = { team: null, name: 'one' }
+    const point = { from: 'user', sequence: 1 } as const
+    await session.load()
+    const pending = conversations.branch(address, point)
+    await session.load()
+    await conversations.branch(address, point)
+    first.give(json({ name: 'branch' }, 201))
+    await pending
+    await conversations.branch(address, point)
+
+    const keys = hub.to('POST', branch).map(({ headers }) => headers.get('idempotency-key'))
+    expect(keys).toEqual([expect.any(String), expect.any(String), expect.any(String)])
+    expect(keys[0]).not.toBe(keys[1])
+    expect(keys[2]).toBe(keys[1])
+    expect(hub.to('GET', path)).toHaveLength(0)
+  })
+
   it('take a new title as the hub stored it, with the form key', async () => {
     const team = listed('one', { team: 'ops' })
     const { conversations, hub } = start({

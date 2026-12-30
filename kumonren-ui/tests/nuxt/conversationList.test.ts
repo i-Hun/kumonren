@@ -116,6 +116,42 @@ describe('the list of conversations', () => {
     expect(shown.find('img, b').exists()).toBe(false)
   })
 
+  it('links only to the conversations of the selected team while another reading is pending', async () => {
+    const old = listed('work', { team: 'ops', title: 'Operations work' })
+    const current = listed('work', { team: 'design', title: 'Design work' })
+    const delayed = Promise.withResolvers<Response>()
+    const hub = start({
+      [list]: [page([old]), () => delayed.promise, page([current])],
+    })
+    const conversations = useConversationsStore()
+
+    await conversations.load('ops')
+    const shown = await mountSuspended(ConversationList, { props: { team: 'ops' } })
+    expect(shown.get('a').text()).toContain(old.title)
+    expect(shown.get('a').attributes('href')).toMatch(/\/teams\/ops\/conversations\/c\/work$/)
+
+    const earlier = conversations.refresh('ops')
+    await vi.waitFor(() => expect(hub.to('GET', '/api/v1/sessions')).toHaveLength(2))
+    const later = conversations.load('design')
+    await shown.setProps({ team: 'design' })
+    expect(shown.text()).not.toContain(old.title)
+    await later
+    await flushPromises()
+    expect(shown.get('a').text()).toContain(current.title)
+    expect(shown.get('a').attributes('href')).toMatch(/\/teams\/design\/conversations\/c\/work$/)
+
+    delayed.resolve(page([old])())
+    await earlier
+    await flushPromises()
+    expect(shown.text()).not.toContain(old.title)
+    expect(shown.get('a').text()).toContain(current.title)
+    expect(hub.to('GET', '/api/v1/sessions').map((request) => request.query)).toEqual([
+      { team: 'ops' },
+      { team: 'ops' },
+      { team: 'design' },
+    ])
+  })
+
   it('says that it is being read, and that there is nothing', async () => {
     let answer = (_: Response) => {}
     start({ [list]: [() => new Promise((resolve) => (answer = resolve))] })

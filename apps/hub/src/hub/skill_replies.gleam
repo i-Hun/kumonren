@@ -7,6 +7,8 @@ import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import gleam/time/calendar
+import gleam/time/timestamp.{type Timestamp}
 import hub/reply
 import hub/skills.{type Address, type Stop, Address, MergeChanged, Rights, Skill}
 import registry
@@ -67,6 +69,63 @@ pub fn finding_json(finding: skill_hub.Finding) -> Json {
     #("code", json.string(finding.code)),
     #("detail", json.string(finding.detail)),
   ])
+}
+
+pub fn found_json(found: skill_hub.Found) -> Json {
+  json.object([
+    #("scope", json.string(found.scope)),
+    #("name", json.string(found.name)),
+    #("description", json.string(found.description)),
+    #("version", json.int(found.version)),
+    #("sha256", json.string(found.sha256)),
+    #("agent", json.bool(found.agent)),
+  ])
+}
+
+pub fn written_json(
+  written: #(registry.Record, registry.Version, Bool),
+) -> Json {
+  let #(record, version, agent) = written
+  json.object([
+    #("scope", json.string(record.scope)),
+    #("name", json.string(record.name)),
+    #("version", json.int(version.number)),
+    #("state", json.string(state_name(version.state))),
+    #("agent", json.bool(agent)),
+  ])
+}
+
+pub fn version_json(version: registry.Version) -> Json {
+  json.object([
+    #("version", json.int(version.number)),
+    #("state", json.string(state_name(version.state))),
+    #("sha256", json.string(version.sha256)),
+    #("author", json.string(version.author)),
+    #("changed_by", json.string(version.changed_by)),
+    #("changed_at", time_json(version.changed_at)),
+  ])
+}
+
+pub fn move_json(move: registry.Move) -> Json {
+  json.object([
+    #("move", json.int(move.number)),
+    #("version", json.int(move.version)),
+    #("moved_by", json.string(move.moved_by)),
+    #("moved_at", time_json(move.moved_at)),
+  ])
+}
+
+fn time_json(time: Timestamp) -> Json {
+  json.string(timestamp.to_rfc3339(time, calendar.utc_offset))
+}
+
+fn state_name(state: registry.State) -> String {
+  case state {
+    registry.Draft -> "draft"
+    registry.InReview -> "in_review"
+    registry.Published -> "published"
+    registry.Rejected -> "rejected"
+  }
 }
 
 /// The fields, or a refusal about a skill.

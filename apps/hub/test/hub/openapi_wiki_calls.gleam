@@ -3,6 +3,7 @@
 import exception
 import gleam/dynamic/decode
 import gleam/http.{type Method, Delete, Get, Post, Put}
+import gleam/http/request as http_request
 import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{None, Some}
@@ -352,6 +353,7 @@ fn read(of: Operation, pages: Pages) -> Nil {
   openapi_calls.covered(of, [
     shown,
     ask(pages, of, 404, call(Get, "pages/" <> support.fresh("wiki"))),
+    ask(pages, of, 404, with_unknown_team(request)),
     ..failures(of, pages, request)
   ])
 }
@@ -374,6 +376,7 @@ fn write(of: Operation, pages: Pages) -> Nil {
         done,
         ask(pages, of, 409, request),
         ask(pages, of, 404, change(support.fresh("wiki"))),
+        ask(pages, of, 404, with_unknown_team(request)),
       ],
       bad_bodies(of, pages, request),
       changing(of, pages, request),
@@ -395,5 +398,10 @@ fn delete(of: Operation, pages: Pages) -> Nil {
     )
   let done = ask(pages, of, 204, request)
   let gone = ask(pages, of, 404, request)
-  openapi_calls.covered(of, [done, gone, forbidden, ..failed])
+  let unknown = ask(pages, of, 404, with_unknown_team(request))
+  openapi_calls.covered(of, [done, gone, unknown, forbidden, ..failed])
+}
+
+fn with_unknown_team(request: Request) -> Request {
+  http_request.set_query(request, [#("team", support.fresh("missing"))])
 }
