@@ -195,7 +195,9 @@ fn erase_person(
   person_id: String,
   by: audit.Actor,
 ) -> Result(Int, Failure) {
-  use Nil <- result.try(stored(trigger_erasure.of_person(database, person_id)))
+  use Nil <- result.try(
+    stored(person_content.stop_automation(database, person_id)),
+  )
   use there <- result.try(stored(person_conversations.of(database, person_id)))
   use erased <- result.try(each(database, turns, there, by))
   use copies <- result.try(
