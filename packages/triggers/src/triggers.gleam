@@ -335,7 +335,6 @@ pub const refuse_if_due = runs.refuse_if_due
 /// As `refuse_if_due`, also pausing its trigger when the decision wins.
 pub const pause_if_due = manage.pause_if_due
 
-/// Says what became of the message of a run.
 pub fn deliver(
   database: pog.Connection,
   trigger_id trigger_id: String,
@@ -368,7 +367,6 @@ pub const bind = runs.bind
 /// The request key of one run, also on a repeated send.
 pub const message_key = runs.message_key
 
-/// Each run's request (key and text) with its script.
 pub const scripts = runs.scripts
 
 /// The newest runs of a trigger of this person.
