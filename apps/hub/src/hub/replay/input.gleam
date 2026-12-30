@@ -164,8 +164,16 @@ fn opening(purpose: Purpose) -> Decoder(Input) {
           )
           case version, purpose {
             None, StoredFacts -> exact(8, value)
-            Some("v1"), _ -> exact(9, value)
-            _, _ -> decode.failure(Record, "a supported tool search version")
+            Some("v1"), StoredFacts
+            | Some("v1"), Replayable
+            | Some("v1"), Claimed(..)
+            -> exact(9, value)
+            None, Replayable
+            | None, Claimed(..)
+            | Some(_), StoredFacts
+            | Some(_), Replayable
+            | Some(_), Claimed(..)
+            -> decode.failure(Record, "a supported tool search version")
           }
         }
       }
@@ -186,7 +194,7 @@ fn opening_profile(purpose: Purpose) -> Decoder(String) {
       }
     Claimed(agent, _) if profile != agent ->
       decode.failure(profile, "the claimed profile")
-    _ -> decode.success(profile)
+    Claimed(..) | StoredFacts | Replayable -> decode.success(profile)
   }
 }
 

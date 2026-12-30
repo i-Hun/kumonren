@@ -219,7 +219,8 @@ pub fn without_sandbox(turn: Turn) -> Guidance {
     // The Hub supplies the instructions and the only tools for this turn.
     Some(hub_client.WrittenAgent(shared: True, instructions:, ..)) ->
       Guidance(prompt: instructions, tools: [])
-    _ -> ordinary_without_sandbox(turn)
+    Some(hub_client.WrittenAgent(shared: False, ..)) | None ->
+      ordinary_without_sandbox(turn)
   }
 }
 
