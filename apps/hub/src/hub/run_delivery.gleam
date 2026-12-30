@@ -68,27 +68,29 @@ pub type NotKept {
   NotKept
 }
 
-/// Has the result of the message `sequence` of this session sent to the chat,
-/// and says what became of that so far: none when the trigger keeps its results.
+/// Queues the chat result in the same transaction as inbox admission. The
+/// poller sends it later, after the message and run have both committed.
 pub fn start(
-  context: Context,
+  transaction: pog.Connection,
   waiting: triggers.Waiting,
   session_id: String,
   sequence: Int,
+  chat_enabled chat_enabled: Bool,
 ) -> Result(Option(triggers.Delivery), NotKept) {
-  case waiting.report == triggers.kept, context.mattermost {
+  case waiting.report == triggers.kept, chat_enabled {
     True, _ -> Ok(None)
-    False, None -> Ok(Some(triggers.Failed("no_chat")))
-    False, Some(bot) -> {
+    False, False -> Ok(Some(triggers.Failed("no_chat")))
+    False, True -> {
+      let store = mattermost.postgres(transaction)
       use chat <- result.try(
-        mattermost.chat_of(bot.store, waiting.person_id)
+        mattermost.chat_of(store, waiting.person_id)
         |> result.replace_error(NotKept),
       )
       case chat {
         None -> Ok(Some(triggers.Failed("chat_not_linked")))
         Some(#(account, channel)) ->
           mattermost.accepted(
-            bot.store,
+            store,
             prefix <> waiting.trigger_id <> "-" <> int.to_string(waiting.slot),
             channel,
             account,

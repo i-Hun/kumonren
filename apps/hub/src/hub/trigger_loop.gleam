@@ -92,29 +92,49 @@ fn report(failed: String, outcome: Result(a, storage.Failure)) -> Nil {
 
 fn run(context: Context, waiting: Waiting) -> Nil {
   case send(context, waiting) {
-    Ok(#(name, delivery)) ->
-      end(context, waiting, triggers.Sent(name), delivery, pause: False)
+    Ok(Nil) -> record_outcome(context, waiting, audit.Allowed)
     Error(Later) if waiting.late_seconds <= gives_up_after_seconds -> Nil
-    Error(Later) ->
-      end(context, waiting, triggers.Refused("no_answer"), None, pause: False)
-    Error(Never(code)) ->
-      end(context, waiting, triggers.Refused(code), None, pause: False)
-    Error(Paused(code)) ->
-      end(context, waiting, triggers.Refused(code), None, pause: True)
+    Error(Later) -> refuse(context, waiting, "no_answer", pause: False)
+    Error(Never(code)) -> refuse(context, waiting, code, pause: False)
+    Error(Paused(code)) -> refuse(context, waiting, code, pause: True)
   }
 }
 
-fn end(
+fn refuse(
   context: Context,
   waiting: Waiting,
-  outcome: triggers.Outcome,
-  delivery: Option(triggers.Delivery),
+  code: String,
   pause pause: Bool,
 ) -> Nil {
-  let decision = case outcome {
-    triggers.Sent(_) -> audit.Allowed
-    triggers.Refused(_) -> audit.Denied
+  let ended = case pause {
+    True ->
+      triggers.pause_if_due(
+        context.database,
+        waiting.person_id,
+        waiting.trigger_id,
+        waiting.slot,
+        code,
+      )
+    False ->
+      triggers.refuse_if_due(
+        context.database,
+        waiting.trigger_id,
+        waiting.slot,
+        code,
+      )
   }
+  case ended {
+    Ok(True) -> record_outcome(context, waiting, audit.Denied)
+    Ok(False) -> Nil
+    Error(_) as failure -> report("run not ended", failure)
+  }
+}
+
+fn record_outcome(
+  context: Context,
+  waiting: Waiting,
+  decision: audit.Outcome,
+) -> Nil {
   record.keep(
     context,
     record.action(
@@ -125,27 +145,10 @@ fn end(
       decision,
     ),
   )
-  let ended = case outcome {
-    triggers.Refused(code) if pause ->
-      triggers.pause_after_refusal(
-        context.database,
-        waiting.person_id,
-        waiting.trigger_id,
-        waiting.slot,
-        code,
-      )
-    triggers.Sent(_) | triggers.Refused(_) ->
-      triggers.end(context.database, waiting, outcome, delivery)
-  }
-  report("run not ended", ended)
 }
 
-/// Sends the message of the run and returns the name of its conversation, and
-/// what became of its way to the chat so far.
-fn send(
-  context: Context,
-  waiting: Waiting,
-) -> Result(#(String, Option(triggers.Delivery)), Stays) {
+/// Stores the run's inbox entry, history and optional chat outbox together.
+fn send(context: Context, waiting: Waiting) -> Result(Nil, Stays) {
   use Nil <- result.try(may_start(context, waiting.person_id))
   use Nil <- result.try(may_use(context, waiting.person_id, waiting.team))
   let name = case waiting.conversation {
@@ -167,49 +170,37 @@ fn send(
   })
   use session_id <- result.try(conversation(context, waiting, name))
   let message = message(waiting)
-  use Nil <- result.try(case waiting.script {
-    None -> Ok(Nil)
-    Some(_) ->
-      triggers.bind(
-        context.database,
-        waiting.trigger_id,
-        waiting.slot,
-        session_id,
-        message,
-      )
-      |> result.replace_error(Later)
-  })
   let key = triggers.message_key(waiting.trigger_id, waiting.slot)
   let scheduled = message_intake.Scheduled(waiting.trigger_id, waiting.slot)
-  use receipt <- result.try(
-    context.accept_with_choice(
-      session_id,
-      key,
-      message,
-      sandbox_name,
-      message_intake.Automation(scheduled),
-    )
-    |> result.map_error(not_accepted),
-  )
-  use Nil <- result.try(case receipt {
-    sessions.Accepted(_) -> Ok(Nil)
-    sessions.Replayed(sequence) -> {
-      // The person may have cancelled the message after the first sender died.
-      use entries <- result.try(
-        sessions.read_session(context.turns, session_id:)
-        |> result.replace_error(Later),
+  let accept = fn(tx, sequence) {
+    use Nil <- result.try(case waiting.script {
+      None -> Ok(Nil)
+      Some(_) ->
+        triggers.bind(tx, waiting.trigger_id, waiting.slot, session_id, message)
+        |> result.map_error(message_intake.failed)
+    })
+    use delivery <- result.try(
+      run_delivery.start(
+        tx,
+        waiting,
+        session_id,
+        sequence,
+        chat_enabled: context.mattermost != None,
       )
-      case list.find(entries, fn(entry) { entry.sequence == sequence }) {
-        Ok(entry) if entry.correction == Some(sessions.Cancelled) ->
-          Error(Never("message_cancelled"))
-        Ok(_) -> Ok(Nil)
-        Error(Nil) -> Error(Never("conversation_gone"))
-      }
-    }
-  })
-  run_delivery.start(context, waiting, session_id, receipt.sequence)
-  |> result.map(fn(delivery) { #(name, delivery) })
-  |> result.replace_error(Later)
+      |> result.replace_error(sessions.TryAgain),
+    )
+    triggers.end(tx, waiting, triggers.Sent(name), delivery)
+    |> result.map_error(message_intake.failed)
+  }
+  context.accept_with_choice(
+    session_id,
+    key,
+    message,
+    sandbox_name,
+    message_intake.Report(scheduled, accept),
+  )
+  |> result.replace(Nil)
+  |> result.map_error(not_accepted)
 }
 
 fn not_accepted(refusal: sessions.Refusal) -> Stays {

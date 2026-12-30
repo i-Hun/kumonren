@@ -8,7 +8,7 @@ import gleam/dynamic/decode
 import gleam/option.{type Option}
 import pog
 
-/// Written before the message is stored: an engine may claim its turn at once.
+/// Written with the inbox entry: an engine may claim its turn as soon as it commits.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -22,7 +22,7 @@ pub fn bind_run(
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
-  "-- Written before the message is stored: an engine may claim its turn at once.
+  "-- Written with the inbox entry: an engine may claim its turn as soon as it commits.
 update triggers.run
 set session_id = $3, message = $4
 where trigger_id = $1 and slot = $2;
@@ -429,7 +429,7 @@ pub type StillDueRow {
   StillDueRow(slot: Int)
 }
 
-/// A sender may have fetched this run before quarantine and release.
+/// Serialize admission with a pause, revision or removal that stops the run.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -444,8 +444,10 @@ pub fn still_due(
     decode.success(StillDueRow(slot:))
   }
 
-  "-- A sender may have fetched this run before quarantine and release.
-select slot from triggers.run where trigger_id = $1 and slot = $2 and state = 'due';
+  "-- Serialize admission with a pause, revision or removal that stops the run.
+select slot from triggers.run
+where trigger_id = $1 and slot = $2 and state = 'due'
+for update;
 "
   |> pog.query
   |> pog.parameter(pog.text(trigger_id))

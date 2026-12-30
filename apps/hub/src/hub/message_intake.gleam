@@ -262,6 +262,8 @@ fn check_work(
       use <- bool.guard(stopped, Error(sessions.AgentQuarantined))
       Ok(Nil)
     }
+    // The report callback records admission under this same lock. A pause or
+    // revision can then stop the run only if the inbox transaction did not win.
     Scheduled(id, slot) -> still_open(triggers.still_due(tx, id, slot))
     Wake(id) -> still_open(trigger_wakes.open_for_delivery(tx, id))
     Notice(id, origin) ->

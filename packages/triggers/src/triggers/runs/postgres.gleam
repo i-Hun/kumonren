@@ -97,7 +97,7 @@ pub fn end(
   conversation: String,
   delivery: String,
   delivery_note: String,
-) -> Result(Nil, storage.Failure) {
+) -> Result(Bool, storage.Failure) {
   storage.write(database, sql.end_run(
     _,
     trigger_id,
@@ -108,8 +108,17 @@ pub fn end(
     delivery,
     delivery_note,
   ))
-  |> result.replace(Nil)
+  |> result.map(fn(returned) { returned.count > 0 })
   |> result.map_error(storage.failure)
+}
+
+pub fn refuse_if_due(
+  database: pog.Connection,
+  trigger_id: String,
+  slot: Int,
+  reason: String,
+) -> Result(Bool, storage.Failure) {
+  end(database, trigger_id, slot, "refused", reason, "", "", "")
 }
 
 pub fn history(
@@ -195,8 +204,7 @@ pub fn message_key(trigger_id: String, slot: Int) -> String {
   "trigger-" <> trigger_id <> "-" <> int.to_string(slot)
 }
 
-/// The key identifies the run. Check the body too: binding precedes acceptance,
-/// which can refuse a key already used for a different message.
+/// Both the request key and body identify the run's inbox message.
 pub fn scripts(
   database: pog.Connection,
   session_id: String,

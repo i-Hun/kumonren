@@ -84,7 +84,14 @@ pub fn handle(
     )
     |> result.replace_error(NotSealed),
   )
-  keys.keep(sealed, seconds, entry, person) |> result.map_error(Store)
+  use saved <- result.try(
+    keys.keep(sealed, seconds, entry, server.key, person)
+    |> result.map_error(Store),
+  )
+  case saved {
+    ports.KeyKept -> Ok(Nil)
+    ports.KeyTargetChanged -> Error(NotYours)
+  }
 }
 
 fn secret_not_read(refusal: server_key.Refusal) -> Refusal {

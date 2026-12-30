@@ -9,6 +9,7 @@ import mcp_hub/catalog
 import mcp_hub/catalog_store/postgres as catalog_postgres
 import mcp_hub/decide_call/ext_mcp
 import mcp_hub/describe_tool/handler as describe
+import mcp_hub/distribution
 import mcp_hub/domain
 import mcp_hub/find_tools/handler as find
 import mcp_hub/gateway_config
@@ -143,7 +144,6 @@ pub type CallerRefusal {
 pub type Approval =
   ports.Approval
 
-/// The two values of `Approval`.
 pub const approved = ports.Approved
 
 pub const not_approved = ports.NotApproved
@@ -234,7 +234,6 @@ pub fn gateway_config(
 pub type Mode =
   catalog.Mode
 
-/// The two values of `Mode`.
 pub const allow = catalog.Allow
 
 pub const ask = catalog.Ask
@@ -242,7 +241,6 @@ pub const ask = catalog.Ask
 /// Like `ask`, and a list holds nothing beside this tool.
 pub const ask_alone = catalog.AskAlone
 
-/// Whether a person is asked about a call.
 pub const asks = catalog.asks
 
 /// The servers and their tools. One outside of the given `scopes` does not exist.
@@ -299,7 +297,6 @@ pub const hold_catalog = catalog_postgres.hold
 /// The same catalog with only these tools: `server/tool`, or `server/*` for all.
 pub const only = offered.only
 
-/// Why a catalog that `asking` gave reads no server.
 pub const modes_unread = offered.Unread
 
 /// The same catalog where a loaded function says what a call of each tool needs:
@@ -341,10 +338,16 @@ pub fn servers_of(
   |> result.map_error(catalog_error)
 }
 
-/// Whether a server can have this name.
+pub type DistributionServer =
+  distribution.Server
+
+pub type DistributionRefusal =
+  distribution.Refusal
+
+pub const distribution = distribution.operations
+
 pub const valid_server_name = catalog.valid_name
 
-/// Whether a header can carry the key of a server.
 pub const valid_header = vault.valid_header
 
 /// Puts a server into use, or its next version. `body` is JSON: `description`,
@@ -395,7 +398,6 @@ fn published(
 pub type Switch =
   catalog.Switch
 
-/// The two values of `Switch`.
 pub const on = catalog.On
 
 pub const off = catalog.Off

@@ -31,6 +31,61 @@ on conflict (name) do nothing;
   |> pog.execute(db)
 }
 
+/// A staged name is off from the first write.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn add_staged_server(
+  db: pog.Connection,
+  arg_1: String,
+  arg_2: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- A staged name is off from the first write.
+insert into mcp_hub.server (name, scope, enabled)
+values ($1, $2, false);
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Runs the `erase_scope_servers` query
+/// defined in `./src/mcp_hub/catalog_store/sql/erase_scope_servers.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn erase_scope_servers(
+  db: pog.Connection,
+  scope: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "with selected as (
+  select name from mcp_hub.server where scope = $1
+),
+shared_keys as (
+  delete from mcp_hub.server_key using selected where server_key.server = selected.name
+),
+personal_keys as (
+  delete from mcp_hub.person_key using selected where person_key.server = selected.name
+),
+people_left as (
+  delete from mcp_hub.person_left using selected where person_left.server = selected.name
+)
+delete from mcp_hub.server using selected where server.name = selected.name;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(scope))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// Include servers that may become visible by publication, switch or admission.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
@@ -129,6 +184,60 @@ order by name;
   |> pog.execute(db)
 }
 
+/// Serialize whole-catalog decisions with ordinary publications and switches.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn lock_catalog_writes(
+  db: pog.Connection,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Serialize whole-catalog decisions with ordinary publications and switches.
+lock table mcp_hub.server in share row exclusive mode;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `lock_scope_servers` query
+/// defined in `./src/mcp_hub/catalog_store/sql/lock_scope_servers.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type LockScopeServersRow {
+  LockScopeServersRow(locked_count: Int)
+}
+
+/// Hold the rows against foreign-key references while their dependents are erased.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn lock_scope_servers(
+  db: pog.Connection,
+  scope: String,
+) -> Result(pog.Returned(LockScopeServersRow), pog.QueryError) {
+  let decoder = {
+    use locked_count <- decode.field(0, decode.int)
+    decode.success(LockScopeServersRow(locked_count:))
+  }
+
+  "-- Hold the rows against foreign-key references while their dependents are erased.
+with locked as (
+  select name from mcp_hub.server where scope = $1 for update
+)
+select count(*) as locked_count from locked;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(scope))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `lock_server` query
 /// defined in `./src/mcp_hub/catalog_store/sql/lock_server.sql`.
 ///
@@ -161,6 +270,76 @@ for update;
 "
   |> pog.query
   |> pog.parameter(pog.text(name))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `server_has_keys` query
+/// defined in `./src/mcp_hub/catalog_store/sql/server_has_keys.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type ServerHasKeysRow {
+  ServerHasKeysRow(present: Bool)
+}
+
+/// Do not read the header, address or bytes of any key.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn server_has_keys(
+  db: pog.Connection,
+  server: String,
+) -> Result(pog.Returned(ServerHasKeysRow), pog.QueryError) {
+  let decoder = {
+    use present <- decode.field(0, decode.bool)
+    decode.success(ServerHasKeysRow(present:))
+  }
+
+  "-- Do not read the header, address or bytes of any key.
+select exists (
+  select 1 from mcp_hub.server_key where server = $1
+) or exists (
+  select 1 from mcp_hub.person_key where server = $1
+) as present;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(server))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `server_scope` query
+/// defined in `./src/mcp_hub/catalog_store/sql/server_scope.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type ServerScopeRow {
+  ServerScopeRow(scope: String)
+}
+
+/// Runs the `server_scope` query
+/// defined in `./src/mcp_hub/catalog_store/sql/server_scope.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn server_scope(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(ServerScopeRow), pog.QueryError) {
+  let decoder = {
+    use scope <- decode.field(0, decode.string)
+    decode.success(ServerScopeRow(scope:))
+  }
+
+  "select scope from mcp_hub.server where name = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

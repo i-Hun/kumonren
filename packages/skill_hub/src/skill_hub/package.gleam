@@ -112,6 +112,20 @@ pub fn read(
   }
 }
 
+/// One basic text skill at the root of the part that was read.
+pub fn is_plain_skill(package: Package, name: String) -> Bool {
+  let Package(skills, left_out, servers) = package
+  case skills, left_out, servers {
+    [Packaged(found, "", [File("SKILL.md", _) as file])], [], [] if found == name ->
+      check.problems(file) == []
+      && case front_matter.read_basic(file.text) {
+        Ok(card) -> card.name == name
+        Error(_) -> False
+      }
+    _, _, _ -> False
+  }
+}
+
 /// Refuses the whole package: an honest one has no such path.
 fn safe(entries: List(Entry)) -> Result(List(Entry), outside.PackageRefusal) {
   use #(entries, _) <- result.map(

@@ -55,6 +55,32 @@ pub type Check {
   Token(header: String)
 }
 
+pub fn expression(plan: Plan) -> Option(#(String, String)) {
+  case plan {
+    Cron(expression:, zone:) -> Some(#(expression, zone))
+    Once(_) | Event(..) -> None
+  }
+}
+
+pub fn checked_by(plan: Plan) -> Option(#(String, String)) {
+  case plan {
+    Event(check:, ..) ->
+      case check {
+        Standard -> Some(#("standard", "webhook-signature"))
+        Signed(header:) -> Some(#("signed", header))
+        Token(header:) -> Some(#("token", header))
+      }
+    Once(_) | Cron(..) -> None
+  }
+}
+
+pub fn narrowed_to(plan: Plan) -> Option(#(String, List(String))) {
+  case plan {
+    Event(only: Some(Only(field:, values:)), ..) -> Some(#(field, values))
+    Event(only: None, ..) | Once(_) | Cron(..) -> None
+  }
+}
+
 /// Where the result of a run goes besides its conversation.
 pub type Report {
   /// Nowhere else.
@@ -119,6 +145,14 @@ pub type Start {
   Start(at: Int, wall: Int)
 }
 
+/// The database represents the absence of a start by zero.
+pub fn start_times(start: Option(Start)) -> #(Int, Int) {
+  case start {
+    Some(start) -> #(start.at, start.wall)
+    None -> #(0, 0)
+  }
+}
+
 pub type Invalid {
   InvalidName
   InvalidPrompt
@@ -129,6 +163,20 @@ pub type Invalid {
   InvalidHeader
   InvalidScript
   InvalidFilter
+}
+
+/// The code of what is wrong with a draft.
+pub fn invalid_code(invalid: Invalid) -> String {
+  case invalid {
+    InvalidName -> "invalid_name"
+    InvalidPrompt -> "invalid_prompt"
+    InvalidExpression -> "invalid_expression"
+    UnknownZone -> "unknown_zone"
+    NeverStarts -> "never_starts"
+    InvalidHeader -> "invalid_header"
+    InvalidScript -> "invalid_script"
+    InvalidFilter -> "invalid_filter"
+  }
 }
 
 /// The expression gives no next time, or cannot be read.

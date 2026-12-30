@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "name": "daily-notes-agent",
+  "instructions": true,
+  "skills": ["daily-notes"],
+  "schedules": [
+    {
+      "name": "weekday-notes",
+      "prompt": "Summarize the decisions in my latest daily notes. Keep the result in this conversation.",
+      "cron": "0 9 * * 1-5",
+      "timezone": "UTC"
+    }
+  ],
+  "mcp": [
+    {
+      "name": "notes-index",
+      "description": "An index of example notes.",
+      "url": "https://mcp.example.test/notes",
+      "tools": [
+        { "name": "recent_notes", "description": "List the most recent note titles." }
+      ]
+    }
+  ]
+}

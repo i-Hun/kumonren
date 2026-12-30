@@ -143,9 +143,9 @@ fn keep(
         use _ <- result.try(secret_store.place(at))
         answer
       }),
-      keep: fn(sealed, _, _, _) {
+      keep: fn(sealed, _, _, _, _) {
         process.send(kept, sealed)
-        Ok(Nil)
+        Ok(ports.KeyKept)
       },
     )
   let outcome =
