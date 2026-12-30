@@ -1,4 +1,5 @@
-//// Slice: every change of the roles in a scope, for those who may change them.
+//// Slice: every change of the roles in a scope, for those who may change them and
+//// for an auditor.
 
 import gleam/result
 import pog.{type Connection} as _
@@ -11,7 +12,7 @@ pub type Command {
   Command(scope: String, person: String)
 }
 
-/// Only for those who may change the roles there.
+/// A person who may not see the roles learns no more than from a change.
 pub fn handle(
   database: Connection,
   command: Command,
@@ -25,7 +26,7 @@ pub fn handle(
   use presence <- result.try(postgres.find_scope(database, scope))
   use held <- result.try(postgres.held(database, person))
   use _ <- result.try(
-    domain.manages(held, scope, presence:) |> result.map_error(ports.Refused),
+    domain.sees_roles(held, scope, presence:) |> result.map_error(ports.Refused),
   )
   postgres.list(database, scope)
 }

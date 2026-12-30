@@ -3,6 +3,7 @@
 import gleam/int
 import gleam/string
 import hub/agent_distribution/words as distribution_words
+import hub/emergency
 import hub/erase
 import hub/first_administrator
 import hub/kept_objects
@@ -17,6 +18,7 @@ import task_changes
 
 pub const usage =
   "usage: gleam run -- events | replay TURN_ID | people | administrator ID | disable ID | enable ID"
+  <> " | emergency on|off"
   <> " | erase ID | team ADMIN_ID NAME PERSON_ID | spend [turns] | limits"
   <> " | limit person ID MICRO|none [day|month]"
   <> " | limit team NAME MICRO|none [day|month]"
@@ -45,6 +47,7 @@ pub fn failure_to_string(failure: operator.Failure) -> String {
     | operator.SandboxesNotListed(failure) -> string.inspect(failure)
     operator.PersonRefused(refusal) -> shut_out.person_refusal(refusal)
     operator.NotShutOut(failure) -> shut_out.failure_to_string(failure)
+    operator.NotSwitched(failure) -> emergency.failure_to_string(failure)
     operator.NotErased(failure) -> erase.failure_to_string(failure)
     operator.PersonNotActive
     | operator.AdministratorNotNamed(first_administrator.NotActive) ->

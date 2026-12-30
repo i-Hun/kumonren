@@ -9,6 +9,8 @@ const api = useHub()
 const keys = ref<Key[]>()
 /** Of teams and of other people. */
 const managed = ref<Key[]>([])
+/** The other keys, which an auditor only sees. */
+const reviewed = ref<Key[]>([])
 const makesTeamKeys = ref(false)
 const away = ref(true)
 const problem = shallowRef<Failure | 'copy'>()
@@ -70,6 +72,7 @@ async function load() {
   if (read.ok) {
     keys.value = read.data.keys
     managed.value = read.data.managed
+    reviewed.value = read.data.reviewed
     makesTeamKeys.value = read.data.makes_team_keys
     away.value = read.data.works_while_away
   } else problem.value = read
@@ -196,6 +199,21 @@ useWhenSignedIn(load)
           :changeable="makesTeamKeys && entry.owner.startsWith('team/')"
           :change="change"
           managed
+        />
+      </ul>
+    </PageSection>
+
+    <PageSection v-if="reviewed.length" :title="t('admin.otherKeys')">
+      <ul class="divide-y divide-default border-y border-default">
+        <KeyItem
+          v-for="entry in reviewed"
+          :key="entry.id"
+          :entry="entry"
+          :busy="busy"
+          :changeable="false"
+          :change="change"
+          managed
+          readonly
         />
       </ul>
     </PageSection>

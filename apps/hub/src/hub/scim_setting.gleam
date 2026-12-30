@@ -9,13 +9,19 @@ import gleam/string
 import hub/company.{
   type Company, type Problem, type Scim, Invalid, Missing, Scim,
 }
+import hub/reply
 import rights
+import wisp.{type Request}
 
 const token_name = "KUMONREN_SCIM_TOKEN"
 
+/// One more key, only while the directory changes from one to the other.
+const other_name = "KUMONREN_SCIM_TOKEN_OTHER"
+
 const claim_name = "KUMONREN_SCIM_CLAIM"
 
-/// `name=team/x:member`, `name=company:lead`, with a `;` between two.
+/// `name=team/x:member`, `name=company:lead` or `name=company:auditor`, with a
+/// `;` between two.
 const groups_name = "KUMONREN_SCIM_GROUPS"
 
 const token_minimum = 32
@@ -33,7 +39,7 @@ pub fn read(
   case company, scim {
     Some(company), Some(scim) -> #(
       Some(company.Company(..company, scim: Some(scim))),
-      [scim.token, ..secrets],
+      [scim.token, ..list.append(option.values([scim.other]), secrets)],
     )
     _, _ -> #(company, secrets)
   }
@@ -52,18 +58,23 @@ fn directory(
   }
   case get(token_name) {
     None ->
-      case option.is_some(get(claim_name)), option.is_some(get(groups_name)) {
-        False, False -> Ok(None)
-        _, _ -> Error(Missing(token_name))
+      case option.values(list.map([other_name, claim_name, groups_name], get)) {
+        [] -> Ok(None)
+        [_, ..] -> Error(Missing(token_name))
       }
     Some(token) -> {
       use company <- result.try(option.to_result(
         company,
         Missing("KUMONREN_OIDC_ISSUER"),
       ))
+      let usable = fn(token, taken) {
+        string.length(token) >= token_minimum && !list.contains(taken, token)
+      }
+      use <- bool.guard(!usable(token, secrets), Error(Invalid(token_name)))
+      let other = get(other_name)
       use <- bool.guard(
-        string.length(token) < token_minimum || list.contains(secrets, token),
-        Error(Invalid(token_name)),
+        option.map(other, usable(_, [token, ..secrets])) == Some(False),
+        Error(Invalid(other_name)),
       )
       let claim = get(claim_name) |> option.unwrap("sub")
       use <- bool.guard(string.contains(claim, " "), Error(Invalid(claim_name)))
@@ -71,8 +82,27 @@ fn directory(
         groups(get(groups_name) |> option.unwrap(""))
         |> result.replace_error(Invalid(groups_name)),
       )
-      Some(Scim(token:, issuer: company.settings.issuer, claim:, groups:))
+      Some(Scim(
+        token:,
+        other:,
+        issuer: company.settings.issuer,
+        claim:,
+        groups:,
+      ))
     }
+  }
+}
+
+/// The key that a request has to show. While the directory changes from one key
+/// to the other it is either of the two.
+pub fn token_for(scim: Scim, request: Request) -> String {
+  case scim.other {
+    Some(other) ->
+      case reply.has_token(request, other) {
+        True -> other
+        False -> scim.token
+      }
+    None -> scim.token
   }
 }
 
@@ -100,6 +130,7 @@ fn group(entry: String) -> Result(#(String, rights.Grant), Unreadable) {
       use grant <- result.try(case string.split(string.trim(given), ":") {
         [scope, "member"] -> Ok(rights.Grant(scope, rights.Member))
         [scope, "lead"] -> Ok(rights.Grant(scope, rights.Lead))
+        [scope, "auditor"] -> Ok(rights.Grant(scope, rights.Auditor))
         _ -> Error(Unreadable)
       })
       use <- bool.guard(

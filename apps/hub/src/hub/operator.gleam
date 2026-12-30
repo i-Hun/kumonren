@@ -9,6 +9,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/action_log
 import hub/agent_distribution
+import hub/emergency
 import hub/erase
 import hub/first_administrator
 import hub/kept_objects
@@ -40,6 +41,8 @@ pub type Command {
   NameAdministrator(person_id: String)
   Disable(person_id: String)
   Enable(person_id: String)
+  /// Switches the emergency account.
+  Emergency(on: Bool)
   /// The content of this person goes for good.
   Erase(person_id: String)
   Spend(detail: SpendDetail)
@@ -93,6 +96,7 @@ pub type Failure {
   NotStored(storage.Failure)
   PersonRefused(people.Refusal)
   NotShutOut(shut_out.Failure)
+  NotSwitched(emergency.Failure)
   /// Some of it may be erased already.
   NotErased(erase.Failure)
   /// The person is unknown, waiting, disabled or has to sign in first.
@@ -123,6 +127,8 @@ pub fn parse(arguments: List(String)) -> Result(Command, ParseError) {
     ["administrator", person_id] -> Ok(NameAdministrator(person_id:))
     ["disable", person_id] -> Ok(Disable(person_id:))
     ["enable", person_id] -> Ok(Enable(person_id:))
+    ["emergency", "on"] -> Ok(Emergency(on: True))
+    ["emergency", "off"] -> Ok(Emergency(on: False))
     ["erase", person_id] -> Ok(Erase(person_id:))
     ["spend"] -> Ok(Spend(detail: Totals))
     ["spend", "turns"] -> Ok(Spend(detail: EachTurn))
@@ -194,15 +200,10 @@ pub fn run(
     Disable(person_id:) ->
       shut_out.disable(database, person_id) |> result.map_error(NotShutOut)
     Enable(person_id:) ->
-      people.enable(
-        people.postgres(database),
-        person_id:,
-        by: audit.Installation,
-      )
-      |> result.replace(
-        person_id <> " may sign in now. This gives no role back.",
-      )
-      |> result.map_error(PersonRefused)
+      shut_out.enable(database, person_id) |> result.map_error(PersonRefused)
+    Emergency(on:) ->
+      emergency.switch(database, on:, company: emergency.company_configured())
+      |> result.map_error(NotSwitched)
     Erase(person_id:) -> {
       let turns = sessions.postgres_turns(database)
       erase.person(database, turns, person_id, by: audit.Installation)
