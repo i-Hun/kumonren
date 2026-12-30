@@ -4,6 +4,11 @@
 !migrations
 !scripts/migrate.sh
 !deploy/compile-once.sh
+!workers/
+!workers/mattermost-calls/
+!workers/mattermost-calls/*.go
+!workers/mattermost-calls/go.mod
+!workers/mattermost-calls/go.sum
 !deploy/sandbox
 !docs/guide/browser.md
 !docs/guide/documents.md

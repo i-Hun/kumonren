@@ -31,6 +31,7 @@ pub type Waiting {
     event: Option(String),
     script: Option(String),
     report: domain.Report,
+    loop_session_id: Option(String),
   )
 }
 
@@ -85,6 +86,7 @@ pub fn waiting(
     event: given(row.event),
     script: given(row.script),
     report: domain.report_named(row.report) |> result.unwrap(domain.Kept),
+    loop_session_id: given(row.loop_session_id),
   )
 }
 

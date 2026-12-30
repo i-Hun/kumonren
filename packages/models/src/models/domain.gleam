@@ -268,15 +268,17 @@ pub fn maximum_input(route: Route, input: String, images: Int) -> Int {
 /// the input. No cache hit is assumed: every input token has the highest of the
 /// three input prices.
 pub fn maximum_micro(route: Route, input: String, images images: Int) -> Int {
-  maximum_cost(route, maximum_input(route, input, images))
+  maximum_for_input_tokens(route, maximum_input(route, input, images))
 }
 
 /// Reserve room for an input before its text is available.
 pub fn maximum_for_bytes(route: Route, bytes: Int) -> Int {
-  maximum_cost(route, bytes + template_room)
+  maximum_for_input_tokens(route, bytes + template_room)
 }
 
-fn maximum_cost(route: Route, tokens: Int) -> Int {
+/// Maximum reservation at a total input token bound, including images and
+/// template room, and the route's full output allowance.
+pub fn maximum_for_input_tokens(route: Route, tokens: Int) -> Int {
   let dearest =
     int.max(
       route.input_price,

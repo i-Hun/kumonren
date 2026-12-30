@@ -7,7 +7,6 @@ import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
-import gleam/string
 import hub/card_model
 import hub/card_model_api
 import hub/context.{type Context}
@@ -89,24 +88,28 @@ pub fn read(
   }
 }
 
-/// Wiki facts are read from a person's own words, never for a team, and only
-/// where the installation has the wiki. Elsewhere the choice would do nothing.
+/// Advice and wiki extraction are personal. The wiki choice also requires
+/// the installation to have the wiki.
 fn offered(
   context: Context,
   board: String,
 ) -> Result(List(String), wiki.Refusal) {
-  let others = list.filter(purpose.kinds, fn(kind) { kind != wiki_route.kind })
-  case string.starts_with(board, "person/") {
-    False -> Ok(others)
-    True -> {
+  case board {
+    "person/" <> _ -> {
       use on <- result.map(
         wiki.enabled(context.database, [wiki_reach.installation]),
       )
       case on {
-        [] -> others
+        [] -> list.filter(purpose.kinds, fn(kind) { kind != wiki_route.kind })
         _ -> purpose.kinds
       }
     }
+    _ ->
+      Ok(
+        list.filter(purpose.kinds, fn(kind) {
+          kind != wiki_route.kind && kind != purpose.advisor
+        }),
+      )
   }
 }
 

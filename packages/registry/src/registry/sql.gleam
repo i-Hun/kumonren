@@ -8,6 +8,45 @@ import gleam/dynamic/decode
 import gleam/time/timestamp.{type Timestamp}
 import pog
 
+/// A row you get from running the `hold_resource` query
+/// defined in `./src/registry/sql/hold_resource.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type HoldResourceRow {
+  HoldResourceRow(name: String)
+}
+
+/// The same row used for version and label writes. Do not wait behind a writer.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn hold_resource(
+  db: pog.Connection,
+  scope: String,
+  kind: String,
+  name: String,
+) -> Result(pog.Returned(HoldResourceRow), pog.QueryError) {
+  let decoder = {
+    use name <- decode.field(0, decode.string)
+    decode.success(HoldResourceRow(name:))
+  }
+
+  "-- The same row used for version and label writes. Do not wait behind a writer.
+select name from registry.resource
+where scope = $1 and kind = $2 and name = $3
+for share nowait;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(scope))
+  |> pog.parameter(pog.text(kind))
+  |> pog.parameter(pog.text(name))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `list_versions` query
 /// defined in `./src/registry/sql/list_versions.sql`.
 ///

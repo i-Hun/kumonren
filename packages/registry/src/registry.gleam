@@ -333,6 +333,19 @@ pub fn resource_id(
   answer(found, fn(id) { id })
 }
 
+/// Keep this record's versions and label stable without waiting for a writer.
+pub fn try_hold_record(
+  transaction: pog.Connection,
+  record: Record,
+) -> Result(Bool, storage.Failure) {
+  registry_postgres.try_hold_record(
+    transaction,
+    record.scope,
+    kind_to_domain(record.kind),
+    record.name,
+  )
+}
+
 /// Reads history with the same record lock used for versions and label moves.
 /// The caller must keep the transaction open until its dependent write ends.
 pub fn locked_history(
