@@ -2,9 +2,9 @@
 import { takeReturnAddress } from '~/utils/returnAddress'
 import { explicitTeam, rememberedTeam, rememberTeam, teamPath } from '~/utils/teamSpace'
 import { en, ru } from '@nuxt/ui/locale'
-import { language, t } from '~/utils/i18n'
+import { interfaceLocale, language, t } from '~/utils/i18n'
 
-useHead({ htmlAttrs: { lang: language } })
+useHead({ htmlAttrs: { lang: interfaceLocale } })
 
 const session = useSessionStore()
 const router = useRouter()
