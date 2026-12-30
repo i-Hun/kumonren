@@ -89,7 +89,7 @@ New feature: new slice. New data owner: new package.
 | No quoted names, dynamic SQL or `search_path` in SQL | The checker cannot see which table they use |
 | Other packages, their tests included, import only the public file | Internals can change freely |
 | `domain`, `ports`, `handler`: no direct I/O. Immediate handlers may import their own `postgres` and `pog.{type Connection} as _`, not SQL. Domains and ports cannot import handlers | Direct checks |
-| Via same-project value imports, domains cannot reach runtime `pog` or generated SQL; handlers cannot reach sibling persistence. Immediate handlers mark slices | Imports, not dataflow; excludes type references |
+| Domains cannot reach runtime `pog` or generated SQL; handlers cannot reach sibling persistence, even without sibling handlers. Listed shared SQL seeds are exempt for handlers | Value imports |
 | The environment is read only in `config.gleam` of an application | No hidden switches |
 | A dependency comes from Hex, in Gleam, Erlang or Elixir, or from `packages/` | `manifest.toml` pins its version and checksum, so a new one shows in the diff |
 | Typed functions, named error types, qualified calls, no `_` on types | Gleam allows them |

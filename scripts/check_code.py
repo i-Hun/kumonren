@@ -13,7 +13,7 @@ import tomllib
 from pathlib import Path
 from typing import NamedTuple
 
-from gleam_rules import CLOSE, OPEN, TOKEN, catch_alls, constructors, resolver, unannotated, unqualified, vague_errors
+from gleam_rules import CLOSE, OPEN, TOKEN, catch_alls, constructors, resolver, split, unannotated, unqualified, vague_errors
 from sql_tables import violations
 
 # Prototypes are not part of the shipped projects.
@@ -71,9 +71,18 @@ def imports_values(items: str) -> bool:
     return any(words[0] != "type" for words in names if words)
 
 
+VALUE_TOKEN = re.compile(r"[!=]=|[<>]=\.?|[<>+\-*/]\.|&&|" + TOKEN.pattern)
+INFIX = set("|| && == != < <= > >= <. <=. >. >=. <> |> + - * / % +. -. *. /.".split())
+
+
 def value_qualifiers(code: str) -> set[str]:
-    """Qualified references outside type declarations and annotations."""
-    tokens = TOKEN.findall(IMPORT.sub(" ", code)) + [""] * 4
+    """Keep a value edge unless the receiver is known to have that field.
+
+    A local name alone is insufficient: Gleam can fall back to module access
+    when the record has no such field. Only simple, proven record bindings
+    suppress an edge; this scan does not infer types.
+    """
+    tokens = VALUE_TOKEN.findall(IMPORT.sub(" ", code)) + [""] * 4
     stack, groups = [], {}
     for i, token in enumerate(tokens):
         if token in OPEN:
@@ -89,34 +98,146 @@ def value_qualifiers(code: str) -> set[str]:
         after = i + (3 if tokens[i + 1] == "." else 1)
         return groups.get(after, after) if tokens[after] == "(" else after
 
-    qualifiers, annotations = set(), {}
-    i = 0
-    while tokens[i]:
-        token = tokens[i]
-        if token == "type":
-            after = groups.get(i + 2, i + 2)
-            i = type_end(after + 1) if tokens[after] == "=" else groups.get(after, after)
+    def signature(i: int) -> tuple[int, int]:
+        args = i + (1 if tokens[i + 1] == "(" else 2)
+        after = groups.get(args, args)
+        return args, type_end(after + 1) if tokens[after] == "->" else after
+
+    def until(i: int, stops: tuple[str, ...]) -> int:
+        while tokens[i] and tokens[i] not in stops and tokens[i] not in CLOSE:
+            i = groups.get(i, i + 1)
+        return i
+
+    records, type_declarations = {}, {}
+    for i, token in enumerate(tokens):
+        if token != "type":
             continue
-        if token == "fn":
-            args = i + (1 if tokens[i + 1] == "(" else 2)
-            if tokens[args] == "(" and args in groups:
-                after = groups[args]
-                i = type_end(after + 1) if tokens[after] == "->" else after
+        body = groups.get(i + 2, i + 2) if tokens[i + 2] == "(" else i + 2
+        type_declarations[i] = type_end(body + 1) if tokens[body] == "=" else groups.get(body, body)
+        # A single constructor with named fields needs no variant inference.
+        args = body + 2
+        if tokens[body] == "{" and tokens[args] == "(" and groups.get(args) == groups[body] - 1:
+            records[tokens[i + 1]] = {
+                part[0] for part in split(tokens[args + 1 : groups[args] - 1], ",")
+                if len(part) > 1 and part[1] == ":"
+            }
+
+    def case_body(i: int) -> int:
+        while True:
+            i = expression_end(i)
+            if tokens[i] != ",":
+                return i
+            i += 1
+
+    def expression_end(i: int) -> int:
+        """Find the end of one expression without interpreting operators."""
+        while tokens[i] and tokens[i] not in CLOSE:
+            while tokens[i] in ("!", "-"):
+                i += 1
+            if tokens[i] == "fn":
+                _, body = signature(i)
+                i = groups.get(body, body)
+            elif tokens[i] == "case":
+                body = case_body(i + 1)
+                i = groups.get(body, body)
+            elif tokens[i] in ("panic", "todo") and tokens[i + 1] == "as":
+                return expression_end(i + 2)
+            else:
+                i = groups.get(i, i + 1)
+            while tokens[i] == "." or (tokens[i] == "(" and i in groups):
+                i = i + 2 if tokens[i] == "." else groups[i]
+            if tokens[i] not in INFIX:
+                break
+            i += 1
+        return i
+
+    def typed_binding(part: list[str], *, parameter: bool = False) -> tuple[str, set[str]]:
+        names, *annotation = split(part, ":")
+        name = names[-1] if names and (parameter or len(names) == 1) else ""
+        kind = annotation[0] if annotation else []
+        fields = records.get(kind[0]) if kind and kind[1:2] != ["."] else None
+        return name, fields or set()
+
+    qualifiers = set()
+
+    def walk(i: int, end: int, bound: dict[str, set[str]]) -> None:
+        while i < end:
+            token = tokens[i]
+            if i in type_declarations:
+                i = type_declarations[i]
                 continue
-        if token in ("let", "const", "use"):
-            j = i + 1
-            while tokens[j] not in ("", "=", "<-", "}"):
-                if tokens[j] == ":":
-                    start = j + 1
-                    j = annotations[start] = type_end(start)
-                else:
-                    j = groups.get(j, j + 1)
-        if i in annotations:
-            i = annotations[i]
-            continue
-        if tokens[i + 1] == ".":
-            qualifiers.add(token)
-        i += 1
+            if token == "fn":
+                args, body = signature(i)
+                if args in groups and tokens[args] == "(":
+                    if tokens[body] == "{" and body in groups:
+                        params = split(tokens[args + 1 : groups[args] - 1], ",")
+                        walk(body + 1, groups[body] - 1,
+                             bound | dict(typed_binding(part, parameter=True) for part in params))
+                        body = groups[body]
+                    i = body
+                    continue
+            if token in ("let", "use", "const"):
+                start = i + 1
+                if tokens[start] == "assert":
+                    start += 1
+                assign = until(start, ("=", "<-"))
+                if tokens[assign] in ("=", "<-"):
+                    value = assign + 1
+                    if token == "const":
+                        i = value
+                        continue
+                    stop = expression_end(value)
+                    walk(value, stop, bound)
+                    # Clear previous proofs for names that may be rebound by a
+                    # pattern. Restore only simple names with an explicit type
+                    # or a plain local variable as their initializer.
+                    bound = bound.copy()
+                    for part in split(tokens[start:assign], ","):
+                        name, fields = typed_binding(part)
+                        if not fields and token == "let" and stop == value + 1:
+                            fields = bound.get(tokens[value], set())
+                        for word in part:
+                            bound.pop(word, None)
+                        if name and fields:
+                            bound[name] = fields
+                    i = stop
+                    continue
+                bound = {}
+            if token == "case":
+                body = case_body(i + 1)
+                if tokens[body] == "{" and body in groups:
+                    walk(i + 1, body, bound)
+                    subjects = split(tokens[i + 1 : body], ",")
+                    arm, close = body + 1, groups[body] - 1
+                    while arm < close:
+                        arrow = until(arm, ("->",))
+                        if tokens[arrow] != "->":
+                            walk(arm, close, {})
+                            break
+                        guard = until(arm, ("if", "->"))
+                        pattern = tokens[arm:guard]
+                        walk(arm, guard, {})
+                        local = {name: fields for name, fields in bound.items() if name not in pattern}
+                        if "|" not in pattern:
+                            for part, subject in zip(split(pattern, ","), subjects):
+                                if len(part) == len(subject) == 1 and subject[0] in bound:
+                                    local[part[0]] = bound[subject[0]]
+                        walk(guard, arrow, local)
+                        stop = expression_end(arrow + 1)
+                        walk(arrow + 1, stop, local)
+                        arm = stop
+                    i = close + 1
+                    continue
+                bound = {}
+            if i in groups:
+                walk(i + 1, groups[i] - 1, bound)
+                i = groups[i]
+                continue
+            if tokens[i + 1] == "." and tokens[i - 1] != "." and tokens[i + 2] not in bound.get(token, ()):
+                qualifiers.add(token)
+            i += 1
+
+    walk(0, len(tokens) - 4, {})
     return qualifiers
 
 
@@ -130,6 +251,12 @@ def value_imports(code: str, declarations: list[Import]):
                 qualifiers = value_qualifiers(code)
             if (item.alias or item.module.rsplit("/", 1)[-1]) in qualifiers:
                 yield item
+
+
+def slice_of(project: str, module: str) -> str | None:
+    """Only modules below <project>/<slice>/ belong to a slice."""
+    parts = module.split("/", 2)
+    return parts[1] if len(parts) == 3 and parts[0] == project else None
 
 
 def reach(importers: dict[str, list[str]], seeds: set[str]) -> set[str]:
@@ -205,20 +332,35 @@ class Checker:
 
     def postgres_boundaries(self, name: str, src: Path, sources: dict[str, dict[Import, bool]]) -> None:
         importers: dict[str, list[str]] = {module: [] for module in sources}
-        seeds = {module for module in sources if module.rsplit("/", 1)[-1] == "sql"}
+        sql = {module for module in sources if module.rsplit("/", 1)[-1] == "sql"}
+        drivers = set()
         for module, dependencies in sources.items():
             for item in dependencies:
                 if item.module in sources:
                     importers[item.module].append(module)
                 elif item.module == "pog":
-                    seeds.add(module)
+                    drivers.add(module)
+        seeds = sql | drivers
         postgres = reach(importers, seeds)
-        # A handler marks a slice directory; other directories can house shared storage.
-        slices = {m: m.split("/")[1] for m in sources if re.fullmatch(rf"{name}/[^/]+/handler", m)}
-        private = {owner: reach(importers, {m for m in postgres if m.startswith(f"{name}/{owner}/")})
-                   for owner in slices.values()}
+        shared_sql = sql.intersection(self.rules.get("postgres", {}).get("shared_sql", ()))
+        through_shared = reach(importers, shared_sql)
+        handlers = {m: m.split("/")[1] for m in sources if re.fullmatch(rf"{name}/[^/]+/handler", m)}
+        private_seeds: dict[str, set[str]] = {}
+        for module in seeds - shared_sql:
+            owner = slice_of(name, module)
+            if owner is None:
+                continue
+            if module not in sql and module in through_shared:
+                # A wrapper of shared SQL may name pog solely in its types.
+                pog = next(item for item in sources[module] if item.module == "pog")
+                if not imports_values(pog.items) and (pog.alias or "pog") not in value_qualifiers(
+                    strip((src / f"{module}.gleam").read_text())
+                ):
+                    continue
+            private_seeds.setdefault(owner, set()).add(module)
+        private = {owner: reach(importers, private_seeds[owner]) for owner in sorted(private_seeds)}
         for module in sources:
-            owner = slices.get(module)
+            owner = handlers.get(module)
             if owner is None and module.rsplit("/", 1)[-1] != "domain":
                 continue
             path = src / f"{module}.gleam"
@@ -326,11 +468,10 @@ class Checker:
                 if not (allowed or own_adapter or connection_only):
                     self.report(path, line, f"{path.name} must not depend on {module}")
                     blocked.add(item)
-            if slice_name and owner == name:
-                other = rest.split("/")
-                if len(other) > 1 and other[0] != slice_name:
-                    self.report(path, line, f"slice {slice_name} must not import slice {other[0]}")
-                    blocked.add(item)
+            other = slice_of(name, module)
+            if slice_name and other and other != slice_name:
+                self.report(path, line, f"slice {slice_name} must not import slice {other}")
+                blocked.add(item)
         return {item: item not in blocked for item in value_imports(code, declarations)}
 
     def conventions(self, path: Path, code: str, module: str) -> None:

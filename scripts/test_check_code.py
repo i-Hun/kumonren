@@ -310,19 +310,22 @@ class CheckerTest(unittest.TestCase):
         self.write(src + "facade.gleam", "import a\n")
         self.write(src + "a/another/domain.gleam", "import a/shared\n")
         self.assertEqual(Checker(self.root).run(), [
-            f"{src}a/{root}domain.gleam:1: domain.gleam must not depend on {module}"
-            for root, module in (("another/", "a/shared"), ("", "gleam/local_helper"))])
+            f"{src}a/another/domain.gleam:1: domain.gleam must not depend on a/shared",
+            f"{src}a/domain.gleam:1: domain.gleam must not depend on gleam/local_helper",
+            f"{src}a/one/handler.gleam:1: handler.gleam must not depend on a/domain: reaches persistence in slice two",
+        ])
 
     def test_handlers_can_reach_shared_and_own_but_not_sibling_persistence(self):
         src, handler = "packages/a/src/", "a/one/handler"
         for module, code in {
             handler: "import a/shared import a/one/postgres import a/removal",
-            "a/domain": "", "a/ports": "import a/removal", "a/removal": "import a/removal/sql",
+            "a/domain": "", "a/ports": "import a/removal", "a/removal": "import a/postgres",
+            "a/postgres": "import a/sql",
             "a/two/handler": "import a/two/postgres", "a/two/postgres": "import a/two/sql",
-            "a/two/records": "import pog", "a/two/sql": "", "a/removal/sql": "",
+            "a/two/records": "import pog", "a/two/sql": "", "a/sql": "",
         }.items():
             self.write(src + module + ".gleam", code + "\n")
-        for name in ("a/two", "a/removal"):
+        for name in ("a/two", "a"):
             self.write(f"{src}{name}/sql/find.sql", "select 1 from a.t;\n")
         self.write("packages/a/test/a/two_test.gleam", "pub fn works_test() -> Nil { Nil }\n")
         violation = f"{src}{handler}.gleam:1: handler.gleam must not depend on a/shared: reaches persistence in slice two"
@@ -331,6 +334,138 @@ class CheckerTest(unittest.TestCase):
             with self.subTest(dependency=dependency):
                 self.write(src + "a/shared.gleam", f"import {dependency}\n")
                 self.assertEqual(Checker(self.root).run(), [violation] if dependency in siblings else [])
+
+    def test_handler_cannot_reach_nested_sql_without_a_sibling_handler(self):
+        src = "packages/a/src/"
+        handler = src + "a/one/handler.gleam"
+        self.write(src + "a/branch/sql/find.sql", "select 1 from a.t;\n")
+        self.write(src + "a/branch/sql.gleam", "pub fn read() -> Int { 1 }\n")
+        self.write(src + "a/review_probe.gleam", "import a/branch/sql\npub fn read() -> Int { sql.read() }\n")
+        for dependency, messages in (
+            ("sql", ("handler.gleam must not depend on a/branch/sql", "slice one must not import slice branch")),
+            ("review_probe", ("handler.gleam must not depend on a/review_probe: reaches persistence in slice branch",)),
+        ):
+            with self.subTest(dependency=dependency):
+                module = "a/branch/sql" if dependency == "sql" else "a/review_probe"
+                self.write(handler, f"import {module}\npub fn run() -> Int {{ {dependency}.read() }}\n")
+                self.assertEqual(Checker(self.root).run(), [f"{handler}:1: {message}" for message in messages])
+
+    def test_declared_shared_sql_is_only_shared_through_the_graph(self):
+        src = "packages/a/src/"
+        self.write("scripts/code_rules.toml",
+                   RULES.read_text().replace('shared_sql = [', 'shared_sql = ["a/store/sql",', 1))
+        for directory in ("store", "branch"):
+            self.write(f"{src}a/{directory}/sql/read.sql", "select 1 from a.t;\n")
+        self.write(src + "a/branch/sql.gleam", "pub fn read() -> Int { 1 }\n")
+        self.write(src + "a/store/sql.gleam", "pub fn read() -> Int { 1 }\n")
+        self.write(src + "a/store/adapter.gleam", """import a/store/sql
+import pog
+
+pub fn read(_db: pog.Connection) -> Int { sql.read() }
+""")
+        self.write(src + "a/facade.gleam", """import a/store/adapter
+import pog
+
+pub fn read(db: pog.Connection) -> Int { adapter.read(db) }
+""")
+        handler = src + "a/one/handler.gleam"
+        self.write(handler, """import a/facade
+import pog.{type Connection} as _
+
+pub fn run(db: Connection) -> Int { facade.read(db) }
+""")
+        self.assertEqual(Checker(self.root).run(), [])
+
+        domain = src + "a/domain.gleam"
+        self.write(domain, "import a/facade\npub const read = facade.read\n")
+        self.assertEqual(Checker(self.root).run(), [
+            f"{domain}:1: domain.gleam must not depend on a/facade",
+        ])
+        self.write(domain, GOOD[domain])
+        self.write(handler, "import a/store/sql\npub const run = sql.read\n")
+        self.assertEqual(Checker(self.root).run(), [
+            f"{handler}:1: handler.gleam must not depend on a/store/sql",
+            f"{handler}:1: slice one must not import slice store",
+        ])
+        self.write(handler, """import a/facade
+import pog.{type Connection} as _
+
+pub fn run(db: Connection) -> Int { facade.read(db) }
+""")
+        adapter = src + "a/store/adapter.gleam"
+        type_only = (self.root / adapter).read_text()
+        self.write(adapter, """import a/store/sql
+import pog
+
+pub fn read(db: pog.Connection) -> Int {
+  case pog.transaction(db, fn(_tx) { Ok(sql.read()) }) {
+    Ok(value) -> value
+    Error(_) -> 0
+  }
+}
+""")
+        self.assertEqual(Checker(self.root).run(), [
+            f"{handler}:1: handler.gleam must not depend on a/facade: reaches persistence in slice store",
+        ])
+        self.write(adapter, type_only)
+        self.write(src + "a/store/sql.gleam",
+                   "import a/branch/sql as branch\npub const read = branch.read\n")
+        self.assertEqual(Checker(self.root).run(), [
+            f"{src}a/store/sql.gleam:1: slice store must not import slice branch",
+            f"{handler}:1: handler.gleam must not depend on a/facade: reaches persistence in slice branch",
+        ])
+
+    def test_type_import_alias_is_not_a_record_receiver(self):
+        src = "packages/a/src/"
+        self.write(src + "a_types.gleam", """import a/one/sql
+
+pub type Db { Db }
+pub fn number() -> Int { sql.number() }
+pub const fallback = 3
+""")
+        self.write(src + "a/one/sql.gleam", "pub fn number() -> Int { 3 }\n")
+        domain = src + "a/domain.gleam"
+        self.write(domain, "import a/shared\npub type Db = shared.DbAlias\npub const project = shared.project\n"
+                           "pub const touched = shared.extra\n")
+        header = """import a_types.{type Db} as entry
+
+pub type Card { Card(number: Int) }
+pub type DbAlias = Db
+pub fn project(entry: Card, _db: Db) -> Int { entry.number }
+"""
+        for label, extra, runtime in (
+            ("parameter", "pub const extra = project\n", False),
+            ("let", "pub fn extra(card: Card) -> Int { let entry = card entry.number }\n", False),
+            ("use", """fn with_card(next: fn(Card) -> Int) -> Int { next(Card(1)) }
+pub fn extra() -> Int { use entry: Card <- with_card() entry.number }
+""", False),
+            ("case", "pub fn extra(card: Card) -> Int { case card { entry -> entry.number } }\n", False),
+            ("separate function", "pub fn extra() -> Int { entry.number() }\n", True),
+            ("binding initializer", """pub fn extra() -> Int {
+  let entry = Card(entry.number())
+  entry.number
+}
+""", True),
+            ("separate arm", """pub fn extra(card: Card, flag: Bool) -> Int {
+  case card, flag {
+    entry, True -> entry.number
+    _, False -> entry.number()
+  }
+}
+""", True),
+            ("constructor with local receiver", """pub fn extra(entry: Card) -> #(Int, Db) {
+  #(entry.number, entry.Db)
+}
+""", True),
+            ("runtime value with local receiver", """pub fn extra(entry: Card) -> Int {
+  entry.number + entry.fallback
+}
+""", True),
+        ):
+            with self.subTest(label=label):
+                self.write(src + "a/shared.gleam", header + extra)
+                expected = [f"{domain}:1: domain.gleam must not depend on a/shared"] if runtime else []
+                self.assertEqual(Checker(self.root).run(), expected)
 
     def test_each_violation_is_red(self):
         for title, name, text, expected in BROKEN:
