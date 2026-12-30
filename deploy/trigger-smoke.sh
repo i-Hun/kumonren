@@ -13,7 +13,8 @@ fail() { # LABEL [DIAGNOSTIC]
   shift
   printf 'trigger smoke: %s\n' "${*:-$reason}" >&2
   printf '::error file=deploy/trigger-smoke.sh::trigger smoke assertion: %s\n' "${reason// /-}" >&2
-  exit 1
+  # The runner requires this status as well as the diagnostic marker.
+  exit 42
 }
 trap 'provider_admin POST /__admin/mappings/reset "{}" >/dev/null' EXIT
 . ../turns.sh
