@@ -24,9 +24,6 @@ import rights.{type SessionRight}
 import tasks
 import wisp.{type Response}
 
-/// The only tool of such a turn.
-pub const create_card = "create_card"
-
 /// The database did not say whether the thread is still shared.
 pub type Unread {
   Unread
@@ -113,7 +110,7 @@ pub fn or_claim(
             give_up("model_unavailable")
           })
           let tools = case team {
-            Some(_) -> [create_card]
+            Some(_) -> [shared_grant.create_card]
             None -> []
           }
           let grant =
@@ -175,14 +172,13 @@ fn granted(
           #("tools", json.array(grant.tools, json.string)),
           #("reports", json.array([], json.string)),
           #("sandbox", json.null()),
-          // The engine gives a written agent without skills no board and no
-          // skill tool of its own.
           #(
             "agent",
             json.object([
               #("name", json.string("shared thread")),
               #("instructions", json.string(instructions)),
               #("skills", json.bool(False)),
+              #("shared", json.bool(True)),
             ]),
           ),
           #("own_instructions", json.string("")),

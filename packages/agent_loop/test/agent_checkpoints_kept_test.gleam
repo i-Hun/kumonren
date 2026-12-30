@@ -146,7 +146,9 @@ pub fn a_restore_does_not_open_a_directory_through_a_link_test() -> Nil {
   assert as_person(home, "rm -r a; ln -s v a").0 == 0
   let restore = checkpoints.restore("turn-1", undo: "turn-1.undo-1")
   assert as_person(home, restore).0 == 0
-  assert as_person(home, "stat -c %a v/b; cat a/b/f") == #(0, "0\nf\n")
+  let probe = as_person(home, "stat -c %a v/b; cat a/b/f")
+  assert as_person(home, "chmod 700 v/b").0 == 0
+  assert probe == #(0, "0\nf\n")
 }
 
 pub fn a_directory_that_cannot_be_read_does_not_hold_back_a_restore_test() -> Nil {

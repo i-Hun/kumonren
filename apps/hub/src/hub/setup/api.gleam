@@ -17,6 +17,7 @@ import hub/setup/draft
 import hub/setup/environment
 import hub/setup/flow.{type Setup}
 import hub/setup/langfuse
+import hub/setup/media_settings
 import hub/setup_vault
 import installation
 import model_probe
@@ -33,6 +34,7 @@ pub fn operations() -> List(#(Method, List(String), Operation)) {
     #(Post, ["setup", "check"], check),
     #(Put, ["setup", "model"], put_model),
     #(Put, ["setup", "chat"], put_chat),
+    #(Put, ["setup", "media"], put_media),
     #(Put, ["setup", "langfuse"], put_langfuse),
     #(Delete, ["setup", "langfuse"], delete_langfuse),
   ]
@@ -97,6 +99,15 @@ fn show(setup: Setup) -> Response {
           #("model", json.object(model)),
           #("key_set", json.bool(text("KUMONREN_MODEL_KEY") != "")),
           #("chat", chat_state(text)),
+          #(
+            "media_urls",
+            json.array(media_settings.endpoints(setup.environment), json.string),
+          ),
+          #("speech", media_settings.state(get, media_settings.Speech)),
+          #(
+            "transcription",
+            media_settings.state(get, media_settings.Transcription),
+          ),
         ],
         200,
       )
@@ -193,6 +204,23 @@ fn put_chat(
   }
 }
 
+fn put_media(
+  request: Request,
+  context: Context,
+  person: Person,
+  _values: List(String),
+) -> Response {
+  use setup <- with_setup(context, person)
+  use body <- wisp.require_json(request)
+  case decode.run(body, media_settings.decoder()) {
+    Error(_) -> reply.problem("invalid_body", 422)
+    Ok(wanted) -> {
+      let saved = flow.save_media(setup, wanted)
+      stored(context, person, "setup.media", saved, setup.restart)
+    }
+  }
+}
+
 fn put_langfuse(
   request: Request,
   context: Context,
@@ -249,14 +277,10 @@ fn langfuse_refused(failure: langfuse.Failure) -> Response {
       reply.problem("langfuse_partial_rejection", 422)
     langfuse.CheckFailed(collector.InvalidAcknowledgement) ->
       reply.problem("langfuse_invalid_acknowledgement", 422)
-    langfuse.CheckFailed(collector.Refused(status:)) ->
-      reply.ok(
-        [
-          #("error", json.string("langfuse_refused")),
-          #("status", json.int(status)),
-        ],
-        422,
-      )
+    langfuse.CheckFailed(collector.Refused(status:)) -> {
+      let error = #("error", json.string("langfuse_refused"))
+      reply.ok([error, #("status", json.int(status))], 422)
+    }
   }
 }
 

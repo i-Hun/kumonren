@@ -14,6 +14,7 @@ import hub/stored_model
 import hub/wiki_extract
 import hub/working_scope
 import identity
+import mattermost_rooms as rooms
 import pog
 import session_activity
 import session_queue
@@ -88,6 +89,21 @@ pub fn accept(
   choice: Choice,
 ) -> Result(sessions.Receipt, sessions.Refusal) {
   use transaction <- storage.transaction(database, failed)
+  // A live voice conversation cannot take private input from other surfaces.
+  use _ <- result.try({
+    use <- bool.guard(
+      choice.model == SharedThread || !string.starts_with(session_id, "call-"),
+      Ok(Nil),
+    )
+    use mark <- result.try(
+      rooms.mark_of(transaction, session_id)
+      |> result.replace_error(sessions.TryAgain),
+    )
+    case option.map(mark, fn(mark) { string.starts_with(mark.root, "call-") }) {
+      Some(True) -> Error(sessions.TurnStopped)
+      Some(False) | None -> Ok(Nil)
+    }
+  })
   let #(automated, agent, private_input) = case choice {
     Choice(agent:, origin:, ..) -> #(False, agent, origin)
     Automation(_) | Report(..) | Task(..) -> #(True, None, None)

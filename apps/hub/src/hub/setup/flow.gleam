@@ -9,6 +9,7 @@ import hub/config.{type Config}
 import hub/langfuse_settings.{type Destination}
 import hub/setup/draft
 import hub/setup/environment
+import hub/setup/media_settings
 import model_probe
 
 type Get =
@@ -84,6 +85,17 @@ pub fn save_model(setup: Setup, wanted: draft.Model) -> Result(Int, Failure) {
 pub fn save_chat(setup: Setup, wanted: draft.Chat) -> Result(Int, Failure) {
   use #(_, get) <- result.try(read(setup))
   use found <- result.try(draft.chat(get, wanted) |> invalid)
+  save(setup, found)
+}
+
+pub fn save_media(
+  setup: Setup,
+  wanted: media_settings.Choice,
+) -> Result(Int, Failure) {
+  use #(_, get) <- result.try(read(setup))
+  use found <- result.try(
+    draft.media(setup.environment, get, wanted) |> invalid,
+  )
   save(setup, found)
 }
 
