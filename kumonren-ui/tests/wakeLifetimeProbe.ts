@@ -23,7 +23,7 @@ Object.assign(globalThis, {
   useRouter: () => route,
 })
 
-const aliases = {
+const aliases: Record<string, string> = {
   '~/stores/session':
     'data:text/javascript,export const useSessionStore = () => ({ person: { id: "ada" } })',
   '~/utils/i18n':
@@ -32,16 +32,17 @@ const aliases = {
 }
 registerHooks({
   resolve(specifier, context, nextResolve) {
-    return nextResolve(aliases[specifier] ?? specifier, context)
+    const alias = Object.hasOwn(aliases, specifier) ? aliases[specifier] : undefined
+    return nextResolve(alias ?? specifier, context)
   },
 })
 
 const { useWakePhrase } = await import('../app/composables/useWakePhrase.ts')
 const { claimMicrophone, microphoneBusy } = await import('../app/utils/microphoneLease.ts')
-let device
+let device: WeakRef<EventTarget> | undefined
 let starts = 0
 let aborts = 0
-window.SpeechRecognition = class extends EventTarget {
+class NativeRecognition extends EventTarget {
   static available = async () => 'available'
   processLocally = false
 
@@ -56,6 +57,7 @@ window.SpeechRecognition = class extends EventTarget {
     aborts++
   }
 }
+Object.assign(window, { SpeechRecognition: NativeRecognition })
 
 const box = {
   available: () => true,
@@ -67,30 +69,37 @@ const box = {
 }
 
 async function retire(hold = false) {
+  let arm: (() => Promise<void>) | undefined
   const app = createApp({
-    setup(_, { expose }) {
+    setup() {
       const wake = useWakePhrase(box)
-      expose({ arm: wake.arm })
+      arm = wake.arm
       return () => h('p', wake.status.value)
     },
   })
-  const composer = app.mount(document.createElement('div'))
-  await composer.arm()
+  app.mount(document.createElement('div'))
+  assert(arm, 'composer mounted')
+  await arm()
   await collect()
-  const live = device.deref()
+  const live = device?.deref()
   assert(live, 'mounted composer keeps its native startup alive')
   app.unmount()
   return hold ? live : undefined
 }
 
 async function collect() {
+  const { gc } = globalThis
+  assert(gc, 'run the probe with node --expose-gc')
   for (let i = 0; i < 12; i++) {
     await setImmediate()
-    globalThis.gc()
+    gc()
   }
 }
 
-function finish(terminal, live = device.deref()) {
+const terminals = ['end', 'language error without end'] as const
+type Terminal = (typeof terminals)[number]
+
+function finish(terminal: Terminal, live = device?.deref()) {
   assert(live, 'the lease must retain the unmounted recognizer until terminal notification')
   assert.equal(microphoneBusy.value, true)
   assert.equal(
@@ -116,7 +125,7 @@ function finish(terminal, live = device.deref()) {
 // Control: with an independent strong reference, the native event can always release the lease.
 finish('end', await retire(true))
 
-for (const terminal of ['end', 'language error without end']) {
+for (const terminal of terminals) {
   const before = { starts, aborts }
   await retire()
   assert.equal(starts, before.starts + 1)
@@ -124,7 +133,7 @@ for (const terminal of ['end', 'language error without end']) {
   await collect()
   finish(terminal)
   await collect()
-  assert.equal(device.deref(), undefined, 'terminal cleanup no longer retains the recognizer')
+  assert.equal(device?.deref(), undefined, 'terminal cleanup no longer retains the recognizer')
   console.log(
     `Unmounted recognizer retained until ${terminal}, then collected and microphone released.`,
   )
