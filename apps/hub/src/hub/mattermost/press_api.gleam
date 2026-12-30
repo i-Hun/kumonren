@@ -6,6 +6,7 @@ import gleam/option.{None, Some}
 import gleam/string
 import hub/context.{type Context}
 import hub/reply
+import mattermost
 import mattermost_press
 import wisp.{type Request, type Response}
 
@@ -20,6 +21,12 @@ pub fn receive(request: Request, context: Context) -> Response {
         Error(mattermost_press.NotOurs) -> reply.problem("unauthorized", 401)
         Error(mattermost_press.NotKept(failure)) -> {
           wisp.log_warning("mattermost: a press: " <> string.inspect(failure))
+          reply.problem("try_again", 503)
+        }
+        Error(mattermost_press.Unchecked(failure)) -> {
+          wisp.log_warning(
+            "mattermost: a press: " <> mattermost.api_failure_to_string(failure),
+          )
           reply.problem("try_again", 503)
         }
       }
