@@ -95,6 +95,43 @@ where t.session_id = any($1::text[]) and m.automated;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `kept_opening` query
+/// defined in `./src/sessions/turn_sessions/sql/kept_opening.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type KeptOpeningRow {
+  KeptOpeningRow(turn_id: String)
+}
+
+/// Reads the exact opening under the caller's session lock, after rewind.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn kept_opening(
+  db: pog.Connection,
+  session_id: String,
+  turn_id: String,
+) -> Result(pog.Returned(KeptOpeningRow), pog.QueryError) {
+  let decoder = {
+    use turn_id <- decode.field(0, decode.string)
+    decode.success(KeptOpeningRow(turn_id:))
+  }
+
+  "-- Reads the exact opening under the caller's session lock, after rewind.
+select turn_id
+from sessions.turn
+where session_id = $1 and turn_id = $2 and undone_by is null;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(session_id))
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `message_of_turn` query
 /// defined in `./src/sessions/turn_sessions/sql/message_of_turn.sql`.
 ///

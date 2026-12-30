@@ -9,6 +9,7 @@ import hub/claimed_meter
 import model_admission
 import models
 import pog
+import session_erasure
 import storage
 import trigger_loop_budget
 import turn_sessions
@@ -30,7 +31,7 @@ pub fn judge(
 ) -> models.Meter {
   model_admission.guarded_meter(
     database,
-    judge_active(_, turn_id),
+    judge_active(_, session_id, turn_id),
     claimed_meter.payers(_, session_id),
     None,
     fn(_) { Ok(Nil) },
@@ -46,8 +47,17 @@ pub fn judge(
 
 fn judge_active(
   transaction: pog.Connection,
+  session_id: String,
   turn_id: String,
 ) -> Result(Nil, models.MeterError) {
+  use Nil <- result.try(
+    session_erasure.lock(transaction, [session_id]) |> result.map_error(failed),
+  )
+  use kept <- result.try(
+    turn_sessions.opening_kept(transaction, session_id, turn_id)
+    |> result.map_error(failed),
+  )
+  use <- bool.guard(!kept, Error(models.admission_denied("loop_inactive")))
   use budgets <- result.try(lock(transaction, [turn_id]))
   case budgets {
     [budget] if budget.active -> Ok(Nil)

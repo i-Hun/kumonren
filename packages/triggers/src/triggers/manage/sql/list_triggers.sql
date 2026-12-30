@@ -20,6 +20,5 @@ select
 from triggers.trigger t
 left join triggers.conversation_loop l on l.trigger_id = t.id
 where t.person_id = $1 and t.removed_at is null
-  and ($2 = '' or t.id = $2)
-  and ($3 = '' or t.team = $3)
+  and ($2 = '' or t.team = $2)
 order by created_at desc, id;

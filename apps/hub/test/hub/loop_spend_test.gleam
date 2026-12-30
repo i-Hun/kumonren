@@ -10,11 +10,14 @@ import hub/context.{type Context, Context}
 import hub/send_support
 import hub/support.{type Turn, Turn}
 import hub/trigger_loop
+import identity
 import models
 import person_autonomy
 import sessions
 import storage
 import triggers
+import usage
+import usage_loop
 
 const refused = #(409, "{\"error\":\"loop_spend_limit\"}")
 
@@ -122,17 +125,87 @@ pub fn the_first_tick_cannot_buy_a_request_larger_than_the_loop_test() -> Nil {
   Nil
 }
 
-pub fn the_next_tick_cannot_reserve_more_than_what_the_first_left_test() -> Nil {
-  use context, session, id, now, first, sends <- running_loop(3100)
-  // The request holds 3039 microdollars but settles for 120.
-  let assert #(200, answer) = ask(context, first, "once")
-  assert ask(context, first, "once") == #(200, answer)
+fn after_rollover(
+  context: Context,
+  session: String,
+  now: Int,
+  first: Turn,
+  sends: Subject(String),
+) -> Turn {
+  // Buy the first tick's request in a previous budget period. The ordinary
+  // engine route below buys from the hub's current installation budget.
+  let period = support.fresh("previous-period")
+  let assert Ok(Nil) =
+    usage.set_budget(
+      usage.postgres(context.database),
+      account: context.account,
+      period:,
+      limit_micro: 10_000,
+    )
+  let assert Ok(grant) =
+    identity.verify_turn_token(
+      context.turn_key,
+      context.clock,
+      token: first.token,
+      turn_id: first.id,
+    )
+  let assert Some(provider) = context.provider
+  let buy = fn() {
+    models.complete(
+      context.meter(grant, context.answer_route),
+      context.answers,
+      provider,
+      context.retry,
+      context.timer,
+      context.route,
+      spare: None,
+      request_id: first.id <> "/once",
+      turn_id: first.id,
+      account: context.account,
+      period:,
+      route: context.model,
+      input: "{\"messages\":[]}",
+      image: fn(_) { Error(models.unknown_image) },
+      turn_limit_micro: context.turn_limit_micro,
+      turn_request_limit: context.turn_request_limit,
+      show: None,
+      go_on: fn() { True },
+    )
+  }
+  let assert Ok(models.Completion(billing: models.Charged(120), ..)) as answer =
+    buy()
+  assert buy() == answer
   assert support.count(sends) == 1
+  assert usage.budget(context.database, context.account, period)
+    == Ok(Some(usage.Budget(10_000, 0, 120)))
   finish(context, first)
   trigger_loop.pass(context, now: now + 1)
   trigger_loop.pass(context, now: now + 10)
   let assert [_, _, tick] = entries(context, session)
-  let next = claim(context, tick)
+  claim(context, tick)
+}
+
+pub fn the_next_tick_can_use_what_the_first_left_after_rollover_test() -> Nil {
+  use context, session, id, now, first, sends <- running_loop(3200)
+  let next = after_rollover(context, session, now, first, sends)
+  let used = fn() { usage_loop.used(context.database, id) }
+  let provider =
+    support.provider(sends, support.model, fn() {
+      assert used() == Ok(3159)
+    })
+  let context = Context(..context, provider: Some(provider))
+  let assert #(200, _) = ask(context, next, "fits")
+  assert support.count(sends) == 1
+  assert used() == Ok(240)
+  finish(context, next)
+  let assert Ok(True) =
+    triggers.remove(context.database, person_id: "local", id:)
+  Nil
+}
+
+pub fn the_next_tick_cannot_reserve_more_than_what_the_first_left_test() -> Nil {
+  use context, session, id, now, first, sends <- running_loop(3100)
+  let next = after_rollover(context, session, now, first, sends)
   assert ask(context, next, "does-not-fit") == refused
   assert process.receive(sends, 0) == Error(Nil)
   finish(context, next)

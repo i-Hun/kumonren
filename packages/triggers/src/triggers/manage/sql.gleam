@@ -44,7 +44,6 @@ pub fn list_triggers(
   db: pog.Connection,
   t_person_id: String,
   arg_2: String,
-  arg_3: String,
 ) -> Result(pog.Returned(ListTriggersRow), pog.QueryError) {
   let decoder = {
     use id <- decode.field(0, decode.string)
@@ -105,14 +104,68 @@ select
 from triggers.trigger t
 left join triggers.conversation_loop l on l.trigger_id = t.id
 where t.person_id = $1 and t.removed_at is null
-  and ($2 = '' or t.id = $2)
-  and ($3 = '' or t.team = $3)
+  and ($2 = '' or t.team = $2)
 order by created_at desc, id;
 "
   |> pog.query
   |> pog.parameter(pog.text(t_person_id))
   |> pog.parameter(pog.text(arg_2))
-  |> pog.parameter(pog.text(arg_3))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `lock_for_resume` query
+/// defined in `./src/triggers/manage/sql/lock_for_resume.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type LockForResumeRow {
+  LockForResumeRow(
+    paused: Bool,
+    waits_for_events: Bool,
+    cron: String,
+    zone: String,
+    next_at: Int,
+  )
+}
+
+/// Take the trigger lock used by tick resolution before reading its deadline.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn lock_for_resume(
+  db: pog.Connection,
+  id: String,
+  person_id: String,
+) -> Result(pog.Returned(LockForResumeRow), pog.QueryError) {
+  let decoder = {
+    use paused <- decode.field(0, decode.bool)
+    use waits_for_events <- decode.field(1, decode.bool)
+    use cron <- decode.field(2, decode.string)
+    use zone <- decode.field(3, decode.string)
+    use next_at <- decode.field(4, decode.int)
+    decode.success(LockForResumeRow(
+      paused:,
+      waits_for_events:,
+      cron:,
+      zone:,
+      next_at:,
+    ))
+  }
+
+  "-- Take the trigger lock used by tick resolution before reading its deadline.
+select paused, check_kind is not null as waits_for_events,
+  coalesce(cron, '') as cron, coalesce(zone, '') as zone,
+  coalesce(extract(epoch from next_at)::bigint, 0) as next_at
+from triggers.trigger
+where id = $1 and person_id = $2 and removed_at is null
+for update;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(id))
+  |> pog.parameter(pog.text(person_id))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

@@ -17,6 +17,10 @@ pub const automated = postgres.automated
 /// The session and opening sequence of each named automated turn.
 pub const automated_openings = postgres.automated_openings
 
+/// Whether an opening still exists and has not been undone. Hold the session
+/// lock if using this to authorize a write.
+pub const opening_kept = postgres.opening_kept
+
 /// For containment, in the transaction that locks the chosen agent.
 pub const lock_conversations = stop.lock_conversations
 
