@@ -34,6 +34,8 @@ Without company sign-in, `KUMONREN_TOKEN` grants access as the local user. For c
 
 Use an OIDC issuer (Keycloak, Entra ID, Okta, Google, GitLab or Dex) or an OIDC bridge to Active Directory or SAML.
 
+[Install an optional interface language pack](interface-language-pack.md).
+
 ## People and teams
 
 Administrators manage `/app/people`, where they also name auditors, and `/app/teams`, or run:

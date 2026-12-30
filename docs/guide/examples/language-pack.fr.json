@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "locale": "fr",
+  "name": "Français",
+  "messages": {
+    "shell.language": "Langue de l’interface",
+    "shell.signInTitle": "Connexion à Kumonren",
+    "shell.appearance": "Apparence",
+    "boards.cardCount": "{n} carte | {n} cartes",
+    "errors.refused": "Le serveur a refusé la demande : {code} ({status})."
+  }
+}
