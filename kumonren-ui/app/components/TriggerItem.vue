@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { t } from '~/utils/i18n'
+import { useSessionStore } from '~/stores/session'
 import { pathOf, teamConversationPath } from '~/utils/conversationApi'
 import { mayRepeat, type Failure, type Outcome } from '~/utils/outcome'
 import type { Trigger, TriggerRun } from '~/utils/triggers'
@@ -18,6 +19,7 @@ function conversation(name: string) {
 }
 
 const api = useHub()
+const session = useSessionStore()
 const path = computed(() => ({ path: { id: props.entry.id } }))
 const removing = ref(false)
 const shown = ref(false)
@@ -26,7 +28,7 @@ const problem = shallowRef<Failure>()
 const starting = ref(false)
 const stopping = ref<string>()
 const manualBusy = computed(() => props.busy || starting.value || stopping.value !== undefined)
-let runKey: string | undefined
+const pendingRunKeys = useState('pending-schedule-runs', () => new Map<string, string>())
 let lastRead = 0
 
 const address = computed(() =>
@@ -79,21 +81,52 @@ useRefreshWhile(
   () => 2000,
 )
 
+function runKey(scope: string) {
+  let key = pendingRunKeys.value.get(scope)
+  if (key) return key
+  try {
+    const tab = window.sessionStorage
+    key = tab.getItem(scope) ?? undefined
+    if (!key) {
+      key = crypto.randomUUID()
+      tab.setItem(scope, key)
+    }
+  } catch {
+    // Keep the same key in memory if tab storage is blocked or full.
+  }
+  key ??= crypto.randomUUID()
+  pendingRunKeys.value.set(scope, key)
+  return key
+}
+
+function clearRunKey(scope: string, key: string) {
+  if (pendingRunKeys.value.get(scope) === key) pendingRunKeys.value.delete(scope)
+  try {
+    const tab = window.sessionStorage
+    if (tab.getItem(scope) === key) tab.removeItem(scope)
+  } catch {
+    // Only the in-memory key can be cleared while storage is blocked.
+  }
+}
+
 async function runNow() {
-  if (manualBusy.value) return
-  const key = (runKey ??= crypto.randomUUID())
+  const owner = session.status === 'in' ? session.person?.id : undefined
+  if (!owner || manualBusy.value) return
+  const id = props.entry.id
+  const scope = `kumonren:run-now:${JSON.stringify([owner, id])}`
+  const key = runKey(scope)
   starting.value = true
   shown.value = true
   try {
     await props.change(async () => {
       const done = await outcome(
         api.POST('/api/v1/triggers/{id}/runs', {
-          params: { ...path.value, header: { 'idempotency-key': key } },
+          params: { path: { id }, header: { 'idempotency-key': key } },
         }),
       )
       // A lost answer or expired sign-in may hide an earlier acceptance.
       if (done.ok || (!mayRepeat(done.status) && done.status !== 401 && done.status !== 403))
-        runKey = undefined
+        clearRunKey(scope, key)
       if (shown.value) await load()
       return done
     })
