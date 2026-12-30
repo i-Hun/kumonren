@@ -10,7 +10,7 @@ test('the log of a team says who gave a role, and gives it as a file', async ({ 
   await createTeam(page, team)
   await joinTeam(page)
 
-  await page.goto(`/app/teams/${team}`)
+  await page.goto(`/app/teams/${team}/members`)
   await page.getByRole('main').getByRole('link', { name: 'Action log' }).click()
   await expect(page.getByRole('combobox', { name: 'Team' })).toHaveText(`Team ${team}`)
 

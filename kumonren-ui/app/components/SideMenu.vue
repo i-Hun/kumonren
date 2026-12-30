@@ -1,8 +1,36 @@
 <script setup lang="ts">
 import { t, numberText } from '~/utils/i18n'
+import {
+  explicitTeam,
+  rememberTeam,
+  teamAvailability,
+  teamMarkIcon,
+  teamPath,
+  teamWikiSettingsPath,
+} from '~/utils/teamSpace'
+
+interface MenuPage {
+  label: string
+  icon: string
+  to: string
+  open: boolean
+  count?: number
+  warns?: boolean
+}
+
 const session = useSessionStore()
 const toast = useToast()
-const route = useRoute()
+const router = useRouter()
+const route = router.currentRoute
+const { profiles, loaded, load: loadTeamProfiles } = useTeamProfiles()
+useWhenSignedIn(loadTeamProfiles)
+const explicit = computed(() => explicitTeam(route.value))
+const space = computed(() => profiles.value.find(({ slug }) => slug === explicit.value))
+// An explicit team URL must not point to Personal while its name and mark are loading.
+const team = computed(() => (loaded.value ? space.value?.slug : explicit.value))
+const spaceName = computed(() => space.value?.name ?? t('shell.personalSpace'))
+const home = computed(() => (team.value ? teamPath(team.value) : '/'))
+const newChat = computed(() => (team.value ? teamPath(team.value, 'conversations/new') : '/'))
 const leaving = ref(false)
 const agents = useAgents()
 const { setup } = useSetup()
@@ -11,12 +39,12 @@ useWhenSignedIn(loadSpend)
 const wiki = useWiki()
 useWhenSignedIn(wiki.load)
 // A limit may be near after the work that the person just watched.
-watch(() => route.path, loadSpend)
+watch(() => route.value.path, loadSpend)
 // Only where there are others can a call wait for the yes of this person.
 const { waiting, load: loadApprovals } = useApprovals()
 const others = computed(() => !!agents.value?.company_sign_in)
 watch(
-  [others, () => route.path, () => session.person?.id],
+  [others, () => route.value.path, () => session.person?.id],
   ([yes]) => {
     if (yes) void loadApprovals()
   },
@@ -37,26 +65,56 @@ async function signOut() {
   }
 }
 
-const onBoard = computed(() => /^\/teams\/[^/]+\/board(\/|$)/.test(route.path))
+async function chooseSpace(team?: string) {
+  const person = session.person?.id
+  if (!person) return
+  rememberTeam(person, team)
+  await router.push(team === undefined ? '/' : teamPath(team))
+}
+
+const choices = computed(() => [
+  {
+    type: 'checkbox' as const,
+    label: t('shell.personalSpace'),
+    icon: 'i-lucide-user-round',
+    checked: !space.value,
+    onSelect: () => void chooseSpace(),
+  },
+  ...profiles.value.map(({ slug, name, mark }) => ({
+    type: 'checkbox' as const,
+    label: name,
+    icon: teamMarkIcon(mark),
+    checked: space.value?.slug === slug,
+    onSelect: () => void chooseSpace(slug),
+  })),
+])
+
 const tabs = computed(() => {
-  const team = agents.value?.teams[0]
+  const slug = team.value
+  const conversations = slug === undefined ? '/' : teamPath(slug, 'conversations')
+  const board = slug === undefined ? '/board' : teamPath(slug, 'board')
   return [
     {
       label: t('shell.conversations'),
       icon: 'i-lucide-messages-square',
-      to: '/',
-      open: route.path === '/' || /^\/[ct]\//.test(route.path),
+      to: conversations,
+      open:
+        slug === undefined
+          ? route.value.path === '/' || route.value.path.startsWith('/c/')
+          : route.value.path === conversations ||
+            route.value.path.startsWith(`${conversations}/`) ||
+            route.value.path.startsWith('/t/'),
     },
     {
-      label: t('shell.board'),
+      label: t(slug === undefined ? 'personalBoard.title' : 'shell.board'),
       icon: 'i-lucide-list-checks',
-      to: team === undefined ? '/board' : `/teams/${encodeURIComponent(team)}/board`,
-      open: onBoard.value || (team === undefined && /^\/board(\/|$)/.test(route.path)),
+      to: board,
+      open: route.value.path === board || route.value.path.startsWith(`${board}/`),
     },
   ]
 })
 
-const pages = computed(() =>
+const personalPages = computed<MenuPage[]>(() =>
   [
     { label: t('shell.agents'), icon: 'i-lucide-bot', to: '/agents' },
     { label: t('shell.skills'), icon: 'i-lucide-book-open', to: '/skills', exact: true },
@@ -84,9 +142,6 @@ const pages = computed(() =>
             count: waiting.value?.length,
           },
         ]
-      : []),
-    ...(agents.value?.teams.length
-      ? [{ label: t('personalBoard.title'), icon: 'i-lucide-list-checks', to: '/board' }]
       : []),
     { label: t('shell.teams'), icon: 'i-lucide-users', to: '/teams' },
     { label: t('shell.schedules'), icon: 'i-lucide-alarm-clock', to: '/schedules', exact: true },
@@ -141,10 +196,61 @@ const pages = computed(() =>
   ].map((page) => ({
     ...page,
     open:
-      route.path === page.to ||
-      (!page.exact && !onBoard.value && route.path.startsWith(`${page.to}/`)),
+      route.value.path === page.to || (!page.exact && route.value.path.startsWith(`${page.to}/`)),
   })),
 )
+
+const pages = computed<MenuPage[]>(() => {
+  const slug = team.value
+  if (slug === undefined) return personalPages.value
+  const availability = teamAvailability(slug, spend.value?.teams, wiki.settings.value)
+  const wikiSettings = teamWikiSettingsPath(slug)
+  const atWikiSettings = route.value.fullPath === wikiSettings
+  const destinations = [
+    { label: t('shell.teamHome'), icon: 'i-lucide-house', section: '' },
+    { label: t('shell.agents'), icon: 'i-lucide-bot', section: 'agents' },
+    { label: t('shell.skills'), icon: 'i-lucide-book-open', section: 'skills' },
+    ...(availability.wiki
+      ? [{ label: t('shell.wiki'), icon: 'i-lucide-library', section: 'wiki' }]
+      : []),
+    { label: t('shell.schedules'), icon: 'i-lucide-alarm-clock', section: 'schedules' },
+    ...(availability.spend
+      ? [
+          {
+            label: t('shell.spend'),
+            icon: 'i-lucide-wallet',
+            section: 'spend',
+            warns: spend.value?.warnings.some((warning) => warning.team === slug),
+          },
+        ]
+      : []),
+    { label: t('shell.teamMembers'), icon: 'i-lucide-users', section: 'members' },
+  ].map(({ section, ...page }) => {
+    const to = teamPath(slug, section)
+    const legacy = `/${section}`
+    return {
+      ...page,
+      to,
+      open:
+        route.value.path === to ||
+        route.value.path === `${to}/` ||
+        (!!section && route.value.path.startsWith(`${to}/`)) ||
+        (!!section &&
+          !(section === 'wiki' && atWikiSettings) &&
+          explicit.value === slug &&
+          (route.value.path === legacy || route.value.path.startsWith(`${legacy}/`))),
+    }
+  })
+  if (availability.wikiSettings) {
+    destinations.push({
+      label: t('shell.wikiSettings'),
+      icon: 'i-lucide-settings',
+      to: wikiSettings,
+      open: atWikiSettings,
+    })
+  }
+  return destinations
+})
 
 const current = 'bg-default text-highlighted ring ring-default'
 </script>
@@ -153,10 +259,29 @@ const current = 'bg-default text-highlighted ring ring-default'
   <div class="flex h-full flex-col gap-3 bg-desk px-3 pt-3 pb-2">
     <!-- What does not fit scrolls, and the way out stays in sight. -->
     <div class="-mx-3 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3">
-      <BrandMark class="px-1.5" />
+      <BrandMark :to="home" class="px-1.5" />
       <LanguageChoice class="px-1.5" />
       <UpdateNotice />
       <nav :aria-label="t('shell.main')" class="grid gap-3">
+        <UDropdownMenu
+          v-if="profiles.length"
+          :items="choices"
+          :modal="false"
+          :content="{ align: 'start' }"
+          :ui="{ content: 'w-(--reka-dropdown-menu-trigger-width) max-w-menu' }"
+        >
+          <UButton
+            color="neutral"
+            variant="outline"
+            :icon="space ? teamMarkIcon(space.mark) : 'i-lucide-user-round'"
+            trailing-icon="i-lucide-chevron-down"
+            :aria-label="`${t('shell.space')}: ${spaceName}`"
+            block
+            :ui="{ base: 'min-w-0 justify-start text-start', trailingIcon: 'ml-auto' }"
+          >
+            <span class="min-w-0 truncate">{{ spaceName }}</span>
+          </UButton>
+        </UDropdownMenu>
         <div class="flex gap-0.5 rounded-xl bg-accented p-1">
           <NuxtLink
             v-for="tab in tabs"
@@ -170,7 +295,7 @@ const current = 'bg-default text-highlighted ring ring-default'
             {{ tab.label }}
           </NuxtLink>
         </div>
-        <UButton to="/" block size="lg" icon="i-lucide-plus" class="justify-start">
+        <UButton :to="newChat" block size="lg" icon="i-lucide-plus" class="justify-start">
           {{ t('shell.newChat') }}
         </UButton>
         <div class="grid gap-0.5">
@@ -188,11 +313,11 @@ const current = 'bg-default text-highlighted ring ring-default'
               :class="page.open ? 'text-lead' : 'text-muted'"
             />
             {{ page.label }}
-            <span v-if="'count' in page && page.count" class="ml-auto font-semibold text-error">
+            <span v-if="page.count" class="ml-auto font-semibold text-error">
               {{ numberText(page.count)
               }}<span class="sr-only"> {{ t('shell.waitingForYou') }}</span>
             </span>
-            <template v-if="'warns' in page && page.warns">
+            <template v-if="page.warns">
               <UIcon name="i-lucide-triangle-alert" class="ml-auto size-4 shrink-0 text-error" />
               <span class="sr-only">{{ t('shell.nearLimit') }}</span>
             </template>
@@ -201,7 +326,8 @@ const current = 'bg-default text-highlighted ring ring-default'
       </nav>
       <!-- A new one for another person: an open dialog has the words of the last. -->
       <ConversationList
-        :key="session.person?.id"
+        :key="`${session.person?.id}/${explicit ?? ''}`"
+        :team="explicit"
         class="min-h-40 flex-1 overflow-y-auto rounded-lg bg-default has-data-searching:min-h-96 lg:hidden"
       />
     </div>
