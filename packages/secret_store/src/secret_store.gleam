@@ -1,6 +1,6 @@
 //// Reads secrets of the installation where a company keeps them: the key-value
-//// engine of version 2 over the HTTP API of HashiCorp Vault, which OpenBao has
-//// too. No copy of a secret stays here.
+//// engine of version 2 over the HTTP API of HashiCorp Vault or OpenBao. No copy
+//// of a secret stays here.
 
 import ffi
 import gleam/bit_array
@@ -148,9 +148,11 @@ fn private(address: String) -> Bool {
 
 /// The settings of a process, given its environment. A value `vault:PLACE`, such
 /// as `vault:secret/data/kumonren/hub#model_key`, means what the store holds
-/// there now. Without such a value nobody asks the store.
+/// there now. Without such a value nobody asks the store. The names in `apart`
+/// are used only with others of their own secret, which is read once for them.
 pub fn settings(
   environment: Dict(String, String),
+  apart apart: List(String),
 ) -> Result(fn(String) -> Option(String), NotRead) {
   let get = fn(name) { dict.get(environment, name) |> option.from_result }
   let elsewhere =
@@ -175,7 +177,7 @@ pub fn settings(
         use document <- signed_in(store, fn(failure) {
           NotRead(first, failure_to_string(failure))
         })
-        together.values(elsewhere, parsed, document, fn(body, one) {
+        together.values(apart, elsewhere, parsed, document, fn(body, one) {
           field_of(body, one.path, one.field)
         })
         |> result.map(dict.merge(environment, _))

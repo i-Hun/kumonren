@@ -42,7 +42,15 @@ hub_command() {
     *) return 1 ;;
   esac
 }
-hub_shell() { sh -c "$1"; }
+# A test gives what the hub answers, or a stand-in of its command.
+hub_shell() {
+  if [ -n "${HUB_REPLY+x}" ]; then
+    # shellcheck disable=SC2059 # the reply holds escapes
+    printf "$HUB_REPLY"
+  else
+    sh -c "${1//\/app\/entrypoint.sh/${ENTRYPOINT:-\/app\/entrypoint.sh}}"
+  fi
+}
 copy_settings() { :; }
 close_platform() { :; }
 reach_bucket() { :; }
@@ -508,6 +516,71 @@ open_rejects_blank_records_at_the_end() {
   fi
 }
 
+# The reader of the record, at both handoffs, as a restore meets it.
+restore_rejects_a_broken_record() {
+  : >"$work/s3/list-prefix"
+  make_backup
+  local case_name reply accepted='' url="$KUMONREN_S3_URL"
+  while IFS='|' read -r case_name reply; do
+    if HUB_REPLY="${reply//URL/$url}" run restore.sh "$work/backup" --without-rights ||
+      [ -e "$work/s3/requests" ]; then
+      accepted+=" $case_name"
+      rm -f -- "$work/s3/requests" "$work/s3/shared/$tracked"
+    fi
+  done <<'CASES'
+no-record|
+no-url|\nlocal\nshared\nfixture-access\nfixture-secret\n\n.\n
+no-region|URL\n\nshared\nfixture-access\nfixture-secret\n\n.\n
+no-bucket|URL\nlocal\n\nfixture-access\nfixture-secret\n\n.\n
+no-access-key|URL\nlocal\nshared\n\nfixture-secret\n\n.\n
+no-secret-key|URL\nlocal\nshared\nfixture-access\n\n\n.\n
+zero-byte|URL\nlocal\nshared\nfixture-access\nfixture-\000secret\n\n.\n
+CASES
+  [ -z "$accepted" ] || fail "restore used a broken record:$accepted"
+  printf '#!/bin/sh\nprintf "fixture-\\000secret\\n"\n' >"$work/entrypoint"
+  chmod +x "$work/entrypoint"
+  if KUMONREN_S3_SECRET_KEY=vault:secret/data/s3#secret ENTRYPOINT="$work/entrypoint" \
+    run restore.sh "$work/backup" --without-rights || [ -e "$work/s3/requests" ]; then
+    fail 'restore used a zero byte from the hub command'
+  fi
+  # The root as the prefix is a record with an empty last line.
+  HUB_REPLY="$url\nlocal\nshared\nfixture-access\nfixture-secret\n\n.\n" \
+    run restore.sh "$work/backup" --without-rights ||
+    fail "restore refused a whole record: $(<"$work/result")"
+  cmp "$work/backup/objects/$tracked" "$work/s3/shared/$tracked"
+}
+
+# The previous connection is checked even when every object is at the current one.
+backup_checks_the_old_connection_first() {
+  old_connection
+  export KUMONREN_S3_OLD_URL="$KUMONREN_S3_URL"
+  store "$tracked" 'tracked bytes'
+  if (
+    export KUMONREN_S3_OLD_ACCESS_KEY=vault:secret/data/old#access
+    export KUMONREN_S3_OLD_SECRET_KEY=vault:secret/data/other#secret
+    run backup.sh full
+  ); then
+    fail 'backup accepted a previous connection in two secrets'
+  fi
+  grep -Fq 'KUMONREN_S3_OLD_SECRET_KEY has to be in one secret' "$work/result" ||
+    fail "backup did not name the setting: $(<"$work/result")"
+  if (export KUMONREN_S3_OLD_REGION=; run backup.sh full); then
+    fail 'backup accepted a previous connection without its region'
+  fi
+  grep -Fq 'KUMONREN_S3_OLD_REGION is missing' "$work/result" ||
+    fail "backup did not name the setting: $(<"$work/result")"
+  unset KUMONREN_S3_OLD_URL
+  if (export KUMONREN_S3_DEFAULT_OLD_URL=vault:secret/data/old#url; run backup.sh full); then
+    fail 'backup took the address of the bundled bucket from the store'
+  fi
+  grep -Fq 'KUMONREN_S3_DEFAULT_OLD_URL has to be written out' "$work/result" ||
+    fail "backup did not name the setting: $(<"$work/result")"
+  [ ! -e "$work/s3/requests" ] || fail 'backup requested S3 before it checked the previous connection'
+  export KUMONREN_S3_DEFAULT_OLD_URL="$KUMONREN_S3_URL"
+  run backup.sh full || fail "backup refused a whole previous connection: $(<"$work/result")"
+  check_copied "$tracked" 'tracked bytes'
+}
+
 if [ "$#" -eq 0 ]; then
   set -- restore_scope restore_occupied backup_between_prefixes backup_from_root \
     backup_explicit_old_connection backup_legacy_default backup_without_old_source backup_same_scope \
@@ -516,7 +589,8 @@ if [ "$#" -eq 0 ]; then
     compose_copy_omits_old_s3 compose_restore_ignores_legacy_old_s3 \
     backup_rejects_line_breaks open_reads_stored_settings_at_once open_rejects_an_incomplete_answer \
     backup_rejects_carriage_returns backup_rejects_a_missing_setting \
-    backup_rejects_a_connection_in_two_secrets open_rejects_blank_records_at_the_end
+    backup_rejects_a_connection_in_two_secrets open_rejects_blank_records_at_the_end \
+    restore_rejects_a_broken_record backup_checks_the_old_connection_first
 fi
 for test in "$@"; do
   (export KUMONREN_BACKUP_DIR="$work/backups-$test"; "$test")

@@ -80,4 +80,28 @@ printf 'postgres://db/kumonren\n' >"$clients/address"
 address_file="$clients/address"
 dump_database
 [ -e "$clients/ran" ]
+
+# A token that stays in the secret store comes from the hub, live or restored, by
+# the command that the hub has. One that is written out asks nobody.
+kube() {
+  case "$2" in
+    deployment)
+      printf '%s' '{"spec":{"template":{"spec":{"containers":[{"env":[{"name":"LAUNCHER_TOKEN",' \
+        '"valueFrom":{"secretKeyRef":{"name":"restore"}}}]}]}}}}' ;;
+    secret) printf '{"data":{"LAUNCHER_TOKEN":"%s"}}' "$(printf %s "$held" | base64 -w0)" ;;
+    *) return 2 ;;
+  esac
+}
+tunnel() { forwarded=http://127.0.0.1:1; }
+hub_command() { [ "$*" = 'settings LAUNCHER_TOKEN' ] && echo "live $held"; }
+hub_alone() { [ "$*" = 'settings LAUNCHER_TOKEN' ] && echo "restored $held"; }
+held=vault:secret/data/kumonren/hub#launcher
+open_launcher
+[ "$LAUNCHER_TOKEN" = "live $held" ]
+open_launcher hub_alone
+[ "$LAUNCHER_TOKEN" = "restored $held" ]
+held=written-out
+hub_command() { return 1; }
+open_launcher
+[ "$LAUNCHER_TOKEN" = written-out ]
 echo 'Kubernetes restore: ok'

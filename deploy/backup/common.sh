@@ -82,9 +82,10 @@ stop_woken() {
   [ "$reply" = ' 204' ] || { echo "sandbox $name does not stop: $reply" >&2; return 1; }
 }
 
-# With OLD_ the previous scope. S3_URL is empty if it is absent or unchanged.
-open_bucket() { # SHELL [OLD_]: hub_shell or restored_shell
-  local settings script scope reachable="$S3_URL"
+# The record of a connection as the hub tells it, checked, in `record`. With OLD_
+# the previous one, and then nothing when there is none.
+read_bucket() { # SHELL [OLD_]: hub_shell or restored_shell
+  local script
   # shellcheck disable=SC2016 # these settings belong to the hub's shell
   script="old=${2:+yes}"'
     export LC_ALL=C
@@ -102,6 +103,11 @@ open_bucket() { # SHELL [OLD_]: hub_shell or restored_shell
       elif [ ! "${KUMONREN_S3_OLD_URL+x}" ] && [ -z "$prefix" ]; then
         old_url=${KUMONREN_S3_DEFAULT_OLD_URL:-}
         [ -n "$old_url" ] || exit 0
+        case $old_url in
+          vault:*)
+            printf "%s has to be written out\n" KUMONREN_S3_DEFAULT_OLD_URL >&2
+            exit 1 ;;
+        esac
       else
         exit 0
       fi
@@ -136,9 +142,10 @@ open_bucket() { # SHELL [OLD_]: hub_shell or restored_shell
     done
     lines=
     if [ -n "$stored" ]; then
-      # The dot keeps the line breaks at the end.
-      lines=$(/app/entrypoint.sh run settings $stored && printf .) || exit 1
-      lines=${lines%.}
+      # The dot keeps the line breaks at the end and says that the command did
+      # its work. The shell would drop a zero byte: it becomes a refused return.
+      lines=$({ /app/entrypoint.sh run settings $stored && printf .; } | tr "\000" "\r")
+      case $lines in *"$nl".) lines=${lines%.} ;; *) exit 1 ;; esac
     fi
     for key in URL REGION BUCKET ACCESS_KEY SECRET_KEY; do
       name=$scope_names$key
@@ -153,7 +160,7 @@ open_bucket() { # SHELL [OLD_]: hub_shell or restored_shell
       esac
       case $value in
         "") printf "%s is missing\n" "$name" >&2; exit 1 ;;
-        *"$nl"* | *"$cr"*) printf "%s holds a line break\n" "$name" >&2; exit 1 ;;
+        *"$nl"* | *"$cr"*) printf "%s holds a line break or a zero byte\n" "$name" >&2; exit 1 ;;
       esac
       printf "%s\n" "$value"
     done
@@ -161,14 +168,19 @@ open_bucket() { # SHELL [OLD_]: hub_shell or restored_shell
     printf "%s\n" "$prefix" .
   '
   # The x keeps the line breaks at the end: the record ends exactly after its dot.
-  settings="$("$1" "$script" && printf x)" || fail "the hub does not tell its bucket"
-  settings=${settings%x}
-  if [ -z "$settings" ]; then
-    S3_URL='' S3_OBJECT_URL='' S3_SCOPE=''
-    return
-  fi
-  [[ $settings == *$'\n.\n' && $settings != *$'\r'* ]] ||
-    fail "the hub tells its bucket in another form"
+  # A zero byte, which the shell would drop, becomes a return: that is refused.
+  record="$({ "$1" "$script" && printf x; } | tr '\000' '\r')" || fail "the hub does not tell its bucket"
+  [[ $record == *x ]] || fail "the hub does not tell its bucket"
+  record=${record%x}
+  # Only a previous connection may be absent.
+  [ -n "$record" ] || [ -z "${2:-}" ] || return 0
+  (parse_record "$record") || exit 1
+}
+
+# Sets the S3_ variables from a record, all of it or nothing to go on with.
+parse_record() { # RECORD
+  local end
+  [[ $1 == *$'\n.\n' && $1 != *$'\r'* ]] || fail "the hub tells its bucket in another form"
   {
     IFS= read -r S3_URL
     IFS= read -r S3_REGION
@@ -178,7 +190,20 @@ open_bucket() { # SHELL [OLD_]: hub_shell or restored_shell
     IFS= read -r S3_PREFIX
     IFS= read -r end
     [ "$end" = . ] && ! IFS= read -r end || fail "the hub tells its bucket in another form"
-  } <<<"${settings%$'\n'}"
+  } <<<"${1%$'\n'}"
+  [[ -n $S3_URL && -n $S3_REGION && -n $S3_BUCKET && -n $S3_ACCESS_KEY && -n $S3_SECRET_KEY ]] ||
+    fail "the hub tells its bucket without all of its settings"
+}
+
+# Makes this record the bucket in use. With OLD_, S3_URL is empty when there is
+# no previous scope or it is the same one.
+use_bucket() { # RECORD [OLD_]
+  local scope reachable="$S3_URL"
+  if [ -z "$1" ]; then
+    S3_URL='' S3_OBJECT_URL='' S3_SCOPE=''
+    return
+  fi
+  parse_record "$1"
   scope="$S3_URL"$'\n'"$S3_BUCKET"$'\n'"$S3_PREFIX"
   if [ -n "${2:-}" ] && [ "$scope" = "$S3_SCOPE" ]; then
     S3_URL='' S3_OBJECT_URL='' S3_SCOPE=''
@@ -191,6 +216,12 @@ open_bucket() { # SHELL [OLD_]: hub_shell or restored_shell
   fi
   S3_SCOPE="$scope"
   S3_OBJECT_URL="$S3_URL/$S3_BUCKET/${S3_PREFIX:+$S3_PREFIX/}"
+}
+
+open_bucket() { # SHELL [OLD_]
+  local record
+  read_bucket "$@"
+  use_bucket "$record" "${2:-}"
 }
 
 # The key goes through a pipe, like the token of the launcher.

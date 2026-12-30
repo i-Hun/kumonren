@@ -23,6 +23,36 @@ type Asked {
   Asked(what: String, token: Option(String), body: String)
 }
 
+/// Values that go only with their own secret need it once; the rest, of several
+/// secrets, is read again to see that nothing changed meanwhile.
+pub fn a_secret_of_values_that_stand_apart_is_read_once_test() -> Nil {
+  let both = "{\"data\":{\"data\":{\"a\":\"1\",\"b\":\"2\"}}}"
+  let #(address, log) = store(fn(_) { #(200, both) })
+  use file <- with_file("held")
+  let environment =
+    dict.from_list([
+      #(secret_store.address_name, address),
+      #(secret_store.token_file_name, file),
+      #("A", "vault:secret/data/now#a"),
+      #("B", "vault:secret/data/now#b"),
+      #("C", "vault:secret/data/before#a"),
+      #("D", "vault:secret/data/other#a"),
+      #("E", "vault:secret/data/more#b"),
+    ])
+  let read = fn(apart) {
+    let assert Ok(get) = secret_store.settings(environment, apart:)
+    assert list.map(["A", "B", "C", "D", "E"], get)
+      == [Some("1"), Some("2"), Some("1"), Some("1"), Some("2")]
+    list.map(asked(log), fn(one) {
+      let assert Ok(name) = list.last(string.split(one.what, "/"))
+      name
+    })
+  }
+  assert read(["A", "B", "C"])
+    == ["now", "before", "other", "more", "other", "more"]
+  assert read(["A", "B", "C", "D"]) == ["now", "before", "other", "more"]
+}
+
 const secret = "/v1/secret/data/kumonren/hub"
 
 /// Stands in for the store on this computer: `answer` gets the path.
@@ -74,7 +104,7 @@ fn look(
   environment: List(#(String, String)),
   names: List(String),
 ) -> Result(List(Option(String)), secret_store.NotRead) {
-  secret_store.settings(dict.from_list(environment))
+  secret_store.settings(dict.from_list(environment), apart: [])
   |> result.map(list.map(names, _))
 }
 

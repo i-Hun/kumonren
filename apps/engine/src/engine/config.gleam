@@ -38,7 +38,7 @@ pub type ConfigError {
 /// Reads the environment of the process, and from the secret store of the company
 /// what stays there.
 pub fn load() -> Result(Config, ConfigError) {
-  secret_store.settings(envoy.all())
+  secret_store.settings(envoy.all(), apart: [])
   |> result.map_error(NotRead)
   |> result.try(read)
 }

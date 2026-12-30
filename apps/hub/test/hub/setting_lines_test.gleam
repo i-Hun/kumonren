@@ -1,6 +1,7 @@
 import gleam/dict
 import gleam/list
 import hub/config
+import hub/objects_setting
 import hub/setting_lines
 import secret_store
 
@@ -16,7 +17,7 @@ pub fn each_name_is_a_line_in_its_order_test() -> Nil {
 }
 
 pub fn a_value_that_is_no_line_is_refused_test() -> Nil {
-  list.each(["two\nlines", "ends\n", "ends\r"], fn(value) {
+  list.each(["two\nlines", "ends\n", "ends\r", "se\u{0}ret"], fn(value) {
     assert read([#("A", value)], ["A"]) == Error(config.Invalid("A"))
   })
   assert read([], ["A"]) == Error(config.Missing("A"))
@@ -56,4 +57,13 @@ pub fn a_connection_in_one_secret_is_asked_of_the_store_test() -> Nil {
   let assert Error(config.NotRead(secret_store.NotRead(_, why))) =
     read(environment, list.map(environment, fn(one) { one.0 }))
   assert why == "KUMONREN_VAULT_ADDR is not set"
+}
+
+pub fn the_address_that_stands_in_for_the_previous_one_is_written_out_test() -> Nil {
+  let name = "KUMONREN_S3_DEFAULT_OLD_URL"
+  let stored = [#(name, "vault:secret/data/kumonren/endpoint#url")]
+  assert objects_setting.one_record(dict.from_list(stored))
+    == Error(secret_store.NotRead(name, "has to be written out"))
+  assert objects_setting.one_record(dict.from_list([#(name, "http://s3:3900")]))
+    == Ok(Nil)
 }

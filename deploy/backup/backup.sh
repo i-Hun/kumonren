@@ -122,7 +122,13 @@ copy_objects() {
   sed '/^$/d' "$new" | LC_ALL=C sort -u >"$list"
   check_object_names <"$list"
   mkdir "$partial/objects"
-  open_bucket hub_shell
+  # Both connections are checked before the first request of S3.
+  local record current previous
+  read_bucket hub_shell
+  current="$record"
+  read_bucket hub_shell OLD_
+  previous="$record"
+  use_bucket "$current"
   : >"$new"
   while IFS= read -r name; do
     if [ -z "$earlier" ] || ! ln "$earlier/objects/$name" "$partial/objects/" 2>/dev/null; then
@@ -131,7 +137,7 @@ copy_objects() {
   done <"$list"
   # During migration some objects are only in the old scope.
   if ! get_objects "$new"; then
-    open_bucket hub_shell OLD_
+    use_bucket "$previous" OLD_
     [ -n "$S3_URL" ] || fail "the objects were not copied"
     get_objects "$new" || fail "the objects were not copied"
   fi
