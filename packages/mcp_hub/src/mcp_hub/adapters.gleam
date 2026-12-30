@@ -2,6 +2,7 @@
 
 import ffi
 import mcp_hub/add_document/postgres as add
+import mcp_hub/catalog_store/postgres as catalog_postgres
 import mcp_hub/key_store/postgres as key_postgres
 import mcp_hub/ports
 import mcp_hub/provider/http as provider
@@ -28,7 +29,7 @@ pub fn keys(
     Result(String, ports.ProviderError),
 ) -> ports.Keys {
   let web = fn(url, body) { provider.web(ffi.trust.system, url, body) }
-  key_postgres.keys(database, vault, ask, web)
+  key_postgres.keys(database, vault, ask, web, catalog_postgres.current_text)
 }
 
 /// Asks a provider that an authority of the system vouches for.

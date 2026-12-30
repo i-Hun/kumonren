@@ -64,9 +64,12 @@ useRefreshWhile(
 )
 
 function pause(paused: boolean) {
+  const definition_version = props.entry.definition_version
+  const body =
+    !paused && definition_version !== undefined ? { paused, definition_version } : { paused }
   return props.change(async () => {
     const done = await outcome(
-      api.PUT('/api/v1/triggers/{id}/paused', { params: path.value, body: { paused } }),
+      api.PUT('/api/v1/triggers/{id}/paused', { params: path.value, body }),
     )
     // Pausing drops what waits to be sent.
     if (shown.value) await load()

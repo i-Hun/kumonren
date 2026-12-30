@@ -34,6 +34,8 @@ Without company sign-in, `KUMONREN_TOKEN` grants access as the local user. For c
 
 Keycloak, Entra ID, Okta, Google, GitLab, Dex and Active Directory or SAML bridges work.
 
+[Install an optional interface language pack](interface-language-pack.md).
+
 ## People and teams
 
 Administrators manage `/app/people` and `/app/teams`, or run:

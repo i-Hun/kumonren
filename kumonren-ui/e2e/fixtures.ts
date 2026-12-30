@@ -30,6 +30,7 @@ export const test = base.extend<{ clean: null; refusals: string[]; company: stri
         const { url } = message.location()
         const path = url.startsWith(origin) ? new URL(url).pathname : url
         if (status && refusals.includes(`${status} ${path}`)) return
+        if (status === '404' && path === '/app/language-pack.json') return
         problems.push(`console: ${message.text()} ${path}`)
       })
       page.on('pageerror', (error) => problems.push(`error: ${error.message}`))

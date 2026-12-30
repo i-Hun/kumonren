@@ -23,9 +23,11 @@ import hub/send_record
 import hub/send_support
 import hub/support
 import hub/telegram_stand_in.{type Stand, Called, Written}
+import hub/trigger_loop
 import mattermost
 import mattermost_press
 import pog
+import triggers
 import wisp/simulate
 
 type Both {
@@ -352,4 +354,46 @@ pub fn the_other_way_round_each_press_settles_its_own_question_test() -> Nil {
   let _ = press_on_telegram(both, approve)
   assert string.contains(until_told(both, 100), "Approved.")
   assert states() == #(approvals.Denial, approvals.Approved)
+}
+
+/// Telegram was written last when it was linked, Mattermost after that.
+pub fn a_scheduled_result_goes_to_the_chat_written_last_test() -> Nil {
+  use both <- with_both
+  let assert [mm, telegram] = both.context.chats
+  let holds = fn(store, trigger) {
+    let assert Ok(pending) = mattermost.pending(store)
+    list.any(pending, fn(post) { string.contains(post.post_id, trigger) })
+  }
+  let first = scheduled(both)
+  assert #(holds(mm.store, first), holds(telegram.store, first))
+    == #(False, True)
+  let text = support.fresh("here")
+  here(both, text)
+  let _ = until_claimed(both, text, 200)
+  let second = scheduled(both)
+  assert #(holds(mm.store, second), holds(telegram.store, second))
+    == #(True, False)
+}
+
+/// Starts a run that is due and reports to the chat; the id of its trigger.
+fn scheduled(both: Both) -> String {
+  let #(now, _) =
+    timestamp.system_time() |> timestamp.to_unix_seconds_and_nanoseconds
+  let assert Ok(id) =
+    triggers.create(
+      both.hub.database,
+      person_id: both.person.id,
+      draft: triggers.draft(
+        None,
+        "Morning report",
+        support.fresh("what is new"),
+        None,
+        triggers.once(now - 5),
+        None,
+        triggers.chat,
+      ),
+      now: now - 9,
+    )
+  trigger_loop.pass(both.context, now:)
+  id
 }

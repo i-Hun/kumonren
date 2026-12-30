@@ -1,11 +1,4 @@
-//// What whoever runs the installation does from the command line: to its people
-//// (`people`, `administrator ID`, `disable ID`, `enable ID`, `team ...`) and,
-//// through `hub/spending`, to their limits and spend; `audit [AFTER_ID]`
-//// prints the action log. `erase ID` deletes the content of a person.
-//// `sandboxes` names the disks that a backup copies and
-//// `objects` its objects;
-//// `rights-now` and `restored` are those of `hub/restore`. The database password is
-//// the only right that is asked for.
+//// What an operator does from the command line, without the serving hub.
 
 import audit
 import gleam/dict
@@ -14,6 +7,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/action_log
+import hub/agent_distribution
 import hub/erase
 import hub/first_administrator
 import hub/kept_objects
@@ -76,9 +70,9 @@ pub type Command {
   Restored(rights_file: Option(String))
   /// Takes over another platform from a file, `hub/platform_import/run`.
   Import(file: String)
-  /// Takes over what an export of Hermes holds for one person,
-  /// `hub/platform_import/hermes`.
+  /// Takes over one person from Hermes, `hub/platform_import/hermes`.
   ImportHermes(person_id: String, file: String)
+  AgentDistribution(agent_distribution.Command)
   PinChange(person: String, task: String, file: String)
 }
 
@@ -117,6 +111,7 @@ pub type Failure {
   RunsNotRead(jobs.Failure)
   RestoreFailed(restore.Failure)
   ImportFailed(platform_import.Failure)
+  DistributionFailed(agent_distribution.Refusal)
   FileNotRead(path: String, reason: simplifile.FileError)
   ChangeNotPinned(task_changes.Failure)
 }
@@ -161,7 +156,10 @@ pub fn parse(arguments: List(String)) -> Result(Command, ParseError) {
     // A mistyped option is not the name of a file.
     ["restored", "-" <> _] -> Error(UnknownCommand(arguments))
     ["restored", file] -> Ok(Restored(Some(file)))
-    _ -> Error(UnknownCommand(arguments))
+    _ ->
+      agent_distribution.parse(arguments)
+      |> result.map(AgentDistribution)
+      |> result.replace_error(UnknownCommand(arguments))
   }
 }
 
@@ -269,6 +267,9 @@ pub fn run(
     ImportHermes(person_id:, file:) ->
       hermes.command(database, person_id, file)
       |> result.map_error(ImportFailed)
+    AgentDistribution(command) ->
+      agent_distribution.command(database, command)
+      |> result.map_error(DistributionFailed)
     PinChange(person, task, file) -> {
       use text <- result.try(
         simplifile.read(file) |> result.map_error(FileNotRead(file, _)),

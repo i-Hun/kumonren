@@ -1,5 +1,5 @@
--- Two versions of one server are published one after the other.
-select scope
+-- Publication, staging, and reviewed activation serialize on this row.
+select scope, distribution_managed
 from mcp_hub.server
 where name = $1
 for update;

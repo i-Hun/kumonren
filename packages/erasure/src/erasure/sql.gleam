@@ -68,6 +68,41 @@ where kind = $1 and subject = $2 and erased_at >= $3;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `last_erased` query
+/// defined in `./src/erasure/sql/last_erased.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type LastErasedRow {
+  LastErasedRow(erased_at: Int)
+}
+
+/// Runs the `last_erased` query
+/// defined in `./src/erasure/sql/last_erased.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn last_erased(
+  db: pog.Connection,
+  kind: String,
+  arg_2: String,
+) -> Result(pog.Returned(LastErasedRow), pog.QueryError) {
+  let decoder = {
+    use erased_at <- decode.field(0, decode.int)
+    decode.success(LastErasedRow(erased_at:))
+  }
+
+  "select erased_at from erasure.tombstone where kind = $1 and subject = $2;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(kind))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `list_tombstones` query
 /// defined in `./src/erasure/sql/list_tombstones.sql`.
 ///
