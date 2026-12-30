@@ -3,13 +3,12 @@
 
 import agent_fence
 import api_keys
+import autonomy_store
 import delegation.{type Work}
 import gleam/bool
-import gleam/dict
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
-import gleam/order
 import gleam/result
 import gleam/string
 import hub/access
@@ -55,6 +54,8 @@ pub type Lead {
     team: String,
     agent: Option(Agent),
     address: Option(Address),
+    depth: Int,
+    root: String,
   )
 }
 
@@ -71,7 +72,6 @@ pub fn lead(context: Context, grant: identity.Grant) -> Result(Lead, Stop) {
   )
   use private <- result.try(may_reach_own(context, right, session))
   use <- bool.guard(!private, denied)
-  use <- bool.guard(split != None, denied)
   use current <- result.try(
     agent_chain.check_standing(
       context,
@@ -82,11 +82,30 @@ pub fn lead(context: Context, grant: identity.Grant) -> Result(Lead, Stop) {
     |> result.map_error(chain_error),
   )
   let address = option.then(grant.written_agent, written_agent.pinned_address)
-  use <- bool.guard(
-    option.map(current.agent, agent_powers.may_split) == Some(False),
-    denied,
+  use <- bool.guard(split != None && current.depth == 0, denied)
+  let may_split =
+    option.map(current.agent, agent_powers.may_split) |> option.unwrap(True)
+  use <- bool.guard(!may_split, denied)
+  Ok(Lead(
+    current.right,
+    team,
+    current.agent,
+    address,
+    current.depth,
+    current.root,
+  ))
+}
+
+pub fn may_create(context: Context, lead: Lead) -> Result(Lead, Stop) {
+  use limit <- result.try(
+    autonomy_store.delegation_depth(context.database, lead.right.person)
+    |> result.map_error(fn(failure) {
+      split_guard.log(failure)
+      Unknown
+    }),
   )
-  Ok(Lead(right, team, current.agent, address))
+  use <- bool.guard(lead.depth >= limit, Error(Refused(not_there)))
+  Ok(lead)
 }
 
 /// The parts of a personal split reach the private tools of the person. A
@@ -161,34 +180,19 @@ pub fn check(
   }
 }
 
-/// Hold the same locks as quarantine through creation of the whole split.
-/// Different leads can request the same executors in opposite orders.
+/// Check all requested agents while their publication and quarantine fences
+/// are held by admission.
 pub fn available(
   tx: pog.Connection,
   works: List(Work),
   version: String,
 ) -> Result(Nil, #(Work, Stop)) {
-  let executors =
-    list.fold_right(works, dict.new(), fn(found, work) {
-      case address(work.agent, version) {
-        None -> found
-        Some(key) -> dict.insert(found, key, work)
-      }
-    })
-    |> dict.to_list
-    |> list.sort(fn(a, b) {
-      string.compare(a.0.0, b.0.0)
-      |> order.lazy_break_tie(fn() { string.compare(a.0.1, b.0.1) })
-    })
-  use #(#(scope, name), work) <- list.try_each(executors)
-  use _ <- result.try(
-    agent_fence.lock(tx, scope, name)
-    |> result.map_error(fn(failure) {
-      split_guard.log(failure)
-      #(work, Unknown)
-    }),
-  )
-  unblocked(tx, scope, name) |> result.map_error(fn(stop) { #(work, stop) })
+  use work <- list.try_each(works)
+  case address(work.agent, version) {
+    None -> Ok(Nil)
+    Some(#(scope, name)) ->
+      unblocked(tx, scope, name) |> result.map_error(fn(stop) { #(work, stop) })
+  }
 }
 
 /// Whether the agent of a part takes no new turn.
@@ -299,12 +303,12 @@ pub fn resume(
   context: Context,
   split: delegation.Split,
   part: delegation.Part,
-) -> Result(Nil, Stop) {
+) -> Result(agent_chain.Authority, Stop) {
   use lead <- result.try(
     agent_chain.stored(context, split) |> result.map_error(chain_error),
   )
   case address(part.agent, split.lead_agent) {
-    None -> Ok(Nil)
+    None -> Ok(lead)
     Some(#(scope, name)) ->
       check(
         context,
@@ -313,6 +317,6 @@ pub fn resume(
         written_agent.pinned_address(split.lead_agent),
         scope <> "/" <> name,
       )
-      |> result.replace(Nil)
+      |> result.replace(lead)
   }
 }

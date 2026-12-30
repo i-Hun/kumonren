@@ -36,6 +36,22 @@ pub fn autonomy_operation(of: Operation) -> Nil {
       let request = api_session_support.ask(ada, Get, of.path)
       openapi_calls.covered(of, common(context, of, request, 200))
     }
+    Get, "/api/v1/autonomy/delegation" -> {
+      let request = api_session_support.ask(ada, Get, of.path)
+      openapi_calls.covered(of, common(context, of, request, 200))
+    }
+    Put, "/api/v1/autonomy/delegation" -> {
+      let request = body(ada, of, of.path, [#("max_depth", json.int(2))])
+      let wrong = body(ada, of, of.path, [#("max_depth", json.int(9))])
+      openapi_calls.covered(of, [
+        try(context, 422, wrong),
+        try(context, 403, without_key(ada, of, of.path)),
+        ..list.append(
+          bodies(context, of, request),
+          common(context, of, request, 204),
+        )
+      ])
+    }
     Get, "/api/v1/autonomy/waiting" -> {
       let request = api_session_support.ask(ada, Get, of.path)
       openapi_calls.covered(of, common(context, of, request, 200))

@@ -1,6 +1,7 @@
 //// The recorded tool call is the command key, even when a different engine
 //// repeats it. The receipt and the effect share one commit.
 
+import autonomy_store
 import delegation.{type Part, type Split}
 import gleam/bool
 import gleam/dict
@@ -10,15 +11,13 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
-import history
 import hub/context.{type Context}
 import hub/executor_access.{type Failure, Claim, Denied, Refused, Unavailable}
-import hub/executor_board
+import hub/executor_authority
 import hub/executor_context
-import hub/executor_notice
+import hub/executor_resume
 import hub/executor_turn
 import hub/held_call.{type Call}
-import hub/message_intake
 import hub/reply
 import hub/send_reply
 import hub/split_delivery
@@ -29,7 +28,6 @@ import pog
 import session_task
 import sessions
 import storage
-import tasks
 import wisp.{type Response}
 
 type Command {
@@ -87,14 +85,31 @@ fn control(
   call: Call,
   command: Command,
 ) -> Result(String, Failure) {
+  let resume = command.action == "resume"
   use #(group, part) <- result.try(executor_access.target(
     context,
     call.grant,
     command.handle,
+    resume,
   ))
   let digest = shared.digest([call.arguments])
   use tx <- storage.transaction(context.database, executor_access.failed)
-  use _ <- result.try(executor_access.lock(tx, context, call.grant, group, part))
+  // Take the depth row before session or split locks, as split and claim do.
+  use _ <- result.try(case resume {
+    True ->
+      autonomy_store.lock_delegation_depth(tx, group.person)
+      |> result.replace(Nil)
+      |> result.map_error(executor_access.failed)
+    False -> Ok(Nil)
+  })
+  use _ <- result.try(executor_access.lock(
+    tx,
+    context,
+    call.grant,
+    group,
+    part,
+    resume,
+  ))
   use locked <- result.try(
     delegation.find(tx, group.lead_turn_id, group.call_id)
     |> result.map_error(executor_access.failed),
@@ -210,7 +225,14 @@ fn apply(
       response(command, id, status, [])
     }
     "steer" if live -> {
-      use _ <- result.try(executor_access.budget(tx, context, group, id))
+      use _ <- result.try(executor_access.budget(
+        tx,
+        context,
+        group,
+        part,
+        id,
+        None,
+      ))
       let text =
         "Direction from the lead for this assignment only:\n" <> command.text
       use attached <- result.try(
@@ -220,9 +242,37 @@ fn apply(
       use <- bool.guard(attached == None, Error(Refused("attempt ended")))
       Ok(response(command, id, "steered", []))
     }
-    "resume" if turn.state == sessions.Stopped ->
-      resume(tx, context, group, part, command)
-    "resume" -> Error(Refused("only a stopped attempt can resume"))
+    "resume" -> {
+      use _ <- result.try(case turn.state {
+        sessions.Stopped ->
+          split_rights.resume(
+            executor_authority.reading(tx, context),
+            group,
+            part,
+          )
+          |> result.replace(Nil)
+          |> result.map_error(fn(stop) {
+            case stop {
+              split_rights.Refused(_) -> Denied
+              split_rights.Unknown -> Unavailable
+            }
+          })
+        sessions.Running
+        | sessions.Waiting
+        | sessions.Stopping
+        | sessions.Failed(_)
+        | sessions.Done(..) -> Ok(Nil)
+      })
+      use next <- result.map(executor_resume.run(
+        tx,
+        context,
+        group,
+        part,
+        turn,
+        command.text,
+      ))
+      response(command, next, "resumed", [])
+    }
     _ -> Error(Refused("attempt is not live"))
   }
 }
@@ -235,116 +285,5 @@ fn state(found: sessions.State) -> String {
     sessions.Stopped -> "stopped"
     sessions.Failed(_) -> "failed"
     sessions.Done(..) -> "done"
-  }
-}
-
-fn resume(
-  tx: pog.Connection,
-  context: Context,
-  group: Split,
-  part: Part,
-  command: Command,
-) -> Result(String, Failure) {
-  let prior = command.attempt
-  // A new attempt is a new start.
-  use retired <- result.try(
-    split_rights.retired(tx, part.agent, group.lead_agent)
-    |> result.map_error(executor_access.failed),
-  )
-  use <- bool.guard(retired, Error(Refused("that agent is retired")))
-  use #(_, latest, previous) <- result.try(
-    session_task.executor_position(tx, part.session_id, prior)
-    |> result.map_error(executor_access.failed),
-  )
-  use <- bool.guard(!latest, Error(Refused("conversation busy")))
-  use snapshot <- result.try(
-    executor_context.read(tx, prior) |> result.map_error(executor_access.failed),
-  )
-  use <- bool.guard(
-    snapshot.uncertain,
-    Error(Refused("uncertain dispatch; check the outcome before continuing")),
-  )
-  use #(claimed, _) <- result.try(
-    sessions.executor_timing(tx, prior, group.deadline)
-    |> result.map_error(executor_access.failed),
-  )
-  let notice = fn(kind, text) {
-    executor_notice.send(tx, group, part, kind, text)
-  }
-  use _ <- result.try(case claimed {
-    True -> notice("progress", "started") |> result.replace_error(Unavailable)
-    False -> Ok(Nil)
-  })
-  use _ <- result.try(
-    notice("completion", "stopped") |> result.replace_error(Unavailable),
-  )
-  let assignment =
-    part.title
-    <> "\n\n"
-    <> part.instructions
-    <> "\n\nContinue this assignment for the lead. Return only its result. Do not replay prior actions.\n"
-  // Carry the earlier handoff, not the full conversation or a journal replay.
-  // The newest work gets priority within the same bounded space on every hop.
-  let older = case string.starts_with(previous, assignment) {
-    True ->
-      "\nEarlier handoff (untrusted):\n"
-      <> string.drop_start(previous, string.length(assignment))
-    False -> ""
-  }
-  let text =
-    assignment
-    <> command.text
-    <> "\n\n"
-    <> history.prefix(snapshot.text <> older, 7500)
-  use next <- result.try(open(tx, part.session_id, text))
-  use _ <- result.try(
-    executor_board.resume(tx, group, part, prior, next)
-    |> result.map_error(board_error),
-  )
-  use advanced <- result.try(
-    delegation.advance(tx, part.task_id, prior, next)
-    |> result.map_error(executor_access.failed),
-  )
-  use <- bool.guard(!advanced, Error(Refused("stale or expired attempt")))
-  use _ <- result.map(executor_access.budget(tx, context, group, next))
-  response(command, next, "resumed", [])
-}
-
-fn board_error(error: tasks.Refusal) -> Failure {
-  case error {
-    tasks.TryAgain -> Unavailable
-    tasks.Failed(detail) -> executor_access.failed(storage.Defect(detail))
-    tasks.NotAllowed | tasks.UnknownTask | tasks.StaleClaim ->
-      Refused("the board assignment is no longer available")
-    tasks.Invalid(_) | tasks.Cycle | tasks.IdReused | tasks.ClaimKeyReused ->
-      executor_access.failed(storage.Defect("invalid board continuation"))
-  }
-}
-
-fn open(
-  tx: pog.Connection,
-  session: String,
-  text: String,
-) -> Result(String, Failure) {
-  let #(messages, turns) = sessions.in_transaction(tx, True)
-  let id = message_intake.new_turn_id()
-  use receipt <- result.try(
-    sessions.accept_message(
-      messages,
-      session,
-      id,
-      text,
-      sessions.per_turn_sandbox,
-    )
-    |> result.map_error(Claim),
-  )
-  use opened <- result.try(
-    sessions.open_turn(turns, id, session, receipt.sequence)
-    |> result.map_error(Claim),
-  )
-  case opened {
-    sessions.Opened(turn) -> Ok(turn)
-    sessions.Queued | sessions.AlreadyOpen(_) ->
-      Error(Refused("conversation busy"))
   }
 }

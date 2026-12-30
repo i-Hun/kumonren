@@ -18,6 +18,7 @@ import hub/access
 import hub/autonomy
 import hub/context.{type Context}
 import hub/conversation_rule
+import hub/delegation_settings
 import hub/record
 import hub/reply
 import people.{type Person}
@@ -42,6 +43,8 @@ pub fn operations() -> List(#(Method, List(String), Operation)) {
   list.map(
     [
       #(Get, ["autonomy"], read),
+      #(Get, ["autonomy", "delegation"], delegation_settings.read),
+      #(Put, ["autonomy", "delegation"], delegation_settings.put),
       #(Put, ["autonomy", "mode"], put_mode),
       #(Put, ["autonomy", "aspects", "{id}"], put_aspect),
       #(Delete, ["autonomy", "changes"], reset),

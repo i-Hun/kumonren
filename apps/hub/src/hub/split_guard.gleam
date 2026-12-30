@@ -2,12 +2,14 @@
 //// now. A person's later messages never bind an executor.
 
 import delegation
+import gleam/bool
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/set
 import gleam/string
+
 import hub/claimed_meter
 import hub/context.{type Context, Context}
 import hub/executor_turn
@@ -215,29 +217,47 @@ pub fn billed(
   session_id: String,
   turn_id: String,
 ) -> Result(String, Unread) {
-  root_turn(context, session_id, turn_id, set.new())
+  use #(_, root) <- result.map(
+    ancestry(context, session_id, turn_id) |> result.map_error(unread),
+  )
+  root
 }
 
-fn root_turn(
+/// A task conversation can have later ordinary turns. That exception applies
+/// only to the starting turn, never to a lead named by a persisted edge.
+pub fn ancestry(
   context: Context,
   session: String,
   turn: String,
+) -> Result(#(List(delegation.Split), String), storage.Failure) {
+  ancestors(context, session, turn, [], set.new())
+}
+
+fn ancestors(
+  context: Context,
+  session: String,
+  turn: String,
+  edges: List(delegation.Split),
   seen: set.Set(String),
-) -> Result(String, Unread) {
-  use split <- result.try(part_of(context, session, turn))
-  case split {
-    None -> Ok(turn)
-    Some(split) ->
-      case set.contains(seen, turn) {
-        True -> Error(Unread)
-        False ->
-          root_turn(
-            context,
-            split.lead_session_id,
-            split.lead_turn_id,
-            set.insert(seen, turn),
-          )
-      }
+) -> Result(#(List(delegation.Split), String), storage.Failure) {
+  use <- bool.guard(
+    set.contains(seen, turn),
+    Error(storage.Defect("cyclic delegation ancestry")),
+  )
+  use edge <- result.try(delegation.of_part(context.database, session))
+  use bound <- result.try(belongs(context, edge, session, turn))
+  case bound {
+    None if edge != None && edges != [] ->
+      Error(storage.Defect("unbound delegation ancestor"))
+    None -> Ok(#(list.reverse(edges), turn))
+    Some(parent) ->
+      ancestors(
+        context,
+        parent.lead_session_id,
+        parent.lead_turn_id,
+        [parent, ..edges],
+        set.insert(seen, turn),
+      )
   }
 }
 
