@@ -25,7 +25,7 @@ pub fn the_vault_cannot_open_either_project_key_under_a_different_setting_name_t
   assert vault.open(public, sealed_secret) |> result.is_error
 }
 
-pub fn a_stored_conflict_keeps_the_environment_collector_without_marking_the_revision_applied_test() -> Nil {
+pub fn the_environment_collector_keeps_its_text_opt_in_when_the_vault_is_applied_test() -> Nil {
   let receiver = "http://collector.internal:4318/v1/traces"
   let get =
     [#(generic, receiver), #(texts, "on"), ..support.settings()]
@@ -37,7 +37,7 @@ pub fn a_stored_conflict_keeps_the_environment_collector_without_marking_the_rev
       process.send(applied, Nil)
     })
   assert found.traces == Some(Settings(receiver, TextsSent))
-  assert process.receive(applied, 0) == Error(Nil)
+  assert process.receive(applied, 0) == Ok(Nil)
 }
 
 const url = "KUMONREN_LANGFUSE_URL"

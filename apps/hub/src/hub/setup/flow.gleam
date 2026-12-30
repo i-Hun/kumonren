@@ -53,7 +53,7 @@ pub type Failure {
 /// The stored values and what is in effect.
 pub fn read(setup: Setup) -> Result(#(Stored, Get), Failure) {
   use stored <- result.map(setup.load() |> result.replace_error(NotNow))
-  #(stored, environment.over(stored.values, setup.environment))
+  #(stored, environment.effective(stored.values, setup.environment))
 }
 
 /// Whether a person has chosen a model, here or in the environment.

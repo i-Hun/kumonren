@@ -90,6 +90,16 @@ pub fn save_langfuse(
   hub.read(response, langfuse_stored(), "the Langfuse settings")
 }
 
+pub fn disable_langfuse(hub: Hub) -> Result(Int, hub.Failure) {
+  use response <- result.try(hub.call(hub, api.DisableLangfuse, "", []))
+  hub.read(response, revision(), "the Langfuse settings")
+}
+
+fn revision() -> Decoder(Int) {
+  use revision <- decode.field("revision", decode.int)
+  decode.success(revision)
+}
+
 fn langfuse_stored() -> Decoder(#(Int, String)) {
   use revision <- decode.field("revision", decode.int)
   use trace_id <- decode.field("trace_id", decode.string)
@@ -164,7 +174,7 @@ fn checked() -> Decoder(Said(Nil)) {
 }
 
 fn stored() -> Decoder(Said(Int)) {
-  use revision <- decode.field("revision", decode.int)
+  use revision <- decode.then(revision())
   decode.success(Done(revision))
 }
 

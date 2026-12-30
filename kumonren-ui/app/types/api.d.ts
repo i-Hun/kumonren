@@ -381,7 +381,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description Langfuse accepted the synthetic POST and the settings were stored. This does not prove that the trace has been indexed. The hub restarts to apply the revision. */
+                /** @description Langfuse returned a recognized HTTP 200 JSON acknowledgement without rejected spans, and the settings were stored. This does not prove indexing. The hub restarts to apply the revision. */
                 202: {
                     headers: {
                         [name: string]: unknown;
@@ -430,7 +430,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "invalid_body" | "destination_conflict" | "langfuse_unreachable" | "langfuse_partial_rejection";
+                            error: "invalid_body" | "destination_conflict" | "langfuse_unreachable" | "langfuse_partial_rejection" | "langfuse_invalid_acknowledgement";
                         } | {
                             /** @enum {string} */
                             error: "invalid";
@@ -447,7 +447,57 @@ export interface paths {
             };
         };
         post?: never;
-        delete?: never;
+        /** Disable Langfuse in personal setup. Store blank overrides for the origin and both keys without contacting the receiver. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Stored the disabled settings. The hub restarts to apply the revision. */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            revision: number;
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                /** @description not_available: not a personal installation with setup enabled, or not its administrator. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_available";
+                        };
+                    };
+                };
+                /** @description setup_changed: another installation save won. This request did not save. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "setup_changed";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
         options?: never;
         head?: never;
         patch?: never;

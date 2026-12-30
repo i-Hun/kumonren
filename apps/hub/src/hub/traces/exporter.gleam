@@ -182,7 +182,9 @@ fn settle(
 ) -> Result(Fate, Unreached) {
   case sent {
     Ok(Nil) -> mark(database, turn_id, Sent)
-    Error(collector.NoAnswer) -> Ok(NotTaken(collector.NoAnswer))
+    Error(collector.NoAnswer as failure)
+    | Error(collector.InvalidAcknowledgement as failure) ->
+      Ok(NotTaken(failure))
     Error(collector.PartialRejection) -> {
       wisp.log_error(
         "trace of turn "
@@ -296,6 +298,8 @@ fn reason(turns: List(#(String, Fate))) -> String {
   case list.last(turns) {
     Ok(#(_, NotTaken(collector.Refused(status:)))) ->
       "the receiver answered " <> int.to_string(status)
+    Ok(#(_, NotTaken(collector.InvalidAcknowledgement))) ->
+      "the receiver did not acknowledge the trace"
     Ok(#(_, NotTaken(collector.NoAnswer)))
     | Ok(#(_, NotTaken(collector.PartialRejection)))
     | Ok(#(_, Sent))

@@ -3,10 +3,13 @@
 
 import gleam/dict.{type Dict}
 import gleam/erlang/process
-import gleam/option.{type Option, Some}
+import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/config.{type Config, type ConfigError}
+import hub/gateway
+import hub/langfuse_settings
 import hub/setup_vault
 import installation
 import pog
@@ -29,6 +32,28 @@ pub fn over(values: Dict(String, String), get: Get) -> Get {
       Error(Nil) -> get(name)
     }
   }
+}
+
+/// A valid generic receiver takes precedence over a Langfuse destination saved
+/// in the vault. Keep explicit blanks and the rest of the vault, and leave raw
+/// environment conflicts for config validation.
+pub fn effective(values: Dict(String, String), get: Get) -> Get {
+  let stored_langfuse =
+    list.all(langfuse_settings.names, fn(name) {
+      case dict.get(values, name) {
+        Ok(value) -> value != ""
+        Error(Nil) -> False
+      }
+    })
+  let values = case stored_langfuse {
+    False -> values
+    True ->
+      case gateway.url(get(config.generic_traces_url_name)) {
+        Ok(Some(_)) -> dict.drop(values, langfuse_settings.names)
+        Ok(None) | Error(gateway.NotAReceiver(_)) -> values
+      }
+  }
+  over(values, get)
 }
 
 /// The settings of the hub at its start. With stored values that cannot be
@@ -96,7 +121,7 @@ pub fn use_stored(
   values: Dict(String, String),
   mark_applied: fn() -> Nil,
 ) -> Result(Config, ConfigError) {
-  case config.read(over(values, get)) {
+  case config.read(effective(values, get)) {
     Error(error) -> without(get, config.describe(error))
     Ok(found) -> {
       mark_applied()

@@ -3,18 +3,20 @@
 import audit
 import gleam/dict
 import gleam/erlang/process
-import gleam/http.{Get, Put}
+import gleam/http.{Delete, Get, Put}
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import hub/collector
 import hub/context.{Context}
+import hub/langfuse
 import hub/langfuse_settings
 import hub/router
 import hub/setup/flow
 import hub/setup_support
 import hub/support
+import hub/traces/langfuse_receiver as receiver
 import pog
 import wisp
 import wisp/simulate
@@ -26,6 +28,8 @@ const public_key = "pk-test-public"
 const secret_key = "sk-test-secret"
 
 const trace_id = "123456789abcdef0123456789abcdef0"
+
+const disable_request = "/api/v1/setup/langfuse"
 
 fn request(url: String, public: String, secret: String) -> wisp.Request {
   simulate.request(Put, "/api/v1/setup/langfuse")
@@ -114,8 +118,14 @@ pub fn existing_generic_destination_is_not_replaced_test() -> Nil {
         _ -> setup.environment(name)
       }
     })
-  let response =
-    as_local(request(base, public_key, secret_key), hub(configured))
+  use setup <- list.each([
+    configured,
+    with_installed_keys(configured),
+    flow.Setup(..configured, load: fn() {
+      Ok(flow.Stored(blank_trace_settings(), 7, 7))
+    }),
+  ])
+  let response = as_local(request(base, public_key, secret_key), hub(setup))
   assert response.status == 422
   assert simulate.read_body(response) == "{\"error\":\"destination_conflict\"}"
   assert process.receive(events, 0) == Error(Nil)
@@ -199,6 +209,87 @@ pub fn stale_checked_write_does_not_audit_or_restart_test() -> Nil {
   assert simulate.read_body(response) == "{\"error\":\"setup_changed\"}"
   assert process.receive(events, 0) == Ok("probe")
   assert process.receive(events, 0) == Error(Nil)
+}
+
+pub fn an_invalid_acknowledgement_cannot_save_or_restart_setup_test() -> Nil {
+  use reply <- list.each([
+    receiver.json_reply(
+      "{\"ok\":true,\"detail\":\"remote credential or diagnostic\"}",
+    ),
+    receiver.Reply(202, [], ""),
+  ])
+  use url, received <- receiver.with_receiver(fn(_) { reply })
+  let events = process.new_subject()
+  let setup = flow.Setup(..fixture(events), probe_langfuse: langfuse.check)
+  let response = as_local(request(url, public_key, secret_key), hub(setup))
+  let assert Ok(_) = process.receive(received, 0)
+  assert response.status == 422
+  assert simulate.read_body(response)
+    == "{\"error\":\"langfuse_invalid_acknowledgement\"}"
+  assert process.receive(events, 0) == Error(Nil)
+}
+
+pub fn disable_saves_exactly_three_blank_overrides_without_a_probe_test() -> Nil {
+  let events = process.new_subject()
+  let setup = with_installed_keys(fixture(events))
+  let setup =
+    flow.Setup(..setup, store_checked: fn(revision, values) {
+      assert revision == 6
+      assert dict.from_list(values) == blank_trace_settings()
+      assert list.length(values) == 3
+      process.send(events, "store")
+      Ok(7)
+    })
+  let context =
+    Context(..hub(setup), record: fn(action: audit.Action) {
+      assert action.name == "setup.langfuse.disable"
+      assert action.facts == dict.new()
+      process.send(events, "audit")
+      Ok(Nil)
+    })
+  let response = as_local(simulate.request(Delete, disable_request), context)
+  assert response.status == 202
+  assert simulate.read_body(response) == "{\"revision\":7}"
+  use event <- list.each(["store", "audit", "restart"])
+  assert process.receive(events, 0) == Ok(event)
+}
+
+pub fn disable_keeps_existing_guard_and_does_not_restart_on_a_stale_write_test() -> Nil {
+  let events = process.new_subject()
+  let setup = fixture(events)
+  let request = simulate.request(Delete, disable_request)
+  assert router.handle(request, hub(setup)).status == 401
+  let locked =
+    flow.Setup(..setup, environment: fn(name) {
+      case name {
+        "KUMONREN_MODEL_SETUP" -> None
+        _ -> setup.environment(name)
+      }
+    })
+  assert as_local(request, hub(locked)).status == 404
+  assert process.receive(events, 0) == Error(Nil)
+  let stale =
+    flow.Setup(..setup, store_checked: fn(revision, _) {
+      assert revision == 5
+      Error(flow.StoreChanged)
+    })
+  let context =
+    Context(..hub(stale), record: fn(_) {
+      process.send(events, "audit")
+      Ok(Nil)
+    })
+  let response = as_local(request, context)
+  assert response.status == 409
+  assert simulate.read_body(response) == "{\"error\":\"setup_changed\"}"
+  assert process.receive(events, 0) == Error(Nil)
+}
+
+fn blank_trace_settings() -> dict.Dict(String, String) {
+  dict.from_list([
+    #("KUMONREN_LANGFUSE_URL", ""),
+    #("KUMONREN_LANGFUSE_PUBLIC_KEY", ""),
+    #("KUMONREN_LANGFUSE_SECRET_KEY", ""),
+  ])
 }
 
 pub fn a_new_origin_cannot_reuse_the_installed_project_keys_test() -> Nil {

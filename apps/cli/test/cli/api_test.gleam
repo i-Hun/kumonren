@@ -23,6 +23,7 @@ pub fn every_operation_is_described_test() -> Nil {
     api.SaveModel,
     api.SaveChat,
     api.SaveLangfuse,
+    api.DisableLangfuse,
     api.SignOut,
     api.MachineClaim,
     api.MachineComplete,

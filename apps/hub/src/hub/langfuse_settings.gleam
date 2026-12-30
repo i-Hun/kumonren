@@ -16,6 +16,8 @@ pub const public_key_name = "KUMONREN_LANGFUSE_PUBLIC_KEY"
 
 pub const secret_key_name = "KUMONREN_LANGFUSE_SECRET_KEY"
 
+pub const names = [url_name, public_key_name, secret_key_name]
+
 pub opaque type Destination {
   Destination(base: String, public_key: String, secret_key: String)
 }

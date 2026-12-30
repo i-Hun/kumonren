@@ -99,6 +99,20 @@ pub fn save_replace_and_apply_test() -> Nil {
     )
   assert installation.load(database, without_key)
     == Error(installation.NotOpened)
+  // Disabling keeps explicit blank rows, not missing rows that would inherit
+  // credentials from the environment.
+  let disabled = list.map(langfuse(winner), fn(entry) { #(entry.0, "") })
+  assert installation.save_if_current(
+      database,
+      seals(),
+      revision: third,
+      values: disabled,
+    )
+    == Ok(third + 1)
+  assert compare(winner) == Error(installation.Changed)
+  let assert Ok(after_disable) = installation.load(database, without_key)
+  assert after_disable.values
+    == dict.from_list([#("KUMONREN_MODEL", "b"), ..disabled])
   // Saves at the same time each get their own revision.
   let done = process.new_subject()
   list.each([1, 2, 3, 4], fn(_) {

@@ -3,7 +3,7 @@
 
 import audit
 import gleam/dynamic/decode.{type Decoder}
-import gleam/http.{type Method, Get, Post, Put}
+import gleam/http.{type Method, Delete, Get, Post, Put}
 import gleam/int
 import gleam/json
 import gleam/list
@@ -34,6 +34,7 @@ pub fn operations() -> List(#(Method, List(String), Operation)) {
     #(Put, ["setup", "model"], put_model),
     #(Put, ["setup", "chat"], put_chat),
     #(Put, ["setup", "langfuse"], put_langfuse),
+    #(Delete, ["setup", "langfuse"], delete_langfuse),
   ]
 }
 
@@ -220,6 +221,22 @@ fn put_langfuse(
   }
 }
 
+fn delete_langfuse(
+  _request: Request,
+  context: Context,
+  person: Person,
+  _values: List(String),
+) -> Response {
+  use setup <- with_setup(context, person)
+  case langfuse.disable(setup) {
+    Ok(revision) ->
+      accepted(context, person, "setup.langfuse.disable", setup.restart, [
+        #("revision", json.int(revision)),
+      ])
+    Error(failure) -> langfuse_refused(failure)
+  }
+}
+
 fn langfuse_refused(failure: langfuse.Failure) -> Response {
   case failure {
     langfuse.Invalid(name) -> invalid_setting(name)
@@ -230,6 +247,8 @@ fn langfuse_refused(failure: langfuse.Failure) -> Response {
       reply.problem("langfuse_unreachable", 422)
     langfuse.CheckFailed(collector.PartialRejection) ->
       reply.problem("langfuse_partial_rejection", 422)
+    langfuse.CheckFailed(collector.InvalidAcknowledgement) ->
+      reply.problem("langfuse_invalid_acknowledgement", 422)
     langfuse.CheckFailed(collector.Refused(status:)) ->
       reply.ok(
         [

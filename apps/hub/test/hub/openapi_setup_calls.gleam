@@ -2,11 +2,12 @@
 
 import exception
 import gleam/dict
-import gleam/http.{Get, Post, Put}
+import gleam/http.{Delete, Get, Post, Put}
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import hub/api_session_support
+import hub/collector
 import hub/context.{type Context, Context}
 import hub/openapi.{type Operation}
 import hub/openapi_broken as broken
@@ -130,10 +131,16 @@ pub fn setup_operation(of: Operation) -> Nil {
         Setup(..setup, store_checked: fn(_, _) { Error(flow.StoreChanged) })
       let down =
         Setup(..setup, store_checked: fn(_, _) { Error(flow.StoreFailed) })
+      let false_positive =
+        Setup(..setup, probe_langfuse: fn(_) {
+          Error(collector.InvalidAcknowledgement)
+        })
       [
         calls.expect(context, of, 202, request),
         run(changed, 409, request) |> expect_error("setup_changed"),
         run(down, 503, request) |> expect_error("try_again"),
+        run(false_positive, 422, request)
+          |> expect_error("langfuse_invalid_acknowledgement"),
         ..write_errors(
           context,
           of,
@@ -142,6 +149,19 @@ pub fn setup_operation(of: Operation) -> Nil {
           invalid_langfuse,
           "KUMONREN_LANGFUSE_URL",
         )
+      ]
+    }
+    Delete, "/api/v1/setup/langfuse" -> {
+      let changed =
+        Setup(..setup, store_checked: fn(_, _) { Error(flow.StoreChanged) })
+      let down =
+        Setup(..setup, store_checked: fn(_, _) { Error(flow.StoreFailed) })
+      [
+        calls.expect(context, of, 202, signed),
+        calls.expect(context, of, 403, unsigned)
+          |> expect_error("invalid_form_key"),
+        run(changed, 409, signed) |> expect_error("setup_changed"),
+        run(down, 503, signed) |> expect_error("try_again"),
       ]
     }
     _, path -> panic as { "no calls test for " <> path }

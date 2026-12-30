@@ -1,12 +1,9 @@
 //// The authenticated and generic transports against an actual HTTP receiver.
 
 import gleam/bit_array
-import gleam/bytes_tree
-import gleam/erlang/atom
+import gleam/dict
 import gleam/erlang/process.{type Subject}
-import gleam/http.{type Method}
-import gleam/http/request
-import gleam/http/response
+import gleam/http
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -18,9 +15,9 @@ import hub/langfuse_settings
 import hub/support
 import hub/traces/ended_turns
 import hub/traces/exporter
+import hub/traces/langfuse_receiver.{type Received, type Reply, Received, Reply} as receiver
 import hub/traces/settings
 import hub/traces/synthetic
-import mist
 
 const traces_path = "/api/public/otel/v1/traces"
 
@@ -33,53 +30,17 @@ const authorization = "Basic cGstdGVzdDpzay10ZXN0OmRhdGE="
 const partial_body =
   "{\"partialSuccess\":{\"rejectedSpans\":\"1\",\"errorMessage\":\"sk-test:data\"}}"
 
-type Received {
-  Received(
-    method: Method,
-    path: String,
-    headers: List(#(String, String)),
-    body: String,
-  )
-}
+// The job returned by Langfuse 4.107.0 when the trace is queued.
+const job_fields =
+  "\"id\":\"123\",\"name\":\"otel-ingestion-job\",\"queueQualifiedName\":\"bull:otel-ingestion\",\"data\":{}"
 
-type Reply {
-  Reply(status: Int, headers: List(#(String, String)), body: String)
-}
-
-fn with_receiver(
-  reply: fn(Received) -> Reply,
-  run: fn(String, Subject(Received)) -> Nil,
-) -> Nil {
-  let ports = process.new_subject()
-  let requests = process.new_subject()
-  let handler = fn(incoming: request.Request(mist.Connection)) {
-    let assert Ok(read) = mist.read_body(incoming, 100_000)
-    let assert Ok(body) = bit_array.to_string(read.body)
-    let received =
-      Received(incoming.method, incoming.path, incoming.headers, body)
-    process.send(requests, received)
-    let Reply(status, headers, body) = reply(received)
-    response.new(status)
-    |> response.set_body(mist.Bytes(bytes_tree.from_string(body)))
-    |> response.set_header("content-type", "application/json")
-    |> list.fold(headers, _, fn(response, header) {
-      response.set_header(response, header.0, header.1)
-    })
-  }
-  let assert Ok(server) =
-    mist.new(handler)
-    |> mist.bind("127.0.0.1")
-    |> mist.port(0)
-    |> mist.after_start(fn(port, _, _) { process.send(ports, port) })
-    |> mist.start
-  let assert Ok(port) = process.receive(ports, within: 1000)
-  run("http://127.0.0.1:" <> int.to_string(port), requests)
-  process.unlink(server.pid)
-  process.send_abnormal_exit(server.pid, atom.create("shutdown"))
-}
+const job_extras =
+  ",\"attemptsMade\":0,\"attemptsStarted\":0,\"opts\":{},\"priority\":0,\"progress\":0,\"returnvalue\":null,\"stacktrace\":null,\"stalledCounter\":0,\"timestamp\":1710000000000"
 
 pub fn authenticated_partial_rejection_is_redacted_without_changing_generic_test() -> Nil {
-  use base, requests <- with_receiver(fn(_) { Reply(200, [], partial_body) })
+  use base, requests <- receiver.with_receiver(fn(_) {
+    receiver.json_reply(partial_body)
+  })
   let url = base <> traces_path
   let headers = [#("authorization", authorization)]
   assert collector.otlp_http(url, headers, 1000)("{}")
@@ -96,6 +57,124 @@ pub fn authenticated_partial_rejection_is_redacted_without_changing_generic_test
   assert request_header(authenticated, "authorization") == Some(authorization)
   assert request_header(generic, "authorization") == None
   assert request_header(generic, "x-langfuse-ingestion-version") == None
+}
+
+fn post_replies(
+  replies: List(Reply),
+  expect: fn(Result(Nil, collector.SendFailure)) -> Bool,
+) -> Nil {
+  let paths =
+    list.index_map(replies, fn(reply, index) {
+      #("/reply/" <> int.to_string(index), reply)
+    })
+  let by_path = dict.from_list(paths)
+  use base, requests <- receiver.with_receiver(fn(got) {
+    let assert Ok(reply) = dict.get(by_path, got.path)
+    reply
+  })
+  use entry <- list.each(paths)
+  let #(path, reply) = entry
+  let answer = collector.otlp_http(base <> path, [], 1000)("{}")
+  assert expect(answer) as string.inspect(#(reply, answer))
+  assert collector.http(base <> path, 1000)("{}") == Ok(Nil)
+  let assert Ok(Received(path: got, ..)) = process.receive(requests, within: 0)
+  let assert Ok(Received(path: generic, ..)) =
+    process.receive(requests, within: 0)
+  assert got == path
+  assert generic == path
+}
+
+pub fn supported_acknowledgements_are_accepted_test() -> Nil {
+  let bodies = [
+    "{}",
+    "{\"partialSuccess\":{}}",
+    "{\"partialSuccess\":{\"rejectedSpans\":0}}",
+    "{\"partialSuccess\":{\"rejectedSpans\":\"0\"}}",
+    "{\"partialSuccess\":{\"errorMessage\":\"a warning\"}}",
+    "{" <> job_fields <> job_extras <> "}",
+    "{" <> job_fields <> ",\"partialSuccess\":{\"rejectedSpans\":0}}",
+  ]
+  let mixed_case =
+    Reply(200, [#("content-type", "Application/JSON ; Charset=UTF-8")], "{}")
+  post_replies(
+    [mixed_case, ..list.map(bodies, receiver.json_reply)],
+    fn(answer) { answer == Ok(Nil) },
+  )
+}
+
+pub fn success_status_alone_is_not_a_langfuse_acknowledgement_test() -> Nil {
+  let json = [#("content-type", "application/json")]
+  post_replies(
+    [
+      Reply(201, json, "{}"),
+      Reply(202, json, ""),
+      Reply(204, json, ""),
+      Reply(200, [], "{}"),
+      Reply(200, [#("content-type", "text/html")], "<html>ok</html>"),
+      Reply(200, [#("content-type", "application/jsonp")], "{}"),
+    ],
+    fn(answer) { answer == Error(collector.InvalidAcknowledgement) },
+  )
+}
+
+pub fn unrelated_or_malformed_json_is_not_a_langfuse_acknowledgement_test() -> Nil {
+  let bodies = [
+    "",
+    "{",
+    "{} trailing",
+    "null",
+    "[]",
+    "{\"ok\":true}",
+    "{\"error\":\"" <> secret_key <> "\"}",
+    "{\"partialSuccess\":null}",
+    "{\"partialSuccess\":[]}",
+    "{\"partialSuccess\":{\"unrelated\":true}}",
+    "{\"partialSuccess\":{},\"error\":\"not really\"}",
+    "{\"partialSuccess\":{\"rejectedSpans\":null}}",
+    "{\"partialSuccess\":{\"rejectedSpans\":-1}}",
+    "{\"partialSuccess\":{\"rejectedSpans\":\"-1\"}}",
+    "{\"partialSuccess\":{\"rejectedSpans\":\"+0\"}}",
+    "{\"partialSuccess\":{\"rejectedSpans\":\"zero\"}}",
+    "{\"partialSuccess\":{\"rejectedSpans\":\"\"}}",
+    "{\"partialSuccess\":{\"rejectedSpans\":\"0e0\"}}",
+    "{\"partialSuccess\":{\"rejectedSpans\":\"9223372036854775808\"}}",
+    "{\"partialSuccess\":{\"rejectedSpans\":9223372036854775808}}",
+    "{\"partialSuccess\":{\"rejectedSpans\":0.0}}",
+    "{\"partialSuccess\":{\"rejectedSpans\":false}}",
+    "{\"partialSuccess\":{\"errorMessage\":null}}",
+    "{\"partialSuccess\":{\"errorMessage\":50}}",
+  ]
+  post_replies(list.map(bodies, receiver.json_reply), fn(answer) {
+    answer == Error(collector.InvalidAcknowledgement)
+  })
+}
+
+pub fn an_unrelated_job_like_object_is_not_a_langfuse_acknowledgement_test() -> Nil {
+  let bodies = [
+    "{\"id\":\"123\",\"name\":\"otel-ingestion-job\",\"data\":{}}",
+    "{\"id\":\"\",\"name\":\"otel-ingestion-job\",\"queueQualifiedName\":\"bull:otel-ingestion\",\"data\":{}}",
+    "{\"id\":\"123\",\"name\":1,\"queueQualifiedName\":\"bull:otel-ingestion\",\"data\":{}}",
+    "{\"id\":\"123\",\"name\":\"otel-ingestion-job\",\"queueQualifiedName\":\"\",\"data\":{}}",
+    "{\"id\":\"123\",\"name\":\"otel-ingestion-job\",\"queueQualifiedName\":\"bull:otel-ingestion\",\"data\":[]}",
+    "{" <> job_fields <> ",\"unexpected\":true}",
+    "{" <> job_fields <> ",\"partialSuccess\":null}",
+    "{" <> job_fields <> ",\"partialSuccess\":{\"rejectedSpans\":\"none\"}}",
+    "{" <> job_fields <> ",\"partialSuccess\":{\"errorMessage\":50}}",
+  ]
+  post_replies(list.map(bodies, receiver.json_reply), fn(answer) {
+    answer == Error(collector.InvalidAcknowledgement)
+  })
+}
+
+pub fn a_rejected_span_count_cannot_acknowledge_a_trace_test() -> Nil {
+  let bodies = [
+    "{\"partialSuccess\":{\"rejectedSpans\":\"9223372036854775807\"}}",
+    "{\"partialSuccess\":{\"rejectedSpans\":9223372036854775807}}",
+    "{" <> job_fields <> ",\"partialSuccess\":{\"rejectedSpans\":1}}",
+  ]
+  post_replies(list.map(bodies, receiver.json_reply), fn(answer) {
+    answer == Error(collector.PartialRejection)
+  })
 }
 
 fn request_header(got: Received, key: String) -> Option(String) {
@@ -122,7 +201,9 @@ fn check(base: String) -> Result(String, collector.SendFailure) {
 }
 
 pub fn a_setup_check_posts_only_a_synthetic_span_test() -> Nil {
-  use base, requests <- with_receiver(fn(_) { Reply(202, [], "") })
+  use base, requests <- receiver.with_receiver(fn(_) {
+    receiver.json_reply("{}")
+  })
   let before = nanos(timestamp.system_time())
   let assert Ok(trace_id) = check(base <> "/")
   let after = nanos(timestamp.system_time())
@@ -157,7 +238,7 @@ fn nanos(time: timestamp.Timestamp) -> Int {
 }
 
 pub fn a_redirect_does_not_forward_credentials_test() -> Nil {
-  use base, requests <- with_receiver(fn(got) {
+  use base, requests <- receiver.with_receiver(fn(got) {
     case got.path == traces_path {
       True -> Reply(307, [#("location", "/redirect-target")], secret_key)
       False -> Reply(200, [], "")
@@ -169,7 +250,7 @@ pub fn a_redirect_does_not_forward_credentials_test() -> Nil {
 }
 
 pub fn retry_after_does_not_send_a_second_request_test() -> Nil {
-  use base, requests <- with_receiver(fn(_) {
+  use base, requests <- receiver.with_receiver(fn(_) {
     Reply(503, [#("retry-after", "0")], secret_key)
   })
   assert check(base) == Error(collector.Refused(503))
@@ -178,7 +259,7 @@ pub fn retry_after_does_not_send_a_second_request_test() -> Nil {
 }
 
 pub fn bad_credentials_return_only_the_status_test() -> Nil {
-  use base, requests <- with_receiver(fn(_) {
+  use base, requests <- receiver.with_receiver(fn(_) {
     Reply(401, [#("x-echo", authorization)], secret_key)
   })
   assert check(base) == Error(collector.Refused(401))
@@ -187,7 +268,7 @@ pub fn bad_credentials_return_only_the_status_test() -> Nil {
 }
 
 pub fn a_dropped_connection_produces_no_answer_test() -> Nil {
-  use base, requests <- with_receiver(fn(_) {
+  use base, requests <- receiver.with_receiver(fn(_) {
     process.send_exit(process.self())
     Reply(200, [], "")
   })
@@ -197,13 +278,11 @@ pub fn a_dropped_connection_produces_no_answer_test() -> Nil {
 }
 
 pub fn a_setup_check_reports_explicit_partial_rejection_test() -> Nil {
-  use base, requests <- with_receiver(fn(_) {
-    Reply(
-      200,
-      [],
+  use base, requests <- receiver.with_receiver(fn(_) {
+    receiver.json_reply(
       "{\"partialSuccess\":{\"rejectedSpans\":1,\"errorMessage\":\""
-        <> secret_key
-        <> "\"}}",
+      <> secret_key
+      <> "\"}}",
     )
   })
   assert check(base) == Error(collector.PartialRejection)
@@ -212,13 +291,11 @@ pub fn a_setup_check_reports_explicit_partial_rejection_test() -> Nil {
 }
 
 pub fn a_warning_with_no_rejections_is_still_accepted_test() -> Nil {
-  use base, requests <- with_receiver(fn(_) {
-    Reply(
-      200,
-      [],
+  use base, requests <- receiver.with_receiver(fn(_) {
+    receiver.json_reply(
       "{\"partialSuccess\":{\"rejectedSpans\":\"0\",\"errorMessage\":\""
-        <> secret_key
-        <> "\"}}",
+      <> secret_key
+      <> "\"}}",
     )
   })
   let assert Ok(_) = check(base)
@@ -245,7 +322,9 @@ pub fn an_ended_turn_goes_to_langfuse_without_text_even_when_opted_in_test() -> 
         private_draft: "marker-draft",
       ),
     )
-  use base, requests <- with_receiver(fn(_) { Reply(200, [], "{}") })
+  use base, requests <- receiver.with_receiver(fn(_) {
+    receiver.json_reply("{}")
+  })
   let assert Ok(Some(destination)) =
     settings.read(fn(name) {
       case name {
@@ -270,4 +349,26 @@ pub fn an_ended_turn_goes_to_langfuse_without_text_even_when_opted_in_test() -> 
   assert synthetic.attribute(tool, "gen_ai.tool.call.arguments") == None
   assert synthetic.attribute(tool, "gen_ai.tool.call.result") == None
   assert !string.contains(body, "marker-")
+}
+
+pub fn an_invalid_acknowledgement_does_not_mark_the_turn_sent_test() -> Nil {
+  use database <- support.with_database
+  ended_turns.forget_others(database)
+  let context = ended_turns.hub(database)
+  let turn =
+    ended_turns.done(context, ended_turns.direct(context), ended_turns.plain)
+
+  use base, requests <- receiver.with_receiver(fn(_) {
+    receiver.json_reply("{\"error\":\"" <> secret_key <> "\"}")
+  })
+  let assert Ok(destination) =
+    langfuse_settings.validate(base, public_key, secret_key)
+  let failed =
+    exporter.configured(database, settings.Langfuse(destination))
+    |> exporter.pass
+  let assert [[_, ..]] =
+    ended_turns.traces_of([receive_langfuse(requests)], turn)
+  assert failed.end == exporter.ReceiverAway
+  assert ended_turns.fates(failed, [turn])
+    == [exporter.NotTaken(collector.InvalidAcknowledgement)]
 }

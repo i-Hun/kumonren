@@ -23,6 +23,65 @@ pub fn enter_keeps_what_is_connected_test() -> Nil {
   assert string.contains(text, "Send a first message")
 }
 
+pub fn disable_sends_only_an_authenticated_delete_then_waits_for_activation_test() -> Nil {
+  let #(url, seen) =
+    setup.serve_with_langfuse(True, "{}", 202, "{\"revision\":1}")
+  let #(world, said) = setup.world(url, ["", "", "disable", ""], [])
+  assert flow.run(world, setup.attended) == exit.Success
+  let assert [_, _, disable, activation] = setup.drain(seen)
+  assert disable.method == http.Delete
+  assert disable.path == "/api/v1/setup/langfuse"
+  assert disable.body == ""
+  assert disable.authorization == Some("Bearer token")
+  assert activation.method == http.Get
+  assert activation.path == "/api/v1/setup"
+  let text = string.join(setup.drain(said), "\n")
+  assert string.contains(text, "Disable Langfuse")
+  assert string.contains(text, "Langfuse is disabled.")
+  assert !string.contains(text, "synthetic trace")
+  assert !string.contains(text, "masked:")
+  assert !string.contains(text, "Langfuse origin")
+  assert string.contains(text, "Send a first message")
+}
+
+pub fn disable_reports_setup_races_without_showing_the_response_test() -> Nil {
+  list.each([#(409, "setup_changed"), #(503, "try_again")], fn(reply) {
+    let #(url, seen) =
+      setup.serve_with_langfuse(
+        True,
+        "{}",
+        reply.0,
+        "{\"error\":\"" <> reply.1 <> "\",\"detail\":\"sk-test\"}",
+      )
+    let #(world, said) = setup.world(url, ["", "", "disable"], [])
+    assert flow.run(world, setup.attended) == exit.Refused
+    let assert [_, _, disable] = setup.drain(seen)
+    assert disable.method == http.Delete
+    let text = string.join(setup.drain(said), "\n")
+    assert string.contains(text, "could not disable Langfuse")
+    assert string.contains(text, "Run `kumonren setup` again")
+    assert !string.contains(text, "Langfuse is disabled.")
+    assert !string.contains(text, "sk-test")
+  })
+}
+
+pub fn disable_does_not_claim_success_without_activation_test() -> Nil {
+  let #(url, _) = setup.serve_with_langfuse(True, "{}", 202, "{\"revision\":2}")
+  let #(world, said) = setup.world(url, ["", "", "disable"], [])
+  assert flow.run(world, setup.attended) == exit.Refused
+  let text = string.join(setup.drain(said), "\n")
+  assert string.contains(text, "saved the request to disable Langfuse")
+  assert !string.contains(text, "Langfuse is disabled.")
+  assert !string.contains(text, "Send a first message")
+}
+
+pub fn typing_skip_leaves_langfuse_unchanged_test() -> Nil {
+  let #(url, seen) = setup.serve_with_langfuse(True, "{}", 202, accepted)
+  let #(world, _) = setup.world(url, ["", "", "skip", ""], [])
+  assert flow.run(world, setup.attended) == exit.Success
+  assert list.all(setup.drain(seen), fn(asked) { asked.method == http.Get })
+}
+
 pub fn cloud_checks_once_with_two_fresh_masked_keys_test() -> Nil {
   let #(url, seen) = setup.serve_with_langfuse(True, "{}", 202, accepted)
   let #(world, said) =
@@ -108,6 +167,25 @@ pub fn an_unreadable_request_gets_a_fixed_actionable_error_test() -> Nil {
   )
   assert !string.contains(text, "pk-test")
   assert !string.contains(text, "sk-test")
+}
+
+pub fn an_invalid_acknowledgement_gets_a_fixed_actionable_error_test() -> Nil {
+  let #(url, _) =
+    setup.serve_with_langfuse(
+      True,
+      "{}",
+      422,
+      "{\"error\":\"langfuse_invalid_acknowledgement\",\"detail\":\"pk-test sk-test\"}",
+    )
+  let #(world, said) =
+    setup.world(url, ["", "", "cloud", "pk-test", "sk-test"], [])
+  assert flow.run(world, setup.attended) == exit.Refused
+  let text = string.join(setup.drain(said), "\n")
+  assert string.contains(text, "invalid OTLP acknowledgement")
+  assert string.contains(text, "Check the Langfuse origin")
+  assert !string.contains(text, "pk-test")
+  assert !string.contains(text, "sk-test")
+  assert !string.contains(text, "accepted the synthetic trace")
 }
 
 pub fn a_bad_trace_id_is_not_displayed_as_a_success_test() -> Nil {

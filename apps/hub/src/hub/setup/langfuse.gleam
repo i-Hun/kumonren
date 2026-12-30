@@ -1,6 +1,7 @@
-//// Checks a proposed Langfuse destination before saving its three settings.
+//// Checks or disables a Langfuse destination before saving its settings.
 
 import gleam/dict
+import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import hub/collector
@@ -39,22 +40,39 @@ pub fn save(setup: Setup, draft: Draft) -> Result(#(Int, String), Failure) {
       )
       let #(url, public_key, secret_key) =
         langfuse_settings.credentials(destination)
-      use revision <- result.map(
-        setup.store_checked(
-          stored.revision,
-          settings(Draft(url:, public_key:, secret_key:)),
-        )
-        |> result.map_error(fn(failure) {
-          case failure {
-            flow.StoreChanged -> SetupChanged
-            flow.StoreFailed -> NotNow
-          }
-        }),
-      )
+      use revision <- result.map(store(
+        setup,
+        stored.revision,
+        settings(Draft(url:, public_key:, secret_key:)),
+      ))
       #(revision, trace_id)
     }
     None -> Error(Invalid(langfuse_settings.url_name))
   }
+}
+
+/// Explicit blank settings also override an environment-only installation.
+pub fn disable(setup: Setup) -> Result(Int, Failure) {
+  use stored <- result.try(setup.load() |> result.replace_error(NotNow))
+  store(
+    setup,
+    stored.revision,
+    list.map(langfuse_settings.names, fn(name) { #(name, "") }),
+  )
+}
+
+fn store(
+  setup: Setup,
+  revision: Int,
+  values: List(#(String, String)),
+) -> Result(Int, Failure) {
+  setup.store_checked(revision, values)
+  |> result.map_error(fn(failure) {
+    case failure {
+      flow.StoreChanged -> SetupChanged
+      flow.StoreFailed -> NotNow
+    }
+  })
 }
 
 fn settings(draft: Draft) -> List(#(String, String)) {

@@ -67,10 +67,9 @@ pub fn serve_with_langfuse(
       let #(status, answer) = case asked.method, request.path_segments(asked) {
         http.Get, ["api", "v1", "setup"] -> #(200, state(connected))
         http.Post, ["api", "v1", "setup", "check"] -> #(200, check)
-        http.Put, ["api", "v1", "setup", "langfuse"] -> #(
-          langfuse_status,
-          langfuse_answer,
-        )
+        http.Put, ["api", "v1", "setup", "langfuse"]
+        | http.Delete, ["api", "v1", "setup", "langfuse"]
+        -> #(langfuse_status, langfuse_answer)
         http.Put, ["api", "v1", "setup", _] -> #(202, "{\"revision\":1}")
         _, _ -> #(404, "{\"error\":\"not_found\"}")
       }

@@ -103,6 +103,10 @@ fn report(end: End) -> Nil {
       wisp.log_warning(
         "action log not sent: the receiver rejected part of the batch, it is tried again",
       )
+    NotTaken(collector.InvalidAcknowledgement) ->
+      wisp.log_warning(
+        "action log not sent: the receiver did not acknowledge the batch, it is tried again",
+      )
     NotTaken(collector.NoAnswer) ->
       wisp.log_warning(
         "action log not sent: the receiver does not answer, it is tried again",
