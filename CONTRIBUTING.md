@@ -27,15 +27,15 @@ Push to your fork under your own identity. Maintainers apply accepted changes to
 
 Maintainers run `scripts/checked-push.sh` from the root. Both `origin` URLs must be `https://github.com/i-Hun/kumonren` (optional `.git`), without redirects. The wrapper refuses updates to `main`, force pushes and deletions. Outgoing topic commits require `Oleg Nagornyy <nagornyy.o@gmail.com>` as author and committer, no AI attribution and no reserved private paths.
 
-Verify the initial public commit independently and pin its lowercase SHA in each clone:
+Verify the initial public commit independently. Replace the placeholder with its full lowercase SHA:
 
 ```sh
-git config --local kumonren.publicRoot "$verified_public_root"
+git config --local kumonren.publicRoot '<verified-public-root>'
 ```
 
 Never infer the pin from the destination. Fetched `origin/main` must have that single root and be an ancestor of the outgoing commit.
 
-Before the first public push, review the whole snapshot and scan every reachable commit with `python3 scripts/check_public_history.py --full-history --head <exact-SHA>`. On later pushes and pull requests, CI checks incoming commits rather than rescanning all history. These checks cover paths and metadata, not file contents. Review content before publishing.
+Start public history with one new root detached from private history. Before publishing, review all content and scan every commit with `python3 scripts/check_public_history.py --full-history --head <exact-SHA>`. Later CI scans incoming commits. The scanner checks paths and metadata, not file contents.
 
 ## Set up
 
