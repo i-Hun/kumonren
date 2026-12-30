@@ -35,10 +35,9 @@ pub fn a_paste_delimiter_split_across_an_input_boundary_still_rejects_the_paste_
     list.fold(["\u{1b}", "[", "2", "0"], tui_edit.new(), typing)
     |> tui_edit.clear
   let edit =
-    list.fold(["0", "~", "y"], edit, typing)
-    |> tui_edit.clear
-  let edit = list.fold(["y", "\u{1b}", "[", "2", "0", "1", "~"], edit, typing)
-  let assert tui_edit.Rejected(_) = tui_edit.key(edit, "\r")
+    list.fold(["0", "~", "y", "\u{1b}", "[", "2", "0", "1", "~"], edit, typing)
+  let assert tui_edit.Rejected(next) = tui_edit.key(edit, "\r")
+  let assert tui_edit.Submit(_, "y") = tui_edit.key(typing(next, "y"), "\r")
   Nil
 }
 

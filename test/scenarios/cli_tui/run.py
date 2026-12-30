@@ -34,6 +34,9 @@ DECIDE = TEAM + "/turns/t1/approvals/a1"
 DIGEST = "fixture-current-digest"
 REPLY = "Streamed reply"
 ATTACK = "\x1b[998m\u009b998m"
+PASTE_PREFIX = b"\x1b[20"
+PASTE_END = b"\x1b[201~"
+REJECTED = b"Input too long or contains controls. Not sent."
 WAIT = 20
 
 
@@ -343,23 +346,39 @@ def tui():
         assert paths.count(BOARD) == 2
 
 
-def scope_switch(mode, command, visible, expected):
+def begin_split_paste(tty, blocked_frame):
+    # Wait for each byte to be processed: several keys can share one paint.
+    for byte in PASTE_PREFIX:
+        tty.send(bytes([byte]))
+        tty.expect(blocked_frame)
+
+
+def scope_switch(mode, command, visible, expected, *, split_paste=False):
     with fixture(mode) as hub, Terminal(hub, "--tui", "personal") as tty:
         tty.expect(b"Personal history")
         tty.send(command + b"\r")
         assert hub.switch_requested.wait(WAIT), "scope GET did not start"
-        # If the old editor accepts the draft, wait for its Enter to clear it
-        # before releasing the GET. The fixed editor rejects the entire draft.
-        tty.send(b"before completion")
-        if tty.expect(b"> before completion", b"Opening conversation; input ignored.") == b"> before completion":
-            tty.send(b"\r")
-            tty.expect(b"\x1b[26;1H> \x1b[K")
+        if split_paste:
+            begin_split_paste(tty, b"Opening conversation; input ignored.\x1b[K")
         else:
-            tty.send(b"\r")
+            # If the old editor accepts the draft, wait for its Enter to clear it
+            # before releasing the GET. The fixed editor rejects the entire draft.
+            tty.send(b"before completion")
+            if tty.expect(b"> before completion", b"Opening conversation; input ignored.") == b"> before completion":
+                tty.send(b"\r")
+                tty.expect(b"\x1b[26;1H> \x1b[K")
+            else:
+                tty.send(b"\r")
         assert not any(method == "POST" for method, *_ in hub.seen)
         hub.release_switch.set()
         tty.expect(visible)
-        tty.send(b"after completion\r")
+        if split_paste:
+            tty.send(b"0~before completion" + PASTE_END + b"\r")
+            assert tty.expect(REJECTED, b"complete") == REJECTED, hub.seen
+            assert not any(method == "POST" for method, *_ in hub.seen), hub.seen
+            tty.send(PASTE_PREFIX + b"0~after completion" + PASTE_END + b"\r")
+        else:
+            tty.send(b"after completion\r")
         tty.expect(b"complete")
         tty.send(b"/quit\r")
         tty.expect(LEAVE)
@@ -372,11 +391,16 @@ def switch_success():
     scope_switch("switch-success", b"/open work --team ops", b"Team history", TEAM)
 
 
+def switch_split_paste():
+    scope_switch("switch-success", b"/open work --team ops", b"Team history", TEAM,
+                 split_paste=True)
+
+
 def switch_failure():
     scope_switch("switch-failure", b"/new work --team ops", b"switch_unavailable", PERSONAL)
 
 
-def hidden_approval(initially_hidden):
+def hidden_approval(initially_hidden, *, split_paste=False):
     size = (5, 22) if initially_hidden else (26, 100)
     question = b"Allow this once? [y/n]"
     with fixture("resize-approval") as hub:
@@ -390,16 +414,25 @@ def hidden_approval(initially_hidden):
                 tty.send(b"y")
                 tty.expect(b"> y")
                 tty.resize(5, 22)
-            tty.expect(b"Resize terminal\x1b[K")
-            # Replace rather than append to the visible draft in the old editor.
-            tty.send(b"\x15y")
-            tty.expect(b"Resize terminal\x1b[K")
+            resize_frame = b"Resize terminal\x1b[K"
+            tty.expect(resize_frame)
+            if split_paste:
+                begin_split_paste(tty, resize_frame)
+            else:
+                # Replace rather than append to the visible draft in the old editor.
+                tty.send(b"\x15y")
+                tty.expect(resize_frame)
             tty.resize(26, 100)
             tty.expect(question)
-            tty.send(b"\r")
-            tty.expect(b"Not sent.", b"complete")
+            if split_paste:
+                tty.send(b"0~y" + PASTE_END + b"\r")
+                assert tty.expect(REJECTED, b"complete") == REJECTED, hub.seen
+            else:
+                tty.send(b"\r")
+                tty.expect(b"Not sent.", b"complete")
             assert not any(method == "POST" for method, *_ in hub.seen), hub.seen
-            tty.expect(question)
+            if not split_paste:
+                tty.expect(question)
             tty.send(b"y\r")
             tty.expect(b"complete")
             tty.send(b"/quit\r")
@@ -416,6 +449,10 @@ def approval_opens_hidden():
 
 def approval_becomes_hidden():
     hidden_approval(initially_hidden=False)
+
+
+def approval_split_paste():
+    hidden_approval(initially_hidden=False, split_paste=True)
 
 
 def restoration():
@@ -461,8 +498,9 @@ def non_tty():
 
 if __name__ == "__main__":
     cases = {fn.__name__: fn for fn in (
-        enter, tui, switch_success, switch_failure, approval_opens_hidden,
-        approval_becomes_hidden, restoration, line, non_tty,
+        enter, tui, switch_success, switch_split_paste, switch_failure,
+        approval_opens_hidden, approval_becomes_hidden, approval_split_paste,
+        restoration, line, non_tty,
     )}
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("case", nargs="?", choices=cases)

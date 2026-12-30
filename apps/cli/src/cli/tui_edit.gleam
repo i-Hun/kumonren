@@ -29,13 +29,19 @@ pub fn new() -> Edit {
   Edit([], 0, False, Typing)
 }
 
-/// A half-typed line belongs to the old prompt, not a new question. If the
-/// terminal is in the middle of a paste, discard its remainder as well.
+/// A half-typed line belongs to the old prompt, not a new question. Discard
+/// the rest of any paste that started there, including a partial delimiter.
 pub fn clear(edit: Edit) -> Edit {
   case edit.mode {
-    Paste | PasteEscape | PasteCsi(_) ->
-      Edit(..new(), rejected: True, mode: edit.mode)
-    Typing | Escape | Ss3 | Csi(_) -> Edit(..new(), mode: edit.mode)
+    Escape
+    | Csi("")
+    | Csi("2")
+    | Csi("20")
+    | Csi("200")
+    | Paste
+    | PasteEscape
+    | PasteCsi(_) -> Edit(..new(), rejected: True, mode: edit.mode)
+    Typing | Ss3 | Csi(_) -> Edit(..new(), mode: edit.mode)
   }
 }
 
