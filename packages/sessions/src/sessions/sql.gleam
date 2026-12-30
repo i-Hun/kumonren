@@ -187,9 +187,10 @@ left join lateral (
   join sessions.message cut on cut.session_id = summary.session_id and cut.sequence = summary.through_sequence
   join sessions.turn writer on writer.turn_id = summary.writer_id
   join sessions.message written on written.session_id = writer.session_id and written.sequence = writer.message_sequence
-  join sessions.turn covered on covered.session_id = summary.session_id
-    and covered.message_sequence = summary.through_sequence and covered.undone_by is null
+  left join sessions.turn covered on covered.session_id = summary.session_id
+    and covered.message_sequence = summary.through_sequence
   where summary.session_id = active.session_id
+    and (cut.delivery = 'copied' or (covered.state = 'done' and covered.undone_by is null))
     and (writer.turn_id = active.turn_id or
          (writer.state = 'done' and coalesce(written.position, written.sequence) < coalesce(here.position, here.sequence)))
   order by through_position desc
@@ -216,6 +217,7 @@ pub type ListExchangesRow {
     question: String,
     answer: String,
     corrections: List(String),
+    copied_attachment: Bool,
   )
 }
 
@@ -237,12 +239,14 @@ pub fn list_exchanges(
     use question <- decode.field(2, decode.string)
     use answer <- decode.field(3, decode.string)
     use corrections <- decode.field(4, decode.list(decode.string))
+    use copied_attachment <- decode.field(5, decode.bool)
     decode.success(ListExchangesRow(
       sequence:,
       slot:,
       question:,
       answer:,
       corrections:,
+      copied_attachment:,
     ))
   }
 
@@ -255,12 +259,19 @@ select m.sequence, coalesce(m.position, m.sequence) as slot, m.body as question,
          where c.target_turn_id = previous.turn_id and c.journal_key is not null
            and not c.turn_only
          order by coalesce(c.position, c.sequence)
-       ) as corrections
+       ) as corrections,
+       false as copied_attachment
 from sessions.turn previous
 join sessions.message m on m.session_id = previous.session_id and m.sequence = previous.message_sequence
 join sessions.answer a on a.turn_id = previous.turn_id
 where previous.session_id = $1 and previous.state = 'done' and previous.undone_by is null
   and coalesce(m.position, m.sequence) < $3
+union all
+select m.sequence, coalesce(m.position, m.sequence) as slot, m.body as question,
+       case when coalesce(m.position, m.sequence) > $2 then coalesce(m.copied_answer, '') else '' end as answer,
+       array[]::text[] as corrections, m.copied_attachment
+from sessions.message m
+where m.session_id = $1 and m.delivery = 'copied' and coalesce(m.position, m.sequence) < $3
 order by slot;
 "
   |> pog.query
@@ -818,7 +829,7 @@ pub fn save_summary(
   db: pog.Connection,
   active_turn_id: String,
   arg_2: String,
-  previous_message_sequence: Int,
+  cut_sequence: Int,
   arg_4: String,
   arg_5: Int,
 ) -> Result(pog.Returned(SaveSummaryRow), pog.QueryError) {
@@ -830,13 +841,13 @@ pub fn save_summary(
   "-- Keep the sequence on the receipt but advance strictly by position. The
 -- caller holds the session and its live claim and has read the last cut ($5).
 insert into sessions.summary (writer_id, request_key, through_sequence, body, session_id)
-select active.turn_id, $2, previous.message_sequence, $4, active.session_id
+select active.turn_id, $2, cut.sequence, $4, active.session_id
 from sessions.turn active
 join sessions.message here on here.session_id = active.session_id and here.sequence = active.message_sequence
-join sessions.turn previous on previous.session_id = active.session_id
-join sessions.message cut on cut.session_id = previous.session_id and cut.sequence = previous.message_sequence
+join sessions.message cut on cut.session_id = active.session_id and cut.sequence = $3
+left join sessions.turn previous on previous.session_id = cut.session_id and previous.message_sequence = cut.sequence
 where active.turn_id = $1 and active.state = 'running' and active.stop_requested_at is null
-  and previous.message_sequence = $3 and previous.state = 'done'
+  and (cut.delivery = 'copied' or (previous.state = 'done' and previous.undone_by is null))
   and coalesce(cut.position, cut.sequence) > $5
   and coalesce(cut.position, cut.sequence) < coalesce(here.position, here.sequence)
 returning through_sequence;
@@ -844,7 +855,7 @@ returning through_sequence;
   |> pog.query
   |> pog.parameter(pog.text(active_turn_id))
   |> pog.parameter(pog.text(arg_2))
-  |> pog.parameter(pog.int(previous_message_sequence))
+  |> pog.parameter(pog.int(cut_sequence))
   |> pog.parameter(pog.text(arg_4))
   |> pog.parameter(pog.int(arg_5))
   |> pog.returning(decoder)
