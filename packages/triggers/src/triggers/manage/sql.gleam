@@ -7,6 +7,54 @@
 import gleam/dynamic/decode
 import pog
 
+/// A row you get from running the `distribution_target` query
+/// defined in `./src/triggers/manage/sql/distribution_target.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type DistributionTargetRow {
+  DistributionTargetRow(owned: Bool, taken: Bool)
+}
+
+/// The previous id is the identity; a matching name never confers ownership.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn distribution_target(
+  db: pog.Connection,
+  person_id: String,
+  name: String,
+  arg_3: String,
+) -> Result(pog.Returned(DistributionTargetRow), pog.QueryError) {
+  let decoder = {
+    use owned <- decode.field(0, decode.bool)
+    use taken <- decode.field(1, decode.bool)
+    decode.success(DistributionTargetRow(owned:, taken:))
+  }
+
+  "-- The previous id is the identity; a matching name never confers ownership.
+select
+  exists (
+    select 1 from triggers.trigger
+    where person_id = $1 and removed_at is null and id = nullif($3, '')
+      and definition_version is not null
+  ) as owned,
+  exists (
+    select 1 from triggers.trigger
+    where person_id = $1 and removed_at is null
+      and name = $2 and id is distinct from nullif($3, '')
+  ) as taken;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(person_id))
+  |> pog.parameter(pog.text(name))
+  |> pog.parameter(pog.text(arg_3))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `list_triggers` query
 /// defined in `./src/triggers/manage/sql/list_triggers.sql`.
 ///
@@ -30,6 +78,7 @@ pub type ListTriggersRow {
     only_field: String,
     only_values: List(String),
     report: String,
+    definition_version: Int,
     loop_status: String,
   )
 }
@@ -44,6 +93,7 @@ pub fn list_triggers(
   db: pog.Connection,
   t_person_id: String,
   arg_2: String,
+  arg_3: String,
 ) -> Result(pog.Returned(ListTriggersRow), pog.QueryError) {
   let decoder = {
     use id <- decode.field(0, decode.string)
@@ -61,7 +111,8 @@ pub fn list_triggers(
     use only_field <- decode.field(12, decode.string)
     use only_values <- decode.field(13, decode.list(decode.string))
     use report <- decode.field(14, decode.string)
-    use loop_status <- decode.field(15, decode.string)
+    use definition_version <- decode.field(15, decode.int)
+    use loop_status <- decode.field(16, decode.string)
     decode.success(ListTriggersRow(
       id:,
       team:,
@@ -78,6 +129,7 @@ pub fn list_triggers(
       only_field:,
       only_values:,
       report:,
+      definition_version:,
       loop_status:,
     ))
   }
@@ -85,87 +137,76 @@ pub fn list_triggers(
   "-- The triggers of a person, the newest first. An empty text stands for none, and
 -- a time of 0 for nothing left to start.
 select
-  id,
-  coalesce(team, '') as team,
-  name,
-  prompt,
-  coalesce(conversation, '') as conversation,
-  coalesce(cron, '') as cron,
-  coalesce(zone, '') as zone,
-  coalesce(extract(epoch from next_at)::bigint, 0) as next_at,
-  paused,
-  coalesce(check_kind, '') as check_kind,
-  coalesce(check_header, '') as check_header,
-  coalesce(script, '') as script,
-  coalesce(only_field, '') as only_field,
-  coalesce(only_values, '{}') as only_values,
+  t.id,
+  coalesce(t.team, '') as team,
+  t.name,
+  t.prompt,
+  coalesce(t.conversation, '') as conversation,
+  coalesce(t.cron, '') as cron,
+  coalesce(t.zone, '') as zone,
+  coalesce(extract(epoch from t.next_at)::bigint, 0) as next_at,
+  t.paused,
+  coalesce(t.check_kind, '') as check_kind,
+  coalesce(t.check_header, '') as check_header,
+  coalesce(t.script, '') as script,
+  coalesce(t.only_field, '') as only_field,
+  coalesce(t.only_values, '{}') as only_values,
   t.report,
+  coalesce(t.definition_version, 0) as definition_version,
   coalesce(case when l.trigger_id is not null then coalesce(l.terminal_reason, 'active') end, '') as loop_status
 from triggers.trigger t
 left join triggers.conversation_loop l on l.trigger_id = t.id
 where t.person_id = $1 and t.removed_at is null
-  and ($2 = '' or t.team = $2)
-order by created_at desc, id;
+  and ($2 = '' or t.id = $2)
+  and ($3 = '' or t.team = $3)
+order by t.created_at desc, t.id;
 "
   |> pog.query
   |> pog.parameter(pog.text(t_person_id))
   |> pog.parameter(pog.text(arg_2))
+  |> pog.parameter(pog.text(arg_3))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
 
-/// A row you get from running the `lock_for_resume` query
-/// defined in `./src/triggers/manage/sql/lock_for_resume.sql`.
-///
-/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
-/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
-///
-pub type LockForResumeRow {
-  LockForResumeRow(
-    paused: Bool,
-    waits_for_events: Bool,
-    cron: String,
-    zone: String,
-    next_at: Int,
-  )
-}
-
-/// Take the trigger lock used by tick resolution before reading its deadline.
+/// Lock the trigger before its run. A stale worker must not pause a trigger
+/// after the run was already stopped by a revision or an ordinary pause.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
-pub fn lock_for_resume(
+pub fn pause_after_refusal(
   db: pog.Connection,
   id: String,
   person_id: String,
-) -> Result(pog.Returned(LockForResumeRow), pog.QueryError) {
-  let decoder = {
-    use paused <- decode.field(0, decode.bool)
-    use waits_for_events <- decode.field(1, decode.bool)
-    use cron <- decode.field(2, decode.string)
-    use zone <- decode.field(3, decode.string)
-    use next_at <- decode.field(4, decode.int)
-    decode.success(LockForResumeRow(
-      paused:,
-      waits_for_events:,
-      cron:,
-      zone:,
-      next_at:,
-    ))
-  }
+  slot: Int,
+  note: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
-  "-- Take the trigger lock used by tick resolution before reading its deadline.
-select paused, check_kind is not null as waits_for_events,
-  coalesce(cron, '') as cron, coalesce(zone, '') as zone,
-  coalesce(extract(epoch from next_at)::bigint, 0) as next_at
-from triggers.trigger
-where id = $1 and person_id = $2 and removed_at is null
-for update;
+  "-- Lock the trigger before its run. A stale worker must not pause a trigger
+-- after the run was already stopped by a revision or an ordinary pause.
+with locked as (
+  select id from triggers.trigger
+  where id = $1 and person_id = $2 and removed_at is null
+  for update
+), refused as (
+  update triggers.run
+  set state = 'refused', ended_at = now(), note = $4
+  from locked
+  where trigger_id = locked.id and slot = $3 and state = 'due'
+  returning trigger_id
+)
+update triggers.trigger
+set paused = true
+from refused
+where id = refused.trigger_id;
 "
   |> pog.query
   |> pog.parameter(pog.text(id))
   |> pog.parameter(pog.text(person_id))
+  |> pog.parameter(pog.int(slot))
+  |> pog.parameter(pog.text(note))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -297,15 +338,12 @@ where state = 'due' and trigger_id = any($1::text[]);
 pub fn refuse_waiting(
   db: pog.Connection,
   arg_1: String,
-  slot: Int,
-  arg_3: String,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- Runs that were not sent yet do not start once their trigger is stopped.
 update triggers.run
-set state = 'refused', ended_at = now(),
-  note = case when slot = $2 then $3::text else 'stopped' end
+set state = 'refused', ended_at = now(), note = 'stopped'
 where state = 'due' and ($1 = '' or trigger_id = $1)
   -- A paused loop keeps an unsent slot. A removal still refuses it.
   and not exists (
@@ -315,8 +353,6 @@ where state = 'due' and ($1 = '' or trigger_id = $1)
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
-  |> pog.parameter(pog.int(slot))
-  |> pog.parameter(pog.text(arg_3))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -373,6 +409,68 @@ from found;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `resume_plan` query
+/// defined in `./src/triggers/manage/sql/resume_plan.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type ResumePlanRow {
+  ResumePlanRow(
+    paused: Bool,
+    cron: String,
+    zone: String,
+    next_at: Int,
+    event: Bool,
+    definition_version: Int,
+  )
+}
+
+/// Read the plan under the lock so a pending revision cannot change it before resume.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn resume_plan(
+  db: pog.Connection,
+  arg_1: String,
+  person_id: String,
+) -> Result(pog.Returned(ResumePlanRow), pog.QueryError) {
+  let decoder = {
+    use paused <- decode.field(0, decode.bool)
+    use cron <- decode.field(1, decode.string)
+    use zone <- decode.field(2, decode.string)
+    use next_at <- decode.field(3, decode.int)
+    use event <- decode.field(4, decode.bool)
+    use definition_version <- decode.field(5, decode.int)
+    decode.success(ResumePlanRow(
+      paused:,
+      cron:,
+      zone:,
+      next_at:,
+      event:,
+      definition_version:,
+    ))
+  }
+
+  "-- Read the plan under the lock so a pending revision cannot change it before resume.
+select paused,
+  coalesce(cron, '') as cron,
+  coalesce(zone, '') as zone,
+  coalesce(extract(epoch from next_at)::bigint, 0) as next_at,
+  check_kind is not null as event,
+  coalesce(definition_version, 0) as definition_version
+from triggers.trigger
+where id = nullif($1, '') and person_id = $2 and removed_at is null
+for update;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(person_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// Goes on from the next time after now: what passed while paused does not start.
 /// A time of 0 is for one that waits for events.
 ///
@@ -404,6 +502,46 @@ where id = $1 and person_id = $2 and removed_at is null
   |> pog.parameter(pog.text(person_id))
   |> pog.parameter(pog.int(arg_3))
   |> pog.parameter(pog.int(arg_4))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Keep the trigger and its history. Lock it before refusing any waiting runs.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn revise_cron(
+  db: pog.Connection,
+  id: String,
+  person_id: String,
+  arg_3: String,
+  arg_4: String,
+  arg_5: String,
+  arg_6: String,
+  arg_7: Int,
+  arg_8: Int,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Keep the trigger and its history. Lock it before refusing any waiting runs.
+update triggers.trigger
+set name = $3, prompt = $4, cron = $5, zone = $6,
+  next_at = to_timestamp(nullif($7::bigint, 0)),
+  next_wall = nullif($8::bigint, 0), paused = true,
+  definition_version = definition_version + 1
+where id = $1 and person_id = $2 and removed_at is null
+  and definition_version is not null;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(id))
+  |> pog.parameter(pog.text(person_id))
+  |> pog.parameter(pog.text(arg_3))
+  |> pog.parameter(pog.text(arg_4))
+  |> pog.parameter(pog.text(arg_5))
+  |> pog.parameter(pog.text(arg_6))
+  |> pog.parameter(pog.int(arg_7))
+  |> pog.parameter(pog.int(arg_8))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

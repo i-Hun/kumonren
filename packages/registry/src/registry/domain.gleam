@@ -276,6 +276,24 @@ pub fn advance(
   }
 }
 
+/// A distribution may archive only the draft with its unchanged text.
+pub fn supersede(
+  versions: List(Version),
+  number: Int,
+  sha256: String,
+) -> Result(Nil, Refusal) {
+  use version <- result.try(
+    find(versions, number) |> result.replace_error(NotFound),
+  )
+  case version.state, version.sha256 == sha256 {
+    Draft, True -> Ok(Nil)
+    Draft, False -> Error(TextChanged)
+    InReview, _ -> Error(WrongState(InReview))
+    Published, _ -> Error(WrongState(Published))
+    Rejected, _ -> Error(WrongState(Rejected))
+  }
+}
+
 /// `seen` is the number of the last move that the person saw, 0 for a new
 /// label. Of two people who saw the same place, only the first moves it.
 pub fn move(

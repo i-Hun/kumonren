@@ -57,9 +57,9 @@ fn keep_with(
     ports.Keys(
       ..catalog_support.keys("http://not-used"),
       find: fn(_, _) { Error(ports.StoreUnavailable) },
-      keep: fn(sealed, _, _, person) {
+      keep: fn(sealed, _, _, _, person) {
         process.send(kept, #(sealed, person))
-        Ok(Nil)
+        Ok(ports.KeyKept)
       },
     )
   let outcome =

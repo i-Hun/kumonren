@@ -2,7 +2,6 @@
 
 import audit
 import gleam/bool
-import gleam/dynamic/decode
 import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -53,7 +52,7 @@ fn listed(context: Context, person: Person, team: Option(String)) -> Response {
     reply.ok(
       [
         #("works_while_away", json.bool(away)),
-        #("triggers", json.array(found, view)),
+        #("triggers", json.array(found, trigger_body.view)),
       ],
       200,
     )
@@ -228,7 +227,10 @@ pub fn pause(
   values: List(String),
 ) -> Response {
   use id <- keys_api.only(values)
-  use paused <- key_answers.body(request, decode.at(["paused"], decode.bool))
+  use #(paused, definition_version) <- key_answers.body(
+    request,
+    trigger_body.pause_decoder(),
+  )
   case paused {
     True ->
       triggers.pause(context.database, person_id: person.id, id:)
@@ -236,9 +238,19 @@ pub fn pause(
     False -> {
       let #(now, _) =
         timestamp.system_time() |> timestamp.to_unix_seconds_and_nanoseconds
-      case triggers.resume(context.database, person_id: person.id, id:, now:) {
+      case
+        triggers.resume_definition(
+          context.database,
+          person_id: person.id,
+          id:,
+          definition_version:,
+          now:,
+        )
+      {
         Ok(Nil) -> done(Ok(True), context, person, id, "trigger.resume")
         Error(triggers.Unknown) -> unknown()
+        Error(triggers.DefinitionChanged) ->
+          reply.problem("trigger_definition_changed", 409)
         Error(triggers.NothingToStart) -> reply.problem("never_starts", 409)
         Error(triggers.NotWritten(failure)) -> key_answers.not_stored(failure)
       }
@@ -303,62 +315,6 @@ fn log(context: Context, person: Person, id: String, name: String) -> Nil {
       audit.Allowed,
     ),
   )
-}
-
-fn view(trigger: triggers.Trigger) -> Json {
-  let plan = case triggers.expression(trigger.plan) {
-    Some(#(cron, zone)) -> [
-      #("cron", json.string(cron)),
-      #("zone", json.string(zone)),
-    ]
-    None -> []
-  }
-  let event = case triggers.checked_by(trigger.plan) {
-    Some(#(check, header)) -> [
-      #(
-        "event",
-        json.object([
-          #("check", json.string(check)),
-          #("header", json.string(header)),
-          #("path", json.string("/hooks/" <> trigger.id)),
-          ..only_view(trigger.plan)
-        ]),
-      ),
-    ]
-    None -> []
-  }
-  json.object(
-    list.flatten([
-      [
-        #("id", json.string(trigger.id)),
-        #("name", json.string(trigger.name)),
-        #("prompt", json.string(trigger.prompt)),
-        #("team", json.nullable(trigger.team, json.string)),
-        #("conversation", json.nullable(trigger.conversation, json.string)),
-        #("next_at", json.nullable(trigger.next_at, key_answers.time)),
-        #("paused", json.bool(trigger.paused)),
-        #("script", json.nullable(trigger.script, json.string)),
-        #("report", json.string(triggers.report_name(trigger.report))),
-      ],
-      plan,
-      event,
-    ]),
-  )
-}
-
-fn only_view(plan: triggers.Plan) -> List(#(String, Json)) {
-  case triggers.narrowed_to(plan) {
-    Some(#(field, values)) -> [
-      #(
-        "only",
-        json.object([
-          #("field", json.string(field)),
-          #("values", json.array(values, json.string)),
-        ]),
-      ),
-    ]
-    None -> []
-  }
 }
 
 fn run_view(run: triggers.Run) -> Json {

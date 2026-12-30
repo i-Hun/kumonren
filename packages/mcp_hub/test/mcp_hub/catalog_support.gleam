@@ -8,6 +8,7 @@ import gleam/string
 import mcp_hub
 import mcp_hub/catalog.{Entry, Everybody}
 import mcp_hub/ports
+import mcp_hub/server_text
 import mcp_hub/sign_in
 import mcp_hub/vault
 
@@ -78,7 +79,7 @@ pub fn keys(url: String) -> mcp_hub.Keys {
       }
     },
     left: fn(_) { Ok([]) },
-    keep: fn(_, _, _, _) { Ok(Nil) },
+    keep: fn(_, _, _, _, _) { Ok(ports.KeyKept) },
     age: fn(_) { Ok(ports.Fresh) },
     pause: fn() { Nil },
     renew: fn(_, _, _) { Ok(True) },
@@ -109,6 +110,11 @@ pub fn personal(text: String) -> String {
     \"scope\": \"mcp\"
   }",
   )
+}
+
+pub fn personal_key() -> catalog.KeyOwner {
+  let assert Ok(server) = server_text.read(personal(crm))
+  server.key
 }
 
 /// The same for people who press a button.

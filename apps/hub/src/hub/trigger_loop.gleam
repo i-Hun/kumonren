@@ -118,29 +118,66 @@ fn report(failed: String, outcome: Result(a, storage.Failure)) -> Nil {
 
 fn run(context: Context, waiting: Waiting) -> Nil {
   case send(context, waiting) {
-    Ok(#(name, delivery)) ->
-      end(context, waiting, triggers.Sent(name), delivery, pause: False)
+    Ok(Some(decision)) -> record_outcome(context, waiting, decision)
+    Ok(None) -> Nil
     Error(Later) if waiting.late_seconds <= gives_up_after_seconds -> Nil
-    Error(Later) ->
-      end(context, waiting, triggers.Refused("no_answer"), None, pause: False)
-    Error(Never(code)) ->
-      end(context, waiting, triggers.Refused(code), None, pause: False)
-    Error(Paused(code)) ->
-      end(context, waiting, triggers.Refused(code), None, pause: True)
+    Error(Later) -> refuse(context, waiting, "no_answer", pause: False)
+    Error(Never(code)) -> refuse(context, waiting, code, pause: False)
+    Error(Paused(code)) -> refuse(context, waiting, code, pause: True)
   }
 }
 
-fn end(
+fn refuse(
   context: Context,
   waiting: Waiting,
-  outcome: triggers.Outcome,
-  delivery: Option(triggers.Delivery),
+  code: String,
   pause pause: Bool,
 ) -> Nil {
-  let decision = case outcome {
-    triggers.Sent(_) -> audit.Allowed
-    triggers.Refused(_) -> audit.Denied
+  case waiting.loop_session_id {
+    Some(_) -> {
+      record_outcome(context, waiting, audit.Denied)
+      report(
+        "run not ended",
+        trigger_loops.refuse(
+          context.database,
+          waiting.trigger_id,
+          waiting.slot,
+          code,
+        ),
+      )
+    }
+    None -> {
+      let ended = case pause {
+        True ->
+          triggers.pause_if_due(
+            context.database,
+            waiting.person_id,
+            waiting.trigger_id,
+            waiting.slot,
+            code,
+          )
+        False ->
+          triggers.refuse_if_due(
+            context.database,
+            waiting.trigger_id,
+            waiting.slot,
+            code,
+          )
+      }
+      case ended {
+        Ok(True) -> record_outcome(context, waiting, audit.Denied)
+        Ok(False) -> Nil
+        Error(_) as failure -> report("run not ended", failure)
+      }
+    }
   }
+}
+
+fn record_outcome(
+  context: Context,
+  waiting: Waiting,
+  decision: audit.Outcome,
+) -> Nil {
   record.keep(
     context,
     record.action(
@@ -151,35 +188,13 @@ fn end(
       decision,
     ),
   )
-  let ended = case outcome, waiting.loop_session_id {
-    triggers.Refused(code), Some(_) ->
-      trigger_loops.refuse(
-        context.database,
-        waiting.trigger_id,
-        waiting.slot,
-        code,
-      )
-    triggers.Sent(_), Some(_) -> Ok(Nil)
-    triggers.Refused(code), None if pause ->
-      triggers.pause_after_refusal(
-        context.database,
-        waiting.person_id,
-        waiting.trigger_id,
-        waiting.slot,
-        code,
-      )
-    triggers.Sent(_), None | triggers.Refused(_), None ->
-      triggers.end(context.database, waiting, outcome, delivery)
-  }
-  report("run not ended", ended)
 }
 
-/// Sends the message of the run and returns the name of its conversation, and
-/// what became of its way to the chat so far.
+/// Stores the run's inbox entry, history and optional chat outbox together.
 fn send(
   context: Context,
   waiting: Waiting,
-) -> Result(#(String, Option(triggers.Delivery)), Stays) {
+) -> Result(Option(audit.Outcome), Stays) {
   use Nil <- result.try(may_start(context, waiting.person_id))
   use Nil <- result.try(may_use(context, waiting.person_id, waiting.team))
   let name = case waiting.conversation {
@@ -205,52 +220,57 @@ fn send(
     Error(Never("conversation_gone")),
   )
   let message = trigger_message.make(waiting)
-  use Nil <- result.try(case waiting.script {
-    None -> Ok(Nil)
+  let key = triggers.message_key(waiting.trigger_id, waiting.slot)
+  let choice = case waiting.loop_session_id {
     Some(_) ->
-      triggers.bind(
-        context.database,
+      message_intake.Automation(message_intake.LoopTick(
         waiting.trigger_id,
         waiting.slot,
-        session_id,
-        message,
+      ))
+    None ->
+      message_intake.Report(
+        message_intake.Scheduled(waiting.trigger_id, waiting.slot),
+        fn(tx, receipt) {
+          run_delivery.finish_admission(
+            tx,
+            waiting,
+            name,
+            session_id,
+            message,
+            receipt,
+            context.mattermost != None,
+          )
+        },
       )
-      |> result.replace_error(Later)
-  })
-  let key = triggers.message_key(waiting.trigger_id, waiting.slot)
-  let scheduled = case waiting.loop_session_id {
-    None -> message_intake.Scheduled(waiting.trigger_id, waiting.slot)
-    Some(_) -> message_intake.LoopTick(waiting.trigger_id, waiting.slot)
   }
-  use receipt <- result.try(
-    context.accept_with_choice(
-      session_id,
-      key,
-      message,
-      sandbox_name,
-      message_intake.Automation(scheduled),
-    )
+  use receipt <- result.map(
+    context.accept_with_choice(session_id, key, message, sandbox_name, choice)
     |> result.map_error(not_accepted),
   )
-  use Nil <- result.try(case receipt {
-    sessions.Accepted(_) -> Ok(Nil)
-    sessions.Replayed(sequence) -> {
-      // The person may have cancelled the message after the first sender died.
-      use entries <- result.try(
-        sessions.read_session(context.turns, session_id:)
-        |> result.replace_error(Later),
-      )
-      case list.find(entries, fn(entry) { entry.sequence == sequence }) {
-        Ok(entry) if entry.correction == Some(sessions.Cancelled) ->
-          Error(Never("message_cancelled"))
-        Ok(_) -> Ok(Nil)
-        Error(Nil) -> Error(Never("conversation_gone"))
-      }
+  case receipt, waiting.loop_session_id {
+    sessions.Replayed(_), None -> replayed_decision(context, waiting)
+    sessions.Accepted(_), _ | sessions.Replayed(_), Some(_) ->
+      Some(audit.Allowed)
+  }
+}
+
+fn replayed_decision(
+  context: Context,
+  waiting: Waiting,
+) -> Option(audit.Outcome) {
+  // Intake may have settled a legacy due run as refused without sending it.
+  case triggers.was_sent(context.database, waiting.trigger_id, waiting.slot) {
+    Ok(Some(True)) -> Some(audit.Allowed)
+    Ok(Some(False)) -> Some(audit.Denied)
+    Ok(None) -> {
+      wisp.log_warning("no settled decision for a replayed trigger run")
+      None
     }
-  })
-  run_delivery.start(context, waiting, session_id, receipt.sequence)
-  |> result.map(fn(delivery) { #(name, delivery) })
-  |> result.replace_error(Later)
+    Error(_) as failure -> {
+      report("replayed trigger decision not read", failure)
+      None
+    }
+  }
 }
 
 fn not_accepted(refusal: sessions.Refusal) -> Stays {

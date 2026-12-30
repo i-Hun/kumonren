@@ -439,8 +439,7 @@ pub fn decide_proposal(
 pub type Entry =
   outside.Entry
 
-/// The `skills` to draft, what is `left_out` with a reason, and the remote MCP
-/// `servers` that the package names.
+/// The skills to draft, what is left out, and the remote MCP servers.
 pub type Package =
   outside.Package
 
@@ -448,13 +447,11 @@ pub type Package =
 pub type Source =
   outside.Source
 
-/// One stored import: `scope`, `source`, the drafts it made as `skills`,
-/// `left_out`, `servers`, `imported_by` and `imported_at`.
+/// The origin and drafts of one stored import.
 pub type Imported =
   outside.Imported
 
-/// Why nothing of a package is imported. `code` is "path_escape", "same_path",
-/// "too_many_skills", "unreadable_path" or "nothing_to_import".
+/// Why none of a package is imported, and what was left out.
 pub type PackageRefusal {
   PackageRefusal(code: String, path: String, left_out: List(LeftOut))
 }
@@ -498,8 +495,7 @@ pub fn archive_source(path path: String, sha256 sha256: String) -> Source {
   outside.Source(kind: outside.Archive, url: "", commit: "", path:, sha256:)
 }
 
-/// Reads the files of a package, in the directory `under` or all of them. Pure:
-/// nothing of the package is run and nothing is stored.
+/// Reads a package or its `under` directory without running or storing it.
 pub fn read_package(
   entries: List(Entry),
   under under: String,
@@ -517,10 +513,8 @@ pub fn read_package(
   })
 }
 
-/// Makes a draft of each skill of the package, and keeps with each version
-/// where it came from, in one transaction. A skill with a draft already is left
-/// out. A draft is checked and reviewed like any other; nothing is put in use.
-/// The caller chooses `id` and checks that the person writes the scope.
+/// Makes drafts and records their origin, skipping names with an open draft.
+/// The caller chooses `id` and checks write access. Nothing is put in use.
 pub fn import_package(
   store: Store,
   id id: String,
@@ -534,6 +528,11 @@ pub fn import_package(
     ports.NewImport(id:, scope:, source:, package:, person:),
   )
   |> answer(fn(imported) { imported })
+}
+
+/// A single skill at the root, with only its instructions and basic metadata.
+pub fn is_plain_skill(package: Package, name: String) -> Bool {
+  package.is_plain_skill(package, name)
 }
 
 /// The newest imports of these scopes.

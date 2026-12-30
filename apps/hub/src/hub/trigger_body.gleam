@@ -1,11 +1,14 @@
-//// The body of a new trigger.
+//// Request and response bodies for trigger definitions.
 
 import gleam/bool
 import gleam/dynamic/decode.{type Decoder}
+import gleam/json.{type Json}
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleam/time/timestamp
+import hub/key_answers
 import triggers
 
 pub type Body {
@@ -54,6 +57,71 @@ pub fn decoder() -> Decoder(Body) {
     event:,
     report:,
   ))
+}
+
+pub fn pause_decoder() -> Decoder(#(Bool, Option(Int))) {
+  use paused <- decode.field("paused", decode.bool)
+  use version <- decode.optional_field(
+    "definition_version",
+    None,
+    decode.map(decode.int, Some),
+  )
+  decode.success(#(paused, version))
+}
+
+pub fn view(trigger: triggers.Trigger) -> Json {
+  let plan = case triggers.expression(trigger.plan) {
+    Some(#(cron, zone)) -> [
+      #("cron", json.string(cron)),
+      #("zone", json.string(zone)),
+    ]
+    None -> []
+  }
+  let event = case triggers.checked_by(trigger.plan) {
+    Some(#(check, header)) -> [
+      #(
+        "event",
+        json.object([
+          #("check", json.string(check)),
+          #("header", json.string(header)),
+          #("path", json.string("/hooks/" <> trigger.id)),
+          ..only_view(trigger.plan)
+        ]),
+      ),
+    ]
+    None -> []
+  }
+  let fields = case trigger.definition_version {
+    None -> event
+    Some(version) -> [#("definition_version", json.int(version)), ..event]
+  }
+  json.object([
+    #("id", json.string(trigger.id)),
+    #("name", json.string(trigger.name)),
+    #("prompt", json.string(trigger.prompt)),
+    #("team", json.nullable(trigger.team, json.string)),
+    #("conversation", json.nullable(trigger.conversation, json.string)),
+    #("next_at", json.nullable(trigger.next_at, key_answers.time)),
+    #("paused", json.bool(trigger.paused)),
+    #("script", json.nullable(trigger.script, json.string)),
+    #("report", json.string(triggers.report_name(trigger.report))),
+    ..list.append(plan, fields)
+  ])
+}
+
+fn only_view(plan: triggers.Plan) -> List(#(String, Json)) {
+  case triggers.narrowed_to(plan) {
+    Some(#(field, values)) -> [
+      #(
+        "only",
+        json.object([
+          #("field", json.string(field)),
+          #("values", json.array(values, json.string)),
+        ]),
+      ),
+    ]
+    None -> []
+  }
 }
 
 /// The code of why the body names no time.

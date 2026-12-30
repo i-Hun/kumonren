@@ -190,11 +190,26 @@ fn pause(of: Operation, context: Context) -> Nil {
     )
   }
   let request = put("/" <> id <> "/paused", True)
+  let assert Ok(managed) =
+    triggers.stage_distribution_cron(
+      context.database,
+      "local",
+      support.fresh("Orders"),
+      "Find orders",
+      "@daily",
+      "UTC",
+      None,
+      0,
+    )
+  let refused = ask(context, of, 409, put("/" <> managed <> "/paused", False))
+  let assert Ok(True) =
+    triggers.remove(context.database, person_id: "local", id: managed)
   openapi_calls.covered(of, [
     ask(context, of, 204, request),
     ask(context, of, 204, put("/" <> id <> "/paused", False)),
     ask(context, of, 404, put("/nothing/paused", True)),
     ask(context, of, 404, put("/nothing/paused", False)),
+    refused,
     ..list.append(
       openapi_key_calls.bad_bodies(of, context, request),
       openapi_key_calls.failures(of, context, request),
