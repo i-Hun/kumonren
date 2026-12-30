@@ -42,8 +42,9 @@ pub type ListTriggersRow {
 ///
 pub fn list_triggers(
   db: pog.Connection,
-  person_id: String,
+  t_person_id: String,
   arg_2: String,
+  arg_3: String,
 ) -> Result(pog.Returned(ListTriggersRow), pog.QueryError) {
   let decoder = {
     use id <- decode.field(0, decode.string)
@@ -99,16 +100,19 @@ select
   coalesce(script, '') as script,
   coalesce(only_field, '') as only_field,
   coalesce(only_values, '{}') as only_values,
-  report,
+  t.report,
   coalesce(case when l.trigger_id is not null then coalesce(l.terminal_reason, 'active') end, '') as loop_status
 from triggers.trigger t
 left join triggers.conversation_loop l on l.trigger_id = t.id
-where person_id = $1 and removed_at is null and ($2 = '' or id = $2)
+where t.person_id = $1 and t.removed_at is null
+  and ($2 = '' or t.id = $2)
+  and ($3 = '' or t.team = $3)
 order by created_at desc, id;
 "
   |> pog.query
-  |> pog.parameter(pog.text(person_id))
+  |> pog.parameter(pog.text(t_person_id))
   |> pog.parameter(pog.text(arg_2))
+  |> pog.parameter(pog.text(arg_3))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

@@ -1554,10 +1554,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The conversations of the person, those with a team while they are a member. The newest last message comes first, 50 a page. */
+        /** The conversations of the person, those with a team while they are a member. With team, only their own conversations addressed to that team. The newest last message comes first, 50 a page. */
         get: {
             parameters: {
                 query?: {
+                    /** @description The stable slug of a team of the caller. */
+                    team?: components["parameters"]["TeamQuery"];
                     /** @description The next_cursor of the page before. Without it the first page. */
                     cursor?: string;
                 };
@@ -1586,6 +1588,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                404: components["responses"]["UnknownTeam"];
                 /** @description invalid_cursor */
                 422: {
                     headers: {
@@ -6898,6 +6901,130 @@ export interface paths {
                 503: components["responses"]["Unavailable"];
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/team-profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The team profiles of the signed-in person, ordered by slug. Administrators do not see profiles for teams they have not joined. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The memberships and their profiles. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            teams: components["schemas"]["TeamProfile"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{team}/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read a team profile as a member. The slug is stable and is also the default display name. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
+                    team: components["parameters"]["Team"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                200: components["responses"]["TeamProfile"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["UnknownTeam"];
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        /** Set the display name and mark as the team's lead. The slug does not change. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
+                    team: components["parameters"]["Team"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description A single line, with surrounding whitespace removed. */
+                        name: string;
+                        mark: components["schemas"]["TeamMark"];
+                    };
+                };
+            };
+            responses: {
+                200: components["responses"]["TeamProfile"];
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                404: components["responses"]["UnknownTeam"];
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body or invalid name or mark. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "invalid";
+                            /** @enum {string} */
+                            field?: "name" | "mark";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -12513,10 +12640,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The triggers of the person, the newest first: work that starts at a time, as them, without them. */
+        /** The triggers of the person, the newest first: work that starts at a time, as them, without them. With team, only their own triggers for that team. */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description The stable slug of a team of the caller. */
+                    team?: components["parameters"]["TeamQuery"];
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -12561,6 +12691,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                404: components["responses"]["UnknownTeam"];
                 500: components["responses"]["Failure"];
                 503: components["responses"]["Unavailable"];
             };
@@ -15354,10 +15485,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One page with the sources of its statements and every version. */
+        /** One page with the sources of its statements and every version. With team, the page must be in that team's wiki. */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description The stable slug of a team of the caller. */
+                    team?: components["parameters"]["TeamQuery"];
+                };
                 header?: never;
                 path: {
                     id: string;
@@ -15402,7 +15536,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
-                /** @description unknown_page: there is no such page for this person, or its wiki is off */
+                /** @description unknown_page, unknown_team, or wiki_off: there is no such page in the available wiki and scope */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -15410,7 +15544,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "unknown_page";
+                            error: "unknown_page" | "unknown_team" | "wiki_off";
                         };
                     };
                 };
@@ -15418,10 +15552,13 @@ export interface paths {
                 503: components["responses"]["Unavailable"];
             };
         };
-        /** A new version. seen is the version that was read. What a person wrote or removed, no automatic writer changes. The content the page has already writes no version and confirms it. */
+        /** A new version. seen is the version that was read. What a person wrote or removed, no automatic writer changes. The content the page has already writes no version and confirms it. With team, the page must be in that team's wiki. */
         put: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description The stable slug of a team of the caller. */
+                    team?: components["parameters"]["TeamQuery"];
+                };
                 header?: {
                     /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
                     "x-form-key"?: components["parameters"]["FormKey"];
@@ -15466,7 +15603,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description unknown_page: there is no such page for this person, or its wiki is off */
+                /** @description unknown_page, unknown_team, or wiki_off: there is no such page in the available wiki and scope */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -15474,7 +15611,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "unknown_page";
+                            error: "unknown_page" | "unknown_team" | "wiki_off";
                         };
                     };
                 };
@@ -15509,10 +15646,13 @@ export interface paths {
             };
         };
         post?: never;
-        /** Remove an own page, or one of a team as its lead, with all versions. No automatic writer makes it again. */
+        /** Remove an own page, or one of a team as its lead, with all versions. No automatic writer makes it again. With team, the page must be in that team's wiki. */
         delete: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description The stable slug of a team of the caller. */
+                    team?: components["parameters"]["TeamQuery"];
+                };
                 header?: {
                     /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
                     "x-form-key"?: components["parameters"]["FormKey"];
@@ -15544,7 +15684,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description unknown_page: there is no such page for this person, or its wiki is off */
+                /** @description unknown_page, unknown_team, or wiki_off: there is no such page in the available wiki and scope */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -15552,7 +15692,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "unknown_page";
+                            error: "unknown_page" | "unknown_team" | "wiki_off";
                         };
                     };
                 };
@@ -15790,10 +15930,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The skills in use that the person may use, and those that they write. The query words narrows the first list by name and description. */
+        /** The skills and agents in use that the person may use, and those that they write. With team, only resources owned by that team. The query words narrows the first list by name and description. */
         get: {
             parameters: {
                 query?: {
+                    /** @description The stable slug of a team of the caller. */
+                    team?: components["parameters"]["TeamQuery"];
                     words?: string;
                 };
                 header?: never;
@@ -15823,6 +15965,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                404: components["responses"]["UnknownTeam"];
                 500: components["responses"]["Failure"];
                 503: components["responses"]["Unavailable"];
             };
@@ -17430,6 +17573,18 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * @description The initial team mark is users.
+         * @enum {string}
+         */
+        TeamMark: "users" | "compass" | "flask-conical" | "layers" | "rocket" | "shield";
+        TeamProfile: {
+            slug: string;
+            name: string;
+            mark: components["schemas"]["TeamMark"];
+            /** @description True only for a lead of this team. */
+            may_edit: boolean;
+        };
         SignIn: {
             address: string;
             username: string;
@@ -18569,6 +18724,27 @@ export interface components {
         };
     };
     responses: {
+        /** @description unknown_team: the team is not available to the caller. */
+        UnknownTeam: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    error: "unknown_team";
+                };
+            };
+        };
+        /** @description The team's current profile. */
+        TeamProfile: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["TeamProfile"];
+            };
+        };
         /** @description The exact private body to display before approving. */
         ApprovalReview: {
             headers: {
@@ -19096,6 +19272,8 @@ export interface components {
     parameters: {
         /** @description Name of the conversation. */
         Name: string;
+        /** @description The stable slug of a team of the caller. */
+        TeamQuery: string;
         /** @description The sequence returned when the message was sent. */
         Sequence: number;
         /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */

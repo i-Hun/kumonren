@@ -3,13 +3,13 @@ import { keepReturnAddress } from '~/utils/returnAddress'
 import { t } from '~/utils/i18n'
 
 const session = useSessionStore()
-const route = useRoute()
+const route = useRouter().currentRoute
 const failure = useSignInFailure()
 const token = ref('')
 const asking = ref(false)
 
 function rememberPage() {
-  if (!failure.value && route.path !== '/accounts') keepReturnAddress(route.fullPath)
+  if (!failure.value && route.value.path !== '/accounts') keepReturnAddress(route.value.fullPath)
 }
 
 async function signIn() {

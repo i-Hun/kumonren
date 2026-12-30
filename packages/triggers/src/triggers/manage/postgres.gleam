@@ -27,14 +27,30 @@ pub type Stored {
   )
 }
 
-/// All of a person, or the one with this id.
+pub fn of_person(
+  database: pog.Connection,
+  person_id: String,
+) -> Result(List(Stored), storage.Failure) {
+  list(database, person_id, "", "")
+}
+
+pub fn of_team(
+  database: pog.Connection,
+  person_id: String,
+  team: String,
+) -> Result(List(Stored), storage.Failure) {
+  list(database, person_id, "", team)
+}
+
+/// The triggers of a person, optionally narrowed by id or exact team slug.
 pub fn list(
   database: pog.Connection,
   person_id: String,
   id: String,
+  team: String,
 ) -> Result(List(Stored), storage.Failure) {
   use returned <- result.map(
-    sql.list_triggers(database, person_id, id)
+    sql.list_triggers(database, person_id, id, team)
     |> result.map_error(storage.failure),
   )
   use row <- list.map(returned.rows)

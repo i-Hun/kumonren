@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { takeReturnAddress } from '~/utils/returnAddress'
+import { explicitTeam, rememberedTeam, rememberTeam, teamPath } from '~/utils/teamSpace'
 import { en, ru } from '@nuxt/ui/locale'
 import { language, t } from '~/utils/i18n'
 
@@ -7,18 +8,45 @@ useHead({ htmlAttrs: { lang: language } })
 
 const session = useSessionStore()
 const router = useRouter()
-const route = useRoute()
 const failure = useSignInFailure()
+const { profiles, load: loadTeamProfiles } = useTeamProfiles()
+const team = computed(() => explicitTeam(router.currentRoute.value))
 
 onMounted(session.load)
 
+watch([team, profiles], ([slug, teams]) => {
+  const person = session.person?.id
+  if (person && slug && teams.some((profile) => profile.slug === slug)) rememberTeam(person, slug)
+})
+
 watch(
   () => session.status,
-  (status) => {
+  async (status, _, onCleanup) => {
     if (status !== 'in') return
-    const address = takeReturnAddress(route.path)
+    const entry = router.currentRoute.value
+    const address = takeReturnAddress(entry.path)
     // A previous session can still be live after a failed sign-in.
-    if (address && !failure.value) void router.replace(address)
+    if (entry.fullPath !== '/' || failure.value) return
+    if (address && address !== '/') {
+      await router.replace(address)
+      return
+    }
+    const person = session.person?.id
+    const kept = person && rememberedTeam(person)
+    if (!kept) return
+    // Use the preference only on entry, and only if this person still belongs to the team.
+    let current = true
+    onCleanup(() => (current = false))
+    await loadTeamProfiles()
+    if (
+      current &&
+      router.currentRoute.value === entry &&
+      session.person?.id === person &&
+      rememberedTeam(person) === kept &&
+      profiles.value.some(({ slug }) => slug === kept)
+    ) {
+      await router.replace(teamPath(kept))
+    }
   },
 )
 </script>

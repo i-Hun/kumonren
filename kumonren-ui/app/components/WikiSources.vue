@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { numberText, t } from '~/utils/i18n'
 import type { paths } from '~/types/api'
+import { teamPath } from '~/utils/teamSpace'
 
 type Sources = paths['/api/v1/wiki/sources']
 type Read = Sources['get']['responses'][200]['content']['application/json']
@@ -19,7 +20,7 @@ const issues = computed(() => ({
 const minMinutes = 5
 const maxMinutes = 1440
 
-const props = defineProps<{ team: string }>()
+const props = defineProps<{ team: string; scoped?: boolean }>()
 const api = useHub()
 const read = shallowRef<Read>()
 const problem = shallowRef<() => string>()
@@ -289,9 +290,16 @@ useWhenSignedIn(() => load())
         :key="check.id"
         class="flex flex-wrap items-baseline gap-x-3 py-2"
       >
-        <ULink :to="`/wiki/${encodeURIComponent(check.id)}`" class="wrap-anywhere">{{
-          check.title
-        }}</ULink>
+        <ULink
+          :to="
+            scoped
+              ? teamPath(team, `wiki/${encodeURIComponent(check.id)}`)
+              : `/wiki/${encodeURIComponent(check.id)}`
+          "
+          class="wrap-anywhere"
+        >
+          {{ check.title }}
+        </ULink>
         <span class="text-sm">{{ check.issues.map((issue) => issues[issue]).join(' · ') }}</span>
       </li>
     </ul>

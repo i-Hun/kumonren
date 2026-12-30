@@ -163,8 +163,12 @@ fn private_deadline(topic: String) -> Nil {
   assert !string.contains(prompt, "2027-01-31")
   assert !string.contains(get(it, it.browser, "sharing"), "2027-01-31")
   let path = "pages/project-" <> string.drop_start(it.team, 5) <> ".atlas"
-  let body = get(it, it.reader, path)
+  let body =
+    get(it, it.reader, path <> "?team=" <> string.drop_start(it.team, 5))
   assert string.contains(body, "Deadline: 2027-02-28")
+  assert string.contains(body, "\"may_edit\":false")
+  assert string.contains(body, "\"may_delete\":false")
+  assert get(it, it.reader, path) == body
   assert !string.contains(body, "2027-01-31")
   assert string.contains(get(it, it.reader, search <> "2027-02-28"), "atlas")
   let absent = get(it, it.reader, search <> "2027-01-31")

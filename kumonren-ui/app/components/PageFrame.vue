@@ -11,11 +11,11 @@ const { large = false, bare = false } = defineProps<{
 }>()
 
 const menu = ref(false)
-const route = useRoute()
+const route = useRouter().currentRoute
 const failure = useSignInFailure()
 
 watch(
-  () => route.fullPath,
+  () => route.value.fullPath,
   () => (menu.value = false),
 )
 let fragment: HTMLElement | null = null
@@ -67,6 +67,7 @@ function focusChoice(event: Event) {
             <SideMenu @click="closeAfterChoice" />
           </template>
         </USlideover>
+        <slot name="mark" />
         <h1
           v-if="!bare"
           class="min-w-0 flex-1 font-bold text-highlighted"

@@ -54,7 +54,9 @@ export const useChatStore = defineStore('chat', () => {
     return cause.file ? `${cause.file}: ${message}` : message
   })
 
+  let actionRevision = 0
   function clearActionProblem() {
+    ++actionRevision
     actionFailure.value = null
   }
   const busy = ref<Action | null>(null)
@@ -64,8 +66,8 @@ export const useChatStore = defineStore('chat', () => {
   const attached = ref<Record<string, ChatFile[]>>({})
   /** The name that the next new conversation gets. */
   const nextName = ref(randomId())
-  /** The team whose agent gets it. Its words and files are kept too. */
   const nextTeam = ref<string | null>(null)
+  const teamStarts = reactive(new Map<string, string>())
   const agents = shallowRef<Agents | null>(null)
   const agentsFailure = shallowRef<Failure | null>(null)
   const agentsProblem = computed(() => agentsFailure.value && problemText(agentsFailure.value))
@@ -130,15 +132,25 @@ export const useChatStore = defineStore('chat', () => {
     if (agents.value && chosen && !agents.value.models.includes(chosen.name)) return 'removed'
   }
 
-  function startNew() {
-    const path = pathOf({ team: nextTeam.value, name: nextName.value })
+  function nextFor(team: string) {
+    const held = teamStarts.get(team)
+    if (held !== undefined) return held
+    const name = randomId()
+    teamStarts.set(team, name)
+    return name
+  }
+
+  function startNew(address: Address = { team: nextTeam.value, name: nextName.value }) {
+    const path = pathOf(address)
     actionFailure.value = attached.value[path]?.length ? 'previousFiles' : null
     attached.value[path] = []
     choices.delete(path)
     writtenChoices.delete(path)
     firstSend.delete(path)
     outbox.drop(path)
-    nextName.value = randomId()
+    if (address.team !== null && teamStarts.get(address.team) === address.name)
+      teamStarts.delete(address.team)
+    else nextName.value = randomId()
   }
 
   /** Undefined for a new page, null while the open conversation is loading. */
@@ -169,6 +181,7 @@ export const useChatStore = defineStore('chat', () => {
     attached.value = {}
     nextName.value = randomId()
     nextTeam.value = null
+    teamStarts.clear()
     choices.clear()
     readingSetting++
     chatSetting.value = undefined
@@ -227,6 +240,9 @@ export const useChatStore = defineStore('chat', () => {
     const ids = (attached.value[path] ?? []).map(({ id }) => id)
     const written = first ? writtenChoices.get(path) : undefined
     const key = outbox.keyFor(path, JSON.stringify([model, written ?? null, text, ...ids]))
+    const newChat = () =>
+      address.name === nextName.value ||
+      (address.team !== null && teamStarts.get(address.team) === address.name)
     const sent = await act('send', () =>
       sendMessage(useHub(), address, text, ids, model, key, written),
     )
@@ -241,17 +257,19 @@ export const useChatStore = defineStore('chat', () => {
       if (address.name === nextName.value) {
         nextName.value = randomId()
         nextTeam.value = null
+      } else if (address.team !== null && teamStarts.get(address.team) === address.name) {
+        teamStarts.delete(address.team)
       }
     } else if (sent.code === 'idempotency_key_reused') {
       outbox.drop(path)
     } else if (sent.status === 412 || sent.code === 'model_unavailable') {
       await loadAgents()
-      if (address.name === nextName.value) {
+      if (newChat()) {
         if (sent.status === 412) firstSend.set(path, 'other_model')
         else if (firstSend.get(path) === 'uncertain') firstSend.set(path, 'removed')
         else if (agents.value?.models.includes(chosen)) firstSend.set(path, 'refused')
       }
-    } else if (address.name === nextName.value && mayRepeat(sent.status)) {
+    } else if (newChat() && mayRepeat(sent.status)) {
       firstSend.set(path, 'uncertain')
     }
     return sent.ok
@@ -327,10 +345,11 @@ export const useChatStore = defineStore('chat', () => {
   ): Promise<Outcome<T>> {
     const now = visit.value
     busy.value = what
-    clearActionProblem()
+    actionFailure.value = null
+    const revision = ++actionRevision
     const done = await ask()
     if (now === visit.value) {
-      if (!done.ok) {
+      if (!done.ok && revision === actionRevision) {
         actionFailure.value = { failure: done, file }
         if (done.code === 'unknown_agent') writtenRevision.value++
       }
@@ -351,6 +370,7 @@ export const useChatStore = defineStore('chat', () => {
     attached,
     nextName,
     nextTeam,
+    nextFor,
     agents,
     agentsProblem,
     loadAgents,

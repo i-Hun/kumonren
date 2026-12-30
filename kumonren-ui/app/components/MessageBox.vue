@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Address, Turn } from '~/types/chat'
 import { chatCommands, commandOf, type ChatCommand } from '~/utils/chatCommands'
-import { pathOf } from '~/utils/conversationApi'
+import { pathOf, teamConversationPath } from '~/utils/conversationApi'
 import { t } from '~/utils/i18n'
 import { modelUnavailable } from '~/utils/outcome'
 
@@ -10,6 +10,7 @@ const {
   draft = undefined,
   turn = null,
   autofocus = true,
+  scoped = false,
 } = defineProps<{
   address: Address
   /** Where the unsent text is kept, if not by the address. */
@@ -18,6 +19,7 @@ const {
   turn?: Turn | null
   placeholder: string
   autofocus?: boolean
+  scoped?: boolean
 }>()
 const emit = defineEmits<{ sent: [to: Address] }>()
 
@@ -187,8 +189,14 @@ async function send() {
       class="mb-3"
       :text="conflicts[conflict]()"
       :actions="[
-        { label: t('chat.checkConversation'), to: pathOf(address) },
-        { label: t('chat.startNew'), onClick: chat.startNew },
+        {
+          label: t('chat.checkConversation'),
+          to:
+            scoped && address.team
+              ? teamConversationPath(address.team, address.name)
+              : pathOf(address),
+        },
+        { label: t('chat.startNew'), onClick: () => chat.startNew(scoped ? address : undefined) },
       ]"
     />
     <ErrorNote v-else-if="problem" class="mb-3" :text="problem" />
