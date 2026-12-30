@@ -6,7 +6,7 @@ Sign in at your company's address or at <http://127.0.0.1:4000/app/> with your i
 
 - **New conversation:** choose a personal or team agent and, if available, a model. Describe the task.
 - Send corrections while it works, press **Stop**, or type `/help`.
-- Move or cancel waiting messages. Switch model or agent between turns.
+- Move or cancel waiting messages. Switch models between turns.
 - If enabled, dictate, or press **Talk with the agent**: a pause sends, speaking interrupts.
 - See status and cost below the composer.
 - Use the chat menu to rename or hide without deleting.
@@ -51,14 +51,11 @@ Skills are instructions for jobs; [the curator](skill-curator.md) tidies them.
 
 ## Agents
 
-**Agents** (`/app/agents`) shows published descriptions. A company-wide share advertises a team agent. To run it, use your team's agent or ask for a share with you or your team. Agents never lend you their connections.
-
-- Choose an available agent at the start or between turns.
-- With write access, edit tools and skills or **Start from** `coder`, `on-call` or `planner`. **Save draft** checks availability. Review, publish and restore versions as for skills.
+In **Agents** (`/app/agents`), write an agent in your personal scope. Choose instructions, tools and skills, or **Start from** a template. Review, publish and put it in use as for [skills](#skills). Select it before sending your first message. Switching to or from a named personal agent needs a new conversation; branches keep the choice. Shared agents still switch between turns and never lend you their connections.
 
 ## Memory
 
-Your personal agent can remember facts across conversations. By default it recalls up to 20 records (8,000 characters): word matches first, then recent records. Team agents only read. Saving after outside input needs approval. The report demo has no memory.
+[Named personal agents keep separate memories](memory.md#named-personal-agents). Default team memory is read-only. Saving after outside input needs approval. The report demo has no memory.
 
 In **Memory**, search, add, correct or delete your records and see their sources. **Share** copies a record for team members; the sharer and team leads can edit or delete it. **Export** saves the list. See [how search works](memory.md).
 

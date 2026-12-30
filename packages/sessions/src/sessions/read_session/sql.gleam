@@ -157,3 +157,58 @@ order by coalesce(m.position, m.sequence);
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
+
+/// A row you get from running the `opening_states` query
+/// defined in `./src/sessions/read_session/sql/opening_states.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type OpeningStatesRow {
+  OpeningStatesRow(
+    session_id: String,
+    sequence: Int,
+    turn_id: Option(String),
+    state: String,
+  )
+}
+
+/// Only the specified inbox openings, without their messages or answers.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn opening_states(
+  db: pog.Connection,
+  arg_1: List(String),
+  arg_2: List(Int),
+) -> Result(pog.Returned(OpeningStatesRow), pog.QueryError) {
+  let decoder = {
+    use session_id <- decode.field(0, decode.string)
+    use sequence <- decode.field(1, decode.int)
+    use turn_id <- decode.field(2, decode.optional(decode.string))
+    use state <- decode.field(3, decode.string)
+    decode.success(OpeningStatesRow(session_id:, sequence:, turn_id:, state:))
+  }
+
+  "-- Only the specified inbox openings, without their messages or answers.
+select m.session_id, m.sequence, t.turn_id,
+  case
+    when t.state is null and m.delivery = 'cancelled' then 'stopped'
+    when t.state is null then 'queued'
+    when t.state = 'running' and t.stop_requested_at is not null then 'stopping'
+    when t.state = 'running' and t.waiting_until > clock_timestamp() then 'waiting'
+    else coalesce(t.state, 'queued')
+  end as state
+from unnest($1::text[], $2::bigint[]) as receipt(session_id, sequence)
+join sessions.message m on m.session_id = receipt.session_id and m.sequence = receipt.sequence
+left join sessions.turn t
+  on t.session_id = m.session_id and t.message_sequence = m.sequence
+where m.automated;
+"
+  |> pog.query
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))
+  |> pog.parameter(pog.array(fn(value) { pog.int(value) }, arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}

@@ -7,6 +7,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import gleam/time/timestamp.{type Timestamp}
 import pog
 import storage
 import wiki/collection/sql
@@ -32,6 +33,8 @@ pub type Job {
     text: String,
     record_id: String,
     revision: String,
+    session_id: String,
+    source_at: Option(Timestamp),
   )
 }
 
@@ -134,16 +137,23 @@ pub fn claim(database: pog.Connection) -> Result(Option(Job), storage.Failure) {
   case found.rows {
     [] -> None
     [row, ..] ->
-      Some(Job(
-        row.id,
-        key(row.id),
-        row.lease,
-        person(row.scope),
-        row.source,
-        row.body,
-        row.record_id,
-        row.memory_revision,
-      ))
+      Some(
+        Job(
+          row.id,
+          key(row.id),
+          row.lease,
+          person(row.scope),
+          row.source,
+          row.body,
+          row.record_id,
+          row.memory_revision,
+          row.session_id,
+          case row.has_source_at {
+            True -> Some(row.source_at)
+            False -> None
+          },
+        ),
+      )
   }
 }
 

@@ -1,8 +1,6 @@
 //// A person owns their records. `share` gives the team an independent copy.
 //// Team members can read it; only the sharer and team managers can change it.
-//// Access is checked on every call. Unseen records and inactive people get
-//// `NotFound`. A search index may lag, and never decides what a person sees.
-//// Switching engines needs `rebuild_index`. Team names omit `team/`.
+//// An index may lag; PostgreSQL decides current visibility.
 
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -46,6 +44,7 @@ pub type Record {
     record_id: String,
     owner: Owner,
     origin: Origin,
+    agent: Option(String),
     text: String,
     created_at: Timestamp,
     updated_at: Timestamp,
@@ -84,9 +83,11 @@ pub type Refusal {
 
 /// Which records a person searches.
 pub type Where {
-  /// The own records and those of every team that the person belongs to.
+  /// Default personal records and those of teams the person belongs to.
   Everywhere
   InTeam(name: String)
+  /// Only this named personal agent's records. Always searched locally.
+  InAgent(name: String)
 }
 
 /// What became of one pass over the index.
@@ -113,8 +114,7 @@ pub opaque type Store {
 pub type Engine =
   ports.Engine
 
-/// The records in the database of the hub. Access is read from the tables of
-/// people and rights there.
+/// PostgreSQL records, with access checked against people and rights.
 pub fn postgres(database: pog.Connection) -> Store {
   Store(database)
 }
@@ -127,7 +127,14 @@ pub fn add(
   record_id record_id: String,
   text text: String,
 ) -> Result(Outcome, Refusal) {
-  add_handler.handle(store.database, person:, record_id:, text:, turn: None)
+  add_handler.handle(
+    store.database,
+    person:,
+    record_id:,
+    text:,
+    turn: None,
+    agent: None,
+  )
   |> answered(outcome)
 }
 
@@ -139,12 +146,28 @@ pub fn remember(
   turn_id turn_id: String,
   text text: String,
 ) -> Result(Outcome, Refusal) {
-  let turn = Some(turn_id)
-  add_handler.handle(store.database, person:, record_id:, text:, turn:)
+  remember_in(store, person:, record_id:, turn_id:, text:, agent: None)
+}
+
+pub fn remember_in(
+  store: Store,
+  person person: String,
+  record_id record_id: String,
+  turn_id turn_id: String,
+  text text: String,
+  agent agent: Option(String),
+) -> Result(Outcome, Refusal) {
+  add_handler.handle(
+    store.database,
+    person:,
+    record_id:,
+    text:,
+    turn: Some(turn_id),
+    agent:,
+  )
   |> answered(outcome)
 }
 
-/// Whether `add` would take this text, to know it before a person is asked.
 pub fn check_text(text: String) -> Result(Nil, Refusal) {
   domain.check_text(text)
   |> result.map_error(ports.Refused)
@@ -162,7 +185,6 @@ pub fn records(
   personal.list(store.database, person) |> answered(list.map(_, record))
 }
 
-/// The records of a team, oldest first, for a current member.
 pub fn team_records(
   store: Store,
   person person: String,
@@ -172,9 +194,6 @@ pub fn team_records(
   |> answered(list.map(_, record))
 }
 
-/// Whether the person who was given this record may correct and delete it, for
-/// a page that offers it. `manages` are the teams that they manage now. A change
-/// is checked again when it is made.
 pub fn may_change(
   record: Record,
   person person: String,
@@ -193,7 +212,6 @@ pub fn may_change(
   }
 }
 
-/// `team` is `None` for a record of their own.
 pub fn correct(
   store: Store,
   person: String,
@@ -218,8 +236,6 @@ pub fn delete(
   |> answered(fn(done) { done })
 }
 
-/// Copies an own record into a team of the person. `copy_id` is the id of a new
-/// copy; a team that has one already answers with its id and `Repeated`.
 pub fn share(
   store: Store,
   person person: String,
@@ -232,8 +248,6 @@ pub fn share(
   |> answered(fn(copy) { Copy(copy.record_id, outcome(copy.step)) })
 }
 
-/// The engine Hindsight at `url`, without a slash at its end. It uses the bank
-/// `kumonren` for itself. `timeout_ms` is for a search.
 pub fn hindsight(
   url url: String,
   key key: String,
@@ -251,9 +265,6 @@ pub fn hindsight_personal(
   hindsight.engine(url:, key:, audience: ports.PersonalRecords, timeout_ms:)
 }
 
-/// The engine in the PostgreSQL of the hub, with the models at these
-/// addresses, without a slash at their end: multilingual-e5-small for the
-/// embeddings and bge-reranker-v2-m3. `timeout_ms` is for a search.
 pub fn postgres_engine(
   database: pog.Connection,
   embeddings_url embeddings_url: String,
@@ -302,6 +313,7 @@ fn scoped(where: Where) -> domain.Where {
   case where {
     Everywhere -> domain.Everywhere
     InTeam(name:) -> domain.InTeam(name)
+    InAgent(name:) -> domain.InAgent(name)
   }
 }
 
@@ -321,9 +333,6 @@ pub fn update_index(
   })
 }
 
-/// Gives the index to this engine and indexes the records in its audience. `None`:
-/// somebody else works on the index or reset it meanwhile. When it breaks off,
-/// the next `update_index` goes on with it.
 pub fn rebuild_index(
   database: pog.Connection,
   engine: Engine,
@@ -334,16 +343,12 @@ pub fn rebuild_index(
   )
 }
 
-/// Removes all that an engine holds. Only for one that does not have the index,
-/// as after a switch: a search of the engine that has it would find nothing.
 pub fn clear_index(engine: Engine) -> Result(Nil, Refusal) {
   engine.clear()
   |> result.map_error(ports.engine_failed(engine, _))
   |> answered(fn(done) { done })
 }
 
-/// The index does not fit the records any more, as after a restore: the next
-/// `update_index` builds it again. `db` may be an open transaction.
 pub fn forget_index(database: pog.Connection) -> Result(Nil, Refusal) {
   index_store.forget(database) |> answered(fn(done) { done })
 }
@@ -387,6 +392,7 @@ fn record(record: domain.Record) -> Record {
       domain.Shared(author:, source_id:) -> Shared(author, source_id)
       domain.ByAgent(author:, turn_id:) -> ByAgent(author, turn_id)
     },
+    agent: record.agent,
     text: record.text,
     created_at: record.created_at,
     updated_at: record.updated_at,

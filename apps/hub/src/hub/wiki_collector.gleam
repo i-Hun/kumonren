@@ -1,6 +1,7 @@
 //// A supervised pass takes at most one personal memory revision and one
 //// pending input. Nothing holds a database connection over the paid call.
 
+import gleam/bool
 import gleam/erlang/process.{type Subject}
 import gleam/list
 import gleam/option.{None, Some}
@@ -10,6 +11,7 @@ import gleam/result
 import hub/context.{type Context, Context}
 import hub/erase
 import hub/guard
+import hub/private_input
 import hub/wiki_extract
 import hub/wiki_model
 import hub/wiki_route
@@ -102,22 +104,23 @@ pub fn active(
       people.is_active(people.in_transaction(transaction), job.person)
       |> result.replace_error(storage.Unavailable)
   })
-  case allowed, job.record_id {
-    False, _ -> Ok(False)
-    True, "" -> collection.active(transaction, job)
-    True, _ -> {
-      use Nil <- result.try(collection.lock_memory(transaction, job.person))
-      use live <- result.try(current(transaction, job))
-      case live {
-        True -> collection.active(transaction, job)
-        False -> Ok(False)
-      }
-    }
-  }
+  use <- bool.guard(!allowed, Ok(False))
+  use Nil <- result.try(case job.record_id {
+    "" -> Ok(Nil)
+    _ -> collection.lock_memory(transaction, job.person)
+  })
+  use live <- result.try(current(transaction, job))
+  use <- bool.guard(!live, Ok(False))
+  collection.active(transaction, job)
 }
 
 fn collect(context: Context, job: Job) -> Result(Int, storage.Failure) {
   let database = context.database
+  use live <- result.try(case job.record_id {
+    "" -> current(database, job)
+    _ -> Ok(True)
+  })
+  use <- bool.lazy_guard(!live, fn() { finish(database, job, 0, []) })
   let answers =
     model_erasure.while_present(database, context.answers, fn(transaction) {
       use live <- result.try(current(transaction, job))
@@ -194,7 +197,9 @@ fn current(
   job: Job,
 ) -> Result(Bool, storage.Failure) {
   case job.record_id {
-    "" -> Ok(True)
+    "" ->
+      private_input.named_at(database, job.session_id, job.source_at)
+      |> result.map(fn(named) { !named })
     id -> memory_erasure.current(database, job.person, id, job.revision)
   }
 }
@@ -207,7 +212,12 @@ fn finish(
 ) -> Result(Int, storage.Failure) {
   let commit = collection.finish(_, job, tokens, save(_, job, facts))
   case job.record_id {
-    "" -> commit(database)
+    "" ->
+      collection.finish(database, job, tokens, fn(transaction) {
+        use live <- result.try(current(transaction, job))
+        use <- bool.guard(!live, Ok(0))
+        save(transaction, job, facts)
+      })
     id -> {
       // Same lock order as correction: switch, revision, evidence. If a
       // rescan has already replaced this job, never retract its successor.

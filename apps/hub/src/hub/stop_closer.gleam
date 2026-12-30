@@ -74,6 +74,7 @@ fn report(outcome: Result(Int, sessions.Refusal)) -> Nil {
           )
         sessions.ModelNotSelected
         | sessions.OtherModel
+        | sessions.OtherAgent
         | sessions.ModelUnavailable
         | sessions.AgentQuarantined
         | sessions.InvalidSessionId

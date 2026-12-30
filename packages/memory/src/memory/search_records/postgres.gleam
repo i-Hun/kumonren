@@ -26,6 +26,13 @@ pub fn scopes(
     domain.InTeam(name:) ->
       shared.require_member(database, person, name)
       |> result.replace([domain.scope(domain.Team(name))])
+    domain.InAgent(name:) -> {
+      use Nil <- result.try(
+        domain.check_agent(name) |> result.map_error(ports.Refused),
+      )
+      shared.require_person(database, person)
+      |> result.replace(["agent/" <> person <> "/" <> name])
+    }
     domain.Everywhere -> {
       use _ <- result.try(shared.require_person(database, person))
       use scopes <- result.map(
@@ -67,7 +74,7 @@ pub fn read(
   use found <- result.try(shared.query(sql.read_found(database, ids, scopes)))
   list.try_map(found.rows, fn(row) {
     record(
-      #(row.record_id, row.person, row.team),
+      #(row.record_id, row.person, row.team, None),
       #(row.author, row.source_id, row.turn_id),
       row.text,
       #(row.created_at, row.updated_at),
@@ -90,7 +97,7 @@ pub fn by_words(
   )
   list.try_map(found.rows, fn(row) {
     record(
-      #(row.record_id, row.person, row.team),
+      #(row.record_id, row.person, row.team, row.agent),
       #(row.author, row.source_id, row.turn_id),
       row.text,
       #(row.created_at, row.updated_at),
@@ -99,12 +106,12 @@ pub fn by_words(
 }
 
 fn record(
-  named: #(String, Option(String), Option(String)),
+  named: #(String, Option(String), Option(String), Option(String)),
   written: #(String, Option(String), Option(String)),
   text: String,
   dates: #(Timestamp, Timestamp),
 ) -> Result(domain.Record, ports.StoreError) {
-  let #(record_id, person, team) = named
+  let #(record_id, person, team, agent) = named
   let #(author, source_id, turn_id) = written
   use owner <- result.map(shared.owner(person, team))
   domain.Record(
@@ -114,6 +121,7 @@ fn record(
       Some(source_id) -> domain.Shared(author, source_id)
       None -> domain.written(author, turn_id)
     },
+    agent:,
     text:,
     created_at: dates.0,
     updated_at: dates.1,

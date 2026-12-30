@@ -120,6 +120,8 @@
     "leftOut": "Пропущено",
     "instructions": "Инструкции",
     "writtenAgent": "Пользовательский агент",
+    "chooseAgentInNewConversation": "Выбрать агента в новом разговоре",
+    "forAgent": "Для {agent}.",
     "title": "Заголовок",
     "sourceHint": "Источник. Если не указан, источник — вы",
     "addStatement": "Добавить факт",

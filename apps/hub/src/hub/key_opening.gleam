@@ -15,7 +15,6 @@ import hub/record
 import hub/reply
 import people.{type Person}
 import pog
-import sessions
 import storage
 import usage
 import wisp.{type Response}
@@ -103,11 +102,11 @@ fn belongs(
 
 fn chosen(
   transaction: pog.Connection,
-  choose: Option(fn(pog.Connection) -> Result(Nil, sessions.Refusal)),
+  choose: Option(agent_choice.Keep),
 ) -> Result(Nil, Response) {
   case choose {
     None -> Ok(Nil)
-    Some(choose) -> choose(transaction) |> result.map_error(reply.refuse)
+    Some(choose) -> choose(transaction, True) |> result.map_error(reply.refuse)
   }
 }
 
