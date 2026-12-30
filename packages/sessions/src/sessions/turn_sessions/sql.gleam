@@ -7,6 +7,44 @@
 import gleam/dynamic/decode
 import pog
 
+/// A row you get from running the `automated_openings` query
+/// defined in `./src/sessions/turn_sessions/sql/automated_openings.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type AutomatedOpeningsRow {
+  AutomatedOpeningsRow(session_id: String, sequence: Int)
+}
+
+/// The exact automated opening of each named turn, not later messages.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn automated_openings(
+  db: pog.Connection,
+  arg_1: List(String),
+) -> Result(pog.Returned(AutomatedOpeningsRow), pog.QueryError) {
+  let decoder = {
+    use session_id <- decode.field(0, decode.string)
+    use sequence <- decode.field(1, decode.int)
+    decode.success(AutomatedOpeningsRow(session_id:, sequence:))
+  }
+
+  "-- The exact automated opening of each named turn, not later messages.
+select t.session_id, m.sequence
+from sessions.turn t
+join sessions.message m
+  on m.session_id = t.session_id and m.sequence = t.message_sequence
+where t.turn_id = any($1::text[]) and m.automated;
+"
+  |> pog.query
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `automated_turns` query
 /// defined in `./src/sessions/turn_sessions/sql/automated_turns.sql`.
 ///

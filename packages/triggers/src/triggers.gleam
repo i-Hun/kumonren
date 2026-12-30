@@ -1,5 +1,4 @@
-//// Timed and event-driven work. See `trigger_wakes` for commands
-//// and `trigger_erasure` for erasure. The hub sends the messages.
+//// Timed and event-driven work. The hub sends the messages.
 
 import gleam/bit_array
 import gleam/crypto
@@ -108,6 +107,7 @@ pub fn code(invalid: Invalid) -> String {
     domain.InvalidHeader -> "invalid_header"
     domain.InvalidScript -> "invalid_script"
     domain.InvalidFilter -> "invalid_filter"
+    domain.InvalidLoop -> "invalid_loop"
   }
 }
 

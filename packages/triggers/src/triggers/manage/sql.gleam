@@ -30,6 +30,7 @@ pub type ListTriggersRow {
     only_field: String,
     only_values: List(String),
     report: String,
+    loop_status: String,
   )
 }
 
@@ -60,6 +61,7 @@ pub fn list_triggers(
     use only_field <- decode.field(12, decode.string)
     use only_values <- decode.field(13, decode.list(decode.string))
     use report <- decode.field(14, decode.string)
+    use loop_status <- decode.field(15, decode.string)
     decode.success(ListTriggersRow(
       id:,
       team:,
@@ -76,6 +78,7 @@ pub fn list_triggers(
       only_field:,
       only_values:,
       report:,
+      loop_status:,
     ))
   }
 
@@ -96,8 +99,10 @@ select
   coalesce(script, '') as script,
   coalesce(only_field, '') as only_field,
   coalesce(only_values, '{}') as only_values,
-  report
-from triggers.trigger
+  report,
+  coalesce(case when l.trigger_id is not null then coalesce(l.terminal_reason, 'active') end, '') as loop_status
+from triggers.trigger t
+left join triggers.conversation_loop l on l.trigger_id = t.id
 where person_id = $1 and removed_at is null and ($2 = '' or id = $2)
 order by created_at desc, id;
 "
@@ -135,7 +140,11 @@ pub fn pause_conversations(
   }
 
   "-- A name alone is not an address: it is local to both the owner and team.
-update triggers.trigger t set paused = true
+update triggers.trigger t set paused = true,
+  next_at = case
+    when exists (select 1 from triggers.conversation_loop l where l.trigger_id = t.id)
+    then null else t.next_at
+  end
 from unnest($1::text[], $2::text[], $3::text[]) as chosen(person, scope, name)
 where t.person_id = chosen.person and t.conversation = chosen.name
   and coalesce('team/' || t.team, '') = chosen.scope and t.removed_at is null
@@ -163,7 +172,10 @@ pub fn pause_every(
   "update triggers.trigger
 set paused = true
 where not paused and removed_at is null
-  and (next_at is not null or check_kind is not null);
+  and (next_at is not null or check_kind is not null or exists (
+    select 1 from triggers.conversation_loop l
+    where l.trigger_id = triggers.trigger.id and l.terminal_reason is null
+  ));
 "
   |> pog.query
   |> pog.returning(decoder)
@@ -206,6 +218,11 @@ pub fn refuse_quarantined(
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- A fresh snapshot after pausing also sees runs fired while acquiring the locks.
+with stopped as (
+  update triggers.conversation_loop
+  set terminal_reason = 'agent_quarantined'
+  where trigger_id = any($1::text[]) and terminal_reason is null
+)
 update triggers.run set state = 'refused', note = 'agent_quarantined', ended_at = now()
 where state = 'due' and trigger_id = any($1::text[]);
 "
@@ -232,7 +249,12 @@ pub fn refuse_waiting(
 update triggers.run
 set state = 'refused', ended_at = now(),
   note = case when slot = $2 then $3::text else 'stopped' end
-where state = 'due' and ($1 = '' or trigger_id = $1);
+where state = 'due' and ($1 = '' or trigger_id = $1)
+  -- A paused loop keeps an unsent slot. A removal still refuses it.
+  and not exists (
+    select 1 from triggers.conversation_loop l join triggers.trigger t on t.id = l.trigger_id
+    where l.trigger_id = triggers.run.trigger_id and t.removed_at is null
+  );
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
@@ -279,6 +301,10 @@ with found as (
   from found
   where t.id = found.id and found.live
   returning t.id
+), cancelled as (
+  update triggers.conversation_loop l
+  set terminal_reason = coalesce(l.terminal_reason, 'cancelled')
+  from removed r where l.trigger_id = r.id
 )
 select exists(select 1 from removed) as changed
 from found;
@@ -311,7 +337,10 @@ update triggers.trigger
 set paused = false, next_at = to_timestamp(nullif($3::bigint, 0)),
   next_wall = nullif($4::bigint, 0)
 where id = $1 and person_id = $2 and removed_at is null
-  and (next_at is not null or check_kind is not null);
+  and (next_at is not null or check_kind is not null or exists (
+    select 1 from triggers.conversation_loop l
+    where l.trigger_id = triggers.trigger.id and l.terminal_reason is null
+  ));
 "
   |> pog.query
   |> pog.parameter(pog.text(id))

@@ -22,6 +22,7 @@ import storage
 import task_assignments
 import task_personal
 import task_stuck
+import trigger_loops
 import trigger_wakes
 import triggers
 import wiki_collection
@@ -33,6 +34,7 @@ pub type Selection {
   SharedThread
   Interactive(requested: Option(String))
   Scheduled(trigger_id: String, slot: Int)
+  LoopTick(trigger_id: String, slot: Int)
   Board(task_id: String, origin: Int, starter: String)
   /// Use the conversation's model. Never open a new conversation.
   Wake(id: String)
@@ -74,8 +76,7 @@ pub type Choice {
   )
 }
 
-/// Commit the choice, receipt and scheduling together. A correction already
-/// has a target. A replay checks the model but never selects another agent.
+/// Commit the choice, receipt and scheduling together.
 pub fn accept(
   database: pog.Connection,
   operator: String,
@@ -91,9 +92,16 @@ pub fn accept(
     Choice(agent:, origin:, ..) -> #(False, agent, origin)
     Automation(_) | Report(..) | Task(..) -> #(True, None, None)
   }
-  let #(messages, turns) = case choice.model == SharedThread {
-    True -> session_queue.inbox(transaction)
-    False -> sessions.in_transaction(transaction, automated)
+  let #(messages, turns) = case choice.model {
+    SharedThread -> session_queue.inbox(transaction)
+    LoopTick(..) -> session_queue.automation_inbox(transaction)
+    Operator
+    | Interactive(_)
+    | Scheduled(..)
+    | Board(..)
+    | Wake(_)
+    | Notice(..)
+    | Cards(..) -> sessions.in_transaction(transaction, automated)
   }
   use receipt <- result.try(sessions.accept_message(
     messages,
@@ -103,8 +111,7 @@ pub fn accept(
     sandbox_name:,
   ))
   let first = receipt == sessions.Accepted(1)
-  // Acceptance locks or creates the session. Roll back a creation if erasure
-  // won the race, without a separate read before the inbox transaction.
+  // A refused selection rolls back acceptance, including a new session.
   let select = fn(requested, read) {
     sessions.select_model(
       transaction,
@@ -126,8 +133,11 @@ pub fn accept(
       }
     Choice(model:, ..) | Automation(model:) | Report(model:, ..) -> {
       use requested <- result.try(case model, first {
-        Wake(_), True | Notice(..), True | Cards(..), True ->
-          Error(sessions.UnknownSession)
+        Wake(_), True
+        | Notice(..), True
+        | Cards(..), True
+        | LoopTick(..), True
+        -> Error(sessions.UnknownSession)
         Operator, True | SharedThread, True | Board(..), True ->
           Ok(Some(operator))
         Scheduled(..), True ->
@@ -136,6 +146,7 @@ pub fn accept(
         Operator, False
         | SharedThread, False
         | Scheduled(..), False
+        | LoopTick(..), False
         | Board(..), False
         | Wake(_), False
         | Notice(..), False
@@ -152,18 +163,13 @@ pub fn accept(
     sessions.Accepted(..), Some(choose) -> choose(transaction)
     sessions.Replayed(..), _ | sessions.Accepted(..), None -> Ok(Nil)
   })
-  // All senders, including automation and retries, see the committed choice.
-  // A refusal rolls back both the inbox write and a first choice.
   use _ <- result.try(admit(transaction, session_id))
-  // A worker can have fetched its run before both quarantine and release.
-  use _ <- result.try(check_work(transaction, session_id, choice.model))
+  use _ <- result.try(check_work(transaction, session_id, receipt, choice.model))
   use Nil <- result.try(case receipt, private_input {
     sessions.Accepted(sequence:), Some(origin) ->
       keep_input(transaction, session_id, sequence, origin)
     sessions.Replayed(..), _ | sessions.Accepted(..), None -> Ok(Nil)
   })
-  // The handle returned before dispatch must survive recovery of a missing
-  // opening. A person's message never receives the reserved attempt id.
   use reserved <- result.try(case choice.model, first {
     Board(_, 1, _), True ->
       delegation.initial(transaction, session_id) |> result.map_error(failed)
@@ -175,6 +181,7 @@ pub fn accept(
     | Notice(..), _
     | Cards(..), _
     | Scheduled(..), _
+    | LoopTick(..), _
     -> Ok(None)
   })
   use opened <- result.try(sessions.open_turn(
@@ -251,6 +258,7 @@ fn keep_input(
 fn check_work(
   tx: pog.Connection,
   session: String,
+  receipt: sessions.Receipt,
   selection: Selection,
 ) -> Result(Nil, sessions.Refusal) {
   case selection {
@@ -263,6 +271,15 @@ fn check_work(
       Ok(Nil)
     }
     Scheduled(id, slot) -> still_open(triggers.still_due(tx, id, slot))
+    LoopTick(id, slot) ->
+      still_open(trigger_loops.admit(
+        tx,
+        id,
+        slot,
+        session,
+        receipt.sequence,
+        replay: receipt == sessions.Replayed(receipt.sequence),
+      ))
     Wake(id) -> still_open(trigger_wakes.open_for_delivery(tx, id))
     Notice(id, origin) ->
       still_open(task_personal.deliver(tx, id, session, origin))

@@ -14,6 +14,9 @@ pub const message = postgres.message
 /// Automated turns only, with their session, opening sequence and request key.
 pub const automated = postgres.automated
 
+/// The session and opening sequence of each named automated turn.
+pub const automated_openings = postgres.automated_openings
+
 /// For containment, in the transaction that locks the chosen agent.
 pub const lock_conversations = stop.lock_conversations
 

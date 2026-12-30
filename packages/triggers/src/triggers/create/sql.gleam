@@ -86,7 +86,7 @@ pub type CountTriggersRow {
 ///
 pub fn count_triggers(
   db: pog.Connection,
-  person_id: String,
+  t_person_id: String,
 ) -> Result(pog.Returned(CountTriggersRow), pog.QueryError) {
   let decoder = {
     use count <- decode.field(0, decode.int)
@@ -95,12 +95,13 @@ pub fn count_triggers(
 
   "-- Those that can still start: not removed, with a time to come or events.
 select count(*) as count
-from triggers.trigger
-where person_id = $1 and removed_at is null
-  and (next_at is not null or check_kind is not null);
+from triggers.trigger t left join triggers.conversation_loop l on l.trigger_id = t.id
+where t.person_id = $1 and t.removed_at is null
+  and (t.next_at is not null or t.check_kind is not null
+    or (l.trigger_id is not null and l.terminal_reason is null));
 "
   |> pog.query
-  |> pog.parameter(pog.text(person_id))
+  |> pog.parameter(pog.text(t_person_id))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

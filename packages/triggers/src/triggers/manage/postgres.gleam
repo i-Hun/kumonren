@@ -23,6 +23,7 @@ pub type Stored {
     paused: Bool,
     script: Option(String),
     report: domain.Report,
+    loop_status: Option(String),
   )
 }
 
@@ -63,6 +64,7 @@ pub fn list(
     paused: row.paused,
     script: given(row.script),
     report: domain.report_named(row.report) |> result.unwrap(domain.Kept),
+    loop_status: given(row.loop_status),
   )
 }
 
