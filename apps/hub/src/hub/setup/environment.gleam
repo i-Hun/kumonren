@@ -56,6 +56,20 @@ pub fn effective(values: Dict(String, String), get: Get) -> Get {
   over(values, get)
 }
 
+/// The environment as a command of the operator reads it: what a personal
+/// installation stored stands over it, as far as it is read.
+pub fn in_effect(database: pog.Connection) -> Get {
+  use get <- config.command_setting
+  let stored = fn() {
+    use seals <- result.try(result.replace_error(setup_vault.seals(get), Nil))
+    result.replace_error(installation.load(database, seals), Nil)
+  }
+  case enabled(get), stored() {
+    True, Ok(stored) -> effective(stored.values, get)
+    _, _ -> get
+  }
+}
+
 /// The settings of the hub at its start. With stored values that cannot be
 /// used it starts with the environment alone and logs why.
 pub fn load() -> Result(Config, ConfigError) {

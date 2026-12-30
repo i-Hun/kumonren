@@ -22,19 +22,47 @@ language sql stable as $$
   end
 $$;
 
--- An imported account that never wrote may be a number of either chat. It must
--- not become the account of a stranger, so its person links it again.
-delete from mattermost.account a
-where a.mattermost_user_id ~ '^[0-9]{1,16}$'
-  and mattermost.surface_of(a.mattermost_user_id) = 'telegram'
-  and not exists (
-    select from mattermost.post p
-    where p.mattermost_user_id = a.mattermost_user_id
-      and p.post_id ~ '^-?[0-9]+-g?[0-9]+$'
-  );
+-- A number is a Telegram account or a phone of WhatsApp. One with no post or
+-- WhatsApp chat of its own is placed by what else this installation holds. Where
+-- that names no single chat, the link stays as `unknown`: nothing is sent to it,
+-- and its person links it again.
+create function mattermost.number_surface() returns text
+language sql stable as $$
+  select case
+    when telegram and not whatsapp then 'telegram'
+    when whatsapp and not telegram then 'whatsapp'
+    else 'unknown'
+  end
+  from (
+    select
+      exists (
+        select from mattermost.post where post_id ~ '^-?[0-9]+-g?[0-9]+$'
+      ) as telegram,
+      exists (select from mattermost.whatsapp_chat)
+      or exists (select from mattermost.post where post_id ~ '^wa-') as whatsapp
+  ) traces
+$$;
+
+create function mattermost.surface_of_account(id text) returns text
+language sql stable as $$
+  select case
+    when mattermost.surface_of(id) <> 'telegram' or id !~ '^[0-9]{1,16}$'
+      then mattermost.surface_of(id)
+    when exists (
+      select from mattermost.post p
+      where p.mattermost_user_id = id and p.post_id ~ '^-?[0-9]+-g?[0-9]+$'
+    ) then 'telegram'
+    when exists (
+      select from mattermost.post p
+      where p.mattermost_user_id = id and p.post_id ~ '^wa-'
+    ) then 'whatsapp'
+    else mattermost.number_surface()
+  end
+$$;
 
 alter table mattermost.account add column surface text;
-update mattermost.account set surface = mattermost.surface_of(mattermost_user_id);
+update mattermost.account
+set surface = mattermost.surface_of_account(mattermost_user_id);
 alter table mattermost.account
   alter column surface set not null,
   drop constraint account_pkey,
@@ -42,12 +70,29 @@ alter table mattermost.account
   add primary key (surface, mattermost_user_id),
   add unique (surface, person_id);
 
+-- An imported link that is remembered blocks a later import of it, so one that
+-- is still there as `unknown` is forgotten, and one that its person removed
+-- stays removed on both chats.
 alter table mattermost.imported_account add column surface text;
+alter table mattermost.imported_account drop constraint imported_account_pkey;
 update mattermost.imported_account
-set surface = mattermost.surface_of(mattermost_user_id);
+set surface = mattermost.surface_of_account(mattermost_user_id);
+insert into mattermost.imported_account (surface, mattermost_user_id, person_id)
+select 'whatsapp', i.mattermost_user_id, i.person_id
+from mattermost.imported_account i
+where i.surface = 'unknown' and not exists (
+  select from mattermost.account a
+  where a.mattermost_user_id = i.mattermost_user_id and a.person_id = i.person_id
+);
+delete from mattermost.imported_account i
+where i.surface = 'unknown' and exists (
+  select from mattermost.account a
+  where a.mattermost_user_id = i.mattermost_user_id and a.person_id = i.person_id
+);
+update mattermost.imported_account set surface = 'telegram'
+where surface = 'unknown';
 alter table mattermost.imported_account
   alter column surface set not null,
-  drop constraint imported_account_pkey,
   add primary key (surface, mattermost_user_id, person_id);
 
 alter table mattermost.post add column surface text;
@@ -88,6 +133,8 @@ alter table mattermost.room add column surface text;
 update mattermost.room set surface = mattermost.surface_of(room_id);
 alter table mattermost.room alter column surface set not null;
 
+drop function mattermost.surface_of_account(text);
+drop function mattermost.number_surface();
 drop function mattermost.surface_of(text);
 
 -- Each chat has a pass of its own, so a slow one holds up no other. A lease

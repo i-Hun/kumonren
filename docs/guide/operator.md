@@ -32,7 +32,7 @@ Without company sign-in, `KUMONREN_TOKEN` grants access as the local user. For c
 | `KUMONREN_FIRST_ADMINISTRATOR` | `hub.signIn.firstAdministrator` | your subject (claim `sub`) at the provider |
 | `KUMONREN_ADMISSION` | `hub.signIn.admission` | `everybody` whom the provider knows, or `approval` |
 
-Use an OIDC issuer (Keycloak, Entra ID, Okta, Google, GitLab or Dex) or an OIDC bridge to Active Directory or SAML.
+Keycloak, Entra ID, Okta, Google, GitLab, Dex or a bridge to Active Directory or SAML work.
 
 ## People and teams
 
@@ -70,7 +70,7 @@ Media: `KUMONREN_TRANSCRIPTION_*`, `KUMONREN_SPEECH_*`, `KUMONREN_IMAGE_GENERATI
 
 ## Tools of MCP servers
 
-Agents get tools from published MCP servers. On one computer the gateway runs already; in Kubernetes set `mcp.enabled`.
+In Kubernetes set `mcp.enabled` for tools.
 
 Company servers are managed on **Tool servers** (`/app/mcp-servers`), or with a shell:
 
@@ -142,15 +142,15 @@ Rehearse [backup and restore](../BACKUP.md) before launch. Save `.env` or `kumon
 
 **Before 0110**, scale unfenced hub Deployments to zero and await termination before Helm's migration Job. After election, upgrade or restore a backup offline (losing later writes); never roll back to builds that bypass epoch checks.
 
-**Before 0118**, stop old hubs before replacements. `Recreate` covers one Deployment and causes downtime. With resumed executors active, old hubs can bypass budgets and deadlines: do not roll back.
+**Before 0118 or 0169**, stop every hub first: old ones bypass new limits and lose chat messages. `helm rollback` undoes no migration; restore the backup. A link of no certain chat becomes `unknown`: link again.
 
 1. [Back up](../BACKUP.md#make-one), then `git pull`.
 2. Compose: `docker compose --project-directory deploy/compose stop hub`, then `./deploy/compose/up.sh`.
-3. Kubernetes: [build and push](install.md#in-kubernetes) a new `TAG`, update `kumonren.yaml`, repeat `helm template` and `helm upgrade`. Keep the Secret. Sandboxes cannot start between commands.
+3. Kubernetes: `kubectl -n kumonren scale deploy/kumonren-hub --replicas=0`, `kubectl -n kumonren wait --for=delete pod -l app.kubernetes.io/component=hub`, [build and push](install.md#in-kubernetes) a new `TAG`, update `kumonren.yaml`, repeat `helm template` and `helm upgrade`. Keep the Secret.
 
 Migration is automatic. When upgrading from a version without configurable autonomy, set `read` to retain approval questions.
 
-After upgrading, verify an existing conversation's replies and attachments, send a follow-up, and check personal settings.
+Then check an old conversation, a follow-up and personal settings.
 
 ## Troubleshooting
 

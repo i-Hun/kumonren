@@ -19,11 +19,13 @@ import hub/first_administrator
 import hub/kept_objects
 import hub/maintenance
 import hub/mattermost/inbox
+import hub/mattermost/settings as mattermost_settings
 import hub/people_list
 import hub/platform_import/hermes
 import hub/platform_import/run as platform_import
 import hub/restore
 import hub/retention_setting
+import hub/setup/environment as setup_environment
 import hub/shut_out
 import hub/spend_limits
 import hub/spending
@@ -260,6 +262,7 @@ pub fn run(
         platform_import.Hub(
           agent: shared.agent,
           chat_overlap_ms: inbox.overlap_ms,
+          chats: mattermost_settings.named(setup_environment.in_effect(database)),
         ),
       )
       |> result.map_error(ImportFailed)

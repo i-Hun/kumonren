@@ -9,6 +9,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import mattermost
 
 /// One chat. An installation may have one of each kind.
 pub type Settings {
@@ -76,6 +77,24 @@ const secret_name = "KUMONREN_WHATSAPP_APP_SECRET"
 const verify_name = "KUMONREN_WHATSAPP_VERIFY_TOKEN"
 
 const template_name = "KUMONREN_WHATSAPP_TEMPLATE"
+
+/// The chats that have a token here, whole or not.
+pub fn named(get: fn(String) -> Option(String)) -> List(mattermost.Surface) {
+  [
+    #(mattermost.on_mattermost, token_name),
+    #(mattermost.on_slack, bot_token_name),
+    #(mattermost.on_telegram, telegram_name),
+    #(mattermost.on_discord, discord_name),
+    #(mattermost.on_teams, teams_app_name),
+    #(mattermost.on_whatsapp, whatsapp_token_name),
+  ]
+  |> list.filter_map(fn(chat) {
+    case get(chat.1) {
+      Some("") | None -> Error(Nil)
+      Some(_) -> Ok(chat.0)
+    }
+  })
+}
 
 /// All settings of a chat or none of them; an empty value counts as not set, because
 /// Compose passes those.

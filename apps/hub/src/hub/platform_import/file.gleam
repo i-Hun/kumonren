@@ -65,7 +65,7 @@ pub type Message {
 }
 
 pub type ChatLink {
-  ChatLink(person: String, account: String, chat: mattermost.Surface)
+  ChatLink(person: String, account: String, chat: Option(mattermost.Surface))
 }
 
 pub type HandledPost {
@@ -73,7 +73,7 @@ pub type HandledPost {
     post: String,
     channel: String,
     account: String,
-    chat: mattermost.Surface,
+    chat: Option(mattermost.Surface),
   )
 }
 
@@ -292,16 +292,16 @@ fn handled_post() -> Decoder(HandledPost) {
   })
 }
 
-/// Mattermost without this field.
-fn chat(next: fn(mattermost.Surface) -> Decoder(a)) -> Decoder(a) {
+/// `None` for the one chat of the installation.
+fn chat(next: fn(Option(mattermost.Surface)) -> Decoder(a)) -> Decoder(a) {
   let named = {
     use word <- decode.then(decode.string)
     case mattermost.surface_named(word) {
-      Some(chat) -> decode.success(chat)
-      None -> decode.failure(mattermost.on_mattermost, "a chat")
+      Some(chat) -> decode.success(Some(chat))
+      None -> decode.failure(None, "a chat")
     }
   }
-  decode.optional_field("chat", mattermost.on_mattermost, named, next)
+  decode.optional_field("chat", None, named, next)
 }
 
 fn task() -> Decoder(Task) {
