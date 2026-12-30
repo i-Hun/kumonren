@@ -181,7 +181,7 @@ pub fn reviewed_server(report: String, server: String) -> String {
     |> list.find(fn(line) {
       string.contains(line, " mcp/" <> server <> " sha256:")
     })
-  let assert Ok(#(_, field)) = string.split_once(line, " definition sha256:")
+  let assert Ok(#(_, field)) = string.split_once(line, " definition sha256: ")
   let assert Ok(sha256) = field |> string.split(" ") |> list.first
   sha256
 }
