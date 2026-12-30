@@ -14,6 +14,7 @@ import gleam/result
 import gleam/string
 import gleam/time/timestamp.{type Timestamp}
 import hub/agent_access
+import hub/agent_scope
 import hub/context.{type Context}
 import hub/skills.{type Address, Address, Rights, Skill}
 import identity
@@ -52,21 +53,14 @@ fn parse_address(wanted: String) -> Option(Address) {
   Address(catalog_scope(scope), name)
 }
 
-pub fn catalog_scope(scope: String) -> String {
-  case scope {
-    "person/" <> owner -> "personal/" <> owner
-    _ -> scope
-  }
-}
+pub const catalog_scope = agent_scope.catalogue
 
 /// Whether this address names a personal agent rather than a shared one.
 pub fn is_personal(address: Address) -> Bool {
   personal_scope(address.scope)
 }
 
-pub fn personal_scope(scope: String) -> Bool {
-  string.starts_with(catalog_scope(scope), "personal/")
-}
+pub const personal_scope = agent_scope.is_personal
 
 /// The agent of the conversation and since when.
 pub fn chosen(

@@ -8,8 +8,8 @@ import gleam/order
 import gleam/result
 import gleam/string
 import gleam/time/timestamp.{type Timestamp}
+import hub/agent_scope
 import hub/wiki_extract
-import hub/written_agent
 import pog
 import registry
 import session_activity
@@ -76,7 +76,7 @@ pub fn named_at(
   )
   case dict.get(selected, session_id) {
     Ok(agent) ->
-      written_agent.personal_scope(agent.scope)
+      agent_scope.is_personal(agent.scope)
       && case source_at {
         Some(at) -> timestamp.compare(at, agent.chosen_at) != order.Lt
         None -> True
