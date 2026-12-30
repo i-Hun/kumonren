@@ -54,12 +54,12 @@ afterEach(() => {
 })
 
 describe('the sandbox dialog', () => {
-  it('tells how it ended and that nothing earlier is known', async () => {
+  it('tells how it ended and that no earlier end is known', async () => {
     const hub = await open({ 'GET /api/v1/sandbox': [json(killed)] })
     await vi.waitFor(() => expect(shown()).toContain('OOMKilled'))
     expect(shown()).toContain('Exit code 137')
     expect(shown()).toContain('Broken. The next use starts it again.')
-    expect(shown()).toContain('No earlier run is known.')
+    expect(shown()).toContain('No earlier end is known.')
     expect(hub.to('GET', '/api/v1/sandbox')).toHaveLength(1)
   })
 

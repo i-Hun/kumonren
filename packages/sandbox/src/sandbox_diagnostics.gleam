@@ -11,7 +11,7 @@ import sandbox/diagnose/book.{type Book}
 import sandbox/domain.{type Container, type End, type Evidence, type Instance}
 import sandbox/ports.{Driver}
 
-/// The instances that were seen before they were removed.
+/// The instances with an end that were seen before they were removed.
 pub type History =
   Book
 
@@ -20,8 +20,8 @@ pub opaque type Report {
   Report(state: sandbox.State, now: Evidence, before: Option(Instance))
 }
 
-/// The same driver, which also keeps what an instance was like before it stops
-/// it. Start the child before anybody uses the driver.
+/// The same driver, which before a stop keeps an instance that shows how it, or
+/// its container, ended. One that only runs leaves what was kept. Start the child before anybody uses the driver.
 pub fn remembering(
   driver: sandbox.Driver,
 ) -> #(sandbox.Driver, History, ChildSpecification(Nil)) {
@@ -32,7 +32,11 @@ pub fn remembering(
       stop: fn(name) {
         // What cannot be read is not kept; the stop goes on.
         case driver.diagnose(name) {
-          Ok(domain.Seen(instance)) -> book.keep(history, name, instance)
+          Ok(domain.Seen(instance)) ->
+            case shows_an_end(instance) {
+              True -> book.keep(history, name, instance)
+              False -> Nil
+            }
           Ok(domain.NotRecorded) | Ok(domain.NoInstance) | Error(_) -> Nil
         }
         driver.stop(name)
@@ -43,6 +47,17 @@ pub fn remembering(
       },
     )
   #(driver, history, book.supervised(history))
+}
+
+fn shows_an_end(instance: Instance) -> Bool {
+  let ended = case instance.container {
+    domain.Ended(_) -> True
+    domain.Unreported | domain.Waiting(_) | domain.Alive(_) -> False
+  }
+  ended
+  || instance.phase == "Succeeded"
+  || instance.phase == "Failed"
+  || option.is_some(instance.last_end)
 }
 
 pub fn read(

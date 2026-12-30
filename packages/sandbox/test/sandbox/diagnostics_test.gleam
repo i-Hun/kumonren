@@ -99,6 +99,44 @@ pub fn a_stop_keeps_the_instance_and_a_removal_forgets_it_test() -> Nil {
   assert string.contains(told(), "\"previous\":null")
 }
 
+pub fn a_stop_of_a_healthy_instance_keeps_the_earlier_end_test() -> Nil {
+  let world = support.world(domain.Broken)
+  let ended =
+    domain.Instance(
+      "Failed",
+      None,
+      0,
+      domain.Ended(domain.End(Some("OOMKilled"), 137, None, None)),
+      None,
+    )
+  let healthy = domain.Instance("Running", None, 0, domain.Alive(None), None)
+  // The first stop finds the broken one, the second a healthy one.
+  let plain =
+    Driver(..world.driver, diagnose: fn(name) {
+      case world.driver.state(name) {
+        Ok(domain.Broken) -> Ok(domain.Seen(ended))
+        Ok(domain.Absent)
+        | Ok(domain.Running)
+        | Ok(domain.Changing)
+        | Ok(domain.Stopped)
+        | Error(_) -> Ok(domain.Seen(healthy))
+      }
+    })
+  let #(driver, history, child) = sandbox_diagnostics.remembering(plain)
+  let assert Ok(_) =
+    supervisor.new(supervisor.OneForOne)
+    |> supervisor.add(child)
+    |> supervisor.start
+  let assert Ok(name) = domain.name("ann")
+  let assert Ok(Nil) = driver.stop(name)
+  let assert Ok(Nil) = driver.stop(name)
+  let assert Ok(report) = sandbox_diagnostics.read(driver, history, name: "ann")
+  assert string.contains(
+    json.to_string(sandbox_diagnostics.to_json(report)),
+    "\"previous\":{\"phase\":\"Failed\"",
+  )
+}
+
 pub fn a_driver_without_evidence_says_so_test() -> Nil {
   let world = support.world(domain.Running)
   let #(driver, history, child) = sandbox_diagnostics.remembering(world.driver)

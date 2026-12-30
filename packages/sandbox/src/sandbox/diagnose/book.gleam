@@ -1,6 +1,6 @@
-//// The last instance of each sandbox that the launcher saw before it removed
-//// it, so that a start does not lose how the one before it ended. The book is
-//// in memory and holds the newest ones only.
+//// The last instance with an end of each sandbox that the launcher saw before
+//// it removed it, so that a start does not lose how one before it ended. The
+//// book is in memory and holds the newest ones only.
 
 import gleam/dict.{type Dict}
 import gleam/erlang/process.{type Subject}
