@@ -592,17 +592,47 @@ if [ "$#" -eq 0 ]; then
     backup_rejects_a_connection_in_two_secrets open_rejects_blank_records_at_the_end \
     restore_rejects_a_broken_record backup_checks_the_old_connection_first \
     backup_rejects_values_that_the_hub_refuses backup_rejects_the_answer_of_a_failed_command \
-    backup_reads_one_connection_for_both_prefixes check_takes_the_addresses_of_servers
+    backup_reads_one_connection_for_both_prefixes check_takes_the_addresses_of_servers \
+    rejects_brackets_without_an_address
 fi
 check_takes_the_addresses_of_servers() {
   local url
   for url in http://garage:3900 https://s3.eu-central-1.amazonaws.com http://127.0.0.1 \
-    'http://[::1]:9000' 'HTTPS://[fd00::1:2]' http://minio_s3:9000 http://s3.internal.; do
+    'http://[::1]:9000' 'HTTPS://[fd00::1:2]' http://minio_s3:9000 http://s3.internal. \
+    'http://[2001:db8:0:0:0:0:0:1]:9000' 'http://[::ffff:10.0.0.1]:9000' 'http://[1::]' 'http://[::]:80'; do
     (
       S3_URL="$url" S3_REGION=local S3_BUCKET=shared S3_ACCESS_KEY=key S3_PREFIX=''
       check_connection
     ) || fail "backup refused the address $url"
   done
+}
+
+# Brackets hold an IPv6 address and nothing else.
+rejects_brackets_without_an_address() {
+  old_connection
+  store "$tracked" 'tracked bytes'
+  make_backup
+  : >"$work/s3/list-prefix"
+  local host accepted='' url="$KUMONREN_S3_URL"
+  for host in abcd :::: 1.2.3.4 12345::1 1:2:3:4:5:6:7 1:2:3:4:5:6:7:8:9 1::2::3 :1::2 ::1.2.3; do
+    export KUMONREN_S3_OLD_URL="$url" KUMONREN_S3_URL="http://[$host]:9000"
+    if run backup.sh full || ! grep -Fq 'KUMONREN_S3_URL is not' "$work/result"; then
+      accepted+=" backup:$host"
+    fi
+    if run restore.sh "$work/backup" --without-rights || ! grep -Fq 'KUMONREN_S3_URL is not' "$work/result"; then
+      accepted+=" restore:$host"
+    fi
+    export KUMONREN_S3_OLD_URL="http://[$host]:9000" KUMONREN_S3_URL="$url"
+    if run backup.sh full || ! grep -Fq 'KUMONREN_S3_OLD_URL is not' "$work/result"; then
+      accepted+=" old:$host"
+    fi
+    if [ -e "$work/s3/requests" ]; then
+      accepted+=" requested:$host"
+      rm -f -- "$work/s3/requests"
+    fi
+    rm -rf -- "$KUMONREN_BACKUP_DIR"
+  done
+  [ -z "$accepted" ] || fail "brackets without an address were taken:$accepted"
 }
 
 # The object is in the current scope, so only the checks can stop the backup.
