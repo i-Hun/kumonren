@@ -2,7 +2,7 @@
 -- is its opening message; its position is after the last recorded correction.
 with visible as (
   select m.sequence, coalesce(m.position, m.sequence) as slot, m.body,
-         m.copied_answer
+         m.copied_answer, m.copied_attachment
   from sessions.message m
   left join sessions.turn opening
     on opening.session_id = m.session_id and opening.message_sequence = m.sequence
@@ -17,7 +17,7 @@ with visible as (
     on reply.session_id = $1 and reply.message_sequence = m.sequence
   where m.sequence = $2
 )
-select m.body,
+select m.body, m.copied_attachment,
        coalesce(case when m.slot < cutoff.slot or $3 then coalesce(m.copied_answer, reply.body) end, '') as answer,
        coalesce(case when m.slot < cutoff.slot or $3 then reply.turn_id end, '') as answer_turn
 from visible m

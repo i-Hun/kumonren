@@ -27,6 +27,7 @@ pub fn entries_come_back_in_order_test() -> Nil {
       waiting: True,
       undone: False,
       copied: None,
+      copied_attachment: False,
       answer_at: None,
     ),
     domain.Entry(
@@ -37,6 +38,7 @@ pub fn entries_come_back_in_order_test() -> Nil {
       waiting: False,
       undone: False,
       copied: None,
+      copied_attachment: False,
       answer_at: None,
     ),
   ]

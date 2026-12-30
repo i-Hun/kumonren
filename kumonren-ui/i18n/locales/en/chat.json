@@ -39,6 +39,7 @@
     "remove": "Remove",
     "cancel": "Cancel",
     "cancelMessage": "Cancel",
+    "copiedAttachment": "A message containing only attachments was here; no files were copied.",
     "branchMessage": "Branch from this message",
     "branchReply": "Branch from this reply",
     "branchTitle": "Branch conversation",

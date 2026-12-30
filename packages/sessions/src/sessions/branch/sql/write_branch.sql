@@ -4,12 +4,12 @@ with destination as (
   returning session_id
 ), prefix as (
   insert into sessions.message
-    (session_id, sequence, request_key, body, delivery, automated, copied_answer)
+    (session_id, sequence, request_key, body, delivery, automated, copied_answer, copied_attachment)
   select destination.session_id, words.sequence, 'copied/' || words.sequence,
-         words.body, 'copied', false, nullif(words.answer, '')
+         words.body, 'copied', false, nullif(words.answer, ''), words.attachment
   from destination
-  cross join unnest($5::text[], $6::text[]) with ordinality as words(body, answer, sequence)
+  cross join unnest($5::text[], $6::text[], $7::boolean[]) with ordinality as words(body, answer, attachment, sequence)
 )
 insert into sessions.branch_request
   (source_id, request_key, sequence, assistant, destination_id, name)
-select $7, $8, $9, $10, destination.session_id, $4 from destination;
+select $8, $9, $10, $11, destination.session_id, $4 from destination;

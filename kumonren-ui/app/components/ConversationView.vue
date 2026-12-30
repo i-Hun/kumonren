@@ -16,13 +16,18 @@ const session = useSessionStore()
 const messages = computed(() =>
   (chat.conversation?.messages ?? [])
     .filter((message) => !message.undone)
-    .map((message) => ({
-      ...message,
-      ...splitMessage(message.text),
-      moves: chat.moves.get(message.sequence),
-      anchor: message.turn ? `turn-${message.turn.turn_id}` : undefined,
-      given: chat.files.filter(({ turn_id }) => turn_id && turn_id === message.turn?.turn_id),
-    })),
+    .map((message) => {
+      const { text, files } = splitMessage(message.text)
+      return {
+        ...message,
+        text,
+        files,
+        canBranch: Boolean(text.trim() || files.length || message.copied_attachment),
+        moves: chat.moves.get(message.sequence),
+        anchor: message.turn ? `turn-${message.turn.turn_id}` : undefined,
+        given: chat.files.filter(({ turn_id }) => turn_id && turn_id === message.turn?.turn_id),
+      }
+    }),
 )
 const replies = computed(() => {
   const at = new Map<number, (typeof messages.value)[number][]>()
@@ -211,7 +216,7 @@ watch(
           "
         >
           <article
-            v-if="message.copied_answer === undefined || message.text"
+            v-if="message.copied_answer === undefined || message.text || message.copied_attachment"
             :id="String(message.sequence)"
             tabindex="-1"
             :aria-current="route.hash === `#${message.sequence}` ? 'location' : undefined"
@@ -225,6 +230,9 @@ watch(
                 class="max-w-prose wrap-anywhere whitespace-pre-wrap"
                 v-text="message.text"
               />
+              <p v-if="message.copied_attachment" class="text-sm text-muted">
+                {{ t('chat.copiedAttachment') }}
+              </p>
               <FileLinks
                 v-if="message.files.length > 0"
                 :label="t('chat.messageFiles')"
@@ -238,13 +246,11 @@ watch(
                 {{ note(message) }}
               </p>
               <div
-                v-if="
-                  message.text.trim() || (message.waiting && message.copied_answer === undefined)
-                "
+                v-if="message.canBranch || (message.waiting && message.copied_answer === undefined)"
                 class="flex flex-wrap gap-1"
               >
                 <UButton
-                  v-if="message.text.trim()"
+                  v-if="message.canBranch"
                   color="neutral"
                   variant="ghost"
                   size="sm"

@@ -13,6 +13,8 @@ import sessions/domain
 import sessions/values
 import storage
 
+pub const attachment_notice = domain.copied_attachment_notice
+
 pub type Boundary {
   UserMessage
   AssistantReply
@@ -84,8 +86,8 @@ pub fn replay(
   }
 }
 
-/// The source is locked; the caller has already checked for a replay. Text
-/// renderers remove attachment annotations and hub notes, which are not history.
+/// The source is locked; the caller has already checked for a replay. Renderers
+/// remove file handles and hub notes, but keep a boundary for attachment-only input.
 pub fn copy(
   tx: pog.Connection,
   request: Request,
@@ -93,32 +95,41 @@ pub fn copy(
   name: String,
   model: String,
   sandbox: String,
-  user_text: fn(String) -> String,
+  user_text: fn(String) -> #(String, Bool),
   assistant_text: fn(String, String) -> Result(String, sessions.Refusal),
 ) -> Result(Nil, sessions.Refusal) {
   let assistant = request.boundary == AssistantReply
   use found <- result.try(
     query(sql.public_prefix(tx, request.source, request.sequence, assistant)),
   )
+  let shown = fn(row: sql.PublicPrefixRow) {
+    case row.copied_attachment {
+      True -> #("", True)
+      False -> user_text(row.body)
+    }
+  }
   use edge <- result.try(
     list.last(found.rows) |> result.replace_error(sessions.UnknownMessage),
   )
+  let #(edge_body, edge_attachment) = shown(edge)
   use <- bool.guard(
-    !assistant && string.trim(user_text(edge.body)) == "",
+    !assistant && !edge_attachment && string.trim(edge_body) == "",
     Error(sessions.UnknownMessage),
   )
   use rows <- result.try(
     list.try_map(found.rows, fn(row) {
-      let body = user_text(row.body)
+      let #(body, attachment) = shown(row)
       use answer <- result.map(case row.answer_turn {
         "" -> Ok(row.answer)
         turn -> assistant_text(turn, row.answer)
       })
-      #(body, answer)
+      #(body, #(answer, attachment))
     }),
   )
-  let #(bodies, answers) =
-    list.filter(rows, fn(row) { row.0 != "" || row.1 != "" }) |> list.unzip
+  let #(bodies, replies) =
+    list.filter(rows, fn(row) { row.0 != "" || row.1.0 != "" || row.1.1 })
+    |> list.unzip
+  let #(answers, attachments) = list.unzip(replies)
   use <- bool.guard(bodies == [], Error(sessions.UnknownMessage))
   query(sql.write_branch(
     tx,
@@ -128,6 +139,7 @@ pub fn copy(
     name,
     bodies,
     answers,
+    attachments,
     request.source,
     request.key,
     request.sequence,

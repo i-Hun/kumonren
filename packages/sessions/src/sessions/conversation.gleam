@@ -83,9 +83,10 @@ pub fn read(
       let #(covered, open) =
         list.split_while(rows.rows, fn(row) { row.slot <= through })
       let words = fn(row: sql.ListExchangesRow) {
-        case row.question {
-          "" -> row.corrections
-          text -> [text, ..row.corrections]
+        case row.copied_attachment, row.question {
+          True, _ -> [domain.copied_attachment_notice]
+          False, "" -> row.corrections
+          False, text -> [text, ..row.corrections]
         }
       }
       Conversation(

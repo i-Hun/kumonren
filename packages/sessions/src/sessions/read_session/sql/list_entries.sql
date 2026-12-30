@@ -15,6 +15,7 @@ select
   a.body as answer,
   a.private_draft,
   m.copied_answer,
+  m.copied_attachment,
   coalesce(nullif(reply.after_sequence, m.sequence), 0) as answer_at
 from sessions.message m
 left join sessions.turn t

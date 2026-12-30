@@ -117,6 +117,8 @@ pub type Entry {
     undone: Bool,
     /// Some for copied text, which may have a public reply but never a turn.
     copied: Option(Option(String)),
+    /// A copied message consisting only of attachments that were not copied.
+    copied_attachment: Bool,
     answer_at: Option(Int),
   )
 }
@@ -518,7 +520,6 @@ pub type Load =
 
 pub const measures = measure_postgres.reads
 
-/// Only the session owner may see the private draft in `Done`.
 pub fn read_session(
   store: TurnStore,
   session_id session_id: String,
@@ -539,18 +540,17 @@ pub fn read_turn(
 }
 
 fn domain_entry_to_public(row: domain.Entry) -> Entry {
-  let domain.Entry(seq, text, turn, heard, waiting, undone, copy, at) = row
+  let domain.Entry(sequence: seq, text:, turn:, waiting:, undone:, ..) = row
+  let domain.Entry(copied: copy, copied_attachment: file, ..) = row
   let turn =
     option.map(turn, fn(t) { Turn(t.turn_id, domain_state_to_public(t.state)) })
-  let heard =
-    option.map(heard, fn(value) {
-      case value {
-        domain.AlreadyRead -> Read
-        domain.NotYetRead -> Unread
-        domain.Cancelled -> Cancelled
-      }
-    })
-  Entry(seq, text, turn, heard, waiting, undone, copy, at)
+  let heard = case row.correction {
+    option.Some(domain.AlreadyRead) -> option.Some(Read)
+    option.Some(domain.NotYetRead) -> option.Some(Unread)
+    option.Some(domain.Cancelled) -> option.Some(Cancelled)
+    option.None -> option.None
+  }
+  Entry(seq, text, turn, heard, waiting, undone, copy, file, row.answer_at)
 }
 
 pub fn domain_state_to_public(state: domain.State) -> State {

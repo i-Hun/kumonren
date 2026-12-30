@@ -17856,8 +17856,13 @@ export interface components {
             /** @description Stable message identifier. The order in the messages array, not this number, gives conversation order. */
             sequence: number;
             text: string;
-            /** @description Present only on immutable copied history in a branch, where turn is null. Null means a user message without a copied reply; empty text with a reply is a reply-only row. */
+            /** @description Present only on immutable copied history in a branch, where turn is null. Null means a user message without a copied reply; empty text with a reply and without copied_attachment is a reply-only row. */
             copied_answer?: string | null;
+            /**
+             * @description Present only on a copied user message that originally contained only attachments. Text is empty, no file metadata or contents are copied, and the row may also carry a copied answer.
+             * @enum {boolean}
+             */
+            copied_attachment?: true;
             /** @description On a completed live turn, display the reply after the recorded correction row with this sequence and before later messages. To branch from the reply, send the owning row's sequence instead. */
             answer_at?: number;
             /** @description True for a recorded correction, false for an unread correction, null otherwise (including cancelled messages). */

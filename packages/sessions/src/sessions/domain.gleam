@@ -428,6 +428,9 @@ pub type Turn {
   Turn(turn_id: String, state: State)
 }
 
+pub const copied_attachment_notice =
+  "A message containing only attachments was here; no files were copied."
+
 /// One message, including those withdrawn before they reached the agent.
 pub type Entry {
   Entry(
@@ -439,6 +442,7 @@ pub type Entry {
     /// A person took this exchange back: the agent no longer sees it.
     undone: Bool,
     copied: Option(Option(String)),
+    copied_attachment: Bool,
     answer_at: Option(Int),
   )
 }

@@ -338,6 +338,10 @@ fn message(priced: Priced, traces: Dict(String, Trace)) -> json.Json {
       option.map(entry.copied, fn(answer) {
         #("copied_answer", json.nullable(answer, json.string))
       }),
+      case entry.copied_attachment {
+        True -> Some(#("copied_attachment", json.bool(True)))
+        False -> None
+      },
       option.map(entry.answer_at, fn(sequence) {
         #("answer_at", json.int(sequence))
       }),

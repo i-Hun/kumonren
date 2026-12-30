@@ -86,7 +86,12 @@ select session_id from sessions.session where session_id = $1 for update;
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type PublicPrefixRow {
-  PublicPrefixRow(body: String, answer: String, answer_turn: String)
+  PublicPrefixRow(
+    body: String,
+    copied_attachment: Bool,
+    answer: String,
+    answer_turn: String,
+  )
 }
 
 /// One snapshot of the ordered visible transcript. The assistant's address
@@ -103,16 +108,22 @@ pub fn public_prefix(
 ) -> Result(pog.Returned(PublicPrefixRow), pog.QueryError) {
   let decoder = {
     use body <- decode.field(0, decode.string)
-    use answer <- decode.field(1, decode.string)
-    use answer_turn <- decode.field(2, decode.string)
-    decode.success(PublicPrefixRow(body:, answer:, answer_turn:))
+    use copied_attachment <- decode.field(1, decode.bool)
+    use answer <- decode.field(2, decode.string)
+    use answer_turn <- decode.field(3, decode.string)
+    decode.success(PublicPrefixRow(
+      body:,
+      copied_attachment:,
+      answer:,
+      answer_turn:,
+    ))
   }
 
   "-- One snapshot of the ordered visible transcript. The assistant's address
 -- is its opening message; its position is after the last recorded correction.
 with visible as (
   select m.sequence, coalesce(m.position, m.sequence) as slot, m.body,
-         m.copied_answer
+         m.copied_answer, m.copied_attachment
   from sessions.message m
   left join sessions.turn opening
     on opening.session_id = m.session_id and opening.message_sequence = m.sequence
@@ -127,7 +138,7 @@ with visible as (
     on reply.session_id = $1 and reply.message_sequence = m.sequence
   where m.sequence = $2
 )
-select m.body,
+select m.body, m.copied_attachment,
        coalesce(case when m.slot < cutoff.slot or $3 then coalesce(m.copied_answer, reply.body) end, '') as answer,
        coalesce(case when m.slot < cutoff.slot or $3 then reply.turn_id end, '') as answer_turn
 from visible m
@@ -237,10 +248,11 @@ pub fn write_branch(
   arg_4: String,
   arg_5: List(String),
   arg_6: List(String),
-  arg_7: String,
+  arg_7: List(Bool),
   arg_8: String,
-  arg_9: Int,
-  arg_10: Bool,
+  arg_9: String,
+  arg_10: Int,
+  arg_11: Bool,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
@@ -250,15 +262,15 @@ pub fn write_branch(
   returning session_id
 ), prefix as (
   insert into sessions.message
-    (session_id, sequence, request_key, body, delivery, automated, copied_answer)
+    (session_id, sequence, request_key, body, delivery, automated, copied_answer, copied_attachment)
   select destination.session_id, words.sequence, 'copied/' || words.sequence,
-         words.body, 'copied', false, nullif(words.answer, '')
+         words.body, 'copied', false, nullif(words.answer, ''), words.attachment
   from destination
-  cross join unnest($5::text[], $6::text[]) with ordinality as words(body, answer, sequence)
+  cross join unnest($5::text[], $6::text[], $7::boolean[]) with ordinality as words(body, answer, attachment, sequence)
 )
 insert into sessions.branch_request
   (source_id, request_key, sequence, assistant, destination_id, name)
-select $7, $8, $9, $10, destination.session_id, $4 from destination;
+select $8, $9, $10, $11, destination.session_id, $4 from destination;
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
@@ -267,10 +279,11 @@ select $7, $8, $9, $10, destination.session_id, $4 from destination;
   |> pog.parameter(pog.text(arg_4))
   |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_5))
   |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_6))
-  |> pog.parameter(pog.text(arg_7))
+  |> pog.parameter(pog.array(fn(value) { pog.bool(value) }, arg_7))
   |> pog.parameter(pog.text(arg_8))
-  |> pog.parameter(pog.int(arg_9))
-  |> pog.parameter(pog.bool(arg_10))
+  |> pog.parameter(pog.text(arg_9))
+  |> pog.parameter(pog.int(arg_10))
+  |> pog.parameter(pog.bool(arg_11))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

@@ -104,7 +104,7 @@ fn branch(
           destination,
           proof.model,
           proof.sandbox,
-          file_api.without_trailing_files,
+          file_api.branch_text,
           fn(turn, stored) {
             answer_note.for_display(tx, turn, stored)
             |> result.map(fn(display) { display.original })

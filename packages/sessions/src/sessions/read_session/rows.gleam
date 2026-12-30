@@ -35,6 +35,7 @@ pub fn entry(
         waiting: True,
         undone: False,
         copied: None,
+        copied_attachment: False,
         answer_at: None,
       ))
     Some(row) -> {
@@ -53,6 +54,7 @@ pub fn entry(
         waiting: False,
         undone: False,
         copied: None,
+        copied_attachment: False,
         answer_at: None,
       ))
     }

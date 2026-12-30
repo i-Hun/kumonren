@@ -259,6 +259,57 @@ it('places a completed reply after its correction and branches using its owning 
   expect(dialog?.textContent).toContain('Branching is not available')
 })
 
+it.each([
+  {
+    kind: 'an original attachment-only message',
+    row: { text: '[attached file 0123456789abcdef0123456789abcdef: report.txt, 10 bytes]' },
+    visible: 'report.txt',
+  },
+  {
+    kind: 'a copied attachment-only message with a reply',
+    row: {
+      text: '',
+      copied_attachment: true,
+      copied_answer: JSON.stringify({ text: 'Copied reply' }),
+    },
+    visible: 'A message containing only attachments was here; no files were copied.',
+  },
+])('branches from $kind using its own sequence', async ({ row, visible }) => {
+  const read = conversation(null)
+  Object.assign(read.messages[0]!, { sequence: 12, waiting: false, ...row })
+  const session = '/api/v1/teams/ops%20team/sessions/two'
+  const branch = `${session}/branch`
+  const hub = start({
+    [`GET ${session}`]: [json(read)],
+    'GET /api/v1/agents': [json({ model: 'm-1', models: ['m-1'], teams: ['ops team'] })],
+    [`POST ${branch}`]: [refused('branch_unavailable', 409)],
+  })
+  shown = await mountSuspended(ConversationView, {
+    attachTo: document.body,
+    props: { address: { name: match.name, team: match.team } },
+  })
+  await flushPromises()
+
+  const message = shown.get('article[id="12"]')
+  expect(message.text()).toContain(visible)
+  if ('copied_attachment' in row) {
+    expect(shown.text()).toContain('Copied reply')
+    expect(message.find('a').exists()).toBe(false)
+  }
+  const action = message
+    .findAll('button')
+    .find((button) => button.text() === 'Branch from this message')
+  expect(action).toBeDefined()
+  await action!.trigger('click')
+  await flushPromises()
+  const dialog = document.querySelector('[role="dialog"]')
+  Array.from(dialog?.querySelectorAll('button') ?? [])
+    .find((button) => button.textContent?.trim() === 'Create branch')!
+    .click()
+  await flushPromises()
+  expect(hub.to('POST', branch)[0]?.body).toEqual({ from: 'user', sequence: 12 })
+})
+
 it('turns only complete local turn addresses in the final answer into links', async () => {
   const personal = '/app/c/one_2#turn-9a'
   const team = '/app/t/team-A/work#turn-abc_23'
