@@ -1,8 +1,10 @@
+import exception
 import ffi
 import ffi_worker
 import gleam/erlang/process
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/string
 import gleeunit/should
 import hub/context
@@ -11,6 +13,7 @@ import hub/mattermost/calls/exchange
 import hub/mattermost/calls/manager
 import hub/mattermost/calls/policy
 import hub/mattermost/calls/room
+import hub/mattermost/calls/stop
 import hub/mattermost/calls/transport
 import hub/mattermost/recipient
 import hub/mattermost/settings
@@ -131,92 +134,146 @@ pub fn the_port_reports_worker_loss_and_delivers_only_framed_messages_test() -> 
   ffi_worker.running(failed) |> should.be_false
 }
 
-pub fn a_foreign_or_unknown_human_cannot_cancel_a_pending_join_test() -> Nil {
-  let roster =
-    api.Roster("call", 1, [policy.Participant("session", "other", True)], [])
-  pending(room.Stop("outside"), fn(selector) {
-    assert room.await_ready(
-        selector,
-        "requester",
-        fn() { Ok(roster) },
-        ffi.monotonic_ms() + 1000,
-      )
-      == Ok("aaaaaaaaaaaaaaaaaaaaaaaaaa")
-  })
-  pending(room.Stop("other"), fn(selector) {
-    assert room.await_ready(
-        selector,
-        "requester",
-        fn() { Error(exchange.Refused) },
-        ffi.monotonic_ms() + 1000,
-      )
-      == Ok("aaaaaaaaaaaaaaaaaaaaaaaaaa")
-  })
+const connection = "aaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+pub fn timely_ready_does_not_wait_for_a_denied_stop_test() -> Nil {
+  list.each(
+    [Ok(human_roster("someone-else")), Error(exchange.Refused)],
+    fn(roster) { checked_across_ready(roster, Ok(None)) },
+  )
+}
+
+pub fn authorized_stop_survives_the_ready_handover_test() -> Nil {
+  checked_across_ready(Ok(human_roster("other")), Error(exchange.Refused))
+}
+
+fn checked_across_ready(
+  roster: Result(api.Roster, exchange.Refused),
+  expected: Result(Option(room.Event), exchange.Refused),
+) -> Nil {
+  let listening = process.new_subject()
+  let checking = process.new_subject()
+  let joined = process.new_subject()
+  let after_ready = process.new_subject()
+  let joiner =
+    process.spawn_unlinked(fn() {
+      use #(selector, events, checker) <- startup(fn() {
+        let release = process.new_subject()
+        process.send(checking, release)
+        let _ = process.receive(release, 2500)
+        roster
+      })
+      let ready = ffi.monotonic_ms() + 2000
+      process.send(listening, events)
+      let admission = room.await_ready(selector, checker, ready)
+      process.send(joined, result.map(admission, fn(joined) { joined.0 }))
+      let after = {
+        use #(_, checker) <- result.try(admission)
+        use #(event, _) <- result.map(room.receive_event(
+          selector,
+          checker,
+          ffi.monotonic_ms() + 500,
+        ))
+        event
+      }
+      process.send(after_ready, after)
+    })
+  use <- exception.defer(fn() { process.kill(joiner) })
+  let assert Ok(events) = process.receive(listening, 1000)
+  process.send(events, room.Written(room.Stop("other")))
+  let assert Ok(release) = process.receive(checking, 1000)
+  process.send(events, room.RoomEvent(room.Worker(transport.Ready(connection))))
+  assert process.receive(joined, 1000) == Ok(Ok(connection))
+  process.send(release, Nil)
+  assert process.receive(after_ready, 1000) == Ok(expected)
 }
 
 pub fn requester_and_current_human_can_stop_before_ready_test() -> Nil {
-  let roster =
-    api.Roster("call", 1, [policy.Participant("session", "other", True)], [])
-  pending(room.Stop("other"), fn(selector) {
-    assert room.await_ready(
-        selector,
-        "requester",
-        fn() { Ok(roster) },
-        ffi.monotonic_ms() + 1000,
-      )
-      == Error(exchange.Refused)
-  })
   let reads = process.new_subject()
-  pending(room.Stop("requester"), fn(selector) {
-    assert room.await_ready(
-        selector,
-        "requester",
-        fn() {
-          process.send(reads, Nil)
-          Error(exchange.Refused)
-        },
-        ffi.monotonic_ms() + 1000,
-      )
+  list.each(["requester", "other"], fn(user) {
+    use #(selector, events, checker) <- startup(fn() {
+      process.send(reads, Nil)
+      Ok(human_roster("other"))
+    })
+    process.send(events, room.Written(room.Stop(user)))
+    let deadline = ffi.monotonic_ms() + 1500
+    assert room.await_ready(selector, checker, deadline)
       == Error(exchange.Refused)
-    assert process.receive(reads, 0) == Error(Nil)
+    assert ffi.monotonic_ms() < deadline
+    let checked = case user {
+      "requester" -> Error(Nil)
+      _ -> Ok(Nil)
+    }
+    assert process.receive(reads, 0) == checked
   })
 }
 
-pub fn an_unauthorized_stop_does_not_reset_the_join_deadline_test() -> Nil {
-  let reads = process.new_subject()
-  pending(room.Stop("outside"), fn(selector) {
-    let deadline = ffi.monotonic_ms() + 100
-    assert room.await_ready(
-        selector,
-        "requester",
-        fn() {
-          process.send(reads, Nil)
-          process.sleep(100)
-          Error(exchange.Refused)
-        },
-        deadline,
-      )
-      == Error(exchange.Refused)
-    assert process.receive(reads, 0) == Ok(Nil)
+pub fn pending_stop_lookup_does_not_extend_the_no_ready_timeout_test() -> Nil {
+  let checking = process.new_subject()
+  use #(selector, events, checker) <- startup(fn() {
+    process.send(checking, Nil)
+    process.sleep(1500)
+    Error(exchange.Refused)
   })
+  process.send(events, room.Written(room.Stop("other")))
+  let deadline = ffi.monotonic_ms() + 100
+  assert room.await_ready(selector, checker, deadline)
+    == Error(exchange.Refused)
+  assert process.receive(checking, 0) == Ok(Nil)
+  assert ffi.monotonic_ms() < deadline + 500
 }
 
-fn pending(
-  command: room.Control,
-  run: fn(process.Selector(room.Event)) -> Nil,
+pub fn expired_ready_cannot_start_the_room_test() -> Nil {
+  use #(selector, events, checker) <- startup(fn() { Error(exchange.Refused) })
+  process.send(events, room.RoomEvent(room.Worker(transport.Ready(connection))))
+  assert room.await_ready(selector, checker, ffi.monotonic_ms() - 1)
+    == Error(exchange.Refused)
+}
+
+pub fn bad_worker_or_owner_loss_refuses_startup_test() -> Nil {
+  list.each(
+    [
+      room.Worker(transport.Invalid),
+      room.Worker(transport.Closed),
+      room.OwnerEnded,
+    ],
+    fn(event) {
+      use #(selector, events, checker) <- startup(fn() {
+        Error(exchange.Refused)
+      })
+      process.send(events, room.RoomEvent(event))
+      process.send(
+        events,
+        room.RoomEvent(room.Worker(transport.Ready(connection))),
+      )
+      assert room.await_ready(selector, checker, ffi.monotonic_ms() + 1000)
+        == Error(exchange.Refused)
+    },
+  )
+}
+
+fn human_roster(user: String) -> api.Roster {
+  api.Roster("call", 1, [policy.Participant("session", user, True)], [])
+}
+
+fn startup(
+  snapshot: fn() -> Result(api.Roster, exchange.Refused),
+  run: fn(
+    #(
+      process.Selector(room.Incoming),
+      process.Subject(room.Incoming),
+      stop.Checker,
+    ),
+  ) -> Nil,
 ) -> Nil {
-  let control = process.new_subject()
-  process.send(control, command)
-  let assert Ok(worker) = ffi_worker.open("/bin/cat")
+  let assert Ok(checker) = stop.start("requester", snapshot)
+  use <- exception.defer(fn() { stop.close(checker) })
+  let events = process.new_subject()
   let selector =
     process.new_selector()
-    |> process.select_map(control, room.Written)
-    |> ffi_worker.listen(worker, fn(event) {
-      room.Worker(transport.decode(event))
-    })
-  let assert Ok(Nil) =
-    ffi_worker.send(worker, <<"Raaaaaaaaaaaaaaaaaaaaaaaaaa":utf8>>)
-  run(selector)
+    |> process.select(events)
+    |> stop.listen(checker, room.StopChecked)
+  run(#(selector, events, checker))
 }
 
 pub fn unconfigured_voice_leaves_both_commands_to_written_intake_test() -> Nil {
