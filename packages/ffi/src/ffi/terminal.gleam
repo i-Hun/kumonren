@@ -3,11 +3,13 @@
 
 import exception
 import ffi/signal
+import gleam/bit_array
 import gleam/dynamic.{type Dynamic}
 import gleam/dynamic/decode
 import gleam/erlang/atom.{type Atom}
 import gleam/erlang/process.{type Subject}
 import gleam/result
+import gleam/string
 
 pub type Terminal
 
@@ -96,14 +98,34 @@ pub fn session(
 }
 
 fn raw(enter: String, leave: String, run: fn() -> a) -> Result(a, Failure) {
+  use original <- result.try(settings(["-g"]))
+  use <- exception.defer(fn() { settings([original]) })
   use Nil <- result.try(mode("raw"))
-  use <- exception.defer(fn() {
-    let _ = write(leave)
-    mode("cooked")
-  })
+  use <- exception.defer(fn() { mode("cooked") })
+  // OTP's raw mode leaves ISIG enabled. Read Ctrl+C as a byte instead.
+  use _ <- result.try(settings(["-isig"]))
+  use <- exception.defer(fn() { write(leave) })
   use Nil <- result.map(write(enter))
   run()
 }
+
+fn settings(args: List(String)) -> Result(String, Failure) {
+  case terminal_settings(args, bit_array.append) {
+    Ok(#(0, output)) ->
+      output
+      |> bit_array.to_string
+      |> result.map(string.trim)
+      |> result.replace_error(Unavailable)
+    Ok(#(_, _)) -> Error(Unavailable)
+    Error(failure) -> Error(failure)
+  }
+}
+
+@external(erlang, "Elixir.Ffi.Terminal", "settings")
+fn terminal_settings(
+  args: List(String),
+  fold: fn(BitArray, BitArray) -> BitArray,
+) -> Result(#(Int, BitArray), Failure)
 
 fn mode(mode: String) -> Result(Nil, Failure) {
   case
