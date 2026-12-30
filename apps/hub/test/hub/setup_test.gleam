@@ -58,6 +58,7 @@ fn hub() -> context.Context {
   context.Context(
     ..context.build(database, support.configuration(), None),
     record: fn(_) { Ok(Nil) },
+    kept_providers: fn() { Ok([]) },
   )
 }
 

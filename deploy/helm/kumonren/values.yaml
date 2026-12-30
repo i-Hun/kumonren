@@ -143,7 +143,8 @@
 #   SEARXNG_SECRET   only with webSearch.enabled: one more such random value
 #   KUMONREN_MCP_SECRET, KUMONREN_MCP_SESSION_KEY   only with mcp.enabled: two more
 #     such random values, the second of 64 hexadecimal digits. The first encrypts
-#     the keys of MCP servers: without it they cannot be read again
+#     the keys of MCP servers: without it they cannot be read again. Without
+#     mcp.enabled set the first alone to keep keys of model providers in the web
 #   KUMONREN_MCP_SECRET_PREVIOUS   only while the first of these is changed
 # The chart never takes a secret as a value: Helm would keep it in its history.
 secret: kumonren
@@ -219,6 +220,12 @@ modelGateway:
   # A Secret whose every entry becomes a variable of LiteLLM: the keys of the
   # providers, under the names of the list.
   providerKeys: ""
+  # For a provider that signs in with a role of a cloud account: a ServiceAccount
+  # of the release namespace that the account trusts (IRSA or Pod Identity of AWS,
+  # Workload Identity of Google and Azure). Azure also wants the label
+  # azure.workload.identity/use: "true" on the pod.
+  serviceAccount: ""
+  podLabels: {}
   replicas: 1
   resources:
     gateway:

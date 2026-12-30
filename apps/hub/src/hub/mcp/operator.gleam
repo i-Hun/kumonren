@@ -20,6 +20,7 @@ import hub/browser_reseal
 import hub/company
 import hub/gateway
 import hub/mcp/settings
+import hub/provider_reseal
 import hub/record
 import mcp_calls
 import mcp_hub
@@ -144,8 +145,11 @@ pub fn run(
         mcp_hub.rotation.reseal(database, vault, airflows.resealed)
         |> result.map_error(fn(stopped) { NotResealed(stopped.reason) }),
       )
-      browser_reseal.run(database, vault)
-      |> result.map(fn(sites) { keys <> "\n" <> sites })
+      {
+        use sites <- result.try(browser_reseal.run(database, vault))
+        use providers <- result.map(provider_reseal.run(database, vault))
+        string.join([keys, sites, providers], "\n")
+      }
       |> result.map_error(fn(failure) { NotResealed(string.inspect(failure)) })
     }
     ReadServer(url:, key:) -> {

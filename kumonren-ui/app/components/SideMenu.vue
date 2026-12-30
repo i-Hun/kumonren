@@ -72,6 +72,7 @@ const pages = computed(() =>
           // A lead of a team comes to it from the page of the team.
           { label: t('shell.audit'), icon: 'i-lucide-scroll-text', to: '/audit', exact: true },
           { label: t('shell.servers'), icon: 'i-lucide-server', to: '/mcp-servers', exact: true },
+          { label: t('providers.title'), icon: 'i-lucide-cloud', to: '/providers', exact: true },
         ]
       : []),
     ...(others.value || session.administrator

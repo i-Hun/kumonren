@@ -146,7 +146,7 @@ fn check(
 }
 
 /// A model that does not answer is a result of a check, not an error of it.
-fn checked(outcome: Result(Nil, flow.Failure)) -> Response {
+pub fn checked(outcome: Result(Nil, flow.Failure)) -> Response {
   case outcome {
     Ok(Nil) -> reply.ok([#("ok", json.bool(True))], 200)
     Error(flow.CheckFailed(failure)) ->

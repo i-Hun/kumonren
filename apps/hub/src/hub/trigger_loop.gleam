@@ -18,11 +18,11 @@ import history
 import hub/access
 import hub/access_record
 import hub/context.{type Context}
-import hub/guard
 import hub/memory_consent
 import hub/message_intake
 import hub/record
 import hub/run_delivery
+import hub/web_providers
 import people
 import rights
 import sessions
@@ -61,7 +61,7 @@ pub fn start(
     actor.initialised(tick) |> Ok
   })
   |> actor.on_message(fn(tick, _) {
-    guard.run("triggers not run", fn() {
+    web_providers.pass(context, "triggers not run", fn(context) {
       let #(now, _) =
         timestamp.system_time()
         |> timestamp.to_unix_seconds_and_nanoseconds

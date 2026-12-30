@@ -1,0 +1,82 @@
+//// `DATABASE_URL` must point at a disposable database with every migration
+//// applied.
+
+import envoy
+import gleam/erlang/process
+import gleam/int
+import gleam/list
+import gleam/option.{None, Some}
+import model_providers
+import models/providers/domain.{Anthropic, Bedrock, CloudRole, Key, Settings}
+import models/providers/postgres.{Stored}
+import pog
+import storage
+
+fn with_db(run: fn(pog.Connection) -> Nil) -> Nil {
+  let assert Ok(url) = envoy.get("DATABASE_URL")
+  let assert Ok(config) =
+    storage.pool(process.new_name("model_providers_test_pool"), url, 1)
+  let assert Ok(started) = pog.start(config)
+  run(started.data)
+}
+
+pub fn a_provider_is_added_changed_and_removed_test() -> Nil {
+  use database <- with_db
+  let name = "p" <> int.to_string(int.random(1_000_000_000))
+  let models = [domain.Model("claude-x", [#("input_price", "5")])]
+  let read = fn() {
+    let assert Ok(all) = model_providers.all(database)
+    list.find(all, fn(one) { one.name == name })
+  }
+  let first =
+    Stored(name, Settings(Anthropic, "", "", "", Key), <<1, 2>>, models, 1)
+  let assert Ok(Some(1)) = model_providers.save(database, first, revision: None)
+  assert read() == Ok(first)
+  // A second person with the same name does not take it over.
+  let assert Ok(None) = model_providers.save(database, first, revision: None)
+
+  let signed_in = Settings(Bedrock, "", "eu-west-1", "", CloudRole("arn"))
+  let second = Stored(name, signed_in, <<>>, [], 2)
+  let assert Ok(Some(2)) =
+    model_providers.save(database, second, revision: Some(1))
+  assert read() == Ok(second)
+  // Nor does one who read the provider before that change.
+  let assert Ok(None) = model_providers.save(database, first, revision: Some(1))
+  assert read() == Ok(second)
+
+  let assert Ok(True) = model_providers.remove(database, name)
+  let assert Ok(False) = model_providers.remove(database, name)
+  let assert Ok(None) =
+    model_providers.save(database, second, revision: Some(2))
+  assert read() == Error(Nil)
+}
+
+pub fn a_key_is_replaced_only_while_it_is_the_same_test() -> Nil {
+  use database <- with_db
+  let name = "k" <> int.to_string(int.random(1_000_000_000))
+  let stored = Stored(name, Settings(Anthropic, "", "", "", Key), <<1>>, [], 1)
+  let assert Ok(Some(1)) =
+    model_providers.save(database, stored, revision: None)
+  let replace = model_providers.replace_key(
+    database,
+    before: stored,
+    sealed_key: _,
+  )
+  assert replace(<<2>>) == Ok(True)
+  assert replace(<<3>>) == Ok(False)
+  let assert Ok(True) = model_providers.remove(database, name)
+  Nil
+}
+
+/// The table refuses a key without a value and a role with one.
+pub fn a_key_and_a_role_exclude_each_other_test() -> Nil {
+  use database <- with_db
+  let save = fn(sign_in, key) {
+    let settings = Settings(Bedrock, "", "eu", "", sign_in)
+    Stored("never", settings, key, [], 1)
+    |> model_providers.save(database, _, revision: None)
+  }
+  let assert Error(storage.Constraint(_)) = save(Key, <<>>)
+  let assert Error(storage.Constraint(_)) = save(CloudRole(""), <<1>>)
+  Nil
+}

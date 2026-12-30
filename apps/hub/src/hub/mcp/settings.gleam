@@ -6,7 +6,6 @@ import gleam/bool
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
-import gleam/string
 import gleam/uri
 import hub/base_url
 import hub/company.{type Problem, Invalid, Missing}
@@ -85,15 +84,30 @@ const names = [
   url_name,
 ]
 
-/// Nothing set means no MCP servers. With a part of the settings the hub does
-/// not start. An empty value counts as not set, because Compose passes those.
+/// The secret without the servers, if there is one.
+fn alone(get: Get, others: List(String)) -> Result(Option(Settings), Problem) {
+  case get(secret_name) |> option.unwrap("") {
+    "" -> Ok(None)
+    secret ->
+      vault_of(get, secret, others)
+      |> result.map_error(unsealed)
+      |> result.replace(None)
+  }
+}
+
+/// Nothing set, or only the secret, which also seals the keys of model
+/// providers, means no MCP servers. With a part of the rest the hub does not
+/// start. An empty value counts as not set, because Compose passes those.
 /// `others` are the secrets that this one may not repeat.
 pub fn read(
   get: Get,
   others: List(String),
 ) -> Result(Option(Settings), Problem) {
   let values = list.map(names, fn(name) { get(name) |> option.unwrap("") })
-  use <- bool.guard(list.all(values, string.is_empty), Ok(None))
+  let off =
+    list.zip(names, values)
+    |> list.all(fn(setting) { setting.0 == secret_name || setting.1 == "" })
+  use <- bool.lazy_guard(off, fn() { alone(get, others) })
   use _ <- result.try(
     list.zip(names, values)
     |> list.try_each(fn(setting) {
@@ -113,13 +127,7 @@ pub fn read(
         result.map(uri.parse(gateway_url), fn(url) { url.path }),
         gateway.url(Some(gateway_url))
       {
-        Error(Repeated), _, _ | Error(TooShort), _, _ ->
-          Error(Invalid(secret_name))
-        Error(SamePrevious), _, _
-        | Error(RepeatedPrevious), _, _
-        | Error(PreviousTooShort), _, _
-        -> Error(Invalid(previous_name))
-        Error(Store(name)), _, _ -> Error(Invalid(name))
+        Error(refusal), _, _ -> Error(unsealed(refusal))
         Ok(vault), Ok(""), Ok(_) ->
           Ok(
             Some(Settings(
@@ -173,6 +181,14 @@ pub fn secret_error_to_string(error: SecretError) -> String {
     NoGoodSecret(name:) -> name <> " is not set or too short"
     SameSecret(name:) -> name <> " is the same as " <> secret_name
     BadStore(name:) -> name <> " is missing or wrong"
+  }
+}
+
+fn unsealed(refusal: VaultRefusal) -> Problem {
+  case refusal {
+    Repeated | TooShort -> Invalid(secret_name)
+    SamePrevious | RepeatedPrevious | PreviousTooShort -> Invalid(previous_name)
+    Store(name) -> Invalid(name)
   }
 }
 

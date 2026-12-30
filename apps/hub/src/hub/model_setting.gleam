@@ -147,7 +147,17 @@ pub fn additional(
   })
 }
 
+/// The model with the endpoint that the settings name.
 pub fn read(get: Get, secrets: List(String)) -> Result(Model, Problem) {
+  read_with(get, provider_setting.read(get, secrets, _))
+}
+
+/// The model behind `served_by`, which gets the seconds that a request may take
+/// and gives the provider, its endpoint and what shares its quota.
+pub fn read_with(
+  get: Get,
+  served_by: fn(Int) -> Result(#(models.Provider, String, String), Problem),
+) -> Result(Model, Problem) {
   use model <- result.try(required(get, "KUMONREN_MODEL"))
   let profile = "KUMONREN_MODEL_PROFILE"
   use value <- result.try(required(get, profile))
@@ -163,11 +173,7 @@ pub fn read(get: Get, secrets: List(String)) -> Result(Model, Problem) {
     timeout_seconds > model_seconds_maximum,
     Error(Invalid(timeout)),
   )
-  use #(provider, endpoint, quota) <- result.try(provider_setting.read(
-    get,
-    secrets,
-    timeout_seconds,
-  ))
+  use #(provider, endpoint, quota) <- result.try(served_by(timeout_seconds))
   // A cached answer of one endpoint says nothing about another.
   let route = case models.cacheable(route) {
     True -> models.scoped(route, endpoint, 0)

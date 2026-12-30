@@ -74,6 +74,21 @@ pub type Choice {
   )
 }
 
+/// A message without a choice goes to the model of the operator.
+pub const unchosen = Choice(Operator, None, None)
+
+/// `accept` for an installation with these models.
+pub fn accepting(
+  database: pog.Connection,
+  operator: String,
+  available: List(String),
+) -> fn(String, String, String, String, Choice) ->
+  Result(sessions.Receipt, sessions.Refusal) {
+  fn(id, key, text, sandbox, choice) {
+    accept(database, operator, available, id, key, text, sandbox, choice)
+  }
+}
+
 /// Commit the choice, receipt and scheduling together. A correction already
 /// has a target. A replay checks the model but never selects another agent.
 pub fn accept(

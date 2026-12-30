@@ -27,6 +27,7 @@ import hub/curator/settle
 import hub/guard
 import hub/skill_version
 import hub/skills
+import hub/web_providers
 import jobs
 import skill_curation
 import skill_curator
@@ -201,7 +202,14 @@ pub fn workers(context: Context) -> List(jobs.Worker) {
         case json.parse(claim.payload, wanted) {
           Error(_) -> jobs.give_up("unreadable job")
           Ok(#(scope, pass)) ->
-            case curate(context, scope, pass, timestamp.system_time()) {
+            case
+              with_models(context, curate(
+                _,
+                scope,
+                pass,
+                timestamp.system_time(),
+              ))
+            {
               Ok(Nil) -> jobs.done
               Error(failure) -> retry(owner.failure_to_string(failure))
             }
@@ -222,7 +230,7 @@ pub fn workers(context: Context) -> List(jobs.Worker) {
         case json.parse(claim.payload, wanted) {
           Error(_) -> jobs.give_up("unreadable job")
           Ok(#(scope, name, version)) ->
-            case rebuild.run(context, scope, name, version) {
+            case with_models(context, rebuild.run(_, scope, name, version)) {
               Ok(rebuild.Done) -> jobs.done
               Ok(rebuild.Failed(reason)) -> retry(reason)
               Error(failure) -> retry(owner.failure_to_string(failure))
@@ -231,6 +239,13 @@ pub fn workers(context: Context) -> List(jobs.Worker) {
       },
     ),
   ]
+}
+
+fn with_models(
+  context: Context,
+  work: fn(Context) -> Result(done, owner.Failure),
+) -> Result(done, owner.Failure) {
+  web_providers.added(context) |> owner.stored |> result.try(work)
 }
 
 fn retry(reason: String) -> jobs.Outcome {

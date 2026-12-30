@@ -43,6 +43,8 @@ pub opaque type Endpoint {
     timeout_ms: Int,
     effort: String,
     plan: List(String),
+    /// What the gateway needs to reach the provider, its key among it.
+    fields: List(#(String, json.Json)),
   )
 }
 
@@ -69,7 +71,15 @@ pub fn endpoint(
     return: Error(outbound.InvalidEffort),
   )
   let request = request.set_header(request, "content-type", "application/json")
-  Ok(Endpoint(request:, timeout_ms:, effort:, plan:))
+  Ok(Endpoint(request:, timeout_ms:, effort:, plan:, fields: []))
+}
+
+/// The same endpoint with these fields in the body of every request.
+pub fn with_fields(
+  endpoint: Endpoint,
+  fields: List(#(String, json.Json)),
+) -> Endpoint {
+  Endpoint(..endpoint, fields:)
 }
 
 /// The provider port over this endpoint. It sends every request once.
@@ -84,7 +94,13 @@ fn send(
   let asked = input.content(wanted.input)
   let plan = list.contains(endpoint.plan, wanted.route)
   use body <- result.try(
-    body.encode(wanted, asked, effort: endpoint.effort, plan:)
+    body.encode(
+      wanted,
+      asked,
+      effort: endpoint.effort,
+      plan:,
+      more: endpoint.fields,
+    )
     |> result.replace_error(ports.Interrupted(domain.Unusable("unknown_image"))),
   )
   let http_request = request.set_body(endpoint.request, body)

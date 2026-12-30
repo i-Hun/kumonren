@@ -202,7 +202,7 @@ pub fn changing(
 }
 
 /// Only an administrator of the company goes on. A refusal is in the action log.
-fn allow(
+pub fn allow(
   context: Context,
   person: Person,
   action: String,
