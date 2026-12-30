@@ -15,6 +15,7 @@ import { createOutbox } from '~/utils/outbox'
 /** One list, so a late answer for another person or team is dropped. */
 interface Listing {
   team: string | null
+  readable: boolean
   reading: Promise<void> | null
   readAgain: boolean
   /** The person asked for something while a reading was under way. */
@@ -26,8 +27,9 @@ interface Listing {
   changes: number
 }
 
-const newListing = (team: string | null): Listing => ({
+const newListing = (team: string | null, readable: boolean): Listing => ({
   team,
+  readable,
   reading: null,
   readAgain: false,
   asked: false,
@@ -49,17 +51,22 @@ export const useConversationsStore = defineStore('conversations', () => {
   const problem = computed(() => failure.value && problemText(failure.value))
   const hasMore = computed(() => nextCursor.value !== null)
   const team = ref<string | null>(null)
-  let listing = newListing(null)
+  let listing = newListing(null, true)
   let branches = createOutbox()
 
-  function reset(scope: string | null) {
-    listing = newListing(scope)
+  function reset(scope: string | null, readable = true) {
+    listing = newListing(scope, readable)
     entries.value = null
     active.value = []
     nextCursor.value = null
     loading.value = false
     failure.value = null
     team.value = scope
+  }
+
+  /** Select the route's list even when its membership is not confirmed. */
+  function selectScope(scope: string | null, readable: boolean) {
+    if (scope !== listing.team || readable !== listing.readable) reset(scope, readable)
   }
 
   /** Another person is here, or nobody. */
@@ -106,6 +113,7 @@ export const useConversationsStore = defineStore('conversations', () => {
   }
 
   function run(now: Listing, first: () => Promise<void>, unattended: boolean): Promise<void> {
+    if (!now.readable) return Promise.resolve()
     const reading = async () => {
       loading.value = true
       now.asked = false
@@ -250,6 +258,7 @@ export const useConversationsStore = defineStore('conversations', () => {
     hasMore,
     loading,
     problem,
+    selectScope,
     load,
     refresh,
     more,

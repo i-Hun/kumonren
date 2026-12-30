@@ -5,6 +5,13 @@ const session = useSessionStore()
 const conversations = useConversationsStore()
 const route = useRouter().currentRoute
 const team = computed(() => explicitTeam(route.value))
+const { profiles } = useTeamProfiles()
+const canRead = computed(
+  () =>
+    session.status === 'in' &&
+    !!session.person &&
+    (team.value === undefined || profiles.value.some(({ slug }) => slug === team.value)),
+)
 /** On these pages the list of conversations stands beside the page. */
 const talking = computed(
   () =>
@@ -15,9 +22,11 @@ const talking = computed(
 
 // Here and not in the menu, which is on the page twice.
 watch(
-  [() => session.person?.id, team],
-  ([id, slug]) => {
-    if (id !== undefined) void conversations.load(slug ?? null)
+  [() => session.person?.id, team, canRead],
+  ([id, slug, readable]) => {
+    if (id === undefined && slug === undefined) return
+    conversations.selectScope(slug ?? null, readable)
+    if (readable) void conversations.load()
   },
   { immediate: true },
 )
@@ -28,7 +37,7 @@ watch(
 const visible = ref(document.visibilityState === 'visible')
 function readWhenSeen() {
   visible.value = document.visibilityState === 'visible'
-  if (session.person && visible.value) void conversations.load(team.value ?? null)
+  if (canRead.value && visible.value) void conversations.load()
 }
 // The list follows the work: often while something runs.
 const runs = computed(() =>
@@ -37,8 +46,8 @@ const runs = computed(() =>
   ),
 )
 useRefreshWhile(
-  () => session.status === 'in' && visible.value,
-  () => conversations.refresh(team.value ?? null),
+  () => canRead.value && visible.value,
+  () => conversations.refresh(),
   () => (runs.value ? 3000 : 15_000),
 )
 onMounted(() => document.addEventListener('visibilitychange', readWhenSeen))
