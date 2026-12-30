@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"strings"
 	"sync"
 	"time"
@@ -84,12 +85,19 @@ func (s *segment) take(now time.Time) []byte {
 
 func (s *segment) clear() { s.samples = s.samples[:0]; s.last = time.Time{}; s.speech = 0 }
 
+var errPlaybackRevoked = errors.New("playback authorization changed")
+
+type playback struct {
+	session string
+	cancel  context.CancelCauseFunc
+}
+
 type capture struct {
 	mu          sync.Mutex
 	allowed     map[string]bool
 	until       time.Time
 	silentUntil time.Time
-	playing     bool
+	playing     *playback
 	tracks      map[string]*segment
 	output      chan<- []byte
 }
@@ -103,7 +111,9 @@ func (c *capture) permit(ids []string) {
 			c.allowed[id] = true
 		}
 	}
-	c.until = time.Now().Add(5 * time.Second)
+	now := time.Now()
+	c.until = now.Add(5 * time.Second)
+	c.cancelRevokedPlayback(now)
 	for id, track := range c.tracks {
 		if !c.allowed[id] {
 			track.clear()
@@ -115,15 +125,39 @@ func (c *capture) revoke(id string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	delete(c.allowed, id)
+	c.cancelRevokedPlayback(time.Now())
 	if track := c.tracks[id]; track != nil {
 		track.clear()
 	}
 }
 
-func (c *capture) playback(on bool) {
+func (c *capture) beginPlayback(ctx context.Context, session string) (context.Context, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.playing = on
+	if !c.allowed[session] || !time.Now().Before(c.until) {
+		return nil, false
+	}
+	playing, cancel := context.WithCancelCause(ctx)
+	c.playing = &playback{session: session, cancel: cancel}
+	c.silence()
+	return playing, true
+}
+
+func (c *capture) endPlayback() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.playing.cancel(nil)
+	c.playing = nil
+	c.silence()
+}
+
+func (c *capture) cancelRevokedPlayback(now time.Time) {
+	if p := c.playing; p != nil && (!c.allowed[p.session] || !now.Before(c.until)) {
+		p.cancel(errPlaybackRevoked)
+	}
+}
+
+func (c *capture) silence() {
 	c.silentUntil = time.Now().Add(pause)
 	for _, track := range c.tracks {
 		track.clear()
@@ -131,13 +165,7 @@ func (c *capture) playback(on bool) {
 }
 
 func (c *capture) audible(now time.Time) bool {
-	return now.Before(c.until) && !c.playing && !now.Before(c.silentUntil)
-}
-
-func (c *capture) authorized(id string) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.allowed[id] && time.Now().Before(c.until)
+	return now.Before(c.until) && c.playing == nil && !now.Before(c.silentUntil)
 }
 
 func (c *capture) flush(id string, track *segment, now time.Time) {
@@ -160,6 +188,7 @@ func (c *capture) flush(id string, track *segment, now time.Time) {
 func (c *capture) tick(now time.Time) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.cancelRevokedPlayback(now)
 	for id, track := range c.tracks {
 		c.flush(id, track, now)
 	}

@@ -1,19 +1,28 @@
+import ffi
 import ffi_worker
 import gleam/erlang/process
+import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import gleeunit/should
+import hub/context
 import hub/mattermost/calls/api
 import hub/mattermost/calls/exchange
 import hub/mattermost/calls/manager
 import hub/mattermost/calls/policy
+import hub/mattermost/calls/room
 import hub/mattermost/calls/transport
+import hub/mattermost/recipient
 import hub/mattermost/settings
+import hub/mattermost/shared_intake
 import hub/mattermost_support
 import hub/send_support
 import hub/session_api
 import hub/support
+import mattermost
 import mattermost_rooms as rooms
+import people
+import pog
 import sessions
 
 pub fn only_a_linked_live_human_can_start_test() -> Nil {
@@ -120,6 +129,125 @@ pub fn the_port_reports_worker_loss_and_delivers_only_framed_messages_test() -> 
     process.new_selector() |> ffi_worker.listen(failed, transport.decode)
   process.selector_receive(exit, 1000) |> should.equal(Ok(transport.Closed))
   ffi_worker.running(failed) |> should.be_false
+}
+
+pub fn a_foreign_or_unknown_human_cannot_cancel_a_pending_join_test() -> Nil {
+  let roster =
+    api.Roster("call", 1, [policy.Participant("session", "other", True)], [])
+  pending(room.Stop("outside"), fn(selector) {
+    assert room.await_ready(
+        selector,
+        "requester",
+        fn() { Ok(roster) },
+        ffi.monotonic_ms() + 1000,
+      )
+      == Ok("aaaaaaaaaaaaaaaaaaaaaaaaaa")
+  })
+  pending(room.Stop("other"), fn(selector) {
+    assert room.await_ready(
+        selector,
+        "requester",
+        fn() { Error(exchange.Refused) },
+        ffi.monotonic_ms() + 1000,
+      )
+      == Ok("aaaaaaaaaaaaaaaaaaaaaaaaaa")
+  })
+}
+
+pub fn requester_and_current_human_can_stop_before_ready_test() -> Nil {
+  let roster =
+    api.Roster("call", 1, [policy.Participant("session", "other", True)], [])
+  pending(room.Stop("other"), fn(selector) {
+    assert room.await_ready(
+        selector,
+        "requester",
+        fn() { Ok(roster) },
+        ffi.monotonic_ms() + 1000,
+      )
+      == Error(exchange.Refused)
+  })
+  let reads = process.new_subject()
+  pending(room.Stop("requester"), fn(selector) {
+    assert room.await_ready(
+        selector,
+        "requester",
+        fn() {
+          process.send(reads, Nil)
+          Error(exchange.Refused)
+        },
+        ffi.monotonic_ms() + 1000,
+      )
+      == Error(exchange.Refused)
+    assert process.receive(reads, 0) == Error(Nil)
+  })
+}
+
+pub fn an_unauthorized_stop_does_not_reset_the_join_deadline_test() -> Nil {
+  let reads = process.new_subject()
+  pending(room.Stop("outside"), fn(selector) {
+    let deadline = ffi.monotonic_ms() + 100
+    assert room.await_ready(
+        selector,
+        "requester",
+        fn() {
+          process.send(reads, Nil)
+          process.sleep(100)
+          Error(exchange.Refused)
+        },
+        deadline,
+      )
+      == Error(exchange.Refused)
+    assert process.receive(reads, 0) == Ok(Nil)
+  })
+}
+
+fn pending(
+  command: room.Control,
+  run: fn(process.Selector(room.Event)) -> Nil,
+) -> Nil {
+  let control = process.new_subject()
+  process.send(control, command)
+  let assert Ok(worker) = ffi_worker.open("/bin/cat")
+  let selector =
+    process.new_selector()
+    |> process.select_map(control, room.Written)
+    |> ffi_worker.listen(worker, fn(event) {
+      room.Worker(transport.decode(event))
+    })
+  let assert Ok(Nil) =
+    ffi_worker.send(worker, <<"Raaaaaaaaaaaaaaaaaaaaaaaaaa":utf8>>)
+  run(selector)
+}
+
+pub fn unconfigured_voice_leaves_both_commands_to_written_intake_test() -> Nil {
+  let bot =
+    context.Mattermost(
+      mattermost.postgres(pog.named_connection(process.new_name("unused"))),
+      mattermost.http("http://127.0.0.1:1", ""),
+    )
+  let person = recipient.Recipient("person", people.English)
+  list.each(["join call", "stop call"], fn(words) {
+    let mention =
+      shared_intake.Mention(
+        "room",
+        "root",
+        "address",
+        "id",
+        "user",
+        1,
+        words,
+        fn() { Ok(True) },
+        fn() { Ok(words) },
+      )
+    assert manager.accept(None, bot, mention, person) == None
+    let configured = process.new_subject()
+    let assert Some(run) =
+      manager.accept(Some(configured), bot, mention, person)
+    run()
+    let assert Ok(manager.Written(_, _, _, command)) =
+      process.receive(configured, 0)
+    assert manager.command(words) == Some(command)
+  })
 }
 
 pub fn voice_worker_requires_local_configuration_test() -> Nil {

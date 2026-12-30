@@ -12,8 +12,13 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
+	"strconv"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -85,6 +90,183 @@ func TestSourcesAndPauseSegmentation(t *testing.T) {
 		if len(b) != 6444 || string(b[:4]) != "RIFF" || int16(binary.LittleEndian.Uint16(b[44:])) != sample.first {
 			t.Fatal("invalid or mixed recording")
 		}
+	}
+}
+
+func TestPlaybackRevocationKeepsMediaLoop(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("requires ffmpeg")
+	}
+	for _, source := range []string{"lease", "server departure"} {
+		t.Run(source, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+			defer cancel()
+			actions := make(chan string, 4)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				conn, err := websocket.Accept(w, r, nil)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				defer conn.CloseNow()
+				for {
+					_, b, err := conn.Read(ctx)
+					if err != nil {
+						return
+					}
+					var message struct{ Action string }
+					if err := json.Unmarshal(b, &message); err != nil {
+						t.Error(err)
+						return
+					}
+					select {
+					case actions <- message.Action:
+					case <-ctx.Done():
+						return
+					}
+				}
+			}))
+			defer server.Close()
+			conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.CloseNow()
+			var settings webrtc.SettingEngine
+			settings.SetIncludeLoopbackCandidate(true)
+			settings.SetIPFilter(net.IP.IsLoopback)
+			settings.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4})
+			rtc := webrtc.NewAPI(webrtc.WithSettingEngine(settings))
+			peer, err := rtc.NewPeerConnection(webrtc.Configuration{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer peer.Close()
+			listener, err := rtc.NewPeerConnection(webrtc.Configuration{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer listener.Close()
+			heard := make(chan struct{}, 1)
+			listener.OnTrack(func(remote *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
+				if _, _, err := remote.ReadRTP(); err == nil {
+					heard <- struct{}{}
+				}
+			})
+			track, err := webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus, ClockRate: 48000, Channels: 2}, "mic", "worker")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := peer.AddTrack(track); err != nil {
+				t.Fatal(err)
+			}
+			offer, err := peer.CreateOffer(nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			transferDescription(t, ctx, peer, listener, offer)
+			answer, err := listener.CreateAnswer(nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			transferDescription(t, ctx, listener, peer, answer)
+			first := tone(t, ctx, ffmpeg, "6")
+			second := tone(t, ctx, ffmpeg, "0.2")
+			frames, output := make(chan []byte, 2), make(chan []byte, 4)
+			capture := capture{output: output}
+			done := make(chan error, 1)
+			go func() { done <- mediaLoop(ctx, &socket{conn: conn}, peer, &capture, track, frames, output) }()
+			expectAction := func(action string) {
+				t.Helper()
+				select {
+				case got := <-actions:
+					if got != callsAction+action {
+						t.Fatalf("got %s, want %s", got, action)
+					}
+				case err := <-done:
+					t.Fatalf("room ended instead of sending %s: %v", action, err)
+				case <-ctx.Done():
+					t.Fatalf("no %s", action)
+				}
+			}
+			expectPlayed := func() {
+				t.Helper()
+				if got := nextMediaFrame(t, ctx, output); string(got) != "D" {
+					t.Fatalf("wanted playback acknowledgment, got %q", got)
+				}
+			}
+
+			frames <- []byte(`P["` + aliceSession + `","` + bobSession + `"]`)
+			frames <- append([]byte("S"+aliceSession), first...)
+			expectAction("unmute")
+			select {
+			case <-heard:
+			case <-ctx.Done():
+				t.Fatal("first playback never reached the peer")
+			}
+			if source == "lease" {
+				frames <- []byte(`P["` + bobSession + `"]`)
+			} else {
+				capture.revoke(aliceSession)
+			}
+			expectAction("mute")
+			expectPlayed()
+			frames <- append([]byte("S"+bobSession), second...)
+			expectAction("unmute")
+			expectAction("mute")
+			expectPlayed()
+
+			cancel()
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case got := <-output:
+				t.Fatalf("extra playback acknowledgment: %q", got)
+			default:
+			}
+		})
+	}
+}
+
+func TestCanceledPlaybackReapsFFmpeg(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	t.Setenv("PLAYBACK_PID_FILE", filepath.Join(dir, "pid"))
+	if err := os.WriteFile(filepath.Join(dir, "ffmpeg"), []byte("#!/bin/sh\nprintf '%s\\n' \"$$\" > \"$PLAYBACK_PID_FILE\"\nexec /bin/sleep 30\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithTimeout(context.Background(), 2*time.Second)
+	defer stop()
+	done := make(chan error, 1)
+	playing, cancel := context.WithCancel(ctx)
+	defer cancel()
+	startPlayback(playing, []byte("sound"), nil, done)
+	var pid int
+	for pid == 0 && ctx.Err() == nil {
+		b, err := os.ReadFile(filepath.Join(dir, "pid"))
+		if err == nil {
+			pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
+		}
+		if pid == 0 {
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	if pid == 0 {
+		t.Fatal("ffmpeg did not start")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("ffmpeg cancellation returned %v", err)
+		}
+		if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+			t.Fatalf("ffmpeg was not reaped: %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("canceled playback did not finish")
 	}
 }
 
@@ -495,9 +677,11 @@ func TestPlaybackAndDepartureDiscardBufferedSpeech(t *testing.T) {
 	}
 	c.tracks[aliceSession].add(now, speech)
 	c.tracks[bobSession].add(now, speech)
-	c.playback(true)
+	if _, ok := c.beginPlayback(context.Background(), aliceSession); !ok {
+		t.Fatal("admitted session could not play")
+	}
 	c.tick(now.Add(time.Second))
-	c.playback(false)
+	c.endPlayback()
 	c.tick(now.Add(time.Second))
 	if len(out) != 0 {
 		t.Fatal("pre-playback speech survived playback suppression")

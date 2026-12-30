@@ -51,7 +51,7 @@ func play(ctx context.Context, sound []byte, track *webrtc.TrackLocalStaticSampl
 	packets, err := decodeAnswer(ctx, sound, 1500)
 	if err != nil {
 		// Do not play part of an answer or quit a call because synthesis failed.
-		return nil
+		return ctx.Err()
 	}
 	tick := time.NewTicker(frameDuration)
 	defer tick.Stop()
@@ -60,6 +60,9 @@ func play(ctx context.Context, sound []byte, track *webrtc.TrackLocalStaticSampl
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-tick.C:
+		}
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		if err := track.WriteSample(media.Sample{Data: packet, Duration: frameDuration}); err != nil {
 			return err

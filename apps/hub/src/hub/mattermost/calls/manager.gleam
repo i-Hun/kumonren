@@ -66,13 +66,12 @@ pub type Message {
     person: Recipient,
     command: Command,
   )
-  Started(channel: String, pid: Pid, control: Subject(room.Control))
   Ended(pid: Pid)
   ParentEnded
 }
 
 type Worker {
-  Worker(pid: Pid, control: Option(Subject(room.Control)))
+  Worker(pid: Pid, control: Subject(room.Control))
 }
 
 pub fn start(
@@ -91,41 +90,28 @@ pub fn start(
           False -> Ended(exit.pid)
         }
       })
-    actor.initialised(#(subject, dict.new()))
+    actor.initialised(dict.new())
     |> actor.selecting(selector)
     |> actor.returning(subject)
     |> Ok
   })
-  |> actor.on_message(fn(state, event) {
-    let #(subject, workers) = state
+  |> actor.on_message(fn(workers, event) {
     case event {
-      Written(bot, mention, person, Join) -> {
-        let workers =
-          join(context, settings, subject, workers, bot, mention, person)
-        actor.continue(#(subject, workers))
-      }
+      Written(bot, mention, person, Join) ->
+        actor.continue(join(context, settings, workers, bot, mention, person))
       Written(bot, mention, _, Stop) -> {
         case dict.get(workers, mention.room) {
-          Ok(Worker(control: Some(control), ..)) ->
+          Ok(Worker(control:, ..)) ->
             process.send(control, room.Stop(mention.sender))
-          Ok(Worker(control: None, ..)) | Error(Nil) ->
+          Error(Nil) ->
             tell(bot, mention.room, "I am not connected to this call.")
         }
-        actor.continue(state)
-      }
-      Started(channel, pid, control) -> {
-        let workers = case dict.get(workers, channel) {
-          Ok(Worker(pid: current, ..)) if current == pid ->
-            dict.insert(workers, channel, Worker(pid, Some(control)))
-          Ok(Worker(..)) | Error(Nil) -> workers
-        }
-        actor.continue(#(subject, workers))
+        actor.continue(workers)
       }
       Ended(pid) ->
-        actor.continue(#(
-          subject,
+        actor.continue(
           dict.filter(workers, fn(_, worker) { worker.pid != pid }),
-        ))
+        )
       ParentEnded -> actor.stop()
     }
   })
@@ -138,20 +124,14 @@ pub fn accept(
   mention: Mention,
   person: Recipient,
 ) -> Option(fn() -> Nil) {
+  use manager <- option.then(manager)
   use command <- option.map(command(mention.request))
-  fn() {
-    case manager {
-      Some(manager) ->
-        process.send(manager, Written(bot, mention, person, command))
-      None -> tell(bot, mention.address, "Live call voice is not configured.")
-    }
-  }
+  fn() { process.send(manager, Written(bot, mention, person, command)) }
 }
 
 fn join(
   context: Context,
   settings: Config,
-  subject: Subject(Message),
   workers: Dict(String, Worker),
   bot: Mattermost,
   mention: Mention,
@@ -177,10 +157,11 @@ fn join(
     }
     Ok(call) -> {
       let owner = process.self()
+      let started = process.new_subject()
       let pid =
         process.spawn(fn() {
           let control = process.new_subject()
-          process.send(subject, Started(mention.room, process.self(), control))
+          process.send(started, control)
           let joined = {
             use Nil <- result.try(disclose(context, bot, mention, person))
             room.run(context, bot, call, settings.path, control, owner)
@@ -191,7 +172,15 @@ fn join(
             Error(_) -> refuse(context, bot, mention, person)
           }
         })
-      dict.insert(workers, mention.room, Worker(pid, None))
+      // The control subject is available before the manager reads the next post.
+      case process.receive(started, 1000) {
+        Ok(control) -> dict.insert(workers, mention.room, Worker(pid, control))
+        Error(Nil) -> {
+          process.kill(pid)
+          refuse(context, bot, mention, person)
+          workers
+        }
+      }
     }
   }
 }

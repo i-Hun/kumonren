@@ -31,7 +31,7 @@ pub type Control {
   Stop(user: String)
 }
 
-type Event {
+pub type Event {
   Worker(transport.Event)
   Written(Control)
   Transcript(key: String, words: Result(String, exchange.Refused))
@@ -87,48 +87,90 @@ pub fn run(
     |> process.select_map(control, Written)
     |> process.select_specific_monitor(owner_monitor, fn(_) { OwnerEnded })
     |> ffi_worker.listen(port, fn(event) { Worker(transport.decode(event)) })
-  let ready = case process.selector_receive(selector, 22_000) {
-    Ok(Worker(transport.Ready(connection))) -> {
-      use roster <- result.try(exchange.snapshot(context, call))
-      use <- bool.guard(
-        !exchange.connected(roster, call, connection),
-        Error(exchange.Refused),
+  let snapshot = fn() { exchange.snapshot(context, call) }
+  let ready = {
+    use connection <- result.try(await_ready(
+      selector,
+      call.requester,
+      snapshot,
+      ffi.monotonic_ms() + 22_000,
+    ))
+    use roster <- result.try(snapshot())
+    use <- bool.guard(
+      !exchange.connected(roster, call, connection),
+      Error(exchange.Refused),
+    )
+    let now = ffi.monotonic_ms()
+    let lease = exchange.Lease(owner, gate, port, connection, now + call_ms)
+    let room =
+      Room(
+        context:,
+        bot:,
+        call:,
+        link: port,
+        lease:,
+        selector:,
+        events:,
+        connection:,
+        roster:,
+        jobs: dict.new(),
+        playing: None,
+        refresh_at: now,
+        ends_at: now + call_ms,
       )
-      let now = ffi.monotonic_ms()
-      let lease = exchange.Lease(owner, gate, port, connection, now + call_ms)
-      let room =
-        Room(
-          context:,
-          bot:,
-          call:,
-          link: port,
-          lease:,
-          selector:,
-          events:,
-          connection:,
-          roster:,
-          jobs: dict.new(),
-          playing: None,
-          refresh_at: now,
-          ends_at: now + call_ms,
-        )
-      loop(room)
-      Ok(Nil)
-    }
-    Ok(Worker(transport.Closed))
-    | Ok(Worker(transport.Invalid))
-    | Ok(Worker(transport.Played))
-    | Ok(Worker(transport.Heard(..)))
-    | Ok(Written(_))
-    | Ok(Transcript(..))
-    | Ok(Sound(..))
-    | Ok(OwnerEnded)
-    | Error(Nil) -> Error(exchange.Refused)
+    loop(room)
+    Ok(Nil)
   }
   ffi_worker.close(gate)
   transport.leave(port)
   process.demonitor_process(owner_monitor)
   ready
+}
+
+pub fn await_ready(
+  selector: Selector(Event),
+  requester: String,
+  snapshot: fn() -> Result(Roster, exchange.Refused),
+  deadline: Int,
+) -> Result(String, exchange.Refused) {
+  let remaining = deadline - ffi.monotonic_ms()
+  use <- bool.guard(remaining <= 0, Error(exchange.Refused))
+  case process.selector_receive(selector, remaining) {
+    Ok(Worker(transport.Ready(connection))) -> {
+      use <- bool.guard(ffi.monotonic_ms() >= deadline, Error(exchange.Refused))
+      Ok(connection)
+    }
+    Ok(Written(Stop(user))) -> {
+      use <- bool.guard(
+        can_stop(requester, user, snapshot),
+        Error(exchange.Refused),
+      )
+      await_ready(selector, requester, snapshot, deadline)
+    }
+    Ok(Worker(transport.Closed))
+    | Ok(Worker(transport.Invalid))
+    | Ok(Worker(transport.Played))
+    | Ok(Worker(transport.Heard(..)))
+    | Ok(Transcript(..))
+    | Ok(Sound(..))
+    | Ok(OwnerEnded)
+    | Error(Nil) -> Error(exchange.Refused)
+  }
+}
+
+fn can_stop(
+  requester: String,
+  user: String,
+  snapshot: fn() -> Result(Roster, exchange.Refused),
+) -> Bool {
+  user == requester
+  || case snapshot() {
+    Ok(roster) ->
+      list.any(roster.participants, fn(member) {
+        member.human && member.user == user
+      })
+    Error(_) -> False
+  }
 }
 
 fn loop(room: Room) -> Nil {
@@ -168,7 +210,11 @@ fn refresh(room: Room, now: Int) -> Result(Room, exchange.Refused) {
         member.session,
       ))
       use <- bool.guard(
-        shared_intake.may_start(room.context, speaker.person) != Ok(True),
+        case room.playing {
+          Some(playing) -> playing.track == member.session && playing != speaker
+          None -> False
+        }
+          || shared_intake.may_start(room.context, speaker.person) != Ok(True),
         Error(exchange.Refused),
       )
       Ok(member.session)
@@ -177,14 +223,9 @@ fn refresh(room: Room, now: Int) -> Result(Room, exchange.Refused) {
     transport.allow(room.link, permits)
     |> result.replace_error(exchange.Refused),
   )
+  // A removed permit revokes the worker's playback, not the room. Keep it
+  // busy until the worker has muted and acknowledged that playback ended.
   let room = Room(..room, roster:, refresh_at: now + refresh_ms)
-  use <- bool.guard(
-    case room.playing {
-      Some(speaker) -> !live(room, speaker)
-      None -> False
-    },
-    Error(exchange.Refused),
-  )
   room.jobs
   |> dict.to_list
   |> list.fold(room, fn(room, item) {
@@ -207,14 +248,11 @@ fn on_event(room: Room, event: Event) -> Result(Room, exchange.Refused) {
     Worker(transport.Invalid) | Worker(transport.Ready(_)) -> Ok(room)
     Worker(transport.Heard(track, wav)) -> Ok(hear(room, track, wav))
     Written(Stop(user)) -> {
-      let in_call = case exchange.snapshot(room.context, room.call) {
-        Ok(roster) ->
-          list.any(roster.participants, fn(member) {
-            member.human && member.user == user
-          })
-        Error(_) -> False
-      }
-      case user == room.call.requester || in_call {
+      case
+        can_stop(room.call.requester, user, fn() {
+          exchange.snapshot(room.context, room.call)
+        })
+      {
         True -> Error(exchange.Refused)
         False -> Ok(room)
       }

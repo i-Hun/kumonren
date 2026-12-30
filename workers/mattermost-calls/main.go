@@ -222,11 +222,11 @@ func mediaLoop(ctx context.Context, ws *socket, peer *webrtc.PeerConnection, c *
 	expires := time.NewTimer(8 * time.Second)
 	defer expires.Stop()
 	done := make(chan error, 1)
-	var playback context.CancelFunc
-	var speaker string
+	var playing context.Context
 	defer func() {
-		if playback != nil {
-			playback()
+		if playing != nil {
+			c.endPlayback()
+			<-done
 		}
 	}()
 	for {
@@ -236,9 +236,6 @@ func mediaLoop(ctx context.Context, ws *socket, peer *webrtc.PeerConnection, c *
 		case <-expires.C:
 			return errors.New("roster lease expired")
 		case now := <-tick.C:
-			if playback != nil && !c.authorized(speaker) {
-				return errors.New("playback authorization changed")
-			}
 			state := peer.ConnectionState()
 			if state == webrtc.PeerConnectionStateFailed || state == webrtc.PeerConnectionStateClosed || state == webrtc.PeerConnectionStateDisconnected {
 				return errors.New("peer disconnected")
@@ -261,11 +258,11 @@ func mediaLoop(ctx context.Context, ws *socket, peer *webrtc.PeerConnection, c *
 				c.permit(allowed)
 				expires.Reset(5 * time.Second)
 			case 'S':
-				if playback != nil || len(b) < 28 || !identifier(string(b[1:27])) {
+				if playing != nil || len(b) < 28 || !identifier(string(b[1:27])) {
 					return errors.New("invalid playback frame")
 				}
-				speaker = string(b[1:27])
-				if !c.authorized(speaker) {
+				answer, ok := c.beginPlayback(ctx, string(b[1:27]))
+				if !ok {
 					select {
 					case output <- []byte{'D'}:
 					case <-ctx.Done():
@@ -273,22 +270,26 @@ func mediaLoop(ctx context.Context, ws *socket, peer *webrtc.PeerConnection, c *
 					}
 					continue
 				}
-				c.playback(true)
 				if err := ws.call(ctx, "unmute", nil); err != nil {
+					c.endPlayback()
 					return err
 				}
-				playback = startPlayback(ctx, b[27:], track, done)
+				playing = answer
+				startPlayback(playing, b[27:], track, done)
 			default:
 				return errors.New("invalid command")
 			}
 		case err := <-done:
-			playback()
-			playback = nil
-			c.playback(false)
-			if err != nil {
-				return err
+			revoked := context.Cause(playing) == errPlaybackRevoked
+			playing = nil
+			if ctx.Err() == nil && (err == nil || (revoked && errors.Is(err, context.Canceled))) {
+				err = ws.call(ctx, "mute", nil)
 			}
-			if err = ws.call(ctx, "mute", nil); err != nil {
+			c.endPlayback()
+			if ctx.Err() != nil {
+				return nil
+			}
+			if err != nil {
 				return err
 			}
 			select {
@@ -300,11 +301,6 @@ func mediaLoop(ctx context.Context, ws *socket, peer *webrtc.PeerConnection, c *
 	}
 }
 
-func startPlayback(ctx context.Context, mp3 []byte, track *webrtc.TrackLocalStaticSample, done chan<- error) context.CancelFunc {
-	playing, cancel := context.WithCancel(ctx)
-	go func() {
-		defer cancel()
-		done <- play(playing, mp3, track)
-	}()
-	return cancel
+func startPlayback(ctx context.Context, mp3 []byte, track *webrtc.TrackLocalStaticSample, done chan<- error) {
+	go func() { done <- play(ctx, mp3, track) }()
 }

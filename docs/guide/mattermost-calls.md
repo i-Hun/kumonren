@@ -4,20 +4,65 @@ Live voice is off by default. The bot joins an **existing** call in a shared Mat
 
 ## Install and enable
 
-1. Install the official Mattermost Calls plugin **1.12.9 or a later stable 1.x release** on a compatible Mattermost server. Use the same version on all Mattermost nodes behind the bot's HTTPS origin. The authenticated `/api/v4/plugins/webapp` endpoint must report that version for `com.mattermost.calls`. The hub and worker must trust the Mattermost HTTPS certificate and be able to reach the advertised ICE candidates. Check browser-to-browser audio first.
-2. Enable Calls in the channel as usual. Test Mode is not required. Use a standard, non-administrator bot. Only requests posted at or after the active call started can summon the bot. The worker also binds its join to that call's Mattermost post, so Calls rejects the join instead of starting a new call if it ends or is replaced. Capture does not begin until the bot is in the call roster and its WebRTC media connection is ready.
+1. Install official Calls **1.12.9 or a later stable 1.x release** on every Mattermost node. The authenticated `/api/v4/plugins/webapp` must report that version for `com.mattermost.calls`. The hub and worker need a trusted HTTPS certificate and reachable ICE candidates. Check browser audio first.
+2. Enable Calls in the channel and use a non-admin bot; no Test Mode is needed. Only requests posted since the call began can summon it. The worker binds its join to that call's post, so it cannot start a replacement call. Capture waits for roster membership and WebRTC readiness.
 3. Configure the existing Mattermost bot integration. Add the bot to the channel, allow sharing for the channel in `/app/mattermost`, and link the participants' Mattermost accounts to active Kumonren people. Configure both [transcription and speech providers](#voice-providers).
-4. Set `KUMONREN_MATTERMOST_CALLS_WORKER=/usr/local/bin/mattermost-calls` in the hub environment and restart it. The hub image includes the worker and FFmpeg. In Compose, put the setting in `.env`. For a native Linux hub, use Go 1.26 or later and install FFmpeg with its MP3 decoder and `libopus` encoder available in `/usr/bin` or `/bin`:
+4. Build and install the optional worker on [Linux](#native-linux) or for [Compose](#compose-with-a-local-image). The shipped hub image does not include the worker or FFmpeg.
 
-   ```sh
-   cd workers/mattermost-calls
-   CGO_ENABLED=0 go build -trimpath -o mattermost-calls .
-   sudo install -m 0755 mattermost-calls /usr/local/bin/mattermost-calls
-   ```
+The worker opens no listener and uses the bot credentials already configured in the hub, passed over a private process pipe. Without `KUMONREN_MATTERMOST_CALLS_WORKER`, `join call` and `stop call` go to the ordinary written shared-channel handler. Remove the setting and restart the hub to disable voice.
 
-The worker opens no listener and uses the bot credentials already configured in the hub, passed over a private process pipe. Unset the worker setting and restart the hub to disable voice without changing written Mattermost chat.
+### Native Linux
 
-The hub launches the worker with a cleared environment and a minimal `PATH`. The worker does not inherit the hub's TLS settings or `SSL_CERT_FILE`. For a private CA, install its certificate in the system trust store the worker uses (inside the hub container for Compose), or set `KUMONREN_MATTERMOST_CALLS_WORKER` to an operator-controlled executable wrapper that sets `SSL_CERT_FILE` to a trusted CA bundle and `exec`s the worker. The hub must also trust the Mattermost HTTPS certificate.
+Use Go 1.26 or later and install FFmpeg with its MP3 decoder and `libopus` encoder available in `/usr/bin` or `/bin`:
+
+```sh
+cd workers/mattermost-calls
+CGO_ENABLED=0 go build -trimpath -o mattermost-calls .
+sudo install -m 0755 mattermost-calls /usr/local/bin/mattermost-calls
+```
+
+Set `KUMONREN_MATTERMOST_CALLS_WORKER=/usr/local/bin/mattermost-calls` in the hub environment and restart it.
+
+### Compose with a local image
+
+Build the worker for the hub's Linux architecture; skip `sudo install`. Place `Dockerfile.calls` beside the binary:
+
+```dockerfile
+ARG HUB_IMAGE
+FROM ${HUB_IMAGE}
+USER root
+RUN apk add --no-cache ffmpeg
+COPY --chmod=0755 mattermost-calls /usr/local/bin/mattermost-calls
+USER 10001
+```
+
+Set `HUB_IMAGE` to the exact base hub image in use (tag or digest). Run this beside the Dockerfile and binary. Do not distribute the derived image.
+
+```sh
+docker build --build-arg "HUB_IMAGE=$HUB_IMAGE" -f Dockerfile.calls -t kumonren-hub-calls:local .
+```
+
+Save this override as `calls.local.yaml` alongside `deploy/compose/compose.yaml`:
+
+```yaml
+services:
+  hub:
+    build: !reset null
+    image: kumonren-hub-calls:local
+    pull_policy: never
+    environment:
+      KUMONREN_MATTERMOST_CALLS_WORKER: /usr/local/bin/mattermost-calls
+```
+
+From `deploy/compose`, select the local image explicitly when restarting the existing hub:
+
+```sh
+docker compose -f compose.yaml -f calls.local.yaml up --detach --wait --no-deps --no-build hub
+```
+
+Keep existing overlays before `calls.local.yaml`. For [team installations](team-setup.md), retain the project name, `--env-file compose.env`, and `team.yaml`. Remove the local override to restore the base image.
+
+The worker has a cleared environment and minimal `PATH`; it does not inherit `SSL_CERT_FILE`. For a private CA, install it in the worker's system trust store (inside the hub container for Compose), or point `KUMONREN_MATTERMOST_CALLS_WORKER` to a trusted wrapper that sets `SSL_CERT_FILE` and `exec`s the worker. The hub must also trust the CA.
 
 Older or unverifiable Calls versions, including 1.11.7, cannot join normally enabled channels. The legacy path requires **Test Mode**, a channel that is not Calls-enabled, and a non-administrator bot that cannot start a call. Do not change these restrictions during a live call. Upgrade the plugin for ordinary enabled channels instead of using an enable/start/disable sequence.
 
@@ -42,6 +87,6 @@ Use a compatible local Mattermost Entry server with Calls 1.12.9 and an enabled 
 1. Before starting a call, send `@bot join call` as a linked user; no call should start. Start a call as an ordinary channel member. Have the other people join. An unlinked author or linked channel member *outside the call* cannot make the bot join; nor does joining the call itself summon the bot.
 2. From inside the call, one linked person sends `@bot join call` in the browser. Observe that the disclosure is posted before the bot joins. Speak two distinguishable requests at the same time, one per linked person, then pause. Check the two separate transcripts and accepted turns in their respective Kumonren conversations, both audible final answers, and each person's own spend. Check that the unlinked person's speech generates no transcript, turn or charge.
 3. Leave a written approval pending for one person. Speak `approve` and its code, then `stop` and `join call`. Confirm that the approval is still pending, the bot stays connected, and the words only appear as voice input. Finish the approval separately, through its written route.
-4. Type `@bot stop call`; the bot leaves and does not rejoin on a call event. With another written join, have all humans disconnect and check that the bot does not keep the call open. Repeat and terminate the worker process instead; it must not rejoin or speak a response after that. With sharing off or the worker setting unset, a new request must not connect it.
+4. Type `@bot stop call`; the bot leaves and does not rejoin on a call event. If the author of a spoken answer leaves while the bot is speaking and another human remains, only that answer stops. With another written join, have all humans disconnect and check that the bot does not keep the call open. Repeat and terminate the worker process instead; it must not rejoin or speak a response after that. With sharing off or the worker setting unset, a new request must not connect it.
 
 Use `go test ./...` and `go vet ./...` in `workers/mattermost-calls` for local transport checks. They use no Mattermost account. The hub's `hub/calls_voice_test` covers admission and the exact outcome selected for playback.
