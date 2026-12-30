@@ -61,10 +61,8 @@ pub fn switch(
         |> result.map_error(registry_error)
       })
   })
-  case checked {
-    ports.Switched -> switch_in(transaction, entry, to, person, False)
-    refusal -> Ok(refusal)
-  }
+  use <- bool.guard(checked != ports.Switched, Ok(checked))
+  switch_in(transaction, entry, to, person, False)
 }
 
 fn switch_in(
@@ -153,11 +151,13 @@ pub fn current_text(
   database: pog.Connection,
   entry: Entry,
 ) -> Result(Option(String), ports.StoreError) {
-  case current_definition(database, entry) {
-    Ok(#(_, body)) -> Ok(Some(body))
-    Error(registry.NotFound) -> Ok(None)
-    Error(refusal) -> Error(registry_error(refusal))
-  }
+  current_definition(database, entry)
+  |> result.map(fn(definition) { Some(definition.1) })
+  |> result.try_recover(fn(refusal) {
+    use <- bool.guard(refusal == registry.NotFound, Ok(None))
+    Error(refusal)
+  })
+  |> result.map_error(registry_error)
 }
 
 fn publish(

@@ -402,7 +402,6 @@ pub const on = catalog.On
 
 pub const off = catalog.Off
 
-/// Off, it is gone for everybody. The caller checks who may do that.
 pub fn switch_server(
   store: Catalog,
   scope scope: String,
@@ -414,14 +413,11 @@ pub fn switch_server(
     Ok(ports.Switched) -> Ok(Nil)
     Ok(ports.NoServer) -> Error(NoSuchServer)
     Ok(ports.ReviewRequired) | Ok(ports.ReviewedDefinitionChanged) ->
-      Error(
-        BadServer(distribution.operations.message(distribution.ReviewRequired)),
-      )
+      Error(BadServer("Pass the reviewed definition digest with --reviewed."))
     Error(error) -> Error(catalog_error(error))
   }
 }
 
-/// The best few tools for these words, without their schemas.
 pub fn find_tools(
   store: Catalog,
   keys: Keys,

@@ -11,10 +11,10 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
-import hub/agent_distribution/identity
 import hub/browser_reseal
 import hub/company
 import hub/gateway
+import hub/mcp/reviewed
 import hub/mcp/settings
 import hub/record
 import mcp_calls
@@ -93,7 +93,7 @@ pub fn parse(arguments: List(String)) -> Result(Command, ParseError) {
       Ok(Change(person, scope, server, SwitchServer(to: mcp_hub.on)))
     ["on", person, scope, server, "--reviewed", sha256] -> {
       use <- bool.guard(
-        !identity.hex(sha256, 64),
+        !reviewed.digest(sha256),
         Error(UnknownCommand(arguments)),
       )
       Ok(Change(person, scope, server, SwitchReviewed(sha256:)))
