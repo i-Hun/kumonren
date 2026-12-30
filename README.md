@@ -38,7 +38,7 @@ The same in a throwaway Kubernetes cluster, with kind, kubectl, Helm and jq:
 ./deploy/kind/smoke.sh      # checks the hub and the sandboxes
 ```
 
-For a real cluster, prepare the namespace and the Secret that [values.yaml](deploy/helm/kumonren/values.yaml) describes, PostgreSQL 18 and an S3 bucket. Then install the published chart (linux/amd64):
+For a real cluster, prepare the namespace and the Secret that [values.yaml](deploy/helm/kumonren/values.yaml) describes, PostgreSQL 18 and [an S3 bucket or a directory in an existing one](docs/guide/install.md#object-storage). Then install the published chart (linux/amd64):
 
 ```sh
 helm install kumonren oci://ghcr.io/i-hun/charts/kumonren --version 0.2.0 --namespace kumonren

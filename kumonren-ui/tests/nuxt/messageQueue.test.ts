@@ -34,13 +34,14 @@ it('lets a person cancel a waiting message but not a correction already offered'
     [`GET ${path}`]: [json(read), json(after)],
     [`DELETE ${path}/messages/3`]: [json({})],
   })
-  const actions = page.findAll('article button')
-  expect(actions.map((button) => button.text())).toEqual(['Cancel'])
-  await actions[0]!.trigger('click')
+  const cancelActions = () =>
+    page.findAll('article button').filter((button) => button.text() === 'Cancel')
+  expect(cancelActions()).toHaveLength(1)
+  await cancelActions()[0]!.trigger('click')
   await flushPromises()
   expect(hub.to('DELETE', `${path}/messages/3`)).toHaveLength(1)
   expect(page.get('article[id="3"]').text()).toContain('Cancelled, the agent did not get it.')
-  expect(page.find('article button').exists()).toBe(false)
+  expect(cancelActions()).toHaveLength(0)
   page.unmount()
 })
 

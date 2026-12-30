@@ -51,7 +51,8 @@ pub fn an_image_comes_back_byte_for_byte_and_is_kept_once_test() -> Nil {
   let assert Ok(Kept(sha256:, media_type: "image/gif") as kept) =
     keep(database, bucket, turn_id, content)
   assert keep(database, bucket, turn_id, content) == Ok(kept)
-  let assert Ok([_]) = bucket.list("")
+  let assert Ok(page) = bucket.list("")
+  let assert [_] = page.names
   assert images.find(database, bucket, turn_id:, sha256:)
     == Ok(Some(Image("image/gif", content)))
 }
@@ -101,9 +102,9 @@ pub fn a_forgotten_turn_leaves_nothing_test() -> Nil {
   let assert Ok(_) = keep(database, bucket, other, gif(1))
   let assert Ok(turns) = images.turns(database)
   assert list.contains(turns, turn_id)
-  let assert Ok(names) = bucket.list("")
+  let assert Ok(before) = bucket.list("")
   let assert Ok(kept) = images.object_names(database)
-  assert list.all(names, list.contains(kept, _))
+  assert list.all(before.names, list.contains(kept, _))
 
   assert images.forget(database, turn_id:) == Ok(2)
   assert images.forget(database, turn_id:) == Ok(0)
@@ -113,7 +114,8 @@ pub fn a_forgotten_turn_leaves_nothing_test() -> Nil {
   // The bytes go too, and the other turn keeps its own.
   process.sleep(1100)
   let assert Ok(_) = objects.sweep(database, bucket, older_than_seconds: 1)
-  let assert Ok([_]) = bucket.list("")
+  let assert Ok(after) = bucket.list("")
+  let assert [_] = after.names
   let assert Ok(Some(_)) =
     images.find(database, bucket, turn_id: other, sha256:)
   Nil
