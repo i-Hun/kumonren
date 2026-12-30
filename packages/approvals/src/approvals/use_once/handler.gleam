@@ -3,7 +3,9 @@
 
 import approvals/domain
 import approvals/ports
+import approvals/use_once/postgres
 import gleam/result
+import pog.{type Connection} as _
 
 /// The action that is about to run, not the one that was asked about. The rules
 /// compare them.
@@ -13,14 +15,22 @@ pub type Command {
 
 /// Only `Ok(Nil)` permits the action.
 pub fn handle(
-  store: ports.Store,
+  database: Connection,
   command: Command,
 ) -> Result(Nil, ports.StoreError) {
   use action <- result.try(checked(command) |> result.map_error(ports.Refused))
-  store.use_once(command.request_id, action)
+  postgres.use_once(database, command.request_id, action)
 }
 
-fn checked(command: Command) -> Result(domain.Action, domain.Refusal) {
+pub fn within(
+  transaction: Connection,
+  command: Command,
+) -> Result(Nil, ports.StoreError) {
+  use action <- result.try(checked(command) |> result.map_error(ports.Refused))
+  postgres.within(transaction, command.request_id, action)
+}
+
+pub fn checked(command: Command) -> Result(domain.Action, domain.Refusal) {
   use _ <- result.try(domain.check_identifier(command.request_id, "request_id"))
   domain.action(
     turn_id: command.turn_id,

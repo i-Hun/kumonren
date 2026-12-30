@@ -22,6 +22,7 @@ import mcp_calls/ports
 import mcp_calls/read_server/handler as read_server
 import mcp_calls/read_server/http
 import mcp_calls/read_server/offer
+import mcp_calls/store_error.{type StoreError}
 import pog
 import storage
 
@@ -248,7 +249,7 @@ pub fn find_call(
   route route: Option(String),
 ) -> Result(Earlier, Refusal) {
   keep_call.Command(turn_id:, call_id:, tool:, arguments:)
-  |> keep_call.find(postgres.records(database), _, plan, route)
+  |> keep_call.find(database, _, plan, route)
   |> earlier
 }
 
@@ -263,7 +264,7 @@ pub fn may_open(
   written written: List(String),
 ) -> Result(Bool, Refusal) {
   open_address.Command(session_id:, server:, address:, written:)
-  |> open_address.handle(postgres.records(database), _)
+  |> open_address.handle(database, _)
   |> result.map_error(refusal)
 }
 
@@ -281,9 +282,8 @@ pub fn start_call(
   place place: Option(String),
   plan plan: Option(String),
 ) -> Result(Earlier, Refusal) {
-  let store = postgres.records(database)
   let call = keep_call.Command(turn_id:, call_id:, tool:, arguments:)
-  keep_call.start(store, call, session_id:, address:, limit:, place:, plan:)
+  keep_call.start(database, call, session_id:, address:, limit:, place:, plan:)
   |> earlier
 }
 
@@ -298,14 +298,13 @@ pub fn keep_answer(
   address address: Option(String),
   result result: String,
 ) -> Result(Nil, Refusal) {
-  let store = postgres.records(database)
   let call = keep_call.Command(turn_id:, call_id:, tool:, arguments:)
-  keep_call.keep_answer(store, call, session_id:, address:, result:)
+  keep_call.keep_answer(database, call, session_id:, address:, result:)
   |> result.map_error(refusal)
 }
 
 fn earlier(
-  result: Result(keep_call.Earlier, ports.StoreError),
+  result: Result(keep_call.Earlier, StoreError),
 ) -> Result(Earlier, Refusal) {
   result
   |> result.map(fn(earlier) {
@@ -337,11 +336,11 @@ pub fn allow_call(
   plan plan: Option(String),
 ) -> Result(Passage, Refusal) {
   keep_call.Command(turn_id:, call_id:, tool:, arguments:)
-  |> keep_call.allow(postgres.records(database), _, place, plan)
+  |> keep_call.allow(database, _, place, plan)
   |> result.map(fn(passage) {
     case passage {
-      ports.LetThrough -> LetThrough
-      ports.HeldBack -> HeldBack
+      postgres.LetThrough -> LetThrough
+      postgres.HeldBack -> HeldBack
     }
   })
   |> result.map_error(refusal)
@@ -361,11 +360,11 @@ pub fn close_call(
   call_id call_id: String,
   result result: String,
 ) -> Result(Closing, Refusal) {
-  postgres.records(database).close(turn_id, call_id, result)
+  postgres.close(database, turn_id, call_id, result)
   |> result.map(fn(closing) {
     case closing {
-      ports.Closed -> Closed
-      ports.NotClosed -> NotClosed
+      postgres.Closed -> Closed
+      postgres.NotClosed -> NotClosed
     }
   })
   |> result.map_error(refusal)
@@ -378,14 +377,14 @@ pub fn finish_call(
   call_id call_id: String,
   result result: String,
 ) -> Result(Nil, Refusal) {
-  postgres.records(database).store_result(turn_id, call_id, result)
+  postgres.store_result(database, turn_id, call_id, result)
   |> result.map_error(refusal)
 }
 
-fn refusal(error: ports.StoreError) -> Refusal {
+fn refusal(error: StoreError) -> Refusal {
   case error {
-    ports.StoreUnavailable -> TryAgain
-    ports.StoreDefect(detail:) -> Broken(detail:)
+    store_error.StoreUnavailable -> TryAgain
+    store_error.StoreDefect(detail:) -> Broken(detail:)
   }
 }
 

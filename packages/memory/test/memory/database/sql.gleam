@@ -1,5 +1,5 @@
 //// This module contains the code to run the sql queries defined in
-//// `./test/memory/db/sql`.
+//// `./test/memory/database/sql`.
 //// > 🐿️ This module was generated automatically using v4.7.0 of
 //// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ////
@@ -8,7 +8,7 @@ import gleam/dynamic/decode
 import pog
 
 /// A row you get from running the `count_text` query
-/// defined in `./test/memory/db/sql/count_text.sql`.
+/// defined in `./test/memory/database/sql/count_text.sql`.
 ///
 /// > 🐿️ This type definition was generated automatically using v4.7.0 of the
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -18,7 +18,7 @@ pub type CountTextRow {
 }
 
 /// Runs the `count_text` query
-/// defined in `./test/memory/db/sql/count_text.sql`.
+/// defined in `./test/memory/database/sql/count_text.sql`.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -41,7 +41,7 @@ pub fn count_text(
 }
 
 /// A row you get from running the `count_vectors` query
-/// defined in `./test/memory/db/sql/count_vectors.sql`.
+/// defined in `./test/memory/database/sql/count_vectors.sql`.
 ///
 /// > 🐿️ This type definition was generated automatically using v4.7.0 of the
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -51,7 +51,7 @@ pub type CountVectorsRow {
 }
 
 /// Runs the `count_vectors` query
-/// defined in `./test/memory/db/sql/count_vectors.sql`.
+/// defined in `./test/memory/database/sql/count_vectors.sql`.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -72,7 +72,7 @@ pub fn count_vectors(
 }
 
 /// A row you get from running the `every_record` query
-/// defined in `./test/memory/db/sql/every_record.sql`.
+/// defined in `./test/memory/database/sql/every_record.sql`.
 ///
 /// > 🐿️ This type definition was generated automatically using v4.7.0 of the
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -82,7 +82,7 @@ pub type EveryRecordRow {
 }
 
 /// Runs the `every_record` query
-/// defined in `./test/memory/db/sql/every_record.sql`.
+/// defined in `./test/memory/database/sql/every_record.sql`.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -103,7 +103,7 @@ pub fn every_record(
 }
 
 /// Runs the `expire_lease` query
-/// defined in `./test/memory/db/sql/expire_lease.sql`.
+/// defined in `./test/memory/database/sql/expire_lease.sql`.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -123,7 +123,7 @@ where lease_until is not null;
 }
 
 /// A row you get from running the `hold_change` query
-/// defined in `./test/memory/db/sql/hold_change.sql`.
+/// defined in `./test/memory/database/sql/hold_change.sql`.
 ///
 /// > 🐿️ This type definition was generated automatically using v4.7.0 of the
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -156,7 +156,7 @@ select record_id from memory.index_change where record_id = $1 for update;
 }
 
 /// A row you get from running the `waiting_changes` query
-/// defined in `./test/memory/db/sql/waiting_changes.sql`.
+/// defined in `./test/memory/database/sql/waiting_changes.sql`.
 ///
 /// > 🐿️ This type definition was generated automatically using v4.7.0 of the
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -166,7 +166,7 @@ pub type WaitingChangesRow {
 }
 
 /// Runs the `waiting_changes` query
-/// defined in `./test/memory/db/sql/waiting_changes.sql`.
+/// defined in `./test/memory/database/sql/waiting_changes.sql`.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).

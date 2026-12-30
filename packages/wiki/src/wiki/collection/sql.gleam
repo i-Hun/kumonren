@@ -5,6 +5,7 @@
 ////
 
 import gleam/dynamic/decode
+import gleam/time/timestamp.{type Timestamp}
 import pog
 
 /// A row you get from running the `active` query
@@ -86,6 +87,9 @@ pub type ClaimRow {
     lease: Int,
     record_id: String,
     memory_revision: String,
+    session_id: String,
+    has_source_at: Bool,
+    source_at: Timestamp,
   )
 }
 
@@ -105,6 +109,9 @@ pub fn claim(
     use lease <- decode.field(4, decode.int)
     use record_id <- decode.field(5, decode.string)
     use memory_revision <- decode.field(6, decode.string)
+    use session_id <- decode.field(7, decode.string)
+    use has_source_at <- decode.field(8, decode.bool)
+    use source_at <- decode.field(9, pog.timestamp_decoder())
     decode.success(ClaimRow(
       id:,
       scope:,
@@ -113,6 +120,9 @@ pub fn claim(
       lease:,
       record_id:,
       memory_revision:,
+      session_id:,
+      has_source_at:,
+      source_at:,
     ))
   }
 
@@ -127,7 +137,9 @@ with candidate as (
 )
 update wiki.evidence e set lease = lease + 1, available_at = clock_timestamp() + interval '5 minutes'
 from candidate where e.id = candidate.id
-returning e.id, e.scope, e.source, e.body, e.lease, e.record_id, e.memory_revision;
+returning e.id, e.scope, e.source, e.body, e.lease, e.record_id, e.memory_revision,
+          e.session_id, e.source_at is not null as has_source_at,
+          coalesce(e.source_at, 'epoch'::timestamptz) at time zone 'UTC' as source_at;
 "
   |> pog.query
   |> pog.returning(decoder)

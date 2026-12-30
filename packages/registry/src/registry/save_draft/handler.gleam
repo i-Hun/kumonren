@@ -3,7 +3,9 @@
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import registry/domain
-import registry/ports
+import registry/save_draft/postgres
+import registry/store.{type Store}
+import registry/store_error
 
 /// `seen` is `None` for a new version, else the digest of the draft that was
 /// changed.
@@ -22,18 +24,18 @@ pub type Command {
 
 /// The first version creates the record.
 pub fn handle(
-  store: ports.Store,
+  store: Store,
   command: Command,
-) -> Result(domain.Outcome, ports.StoreError) {
+) -> Result(domain.Outcome, store_error.StoreError) {
   use #(target, draft) <- result.try(
-    checked(command) |> result.map_error(ports.Refused),
+    checked(command) |> result.map_error(store_error.Refused),
   )
-  store.save_draft(target, draft)
+  postgres.save(store, target, draft)
 }
 
 fn checked(
   command: Command,
-) -> Result(#(domain.Target, ports.Draft), domain.Refusal) {
+) -> Result(#(domain.Target, domain.DraftWrite), domain.Refusal) {
   let Command(scopes:, scope:, kind:, name:, version:, body:, seen:, person:) =
     command
   use target <- result.try(domain.target(scopes:, scope:, kind:, name:))
@@ -44,5 +46,5 @@ fn checked(
     None -> Ok(Nil)
   })
   use _ <- result.map(domain.check_identifier(person, "person"))
-  #(target, ports.Draft(version:, text:, seen:, person:))
+  #(target, domain.DraftWrite(version:, text:, seen:, person:))
 }

@@ -9,6 +9,7 @@ import hub/task_delivery
 import hub/team_board/shared.{type Board, type Problem}
 import pog
 import rights.{type SessionRight}
+import session_sandboxes
 import sessions
 import storage
 import task_disks
@@ -25,7 +26,7 @@ pub fn is_own(
   name: String,
 ) -> Result(Bool, storage.Failure) {
   case right.team, is_other(context, right, turn_id, name) {
-    Some(_), _ -> Ok(name == sessions.sandbox_operations.turn_name(turn_id))
+    Some(_), _ -> Ok(name == session_sandboxes.turn_name(turn_id))
     None, False -> Ok(True)
     None, True ->
       task_disks.on_board(context.database, "person/" <> right.person, name)
@@ -42,13 +43,13 @@ pub fn is_other(
 ) -> Bool {
   let own = option.map(context.sandbox, fn(all) { all.name_of(right.person) })
   name != ""
-  && name != sessions.sandbox_operations.turn_name(turn_id)
+  && name != session_sandboxes.turn_name(turn_id)
   && own != Some(name)
 }
 
 /// The name of the disk that a card keeps until it is closed.
 pub fn of_card(board_id: String, task_id: String) -> String {
-  sessions.sandbox_operations.task_disk_name(shared.digest([board_id, task_id]))
+  session_sandboxes.task_disk_name(shared.digest([board_id, task_id]))
 }
 
 /// The sandbox of the conversation of a card. A card of a personal board has a
@@ -75,7 +76,7 @@ pub fn for_card(board: Board, task_id: String) -> Result(String, Problem) {
 
 /// Whose files the engine finds in the sandbox.
 pub fn home(card: Bool, other: Bool, turn_id: String, name: String) -> String {
-  case name == sessions.sandbox_operations.turn_name(turn_id), card {
+  case name == session_sandboxes.turn_name(turn_id), card {
     False, _ if other -> "card"
     False, _ -> "kept"
     True, True -> "one_turn"
@@ -86,7 +87,7 @@ pub fn home(card: Bool, other: Bool, turn_id: String, name: String) -> String {
 /// The disks to copy. That of a card stays also when its conversations are
 /// deleted, so it is listed by the card too.
 pub fn to_copy(database: pog.Connection) -> Result(String, storage.Failure) {
-  use named <- result.try(sessions.sandbox_operations.personal(database))
+  use named <- result.try(session_sandboxes.personal(database))
   use cards <- result.map(task_disks.names(database))
   list.append(named, cards) |> list.unique |> string.join("\n")
 }

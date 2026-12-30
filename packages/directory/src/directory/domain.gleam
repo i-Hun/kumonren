@@ -76,6 +76,29 @@ pub fn checked_user(new: NewUser) -> Result(NewUser, Refusal) {
   Ok(NewUser(user_name:, external_id:, name:, active:))
 }
 
+/// A directory update preserves what is already known about sign-in unless a
+/// new subject is supplied. It does not change who shut the person out.
+pub fn user_to_save(
+  id: String,
+  user: NewUser,
+  subject: Option(String),
+  previous: Option(User),
+) -> User {
+  let #(known_subject, shut) = case previous {
+    Some(old) -> #(old.subject, old.shut)
+    None -> #(None, False)
+  }
+  User(
+    id:,
+    user_name: user.user_name,
+    external_id: user.external_id,
+    subject: option.or(subject, known_subject),
+    name: user.name,
+    active: user.active,
+    shut:,
+  )
+}
+
 pub fn checked_group(new: NewGroup) -> Result(NewGroup, Refusal) {
   let NewGroup(name:, external_id:, members:) = new
   let external_id = present(external_id)

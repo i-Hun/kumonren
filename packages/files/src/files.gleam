@@ -6,9 +6,7 @@
 import files/domain.{type NewFile}
 import files/erase/sql as erase_sql
 import files/keep_file/handler as keep_file
-import files/keep_file/postgres as keep_postgres
 import files/list_objects/postgres as objects_postgres
-import files/ports
 import files/read_file/postgres as read_postgres
 import files/remove_file/postgres as remove_postgres
 import files/store
@@ -91,8 +89,7 @@ pub fn has_room(
   person_id person_id: String,
   bytes bytes: Int,
 ) -> Result(Bool, Refusal) {
-  keep_postgres.open(database)
-  |> keep_file.has_room(person_id, bytes)
+  keep_file.has_room(database, person_id, bytes)
   |> result.map_error(store_refusal)
 }
 
@@ -111,8 +108,8 @@ pub fn upload(
   limit limit: Limit,
 ) -> Result(Uploaded, Refusal) {
   use checked <- result.try(
-    keep_postgres.open(database)
-    |> keep_file.check(
+    keep_file.check(
+      database,
       limit,
       session_id:,
       person_id:,
@@ -145,8 +142,7 @@ pub fn copy(
         |> result.map_error(fn(why) { keep_refusal(keep_file.Rejected(why)) }),
       )
       use checked <- result.try(
-        keep_postgres.open(database)
-        |> keep_file.check_new(domain.with_id(new, file_id))
+        keep_file.check_new(database, domain.with_id(new, file_id))
         |> result.map_error(keep_refusal),
       )
       use uploaded <- result.try(stored(
@@ -187,14 +183,9 @@ pub fn keep(
 ) -> Result(File, Refusal) {
   case uploaded {
     AlreadyKept(file) -> Ok(file)
-    Uploaded(new:, object:, limit:) -> {
-      use store <- result.try(
-        keep_postgres.locked(transaction, new.person_id)
-        |> result.map_error(store_refusal),
-      )
-      keep_file.keep(store, limit, new, object)
+    Uploaded(new:, object:, limit:) ->
+      keep_file.keep(transaction, limit, new, object)
       |> result.map_error(keep_refusal)
-    }
   }
 }
 
@@ -258,10 +249,10 @@ fn keep_refusal(refusal: keep_file.Refusal) -> Refusal {
   }
 }
 
-fn store_refusal(error: ports.StoreError) -> Refusal {
+fn store_refusal(error: store.StoreError) -> Refusal {
   case error {
-    ports.StoreUnavailable -> TryAgain
-    ports.StoreDefect(detail:) -> Failed(detail)
+    store.StoreUnavailable -> TryAgain
+    store.StoreDefect(detail:) -> Failed(detail)
   }
 }
 

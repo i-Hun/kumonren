@@ -295,7 +295,8 @@ pub fn read_session_shows_the_states_test() -> Nil {
   let running_turn = support.open_turn(turns, session_id, running_sequence)
   let without_turn = support.message(messages, session_id, "no turn yet")
   let assert Ok(entries) = sessions.read_session(turns, session_id:)
-  assert list.length(entries) == 4
+  assert list.map(entries, fn(entry) { entry.sequence })
+    == [1, 2, running_sequence, without_turn]
   let assert Ok(first) = support.entry_at(entries, without_turn)
   assert first.turn == None
   assert first.correction == Some(sessions.Unread)

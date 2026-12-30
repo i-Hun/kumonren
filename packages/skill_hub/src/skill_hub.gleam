@@ -1,9 +1,6 @@
-//// Skills (`SKILL.md`) and agents (`AGENT.md`) are text, not rights. Only
-//// checked versions reach review, publication or `read_skill`.
-//// `scopes` lists where a person may act. For labels and history, use
-//// `registry.Record(scope, registry.Skill, name)`.
-//// Sharing allows reading under a label and proposing changes until revoked.
-//// A proposal accepted as a draft still needs review.
+//// Skills and agents are text, not rights. Only checked versions reach review,
+//// publication or use. Registry records hold labels and history; sharing
+//// permits reading and proposals until revoked. Accepted drafts need review.
 
 import gleam/dict.{type Dict}
 import gleam/list
@@ -11,7 +8,6 @@ import gleam/option.{type Option}
 import gleam/result
 import pog
 import registry
-import skill_hub/adapters
 import skill_hub/agent as agent_text
 import skill_hub/change_access/handler as change_access_handler
 import skill_hub/change_state/handler as change_state_handler
@@ -20,25 +16,27 @@ import skill_hub/choose_agent/postgres as choose_agent_postgres
 import skill_hub/decide_proposal/handler as decide_proposal_handler
 import skill_hub/domain
 import skill_hub/find_skills/handler as find
+import skill_hub/find_skills/postgres as skill_search
 import skill_hub/import_package/handler as import_package_handler
+import skill_hub/import_package/postgres as import_package_postgres
 import skill_hub/inspect/handler as inspect_handler
 import skill_hub/list_access/handler as list_access_handler
-import skill_hub/list_proposals/handler as list_proposals_handler
+import skill_hub/list_proposals/postgres as list_proposals_postgres
 import skill_hub/outside
 import skill_hub/package
-import skill_hub/ports
 import skill_hub/propose/handler as propose_handler
 import skill_hub/read_proposal/handler as read_proposal_handler
 import skill_hub/read_skill/handler as read_skill_handler
 import skill_hub/save_draft/handler as save_draft_handler
+import skill_hub/store
+import skill_hub/versions
 
 /// The path is relative to the skill, with `/` between its parts.
 pub type File {
   File(path: String, text: String)
 }
 
-/// What keeps a text from being a skill. `file` is empty when it is about the
-/// whole. `code` is a name in `domain.describe`, `detail` the field or limit.
+/// A failed check: empty `file` means the whole skill; `detail` is the field or limit.
 pub type Finding {
   Finding(file: String, code: String, detail: String)
 }
@@ -97,20 +95,15 @@ pub const hub_tools = agent_text.hub_tools
 pub type ChosenAgent =
   choose_agent_postgres.Chosen
 
-/// One change of the access: `with` which scope, `number`, `grant`,
-/// `changed_by`, `changed_at`. Changes for one scope are numbered from 1, and
-/// the last one decides. The record only comes out, so nobody else makes one.
+/// An access change. Numbers start at 1 per scope; the latest decides access.
 pub type AccessChange =
   domain.AccessChange
 
-/// A proposal without its files, for reading like `AccessChange`. `decided` is
-/// `None` while it waits, then it says `by` whom and the `result`: `Ok` with
-/// the version it became, or `Error` with the answer.
+/// Proposal summary. `decided` names the decider and draft version or refusal.
 pub type Proposal =
   domain.Proposal
 
-/// What the owner says to a proposal. `answer` goes to the person who proposed
-/// it.
+/// The owner’s decision and answer to the proposer.
 pub type Decision {
   /// The files become the draft with this number.
   Take(version: Int)
@@ -134,23 +127,21 @@ pub type Refusal {
   Refused(registry.Refusal)
 }
 
-/// Its functions are for this module; other packages only pass it on.
+/// The skill database, with its offered agent options.
 pub type Store =
-  ports.Store(registry.Refusal)
+  store.Store
 
 /// Skills in the registry of the same database, with sharing and proposals.
 pub fn postgres(database: pog.Connection) -> Store {
-  adapters.postgres(database)
+  store.new(store.Pool(database))
 }
 
 /// Lets agents ask for these images and sizes. Without it they can ask for none.
 pub fn offering(store: Store, names: #(List(String), List(String))) -> Store {
-  ports.Store(..store, offered: domain.Offered(names.0, names.1))
+  store.Store(..store, offered: domain.Offered(names.0, names.1))
 }
 
-/// Starts the next version or changes the draft, by the rules of
-/// `registry.save_draft`. Together the files take up to a megabyte, stored as
-/// JSON; more is `Refused(registry.Invalid("body"))`.
+/// Saves a draft under `registry.save_draft` rules; JSON over 1 MB is invalid.
 pub fn save_draft(
   store: Store,
   scopes scopes: List(String),
@@ -162,7 +153,7 @@ pub fn save_draft(
   person person: String,
 ) -> Result(registry.Outcome, Refusal) {
   save_draft_handler.handle(
-    store,
+    store.database,
     save_draft_handler.Command(
       skill: domain.Key(scopes:, scope:, name:),
       version:,
@@ -171,7 +162,7 @@ pub fn save_draft(
       person:,
     ),
   )
-  |> answer(outcome)
+  |> answer(versions.to_registry_outcome)
 }
 
 /// The files of one version and what the check says about them, for its owner.
@@ -183,7 +174,8 @@ pub fn inspect(
   version version: Int,
 ) -> Result(Inspection, Refusal) {
   inspect_handler.handle(
-    store,
+    store.database,
+    store.offered,
     inspect_handler.Command(skill: domain.Key(scopes:, scope:, name:), version:),
   )
   |> answer(fn(found) {
@@ -214,7 +206,8 @@ pub fn change_state(
   person person: String,
 ) -> Result(registry.Outcome, Refusal) {
   change_state_handler.handle(
-    store,
+    store.database,
+    store.offered,
     change_state_handler.Command(
       skill: domain.Key(scopes:, scope:, name:),
       version:,
@@ -227,11 +220,10 @@ pub fn change_state(
       person:,
     ),
   )
-  |> answer(outcome)
+  |> answer(versions.to_registry_outcome)
 }
 
-/// The skill under a label, for whoever puts it to use: in one of `scopes`, or
-/// shared with one of them.
+/// Reads a labeled skill owned by or shared with one of `scopes`.
 pub fn read_skill(
   store: Store,
   scopes scopes: List(String),
@@ -239,13 +231,9 @@ pub fn read_skill(
   name name: String,
   label label: String,
 ) -> Result(Skill, Refusal) {
-  read_skill_handler.handle(
-    store,
-    read_skill_handler.Command(
-      skill: domain.Key(scopes:, scope:, name:),
-      label:,
-    ),
-  )
+  let skill = domain.Key(scopes:, scope:, name:)
+  let command = read_skill_handler.Command(skill:, label:)
+  read_skill_handler.handle(store.database, command)
   |> answer(fn(skill) {
     Skill(
       name: skill.card.name,
@@ -282,8 +270,7 @@ pub fn replace_agent(
   choose_agent_postgres.replace(transaction, conversation, agent)
 }
 
-/// The agent that people chose for each of these conversations that has one,
-/// in one query.
+/// Reads chosen agents for these conversations in one query.
 pub fn chosen_agents(
   database: pog.Connection,
   conversations: List(String),
@@ -291,8 +278,18 @@ pub fn chosen_agents(
   choose_agent_postgres.chosen(database, conversations)
 }
 
-/// Leaves shared skills out of `find_skills`, but still hides archived skills.
-pub const owned_skill_list = find.owned_only
+/// Skills owned by the given scopes, excluding archived skills and shares.
+pub fn find_owned_skills(
+  store: Store,
+  scopes scopes: List(String),
+  label label: String,
+  words words: String,
+) -> Result(List(Found), Refusal) {
+  matching_skills(
+    store,
+    find.Command(scopes:, label:, words:, selection: skill_search.OwnedOnly),
+  )
+}
 
 /// Skills under a label, matching `words` in the name and description.
 pub fn find_skills(
@@ -301,7 +298,17 @@ pub fn find_skills(
   label label: String,
   words words: String,
 ) -> Result(List(Found), Refusal) {
-  find.handle(store, find.Command(scopes:, label:, words:))
+  matching_skills(
+    store,
+    find.Command(scopes:, label:, words:, selection: skill_search.WithShares),
+  )
+}
+
+fn matching_skills(
+  store: Store,
+  command: find.Command,
+) -> Result(List(Found), Refusal) {
+  find.handle(store.database, command)
   |> answer(
     list.map(_, fn(found) {
       let #(domain.Listed(scope:, name:, version:, sha256:), card) = found
@@ -333,7 +340,7 @@ pub fn change_access(
   person person: String,
 ) -> Result(registry.Outcome, Refusal) {
   change_access_handler.handle(
-    store,
+    store.database,
     change_access_handler.Command(
       skill: domain.Key(scopes:, scope:, name:),
       with:,
@@ -342,7 +349,7 @@ pub fn change_access(
       person:,
     ),
   )
-  |> answer(outcome)
+  |> answer(versions.to_registry_outcome)
 }
 
 /// Every change of the access, by scope and number, for the owner.
@@ -352,7 +359,7 @@ pub fn list_access(
   scope scope: String,
   name name: String,
 ) -> Result(List(AccessChange), Refusal) {
-  list_access_handler.handle(store, domain.Key(scopes:, scope:, name:))
+  list_access_handler.handle(store.database, domain.Key(scopes:, scope:, name:))
   |> answer(fn(changes) { changes })
 }
 
@@ -375,7 +382,8 @@ pub fn propose(
   person person: String,
 ) -> Result(registry.Outcome, Refusal) {
   propose_handler.handle(
-    store,
+    store.database,
+    store.offered,
     propose_handler.Command(
       skill: domain.Key(scopes:, scope:, name:),
       using:,
@@ -387,7 +395,7 @@ pub fn propose(
       person:,
     ),
   )
-  |> answer(outcome)
+  |> answer(versions.to_registry_outcome)
 }
 
 /// The proposals to the skills of `scopes`, and those that `scopes` sent for a
@@ -397,8 +405,8 @@ pub fn list_proposals(
   scopes scopes: List(String),
   using using: List(String),
 ) -> Result(List(Proposal), Refusal) {
-  list_proposals_handler.handle(store, scopes, using)
-  |> answer(fn(found) { found })
+  list_proposals_postgres.list(store.database.connection, scopes, using)
+  |> result.map_error(Refused)
 }
 
 /// One of the same proposals with its files.
@@ -409,7 +417,7 @@ pub fn read_proposal(
   id id: String,
 ) -> Result(#(Proposal, List(File)), Refusal) {
   read_proposal_handler.handle(
-    store,
+    store.database.connection,
     read_proposal_handler.Command(scopes:, using:, id:),
   )
   |> answer(fn(found) { #(found.0, list.map(found.1, file)) })
@@ -426,21 +434,20 @@ pub fn decide_proposal(
   person person: String,
 ) -> Result(registry.Outcome, Refusal) {
   decide_proposal_handler.handle(
-    store,
-    ports.NewDecision(scopes:, id:, person:, result: case decision {
+    store.database.connection,
+    domain.NewDecision(scopes:, id:, person:, result: case decision {
       Take(version:) -> Ok(version)
       Decline(answer:) -> Error(domain.Declined(answer:))
     }),
   )
-  |> answer(outcome)
+  |> answer(versions.to_registry_outcome)
 }
 
 /// One file of an outside package, made by `file_entry` or `link_entry`.
 pub type Entry =
   outside.Entry
 
-/// The `skills` to draft, what is `left_out` with a reason, and the remote MCP
-/// `servers` that the package names.
+/// Import candidates, skipped files with reasons, and remote MCP servers.
 pub type Package =
   outside.Package
 
@@ -448,13 +455,11 @@ pub type Package =
 pub type Source =
   outside.Source
 
-/// One stored import: `scope`, `source`, the drafts it made as `skills`,
-/// `left_out`, `servers`, `imported_by` and `imported_at`.
+/// A stored import, including its source, drafts, skipped files, and servers.
 pub type Imported =
   outside.Imported
 
-/// Why nothing of a package is imported. `code` is "path_escape", "same_path",
-/// "too_many_skills", "unreadable_path" or "nothing_to_import".
+/// Why none of a package is imported, and what was left out.
 pub type PackageRefusal {
   PackageRefusal(code: String, path: String, left_out: List(LeftOut))
 }
@@ -498,8 +503,7 @@ pub fn archive_source(path path: String, sha256 sha256: String) -> Source {
   outside.Source(kind: outside.Archive, url: "", commit: "", path:, sha256:)
 }
 
-/// Reads the files of a package, in the directory `under` or all of them. Pure:
-/// nothing of the package is run and nothing is stored.
+/// Reads a package or its `under` directory without running or storing it.
 pub fn read_package(
   entries: List(Entry),
   under under: String,
@@ -517,10 +521,8 @@ pub fn read_package(
   })
 }
 
-/// Makes a draft of each skill of the package, and keeps with each version
-/// where it came from, in one transaction. A skill with a draft already is left
-/// out. A draft is checked and reviewed like any other; nothing is put in use.
-/// The caller chooses `id` and checks that the person writes the scope.
+/// Makes drafts and records their origin, skipping names with an open draft.
+/// The caller chooses `id` and checks write access. Nothing is put in use.
 pub fn import_package(
   store: Store,
   id id: String,
@@ -530,31 +532,37 @@ pub fn import_package(
   person person: String,
 ) -> Result(Imported, Refusal) {
   import_package_handler.handle(
-    store,
-    ports.NewImport(id:, scope:, source:, package:, person:),
+    store.database.connection,
+    outside.NewImport(id:, scope:, source:, package:, person:),
   )
   |> answer(fn(imported) { imported })
 }
+
+/// A single skill at the root, with only its instructions and basic metadata.
+pub const is_plain_skill = package.is_plain_skill
 
 /// The newest imports of these scopes.
 pub fn list_imports(
   store: Store,
   scopes scopes: List(String),
 ) -> Result(List(Imported), Refusal) {
-  store.list_imports(scopes)
+  import_package_postgres.list_of(store.database.connection, scopes)
   |> result.map_error(Refused)
 }
 
-/// Where a version came from and the digest of the text as imported, `None`
-/// for a version that people wrote. The caller checks that the person writes
-/// the scope.
+/// Import source and digest, or `None` for authored text. The caller checks write access.
 pub fn origin(
   store: Store,
   scope scope: String,
   name name: String,
   version version: Int,
 ) -> Result(Option(#(Source, String)), Refusal) {
-  store.origin(domain.Key(scopes: [scope], scope:, name:), version)
+  import_package_postgres.origin(
+    store.database.connection,
+    scope,
+    name,
+    version,
+  )
   |> result.map_error(Refused)
 }
 
@@ -569,13 +577,6 @@ fn file(file: domain.File) -> File {
 fn finding(finding: domain.Finding) -> Finding {
   let #(code, detail) = domain.describe(finding.problem)
   Finding(file: finding.file, code:, detail:)
-}
-
-fn outcome(outcome: domain.Outcome) -> registry.Outcome {
-  case outcome {
-    domain.Done -> registry.Done
-    domain.Repeated -> registry.Repeated
-  }
 }
 
 fn answer(

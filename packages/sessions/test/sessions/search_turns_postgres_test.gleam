@@ -2,6 +2,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import gleam/time/timestamp
+import session_activity
 import session_imports
 import session_matches
 import session_queue
@@ -28,7 +29,7 @@ pub fn only_visible_turns_and_never_drafts_or_wildcards_test() -> Nil {
   assert session_matches.find(database, [mine], draft) == Ok([])
   let assert Some(wildcard) = session_matches.query("30%percent")
   assert session_matches.find(database, [mine], wildcard) == Ok([])
-  let assert Ok(True) = sessions.conversations.remove(database, mine)
+  let assert Ok(True) = session_activity.remove(database, mine)
   assert session_matches.find(database, [mine], query) == Ok([])
 }
 

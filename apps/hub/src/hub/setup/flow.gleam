@@ -9,6 +9,7 @@ import hub/config.{type Config}
 import hub/langfuse_settings.{type Destination}
 import hub/setup/draft
 import hub/setup/environment
+import hub/setup/media_settings
 import model_probe
 
 type Get =
@@ -34,6 +35,7 @@ pub type Setup {
   Setup(
     environment: Get,
     load: fn() -> Result(Stored, StoreDown),
+    store: fn(List(#(String, String))) -> Result(Int, StoreDown),
     /// Saves only on this revision, and drops the stored values of the names.
     store_checked: fn(Int, List(String), List(#(String, String))) ->
       Result(Int, CheckedStoreFailure),
@@ -108,6 +110,17 @@ fn save(
       StoreFailed -> NotNow
     }
   })
+}
+
+pub fn save_media(
+  setup: Setup,
+  wanted: media_settings.Choice,
+) -> Result(Int, Failure) {
+  use #(_, get) <- result.try(read(setup))
+  use found <- result.try(
+    draft.media(setup.environment, get, wanted) |> invalid,
+  )
+  setup.store(found.values) |> result.replace_error(NotNow)
 }
 
 fn invalid(

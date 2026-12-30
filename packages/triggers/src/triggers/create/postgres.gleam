@@ -4,40 +4,42 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import pog
 import storage
-import triggers/create/handler.{type Store, Store}
 import triggers/create/sql
 import triggers/domain.{type Draft}
 
-/// `db` is the connection of the transaction of the creation.
-pub fn store(database: pog.Connection) -> Store(storage.Failure) {
-  Store(
-    count: fn(person_id) { count(database, person_id) },
-    add: fn(id, person_id, draft, start) {
-      add(database, id, person_id, draft, start)
-    },
-  )
-}
+pub type Failure =
+  storage.Failure
 
-fn count(
+/// Serializes all trigger creations for this person until the transaction ends.
+pub fn lock_person(
   database: pog.Connection,
   person_id: String,
+) -> Result(Nil, storage.Failure) {
+  sql.lock_person(database, person_id)
+  |> result.replace(Nil)
+  |> result.map_error(storage.failure)
+}
+
+/// Count the other triggers that can still start, including paused ones.
+pub fn count(
+  database: pog.Connection,
+  person_id: String,
+  except: Option(String),
 ) -> Result(Int, storage.Failure) {
-  use _ <- result.try(
-    sql.lock_person(database, person_id) |> result.map_error(storage.failure),
-  )
-  case sql.count_triggers(database, person_id) {
+  case sql.count_triggers(database, person_id, text(except)) {
     Ok(pog.Returned(rows: [row], ..)) -> Ok(row.count)
     Ok(_) -> Error(storage.Defect("no count"))
     Error(error) -> Error(storage.failure(error))
   }
 }
 
-fn add(
+pub fn add(
   database: pog.Connection,
   id: String,
   person_id: String,
   draft: Draft,
   start: Option(domain.Start),
+  managed managed: Bool,
 ) -> Result(Bool, storage.Failure) {
   let #(cron, zone) = case draft.plan {
     domain.Cron(expression:, zone:) -> #(expression, zone)
@@ -59,10 +61,7 @@ fn add(
     )
     domain.Event(only: None, ..) | domain.Once(_) | domain.Cron(..) -> #("", [])
   }
-  let #(at, wall) = case start {
-    Some(start) -> #(start.at, start.wall)
-    None -> #(0, 0)
-  }
+  let #(at, wall) = domain.start_times(start)
   storage.write(database, sql.add_trigger(
     _,
     id,
@@ -86,6 +85,7 @@ fn add(
     field,
     values,
     domain.report_name(draft.report),
+    managed,
   ))
   |> result.map(fn(returned) { returned.count == 1 })
   |> result.map_error(storage.failure)

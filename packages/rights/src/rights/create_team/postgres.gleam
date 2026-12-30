@@ -9,9 +9,33 @@ import rights/domain
 import rights/ports
 import rights/postgres as shared
 import rights/records
+import storage
 
-/// Runs in a transaction.
+/// A refused request is recorded after its transaction has rolled back.
 pub fn create(
+  database: pog.Connection,
+  team: domain.Scope,
+  person: String,
+) -> Result(domain.Outcome, ports.StoreError) {
+  let outcome =
+    storage.transaction(
+      database,
+      on_failure: shared.store_error,
+      run: create_in(_, team, person),
+    )
+  records.refused(
+    database,
+    outcome,
+    records.team_created,
+    by: person,
+    scope: domain.scope_to_text(team),
+    member: None,
+    role: None,
+  )
+}
+
+/// Runs inside the caller's transaction.
+pub fn create_in(
   transaction: pog.Connection,
   team: domain.Scope,
   person: String,

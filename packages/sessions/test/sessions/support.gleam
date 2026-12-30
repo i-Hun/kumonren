@@ -16,6 +16,11 @@ import sessions
 import sessions/domain
 import storage
 
+/// A real connection handle with no pool, for validation before any I/O.
+pub fn offline() -> pog.Connection {
+  pog.named_connection(process.new_name("offline"))
+}
+
 pub fn with_turns(
   run: fn(sessions.TurnStore, sessions.MessageStore, pog.Connection) -> Nil,
 ) -> Nil {
@@ -29,6 +34,20 @@ pub fn with_turns(
   )
   // Without this every test keeps its connections until the module ends, and
   // PostgreSQL runs out of them.
+  process.send_exit(started.pid)
+}
+
+/// A live pool that cannot provide a connection.
+pub fn with_unavailable(run: fn(pog.Connection) -> Nil) -> Nil {
+  let assert Ok(url) = envoy.get("DATABASE_URL")
+  let assert Ok(config) =
+    storage.pool(process.new_name("unavailable_pool"), url, 0)
+  let assert Ok(started) =
+    config
+    |> pog.queue_target(50)
+    |> pog.queue_interval(50)
+    |> pog.start
+  run(started.data)
   process.send_exit(started.pid)
 }
 

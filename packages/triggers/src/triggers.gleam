@@ -1,20 +1,16 @@
-//// Timed and event-driven work. See `trigger_wakes` for commands
-//// and `trigger_erasure` for erasure. The hub sends the messages.
+//// Timed and event-driven work. The hub sends the messages.
 
-import gleam/bit_array
-import gleam/crypto
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
-import gleam/string
 import pog
 import storage
 import triggers/calendar/postgres as clock
 import triggers/create/handler as creating
-import triggers/create/postgres as create_postgres
+import triggers/distribution
 import triggers/domain
 import triggers/fire/handler as firing
-import triggers/fire/postgres as fire_postgres
+import triggers/ids
 import triggers/manage/postgres as manage
 import triggers/manage/resume as resuming
 import triggers/runs/postgres as runs
@@ -99,17 +95,21 @@ pub const invalid_filter = domain.InvalidFilter
 
 /// The code of what is wrong with a draft.
 pub fn code(invalid: Invalid) -> String {
-  case invalid {
-    domain.InvalidName -> "invalid_name"
-    domain.InvalidPrompt -> "invalid_prompt"
-    domain.InvalidExpression -> "invalid_expression"
-    domain.UnknownZone -> "unknown_zone"
-    domain.NeverStarts -> "never_starts"
-    domain.InvalidHeader -> "invalid_header"
-    domain.InvalidScript -> "invalid_script"
-    domain.InvalidFilter -> "invalid_filter"
-  }
+  domain.invalid_code(invalid)
 }
+
+pub type DistributionRefusal =
+  distribution.Refusal
+
+pub const check_distribution_cron = distribution.check
+
+pub const stage_distribution_cron = distribution.stage
+
+pub const distribution_capacity = distribution.capacity
+
+pub const keep_distribution_cron = distribution.kept
+
+pub const distribution_message = distribution.message
 
 pub type Trigger =
   manage.Stored
@@ -125,40 +125,23 @@ pub type Outcome {
 }
 
 pub type Run {
-  /// None while it waits to be sent. `delivery` is none when the result stays
-  /// in its conversation.
-  Run(planned_at: Int, outcome: Option(Outcome), delivery: Option(Delivery))
+  /// No outcome while it waits; no delivery when it stays in its conversation.
+  Run(
+    planned_at: Int,
+    outcome: Option(Outcome),
+    delivery: Option(Delivery),
+    manual: Option(runs.Manual),
+  )
 }
 
 /// The expression and the zone of a plan that comes again; none of a single time.
-pub fn expression(plan: Plan) -> Option(#(String, String)) {
-  case plan {
-    domain.Cron(expression:, zone:) -> Some(#(expression, zone))
-    domain.Once(_) | domain.Event(..) -> None
-  }
-}
+pub const expression = domain.expression
 
 /// How the events of a plan are checked, and in which header; none of a time.
-pub fn checked_by(plan: Plan) -> Option(#(String, String)) {
-  case plan {
-    domain.Event(check:, ..) ->
-      case check {
-        domain.Standard -> Some(#("standard", "webhook-signature"))
-        domain.Signed(header:) -> Some(#("signed", header))
-        domain.Token(header:) -> Some(#("token", header))
-      }
-    domain.Once(_) | domain.Cron(..) -> None
-  }
-}
+pub const checked_by = domain.checked_by
 
 /// The field and the values that a plan of events is narrowed to, if it is.
-pub fn narrowed_to(plan: Plan) -> Option(#(String, List(String))) {
-  case plan {
-    domain.Event(only: Some(domain.Only(field:, values:)), ..) ->
-      Some(#(field, values))
-    domain.Event(only: None, ..) | domain.Once(_) | domain.Cron(..) -> None
-  }
-}
+pub const narrowed_to = domain.narrowed_to
 
 /// Why no trigger was made.
 pub type NotCreated {
@@ -171,6 +154,8 @@ pub type NotCreated {
 /// Why a trigger did not go on.
 pub type NotResumed {
   Unknown
+  /// The caller did not confirm the current definition of a managed trigger.
+  DefinitionChanged
   /// The expression or the zone gives no time any more.
   NothingToStart
   NotWritten(storage.Failure)
@@ -183,10 +168,7 @@ pub fn create(
   draft draft: Draft,
   now now: Int,
 ) -> Result(String, NotCreated) {
-  let id =
-    crypto.strong_random_bytes(16)
-    |> bit_array.base16_encode
-    |> string.lowercase
+  let id = ids.new()
   create_as(database, id:, person_id:, draft:, now:) |> result.replace(id)
 }
 
@@ -200,7 +182,7 @@ pub fn create_as(
 ) -> Result(Bool, NotCreated) {
   use transaction <- storage.transaction(database, on_failure: NotStored)
   creating.handle(
-    create_postgres.store(transaction),
+    transaction,
     clock.calendar(transaction),
     id:,
     person_id:,
@@ -253,25 +235,39 @@ pub fn pause(
   person_id person_id: String,
   id id: String,
 ) -> Result(Bool, storage.Failure) {
-  manage.pause(database, person_id, id, None)
+  manage.pause(database, person_id, id)
 }
 
-/// Pause and keep the refusal reason of the run that caused the pause.
+/// Pause if the run is still waiting and keep its refusal reason.
 pub const pause_after_refusal = manage.pause_after_refusal
 
-/// Goes on from the first time after `now`. A single time that passed while it
-/// was paused starts now.
+/// Goes on from the first time after `now` for an unmanaged trigger. A single
+/// time that passed while it was paused starts now.
 pub fn resume(
   database: pog.Connection,
   person_id person_id: String,
   id id: String,
   now now: Int,
 ) -> Result(Nil, NotResumed) {
+  resume_definition(database, person_id:, id:, definition_version: None, now:)
+}
+
+/// As `resume`, also allowing a managed trigger when its shown definition is
+/// still current.
+pub fn resume_definition(
+  database: pog.Connection,
+  person_id person_id: String,
+  id id: String,
+  definition_version shown: Option(Int),
+  now now: Int,
+) -> Result(Nil, NotResumed) {
   use transaction <- storage.transaction(database, on_failure: NotWritten)
-  resuming.handle(transaction, clock.calendar(transaction), person_id, id, now:)
+  let calendar = clock.calendar(transaction)
+  resuming.handle(transaction, calendar, person_id, id, shown, now:)
   |> result.map_error(fn(reason) {
     case reason {
       resuming.Unknown -> Unknown
+      resuming.DefinitionChanged -> DefinitionChanged
       resuming.NothingToStart -> NothingToStart
       resuming.NotWritten(failure) -> NotWritten(failure)
     }
@@ -290,20 +286,12 @@ pub fn fire(
   use transaction <- storage.transaction(database, on_failure: fn(failure) {
     failure
   })
-  firing.handle(
-    fire_postgres.store(transaction),
-    clock.calendar(transaction),
-    now:,
-  )
+  firing.handle(transaction, clock.calendar(transaction), now:)
 }
 
 /// The runs that wait to be sent. Whoever sends one says how it ended; one that
 /// stays is given again.
-pub fn waiting(
-  database: pog.Connection,
-) -> Result(List(Waiting), storage.Failure) {
-  runs.waiting(database)
-}
+pub const waiting = runs.waiting
 
 /// `delivery` says what became of the message to the chat so far. What `deliver`
 /// wrote before stays.
@@ -329,9 +317,18 @@ pub fn end(
     delivered,
     why,
   )
+  |> result.replace(Nil)
 }
 
-/// Says what became of the message of a run.
+/// Whether this exact run was sent, if it has settled.
+pub const was_sent = runs.was_sent
+
+/// Refuse the run if still waiting. True if this decision won.
+pub const refuse_if_due = runs.refuse_if_due
+
+/// As `refuse_if_due`, pausing the trigger unless it is an explicit run.
+pub const pause_if_due = manage.pause_if_due
+
 pub fn deliver(
   database: pog.Connection,
   trigger_id trigger_id: String,
@@ -358,13 +355,12 @@ fn stored(delivery: Delivery) -> #(String, String) {
   }
 }
 
-/// Before the message of a run with a script: trigger, slot, session, message.
+/// Bind a scripted run to its inbox message before their transaction commits.
 pub const bind = runs.bind
 
 /// The request key of one run, also on a repeated send.
 pub const message_key = runs.message_key
 
-/// Each run's request (key and text) with its script.
 pub const scripts = runs.scripts
 
 /// The newest runs of a trigger of this person.
@@ -387,7 +383,7 @@ pub fn history(
     "failed" -> Some(Failed(row.delivery_note))
     _ -> None
   }
-  Run(planned_at: row.planned_at, outcome:, delivery:)
+  Run(planned_at: row.planned_at, outcome:, delivery:, manual: row.manual)
 }
 
 /// Forgets the runs that ended longer ago than this.

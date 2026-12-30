@@ -85,27 +85,17 @@ pub fn latest(
   }
 }
 
-/// The next entries for the destination, leased to the caller for a minute.
-/// `listed` reads the entries above an id.
-pub fn unsent(
+/// Leases the destination's position to the caller for a minute.
+pub fn take_position(
   database: pog.Connection,
-  listed: fn(Int) -> Result(List(Stored), storage.Failure),
-) -> Result(List(Stored), storage.Failure) {
+) -> Result(Option(Int), storage.Failure) {
   use position <- result.try(
     storage.write(database, sql.take_position)
     |> result.map_error(storage.failure),
   )
   case position.rows {
-    [] -> Ok([])
-    [row] -> {
-      use newest <- result.try(newest(database))
-      use entries <- result.try(listed(row.sent))
-      case list.filter(entries, fn(entry) { entry.0 <= newest }) {
-        // Nothing to send: the lease ends at once.
-        [] -> move(database, row.sent) |> result.replace([])
-        settled -> Ok(settled)
-      }
-    }
+    [] -> Ok(None)
+    [row] -> Ok(Some(row.sent))
     [_, _, ..] -> Error(storage.Defect("expected one position"))
   }
 }
@@ -122,7 +112,7 @@ pub fn move(
 
 /// The newest number of the log. No entry up to it is still to come. Give a
 /// pool: it takes a transaction of its own.
-fn newest(database: pog.Connection) -> Result(Int, storage.Failure) {
+pub fn newest(database: pog.Connection) -> Result(Int, storage.Failure) {
   use transaction <- storage.transaction(database, on_failure: fn(failure) {
     failure
   })

@@ -91,7 +91,7 @@ pub fn the_secrets_of_the_installation_come_from_the_store_test() -> Nil {
       ],
     ])
   let plain = list.flatten([support.settings(), beside, beside_chat(chat)])
-  let assert Ok(get) = secret_store.settings(moved(plain, secrets))
+  let assert Ok(get) = secret_store.settings(moved(plain, secrets), apart: [])
   list.each(secrets, fn(secret) {
     let #(name, value) = secret
     assert get(name) == Some(value)
@@ -118,7 +118,7 @@ pub fn a_secret_that_is_not_there_is_named_test() -> Nil {
   let assert Error(problem) =
     moved(support.settings(), model)
     |> dict.insert("KUMONREN_TELEGRAM_TOKEN", "vault:" <> place <> "#gone")
-    |> secret_store.settings
+    |> secret_store.settings(apart: [])
   assert problem
     == NotRead("KUMONREN_TELEGRAM_TOKEN", place <> " has no text field gone")
   assert config.describe(config.NotRead(problem))

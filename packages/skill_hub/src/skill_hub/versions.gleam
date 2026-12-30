@@ -6,56 +6,77 @@ import gleam/option.{type Option, None}
 import gleam/result
 import registry
 import skill_hub/domain.{type Key, type Listed, type Outcome, type Stored}
-import skill_hub/ports
+import skill_hub/store
 
 /// By the rules of the registry: only the newest version can be a draft.
 pub fn save_draft(
-  versions: registry.Store,
+  database: store.Database,
   key: Key,
-  draft: ports.Draft,
+  version version: Int,
+  text text: String,
+  seen seen: Option(String),
+  person person: String,
 ) -> Result(Outcome, registry.Refusal) {
   registry.save_draft(
-    versions,
+    store.versions(database),
     scopes: key.scopes,
     record: record(key),
-    version: draft.version,
-    body: draft.text,
-    seen: draft.seen,
-    person: draft.person,
+    version:,
+    body: text,
+    seen:,
+    person:,
   )
-  |> result.map(outcome)
+  |> result.map(from_registry_outcome)
 }
 
 /// By the rules of the registry, for a text that this module has checked.
 pub fn change_state(
-  versions: registry.Store,
+  database: store.Database,
   key: Key,
-  change: ports.Change,
+  version version: Int,
+  sha256 sha256: String,
+  step step: domain.Step,
+  person person: String,
 ) -> Result(Outcome, registry.Refusal) {
   registry.change_state(
-    versions,
+    store.versions(database),
     scopes: key.scopes,
     record: record(key),
-    version: change.version,
-    sha256: change.sha256,
-    step: case change.step {
+    version:,
+    sha256:,
+    step: case step {
       domain.Submit -> registry.Submit
       domain.Publish -> registry.Publish
       domain.Reject -> registry.Reject
     },
-    person: change.person,
+    person:,
   )
-  |> result.map(outcome)
+  |> result.map(from_registry_outcome)
 }
 
-/// The version by its number in any state, or the published one under a label.
-pub fn read(
-  versions: registry.Store,
+pub fn read_numbered(
+  database: store.Database,
+  key: Key,
+  version: Int,
+) -> Result(Stored, registry.Refusal) {
+  read(database, key, registry.Numbered(version))
+}
+
+pub fn read_label(
+  database: store.Database,
+  key: Key,
+  label: String,
+) -> Result(Stored, registry.Refusal) {
+  read(database, key, registry.Labelled(label))
+}
+
+fn read(
+  database: store.Database,
   key: Key,
   selector: registry.Selector,
 ) -> Result(Stored, registry.Refusal) {
   use #(version, text) <- result.map(registry.read_version(
-    versions,
+    store.versions(database),
     scopes: key.scopes,
     record: record(key),
     selector:,
@@ -65,23 +86,27 @@ pub fn read(
 
 /// The registry has no smaller question that tells an owner from a stranger.
 pub fn owned(
-  versions: registry.Store,
+  database: store.Database,
   key: Key,
 ) -> Result(Nil, registry.Refusal) {
-  registry.read_history(versions, scopes: key.scopes, record: record(key))
+  registry.read_history(
+    store.versions(database),
+    scopes: key.scopes,
+    record: record(key),
+  )
   |> result.replace(Nil)
 }
 
 /// The versions under a label of all skills in `scopes` and of the single ones,
 /// given as scope and name.
 pub fn list_label(
-  versions: registry.Store,
+  database: store.Database,
   scopes: List(String),
   singles: List(#(String, String)),
   label: String,
 ) -> Result(List(Listed), registry.Refusal) {
   use found <- result.map(registry.list_labelled(
-    versions,
+    store.versions(database),
     scopes:,
     kind: registry.Skill,
     singles:,
@@ -99,12 +124,12 @@ pub fn list_label(
 /// The digest of the version if any label has ever shown it. `None` for one
 /// that nobody could use.
 pub fn shown(
-  versions: registry.Store,
+  database: store.Database,
   key: Key,
   number: Int,
 ) -> Result(Option(String), registry.Refusal) {
   use history <- result.map(registry.read_history(
-    versions,
+    store.versions(database),
     scopes: key.scopes,
     record: record(key),
   ))
@@ -121,9 +146,16 @@ fn record(key: Key) -> registry.Record {
   registry.Record(scope: key.scope, kind: registry.Skill, name: key.name)
 }
 
-fn outcome(outcome: registry.Outcome) -> Outcome {
+fn from_registry_outcome(outcome: registry.Outcome) -> Outcome {
   case outcome {
     registry.Done -> domain.Done
     registry.Repeated -> domain.Repeated
+  }
+}
+
+pub fn to_registry_outcome(outcome: Outcome) -> registry.Outcome {
+  case outcome {
+    domain.Done -> registry.Done
+    domain.Repeated -> registry.Repeated
   }
 }

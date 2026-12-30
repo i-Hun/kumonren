@@ -3,6 +3,7 @@ import type { Address, Turn } from '~/types/chat'
 import { chatCommands, commandOf, type ChatCommand } from '~/utils/chatCommands'
 import { pathOf, teamConversationPath } from '~/utils/conversationApi'
 import { t } from '~/utils/i18n'
+import { microphoneBusy } from '~/utils/microphoneLease'
 import { modelUnavailable } from '~/utils/outcome'
 
 const {
@@ -122,6 +123,29 @@ const {
   keep: (to, spoken) => addWords(pathOf(to), spoken),
 })
 
+const voiceReady = () =>
+  canTalk.value &&
+  talking.value === 'off' &&
+  draft === undefined &&
+  !paused.value &&
+  chat.busy === null &&
+  dictating.value === 'idle' &&
+  model.value !== undefined &&
+  !conflict.value &&
+  !written.value?.blocked
+const wake = useWakePhrase({
+  available: () => canTalk.value && draft === undefined && !!chat.conversation && !chat.missing,
+  ready: voiceReady,
+  page: () => pathOf(address),
+  talking: () => talking.value !== 'off',
+  talk,
+  endTalk,
+})
+const { available: canWake, armed, label: wakeLabel, problem: wakeProblem } = wake
+const voiceStatus = computed(
+  () => talkStatus.value ?? (dictating.value === 'idle' ? wake.status.value : null),
+)
+
 /** What a command answered. It stays until the next one or another conversation. */
 const reply = ref<'help' | 'compact' | 'noConversation' | null>(null)
 watch(page, () => (reply.value = null))
@@ -202,8 +226,9 @@ async function send() {
     <ErrorNote v-else-if="problem" class="mb-3" :text="problem" />
     <ErrorNote v-if="dictationProblem" class="mb-3" :text="dictationProblem" />
     <ErrorNote v-if="talkProblem" class="mb-3" :title="t('chat.voiceEnded')" :text="talkProblem" />
-    <p aria-live="polite" class="px-1 text-sm text-muted" :class="talkStatus && 'mb-3'">
-      {{ talkStatus }}
+    <ErrorNote v-if="wakeProblem" class="mb-3" :text="wakeProblem" />
+    <p aria-live="polite" class="px-1 text-sm text-muted" :class="voiceStatus && 'mb-3'">
+      {{ voiceStatus }}
     </p>
     <div v-if="reply" role="status" class="mb-3 text-sm text-muted">
       <dl v-if="reply === 'help'" class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
@@ -264,7 +289,10 @@ async function send() {
           :icon="dictating === 'recording' ? 'i-lucide-square' : 'i-lucide-mic'"
           :aria-label="dictating === 'recording' ? t('chat.stopRecording') : t('chat.dictate')"
           :loading="dictating === 'starting' || dictating === 'writing'"
-          :disabled="dictating !== 'recording' && (chat.busy !== null || !!readOnly || !!conflict)"
+          :disabled="
+            dictating !== 'recording' &&
+            (microphoneBusy || chat.busy !== null || !!readOnly || !!conflict)
+          "
           @click="dictating === 'recording' ? endRecording() : record()"
         >
           <template v-if="dictating === 'recording'">{{ t('chat.recording') }}</template>
@@ -276,17 +304,22 @@ async function send() {
           variant="ghost"
           :icon="talking === 'off' ? 'i-lucide-audio-lines' : 'i-lucide-square'"
           :aria-label="talking === 'off' ? t('chat.voiceStart') : t('chat.voiceEnd')"
-          :disabled="
-            talking === 'off' &&
-            (chat.busy !== null ||
-              dictating !== 'idle' ||
-              model === undefined ||
-              !!conflict ||
-              written?.blocked)
-          "
-          @click="talking === 'off' ? talk() : endTalk()"
+          :disabled="talking === 'off' && (microphoneBusy || !voiceReady())"
+          @click="talking === 'off' ? wake.startTalk() : endTalk()"
         >
           <template v-if="talking !== 'off'">{{ t('chat.voiceEnd') }}</template>
+        </UButton>
+        <UButton
+          v-if="armed || (canWake && talking === 'off' && !paused)"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          :icon="armed ? 'i-lucide-square' : 'i-lucide-mic'"
+          :aria-label="armed ? t('chat.wakeStop') : wakeLabel"
+          :disabled="!armed && (microphoneBusy || !voiceReady())"
+          @click="armed ? wake.disarm() : wake.arm()"
+        >
+          {{ armed ? t('chat.wakeStop') : wakeLabel }}
         </UButton>
         <slot />
         <WrittenAgentChoice

@@ -104,7 +104,7 @@ pub fn record(request: Request, context: Context, turn_id: String) -> Response {
     use replay <- decode.optional_field(
       "replay",
       None,
-      input.metadata(grant.model, grant.agent, context.reports),
+      input.metadata(grant.model, grant.agent, context.reports, grant.tools),
     )
     decode.success(#(events, replay, corrections))
   }

@@ -5,21 +5,21 @@ import gleam/list
 import gleam/result
 import pog
 import registry/domain
-import registry/ports
 import registry/postgres as shared
 import registry/read_history/sql
+import registry/store_error
 
 /// The moves are read first: the version of each of them is then surely in the
 /// list that is read after them.
 pub fn read(
   database: pog.Connection,
   target: domain.Target,
-) -> Result(domain.History, ports.StoreError) {
+) -> Result(domain.History, store_error.StoreError) {
   use moves <- result.try(moves(database, target))
   use versions <- result.try(shared.versions(database, target))
   case versions {
     // A record is never stored without a version.
-    [] -> Error(ports.Refused(domain.NotFound))
+    [] -> Error(store_error.Refused(domain.NotFound))
     _ -> Ok(domain.History(versions:, moves:))
   }
 }
@@ -27,7 +27,7 @@ pub fn read(
 pub fn locked(
   transaction: pog.Connection,
   target: domain.Target,
-) -> Result(domain.History, ports.StoreError) {
+) -> Result(domain.History, store_error.StoreError) {
   use versions <- result.try(shared.lock(transaction, target))
   use moves <- result.map(moves(transaction, target))
   domain.History(versions:, moves:)
@@ -36,7 +36,7 @@ pub fn locked(
 fn moves(
   database: pog.Connection,
   target: domain.Target,
-) -> Result(List(domain.Move), ports.StoreError) {
+) -> Result(List(domain.Move), store_error.StoreError) {
   use moves <- result.map(
     shared.query(sql.list_moves(
       database,

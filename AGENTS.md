@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Read [docs/CODE.md](docs/CODE.md) before writing code and [DESIGN.md](DESIGN.md) before changing the web UI. Use `packages/sessions/src/sessions/accept_message/` as the sample slice.
+Read [docs/CODE.md](docs/CODE.md) before writing code and [DESIGN.md](DESIGN.md) before changing the web UI. Use `packages/tasks/src/tasks/create/` as the sample slice.
 
 ## Coding rules
 

@@ -37,6 +37,7 @@ fn setup_fixture() -> flow.Setup {
   Setup(
     environment: setup_support.settings(),
     load: fn() { Ok(flow.Stored(dict.new(), 0, 0)) },
+    store: fn(_) { Ok(1) },
     store_checked: fn(_, _, _) { Ok(1) },
     probe: fn(_) { Ok(Nil) },
     probe_langfuse: fn(_) { Ok("123456789abcdef0123456789abcdef0") },
@@ -61,7 +62,11 @@ pub fn setup_operation(of: Operation) -> Nil {
 
   let cannot_load = Setup(..setup, load: fn() { Error(flow.StoreDown) })
   let cannot_store =
-    Setup(..setup, store_checked: fn(_, _, _) { Error(flow.StoreFailed) })
+    Setup(
+      ..setup,
+      store: fn(_) { Error(flow.StoreDown) },
+      store_checked: fn(_, _, _) { Error(flow.StoreFailed) },
+    )
   let no_answer =
     Setup(..setup, probe: fn(_) {
       Error(model_probe.BadAnswer("No model reply"))
@@ -129,6 +134,22 @@ pub fn setup_operation(of: Operation) -> Nil {
           signed,
           "{\"kind\":\"telegram\"}",
           "KUMONREN_TELEGRAM_TOKEN",
+        )
+      ]
+    }
+    Put, "/api/v1/setup/media" -> {
+      let request =
+        calls.raw(signed, "{\"service\":\"speech\",\"enabled\":false}")
+      [
+        calls.expect(context, of, 202, request),
+        run(cannot_store, 503, request),
+        ..write_errors(
+          context,
+          of,
+          unsigned,
+          signed,
+          "{\"service\":\"speech\",\"enabled\":true,\"url\":\"http://unapproved.test/v1\",\"model\":\"voice\",\"voice\":\"sample\",\"key\":\"test-key\",\"price\":1}",
+          "KUMONREN_SPEECH_URL",
         )
       ]
     }

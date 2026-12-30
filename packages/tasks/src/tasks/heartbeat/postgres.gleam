@@ -4,8 +4,8 @@
 import gleam/result
 import pog
 import tasks/domain
+import tasks/failure
 import tasks/heartbeat/sql
-import tasks/ports
 import tasks/postgres as shared
 
 /// Never writes to the action log: a long task would fill it.
@@ -13,7 +13,7 @@ pub fn heartbeat(
   database: pog.Connection,
   attempt: domain.Attempt,
   ttl_seconds: Int,
-) -> Result(domain.Lease, ports.StoreError) {
+) -> Result(domain.Lease, failure.Error) {
   let domain.Attempt(board_id:, task_id:, claim_no:) = attempt
   use transaction <- shared.transaction(database)
   use #(_, current) <- result.try(shared.lock(transaction, board_id, task_id))

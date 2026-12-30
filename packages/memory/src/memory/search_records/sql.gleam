@@ -23,6 +23,7 @@ pub type ReadByWordsRow {
     author: String,
     source_id: Option(String),
     turn_id: Option(String),
+    agent: Option(String),
     text: String,
     created_at: Timestamp,
     updated_at: Timestamp,
@@ -51,9 +52,10 @@ pub fn read_by_words(
     use author <- decode.field(3, decode.string)
     use source_id <- decode.field(4, decode.optional(decode.string))
     use turn_id <- decode.field(5, decode.optional(decode.string))
-    use text <- decode.field(6, decode.string)
-    use created_at <- decode.field(7, pog.timestamp_decoder())
-    use updated_at <- decode.field(8, pog.timestamp_decoder())
+    use agent <- decode.field(6, decode.optional(decode.string))
+    use text <- decode.field(7, decode.string)
+    use created_at <- decode.field(8, pog.timestamp_decoder())
+    use updated_at <- decode.field(9, pog.timestamp_decoder())
     decode.success(ReadByWordsRow(
       record_id:,
       person:,
@@ -61,6 +63,7 @@ pub fn read_by_words(
       author:,
       source_id:,
       turn_id:,
+      agent:,
       text:,
       created_at:,
       updated_at:,
@@ -79,7 +82,7 @@ with asked as materialized (
       select word from unnest(r.words) as word where word = any(asked.words)
     ) as shared
   from memory.record r cross join asked
-  where coalesce(r.team, 'person/' || r.person) = any($1::text[])
+  where r.scope = any($1::text[])
 ), weighed as materialized (
   select word, ln(1 + (select count(*) from visible)::float8 / count(*)) as weight
   from visible cross join unnest(visible.shared) as word
@@ -92,7 +95,7 @@ with asked as materialized (
   order by score desc nulls last, v.updated_at desc, v.record_id
   limit $4
 )
-select r.record_id, r.person, r.team, r.author, r.source_id, r.turn_id, r.text,
+select r.record_id, r.person, r.team, r.author, r.source_id, r.turn_id, r.agent, r.text,
   r.created_at at time zone 'utc' as created_at,
   r.updated_at at time zone 'utc' as updated_at
 from best join memory.record r on r.record_id = best.record_id
@@ -166,7 +169,7 @@ pub fn read_found(
   updated_at at time zone 'utc' as updated_at
 from memory.record
 where record_id = any($1::text[])
-  and coalesce(team, 'person/' || person) = any($2::text[]);
+  and agent is null and scope = any($2::text[]);
 "
   |> pog.query
   |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))

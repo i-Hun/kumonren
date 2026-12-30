@@ -58,14 +58,8 @@ pub fn erase(
   use ids <- result.try(
     chosen(transaction, which) |> result.map_error(storage.failure),
   )
-  use erased <- result.try(
+  use erased <- result.map(
     sql.erase_records(transaction, ids) |> result.map_error(storage.failure),
-  )
-  use _ <- result.map(
-    list.try_each(erased.rows, fn(row) {
-      records.mark_changed(transaction, row.record_id)
-      |> result.map_error(storage.failure)
-    }),
   )
   list.map(erased.rows, fn(row) { row.record_id })
 }

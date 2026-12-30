@@ -20,6 +20,10 @@ pub fn of_sessions(
   transaction: pog.Connection,
   session_ids: List(String),
 ) -> Result(Nil, storage.Failure) {
+  use _ <- result.try(
+    sql.erase_loops(transaction, session_ids)
+    |> result.map_error(storage.failure),
+  )
   sql.erase_run_texts(transaction, session_ids)
   |> result.replace(Nil)
   |> result.map_error(storage.failure)

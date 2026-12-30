@@ -8,24 +8,21 @@ import pog
 import registry
 import skill_hub/decide_proposal/sql
 import skill_hub/domain
-import skill_hub/ports
 import skill_hub/postgres as shared
+import skill_hub/store
 import skill_hub/versions
 import storage
-
-type Refusal =
-  domain.Refusal(registry.Refusal)
 
 /// One transaction with the registry: a proposal is never taken without its
 /// draft, and a draft that the registry refuses leaves the proposal open.
 pub fn decide(
   database: pog.Connection,
-  new: ports.NewDecision,
-) -> Result(domain.Outcome, Refusal) {
+  new: domain.NewDecision,
+) -> Result(domain.Outcome, store.Refusal) {
   use transaction <- storage.transaction(database, on_failure: fn(failure) {
     domain.Refused(shared.refusal(failure))
   })
-  let ports.NewDecision(scopes:, id:, result: decided, person:) = new
+  let domain.NewDecision(scopes:, id:, result: decided, person:) = new
   use #(proposal, body) <- result.try(lock(transaction, scopes, id))
   use outcome <- result.try(domain.decide(
     proposal.decided,
@@ -39,9 +36,12 @@ pub fn decide(
     Ok(version) -> {
       use _ <- result.try(
         versions.save_draft(
-          registry.in_transaction(transaction),
+          store.Within(transaction),
           domain.Key(scopes:, scope: proposal.scope, name: proposal.name),
-          ports.Draft(version:, text: body, seen: None, person:),
+          version:,
+          text: body,
+          seen: None,
+          person:,
         )
         |> result.map_error(domain.Refused),
       )
@@ -56,7 +56,7 @@ fn lock(
   transaction: pog.Connection,
   scopes: List(String),
   id: String,
-) -> Result(#(domain.Proposal, String), Refusal) {
+) -> Result(#(domain.Proposal, String), store.Refusal) {
   use locked <- result.try(
     shared.query(sql.lock_proposal(transaction, id, scopes))
     |> result.map_error(domain.Refused),
@@ -74,7 +74,7 @@ fn lock(
 
 fn written(
   result: Result(pog.Returned(Nil), pog.QueryError),
-) -> Result(domain.Outcome, Refusal) {
+) -> Result(domain.Outcome, store.Refusal) {
   use returned <- result.try(
     shared.query(result) |> result.map_error(domain.Refused),
   )

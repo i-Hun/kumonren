@@ -3,8 +3,7 @@
 
 import files/domain.{type NewFile}
 import files/keep_file/sql
-import files/ports.{type Store, type StoreError, Store}
-import files/store
+import files/store.{type StoreError}
 import gleam/list
 import gleam/option
 import gleam/result
@@ -13,37 +12,29 @@ import pog
 
 /// Until the end of the transaction nobody else adds a file of this person:
 /// two writers would otherwise pass the limit together.
-pub fn locked(
+pub fn lock(
   transaction: pog.Connection,
   person_id: String,
-) -> Result(Store, StoreError) {
-  use _ <- result.map(store.query(sql.lock_person(transaction, person_id)))
-  open(transaction)
+) -> Result(Nil, StoreError) {
+  store.query(sql.lock_person(transaction, person_id)) |> result.replace(Nil)
 }
 
-/// For a look at the files that others may change meanwhile.
-pub fn open(database: pog.Connection) -> Store {
-  Store(has: has(database, _), used: used(database, _), add: fn(new, object) {
-    add(database, new, object)
-  })
-}
-
-fn has(transaction: pog.Connection, new: NewFile) -> Result(Bool, StoreError) {
+pub fn has(database: pog.Connection, new: NewFile) -> Result(Bool, StoreError) {
   use found <- result.map(
-    store.query(sql.count_file(transaction, new.session_id, new.file.id)),
+    store.query(sql.count_file(database, new.session_id, new.file.id)),
   )
   list.any(found.rows, fn(row) { row.found > 0 })
 }
 
-fn used(
-  transaction: pog.Connection,
+pub fn used(
+  database: pog.Connection,
   person_id: String,
 ) -> Result(Int, StoreError) {
-  use found <- result.map(store.query(sql.sum_bytes(transaction, person_id)))
+  use found <- result.map(store.query(sql.sum_bytes(database, person_id)))
   list.fold(found.rows, 0, fn(total, row) { total + row.bytes })
 }
 
-fn add(
+pub fn add(
   transaction: pog.Connection,
   new: NewFile,
   object: String,

@@ -1,25 +1,10 @@
 import { readdirSync, readFileSync } from 'node:fs'
-import { createParser } from '@intlify/message-compiler'
+import { messageParameters, parseMessage } from '../lib/messageParameters.ts'
 import { parse, NodeTypes, type TemplateChildNode } from '@vue/compiler-dom'
 import { parse as parseComponent } from 'vue/compiler-sfc'
 import ts from 'typescript'
 
 type Catalog = Record<string, string>
-
-function parameters(message: string) {
-  const { body } = createParser().parse(message)
-  const forms = new Set<string>()
-  for (const branch of 'cases' in body ? body.cases : [body]) {
-    const names = new Set<string>()
-    for (const item of branch.items) {
-      if ('index' in item) names.add(String(item.index))
-      if ('key' in item && typeof item.key === 'string') names.add(item.key)
-    }
-    forms.add([...names].sort().join(', '))
-  }
-  if (forms.size !== 1) throw new Error('placeholders differ between plural forms')
-  return [...forms][0]
-}
 
 export function checkCatalogs(en: Catalog, ru: Catalog) {
   const errors: string[] = []
@@ -31,8 +16,8 @@ export function checkCatalogs(en: Catalog, ru: Catalog) {
       continue
     }
     try {
-      const left = parameters(one)
-      const right = parameters(other)
+      const left = messageParameters(parseMessage(one))
+      const right = messageParameters(parseMessage(other))
       if (left !== right) errors.push(`${key}: placeholders differ: en [${left}], ru [${right}]`)
     } catch (error) {
       errors.push(`${key}: ${error}`)

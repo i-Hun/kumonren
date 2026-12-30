@@ -12,26 +12,15 @@ pub type NotKept {
   NotKept(reason: String)
 }
 
-pub type Operations {
-  Operations(
-    /// The same vault, which also reads this store.
-    reading: fn(Vault, Store) -> Vault,
-    /// Keeps that the shared key of a server, or the secret of our client, stays
-    /// at a place of the store, as `secret/data/crm#token`, and gives the address
-    /// that it goes to. The strings are the scope, the server, the header, the
-    /// place and who did it.
-    keep: fn(ports.Catalog, ports.Keys, String, String, String, String, String) ->
-      Result(String, NotKept),
-  )
-}
-
-pub const operations = Operations(reading:, keep:)
-
-fn reading(vault: Vault, store: Store) -> Vault {
+/// The same vault, which also reads this store.
+pub fn reading(vault: Vault, store: Store) -> Vault {
   vault.reading_from(vault, secret_store.read(store, _))
 }
 
-fn keep(
+/// Keeps that the shared key of a server, or the secret of our client, stays
+/// at a place of the store, as `secret/data/crm#token`, and gives the address
+/// that it goes to.
+pub fn keep(
   servers: ports.Catalog,
   keys: ports.Keys,
   scope: String,

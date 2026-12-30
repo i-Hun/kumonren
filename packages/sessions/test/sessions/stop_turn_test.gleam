@@ -1,29 +1,12 @@
-//// Behaviour of the stop slice with a fake store. No database needed.
+//// Validation and stop refusal mapping. No database needed.
 
 import gleam/list
+import sessions
 import sessions/domain
-import sessions/fake
 import sessions/ports
 import sessions/refusal
 import sessions/stop_turn/handler
-
-fn answered(
-  reply: Result(domain.StopOutcome, ports.StoreError),
-) -> Result(domain.StopOutcome, refusal.Refusal) {
-  let stop = fn(request) {
-    let assert #("s-1", "turn-1") = domain.stop_parts(request)
-    reply
-  }
-  handler.handle(
-    ports.TurnStore(..fake.turns(), stop:),
-    handler.Command(session_id: "s-1", turn_id: "turn-1"),
-  )
-}
-
-pub fn the_answer_of_the_store_is_returned_test() -> Nil {
-  assert answered(Ok(domain.StopAsked)) == Ok(domain.StopAsked)
-  assert answered(Ok(domain.StoppedNow)) == Ok(domain.StoppedNow)
-}
+import sessions/support
 
 pub fn refusals_are_typed_test() -> Nil {
   use #(error, expected) <- list.each([
@@ -36,12 +19,13 @@ pub fn refusals_are_typed_test() -> Nil {
     #(ports.StoreUnavailable, refusal.TryAgain),
     #(ports.StoreDefect("x"), refusal.StoreDefect("x")),
   ])
-  assert answered(Error(error)) == Error(expected)
+  assert handler.store_refusal(error) == expected
 }
 
 pub fn invalid_input_never_reaches_the_store_test() -> Nil {
+  let store = sessions.postgres_turns(support.offline())
   let refused = fn(session_id, turn_id) {
-    handler.handle(fake.turns(), handler.Command(session_id:, turn_id:))
+    handler.handle(store, handler.Command(session_id:, turn_id:))
   }
   assert refused("", "turn-1")
     == Error(refusal.Rejected(domain.InvalidSessionId))

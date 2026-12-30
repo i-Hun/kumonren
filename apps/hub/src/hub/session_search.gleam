@@ -15,10 +15,12 @@ import hub/access
 import hub/context.{type Context, type Owned}
 import hub/person_answers
 import hub/reply
+import hub/written_agent
 import people.{type Person}
 import rights
 import session_erasure
 import session_matches
+import skill_hub
 import storage
 import wisp.{type Request, type Response}
 
@@ -94,10 +96,7 @@ fn find(
         False -> named
       }
     })
-  use matches <- result.try(
-    session_matches.find(context.database, dict.keys(allowed), query)
-    |> result.map_error(failed),
-  )
+  use matches <- result.try(matches(context, reach, dict.keys(allowed), query))
   use hits <- result.try(
     list.try_map(matches, fn(hit) {
       use #(name, team) <- result.map(
@@ -109,6 +108,48 @@ fn find(
   Ok(
     json.object([#("matches", json.preprocessed_array(hits))]) |> json.to_string,
   )
+}
+
+fn matches(
+  context: Context,
+  reach: Reach,
+  ids: List(String),
+  query: session_matches.Query,
+) -> Result(List(session_matches.Match), Failure) {
+  case reach {
+    MyList | Only(Some(_)) ->
+      session_matches.find(context.database, ids, query)
+      |> result.map_error(failed)
+    Only(None) -> default_matches(context, ids, query)
+  }
+}
+
+fn default_matches(
+  context: Context,
+  ids: List(String),
+  query: session_matches.Query,
+) -> Result(List(session_matches.Match), Failure) {
+  // A new conversation and its selection can appear together. Filter by
+  // selection before applying the search limit, in the same snapshot.
+  let snapshot = {
+    use tx <- storage.snapshot(context.database)
+    use chosen <- result.try(
+      skill_hub.chosen_agents(tx, ids)
+      |> result.map_error(fn(refusal) {
+        let _ = written_agent.refused(refusal)
+        Unavailable
+      }),
+    )
+    let searchable =
+      list.filter(ids, fn(id) {
+        case dict.get(chosen, id) {
+          Ok(agent) -> !written_agent.personal_scope(agent.scope)
+          Error(Nil) -> True
+        }
+      })
+    session_matches.find(tx, searchable, query) |> result.map_error(failed)
+  }
+  snapshot |> result.map_error(failed) |> result.flatten
 }
 
 /// The local user owns every session without a rights row. Read the existing

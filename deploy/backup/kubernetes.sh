@@ -97,7 +97,7 @@ open_launcher() { # [hub_alone], when the hub does not run
     | select(.name == "LAUNCHER_TOKEN").valueFrom.secretKeyRef.name' <<<"$deployment")"
   LAUNCHER_TOKEN="$(kube get secret "$secret_name" -o json | jq -er '.data.LAUNCHER_TOKEN | @base64d')"
   # It stays in the secret store, and the hub has the same setting.
-  [[ $LAUNCHER_TOKEN != vault:* ]] || LAUNCHER_TOKEN="$("${1:-hub_command}" setting LAUNCHER_TOKEN)"
+  [[ $LAUNCHER_TOKEN != vault:* ]] || LAUNCHER_TOKEN="$("${1:-hub_command}" settings LAUNCHER_TOKEN)"
   tunnel "$KUMONREN_RELEASE-launcher" 4100 /readyz
   LAUNCHER_URL="$forwarded"
 }

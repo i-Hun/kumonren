@@ -10,6 +10,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import mcp_hub/catalog.{type Entry, Entry}
+import mcp_hub/catalog_store/reviewed
 import mcp_hub/catalog_store/sql
 import mcp_hub/ports
 import mcp_hub/records
@@ -30,29 +31,52 @@ pub fn hold(transaction: pog.Connection) -> Result(Nil, storage.Failure) {
 /// A publication and its label are stored together or not at all.
 pub fn catalog(database: pog.Connection) -> ports.Catalog {
   ports.Catalog(
+    database:,
     entries: fn() { entries(database) },
-    body: fn(entry) { body(registry.postgres(database), entry) },
+    body: current_text(database, _),
     all: fn(scope) { all(database, scope) },
-    publish: fn(entry, body, audience, person) {
-      publish(database, entry, body, audience, person)
-    },
-    switch: fn(entry, to, person) { switch(database, entry, to, person) },
     offers: fn(_, _) { True },
     modes: fn() { Ok(fn(_, mode) { mode }) },
-    switch_all_off: fn() { switch_all_off(database) },
   )
 }
 
-fn switch(
+pub fn switch(
   database: pog.Connection,
   entry: Entry,
   to: catalog.Switch,
   person: String,
+  reviewed: Option(String),
+) -> Result(ports.Switched, ports.StoreError) {
+  use transaction <- storage.transaction(database, on_failure: store.failure)
+  use checked <- result.try(case to {
+    catalog.Off -> Ok(ports.Switched)
+    catalog.On ->
+      reviewed.check(transaction, entry, reviewed, fn() {
+        current_definition(transaction, entry)
+        |> result.map(fn(definition) { definition.0.sha256 })
+        |> result.map_error(registry_error)
+      })
+  })
+  use <- bool.guard(checked != ports.Switched, Ok(checked))
+  switch_in(transaction, entry, to, person, False)
+}
+
+fn switch_in(
+  transaction: pog.Connection,
+  entry: Entry,
+  to: catalog.Switch,
+  person: String,
+  distribution_managed: Bool,
 ) -> Result(ports.Switched, ports.StoreError) {
   let enabled = to == catalog.On
-  use transaction <- storage.transaction(database, on_failure: store.failure)
   use returned <- result.try(
-    query(sql.switch_server(transaction, entry.name, entry.scope, enabled)),
+    query(sql.switch_server(
+      transaction,
+      entry.name,
+      entry.scope,
+      enabled,
+      distribution_managed,
+    )),
   )
   case returned.rows {
     [] -> Ok(ports.NoServer)
@@ -68,7 +92,9 @@ fn switch(
   }
 }
 
-fn switch_all_off(database: pog.Connection) -> Result(Int, ports.StoreError) {
+pub fn switch_all_off(
+  database: pog.Connection,
+) -> Result(Int, ports.StoreError) {
   use transaction <- storage.transaction(database, on_failure: store.failure)
   use returned <- result.try(query(sql.switch_all_off(transaction)))
   list.try_each(returned.rows, fn(row) {
@@ -107,28 +133,32 @@ fn audience(teams: List(String)) -> catalog.Audience {
   }
 }
 
-fn body(
-  versions: registry.Store,
+fn current_definition(
+  database: pog.Connection,
   entry: Entry,
-) -> Result(Option(String), ports.StoreError) {
-  let found =
-    registry.read_version(
-      versions,
-      scopes: [entry.scope],
-      record: record(entry),
-      selector: registry.Labelled(label),
-    )
-  case found {
-    Ok(#(_, body)) -> Ok(Some(body))
-    Error(refusal) ->
-      case refusal == registry.NotFound {
-        True -> Ok(None)
-        False -> Error(registry_error(refusal))
-      }
-  }
+) -> Result(#(registry.Version, String), registry.Refusal) {
+  registry.read_version(
+    registry.postgres(database),
+    [entry.scope],
+    record(entry),
+    registry.Labelled(label),
+  )
 }
 
-fn publish(
+pub fn current_text(
+  database: pog.Connection,
+  entry: Entry,
+) -> Result(Option(String), ports.StoreError) {
+  current_definition(database, entry)
+  |> result.map(fn(definition) { Some(definition.1) })
+  |> result.try_recover(fn(refusal) {
+    use <- bool.guard(refusal == registry.NotFound, Ok(None))
+    Error(refusal)
+  })
+  |> result.map_error(registry_error)
+}
+
+pub fn publish(
   database: pog.Connection,
   entry: Entry,
   body: String,
@@ -213,17 +243,9 @@ fn next_version(
       }
     }),
   )
-  let moves = list.filter(history.moves, fn(move) { move.label == label })
-  let seen = list.fold(moves, 0, fn(last, move) { int.max(last, move.number) })
-  let used =
-    list.find(moves, fn(move) { move.number == seen })
-    |> result.map(fn(move) { move.version })
-  let last =
-    list.fold(history.versions, 0, fn(last, version) {
-      int.max(last, version.number)
-    })
+  let #(seen, used) = current_version(history)
   let same = case used {
-    Ok(used) ->
+    Some(used) ->
       registry.read_version(
         versions,
         scopes:,
@@ -231,57 +253,114 @@ fn next_version(
         selector: registry.Numbered(used),
       )
       |> result.map(fn(found) { found.1 == body })
-    Error(Nil) -> Ok(False)
+    None -> Ok(False)
   }
   use same <- result.try(same)
   case same, used {
-    True, Ok(used) -> Ok(ports.SameVersion(used))
-    _, _ -> {
-      let version = last + 1
-      use _ <- result.try(registry.save_draft(
-        versions,
-        scopes:,
-        record:,
-        version:,
-        body:,
-        seen: None,
-        person:,
-      ))
-      use saved <- result.try(registry.read_version(
-        versions,
-        scopes:,
-        record:,
-        selector: registry.Numbered(version),
-      ))
-      let sha256 = { saved.0 }.sha256
-      use _ <- result.try(
-        list.try_each([registry.Submit, registry.Publish], fn(step) {
-          registry.change_state(
-            versions,
-            scopes:,
-            record:,
-            version:,
-            sha256:,
-            step:,
-            person:,
-          )
-        }),
-      )
-      use _ <- result.map(registry.move_label(
-        versions,
-        scopes:,
-        record:,
-        label:,
-        version:,
-        seen:,
-        person:,
-      ))
-      ports.NewVersion(version)
-    }
+    True, Some(used) -> Ok(ports.SameVersion(used))
+    _, _ ->
+      save_next(versions, entry, body, person, history, seen)
+      |> result.map(ports.NewVersion)
   }
 }
 
-fn record(entry: Entry) -> registry.Record {
+/// In the catalog writer's transaction, with the registry history already
+/// checked and locked. Publication and switching off commit together.
+pub fn stage_off(
+  transaction: pog.Connection,
+  entry: Entry,
+  body: String,
+  person: String,
+  history: registry.History,
+  seen: Int,
+) -> Result(Int, ports.PublishError) {
+  use _ <- result.try(case seen == 0 {
+    False -> Ok(Nil)
+    True ->
+      query(sql.add_staged_server(transaction, entry.name, entry.scope))
+      |> result.replace(Nil)
+      |> refused
+  })
+  let versions = registry.in_transaction(transaction)
+  use version <- result.try(
+    save_next(versions, entry, body, person, history, seen)
+    |> result.map_error(fn(error) {
+      ports.PublishRefused(registry_error(error))
+    }),
+  )
+  use <- bool.guard(seen == 0, Ok(version))
+  use _ <- result.map(
+    switch_in(transaction, entry, catalog.Off, person, True) |> refused,
+  )
+  version
+}
+
+fn save_next(
+  versions: registry.Store,
+  entry: Entry,
+  body: String,
+  person: String,
+  history: registry.History,
+  seen: Int,
+) -> Result(Int, registry.Refusal) {
+  let scopes = [entry.scope]
+  let record = record(entry)
+  let version =
+    list.fold(history.versions, 0, fn(last, version) {
+      int.max(last, version.number)
+    })
+    + 1
+  use _ <- result.try(registry.save_draft(
+    versions,
+    scopes:,
+    record:,
+    version:,
+    body:,
+    seen: None,
+    person:,
+  ))
+  use saved <- result.try(registry.read_version(
+    versions,
+    scopes:,
+    record:,
+    selector: registry.Numbered(version),
+  ))
+  let sha256 = { saved.0 }.sha256
+  use _ <- result.try(
+    list.try_each([registry.Submit, registry.Publish], fn(step) {
+      registry.change_state(
+        versions,
+        scopes:,
+        record:,
+        version:,
+        sha256:,
+        step:,
+        person:,
+      )
+    }),
+  )
+  use _ <- result.map(registry.move_label(
+    versions,
+    scopes:,
+    record:,
+    label:,
+    version:,
+    seen:,
+    person:,
+  ))
+  version
+}
+
+pub fn current_version(history: registry.History) -> #(Int, Option(Int)) {
+  list.fold(history.moves, #(0, None), fn(latest, move) {
+    case move.label == label && move.number > latest.0 {
+      True -> #(move.number, Some(move.version))
+      False -> latest
+    }
+  })
+}
+
+pub fn record(entry: Entry) -> registry.Record {
   registry.Record(
     scope: entry.scope,
     kind: registry.McpServer,

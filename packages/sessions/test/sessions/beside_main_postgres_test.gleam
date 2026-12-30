@@ -5,6 +5,7 @@
 import gleam/list
 import gleam/option.{Some}
 import pog
+import session_sandboxes
 import sessions
 import sessions/domain
 import sessions/support
@@ -61,7 +62,7 @@ fn beside(
   turn: String,
   number: Int,
 ) -> Result(sessions.Claim, sessions.Refusal) {
-  let name = sessions.sandbox_operations.turn_name(turn)
+  let name = session_sandboxes.turn_name(turn)
   Ok(sessions.Claimed(turn, session, "go", number, name))
 }
 
@@ -90,7 +91,7 @@ fn answer(person: Person, session: String, turn: String) -> Nil {
 fn run_a_command(person: Person, session: String, turn: String) -> Nil {
   let id = support.operation()
   let admitted =
-    sessions.sandbox_operations.admit(
+    session_sandboxes.admit(
       person.database,
       id,
       person.disk,
@@ -101,13 +102,13 @@ fn run_a_command(person: Person, session: String, turn: String) -> Nil {
       fn(_, _) { Ok(Nil) },
     )
   assert admitted == Ok(sessions.operation_changed)
-  assert sessions.sandbox_operations.finish(person.database, id)
+  assert session_sandboxes.finish(person.database, id)
     == Ok(sessions.operation_changed)
   Nil
 }
 
 fn sandboxes_to_remove(person: Person) -> List(String) {
-  let assert Ok(ended) = sessions.sandbox_operations.ended(person.database)
+  let assert Ok(ended) = session_sandboxes.ended(person.database)
   list.map(ended, fn(sandbox) { sandbox.turn_id })
 }
 
@@ -249,7 +250,7 @@ pub fn the_number_holds_when_many_engines_ask_at_once_test() -> Nil {
 pub fn nobody_works_beside_the_disk_of_a_task_test() -> Nil {
   use turns, messages, database <- support.with_turns
   support.drain(turns, 1)
-  let disk = sessions.sandbox_operations.task_disk_name(support.fresh("task"))
+  let disk = session_sandboxes.task_disk_name(support.fresh("task"))
   let person = Person(database:, turns:, messages:, disk:)
   let first = support.fresh("first")
   let turn = ask(person, first)

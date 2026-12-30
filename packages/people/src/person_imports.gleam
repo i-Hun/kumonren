@@ -39,17 +39,16 @@ pub fn person(
     |> bit_array.base16_encode
     |> string.lowercase
   let command = handler.Command(id:, issuer:, subject:, name:, shut_out:)
-  handler.handle(postgres.write(database, _), command)
+  use command <- result.try(case handler.prepare(command) {
+    Ok(command) -> Ok(command)
+    Error(handler.NotIdentified) -> Error(NotIdentified)
+    Error(handler.LocalIssuer) -> Error(LocalIssuer)
+  })
+  postgres.write(database, command)
   |> result.map(fn(written) {
     Imported(id: written.id, new: written.new, shut_out: written.shut_out)
   })
-  |> result.map_error(fn(refusal) {
-    case refusal {
-      handler.NotIdentified -> NotIdentified
-      handler.LocalIssuer -> LocalIssuer
-      handler.Failed(error) -> Refused(failed(error))
-    }
-  })
+  |> result.map_error(fn(error) { Refused(failed(error)) })
 }
 
 fn failed(error: ports.StoreError) -> people.Refusal {

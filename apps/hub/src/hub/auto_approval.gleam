@@ -14,10 +14,11 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/call_review
-import hub/claimed_meter
 import hub/context.{type Context} as hub
-import hub/model_record
+import hub/model_choice
+import hub/model_meter
 import hub/record
+import hub/split_guard
 import hub/turn_access
 import identity
 import models
@@ -195,28 +196,18 @@ fn allows(
       case string.length(question.arguments) > arguments_limit {
         True -> Verdict(False)
         False -> {
-          let turn = "approval-" <> grant.turn_id
-          let reviewer =
-            identity.Grant(
-              ..grant,
-              agent: "approval",
-              tools: [],
-              claim_number: 0,
-            )
+          use context, billed <- with_budget(context, grant)
+          let turn = case billed == grant.turn_id {
+            True -> "approval-" <> grant.turn_id
+            False -> billed
+          }
           case
             models.complete(
-              models.guarded_meter(
+              model_meter.approver(
                 context.database,
-                fn(_) { Ok(Nil) },
-                claimed_meter.payers(_, grant.session_id),
-                None,
-                model_record.admitted(_, reviewer),
-                model_record.refused(context.database, reviewer, _),
-                fn(reason) {
-                  wisp.log_warning(
-                    "hold of " <> turn <> " not returned: " <> reason,
-                  )
-                },
+                grant,
+                billed,
+                context.answer_route,
               ),
               context.answers,
               provider,
@@ -266,6 +257,35 @@ fn allows(
               )
               Verdict(False)
             }
+          }
+        }
+      }
+  }
+}
+
+fn with_budget(
+  context: Context,
+  grant: identity.Grant,
+  next: fn(Context, String) -> Verdict,
+) -> Verdict {
+  case split_guard.ancestry(context, grant.session_id, grant.turn_id) {
+    Error(failure) -> {
+      split_guard.log(failure)
+      NotKnownYet
+    }
+    Ok(#(edges, billed)) ->
+      case list.last(edges) {
+        Error(Nil) -> next(context, billed)
+        Ok(root) -> {
+          // The reviewer keeps its route; the original lead sets the shared
+          // ceilings and the price of the room left for the answer.
+          let selected =
+            split_guard.lead_model(context, root)
+            |> result.map(option.then(_, model_choice.scoped(context, _)))
+          case selected {
+            Ok(Some(lead)) -> next(split_guard.budget(context, lead), billed)
+            Ok(None) -> Verdict(False)
+            Error(_) -> NotKnownYet
           }
         }
       }

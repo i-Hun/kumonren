@@ -8,6 +8,43 @@ import gleam/dynamic/decode
 import gleam/option.{type Option}
 import pog
 
+/// A row you get from running the `hold_payer` query
+/// defined in `./src/api_keys/read_keys/sql/hold_payer.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type HoldPayerRow {
+  HoldPayerRow(id: String)
+}
+
+/// Prevent key revocation or removal of the session's payer through the decision.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn hold_payer(
+  db: pog.Connection,
+  s_ession_id: String,
+) -> Result(pog.Returned(HoldPayerRow), pog.QueryError) {
+  let decoder = {
+    use id <- decode.field(0, decode.string)
+    decode.success(HoldPayerRow(id:))
+  }
+
+  "-- Prevent key revocation or removal of the session's payer through the decision.
+select k.id
+from api_keys.session s
+join api_keys.program_key k on k.id = s.key_id
+where s.session_id = $1
+for share of s, k nowait;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(s_ession_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `ids_of_owner` query
 /// defined in `./src/api_keys/read_keys/sql/ids_of_owner.sql`.
 ///

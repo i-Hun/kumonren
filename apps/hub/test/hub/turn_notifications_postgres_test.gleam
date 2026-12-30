@@ -13,6 +13,7 @@ import gleam/option.{None, Some}
 import hub/support
 import hub/turn_listener
 import pog
+import session_sandboxes
 import sessions
 
 type Hints {
@@ -179,7 +180,7 @@ pub fn finishing_an_operation_releases_the_next_turn_on_its_disk_test() -> Nil {
     == Ok(sessions.Opened(turn))
   assert take() == Ok(sessions.Claimed(turn, session, "task", 1, name))
   let operation = crypto.strong_random_bytes(16) |> bit_array.base16_encode
-  assert sessions.sandbox_operations.admit(
+  assert session_sandboxes.admit(
       database,
       operation,
       name,
@@ -196,7 +197,7 @@ pub fn finishing_an_operation_releases_the_next_turn_on_its_disk_test() -> Nil {
   assert sessions.fail_turn(turns, turn, 1, "failed") == Ok(sessions.TurnFailed)
   heard(hints.work)
   assert take() == Ok(sessions.NothingToClaim)
-  assert sessions.sandbox_operations.finish(database, operation)
+  assert session_sandboxes.finish(database, operation)
     == Ok(sessions.operation_changed)
   heard(hints.work)
   let assert Ok(sessions.Claimed(next, owner, "retry", 1, disk)) = take()

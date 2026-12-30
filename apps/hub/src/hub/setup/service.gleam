@@ -42,6 +42,10 @@ fn backed_by(
       })
       |> result.replace_error(flow.StoreDown)
     },
+    store: fn(values) {
+      installation.save(database, seals, replaced: [], values:)
+      |> result.replace_error(flow.StoreDown)
+    },
     store_checked: fn(revision, replaced, values) {
       installation.save_if_current(
         database,

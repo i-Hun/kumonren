@@ -11,7 +11,6 @@ import gleam/dict
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
-import gleam/string
 import memory/domain
 import memory/ports
 import memory/sql
@@ -120,7 +119,7 @@ fn standing(
   |> result.map_error(rights_error)
 }
 
-fn rights_error(refusal: rights.Refusal) -> ports.StoreError {
+pub fn rights_error(refusal: rights.Refusal) -> ports.StoreError {
   case refusal {
     rights.NotFound | rights.Denied | rights.Invalid(_) -> not_found()
     rights.TryAgain -> no_answer()
@@ -177,15 +176,6 @@ pub fn lock_own(
   }
 }
 
-/// In the transaction of the change: `update_index` will bring the entry of this
-/// record in the index up to date.
-pub fn mark_changed(
-  transaction: pog.Connection,
-  record_id: String,
-) -> Result(Nil, ports.StoreError) {
-  query(sql.mark_changed(transaction, record_id)) |> result.replace(Nil)
-}
-
 /// The scope of a row. The table allows either a person or a team.
 pub fn owner(
   person: option.Option(String),
@@ -195,34 +185,6 @@ pub fn owner(
     Some(person), None -> Ok(domain.Personal(person))
     None, Some("team/" <> name) -> Ok(domain.Team(name))
     _, _ -> Error(ports.StoreDefect(detail: "record without one owner"))
-  }
-}
-
-/// The scopes whose records the person may read at this moment.
-pub fn scopes(
-  database: pog.Connection,
-  person: String,
-  where: domain.Where,
-) -> Result(List(String), ports.StoreError) {
-  case where {
-    domain.InTeam(name:) ->
-      require_member(database, person, name)
-      |> result.replace([domain.scope(domain.Team(name))])
-    domain.Everywhere -> {
-      use _ <- result.try(require_person(database, person))
-      use scopes <- result.map(
-        rights.scopes(
-          rights.in_transaction(database),
-          person:,
-          action: rights.Use,
-        )
-        |> result.map_error(rights_error),
-      )
-      [
-        domain.scope(domain.Personal(person)),
-        ..list.filter(scopes, string.starts_with(_, "team/"))
-      ]
-    }
   }
 }
 

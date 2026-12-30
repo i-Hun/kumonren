@@ -5,7 +5,6 @@ import gleam/result
 import pog
 import storage
 import triggers/receive/handler as receiving
-import triggers/receive/postgres as receive_postgres
 
 /// An event that another program sent to a trigger.
 pub type Event =
@@ -51,7 +50,7 @@ pub fn receive(
   now now: Int,
 ) -> Result(Received, NotReceived) {
   use tx <- storage.transaction(database, on_failure: NotTaken)
-  receiving.handle(receive_postgres.store(tx), master, event, now:)
+  receiving.handle(tx, master, event, now:)
   |> result.map(fn(received) {
     case received {
       receiving.Accepted -> Accepted

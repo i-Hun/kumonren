@@ -7,7 +7,7 @@ import delegation
 import gleam/bool
 import gleam/dict
 import gleam/result
-import hub/consultation.{type Hop}
+import hub/consultation.{type Hop, type Selection}
 import hub/context.{type Context}
 import hub/purpose
 import hub/reply
@@ -19,17 +19,19 @@ import storage
 import wisp.{type Response}
 
 pub type Step {
-  Asking(choice: purpose.Choice)
+  Asking
   Answering
 }
 
 type Failure {
   Stored(storage.Failure)
   Claim(sessions.Refusal)
+  AccessLost
   Quarantined
   Retired
   OtherQuestion
   TooLate
+  AdvisorChanged
 }
 
 /// Both receipt and publication lock the target before the parent's claim.
@@ -39,6 +41,7 @@ pub fn run(
   hop: Hop,
   id: String,
   digest: String,
+  selection: Selection,
   step: Step,
   denied: String,
   next: fn() -> Response,
@@ -66,15 +69,35 @@ pub fn run(
       )
       |> result.map_error(Claim),
     )
+    use <- bool.guard(
+      step == Answering
+        && !consultation.live_in_transaction(context, transaction, hop),
+      Error(AccessLost),
+    )
+    use current <- result.try(
+      case step {
+        Asking -> consultation.current(transaction, hop.person, selection)
+        Answering ->
+          consultation.current_for_answer(transaction, hop.person, selection)
+      }
+      |> result.map_error(Claim),
+    )
+    use <- bool.guard(!current, Error(AdvisorChanged))
     use state <- result.try(case step {
-      Asking(choice) -> {
+      Asking -> {
+        let scope = "person/" <> hop.person
+        use pinned <- result.try(
+          consultation.freeze(transaction, scope, id, selection)
+          |> result.map_error(Claim),
+        )
+        use <- bool.guard(!pinned, Error(AdvisorChanged))
         use _ <- result.try(
           purpose.record(
             transaction,
-            "person/" <> hop.person,
-            "specialist",
+            scope,
+            consultation.kind(selection.mode),
             id,
-            choice,
+            selection.choice,
           )
           |> result.map_error(Claim),
         )
@@ -117,8 +140,10 @@ pub fn run(
   }
   case decision {
     Ok(Nil) -> next()
-    Error(Quarantined) | Error(Retired) -> send_reply.done(denied)
+    Error(AccessLost) | Error(Quarantined) | Error(Retired) ->
+      send_reply.done(denied)
     Error(OtherQuestion) -> reply.problem("idempotency_key_reused", 409)
+    Error(AdvisorChanged) -> send_reply.done(consultation.advisor_unavailable)
     Error(TooLate) -> send_reply.done("no answer: consultation deadline passed")
     Error(Claim(refusal)) -> reply.refuse(refusal)
     Error(Stored(failure)) -> {

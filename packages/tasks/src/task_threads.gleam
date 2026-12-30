@@ -15,9 +15,9 @@ import tasks/claim/handler as claim_handler
 import tasks/domain
 import tasks/end_attempt/handler
 import tasks/end_attempt/postgres as settlement
-import tasks/ports
 import tasks/postgres as shared
 import tasks/sql as cards
+import tasks/submission
 import tasks/thread/sql
 
 pub type Run {
@@ -43,7 +43,8 @@ pub fn recover(
   assignee: Option(String),
 ) -> Result(tasks.Lease, tasks.Refusal) {
   claim_handler.handle(
-    store,
+    store.connection,
+    store.journal,
     domain.ClaimRequest(
       board,
       task,
@@ -68,9 +69,22 @@ pub fn finish(
 ) -> Result(tasks.Outcome, tasks.Refusal) {
   let attempt = domain.Attempt(run.board, run.task, claim_no)
   let reply =
-    ports.Reply(run.claim_no, run.session_id, run.turn_id, run.starter, text)
-  let submission = ports.Submission(result, Some(reply))
-  handler.handle(store, attempt, domain.Finished, Some(submission))
+    submission.Reply(
+      run.claim_no,
+      run.session_id,
+      run.turn_id,
+      run.starter,
+      text,
+    )
+  let submitted = submission.Submission(result, Some(reply))
+  handler.handle(
+    store.connection,
+    store.journal,
+    store.tell,
+    attempt,
+    domain.Finished,
+    Some(submitted),
+  )
   |> tasks.answered(tasks.outcome)
 }
 
@@ -138,16 +152,20 @@ pub fn cycle(
   }
 }
 
-/// The caller holds the session and proved the previous turn stopped. Fence
-/// even a concurrent settlement by taking a fresh claim on the same card.
-/// Validate the whole chain before transferring the exact old binding; the
-/// caller's transaction rolls back the claim as well on refusal.
+pub type ResumeKind {
+  StoppedAttempt
+  CompletedAttempt
+}
+
+/// With the ended session locked, take a fresh claim and transfer the exact
+/// old binding. On refusal, the caller rolls back the entire transaction.
 pub fn resume(
   tx: pog.Connection,
   previous: Run,
   next: String,
   seconds: Int,
   read: List(String),
+  kind: ResumeKind,
 ) -> Result(Run, tasks.Refusal) {
   let Run(board, task, origin, session, turn, starter) = previous
   use #(card, current) <- result.try(
@@ -169,8 +187,14 @@ pub fn resume(
   // A board pass may already have released the card. An expired lease is
   // closed by claim itself, including one that expires while we hold the lock.
   use _ <- result.try(case current.status {
-    domain.Ready -> Ok(Nil)
-    domain.Running ->
+    domain.Done if kind == CompletedAttempt -> {
+      use reopened <- result.try(
+        checked(sql.reopen_done(tx, board, task, session, turn, starter)),
+      )
+      bool.guard(reopened.count != 1, Error(tasks.StaleClaim), fn() { Ok(Nil) })
+    }
+    domain.Ready if kind == StoppedAttempt -> Ok(Nil)
+    domain.Running if kind == StoppedAttempt ->
       tasks.release(store, board, task, current.claim_no)
       |> result.replace(Nil)
       |> result.try_recover(fn(refusal) {
@@ -180,6 +204,8 @@ pub fn resume(
         }
       })
     domain.Todo
+    | domain.Ready
+    | domain.Running
     | domain.Blocked
     | domain.Review
     | domain.Done
@@ -194,6 +220,20 @@ pub fn resume(
     seconds,
     card.assignee,
   ))
+  use _ <- result.try(case kind {
+    StoppedAttempt -> Ok(Nil)
+    CompletedAttempt -> {
+      use kept <- result.try(
+        checked(sql.keep_resume_model(
+          tx,
+          task,
+          current.claim_no,
+          lease.claim_no,
+        )),
+      )
+      bool.guard(kept.count != 1, Error(tasks.StaleClaim), fn() { Ok(Nil) })
+    }
+  })
   let attempt = domain.Attempt(board, task, lease.claim_no)
   use bound <- result.try(
     settlement.binding(tx, attempt, origin, starter)

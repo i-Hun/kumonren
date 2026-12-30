@@ -61,6 +61,7 @@ fn fixture(events: process.Subject(String)) -> flow.Setup {
   flow.Setup(
     environment: setup_support.settings(),
     load: fn() { Ok(flow.Stored(dict.new(), 5, 5)) },
+    store: fn(_) { panic as "not an unconditional save" },
     store_checked: fn(_, _, _) {
       process.send(events, "store")
       Ok(6)

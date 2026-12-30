@@ -1,41 +1,37 @@
-//// Behaviour of the read slice with a fake store.
+//// Reads by number and by label return complete version metadata.
 
 import gleam/list
 import registry
-import registry/domain
-import registry/fake
-import registry/ports
+import registry/database
 
 fn read(
   store: registry.Store,
+  record: registry.Record,
   selector: registry.Selector,
 ) -> Result(#(registry.Version, String), registry.Refusal) {
-  registry.read_version(
-    store,
-    scopes: fake.scopes,
-    record: fake.record,
-    selector:,
-  )
+  registry.read_version(store, scopes: [record.scope], record:, selector:)
 }
 
 pub fn a_version_comes_with_its_text_test() -> Nil {
-  use #(selector, expected) <- list.each([
-    #(registry.Numbered(3), domain.Numbered(3)),
-    #(registry.Labelled("production"), domain.Labelled("production")),
+  use database <- database.with_db
+  let store = registry.postgres(database)
+  let record = database.fresh()
+  database.publish(store, record, 1, "a")
+  database.publish(store, record, 2, "b")
+  database.publish(store, record, 3, "text")
+  let assert Ok(registry.Done) = database.move(store, record, 3, 0, "ann")
+  let assert Ok(registry.Done) = database.start(store, record, 4, "d")
+  let assert [_, _, stored, _] = database.history(store, record).versions
+  use selector <- list.each([
+    registry.Numbered(3),
+    registry.Labelled("production"),
   ])
-  let stored = fake.stored(3, domain.Published, "text")
-  let store =
-    ports.Store(..fake.unreachable(), read_version: fn(target, selector) {
-      assert fake.is_record(target)
-      assert selector == expected
-      Ok(#(stored, "text"))
-    })
-  assert read(store, selector)
+  assert read(store, record, selector)
     == Ok(#(
       registry.Version(
         number: 3,
         state: registry.Published,
-        sha256: stored.sha256,
+        sha256: database.digest("text"),
         author: "ann",
         changed_by: "bob",
         changed_at: stored.changed_at,
@@ -45,15 +41,10 @@ pub fn a_version_comes_with_its_text_test() -> Nil {
 }
 
 pub fn invalid_input_never_reaches_the_store_test() -> Nil {
-  assert read(fake.unreachable(), registry.Numbered(0))
+  let store = database.unstarted_store()
+  let record = database.fresh()
+  assert read(store, record, registry.Numbered(0))
     == Error(registry.Invalid("version"))
-  assert read(fake.unreachable(), registry.Labelled(""))
+  assert read(store, record, registry.Labelled(""))
     == Error(registry.Invalid("label"))
-}
-
-pub fn store_errors_stay_typed_test() -> Nil {
-  use #(error, refusal) <- list.each(fake.errors())
-  let store =
-    ports.Store(..fake.unreachable(), read_version: fn(_, _) { Error(error) })
-  assert read(store, registry.Numbered(1)) == Error(refusal)
 }

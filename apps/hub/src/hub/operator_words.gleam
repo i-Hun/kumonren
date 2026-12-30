@@ -2,6 +2,7 @@
 
 import gleam/int
 import gleam/string
+import hub/agent_distribution/words as distribution_words
 import hub/erase
 import hub/first_administrator
 import hub/kept_objects
@@ -23,7 +24,9 @@ pub const usage =
   <> " | settle REQUEST_ID MODEL INPUT_TOKENS OUTPUT_TOKENS COST_MICRO | audit [AFTER_ID]"
   <> " | sandboxes | objects | bucket | maintenance | rights-now | restored RIGHTS_FILE | restored --without-rights"
   <> " | rebuild-memory-index | import FILE | import-hermes PERSON_ID FILE"
-  <> " | pin-change PERSON TASK FILE | setting NAME"
+  <> " | agent-distribution preview PERSON_ID URL COMMIT --reviewed SHA256 | agent-distribution apply PERSON_ID URL COMMIT --approve TOKEN"
+  <> " | pin-change PERSON TASK FILE"
+  <> " | settings NAME..."
 
 /// How an offline replay ended.
 pub fn replayed(outcome: run.Outcome) -> String {
@@ -62,6 +65,7 @@ pub fn failure_to_string(failure: operator.Failure) -> String {
     operator.RunsNotRead(failure) -> string.inspect(failure)
     operator.RestoreFailed(failure) -> restore.failure_to_string(failure)
     operator.ImportFailed(failure) -> platform_import.failure_to_string(failure)
+    operator.DistributionFailed(failure) -> distribution_words.message(failure)
     operator.FileNotRead(path, reason) ->
       path <> ": " <> simplifile.describe_error(reason)
     operator.ChangeNotPinned(task_changes.Conflict) ->

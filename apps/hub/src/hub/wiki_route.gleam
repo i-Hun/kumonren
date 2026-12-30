@@ -119,6 +119,7 @@ fn sessions_down(reason: sessions.Refusal) -> storage.Failure {
     | sessions.RequestKeyReused
     | sessions.ModelNotSelected
     | sessions.OtherModel
+    | sessions.OtherAgent
     | sessions.ModelUnavailable
     | sessions.AgentQuarantined
     | sessions.TurnIdReused

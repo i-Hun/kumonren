@@ -4,29 +4,30 @@
 import gleam/int
 import gleam/list
 import gleam/result
-import objects/ports.{type Strays, Strays}
+import objects/ports.{type Failure}
 import objects/store
 import objects/sweep/sql
 import pog
 import storage
 
-pub fn strays(database: pog.Connection, older_than_seconds: Int) -> Strays {
-  Strays(
-    doom: fn() {
-      use found <- result.map(
-        store.query(
-          storage.write(database, sql.doom_strays(
-            _,
-            int.to_float(older_than_seconds),
-          )),
-        ),
-      )
-      use row <- list.map(found.rows)
-      row.name
-    },
-    forget: fn(name) {
-      store.query(storage.write(database, sql.forget_stray(_, name)))
-      |> result.replace(Nil)
-    },
+/// Names a batch of due strays. From now on no record can take these.
+pub fn doom(
+  database: pog.Connection,
+  older_than_seconds: Int,
+) -> Result(List(String), Failure) {
+  use found <- result.map(
+    store.query(
+      storage.write(database, sql.doom_strays(
+        _,
+        int.to_float(older_than_seconds),
+      )),
+    ),
   )
+  use row <- list.map(found.rows)
+  row.name
+}
+
+pub fn forget(database: pog.Connection, name: String) -> Result(Nil, Failure) {
+  store.query(storage.write(database, sql.forget_stray(_, name)))
+  |> result.replace(Nil)
 }

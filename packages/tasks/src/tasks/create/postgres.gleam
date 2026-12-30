@@ -7,7 +7,8 @@ import gleam/result
 import pog
 import tasks/create/sql
 import tasks/domain
-import tasks/ports
+import tasks/failure
+import tasks/persistence
 import tasks/postgres as shared
 import tasks/priority
 
@@ -15,9 +16,9 @@ import tasks/priority
 /// and the commit of the child.
 pub fn create(
   database: pog.Connection,
-  journal: shared.Journal,
+  journal: persistence.Journal,
   task: domain.NewTask,
-) -> Result(domain.Step, ports.StoreError) {
+) -> Result(domain.Step, failure.Error) {
   use transaction <- shared.transaction(database)
   use _ <- result.try(shared.lock_board(transaction, task.board_id))
   use inserted <- result.try(
@@ -49,14 +50,14 @@ pub fn create(
       ))
       step
     }
-    _ -> Error(ports.StoreDefect(detail: "expected at most one new task"))
+    _ -> Error(failure.Defect(detail: "expected at most one new task"))
   }
 }
 
 fn place(
   transaction: pog.Connection,
   task: domain.NewTask,
-) -> Result(domain.Step, ports.StoreError) {
+) -> Result(domain.Step, failure.Error) {
   use returned <- result.try(
     shared.query(sql.count_tasks(transaction, task.board_id, task.parents)),
   )
@@ -78,7 +79,7 @@ fn place(
       ))
       domain.Apply
     }
-    _ -> Error(ports.Refused(domain.UnknownTask))
+    _ -> Error(failure.Refused(domain.UnknownTask))
   }
 }
 
@@ -86,8 +87,8 @@ fn place(
 fn replay(
   transaction: pog.Connection,
   task: domain.NewTask,
-) -> Result(domain.Step, ports.StoreError) {
-  let reused = ports.Refused(domain.IdReused)
+) -> Result(domain.Step, failure.Error) {
+  let reused = failure.Refused(domain.IdReused)
   case shared.read(transaction, task.board_id, task.task_id) {
     Ok(#(row, _)) -> {
       let same_text = case row.created_text_digest {
@@ -109,15 +110,15 @@ fn replay(
     }
     Error(error) ->
       case error {
-        ports.Refused(domain.UnknownTask) -> Error(reused)
-        ports.Refused(domain.Invalid(..))
-        | ports.Refused(domain.IdReused)
-        | ports.Refused(domain.NotAllowed)
-        | ports.Refused(domain.Cycle)
-        | ports.Refused(domain.StaleClaim)
-        | ports.Refused(domain.ClaimKeyReused)
-        | ports.StoreUnavailable
-        | ports.StoreDefect(..) -> Error(error)
+        failure.Refused(domain.UnknownTask) -> Error(reused)
+        failure.Refused(domain.Invalid(..))
+        | failure.Refused(domain.IdReused)
+        | failure.Refused(domain.NotAllowed)
+        | failure.Refused(domain.Cycle)
+        | failure.Refused(domain.StaleClaim)
+        | failure.Refused(domain.ClaimKeyReused)
+        | failure.Unavailable
+        | failure.Defect(..) -> Error(error)
       }
   }
 }

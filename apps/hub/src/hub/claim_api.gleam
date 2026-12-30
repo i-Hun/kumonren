@@ -1,19 +1,16 @@
 //// Claim a turn with its answering agent and scoped engine token.
-////
-//// Build the grant outside any transaction, then fence delivery against Stop.
+//// Build the grant outside any transaction, then recheck admission and Stop.
 
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/access
-import hub/agent_chain
 import hub/agent_powers
 import hub/context.{type Context}
 import hub/goal_check
 import hub/mcp/tools_api
 import hub/memory_tools
-import hub/message_intake
 import hub/model_choice
 import hub/model_profile
 import hub/opening
@@ -22,8 +19,8 @@ import hub/personal_tools
 import hub/reply
 import hub/send
 import hub/shared_thread
+import hub/split_claim
 import hub/split_guard
-import hub/split_parts
 import hub/split_rights
 import hub/stalls
 import hub/task_reply
@@ -37,6 +34,7 @@ import identity
 import mcp_hub
 import models
 import rights.{type SessionRight}
+import session_sandboxes
 import sessions
 import wisp.{type Request, type Response}
 
@@ -99,7 +97,7 @@ pub fn claim(request: Request, context: Context) -> Response {
                 )
               {
                 Ok(written) ->
-                  as_part(
+                  split_claim.check(
                     context,
                     session_id,
                     right,
@@ -117,7 +115,12 @@ pub fn claim(request: Request, context: Context) -> Response {
                           written,
                         )
                       case
-                        memory_tools.offered(context, session_id, right.team),
+                        memory_tools.offered(
+                          context,
+                          session_id,
+                          right,
+                          written,
+                        ),
                         wake_tool.offered(
                           context,
                           session_id,
@@ -172,37 +175,6 @@ pub fn claim(request: Request, context: Context) -> Response {
   }
 }
 
-/// An executor works only while its split is open, and never with more than the
-/// lead. `next` hears whether this turn may split.
-fn as_part(
-  context: Context,
-  session_id: String,
-  right: SessionRight,
-  turn_id: String,
-  written: Option(Answering),
-  give_up: fn(String) -> Response,
-  next: fn(Bool) -> Response,
-) -> Response {
-  let again = fn() { reply.problem("try_again", 503) }
-  case split_guard.split_of(context, session_id) {
-    Error(split_guard.Unread) -> again()
-    Ok(None) -> split_rights.offered(context, right, session_id, again, next)
-    Ok(Some(split)) -> {
-      let version = option.map(written, fn(answer) { answer.version })
-      case agent_chain.check(context, right, session_id, turn_id, version) {
-        Ok(_) -> next(False)
-        Error(agent_chain.Unknown) -> again()
-        Error(agent_chain.Denied) ->
-          case split_guard.may_work(context, split) {
-            Error(split_guard.Unread) -> again()
-            Ok(False) -> give_up(split_parts.over_code)
-            Ok(True) -> give_up("agent_not_available")
-          }
-      }
-    }
-  }
-}
-
 /// Another agent must not continue the journal of a turn.
 fn with_its_reports(
   context: Context,
@@ -217,8 +189,7 @@ fn with_its_reports(
   }
 }
 
-/// The person may not have this turn any more, so no engine gets it. The engine
-/// hears that there is nothing to do and asks for the next one.
+/// Settles an unclaimable turn so the engine can ask for the next one.
 fn give_up(
   context: Context,
   turn_id: String,
@@ -249,8 +220,7 @@ fn grant(
     [] -> #("personal", [])
     [_, ..] -> #("compare_reports", [mcp_hub.read_tool])
   }
-  // A replacement claim must preserve the paid route even before the
-  // provider reconnects. Check provider availability at dispatch instead.
+  // Keep the paid route in replacement claims; check the provider at dispatch.
   let personal_tools = case right.team, context.reports {
     None, [] -> [agent_powers.ask_agent, ..personal_tools]
     _, _ -> personal_tools
@@ -269,7 +239,6 @@ fn grant(
     claim_number,
     right,
   )
-  // A queued cycle acquires its task binding in goal_check, not at enqueue.
   use context <- model_choice.at_claim(context, session_id, turn_id, give_up(
     context,
     turn_id,
@@ -281,7 +250,7 @@ fn grant(
     context,
     turn_id,
     right.team,
-    other || sandbox_name == sessions.sandbox_operations.turn_name(turn_id),
+    other || sandbox_name == session_sandboxes.turn_name(turn_id),
     personal_tools,
   )
   let #(markers, offered) =
@@ -366,21 +335,12 @@ fn deliver(
   grant: identity.Grant,
   next: fn() -> Response,
 ) -> Response {
-  let admitted = case grant.written_agent {
-    None -> Ok(Nil)
-    Some(_) -> message_intake.admit_claim(context.database, grant)
-  }
-  case admitted {
-    Error(refusal) -> reply.refuse(refusal)
-    Ok(Nil) -> {
-      let fail = give_up(context, grant.turn_id, grant.claim_number, _)
-      case turn_access.split_is_open(context, grant) {
-        Ok(True) -> next()
-        Ok(False) -> fail("agent_not_available")
-        Error(_) -> reply.problem("try_again", 503)
-      }
-    }
-  }
+  split_claim.deliver(
+    context,
+    grant,
+    give_up(context, grant.turn_id, grant.claim_number, _),
+    next,
+  )
 }
 
 const controls = [agent_powers.split_task, agent_powers.control_executor]

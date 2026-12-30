@@ -31,19 +31,22 @@ pub fn add_trigger(
   arg_15: String,
   arg_16: List(String),
   arg_17: String,
+  arg_18: Bool,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- A new trigger. An empty text stands for none, and a time of 0 for no time.
 insert into triggers.trigger (
   id, person_id, team, name, prompt, conversation, cron, zone, next_at, next_wall,
-  check_kind, check_header, salt, script, only_field, only_values, report
+  check_kind, check_header, salt, script, only_field, only_values, report,
+  paused, definition_version
 )
 values (
   $1, $2, nullif($3, ''), $4, $5, nullif($6, ''), nullif($7, ''),
   nullif($8, ''), to_timestamp(nullif($9::bigint, 0)), nullif($10::bigint, 0),
   nullif($11, ''), nullif($12, ''), nullif($13, ''), nullif($14, ''),
-  nullif($15, ''), nullif($16::text[], '{}'), $17
+  nullif($15, ''), nullif($16::text[], '{}'), $17, $18::boolean,
+  case when $18 then 1 end
 )
 on conflict (id) do nothing;
 "
@@ -65,6 +68,7 @@ on conflict (id) do nothing;
   |> pog.parameter(pog.text(arg_15))
   |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_16))
   |> pog.parameter(pog.text(arg_17))
+  |> pog.parameter(pog.bool(arg_18))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -79,28 +83,31 @@ pub type CountTriggersRow {
   CountTriggersRow(count: Int)
 }
 
-/// Those that can still start: not removed, with a time to come or events.
+/// Those that can still start, excluding the schedule being replaced, if any.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub fn count_triggers(
   db: pog.Connection,
-  person_id: String,
+  t_person_id: String,
+  arg_2: String,
 ) -> Result(pog.Returned(CountTriggersRow), pog.QueryError) {
   let decoder = {
     use count <- decode.field(0, decode.int)
     decode.success(CountTriggersRow(count:))
   }
 
-  "-- Those that can still start: not removed, with a time to come or events.
+  "-- Those that can still start, excluding the schedule being replaced, if any.
 select count(*) as count
-from triggers.trigger
-where person_id = $1 and removed_at is null
-  and (next_at is not null or check_kind is not null);
+from triggers.trigger t left join triggers.conversation_loop l on l.trigger_id = t.id
+where t.person_id = $1 and t.removed_at is null and t.id is distinct from nullif($2, '')
+  and (t.next_at is not null or t.check_kind is not null
+    or (l.trigger_id is not null and l.terminal_reason is null));
 "
   |> pog.query
-  |> pog.parameter(pog.text(person_id))
+  |> pog.parameter(pog.text(t_person_id))
+  |> pog.parameter(pog.text(arg_2))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -115,7 +122,7 @@ pub type LockPersonRow {
   LockPersonRow(locked: Int)
 }
 
-/// One creation of a person at a time, so the limit holds.
+/// Serialize ordinary creation and distribution changes for this person.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -129,7 +136,7 @@ pub fn lock_person(
     decode.success(LockPersonRow(locked:))
   }
 
-  "-- One creation of a person at a time, so the limit holds.
+  "-- Serialize ordinary creation and distribution changes for this person.
 select 1 as locked
 from pg_advisory_xact_lock(hashtextextended('triggers.person/' || $1::text, 0));
 "

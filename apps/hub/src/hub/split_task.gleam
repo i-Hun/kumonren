@@ -13,10 +13,12 @@ import gleam/string
 import history
 import hub/agent_powers
 import hub/context.{type Context}
+import hub/executor_access
 import hub/executor_turn
 import hub/held_call.{type Call}
 import hub/reply
 import hub/send_reply
+import hub/split_admission
 import hub/split_parts.{type Found}
 import hub/split_rights.{type Lead}
 import hub/split_start
@@ -24,13 +26,11 @@ import hub/team_board/shared
 import hub/team_board/start
 import sessions
 import storage
-import usage
 import wisp.{type Response}
 
 const shape_text =
   "not split: provide parts with title, instructions and agent, integer wait_minutes and an optional boolean background"
 
-/// Why the call did not go on.
 type Stop {
   /// The model reads why nothing was split.
   Said(text: String)
@@ -40,7 +40,10 @@ type Stop {
 }
 
 pub fn run(context: Context, call: Call, denied: fn() -> Response) -> Response {
-  case split_rights.lead(context, call.grant) {
+  case
+    split_rights.lead(context, call.grant)
+    |> result.try(split_rights.may_create(context, _))
+  {
     Error(split_rights.Refused(_)) -> denied()
     Error(split_rights.Unknown) -> reply.problem("try_again", 503)
     Ok(lead) -> dispatch(context, call, lead)
@@ -75,7 +78,8 @@ fn go(context: Context, call: Call, lead: Lead) -> Result(Response, Stop) {
         Some(_) -> Error(refused(delegation.OtherSplit))
         None -> {
           use _ <- result.try(
-            list.try_each(works, check_agent(context, lead, _)),
+            split_admission.agents(context, lead, works)
+            |> result.map_error(fn(pair) { part_error(pair.0, pair.1) }),
           )
           create(context, call, lead, works, wait_minutes, digest, background)
         }
@@ -217,25 +221,11 @@ fn create(
       )
     }),
   )
-  // Fence every executor through persistence before locking the lead's
-  // session, turn and usage row. Starting tasks stays outside the transaction.
   let version = option.unwrap(call.grant.written_agent, "")
   use transaction <- storage.transaction(context.database, failed)
   use _ <- result.try(
-    split_rights.available(transaction, works, version)
-    |> result.map_error(fn(failure) { part_error(failure.0, failure.1) }),
-  )
-  use _ <- result.try(
-    sessions.lock_claim(
-      transaction,
-      call.grant.session_id,
-      call.grant.turn_id,
-      call.grant.claim_number,
-    )
-    |> result.map_error(ClaimRefused),
-  )
-  use _ <- result.try(
-    usage.lock_turn(transaction, call.grant.turn_id) |> result.map_error(failed),
+    split_admission.check(transaction, context, call.grant, lead, works)
+    |> result.map_error(admission_error),
   )
   use _ <- result.try(
     split_start.pin(transaction, shared.id(board), call.grant.model, parts)
@@ -260,6 +250,20 @@ fn create(
   |> result.map_error(refused)
 }
 
+fn admission_error(reason: split_admission.Failure) -> Stop {
+  case reason {
+    split_admission.PartDenied(work, stop) -> part_error(work, stop)
+    split_admission.Authority(reason) ->
+      case reason {
+        executor_access.Denied -> ClaimRefused(sessions.TurnStopped)
+        executor_access.Claim(refusal) -> ClaimRefused(refusal)
+        executor_access.Refused(detail) -> Said(detail)
+        executor_access.Unavailable ->
+          Later("delegation authority is not known")
+      }
+  }
+}
+
 fn instructions(work: Work) -> String {
   case work.role {
     "" -> work.instructions
@@ -269,13 +273,6 @@ fn instructions(work: Work) -> String {
       <> "\n\n"
       <> work.instructions
   }
-}
-
-fn check_agent(context: Context, lead: Lead, work: Work) -> Result(Nil, Stop) {
-  use <- bool.guard(work.agent == "", Ok(Nil))
-  split_rights.check(context, lead.right, lead.agent, work.agent)
-  |> result.replace(Nil)
-  |> result.map_error(part_error(work, _))
 }
 
 fn part_error(work: Work, stop: split_rights.Stop) -> Stop {
@@ -314,7 +311,9 @@ fn resume(
       use _ <- result.try(
         list.try_each(list.zip(seen, works), fn(entry) {
           case entry.0.turn {
-            None -> check_agent(context, lead, entry.1)
+            None ->
+              split_admission.agents(context, lead, [entry.1])
+              |> result.map_error(fn(pair) { part_error(pair.0, pair.1) })
             Some(_) -> Ok(Nil)
           }
         }),

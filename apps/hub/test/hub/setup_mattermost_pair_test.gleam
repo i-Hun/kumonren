@@ -45,6 +45,7 @@ pub fn a_missing_address_is_named_before_the_token_test() -> Nil {
     flow.Setup(
       environment: moved(),
       load: fn() { Ok(flow.Stored(dict.new(), 1, 1)) },
+      store: fn(_) { panic as "nothing is saved" },
       store_checked: fn(_, _, _) { panic as "nothing is saved" },
       probe: fn(_) { Ok(Nil) },
       probe_langfuse: fn(_) { panic as "not a Langfuse check" },

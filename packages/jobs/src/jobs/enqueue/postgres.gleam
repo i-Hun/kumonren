@@ -4,17 +4,12 @@ import ffi
 import gleam/result
 import jobs/domain.{type NewJob, type Stored, Added, AlreadyThere}
 import jobs/enqueue/sql
-import jobs/failure
-import jobs/ports.{type JobInserter, type StoreError, JobInserter}
+import jobs/failure.{type StoreError}
 import pog
 import storage
 
 /// The job is there only after the caller commits.
-pub fn inserter(transaction: pog.Connection) -> JobInserter {
-  JobInserter(insert: insert(transaction, _))
-}
-
-fn insert(
+pub fn insert(
   transaction: pog.Connection,
   job: NewJob,
 ) -> Result(Stored, StoreError) {
@@ -39,7 +34,7 @@ fn insert(
       )
       case found.rows {
         [row] -> Ok(AlreadyThere(row.payload))
-        _ -> Error(ports.StoreDefect("a taken key has no job"))
+        _ -> Error(failure.StoreDefect("a taken key has no job"))
       }
     }
   }

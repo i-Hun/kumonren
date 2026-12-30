@@ -10,6 +10,7 @@ pub const text =
   kumonren snapshot PROJECT            save a local tree and print its ID
   kumonren rollback PROJECT ID         restore it and keep the displaced tree
   kumonren chat [CONVERSATION]         line by line; latest, or new with --model
+  kumonren chat --tui [CONVERSATION]   full-screen chat and cards; requires a terminal
   kumonren send CONVERSATION TEXT      send a message and show the reply as it comes
   kumonren follow CONVERSATION         follow the latest message not cancelled
   kumonren show CONVERSATION           the whole conversation

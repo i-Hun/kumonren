@@ -8,7 +8,7 @@ select
   coalesce(sum(r.maximum_micro)
     filter (where r.state = 'sent'), 0)::bigint as unsettled_micro
 from usage.reservation r
-left join usage.share s on s.request_id = r.request_id
+left join usage.share s on s.request_id = r.request_id and s.account not like 'loop/%'
 left join usage.charge c on c.request_id = r.request_id
 where r.state in ('sent', 'settled')
 group by 1

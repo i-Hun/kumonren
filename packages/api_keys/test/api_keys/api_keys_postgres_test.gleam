@@ -108,6 +108,36 @@ pub fn a_repeat_gives_the_same_key_a_new_secret_test() -> Nil {
   Nil
 }
 
+pub fn the_caller_can_roll_back_a_new_key_test() -> Nil {
+  use database <- with_db
+  let person = fresh("p-")
+  let assert Error(pog.TransactionRolledBack(created)) =
+    pog.transaction(database, fn(transaction) {
+      let assert Ok(created) =
+        api_keys.create(
+          transaction,
+          owner: Person(person),
+          request_key: "r",
+          name: "Night",
+          team: None,
+          agent: None,
+          seconds: 60,
+        )
+      Error(created)
+    })
+  assert api_keys.find(database, key_id: created.id) == Ok(None)
+}
+
+pub fn a_key_create_reports_a_database_defect_test() -> Nil {
+  use database <- with_db
+  assert create(database, "", "r", "Night")
+    == Error(
+      api_keys.CreateTrouble(api_keys.Failed(
+        "constraint program_key_owner_check",
+      )),
+    )
+}
+
 pub fn a_key_ends_by_itself_test() -> Nil {
   use database <- with_db
   let person = fresh("p-")
@@ -264,7 +294,8 @@ pub fn an_owner_loses_every_key_at_once_test() -> Nil {
 pub fn keys_made_at_the_same_time_keep_the_limit_test() -> Nil {
   use database <- with_db
   let person = fresh("p-")
-  list.repeat(Nil, api_keys.owner_limit - 1)
+  let assert Ok(first) = create(database, person, "first", "Night")
+  list.repeat(Nil, api_keys.owner_limit - 2)
   |> list.each(fn(_) { created(database, person) })
   let answers = process.new_subject()
   list.repeat(Nil, 6)
@@ -281,6 +312,11 @@ pub fn keys_made_at_the_same_time_keep_the_limit_test() -> Nil {
     })
   assert list.count(got, result.is_ok) == 1
   assert list.count(got, fn(answer) { answer == Error(api_keys.TooMany) }) == 5
+  // Invalid input is still rejected before the limit. A repeat takes no room.
+  assert create(database, person, fresh("r-"), " ")
+    == Error(api_keys.InvalidName)
+  let assert Ok(repeated) = create(database, person, "first", "Night")
+  assert repeated.id == first.id
   // One that is gone makes room, and other people have their own.
   let assert Ok([listed, ..]) = api_keys.of_owners(database, [Person(person)])
   let assert Ok(_) = api_keys.revoke(database, key_id: listed.key.id)

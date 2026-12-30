@@ -154,5 +154,11 @@ fn fields(reader: Reader, record: memory.Record) -> List(#(String, Json)) {
     ),
     #("created_at", time(record.created_at)),
     #("updated_at", time(record.updated_at)),
+    ..case record.owner, record.agent {
+      memory.Personal(person), Some(agent) -> [
+        #("agent", json.string("person/" <> person <> "/" <> agent)),
+      ]
+      memory.Personal(_), None | memory.Team(_), _ -> []
+    }
   ]
 }

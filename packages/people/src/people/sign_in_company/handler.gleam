@@ -4,9 +4,11 @@ import gleam/bool
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import people/attempt.{type Attempt}
+import people/database
 import people/domain.{type Admission, type Person}
 import people/ports
 import people/secret.{type Secret}
+import people/session_store
 
 /// `person_id` is used only when the person is new.
 pub type Command {
@@ -38,7 +40,7 @@ pub type Refusal {
 /// The attempt is spent before the code is, so a repeated request never reaches
 /// the provider.
 pub fn prepare(
-  store: ports.Store,
+  store: database.Scope,
   provider: ports.Provider,
   secret: Secret,
   command: Command,
@@ -49,7 +51,8 @@ pub fn prepare(
     Error(NotYours),
   )
   use return <- result.try(
-    store.use_attempt(attempt.id(attempt)) |> result.map_error(Store),
+    session_store.use_attempt(store, attempt.id(attempt))
+    |> result.map_error(Store),
   )
   use <- bool.guard(return == ports.RepeatedReturn, Error(NotYours))
   use confirmed <- result.try(
@@ -61,7 +64,7 @@ pub fn prepare(
   // Everyone else locks a person first and their sessions second, so reap old
   // sessions before the transaction that writes this person starts.
   use _ <- result.map(
-    store.forget_expired_sessions() |> result.map_error(Store),
+    session_store.forget_expired_sessions(store) |> result.map_error(Store),
   )
   Prepared(
     person_id:,
@@ -74,7 +77,7 @@ pub fn prepare(
 }
 
 pub fn start(
-  store: ports.Store,
+  store: database.Scope,
   prepared: Prepared,
   admission: Admission,
 ) -> Result(Person, Refusal) {
@@ -82,7 +85,8 @@ pub fn start(
   let person =
     ports.NewPerson(id: person_id, issuer:, subject:, name:, admission:)
   use started <- result.try(
-    store.start_session(person, session) |> result.map_error(Store),
+    session_store.start_session(store, person, session)
+    |> result.map_error(Store),
   )
   case started {
     ports.Started(person:) -> Ok(person)

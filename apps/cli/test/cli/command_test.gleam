@@ -104,6 +104,25 @@ pub fn a_card_is_answered_by_its_id_and_digest_test() -> Nil {
     == Error(command.WrongArguments("approve"))
 }
 
+pub fn fullscreen_is_opt_in_and_is_only_for_chat_test() -> Nil {
+  assert command.parse(["chat", "orders", "--team", "ops"])
+    == Ok(command.Chat(Some("orders"), Some("ops"), None))
+  assert command.parse([
+      "chat",
+      "--tui",
+      "orders",
+      "--team",
+      "ops",
+      "--model",
+      "m",
+    ])
+    == Ok(command.Tui(Some("orders"), Some("ops"), Some("m")))
+  assert command.parse(["list", "--tui"])
+    == Error(command.WrongArguments("list"))
+  assert command.parse(["chat", "--", "--tui"])
+    == Ok(command.Chat(Some("--tui"), None, None))
+}
+
 pub fn an_editor_is_served_for_a_team_and_a_model_test() -> Nil {
   assert command.parse(["acp"]) == Ok(command.Acp(None, None))
   assert command.parse(["acp", "--team", "ops", "--model", "m"])

@@ -2,6 +2,9 @@
 
 import approvals/domain
 import approvals/ports
+import approvals/request/postgres
+import approvals/store.{type Store}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 
 /// The question as it came. `handle` checks it when there is somebody to ask.
@@ -19,23 +22,37 @@ pub type Command {
 
 /// Only `AlwaysAsk` stores something, so only then the input is checked.
 pub fn handle(
-  store: ports.Store,
+  store: Store,
   command: Command,
 ) -> Result(domain.Permission, ports.StoreError) {
-  case command.mode {
-    domain.AlwaysAllow -> Ok(domain.Allowed)
-    domain.AlwaysDeny -> Error(ports.Refused(domain.DeniedByMode))
-    domain.AlwaysAsk -> ask(store, command)
+  use prepared <- result.try(
+    prepare(command) |> result.map_error(ports.Refused),
+  )
+  case prepared {
+    None -> Ok(domain.Allowed)
+    Some(request) -> {
+      let written = case store {
+        store.Requesting(transaction) -> postgres.within(transaction, request)
+        store.Pooled(database)
+        | store.Deciding(database)
+        | store.Reviewing(database, _) -> postgres.request(database, request)
+      }
+      use _ <- result.map(written)
+      domain.Waiting(
+        action_digest: domain.digest(domain.requested_action(request)),
+      )
+    }
   }
 }
 
-fn ask(
-  store: ports.Store,
+pub fn prepare(
   command: Command,
-) -> Result(domain.Permission, ports.StoreError) {
-  use request <- result.try(checked(command) |> result.map_error(ports.Refused))
-  use _ <- result.map(store.request(request))
-  domain.Waiting(action_digest: domain.digest(domain.requested_action(request)))
+) -> Result(Option(domain.Request), domain.Refusal) {
+  case command.mode {
+    domain.AlwaysAllow -> Ok(None)
+    domain.AlwaysDeny -> Error(domain.DeniedByMode)
+    domain.AlwaysAsk -> checked(command) |> result.map(Some)
+  }
 }
 
 fn checked(command: Command) -> Result(domain.Request, domain.Refusal) {

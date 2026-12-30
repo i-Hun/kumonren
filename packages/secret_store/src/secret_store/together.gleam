@@ -1,7 +1,8 @@
 //// Several values that are used as one, such as the two halves of a key. Each
 //// secret is read once, so that its fields are of one revision. Of several
 //// secrets each is read again: a change meanwhile could pair an old value with
-//// a new one.
+//// a new one. A name in `apart` goes only with others of its own secret, so the
+//// first reading does for it.
 
 import gleam/dict.{type Dict}
 import gleam/list
@@ -20,6 +21,7 @@ pub type Refused(error) {
 
 /// `places` are `#(name, place)`; `parse` gives the path and the field of one.
 pub fn values(
+  apart: List(String),
   places: List(#(String, String)),
   parse: fn(String) -> Result(#(String, String), error),
   document: fn(String) -> Result(document, error),
@@ -32,7 +34,7 @@ pub fn values(
       |> result.map_error(Failed(named.0, _))
     }),
   )
-  let pass = fn() {
+  let pass = fn(wanted: List(Wanted)) {
     use #(_, values) <- result.map(
       list.try_fold(wanted, #(dict.new(), dict.new()), fn(so_far, one) {
         let #(documents, values) = so_far
@@ -52,12 +54,13 @@ pub fn values(
     )
     values
   }
-  use values <- result.try(pass())
-  case list.unique(list.map(wanted, fn(one) { one.path })) {
+  use values <- result.try(pass(wanted))
+  let joint = list.filter(wanted, fn(one) { !list.contains(apart, one.name) })
+  case list.unique(list.map(joint, fn(one) { one.path })) {
     [] | [_] -> Ok(values)
     _ -> {
-      use again <- result.try(pass())
-      case again == values {
+      use again <- result.try(pass(joint))
+      case dict.merge(values, again) == values {
         True -> Ok(values)
         False -> Error(Changed)
       }
