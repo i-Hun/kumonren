@@ -70,10 +70,6 @@ fn setup(
   flow.Setup(
     environment: setup_support.settings(),
     load: fn() { Ok(flow.Stored(dict.new(), 0, 0)) },
-    store: fn(values) {
-      process.send(saved, values)
-      Ok(1)
-    },
     store_checked: fn(_, _, values) {
       process.send(saved, values)
       Ok(1)

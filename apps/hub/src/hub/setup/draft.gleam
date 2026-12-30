@@ -56,18 +56,30 @@ pub const numbers = [
 ]
 
 /// `get` is what is in effect now.
-pub fn model(get: Get, wanted: Model) -> Result(Draft, Invalid) {
+pub fn model(
+  get: Get,
+  environment: Get,
+  stored: Dict(String, String),
+  wanted: Model,
+) -> Result(Draft, Invalid) {
   let current = fn(name, default) { option.unwrap(get(name), default) }
   use url <- result.try(filled(wanted.url, "KUMONREN_MODEL_URL"))
   use model <- result.try(filled(wanted.model, "KUMONREN_MODEL"))
-  // A stored key never goes to a new address.
-  use key <- result.try(case wanted.key {
-    Some(key) if key != "" -> Ok([#("KUMONREN_MODEL_KEY", key)])
-    _ ->
-      case get("KUMONREN_MODEL_URL") == Some(url) {
-        True -> Ok([])
-        False -> Error(Invalid("KUMONREN_MODEL_KEY"))
+  // A key that is not typed never goes to a new address. One of the
+  // environment goes only where the environment says, and no saved address
+  // stays beside it: both may change there.
+  use #(key, replaced) <- result.try(case wanted.key {
+    Some(key) if key != "" -> Ok(#([#("KUMONREN_MODEL_KEY", key)], []))
+    _ -> {
+      let same = get("KUMONREN_MODEL_URL") == Some(url)
+      let named =
+        option.map(environment("KUMONREN_MODEL_URL"), string.trim) == Some(url)
+      case same, dict.has_key(stored, "KUMONREN_MODEL_KEY") {
+        True, True -> Ok(#([], []))
+        True, False if named -> Ok(#([], ["KUMONREN_MODEL_URL"]))
+        _, _ -> Error(Invalid("KUMONREN_MODEL_KEY"))
       }
+    }
   })
   let numbers =
     list.map(numbers, fn(number) {
@@ -108,7 +120,10 @@ pub fn model(get: Get, wanted: Model) -> Result(Draft, Invalid) {
       key,
       numbers,
     ])
-  valid(get, values)
+  use draft <- result.map(valid(get, values))
+  let values =
+    list.filter(draft.values, fn(value) { !list.contains(replaced, value.0) })
+  Draft(..draft, values:, replaced:)
 }
 
 /// The names of the other chats are stored blank, so a chat of the environment
