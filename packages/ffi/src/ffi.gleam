@@ -408,11 +408,8 @@ fn http_failure(failure: http_messages.Failure) -> HttpFailure {
 }
 
 /// Standard input and output as a protocol of JSON lines needs them.
-pub fn ready_stdio_for_protocol() -> Nil {
-  stdio.ready_for_protocol()
-}
+pub const ready_stdio_for_protocol = stdio.ready_for_protocol
 
-/// Commands on another host over SSH, see `ffi/secure_shell`.
 pub const ssh_transport = secure_shell.transport
 
 /// The POSIX controlling terminal, independent of standard input and output.
@@ -421,6 +418,10 @@ pub type Terminal =
 
 pub type TerminalFailure =
   terminal.Failure
+
+pub const terminal_present = terminal.present
+
+pub const terminal_session = terminal.session
 
 pub const redirected_input = terminal.redirected_input
 

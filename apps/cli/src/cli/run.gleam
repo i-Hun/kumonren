@@ -15,6 +15,7 @@ import cli/machine
 import cli/setup_command
 import cli/sign_in
 import cli/submit
+import cli/tui
 import cli/view
 import cli/workspace
 import gleam/dynamic/decode.{type Decoder}
@@ -74,6 +75,19 @@ pub fn run(command: Command) -> exit.Code {
       use hub <- connected
       chat.run(hub, team, name, model)
     }
+    command.Tui(name, team, model) ->
+      case tui.available() {
+        False -> {
+          io.println_error(
+            "chat --tui requires a terminal for input and output.",
+          )
+          exit.Usage
+        }
+        True -> {
+          use hub <- connected
+          tui.run(hub, team, name, model)
+        }
+      }
     command.Watch(place, output) -> {
       use hub <- connected
       follow.turn(hub, place, follow.Latest, output)
