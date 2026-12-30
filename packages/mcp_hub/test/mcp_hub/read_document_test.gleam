@@ -1,132 +1,105 @@
-//// Behaviour of the read slice with a fake store. No database needed.
+//// Grants, validation, and document reads on PostgreSQL.
 
+import audit
+import gleam/list
 import gleam/string
+import mcp_hub
+import mcp_hub/add_document/sql as add_sql
 import mcp_hub/domain
-import mcp_hub/ports
-import mcp_hub/read_document/handler
+import mcp_hub/support
+import pog
+
+const body =
+  "{\"report_id\":\"R-1\",\"period\":{\"from\":\"2026-01-01\",\"to\":\"2026-01-02\"},\"unit\":\"store\",\"rows\":[],\"secret\":\"hidden\"}"
 
 const content =
-  "{\"report_id\":\"R-1\",\"period\":{},\"unit\":\"store\",\"rows\":[]}"
+  "{\"report_id\":\"R-1\",\"period\":{\"from\":\"2026-01-01\",\"to\":\"2026-01-02\"},\"unit\":\"store\",\"rows\":[]}"
 
-fn store_with(
-  read: fn(String, String) -> Result(ports.Read, ports.StoreError),
-) -> ports.DocumentStore {
-  ports.DocumentStore(
-    add: fn(_, _, _) { panic as "the read slice must not add" },
-    read: read,
-    documents_read_by: fn(_) {
-      panic as "the read slice must not list documents"
-    },
+fn read(
+  database: pog.Connection,
+  turn_id: String,
+  document: String,
+) -> Result(mcp_hub.Document, mcp_hub.Refusal) {
+  mcp_hub.read_document(
+    database,
+    turn_id:,
+    granted_tools: [mcp_hub.read_tool],
+    tool: mcp_hub.read_tool,
+    document:,
   )
 }
 
-/// A store that fails the test as soon as it is called.
-fn unreachable() -> ports.DocumentStore {
-  store_with(fn(_, _) { panic as "the store must not be called" })
-}
-
-fn answering(read: ports.Read) -> ports.DocumentStore {
-  store_with(fn(_, _) { Ok(read) })
-}
-
-fn fails(error: ports.StoreError) -> ports.DocumentStore {
-  store_with(fn(_, _) { Error(error) })
-}
-
-fn command(
-  tool: String,
-  granted_tools: List(String),
-  document: String,
-) -> handler.Command {
-  handler.Command(turn_id: "turn-1", granted_tools:, tool:, document:)
-}
-
-fn granted(tool: String) -> List(String) {
-  [tool]
-}
-
-fn found(name: String) -> ports.Read {
-  ports.Read(name: name, sha256: "sha-1", content: content)
-}
-
 pub fn a_granted_read_returns_the_content_test() -> Nil {
-  assert handler.handle(
-      answering(found("atlas-a")),
-      command(domain.read_tool, granted(domain.read_tool), "atlas-a"),
-    )
-    == Ok(handler.Document(name: "atlas-a", sha256: "sha-1", content: content))
+  use database <- support.with_database
+  let name = support.fresh_name()
+  let assert Ok(mcp_hub.Added(sha256:)) =
+    mcp_hub.add_document(database, name:, body:)
+  assert read(database, support.fresh_turn(), name)
+    == Ok(mcp_hub.Document(name:, sha256:, content:))
 }
 
 pub fn another_tool_is_denied_test() -> Nil {
+  let database = support.no_database()
+  let document = support.fresh_name()
   let denied = fn(tool: String, granted_tools: List(String)) {
-    let assert Error(handler.ToolDenied) =
-      handler.handle(unreachable(), command(tool, granted_tools, "atlas-a"))
-    Nil
+    assert mcp_hub.read_document(
+        database,
+        turn_id: "turn-1",
+        granted_tools:,
+        tool:,
+        document:,
+      )
+      == Error(mcp_hub.ToolDenied)
   }
-  denied("atlas.write", granted(domain.read_tool))
-  denied("atlas.read2", granted(domain.read_tool))
-  denied(domain.read_tool, [])
-  denied(domain.read_tool, ["atlas.write"])
-  denied("ATLAS.READ", granted(domain.read_tool))
+  denied("atlas.write", [mcp_hub.read_tool])
+  denied("atlas.read2", [mcp_hub.read_tool])
+  denied(mcp_hub.read_tool, [])
+  denied(mcp_hub.read_tool, ["atlas.write"])
+  denied("ATLAS.READ", [mcp_hub.read_tool])
 }
 
 pub fn an_invalid_turn_is_refused_test() -> Nil {
-  let refused = fn(turn_id: String) {
-    let store = store_with(fn(_, _) { panic as "the store must not be called" })
-    let assert Error(handler.InvalidTurnId) =
-      handler.handle(
-        store,
-        handler.Command(
-          turn_id:,
-          granted_tools: granted(domain.read_tool),
-          tool: domain.read_tool,
-          document: "atlas-a",
-        ),
-      )
-    Nil
-  }
-  refused("")
-  refused("a b")
-  refused("a/b")
-  refused("ж")
-  refused(string.repeat("a", 65))
+  let database = support.no_database()
+  list.each(["", "a b", "a/b", "ж", string.repeat("a", 65)], fn(turn_id) {
+    assert read(database, turn_id, "atlas-a") == Error(mcp_hub.InvalidTurnId)
+  })
 }
 
-pub fn unknown_or_invalid_names_are_unknown_test() -> Nil {
-  let store = unreachable()
-  let unknown = fn(name: String) {
-    let assert Error(handler.UnknownDocument) =
-      handler.handle(
-        store,
-        command(domain.read_tool, granted(domain.read_tool), name),
-      )
-    Nil
-  }
-  unknown("")
-  unknown(".hidden")
-  unknown("../key.hex")
-  unknown("/pair/a.json")
-  unknown("a b")
-  unknown(string.repeat("a", 129))
+pub fn invalid_names_are_unknown_without_a_database_test() -> Nil {
+  let database = support.no_database()
+  let names = [
+    "",
+    ".hidden",
+    "../key.hex",
+    "/pair/a.json",
+    "a b",
+    string.repeat("a", 129),
+  ]
+  list.each(names, fn(name) {
+    assert read(database, "turn-1", name) == Error(mcp_hub.UnknownDocument)
+  })
 }
 
 pub fn a_valid_but_unknown_name_is_unknown_test() -> Nil {
-  assert handler.handle(
-      answering(ports.Unknown),
-      command(domain.read_tool, granted(domain.read_tool), "reference.enc"),
-    )
-    == Error(handler.UnknownDocument)
-  assert handler.handle(
-      answering(ports.Unknown),
-      command(domain.read_tool, granted(domain.read_tool), "atlas-c.json"),
-    )
-    == Error(handler.UnknownDocument)
+  use database <- support.with_database
+  let turn = support.fresh_turn()
+  assert read(database, turn, "reference.enc") == Error(mcp_hub.UnknownDocument)
+  assert read(database, turn, "atlas-c.json") == Error(mcp_hub.UnknownDocument)
 }
 
-pub fn store_errors_stay_typed_test() -> Nil {
-  let command = command(domain.read_tool, granted(domain.read_tool), "atlas-a")
-  assert handler.handle(fails(ports.StoreUnavailable), command)
-    == Error(handler.TryAgain)
-  assert handler.handle(fails(ports.StoreDefect("x")), command)
-    == Error(handler.Failed("x"))
+pub fn an_unavailable_database_can_be_retried_test() -> Nil {
+  use database <- support.with_unavailable_database
+  assert read(database, "turn-1", "atlas-a") == Error(mcp_hub.TryAgain)
+}
+
+pub fn a_corrupt_stored_document_cannot_be_read_test() -> Nil {
+  use database <- support.with_database
+  let turn = support.fresh_turn()
+  let name = support.fresh_name()
+  let malformed = "not a report"
+  let assert Ok(_) =
+    add_sql.insert_document(database, name, domain.digest(malformed), malformed)
+  assert read(database, turn, name)
+    == Error(mcp_hub.Failed("document " <> name <> " does not parse"))
+  assert audit.events(database, turn) == Ok([])
 }

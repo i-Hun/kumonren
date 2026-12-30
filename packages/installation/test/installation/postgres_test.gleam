@@ -42,11 +42,26 @@ pub fn save_replace_and_apply_test() -> Nil {
     found
   }
   let first = save([], [#("KUMONREN_MODEL", "a"), #("KUMONREN_MODEL_KEY", "k")])
-  assert load().values
+  let before = load()
+  assert before.revision == first
+  assert before.values
     == dict.from_list([
       #("KUMONREN_MODEL", "a"),
       #("KUMONREN_MODEL_KEY", "k"),
     ])
+  let broken =
+    installation.seals(
+      seal: fn(_, _) { Error(installation.unsealable) },
+      open: fn(_, value) { Ok(value) },
+    )
+  assert installation.save(
+      database,
+      broken,
+      replaced: ["KUMONREN_MODEL"],
+      values: [#("KUMONREN_MODEL_KEY", "new")],
+    )
+    == Error(installation.NotSealed)
+  assert load() == before
   // A replaced name that gets no value is gone; others stay.
   let second = save(["KUMONREN_MODEL_KEY"], [#("KUMONREN_MODEL", "b")])
   assert second == first + 1
@@ -67,6 +82,7 @@ pub fn save_replace_and_apply_test() -> Nil {
       database,
       seals(),
       revision: second,
+      replaced: [],
       values: langfuse(value),
     )
   }
@@ -106,6 +122,7 @@ pub fn save_replace_and_apply_test() -> Nil {
       database,
       seals(),
       revision: third,
+      replaced: [],
       values: disabled,
     )
     == Ok(third + 1)

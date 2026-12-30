@@ -3,12 +3,13 @@
 
 import gleam/bool
 import gleam/list
+import gleam/option.{type Option}
 import gleam/result
+import gleam/string
 import pog
-import sessions/accept_message/handler
 import sessions/accept_message/sql
 import sessions/domain.{type Message, type Stored, Added, AlreadyThere}
-import sessions/ports.{type MessageStore, type StoreError, MessageStore}
+import sessions/ports.{type StoreError}
 import sessions/refusal.{type Refusal}
 import sessions/sql as shared
 import sessions/store
@@ -16,14 +17,15 @@ import sessions/values
 import storage
 
 /// Every message is stored in a transaction of its own.
-pub fn store(database: pog.Connection) -> MessageStore {
-  MessageStore(append: fn(message) {
-    use transaction <- storage.transaction(
-      database,
-      on_failure: store.store_error,
-    )
-    append(transaction, message, automated: False, next_only: False)
-  })
+pub fn accept(
+  database: pog.Connection,
+  message: Message,
+) -> Result(Stored, StoreError) {
+  use transaction <- storage.transaction(
+    database,
+    on_failure: store.store_error,
+  )
+  append(transaction, message, automated: False, next_only: False)
 }
 
 /// The target is fixed. Take the session lock before checking the turn and
@@ -35,6 +37,49 @@ pub fn notify_executor(
   key: String,
   text: String,
 ) -> Result(Nil, Refusal) {
+  notify(database, session_id, turn_id, key, text, option.None)
+}
+
+/// The caller holds both turn and session locks. False means either claim
+/// ended before the append. No message or receipt can advance on that path.
+pub fn notify_peer(
+  tx: pog.Connection,
+  session_id: String,
+  turn_id: String,
+  key: String,
+  text: String,
+  sender: #(String, Int),
+) -> Result(Bool, storage.Failure) {
+  case notify(tx, session_id, turn_id, key, text, option.Some(sender)) {
+    Ok(Nil) -> Ok(True)
+    Error(refusal.TurnFinished) -> Ok(False)
+    Error(refusal.TryAgain) -> Error(storage.Unavailable)
+    Error(refusal.StoreDefect(detail)) -> Error(storage.Defect(detail))
+    Error(refusal.Rejected(_)) as fault ->
+      Error(storage.Defect(string.inspect(fault)))
+    Error(refusal.RequestKeyReused) ->
+      Error(storage.Constraint("executor inbox request key reused"))
+    Error(refusal.UnknownMessage)
+    | Error(refusal.TurnIdReused)
+    | Error(refusal.UnknownTurn)
+    | Error(refusal.UnknownSession)
+    | Error(refusal.NotClaimed)
+    | Error(refusal.ClaimLost)
+    | Error(refusal.ClaimFinished)
+    | Error(refusal.TurnStopped)
+    | Error(refusal.StopNotRequested) ->
+      Error(storage.Defect("unexpected peer inbox refusal"))
+  }
+}
+
+fn notify(
+  database: pog.Connection,
+  session_id: String,
+  turn_id: String,
+  key: String,
+  text: String,
+  sender: Option(#(String, Int)),
+) -> Result(Nil, Refusal) {
   use _ <- result.try(
     domain.validate_message(session_id, key, text)
     |> result.map_error(refusal.Rejected),
@@ -43,12 +88,21 @@ pub fn notify_executor(
     !values.is_id(turn_id),
     Error(refusal.Rejected(domain.InvalidTurnId)),
   )
+  let #(sender_turn, sender_claim) = option.unwrap(sender, #("", 0))
+  use <- bool.guard(
+    option.is_some(sender) && !values.is_id(sender_turn),
+    Error(refusal.Rejected(domain.InvalidTurnId)),
+  )
+  use <- bool.guard(
+    option.is_some(sender) && sender_claim <= 0,
+    Error(refusal.Rejected(domain.InvalidClaimNumber)),
+  )
   use transaction <- storage.transaction(database, fn(error) {
-    handler.store_refusal(store.store_error(error))
+    refusal.message_store(store.store_error(error))
   })
   use parent <- result.try(
     store.query(shared.lock_session(transaction, session_id))
-    |> result.map_error(handler.store_refusal),
+    |> result.map_error(refusal.message_store),
   )
   use <- bool.guard(parent.rows == [], Error(refusal.TurnFinished))
   let request = executor_key(turn_id, key)
@@ -59,8 +113,10 @@ pub fn notify_executor(
       turn_id,
       request,
       text,
+      sender_turn,
+      sender_claim,
     ))
-    |> result.map_error(handler.store_refusal),
+    |> result.map_error(refusal.message_store),
   )
   case written.rows {
     [] -> Error(refusal.TurnFinished)

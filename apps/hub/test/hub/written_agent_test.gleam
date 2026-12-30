@@ -145,7 +145,7 @@ pub fn an_agent_has_only_what_it_names_test() -> Nil {
 pub fn an_agent_that_names_the_tools_of_the_hub_has_them_test() -> Nil {
   use hub <- tools_support.hub(Works)
   let name = support.fresh("a")
-  let named = "tools: [send, sandbox]\n"
+  let named = "tools: [send, sandbox, recall, remember]\n"
   agent_support.publish(hub.database, "company", name, 1, named, "Tell them.")
   let context = with_sandboxes(hub.context)
   let #(turn, claim) =
@@ -211,9 +211,8 @@ pub fn an_agent_can_name_every_tool_of_the_hub_test() -> Nil {
     })
   // A claim grants these by the conversation, not by the installation.
   let by_claim = [
-    agent_powers.sandbox,
-    agent_powers.ask_agent,
-    agent_powers.split_task,
+    agent_powers.sandbox, agent_powers.ask_agent, agent_powers.split_task,
+    "recall", "remember",
   ]
   assert list.sort(list.append(by_claim, others), string.compare)
     == list.sort(skill_hub.hub_tools, string.compare)

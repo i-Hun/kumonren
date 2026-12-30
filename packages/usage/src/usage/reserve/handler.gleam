@@ -1,8 +1,10 @@
 //// Slice: reserve money for one request before it is sent.
 
+import gleam/option.{None, Some}
 import gleam/result
 import usage/domain
-import usage/ports
+import usage/reserve/postgres
+import usage/store
 
 /// The most that a request may cost, and the limits that the hub sets for it.
 pub type Command {
@@ -23,9 +25,9 @@ pub type Command {
 
 /// The same request again is no error, whatever became of it since.
 pub fn handle(
-  store: ports.Store,
+  store: store.Store,
   command: Command,
-) -> Result(domain.Step, ports.StoreError) {
+) -> Result(domain.Step, store.StoreError) {
   use request <- result.try(
     domain.request(
       request_id: command.request_id,
@@ -40,7 +42,16 @@ pub fn handle(
       turn_request_limit: command.turn_request_limit,
       shares: command.shares,
     )
-    |> result.map_error(ports.Refused),
+    |> result.map_error(store.Refused),
   )
-  store.reserve(request)
+  case store.admission(store) {
+    Some(admission) ->
+      postgres.reserve_in(
+        admission.transaction,
+        admission.headroom,
+        request,
+        payer_headroom_micro: admission.payer_headroom_micro,
+      )
+    None -> postgres.reserve(store.database(store), request)
+  }
 }

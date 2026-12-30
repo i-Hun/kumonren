@@ -85,12 +85,7 @@ fn in_use(
   let label = working_scope.in_use
   case team {
     Some(scope) ->
-      skill_hub.find_skills(
-        skill_hub.owned_skill_list(store),
-        scopes: [scope],
-        label:,
-        words:,
-      )
+      skill_hub.find_owned_skills(store, scopes: [scope], label:, words:)
       |> result.map_error(Skill)
     None -> {
       use scopes <- result.try(skills.scopes(context, person.id, rights.Use))

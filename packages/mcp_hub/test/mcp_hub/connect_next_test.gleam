@@ -30,7 +30,7 @@ fn next(
 ) -> Result(option.Option(#(String, List(String))), storage.Failure) {
   let scopes = catalog_support.everything
   let found =
-    mcp_hub.person_keys.next(
+    mcp_hub.next_person_sign_in(
       store,
       keys,
       scopes,

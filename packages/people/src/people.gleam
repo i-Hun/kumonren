@@ -3,7 +3,6 @@
 //// Each request checks the session; permissions and turn tokens live elsewhere.
 
 import audit
-import gleam/erlang/process
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/otp/supervision.{type ChildSpecification}
@@ -11,16 +10,14 @@ import gleam/result
 import gleam/string
 import gleam/time/timestamp.{type Timestamp}
 import people/actor as person_actor
-import people/adapters
-import people/ask_provider/handler as ask_provider
 import people/attempt
-import people/background
 import people/check_person/handler as check_person
 import people/check_session/handler as check_session
+import people/database
 import people/disable_person/handler as disable_person
 import people/domain
 import people/expect_person/postgres as expected
-import people/grants/postgres as grants
+import people/grant_store
 import people/language/postgres as languages
 import people/list_people/handler as list_people
 import people/ports
@@ -28,6 +25,7 @@ import people/provider
 import people/refusal
 import people/resume_session/handler as resume_session
 import people/secret
+import people/session_store
 import people/sign_everyone_out/postgres as sign_everyone_out_postgres
 import people/sign_in_company/handler as sign_in_company
 import people/sign_in_local/handler as sign_in_local
@@ -87,9 +85,9 @@ pub type Refusal {
   Failed(detail: String)
 }
 
-/// Its functions are for this module; other packages only pass it on.
+/// The database used for people and sessions. Other packages only pass it on.
 pub type Store =
-  ports.Store
+  database.Scope
 
 /// Where people of a company sign in. Built by `provider` or `custom_provider`.
 pub type Provider =
@@ -120,10 +118,10 @@ pub type Settings {
 }
 
 /// People and sessions in the database of the hub.
-pub const postgres = adapters.postgres
+pub const postgres = database.postgres
 
 /// The people store inside the caller's open transaction.
-pub const in_transaction = adapters.in_transaction
+pub const in_transaction = database.in_transaction
 
 /// Loads provider settings and keys in the background; until then, sign-ins wait.
 pub fn supervised(settings: Settings) -> ChildSpecification(Nil) {
@@ -320,9 +318,7 @@ pub fn resume_session(
   use secret <- result.try(
     secret.from_text(cookie) |> result.replace_error(NotSignedIn),
   )
-  let wait = fn() { process.sleep(domain.wait_ms) }
-  let turns = domain.waits
-  resume_session.handle(store, provider, secret, wait, turns, unattended:)
+  resume_session.handle(store, provider, secret, unattended:)
   |> result.map(fn(person) {
     Visit(domain_person_to_public(person), form_key: form_key(cookie))
   })
@@ -353,20 +349,6 @@ pub fn sign_out(store: Store, cookie cookie: String) -> Result(Nil, Refusal) {
   }
 }
 
-/// Work for people whose browser is away. Its functions take the id of a person.
-pub fn background(store: Store, provider: Option(Provider)) -> Background {
-  use grant <- background.background(store, provider, refused, started)
-  case grant {
-    ports.Given -> Given
-    ports.Withdrawn -> Withdrawn
-    ports.Absent -> Absent
-  }
-}
-
-/// `background` tells what each function does.
-pub type Background =
-  background.Background(Start, Grant, Refusal)
-
 /// Whether new work may start. Only `MayStart` is a yes.
 pub type Start {
   MayStart
@@ -374,14 +356,6 @@ pub type Start {
   AskAgain
   /// The provider is silent.
   NoAnswer(detail: String)
-}
-
-fn started(start: ask_provider.Start) -> Start {
-  case start {
-    ask_provider.MayStart -> MayStart
-    ask_provider.AskAgain -> AskAgain
-    ask_provider.NoAnswer(detail:) -> NoAnswer(detail:)
-  }
 }
 
 /// Whether the hub may ask the provider about a person who is away.
@@ -393,9 +367,10 @@ pub type Grant {
   Absent
 }
 
-/// `may_go_on` without a question to the provider, for a transaction. An unknown,
-/// waiting or disabled person is a no. A person of a company needs the word of the
-/// provider from the last ten hours, and a refusal of the provider takes it away.
+/// Like `people_background.may_go_on` without a question to the provider, for
+/// a transaction. An unknown, waiting or disabled person is a no. A person of
+/// a company needs the provider's word from the last ten hours, and a refusal
+/// takes it away.
 /// An error is not a yes: ask again, and do nothing until then.
 pub fn is_active(
   store: Store,
@@ -410,12 +385,15 @@ pub fn lock_active(
   transaction: pog.Connection,
   person_id person_id: String,
 ) -> Result(Bool, Refusal) {
-  case grants.lock_person(transaction, person_id) {
+  case grant_store.lock_person(transaction, person_id) {
     Ok(True) -> is_active(in_transaction(transaction), person_id:)
     Ok(False) -> Ok(False)
     Error(reason) -> Error(store_refused(reason))
   }
 }
+
+/// Hold the same person row as `lock_active`, without waiting for a writer.
+pub const try_hold_person = grant_store.try_hold_person
 
 /// Only an explicit choice counts, never a browser default.
 pub fn language(
@@ -446,7 +424,7 @@ pub fn find_person(
   store: Store,
   person_id person_id: String,
 ) -> Result(Person, Refusal) {
-  case store.read_person(person_id) {
+  case session_store.read_person(store, person_id) {
     Ok(Some(known)) -> Ok(domain_person_to_public(known.person))
     Ok(None) -> Error(UnknownPerson)
     Error(error) -> Error(store_refused(error))

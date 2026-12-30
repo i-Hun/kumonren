@@ -1,24 +1,21 @@
 //// The tool `schedule` of a turn: the agent of a person lists, makes and
-//// removes their triggers that start at a time. A change waits for a yes where
-//// the level of the installation or the person asks, and in Limited mode where
-//// something from outside reached the conversation. Events are not made here:
-//// their secret would stay in the conversation.
+//// removes their triggers that start at a time. Creation always waits for a
+//// person's yes; removal follows the current autonomy settings. Events are
+//// not made here: their secret would stay in the conversation.
 
 import api_keys
 import audit
 import gleam/bool
-import gleam/dynamic/decode
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
-import gleam/time/calendar
 import gleam/time/timestamp
 import hub/access
 import hub/context.{type Context}
 import hub/gateway
-import hub/held_call.{type Allowed, type Call}
+import hub/held_call.{type Call}
 import hub/key_session
 import hub/memory_consent
 import hub/outside
@@ -26,6 +23,7 @@ import hub/person_calls
 import hub/record
 import hub/reply
 import hub/run_delivery
+import hub/schedule_input
 import hub/schedule_text
 import hub/send_reply
 import hub/trigger_body
@@ -34,13 +32,14 @@ import hub/unasked
 import person_autonomy.{Sched}
 import pog
 import storage
+import trigger_loops
 import triggers
 import wisp.{type Response}
 
 pub const tool = memory_consent.schedule_tool
 
 const shape_text =
-  "not done: the arguments must be an object with \"action\": \"list\", \"add\" or \"remove\", and the strings of that action"
+  "not done: the arguments must be an object with \"action\": \"list\", \"add\" or \"remove\", and the fields of that action"
 
 const hidden_text =
   "not done: the call holds invisible or direction-changing characters, and nobody could see what is kept"
@@ -53,21 +52,6 @@ type Done {
 type Failure {
   NotStored(storage.Failure)
   DecisionNotRecorded
-}
-
-type Wanted {
-  Wanted(
-    action: String,
-    id: Option(String),
-    name: Option(String),
-    prompt: Option(String),
-    at: Option(String),
-    cron: Option(String),
-    zone: Option(String),
-    here: Option(Bool),
-    script: Option(String),
-    report: Option(String),
-  )
 }
 
 /// Only the own agent of a person, in a conversation that no key of a program
@@ -95,12 +79,30 @@ pub fn offered(
 pub fn run(context: Context, call: Call) -> Response {
   use right <- turn_access.require_claim(context, call.grant)
   let person = right.person
-  case json.parse(call.arguments, arguments()) {
+  case json.parse(call.arguments, schedule_input.decoder()) {
     Error(_) -> send_reply.done(shape_text)
     Ok(wanted) ->
       case wanted.action, wanted.id {
-        "list", _ -> answer(context, listed(context, person))
-        "add", _ -> add(context, person, call, wanted)
+        "list", _ ->
+          answer(context, {
+            use listed <- result.map(
+              triggers.of_person(context.database, person)
+              |> result.map_error(NotStored),
+            )
+            Answered(schedule_text.lines(listed))
+          })
+        "add", _ -> {
+          let name = option.unwrap(wanted.name, "")
+          let prompt = option.unwrap(wanted.prompt, "")
+          case wanted.timing {
+            schedule_input.Loop(Error(schedule_input.InvalidLoop)) ->
+              refused("invalid_loop")
+            schedule_input.Loop(Ok(settings)) ->
+              add_loop(context, person, call, name, prompt, settings)
+            schedule_input.Timed(ordinary) ->
+              add(context, person, call, name, prompt, ordinary)
+          }
+        }
         "remove", Some(id) ->
           changed(context, person, call, fn(db) { remove(db, person, id) })
         _, _ -> send_reply.done(shape_text)
@@ -108,49 +110,8 @@ pub fn run(context: Context, call: Call) -> Response {
   }
 }
 
-fn arguments() -> decode.Decoder(Wanted) {
-  let text = fn(name, next) {
-    decode.optional_field(name, None, decode.optional(decode.string), next)
-  }
-  use action <- decode.field("action", decode.string)
-  use id <- text("id")
-  use name <- text("name")
-  use prompt <- text("prompt")
-  use at <- text("at")
-  use cron <- text("cron")
-  use zone <- text("zone")
-  use here <- decode.optional_field("here", None, decode.optional(decode.bool))
-  use script <- text("script")
-  use report <- text("report")
-  decode.success(Wanted(
-    action:,
-    id:,
-    name:,
-    prompt:,
-    at:,
-    cron:,
-    zone:,
-    here:,
-    script:,
-    report:,
-  ))
-}
-
 fn now() -> Int {
-  let #(seconds, _) =
-    timestamp.system_time() |> timestamp.to_unix_seconds_and_nanoseconds
-  seconds
-}
-
-fn listed(context: Context, person: String) -> Result(Done, Failure) {
-  use found <- result.map(
-    triggers.of_person(context.database, person) |> result.map_error(NotStored),
-  )
-  let at = timestamp.to_rfc3339(timestamp.system_time(), calendar.utc_offset)
-  Answered(
-    ["It is now " <> at <> ".", ..list.map(found, schedule_text.line)]
-    |> string.join("\n"),
-  )
+  timestamp.to_unix_seconds_and_nanoseconds(timestamp.system_time()).0
 }
 
 /// Nobody is asked about a schedule that cannot be kept.
@@ -158,14 +119,16 @@ fn add(
   context: Context,
   person: String,
   call: Call,
-  wanted: Wanted,
+  name: String,
+  prompt: String,
+  ordinary: schedule_input.Ordinary,
 ) -> Response {
-  let conversation = case wanted.here == Some(True) {
+  let conversation = case ordinary.here == Some(True) {
     True -> here(context, person, call.grant.session_id) |> result.map(Some)
     False -> Ok(None)
   }
-  let plan = trigger_body.plan(wanted.at, wanted.cron, wanted.zone, None)
-  let boxed = case wanted.script, access.sandbox(context) {
+  let plan = trigger_body.plan(ordinary.at, ordinary.cron, ordinary.zone, None)
+  let boxed = case ordinary.script, access.sandbox(context) {
     Some(_), None -> False
     Some(_), Some(_) | None, Some(_) | None, None -> True
   }
@@ -175,29 +138,81 @@ fn add(
     Ok(_), Error(trigger_body.NoPlan(code)) -> refused(code)
     Ok(conversation), Ok(plan) -> {
       use <- bool.lazy_guard(!boxed, fn() { refused("no_sandbox") })
-      let named = option.unwrap(wanted.report, "kept")
-      use report <- reporting(context, person, named)
+      use report <- reporting(
+        context,
+        person,
+        option.unwrap(ordinary.report, "kept"),
+      )
       let draft =
         triggers.draft(
           None,
-          option.unwrap(wanted.name, ""),
-          option.unwrap(wanted.prompt, ""),
+          name,
+          prompt,
           conversation,
           plan,
-          wanted.script,
+          ordinary.script,
           report,
         )
-      case triggers.check(context.database, draft, now: now()) {
-        Error(triggers.Invalid(invalid)) -> refused(triggers.code(invalid))
-        Error(triggers.TooMany) -> refused("too_many_triggers")
-        Error(triggers.NotStored(failure)) ->
-          answer(context, Error(NotStored(failure)))
-        Ok(Nil) ->
-          changed(context, person, call, fn(db) {
-            make(db, person, call, draft)
-          })
-      }
+      let checked = triggers.check(context.database, draft, now: now())
+      use db, id <- create_checked(context, person, call, checked)
+      triggers.create_as(db, id:, person_id: person, draft:, now: now())
     }
+  }
+}
+
+fn add_loop(
+  context: Context,
+  person: String,
+  call: Call,
+  name: String,
+  prompt: String,
+  settings: trigger_loops.Settings,
+) -> Response {
+  let session_id = call.grant.session_id
+  case here(context, person, session_id) {
+    Error(NotNamed) -> reply.problem("try_again", 503)
+    Ok(conversation) -> {
+      let checked =
+        trigger_loops.check(
+          context.database,
+          name:,
+          prompt:,
+          settings:,
+          now: now(),
+        )
+      use db, id <- create_checked(context, person, call, checked)
+      trigger_loops.create(
+        db,
+        id:,
+        person_id: person,
+        name:,
+        prompt:,
+        conversation:,
+        session_id:,
+        settings:,
+        now: now(),
+      )
+    }
+  }
+}
+
+fn create_checked(
+  context: Context,
+  person: String,
+  call: Call,
+  checked: Result(Nil, triggers.NotCreated),
+  create: fn(pog.Connection, String) -> Result(Bool, triggers.NotCreated),
+) -> Response {
+  case checked {
+    Error(triggers.Invalid(invalid)) -> refused(triggers.code(invalid))
+    Error(triggers.TooMany) -> refused("too_many_triggers")
+    Error(triggers.NotStored(failure)) ->
+      answer(context, Error(NotStored(failure)))
+    Ok(Nil) ->
+      with_approval(context, call, fn(db) {
+        let id = schedule_text.id(call.grant.turn_id, call.id)
+        created(person, id, create(db, id))
+      })
   }
 }
 
@@ -248,24 +263,15 @@ fn here(
   }
 }
 
-/// The turn and the call give the id, so the same call again adds nothing.
-fn make(
-  database: pog.Connection,
+fn created(
   person: String,
-  call: Call,
-  draft: triggers.Draft,
+  id: String,
+  outcome: Result(Bool, triggers.NotCreated),
 ) -> Result(Done, Failure) {
-  let id = schedule_text.id(call.grant.turn_id, call.id)
-  case
-    triggers.create_as(database, id:, person_id: person, draft:, now: now())
-  {
-    Ok(added) -> {
-      let text = "scheduled, id: " <> id
-      case added {
-        True -> Ok(Changed(text, entry(person, id, "trigger.create")))
-        False -> Ok(Answered(text))
-      }
-    }
+  case outcome {
+    Ok(True) ->
+      Ok(Changed("scheduled, id: " <> id, entry(person, id, "trigger.create")))
+    Ok(False) -> Ok(Answered("scheduled, id: " <> id))
     Error(triggers.Invalid(invalid)) ->
       Ok(Answered("not scheduled: " <> triggers.code(invalid)))
     Error(triggers.TooMany) -> Ok(Answered("not scheduled: too_many_triggers"))
@@ -288,13 +294,8 @@ fn remove(
 }
 
 fn entry(person: String, id: String, name: String) -> audit.Action {
-  record.action(
-    audit.Person(person),
-    None,
-    name,
-    "trigger/" <> id,
-    audit.Allowed,
-  )
+  let actor = audit.Person(person)
+  record.action(actor, None, name, "trigger/" <> id, audit.Allowed)
 }
 
 fn content(context: Context, done: Done) -> String {
@@ -365,24 +366,21 @@ fn changed(
             }
           })
       }
-    Ok(unasked.AskFirst) -> {
-      use allowed <- held_call.run(
-        context,
-        call,
-        view: held_call.view(call.arguments),
-      )
-      once_allowed(context, call, allowed, change)
-    }
+    Ok(unasked.AskFirst) -> with_approval(context, call, change)
   }
 }
 
 /// The yes is used up first, as for `send`.
-fn once_allowed(
+fn with_approval(
   context: Context,
   call: Call,
-  allowed: Allowed,
   change: fn(pog.Connection) -> Result(Done, Failure),
 ) -> Response {
+  use allowed <- held_call.run(
+    context,
+    call,
+    view: held_call.view(call.arguments),
+  )
   case held_call.begin(context, call, allowed) {
     Error(failure) -> held_call.not_begun(context, call, failure)
     Ok(Nil) ->

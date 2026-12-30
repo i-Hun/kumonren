@@ -23,15 +23,28 @@ pub fn inflate(
   gzip gzip: Bool,
   limit limit: Int,
 ) -> Result(BitArray, Failure) {
-  let stream = open()
-  use <- exception.defer(fn() { close(stream) })
   let window = case gzip {
     True -> 31
     False -> -15
   }
+  start(bytes, window, atom.create("cut"), limit)
+}
+
+pub fn single_gzip(bytes: BitArray, limit: Int) -> Result(BitArray, Failure) {
+  start(bytes, 31, atom.create("error"), limit)
+}
+
+fn start(
+  bytes: BitArray,
+  window: Int,
+  end_of_stream: Atom,
+  limit: Int,
+) -> Result(BitArray, Failure) {
+  let stream = open()
+  use <- exception.defer(fn() { close(stream) })
   let taken =
     exception.rescue(fn() {
-      inflate_init(stream, window)
+      inflate_init(stream, window, end_of_stream)
       take(stream, safe_inflate(stream, bytes), [], limit)
     })
   case taken {
@@ -69,7 +82,11 @@ fn open() -> Stream
 fn close(stream: Stream) -> Dynamic
 
 @external(erlang, "zlib", "inflateInit")
-fn inflate_init(stream: Stream, window_bits: Int) -> Dynamic
+fn inflate_init(
+  stream: Stream,
+  window_bits: Int,
+  end_of_stream: Atom,
+) -> Dynamic
 
 @external(erlang, "zlib", "inflateEnd")
 fn inflate_end(stream: Stream) -> Dynamic

@@ -1,35 +1,22 @@
 //// Public entry of the rights module. Other packages import only this file.
-////
-//// Who may do what, and where. A person is the id that sign-in gave them; the
-//// caller has checked that they are signed in and active, this module knows no
-//// names and no sessions. A scope is `personal/<person>`, `team/<name>` or
-//// `company`, the same text that the registry and the skills keep as owner.
+//// Callers authenticate active people. The registry and skills use the same
+//// scopes: `personal/<person>`, `team/<name>`, and `company`.
 ////
 //// | | own scope | lead | member | everyone in `company` |
 //// |---|---|---|---|---|
 //// | `Use` | yes | yes | yes | yes |
 //// | `Write` | yes | yes | yes | no |
 //// | `Publish` | yes | yes | no | no |
-////
-//// Everything that is not in the table is refused. The lead of `company` is an
-//// administrator: they create teams and may change the roles in every team, but
-//// that gives them no look into a team. An auditor of `company` reads how it is
-//// managed (`review`, `list_roles`) and has no other right from that.
-////
-//// A conversation belongs to the person who started it, and a role in a team
-//// opens none. People name their conversations, so a name that somebody else
-//// uses is as free as any other, and nobody learns that it is taken.
-//// Nothing is cached: every call reads the database, so a role that was taken
-//// away is gone for the next call. A step that already began is not undone.
-//// The types are repeated in `rights/domain`, because the slices need them and
-//// cannot import this file.
+//// All else is denied. The company lead creates teams and changes their roles,
+//// but cannot see into them; its auditor only reads how it is managed, and its
+//// operator also manages the technical side. Conversation names are private.
+//// Revocation counts from the next read on. Slices use `rights/domain` types.
 
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/time/timestamp.{type Timestamp}
 import pog
-import rights/adapters
 import rights/change_role/handler as change_role_handler
 import rights/check_right/handler as check_right_handler
 import rights/create_team/handler as create_team_handler
@@ -52,11 +39,11 @@ import rights/remove_person/handler as remove_person_handler
 import rights/require_administrator/handler as require_administrator_handler
 import rights/restore_roles/postgres as restore_roles
 import rights/shut_out/handler as shut_out_handler
+import rights/store as route
 import rights/team_profile/handler as team_profile
 import rights/team_profile/postgres as team_profile_postgres
 
-/// A role in a team, or in `company`, where a lead is an administrator. Only
-/// `company` has auditors, who read how it is managed, and operators.
+/// A role in a team, or in `company`, where a lead is an administrator.
 pub type Role {
   Member
   Lead
@@ -162,18 +149,18 @@ pub type Refusal {
   Failed(detail: String)
 }
 
-/// Its functions are for this module; other packages only pass it on.
+/// Other packages only pass it on.
 pub type Store =
-  ports.Store
+  route.Store
 
 /// The roles and the owners of conversations in the database of the hub.
 pub fn postgres(database: pog.Connection) -> Store {
-  adapters.postgres(database)
+  route.Pool(database)
 }
 
 /// The same store inside the transaction of the caller; roll back on `Error`.
 pub fn in_transaction(transaction: pog.Connection) -> Store {
-  adapters.in_transaction(transaction)
+  route.Within(transaction)
 }
 
 /// Only `Ok(Nil)` permits the step.
@@ -184,7 +171,7 @@ pub fn check(
   scope scope: String,
 ) -> Result(Nil, Refusal) {
   check_right_handler.handle(
-    store,
+    route.connection(store),
     check_right_handler.Command(
       person:,
       action: action_to_domain(action),
@@ -211,12 +198,15 @@ pub fn check_locked(
   }
 }
 
+/// Fail fast on the company lock when the caller already holds other locks.
+pub const try_hold_roles = shared.try_hold_roles
+
 /// `Ok(Nil)` for the lead of `company`, `Denied` for everybody else.
 pub fn require_administrator(
   store: Store,
   person person: String,
 ) -> Result(Nil, Refusal) {
-  require_administrator_handler.handle(store, person)
+  require_administrator_handler.handle(route.connection(store), person)
   |> result.map_error(refusal)
 }
 
@@ -227,7 +217,7 @@ pub fn scopes(
   action action: Action,
 ) -> Result(List(String), Refusal) {
   list_scopes_handler.handle(
-    store,
+    route.connection(store),
     list_scopes_handler.Command(person:, action: action_to_domain(action)),
   )
   |> result.map(list.map(_, domain.scope_to_text))
@@ -239,7 +229,8 @@ pub fn scope_exists(
   store: Store,
   scope scope: String,
 ) -> Result(Bool, Refusal) {
-  find_scope_handler.handle(store, scope) |> result.map_error(refusal)
+  find_scope_handler.handle(route.connection(store), scope)
+  |> result.map_error(refusal)
 }
 
 /// Teams whose roles the person may change, and whether they may create one.
@@ -247,7 +238,10 @@ pub fn management(
   store: Store,
   person person: String,
 ) -> Result(Management, Refusal) {
-  list_managed_handler.handle(store, list_managed_handler.Command(person:))
+  list_managed_handler.handle(
+    route.connection(store),
+    list_managed_handler.Command(person:),
+  )
   |> result.map(fn(managed) {
     Management(
       team_creation: case managed.team_creation {
@@ -268,14 +262,14 @@ fn names(teams: List(domain.Scope)) -> List(String) {
   }
 }
 
-/// What a person may read of the company's management; `operates` also lets the
-/// technical side be changed, as an operator does.
+/// What a person may read of the management; `operates` also lets its technics change.
 pub type Review {
   Review(company: Bool, operates: Bool, teams: List(String))
 }
 
 pub fn review(store: Store, person person: String) -> Result(Review, Refusal) {
-  list_managed_handler.review(store, list_managed_handler.Command(person:))
+  let command = list_managed_handler.Command(person:)
+  list_managed_handler.review(route.connection(store), command)
   |> result.map(fn(r) { Review(r.company, r.operates, names(r.teams)) })
   |> result.map_error(refusal)
 }
@@ -320,7 +314,10 @@ pub fn list_roles(
   scope scope: String,
   person person: String,
 ) -> Result(List(RoleChange), Refusal) {
-  list_roles_handler.handle(store, list_roles_handler.Command(scope:, person:))
+  list_roles_handler.handle(
+    route.connection(store),
+    list_roles_handler.Command(scope:, person:),
+  )
   |> result.map(
     list.map(_, fn(change) {
       RoleChange(
@@ -345,7 +342,6 @@ pub fn first_administrator(
   |> result.map_error(refusal)
 }
 
-/// The same beside the administrators that there are: for an emergency.
 pub fn emergency_administrator(
   store: Store,
   person person: String,
@@ -364,7 +360,7 @@ pub fn open_session(
   new_id new_id: String,
 ) -> Result(String, Refusal) {
   open_session_handler.handle(
-    store,
+    route.connection(store),
     open_session_handler.Command(person:, name:, new_id:, team: None),
   )
   |> result.map_error(refusal)
@@ -376,7 +372,10 @@ pub fn find_session(
   person person: String,
   name name: String,
 ) -> Result(String, Refusal) {
-  finding.handle(store, finding.Command(person:, name:, team: None))
+  finding.handle(
+    route.connection(store),
+    finding.Command(person:, name:, team: None),
+  )
   |> result.map_error(refusal)
 }
 
@@ -390,7 +389,7 @@ pub fn open_team_session(
   new_id new_id: String,
 ) -> Result(String, Refusal) {
   open_session_handler.handle(
-    store,
+    route.connection(store),
     open_session_handler.Command(person:, name:, new_id:, team: Some(team)),
   )
   |> result.map_error(refusal)
@@ -403,7 +402,10 @@ pub fn find_team_session(
   team team: String,
   name name: String,
 ) -> Result(String, Refusal) {
-  finding.handle(store, finding.Command(person:, name:, team: Some(team)))
+  finding.handle(
+    route.connection(store),
+    finding.Command(person:, name:, team: Some(team)),
+  )
   |> result.map_error(refusal)
 }
 
@@ -413,7 +415,7 @@ pub fn session_right(
   session_id session_id: String,
   otherwise otherwise: String,
 ) -> Result(SessionRight, Refusal) {
-  find_owner_handler.right(store, session_id, otherwise)
+  find_owner_handler.right(route.connection(store), session_id, otherwise)
   |> result.map(fn(found) {
     let #(right, scopes) = found
     SessionRight(
@@ -430,10 +432,11 @@ pub fn session_owner(
   store: Store,
   session_id session_id: String,
 ) -> Result(String, Refusal) {
-  find_owner_handler.handle(store, session_id) |> result.map_error(refusal)
+  find_owner_handler.handle(route.connection(store), session_id)
+  |> result.map_error(refusal)
 }
 
-/// Which conversations a person has, and everybody's. These check no role.
+/// Which conversations a person has, and everybody's. No role is checked.
 pub const sessions_of_person = list_sessions.of_person
 
 /// The conversations of one person in this exact team scope. Checks no role.
@@ -493,8 +496,7 @@ pub const current_roles = restore_roles.current
 /// Never grants or raises a role. Runs in the given transaction.
 pub const limit_roles_in = restore_roles.limit
 
-/// A role that the groups of a company directory give: in `team/<name>` or
-/// `company`.
+/// A role that company directory groups give in `team/<name>` or `company`.
 pub type Grant {
   Grant(scope: String, role: Role)
 }
@@ -524,8 +526,7 @@ pub fn follow_directory_in(
   |> result.map_error(refusal)
 }
 
-/// Whether a company directory may give this role: a role in a team, or the
-/// administrator or an auditor of `company`.
+/// Whether a company directory may give this role in a team or in `company`.
 pub fn can_be_given(grant: Grant) -> Bool {
   result.is_ok(held(grant))
 }

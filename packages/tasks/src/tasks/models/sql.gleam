@@ -204,6 +204,43 @@ left join tasks.model_pin p on p.board_id = t.board_id and (
   |> pog.execute(db)
 }
 
+/// A row you get from running the `hold_purpose` query
+/// defined in `./src/tasks/models/sql/hold_purpose.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type HoldPurposeRow {
+  HoldPurposeRow(model: String)
+}
+
+/// Hold the positive choice against replacement or clearing until commit.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn hold_purpose(
+  db: pog.Connection,
+  board_id: String,
+  purpose: String,
+) -> Result(pog.Returned(HoldPurposeRow), pog.QueryError) {
+  let decoder = {
+    use model <- decode.field(0, decode.string)
+    decode.success(HoldPurposeRow(model:))
+  }
+
+  "-- Hold the positive choice against replacement or clearing until commit.
+select model from tasks.purpose_model
+where board_id = $1 and purpose = $2
+for share nowait;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(board_id))
+  |> pog.parameter(pog.text(purpose))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `legacy_claim` query
 /// defined in `./src/tasks/models/sql/legacy_claim.sql`.
 ///

@@ -6,7 +6,8 @@ import gleam/bit_array
 import gleam/bool
 import gleam/option.{Some}
 import gleam/result
-import hub/skill_archive/problem.{type Problem, TooLarge, Unsupported}
+import hub/skill_archive/plain_tar
+import hub/skill_archive/problem.{TooLarge, Unsupported}
 import hub/skill_archive/tar
 import hub/skill_archive/zip
 import skill_hub
@@ -16,6 +17,31 @@ pub const limit_packed = 10_000_000
 pub const limit_unpacked = 30_000_000
 
 pub const limit_entries = 2000
+
+pub type Problem =
+  problem.Problem
+
+pub type File {
+  File(path: String, body: BitArray)
+}
+
+/// A distribution accepts only Git tar.gz archives of non-executable files.
+pub fn read_plain(bytes: BitArray) -> Result(List(File), Problem) {
+  use <- bool.guard(
+    when: bit_array.byte_size(bytes) > limit_packed,
+    return: Error(TooLarge),
+  )
+  case bytes {
+    <<0x1f, 0x8b, _:bytes>> ->
+      plain_tar.read(
+        bytes,
+        limit: limit_unpacked,
+        entries: limit_entries,
+        file: File,
+      )
+    _ -> Error(Unsupported)
+  }
+}
 
 pub fn read(bytes: BitArray) -> Result(List(skill_hub.Entry), Problem) {
   use <- bool.guard(

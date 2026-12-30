@@ -83,6 +83,16 @@ returning true as mine;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `bind_recovery` query
+/// defined in `./src/people/store/sql/bind_recovery.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type BindRecoveryRow {
+  BindRecoveryRow(id: String)
+}
+
 /// Runs the `bind_recovery` query
 /// defined in `./src/people/store/sql/bind_recovery.sql`.
 ///
@@ -91,15 +101,18 @@ returning true as mine;
 ///
 pub fn bind_recovery(
   db: pog.Connection,
-  arg_1: String,
+  id: String,
   recovery_grant: Int,
-) -> Result(pog.Returned(Nil), pog.QueryError) {
-  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+) -> Result(pog.Returned(BindRecoveryRow), pog.QueryError) {
+  let decoder = {
+    use id <- decode.field(0, decode.string)
+    decode.success(BindRecoveryRow(id:))
+  }
 
-  "update people.browser_session set recovery_grant = $2 where id = $1;
+  "update people.browser_session set recovery_grant = $2 where id = $1 returning id;
 "
   |> pog.query
-  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(id))
   |> pog.parameter(pog.int(recovery_grant))
   |> pog.returning(decoder)
   |> pog.execute(db)
@@ -158,6 +171,29 @@ returning true as kept;
   |> pog.parameter(pog.bytea(arg_2))
   |> pog.parameter(pog.text(arg_3))
   |> pog.parameter(pog.bool(arg_4))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Runs the `end_other_grants` query
+/// defined in `./src/people/store/sql/end_other_grants.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn end_other_grants(
+  db: pog.Connection,
+  person_id: String,
+  arg_2: Int,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "delete from people.browser_session
+where person_id = $1 and coalesce(recovery_grant, 0) <> $2;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(person_id))
+  |> pog.parameter(pog.int(arg_2))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

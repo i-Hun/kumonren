@@ -6,7 +6,7 @@ Sign in at your company's address or at <http://127.0.0.1:4000/app/> with your i
 
 - **New conversation:** choose a personal or team agent and, if available, a model. Describe the task.
 - Send corrections while it works, press **Stop**, or type `/help`.
-- Move or cancel waiting messages. Switch model or agent between turns.
+- Move or cancel waiting messages. Switch models between turns.
 - If enabled, dictate, or press **Talk with the agent**: a pause sends, speaking interrupts.
 - See status and cost below the composer.
 - Use the chat menu to rename or hide without deleting.
@@ -14,6 +14,8 @@ Sign in at your company's address or at <http://127.0.0.1:4000/app/> with your i
 - Search chats or ask your agent. Results open at the matching turn.
 
 Choose or write an answer before the default applies.
+
+See [terminal chat](terminal-chat.md).
 
 ## Your instructions
 
@@ -51,16 +53,13 @@ Skills are instructions for jobs; [the curator](skill-curator.md) tidies them.
 
 ## Agents
 
-**Agents** (`/app/agents`) shows published descriptions. A company-wide share advertises a team agent. To run it, use your team's agent or ask for a share with you or your team. Agents never lend you their connections.
-
-- Choose an available agent at the start or between turns.
-- With write access, edit tools and skills or **Start from** `coder`, `on-call` or `planner`. **Save draft** checks availability. Review, publish and restore versions as for skills.
+In **Agents** (`/app/agents`), write an agent in your personal scope. Choose instructions, tools and skills, or **Start from** a template. Review, publish and put it in use as for [skills](#skills). Select it before sending your first message. Switching to or from a named personal agent needs a new conversation; branches keep the choice. Shared agents still switch between turns and never lend you their connections.
 
 ## Memory
 
-Your personal agent can remember facts across conversations. By default it recalls up to 20 records (8,000 characters): word matches first, then recent records. Team agents only read. Saving after outside input needs approval. The report demo has no memory.
+[Named personal agents keep separate memories](memory.md#named-personal-agents). Default team memory is read-only. Saving after outside input needs approval. The report demo has no memory.
 
-In **Memory**, see record sources and search, add, correct or delete your records. **Share** copies a record for team members to see; the sharer and team leads can edit or delete it. **Export** saves the list. Search matches words by default.
+In **Memory**, search, add, correct or delete your records and see their sources. **Share** copies a record for team members; the sharer and team leads can edit or delete it. **Export** saves the list. See [how search works](memory.md).
 
 ## Your cards
 
@@ -84,7 +83,7 @@ Estimated cost divides settled charges for accepted tasks by their count, includ
 
 ## Schedules and events
 
-**Schedules and events** (`/app/schedules`) starts an agent without you: once, again and again by a cron expression in a time zone, or when another program sends an event. Each start is a message from you, with your rights and limits; its result can go to your chat. The page shows the past starts, pauses and removes. For events it shows the program's address and secret once. Your agent can also schedule, if asked.
+**Schedules and events** (`/app/schedules`) runs your agent with your rights and limits: once, by cron in a time zone, or on an event. Results can go to chat. View past runs, pause or remove schedules, and see event addresses and secrets once. In a personal conversation, ask your agent to list, cancel, or start loops with run and spending limits, fixed or adaptive intervals, and an optional stop condition.
 
 **Review every pull request.** Connect the forge in **Your accounts** and allow **Work while you are away**. Create an event trigger specifying what to review and where to reply (in the pull request). Set **Only when this field** as follows:
 

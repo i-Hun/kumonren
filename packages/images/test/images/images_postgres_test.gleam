@@ -7,7 +7,10 @@ import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
+import gleam/string
 import images.{type Kept, type Refusal, Image, Kept}
+import images/forget_turn/sql as forget_sql
+import images/keep_image/sql as keep_sql
 import images/sql
 import objects.{type Bucket}
 import pog
@@ -48,13 +51,51 @@ pub fn an_image_comes_back_byte_for_byte_and_is_kept_once_test() -> Nil {
   let bucket = objects.in_memory()
   let turn_id = fresh_turn()
   let content = gif(1)
+  let assert Ok(first) = images.upload(database, bucket, turn_id:, content:)
+  let assert Ok(late) = images.upload(database, bucket, turn_id:, content:)
   let assert Ok(Kept(sha256:, media_type: "image/gif") as kept) =
-    keep(database, bucket, turn_id, content)
+    images.keep(database, first)
+  assert images.keep(database, late) == Ok(kept)
   assert keep(database, bucket, turn_id, content) == Ok(kept)
   let assert Ok(page) = bucket.list("")
-  let assert [_] = page.names
+  let assert [_, _] = page.names
   assert images.find(database, bucket, turn_id:, sha256:)
     == Ok(Some(Image("image/gif", content)))
+}
+
+pub fn a_swept_upload_must_be_retried_test() -> Nil {
+  use database <- with_db
+  let bucket = objects.in_memory()
+  let turn_id = fresh_turn()
+  let assert Ok(uploaded) =
+    images.upload(database, bucket, turn_id:, content: gif(1))
+  let assert Ok(_) = objects.sweep(database, bucket, older_than_seconds: -60)
+  assert images.keep(database, uploaded) == Error(images.TryAgain)
+}
+
+pub fn an_image_insert_constraint_is_named_and_rolls_back_the_keep_test() -> Nil {
+  use database <- with_db
+  let bucket = objects.in_memory()
+  let turn_id = fresh_turn()
+  let assert Ok(uploaded) =
+    images.upload(database, bucket, turn_id:, content: gif(1))
+  let assert Ok(page) = bucket.list("")
+  let assert [object] = page.names
+  let sha256 = string.repeat("0", 64)
+  let other = fresh_turn()
+  let assert Ok(_) =
+    keep_sql.add_image(database, other, sha256, "image/gif", object)
+  let kept = {
+    use transaction <- storage.transaction(database, on_failure: fn(failure) {
+      images.Failed(string.inspect(failure))
+    })
+    images.keep(transaction, uploaded)
+  }
+  assert kept == Error(images.Failed("constraint image_object_key"))
+  let assert Ok(_) = forget_sql.delete_images(database, other)
+  let assert Ok(Kept(sha256:, ..)) = images.keep(database, uploaded)
+  assert images.find(database, bucket, turn_id:, sha256:)
+    == Ok(Some(Image("image/gif", gif(1))))
 }
 
 pub fn an_image_of_another_turn_is_unknown_test() -> Nil {

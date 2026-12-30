@@ -7,13 +7,16 @@ These guides describe the code in this checkout. Published releases may behave d
 - [Set up a team](team-setup.md): guide company sign-in, model, spending and installation from the terminal.
 - [Run it](operator.md): sign-in, people, models, tools, limits, backup, upgrade and troubleshooting.
 - [Emergency account](emergency.md): get in when company sign-in does not work.
+- [Secrets in Vault or OpenBao](secrets.md): keep the keys of the installation in your secret store.
 - [Your ChatGPT plan](chatgpt-plan.md): use it instead of an API key, on your own computer.
 - [Web search](web-search.md): switch it on, with SearXNG or Exa.
 - [Browser](browser.md): test forms and take screenshots in the standard sandbox.
 - [Documents](documents.md): text of PDF, Word, Excel and PowerPoint files in the standard sandbox.
 - [Commands on a host over SSH](ssh-sandbox.md): keep the sandboxes on one machine of your own.
 - [Move from another platform](import.md): people, conversations, tasks and skills from a file, or an export of Hermes.
+- [Install a personal agent from Git](agent-distribution.md): review a pinned commit, then install or update its managed entries for one person.
 - [Use it](person.md): chat, approvals, files, skills, memory and boards.
+- [Ask an advisor](advisor.md): opt in to a second opinion during a personal chat turn.
 - [Who checks the result](result-check.md): choose how your agent's card is checked.
 - [Plugins](plugins.md): add tools, local MCP servers and hooks to your sandbox.
 - [Skill curator](skill-curator.md): skills that the agent writes and keeps small.

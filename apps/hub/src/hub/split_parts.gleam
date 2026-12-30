@@ -11,8 +11,6 @@ import gleam/result
 import gleam/string
 import history
 import hub/agent_chain
-import hub/answer
-import hub/answer_note
 import hub/context.{type Context}
 import hub/executor_notice
 import hub/executor_turn
@@ -177,11 +175,7 @@ fn outcome(split: Split, found: Found) -> String {
   let late = "not finished in time"
   use <- bool.guard(found.late, late)
   case option.map(found.turn, fn(turn) { turn.state }) {
-    Some(sessions.Done(answer:, ..)) -> {
-      let shown = answer_note.present(answer)
-      let text = answer.personal(shown) |> result.unwrap(shown)
-      "done\n\n" <> clip(text)
-    }
+    Some(sessions.Done(answer:, ..)) -> executor_notice.completed(answer)
     Some(sessions.Failed(code:)) ->
       case code == over_code {
         True -> late
@@ -194,16 +188,6 @@ fn outcome(split: Split, found: Found) -> String {
         False -> "stopped"
       }
     Some(sessions.Running) | Some(sessions.Waiting) -> late
-  }
-}
-
-fn clip(text: String) -> String {
-  let points = string.to_utf_codepoints(text)
-  case list.drop(points, delegation.answer_limit) {
-    [] -> text
-    _ ->
-      string.from_utf_codepoints(list.take(points, delegation.answer_limit))
-      <> cut
   }
 }
 

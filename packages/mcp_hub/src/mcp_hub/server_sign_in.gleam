@@ -51,26 +51,8 @@ pub type Read {
   Read(server: String, url: String, header: #(String, String), key: Json)
 }
 
-pub type Operations {
-  Operations(
-    /// Finds the provider of the server at `url` and registers Kumonren there.
-    /// Server, address, person, and where the provider sends the browser back.
-    begin: fn(ports.Keys, String, String, String, String) ->
-      Result(Begun, Failure),
-    /// What was kept, the server of the callback, the person, then `state` and
-    /// `iss` of the way back. `None` when the way back belongs to something
-    /// else, such as the connection of a person.
-    returned: fn(String, String, String, String, Option(String)) -> Option(Way),
-    /// Trades the code for the key: what was kept, the person, the address of the
-    /// callback before the name of a server, and the code.
-    finish: fn(ports.Keys, String, String, String, String) ->
-      Result(Read, Failure),
-  )
-}
-
-pub const operations = Operations(begin:, returned:, finish:)
-
-fn begin(
+/// Finds the provider of the server at `url` and registers Kumonren there.
+pub fn begin(
   keys: ports.Keys,
   server: String,
   url: String,
@@ -100,7 +82,9 @@ fn begin(
   Begun(keep: to_text(pending), address:)
 }
 
-fn returned(
+/// `None` when the way back belongs to something else, such as the connection of
+/// a person.
+pub fn returned(
   kept: String,
   server: String,
   person: String,
@@ -128,7 +112,8 @@ fn returned(
   Some(Way(other_provider:))
 }
 
-fn finish(
+/// Trades the code for the key. `callback` stops before the server name.
+pub fn finish(
   keys: ports.Keys,
   kept: String,
   person: String,

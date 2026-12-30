@@ -14,8 +14,10 @@ import gleam/result
 import gleam/string
 import gleam/time/timestamp.{type Timestamp}
 import hub/agent_access
+import hub/agent_scope
 import hub/context.{type Context}
 import hub/skills.{type Address, Address, Rights, Skill}
+import hub/written_agent_pin
 import identity
 import pog
 import registry
@@ -26,7 +28,7 @@ import storage
 import wisp
 
 /// The kind of the event that says which version answers in a turn.
-pub const kind = "agent.version"
+pub const kind = written_agent_pin.kind
 
 /// Why there is no agent.
 pub type Stop {
@@ -44,11 +46,22 @@ pub type Answering {
 pub fn address(context: Context, wanted: String) -> Result(Address, Stop) {
   // An installation that compares reports has no other agent.
   use <- bool.guard(context.reports != [], Error(NotThere))
-  use #(scope, name) <- result.map(
-    split_last(wanted, "/") |> option.to_result(NotThere),
-  )
-  Address(scope, name)
+  parse_address(wanted) |> option.to_result(NotThere)
 }
+
+fn parse_address(wanted: String) -> Option(Address) {
+  use #(scope, name) <- option.map(split_last(wanted, "/"))
+  Address(catalog_scope(scope), name)
+}
+
+pub const catalog_scope = agent_scope.catalogue
+
+/// Whether this address names a personal agent rather than a shared one.
+pub fn is_personal(address: Address) -> Bool {
+  personal_scope(address.scope)
+}
+
+pub const personal_scope = agent_scope.is_personal
 
 /// The agent of the conversation and since when.
 pub fn chosen(
@@ -60,7 +73,7 @@ pub fn chosen(
     dict.get(found, session_id)
     |> option.from_result
     |> option.map(fn(agent) {
-      #(Address(agent.scope, agent.name), agent.chosen_at)
+      #(Address(catalog_scope(agent.scope), agent.name), agent.chosen_at)
     })
   })
   |> result.map_error(refused)
@@ -149,8 +162,8 @@ pub fn published(
 /// The written agent of a turn that an engine claimed, or nothing when the
 /// agent that everybody has answers. The person must still be allowed to use it.
 ///
-/// The first claim takes the version in use and writes it into the journal of
-/// the turn, so a later claim goes on with the same one.
+/// An unpinned turn takes the version in use. Reclaims and completed
+/// continuations keep the version already in their journal.
 pub fn at_claim(
   context: Context,
   right: SessionRight,
@@ -164,7 +177,7 @@ pub fn at_claim(
     None -> Ok(None)
     Some(#(agent, since)) -> {
       let current = published(context, right.person, right.team, agent)
-      use version <- result.try({
+      use pin <- result.try({
         use transaction <- storage.transaction(
           context.database,
           on_failure: failed,
@@ -178,31 +191,39 @@ pub fn at_claim(
         )
         use <- bool.guard(opened_before(events, since), Ok(None))
         use current <- result.try(current)
-        case recorded(events) {
-          Some(version) -> Ok(Some(version))
+        case written_agent_pin.recorded(events) {
+          Some(pin) -> Ok(Some(pin))
           None -> {
             use Nil <- result.try(in_service(transaction, agent))
-            audit.record(transaction, event(turn_id, agent, current))
-            |> result.replace(Some(current.version))
+            let pin =
+              written_agent_pin.event(turn_id, agent.scope, agent.name, current)
+            audit.record(transaction, pin)
+            |> result.replace(Some(pin))
             |> result.map_error(failed)
           }
         }
       })
-      case version {
+      case pin {
         None -> Ok(None)
-        Some(version) -> {
-          use text <- result.map(load(context, agent, version))
-          let number = int.to_string(version)
-          let version = agent.scope <> "/" <> agent.name <> ":" <> number
-          Some(Answering(name: agent.name, version:, agent: text))
+        Some(pin) -> {
+          use #(address, number, sha) <- result.try(event_version(pin))
+          use <- bool.guard(address != agent, Error(NotThere))
+          use text <- result.map(load(
+            context.database,
+            agent,
+            number,
+            Some(sha),
+          ))
+          Some(Answering(agent.name, named_version(agent, number), text))
         }
       }
     }
   }
 }
 
-/// A message can choose an agent while an earlier turn is running. An
-/// explicit settings change between turns applies even to a blocked opening.
+/// First messages and executors save their choice before opening the turn.
+/// Branches copy no turn events, so their inherited choice also comes first.
+/// An older turn must keep the default even if a legacy message chose later.
 fn opened_before(events: List(audit.Recorded), since: Timestamp) -> Bool {
   case events {
     [opened, ..] -> timestamp.compare(opened.created_at, since) == order.Lt
@@ -210,29 +231,31 @@ fn opened_before(events: List(audit.Recorded), since: Timestamp) -> Bool {
   }
 }
 
-fn recorded(events: List(audit.Recorded)) -> Option(Int) {
-  list.find_map(events, fn(found) {
-    use <- bool.guard(found.event.kind != kind, Error(Nil))
-    case dict.get(found.event.facts, "version") {
-      Ok(audit.Number(version)) -> Ok(version)
-      Ok(audit.Code(_)) | Error(Nil) -> Error(Nil)
-    }
-  })
-  |> option.from_result
+fn event_version(pin: audit.Event) -> Result(#(Address, Int, String), Stop) {
+  use #(scope, name, version, sha) <- result.map(
+    written_agent_pin.version(pin) |> result.replace_error(NotThere),
+  )
+  #(Address(scope, name), version, sha)
 }
 
-fn event(
-  turn_id: String,
-  agent: Address,
-  text: skill_hub.Skill,
-) -> audit.Event {
-  let facts = [
-    #("scope", audit.Code(agent.scope)),
-    #("name", audit.Code(agent.name)),
-    #("version", audit.Number(text.version)),
-    #("sha256", audit.Code(text.sha256)),
-  ]
-  audit.Event(turn_id:, kind:, facts: dict.from_list(facts))
+fn named_version(agent: Address, number: Int) -> String {
+  agent.scope <> "/" <> agent.name <> ":" <> int.to_string(number)
+}
+
+/// The audited pin of completed work, with its original facts for the successor.
+pub fn retained(
+  tx: pog.Connection,
+  turn: String,
+) -> Result(Option(#(String, audit.Event)), Stop) {
+  use events <- result.try(audit.events(tx, turn) |> result.map_error(failed))
+  case written_agent_pin.recorded(events) {
+    None -> Ok(None)
+    Some(pin) -> {
+      use #(agent, number, sha) <- result.try(event_version(pin))
+      use _ <- result.map(load(tx, agent, number, Some(sha)))
+      Some(#(named_version(agent, number), pin))
+    }
+  }
 }
 
 pub fn of(
@@ -247,14 +270,30 @@ pub fn of(
 
 /// The agent of a version named as `scope/name:number`.
 pub fn version(context: Context, named: String) -> Result(Agent, Stop) {
-  let parts = {
-    use #(agent, number) <- option.then(split_last(named, ":"))
-    use #(scope, name) <- option.then(split_last(agent, "/"))
-    use number <- option.map(int.parse(number) |> option.from_result)
-    #(Address(scope, name), number)
+  use #(agent, number) <- result.try(
+    pinned(named) |> option.to_result(NotThere),
+  )
+  load(context.database, agent, number, None)
+}
+
+/// Opens the identity pinned into a turn, without the publication revision.
+pub fn pinned_address(named: String) -> Option(Address) {
+  pinned(named) |> option.map(fn(parts) { parts.0 })
+}
+
+pub fn pinned(named: String) -> Option(#(Address, Int)) {
+  use #(agent, number) <- option.then(split_last(named, ":"))
+  use agent <- option.then(parse_address(agent))
+  use number <- option.map(int.parse(number) |> option.from_result)
+  #(agent, number)
+}
+
+/// A part with no explicit assignment inherits the lead's agent.
+pub fn executor_address(wanted: String, lead: String) -> Option(Address) {
+  case wanted {
+    "" -> pinned_address(lead)
+    _ -> parse_address(wanted)
   }
-  use #(agent, number) <- result.try(option.to_result(parts, NotThere))
-  load(context, agent, number)
 }
 
 /// The version in use of the agent `scope/name`, when the person of the
@@ -262,9 +301,8 @@ pub fn version(context: Context, named: String) -> Result(Agent, Stop) {
 pub fn usable(
   context: Context,
   right: SessionRight,
-  wanted: String,
+  agent: Address,
 ) -> Result(#(Agent, String), Stop) {
-  use agent <- result.try(address(context, wanted))
   use found <- result.try(published(context, right.person, right.team, agent))
   use text <- result.map(
     skill_hub.agent(found.files) |> option.to_result(NotThere),
@@ -272,16 +310,25 @@ pub fn usable(
   #(text, found.description)
 }
 
-fn load(context: Context, agent: Address, version: Int) -> Result(Agent, Stop) {
+fn load(
+  database: pog.Connection,
+  agent: Address,
+  version: Int,
+  sha: Option(String),
+) -> Result(Agent, Stop) {
   use found <- result.try(
     skill_hub.inspect(
-      skill_hub.postgres(context.database),
+      skill_hub.postgres(database),
       scopes: [agent.scope],
       scope: agent.scope,
       name: agent.name,
       version:,
     )
     |> result.map_error(skill_refused),
+  )
+  use <- bool.guard(
+    option.is_some(sha) && sha != Some(found.sha256),
+    Error(NotThere),
   )
   case skill_hub.agent(found.files) {
     Some(agent) -> Ok(agent)

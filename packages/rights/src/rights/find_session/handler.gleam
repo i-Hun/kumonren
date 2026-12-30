@@ -2,7 +2,9 @@
 
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import pog.{type Connection} as _
 import rights/domain
+import rights/find_session/postgres
 import rights/ports
 
 /// The person and the name that they gave the conversation.
@@ -14,7 +16,7 @@ pub type Command {
 /// Never starts a conversation. A name that somebody else uses is `NotFound`
 /// too.
 pub fn handle(
-  store: ports.Store,
+  database: Connection,
   command: Command,
 ) -> Result(String, ports.StoreError) {
   let Command(person:, name:, team:) = command
@@ -30,5 +32,5 @@ pub fn handle(
       |> result.map(fn(scope) { Some(domain.scope_to_text(scope)) })
       |> result.map_error(ports.Refused)
   })
-  store.find_session(person, name, team)
+  postgres.find(database, person, name, team)
 }

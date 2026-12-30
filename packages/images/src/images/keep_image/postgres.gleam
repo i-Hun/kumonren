@@ -5,20 +5,11 @@ import gleam/list
 import gleam/result
 import images/domain.{type Image}
 import images/keep_image/sql
-import images/ports.{type Store, type StoreError, Store}
-import images/store
+import images/store.{type StoreError}
 import objects
 import pog
 
-/// Two writers of one turn would pass the limit together, so the caller of `add`
-/// has locked the turn in this transaction.
-pub fn open(database: pog.Connection) -> Store {
-  Store(names: names(database, _), add: fn(turn_id, image, object) {
-    add(database, turn_id, image, object)
-  })
-}
-
-fn names(
+pub fn names(
   transaction: pog.Connection,
   turn_id: String,
 ) -> Result(List(String), StoreError) {
@@ -26,7 +17,9 @@ fn names(
   list.map(found.rows, fn(row) { row.sha256 })
 }
 
-fn add(
+/// Two writers of one turn would pass the limit together, so the caller has
+/// locked the turn in this transaction.
+pub fn add(
   transaction: pog.Connection,
   turn_id: String,
   image: Image,

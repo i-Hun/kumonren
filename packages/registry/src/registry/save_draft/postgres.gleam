@@ -3,19 +3,20 @@
 
 import audit
 import gleam/result
-import pog
 import registry/domain
-import registry/ports
 import registry/postgres as shared
 import registry/save_draft/sql
+import registry/store.{type Store}
+import registry/store_error
 
 /// Runs in a transaction: a record and its first draft are written together, and
 /// a refused or broken call leaves no empty record behind.
 pub fn save(
-  transaction: pog.Connection,
+  store: Store,
   target: domain.Target,
-  draft: ports.Draft,
-) -> Result(domain.Outcome, ports.StoreError) {
+  draft: domain.DraftWrite,
+) -> Result(domain.Outcome, store_error.StoreError) {
+  use transaction <- shared.write(store)
   let scope = domain.scope(target)
   let kind = domain.kind_to_text(domain.kind(target))
   let name = domain.name(target)
@@ -29,10 +30,10 @@ pub fn save(
     )),
   )
   use versions <- result.try(shared.lock(transaction, target))
-  let ports.Draft(version: number, text:, seen:, person:) = draft
+  let domain.DraftWrite(version: number, text:, seen:, person:) = draft
   use save <- result.try(
     domain.save(versions, number:, text:, seen:)
-    |> result.map_error(ports.Refused),
+    |> result.map_error(store_error.Refused),
   )
   let body = domain.body(text)
   let sha256 = domain.sha256(text)

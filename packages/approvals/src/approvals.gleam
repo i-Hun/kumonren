@@ -1,15 +1,16 @@
 //// One yes permits one run of each approved call with exactly the arguments
 //// the person saw.
 
-import approvals/adapters
 import approvals/cancel/handler as cancel_handler
 import approvals/cancel_all/postgres as cancel_all_postgres
 import approvals/decide/handler as decide_handler
 import approvals/domain
 import approvals/ports
 import approvals/private_review/postgres as private_postgres
+import approvals/recorded_use
 import approvals/request/handler as request_handler
 import approvals/send/postgres as send_postgres
+import approvals/store
 import approvals/use_once/handler as use_once_handler
 import gleam/option.{type Option}
 import gleam/result
@@ -54,7 +55,7 @@ pub type Refusal {
 }
 
 pub type Store =
-  ports.Store
+  store.Store
 
 pub const max_ttl_seconds = domain.max_ttl_seconds
 
@@ -86,10 +87,10 @@ pub type Send {
   Send(request_id: String, result: Option(String))
 }
 
-pub const postgres = adapters.postgres
+pub const postgres = store.postgres
 
 /// With the session and turn already locked by the caller.
-pub const requesting = adapters.requesting
+pub const requesting = store.requesting
 
 pub const unconfirmed = send_postgres.unconfirmed
 
@@ -118,7 +119,12 @@ pub fn request(
       ttl_seconds:,
     ),
   )
-  |> result.map(permission)
+  |> result.map(fn(found) {
+    case found {
+      domain.Allowed -> Allowed
+      domain.Waiting(action_digest:) -> Waiting(action_digest:)
+    }
+  })
   |> result.map_error(store_error_to_refusal)
 }
 
@@ -130,15 +136,14 @@ pub fn decide(
   action_digest action_digest: String,
   decision decision: Decision,
 ) -> Result(Outcome, Refusal) {
-  decide_handler.handle(
-    store,
+  let command =
     decide_handler.Command(
       request_id:,
       person:,
       action_digest:,
       decision: decision_to_domain(decision),
-    ),
-  )
+    )
+  decide_handler.handle(store, command)
   |> result.map(outcome)
   |> result.map_error(store_error_to_refusal)
 }
@@ -153,7 +158,7 @@ pub fn use_once(
   arguments arguments: String,
 ) -> Result(Nil, Refusal) {
   use_once_handler.handle(
-    store,
+    store.connection(store),
     use_once_handler.Command(request_id:, turn_id:, tool:, arguments:),
   )
   |> result.map_error(store_error_to_refusal)
@@ -167,7 +172,7 @@ pub fn decide_in(
   action_digest: String,
   decision: Decision,
 ) -> Result(Outcome, Refusal) {
-  let store = adapters.deciding(transaction)
+  let store = store.Deciding(transaction)
   decide(store, request_id:, person:, action_digest:, decision:)
 }
 
@@ -181,8 +186,9 @@ pub fn use_for_send(
   tool: String,
   arguments: String,
 ) -> Result(Nil, Refusal) {
-  let store = adapters.sending(transaction, turn_id, call_id)
-  use_once(store, request_id:, turn_id:, tool:, arguments:)
+  use_once_handler.Command(request_id:, turn_id:, tool:, arguments:)
+  |> recorded_use.for_send(transaction, _, call_id)
+  |> result.map_error(store_error_to_refusal)
 }
 
 /// Gives each `(request_id, tool, arguments)` the same person's yes and deadline.
@@ -194,8 +200,9 @@ pub fn use_for_list(
   arguments: String,
   calls: List(#(String, String, String)),
 ) -> Result(Nil, Refusal) {
-  let store = adapters.allowing(transaction, turn_id, calls)
-  use_once(store, request_id:, turn_id:, tool:, arguments:)
+  use_once_handler.Command(request_id:, turn_id:, tool:, arguments:)
+  |> recorded_use.for_list(transaction, _, calls)
+  |> result.map_error(store_error_to_refusal)
 }
 
 pub fn allow_step(
@@ -286,7 +293,8 @@ pub fn cancel(
   request_id request_id: String,
   turn_id turn_id: String,
 ) -> Result(Outcome, Refusal) {
-  cancel_handler.handle(store, cancel_handler.Command(request_id:, turn_id:))
+  store.connection(store)
+  |> cancel_handler.handle(cancel_handler.Command(request_id:, turn_id:))
   |> result.map(outcome)
   |> result.map_error(store_error_to_refusal)
 }
@@ -345,7 +353,7 @@ pub fn decide_reviewed_in(
   action_digest: String,
   proof: String,
 ) -> Result(Outcome, Refusal) {
-  let store = adapters.reviewing(tx, proof)
+  let store = store.Reviewing(tx, proof)
   decide(store, request_id:, person:, action_digest:, decision: Approve)
 }
 
@@ -364,13 +372,6 @@ fn decision_to_domain(decision: Decision) -> domain.Decision {
   }
 }
 
-fn permission(permission: domain.Permission) -> Permission {
-  case permission {
-    domain.Allowed -> Allowed
-    domain.Waiting(action_digest:) -> Waiting(action_digest:)
-  }
-}
-
 fn outcome(step: domain.Step) -> Outcome {
   case step {
     domain.Apply -> Done
@@ -378,7 +379,8 @@ fn outcome(step: domain.Step) -> Outcome {
   }
 }
 
-fn store_error_to_refusal(error: ports.StoreError) -> Refusal {
+@internal
+pub fn store_error_to_refusal(error: ports.StoreError) -> Refusal {
   case error {
     ports.StoreUnavailable -> TryAgain
     ports.StoreDefect(detail:) -> Failed(detail:)

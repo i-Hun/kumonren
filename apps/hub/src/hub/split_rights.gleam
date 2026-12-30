@@ -3,13 +3,12 @@
 
 import agent_fence
 import api_keys
+import autonomy_store
 import delegation.{type Work}
 import gleam/bool
-import gleam/dict
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
-import gleam/order
 import gleam/result
 import gleam/string
 import hub/access
@@ -18,7 +17,7 @@ import hub/agent_powers
 import hub/context.{type Context}
 import hub/key_session
 import hub/reply
-import hub/skills
+import hub/skills.{type Address, Address}
 import hub/split_guard
 import hub/split_scope
 import hub/written_agent
@@ -43,28 +42,21 @@ pub fn address(
   wanted: String,
   lead_version: String,
 ) -> Option(#(String, String)) {
-  let named = case wanted, lead_version {
-    "", "" -> Error(Nil)
-    // `scope/name:number` of the lead.
-    "", version ->
-      string.split_once(version, ":") |> result.map(fn(split) { split.0 })
-    wanted, _ -> Ok(wanted)
-  }
-  case named {
-    Error(Nil) -> None
-    Ok(named) ->
-      case list.reverse(string.split(named, "/")) {
-        [name, first, ..rest] ->
-          Some(#(string.join(list.reverse([first, ..rest]), "/"), name))
-        _ -> None
-      }
-  }
+  written_agent.executor_address(wanted, lead_version)
+  |> option.map(fn(agent) { #(agent.scope, agent.name) })
 }
 
 /// The token names the version of the lead, but its tool list alone is not
 /// enough: even an old grant must obey that version and the team boundary.
 pub type Lead {
-  Lead(right: SessionRight, team: String, agent: Option(Agent))
+  Lead(
+    right: SessionRight,
+    team: String,
+    agent: Option(Agent),
+    address: Option(Address),
+    depth: Int,
+    root: String,
+  )
 }
 
 pub fn lead(context: Context, grant: identity.Grant) -> Result(Lead, Stop) {
@@ -80,7 +72,6 @@ pub fn lead(context: Context, grant: identity.Grant) -> Result(Lead, Stop) {
   )
   use private <- result.try(may_reach_own(context, right, session))
   use <- bool.guard(!private, denied)
-  use <- bool.guard(split != None, denied)
   use current <- result.try(
     agent_chain.check_standing(
       context,
@@ -90,13 +81,31 @@ pub fn lead(context: Context, grant: identity.Grant) -> Result(Lead, Stop) {
     )
     |> result.map_error(chain_error),
   )
-  case current.agent {
-    Some(agent) -> {
-      use <- bool.guard(!agent_powers.may_split(agent), denied)
-      Ok(Lead(right, team, Some(agent)))
-    }
-    None -> Ok(Lead(right, team, None))
-  }
+  let address = option.then(grant.written_agent, written_agent.pinned_address)
+  use <- bool.guard(split != None && current.depth == 0, denied)
+  let may_split =
+    option.map(current.agent, agent_powers.may_split) |> option.unwrap(True)
+  use <- bool.guard(!may_split, denied)
+  Ok(Lead(
+    current.right,
+    team,
+    current.agent,
+    address,
+    current.depth,
+    current.root,
+  ))
+}
+
+pub fn may_create(context: Context, lead: Lead) -> Result(Lead, Stop) {
+  use limit <- result.try(
+    autonomy_store.delegation_depth(context.database, lead.right.person)
+    |> result.map_error(fn(failure) {
+      split_guard.log(failure)
+      Unknown
+    }),
+  )
+  use <- bool.guard(lead.depth >= limit, Error(Refused(not_there)))
+  Ok(lead)
 }
 
 /// The parts of a personal split reach the private tools of the person. A
@@ -148,10 +157,18 @@ pub fn check(
   context: Context,
   right: SessionRight,
   lead: Option(Agent),
+  from: Option(Address),
   wanted: String,
 ) -> Result(String, Stop) {
+  use address <- result.try(
+    written_agent.address(context, wanted) |> result.map_error(stopped),
+  )
+  use <- bool.guard(
+    !agent_chain.same_memory_scope(from, Some(address)),
+    Error(Refused("that would use a different personal agent")),
+  )
   use #(agent, description) <- result.try(
-    written_agent.usable(context, right, wanted) |> result.map_error(stopped),
+    written_agent.usable(context, right, address) |> result.map_error(stopped),
   )
   case lead {
     None -> Ok(description)
@@ -163,34 +180,19 @@ pub fn check(
   }
 }
 
-/// Hold the same locks as quarantine through creation of the whole split.
-/// Different leads can request the same executors in opposite orders.
+/// Check all requested agents while their publication and quarantine fences
+/// are held by admission.
 pub fn available(
   tx: pog.Connection,
   works: List(Work),
   version: String,
 ) -> Result(Nil, #(Work, Stop)) {
-  let executors =
-    list.fold_right(works, dict.new(), fn(found, work) {
-      case address(work.agent, version) {
-        None -> found
-        Some(key) -> dict.insert(found, key, work)
-      }
-    })
-    |> dict.to_list
-    |> list.sort(fn(a, b) {
-      string.compare(a.0.0, b.0.0)
-      |> order.lazy_break_tie(fn() { string.compare(a.0.1, b.0.1) })
-    })
-  use #(#(scope, name), work) <- list.try_each(executors)
-  use _ <- result.try(
-    agent_fence.lock(tx, scope, name)
-    |> result.map_error(fn(failure) {
-      split_guard.log(failure)
-      #(work, Unknown)
-    }),
-  )
-  unblocked(tx, scope, name) |> result.map_error(fn(stop) { #(work, stop) })
+  use work <- list.try_each(works)
+  case address(work.agent, version) {
+    None -> Ok(Nil)
+    Some(#(scope, name)) ->
+      unblocked(tx, scope, name) |> result.map_error(fn(stop) { #(work, stop) })
+  }
 }
 
 /// Whether the agent of a part takes no new turn.
@@ -238,7 +240,10 @@ pub fn of_claim(
     next([])
   })
   let lead = option.map(written, fn(answering) { answering.agent })
-  let own = option.map(written, fn(answering) { answering.version })
+  let own =
+    option.then(written, fn(answering) {
+      written_agent.pinned_address(answering.version)
+    })
   let mode = case lead {
     Some(agent) if agent.delegation == skill_hub.prefer -> "prefer"
     Some(agent) if agent.delegation == skill_hub.orchestrator -> "orchestrator"
@@ -251,11 +256,11 @@ pub fn of_claim(
     use card <- list.try_map(found)
     let name = card.scope <> "/" <> card.name
     use <- bool.guard(
-      string.starts_with(option.unwrap(own, ""), name <> ":"),
+      own == Some(Address(written_agent.catalog_scope(card.scope), card.name)),
       Ok(None),
     )
     let eligible = {
-      use description <- result.try(check(context, right, lead, name))
+      use description <- result.try(check(context, right, lead, own, name))
       unblocked(context.database, card.scope, card.name)
       |> result.replace(description)
     }
@@ -298,14 +303,20 @@ pub fn resume(
   context: Context,
   split: delegation.Split,
   part: delegation.Part,
-) -> Result(Nil, Stop) {
+) -> Result(agent_chain.Authority, Stop) {
   use lead <- result.try(
     agent_chain.stored(context, split) |> result.map_error(chain_error),
   )
   case address(part.agent, split.lead_agent) {
-    None -> Ok(Nil)
+    None -> Ok(lead)
     Some(#(scope, name)) ->
-      check(context, lead.right, lead.agent, scope <> "/" <> name)
-      |> result.replace(Nil)
+      check(
+        context,
+        lead.right,
+        lead.agent,
+        written_agent.pinned_address(split.lead_agent),
+        scope <> "/" <> name,
+      )
+      |> result.replace(lead)
   }
 }

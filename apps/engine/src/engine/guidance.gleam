@@ -213,8 +213,18 @@ pub fn with_sandbox(turn: Turn) -> Guidance {
   )
 }
 
-/// For an agent on an installation without a launcher.
+/// For an agent without a sandbox, including a shared thread.
 pub fn without_sandbox(turn: Turn) -> Guidance {
+  case turn.agent {
+    // The Hub supplies the instructions and the only tools for this turn.
+    Some(hub_client.WrittenAgent(shared: True, instructions:, ..)) ->
+      Guidance(prompt: instructions, tools: [])
+    Some(hub_client.WrittenAgent(shared: False, ..)) | None ->
+      ordinary_without_sandbox(turn)
+  }
+}
+
+fn ordinary_without_sandbox(turn: Turn) -> Guidance {
   let rules =
     results_rule <> wait_rule <> retry_rule <> question_rule <> answer_rules
   // There is no home that could go with the turn.
@@ -273,6 +283,7 @@ fn prompt(
   <> memory(turn)
   <> web(turn)
   <> delegation.instructions(turn.tools, turn.delegation)
+  <> delegation.peer_rule(turn.tools)
   <> own(turn)
   <> written(turn)
 }

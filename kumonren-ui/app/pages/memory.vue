@@ -34,7 +34,7 @@ const file = computed(() =>
     : `/api/v1/teams/${encodeURIComponent(team.value)}/memories`,
 )
 const searched = computed(() =>
-  team.value === null ? t('library.searchAll') : t('library.searchTeam', { name: team.value }),
+  team.value === null ? t('library.searchDefault') : t('library.searchTeam', { name: team.value }),
 )
 
 async function read(of: string | null, asked: string | null): Promise<Outcome<MemoryRecord[]>> {
@@ -148,6 +148,9 @@ useWhenSignedIn(load)
           {{ t('library.search') }}
         </UButton>
       </form>
+      <p v-if="team === null" class="max-w-prose text-muted">
+        {{ t('library.searchDefaultHelp') }}
+      </p>
       <ErrorNote v-if="problem" :text="problemText(problem)" />
     </section>
 

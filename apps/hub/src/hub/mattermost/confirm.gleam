@@ -264,6 +264,7 @@ fn refused(
           })
         sessions.ModelNotSelected
         | sessions.OtherModel
+        | sessions.OtherAgent
         | sessions.ModelUnavailable
         | sessions.AgentQuarantined
         | sessions.InvalidSessionId

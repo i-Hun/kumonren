@@ -90,6 +90,7 @@ fn report(not_shown: NotShown) -> Nil {
         sessions.TurnStopped | sessions.ClaimLost | sessions.TurnFinished -> Nil
         sessions.ModelNotSelected
         | sessions.OtherModel
+        | sessions.OtherAgent
         | sessions.ModelUnavailable
         | sessions.AgentQuarantined
         | sessions.InvalidSessionId

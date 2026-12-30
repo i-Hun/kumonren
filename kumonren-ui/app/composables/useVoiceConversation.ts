@@ -4,6 +4,7 @@ import type { Address, Turn } from '~/types/chat'
 import { spokenText } from '~/utils/answer'
 import { notesOf } from '~/utils/disclosures'
 import { openMicrophone, type Microphone } from '~/utils/microphone'
+import { claimMicrophone } from '~/utils/microphoneLease'
 import { failedTurnText, outcome, problemText, type Failure } from '~/utils/outcome'
 import { watchPresence, type Presence } from '~/utils/presence'
 import { speechFile } from '~/utils/wav'
@@ -64,6 +65,7 @@ export function useVoiceConversation({ address, blocked, keep }: Box) {
   /** Set while the conversation goes on. Of an ended one only paid words are kept. */
   let talk: {
     microphone: Microphone
+    releaseCapture: () => void
     presence: Presence
     clock: ReturnType<typeof setInterval>
     wordless: number
@@ -128,6 +130,8 @@ export function useVoiceConversation({ address, blocked, keep }: Box) {
 
   async function start() {
     if (state.value !== 'off') return
+    const releaseCapture = claimMicrophone()
+    if (!releaseCapture) return
     const person = session.person?.id
     cause.value = null
     state.value = 'starting'
@@ -135,16 +139,21 @@ export function useVoiceConversation({ address, blocked, keep }: Box) {
     try {
       microphone = await openMicrophone()
     } catch {
+      releaseCapture()
       if (state.value === 'starting') end('microphone')
       return
     }
     // The page was left, or the person has ended it, while the browser asked.
-    if (state.value !== 'starting' || session.person?.id !== person) return microphone.release()
+    if (state.value !== 'starting' || session.person?.id !== person) {
+      microphone.release()
+      releaseCapture()
+      return
+    }
     const presence = watchPresence(untouched)
     const clock = setInterval(() => {
       if (state.value === 'listening' && presence.away()) end('away')
     }, 1000)
-    talk = { microphone, presence, clock, wordless: 0 }
+    talk = { microphone, releaseCapture, presence, clock, wordless: 0 }
     newest = 0
     // An answer that is already there was read by eye.
     settled = chat.liveTurn ? undefined : lastTurn()?.turn_id
@@ -154,6 +163,7 @@ export function useVoiceConversation({ address, blocked, keep }: Box) {
   function end(why: Cause | null = null) {
     hush()
     talk?.microphone.release()
+    talk?.releaseCapture()
     talk?.presence.stop()
     clearInterval(talk?.clock)
     talk = null

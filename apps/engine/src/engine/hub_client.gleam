@@ -56,7 +56,7 @@ pub type Turn {
     sandbox: Option(Sandbox),
     profile: model_profile.ModelProfile,
     vision: Vision,
-    /// The agent that people wrote, when one answers.
+    /// The assigned agent, if not the person's own.
     agent: Option(WrittenAgent),
     /// The command of a goal that checks the result of this turn.
     check: Option(Check),
@@ -90,7 +90,12 @@ pub type SkillUse {
 }
 
 pub type WrittenAgent {
-  WrittenAgent(name: String, instructions: String, skills: SkillUse)
+  WrittenAgent(
+    name: String,
+    instructions: String,
+    skills: SkillUse,
+    shared: Bool,
+  )
 }
 
 /// Where the launcher listens, without a trailing slash, and the one sandbox
@@ -151,14 +156,8 @@ pub fn http(base_url: String) -> Send {
 
 /// Asks for a turn. The same `key` gives it again while its lease lives.
 pub fn claim(send: Send, engine_token: String, key: String) -> Claim {
-  let call =
-    Call(
-      "/internal/v1/turns/claim",
-      engine_token,
-      key,
-      "{}",
-      timeout_ms: claim_timeout_ms,
-    )
+  let path = "/internal/v1/turns/claim"
+  let call = Call(path, engine_token, key, "{}", claim_timeout_ms)
   case send(call) {
     Ok(#(204, _)) -> NothingToClaim
     Ok(#(200, body)) ->
@@ -240,11 +239,12 @@ fn written_agent_decoder() -> Decoder(WrittenAgent) {
   use name <- decode.field("name", decode.string)
   use instructions <- decode.field("instructions", decode.string)
   use named <- decode.field("skills", decode.bool)
+  use shared <- decode.optional_field("shared", False, decode.bool)
   let skills = case named {
     True -> NamesSkills
     False -> NamesNoSkills
   }
-  decode.success(WrittenAgent(name:, instructions:, skills:))
+  decode.success(WrittenAgent(name:, instructions:, skills:, shared:))
 }
 
 fn sandbox_decoder() -> Decoder(Sandbox) {

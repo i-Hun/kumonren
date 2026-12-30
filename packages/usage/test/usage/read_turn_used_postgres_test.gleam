@@ -87,6 +87,7 @@ pub fn attempts_keep_their_own_charges_and_unknowns_in_send_order_test() -> Nil 
   assert last.cost_micro == Some(9)
   assert last.cached_input_tokens == Some(0)
   let scope = "person/" <> account
+  assert usage_requests.recorded(database, id) == Ok(False)
   assert usage_requests.record(
       database,
       scope,
@@ -96,7 +97,20 @@ pub fn attempts_keep_their_own_charges_and_unknowns_in_send_order_test() -> Nil 
       "chat",
     )
     == Ok(Nil)
+  assert usage_requests.recorded(database, id) == Ok(True)
+  assert usage_requests.record(
+      database,
+      "team/" <> account,
+      "other",
+      id,
+      "retry",
+      "other",
+    )
+    == Ok(Nil)
   let assert Ok([operation]) = usage_requests.operations(database, scope)
+  assert operation.purpose == "compaction"
+  assert operation.source == "session"
+  assert operation.model == "chat"
   assert operation.actual_model == Some("model-1")
   assert operation.cost_micro == Some(26)
   assert operation.held_micro == 200

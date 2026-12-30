@@ -16,6 +16,7 @@ pub fn add(
   record_id: String,
   text: String,
   turn: Option(String),
+  agent: Option(String),
 ) -> Result(domain.Step, ports.StoreError) {
   use transaction <- shared.transaction(database)
   use _ <- result.try(shared.require_person(transaction, person))
@@ -23,7 +24,14 @@ pub fn add(
     shared.query(case turn {
       None -> sql.insert_record(transaction, record_id, person, text)
       Some(turn_id) ->
-        sql.insert_remembered(transaction, record_id, person, text, turn_id)
+        sql.insert_remembered(
+          transaction,
+          record_id,
+          person,
+          text,
+          turn_id,
+          option.unwrap(agent, ""),
+        )
     }),
   )
   use _ <- result.try(case turn {
@@ -36,12 +44,11 @@ pub fn add(
         shared.query(sql.read_added(transaction, record_id, person)),
       )
       case found.rows {
-        [row] if row.text == text -> Ok(domain.Repeated)
+        [row] if row.text == text && row.agent == agent -> Ok(domain.Repeated)
         _ -> Error(ports.Refused(domain.IdReused))
       }
     }
     _ -> {
-      use _ <- result.try(shared.mark_changed(transaction, record_id))
       let facts = case turn {
         Some(turn_id) -> [#("turn_id", turn_id)]
         None -> []

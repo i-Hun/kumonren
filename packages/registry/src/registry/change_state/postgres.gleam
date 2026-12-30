@@ -6,48 +6,93 @@ import gleam/result
 import pog
 import registry/change_state/sql
 import registry/domain
-import registry/ports
 import registry/postgres as shared
+import registry/store.{type Store}
+import registry/store_error
 
 /// Runs in a transaction.
 pub fn change(
-  transaction: pog.Connection,
+  store: Store,
   target: domain.Target,
-  change: ports.Change,
-) -> Result(domain.Outcome, ports.StoreError) {
+  change: domain.Change,
+) -> Result(domain.Outcome, store_error.StoreError) {
+  use transaction <- shared.write(store)
   use versions <- result.try(shared.lock(transaction, target))
-  let ports.Change(version: number, sha256:, step:, person:) = change
+  let domain.Change(version: number, sha256:, step:, person:) = change
   use outcome <- result.try(
     domain.advance(versions, number:, sha256:, step:)
-    |> result.map_error(ports.Refused),
+    |> result.map_error(store_error.Refused),
   )
   case outcome {
     domain.Repeated -> Ok(domain.Repeated)
     domain.Done -> {
-      let #(from, to) = domain.transition(step)
-      use _ <- result.try(
-        sql.set_state(
-          transaction,
-          domain.scope(target),
-          domain.kind_to_text(domain.kind(target)),
-          domain.name(target),
-          number,
-          domain.state_to_text(from),
-          domain.state_to_text(to),
-          person,
-        )
-        |> shared.written,
-      )
       let action = case step {
         domain.Submit -> "registry.submitted"
         domain.Publish -> "registry.published"
         domain.Reject -> "registry.rejected"
       }
-      shared.record(transaction, target, action, by: person, facts: [
-        #("version", audit.Number(number)),
-        #("sha256", audit.Code(sha256)),
-      ])
+      write(
+        transaction,
+        target,
+        number,
+        sha256,
+        person,
+        domain.transition(step),
+        action,
+      )
       |> result.replace(domain.Done)
     }
   }
+}
+
+pub fn supersede(
+  transaction: pog.Connection,
+  target: domain.Target,
+  number: Int,
+  sha256: String,
+  person: String,
+) -> Result(Nil, store_error.StoreError) {
+  use versions <- result.try(shared.lock(transaction, target))
+  use Nil <- result.try(
+    domain.supersede(versions, number, sha256)
+    |> result.map_error(store_error.Refused),
+  )
+  write(
+    transaction,
+    target,
+    number,
+    sha256,
+    person,
+    #(domain.Draft, domain.Rejected),
+    "registry.draft_superseded",
+  )
+}
+
+fn write(
+  transaction: pog.Connection,
+  target: domain.Target,
+  number: Int,
+  sha256: String,
+  person: String,
+  transition: #(domain.State, domain.State),
+  action: String,
+) -> Result(Nil, store_error.StoreError) {
+  let #(from, to) = transition
+  use _ <- result.try(
+    sql.set_state(
+      transaction,
+      domain.scope(target),
+      domain.kind_to_text(domain.kind(target)),
+      domain.name(target),
+      number,
+      domain.state_to_text(from),
+      domain.state_to_text(to),
+      person,
+    )
+    |> shared.written,
+  )
+  shared.record(transaction, target, action, by: person, facts: [
+    #("version", audit.Number(number)),
+    #("sha256", audit.Code(sha256)),
+  ])
 }

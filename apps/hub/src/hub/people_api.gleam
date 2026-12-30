@@ -117,7 +117,7 @@ fn decided(
     // Once more: whoever came back from a provider before the commit still
     // counted as active and kept a key.
     ShutOut ->
-      mcp_hub.person_keys.forget(context.database, member)
+      mcp_hub.forget_person_keys(context.database, member)
       |> result.try(fn(_) { browser.forget(context.database, member) })
       |> result.replace(fields)
       |> result.map_error(Database)
@@ -157,7 +157,7 @@ fn change(
         |> result.map_error(People),
       )
       use Nil <- result.try(
-        mcp_hub.person_keys.forget(transaction, member)
+        mcp_hub.forget_person_keys(transaction, member)
         |> result.map_error(Database),
       )
       use Nil <- result.try(

@@ -6,23 +6,17 @@ import gleam/result
 import pog
 import storage
 import triggers/domain.{type Start}
-import triggers/fire/handler.{type Due, type Store, Due, Store}
 import triggers/fire/sql
 
-/// `db` is the connection of the transaction of the pass.
-pub fn store(database: pog.Connection) -> Store(storage.Failure) {
-  Store(
-    take: fn(now) { take(database, now) },
-    add_run: fn(id, start) {
-      storage.write(database, sql.add_run(_, id, start.wall, start.at))
-      |> result.replace(Nil)
-      |> result.map_error(storage.failure)
-    },
-    move_on: fn(id, next) { move_on(database, id, next) },
-  )
+pub type Failure =
+  storage.Failure
+
+pub type Due {
+  Due(id: String, plan: domain.Plan, start: Start)
 }
 
-fn take(
+/// The triggers that are due at this instant, locked.
+pub fn take(
   database: pog.Connection,
   now: Int,
 ) -> Result(List(Due), storage.Failure) {
@@ -39,7 +33,17 @@ fn take(
   Due(id: row.id, plan:, start: domain.Start(at:, wall:))
 }
 
-fn move_on(
+pub fn add_run(
+  database: pog.Connection,
+  id: String,
+  start: Start,
+) -> Result(Nil, storage.Failure) {
+  storage.write(database, sql.add_run(_, id, start.wall, start.at))
+  |> result.replace(Nil)
+  |> result.map_error(storage.failure)
+}
+
+pub fn move_on(
   database: pog.Connection,
   id: String,
   next: Option(Start),

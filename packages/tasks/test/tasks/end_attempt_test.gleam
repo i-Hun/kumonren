@@ -1,41 +1,24 @@
 import gleam/option
+import tasks/checks
 import tasks/domain.{Attempt, BlockedBy, NeedsInput}
-import tasks/end_attempt/handler
 import tasks/end_attempt/postgres
 import tasks/end_attempt/sql.{SubmissionClaimsRow}
-import tasks/fake
-import tasks/ports
+import tasks/failure
 import tasks/postgres as shared
 
 pub fn a_block_needs_a_note_test() -> Nil {
-  let store = fake.unreachable()
-  let attempt = Attempt("b", "t", 1)
-  assert handler.handle(
-      store,
-      attempt,
-      BlockedBy(NeedsInput, "", option.None),
-      option.None,
-    )
-    == Error(ports.Refused(domain.Invalid("note")))
-  assert handler.handle(
-      store,
-      Attempt("", "t", 1),
-      domain.Finished,
-      option.None,
-    )
-    == Error(ports.Refused(domain.Invalid("board_id")))
-  assert handler.handle(store, attempt, domain.Released, option.None)
-    == Error(fake.called)
+  assert checks.check_ending(BlockedBy(NeedsInput, "", option.None))
+    == Error(domain.Invalid("note"))
+}
+
+pub fn ending_an_attempt_needs_a_board_id_test() -> Nil {
+  assert checks.check_attempt(Attempt("", "t", 1))
+    == Error(domain.Invalid("board_id"))
 }
 
 pub fn a_result_with_a_zero_character_is_refused_test() -> Nil {
-  assert handler.handle(
-      fake.unreachable(),
-      Attempt("b", "t", 1),
-      domain.Finished,
-      option.Some(ports.Submission("a\u{0000}", option.None)),
-    )
-    == Error(ports.Refused(domain.Invalid("result")))
+  assert checks.check_result(option.Some("a\u{0000}"))
+    == Error(domain.Invalid("result"))
 }
 
 pub fn a_recovered_cycle_keeps_one_binding_on_the_proven_claim_chain_test() -> Nil {
@@ -63,7 +46,7 @@ pub fn a_recovered_cycle_keeps_one_binding_on_the_proven_claim_chain_test() -> N
   let attempt = Attempt("b", "t", 2)
   let check = fn(rows) { postgres.lineage(rows, attempt, 1, "ann") }
   assert check([first, next]) == Ok(option.Some(next))
-  let denied = Error(ports.Refused(domain.NotAllowed))
+  let denied = Error(failure.Refused(domain.NotAllowed))
   assert check([first, SubmissionClaimsRow(..next, claim_key: "other")])
     == denied
   assert check([

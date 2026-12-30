@@ -19,6 +19,7 @@ import hub/record
 import hub/reply
 import hub/setup/verification
 import people.{type Visit}
+import people_background as away
 import wisp.{type Request, type Response}
 
 /// The sign-in link advertised by the browser session API.
@@ -152,31 +153,16 @@ fn finish_sign_in(
       state:,
       code:,
       open: fn(named, start) {
-        first_administrator.at_sign_in(
+        use database, store <- emergency.company_sign_in(
           context.database,
           context.people,
-          named,
-          start,
         )
+        first_administrator.at_sign_in(database, store, named, start)
       },
     )
   }
   case outcome {
-    Ok(signed_in) ->
-      case emergency.end_after_sign_in(context.database, signed_in.person.id) {
-        Ok(Nil) -> signed(signed_in)
-        // A sign-in that did not end the emergency does not count.
-        Error(failure) -> {
-          let _ = people.sign_out(context.people, cookie: signed_in.cookie)
-          refused_return(
-            request,
-            context,
-            people.TryAgain(
-              "emergency not ended: " <> emergency.failure_to_string(failure),
-            ),
-          )
-        }
-      }
+    Ok(signed_in) -> signed(signed_in)
     Error(refusal) -> refused_return(request, context, refusal)
   }
 }
@@ -246,18 +232,13 @@ fn ask_for_grant(
   person: String,
   silent silent: Bool,
 ) -> Option(Response) {
-  let background = people.background(context.people, context.company)
   let led_away = {
-    use wanted <- result.try(background.wants_grant(person))
+    use wanted <- result.try(away.wants_grant(context.people, person))
     use <- bool.guard(!wanted, Ok(None))
-    let address_of = case silent {
-      True -> background.silent_grant_url
-      False -> background.grant_url
-    }
     attempt_cookie.lead_away(
       request,
       attempt_cookie.ForGrant(silent:),
-      address_of,
+      away.grant_url(context.company, _, silent:),
     )
     |> result.map(Some)
   }
@@ -295,7 +276,9 @@ fn finish_grant(
       request,
       attempt,
     ))
-    people.background(context.people, context.company).keep_grant(
+    away.keep_grant(
+      context.people,
+      context.company,
       visit.person.id,
       attempt,
       state,

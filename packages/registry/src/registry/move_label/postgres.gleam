@@ -4,23 +4,24 @@
 import audit
 import gleam/option.{None, Some}
 import gleam/result
-import pog
 import registry/domain
 import registry/move_label/sql
-import registry/ports
 import registry/postgres as shared
+import registry/store.{type Store}
+import registry/store_error
 
 /// Runs in a transaction.
 pub fn move(
-  transaction: pog.Connection,
+  store: Store,
   target: domain.Target,
-  move: ports.LabelMove,
-) -> Result(domain.Outcome, ports.StoreError) {
+  move: domain.LabelMove,
+) -> Result(domain.Outcome, store_error.StoreError) {
+  use transaction <- shared.write(store)
   use versions <- result.try(shared.lock(transaction, target))
   let scope = domain.scope(target)
   let kind = domain.kind_to_text(domain.kind(target))
   let name = domain.name(target)
-  let ports.LabelMove(label:, version:, seen:, person:) = move
+  let domain.LabelMove(label:, version:, seen:, person:) = move
   use last <- result.try(
     shared.query(sql.last_move(transaction, scope, kind, name, label)),
   )
@@ -35,7 +36,7 @@ pub fn move(
   }
   use outcome <- result.try(
     domain.move(versions, place, version:, seen:, person:)
-    |> result.map_error(ports.Refused),
+    |> result.map_error(store_error.Refused),
   )
   case outcome {
     domain.Repeated -> Ok(domain.Repeated)

@@ -4,12 +4,12 @@
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
-import sessions
+import session_activity
 import sessions/conversation_list/title
 
 fn named(text: String) -> Option(String) {
-  sessions.conversations.title(text)
-  |> option.map(sessions.conversations.title_text)
+  session_activity.title(text)
+  |> option.map(session_activity.title_text)
 }
 
 pub fn a_title_is_trimmed_test() -> Nil {

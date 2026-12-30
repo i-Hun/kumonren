@@ -15,7 +15,7 @@ import hub/context.{type Context}
 import hub/record
 import people.{type Person}
 import rights
-import sessions
+import session_activity
 import spend_report
 import storage
 import turn_sessions
@@ -264,12 +264,7 @@ fn conversations(
   )
   let ids = dict.values(of_turn) |> list.unique
   use titled <- result.map(
-    sessions.conversations.page_of(
-      context.database,
-      ids,
-      None,
-      list.length(ids),
-    )
+    session_activity.page_of(context.database, ids, None, list.length(ids))
     |> result.map_error(Database),
   )
   let titles =

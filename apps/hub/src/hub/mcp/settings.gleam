@@ -8,10 +8,11 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleam/uri
-import hub/base_url
 import hub/company.{type Problem, Invalid, Missing}
 import hub/gateway
 import mcp_hub
+import mcp_vault
+import secret_store
 import simplifile
 
 /// What the hub and the gateway have to agree on.
@@ -65,13 +66,6 @@ pub const secret_name = "KUMONREN_MCP_SECRET"
 pub const previous_name = "KUMONREN_MCP_SECRET_PREVIOUS"
 
 const url_name = "KUMONREN_MCP_GATEWAY_URL"
-
-/// The secret store of the company: both or neither.
-pub const store_address_name = "KUMONREN_VAULT_ADDR"
-
-/// The file with the token of the hub. It is read at each use, so that whoever
-/// renews the token only writes the file.
-pub const store_token_name = "KUMONREN_VAULT_TOKEN_FILE"
 
 /// A PEM file with the authorities of the company for its servers. Only calls of
 /// servers and sign-ins at their providers trust them.
@@ -198,40 +192,15 @@ fn vault_of(
   sealing_vault(get, secret, others) |> result.try(with_secret_store(get, _))
 }
 
-/// The same vault, which reads the secret store too when it is set up. An `http`
-/// address is for a proxy of the store on the same computer only, such as Vault
-/// Agent: the token must not cross a network in clear text.
+/// The same vault, which reads the secret store too when it is set up.
 fn with_secret_store(
   get: Get,
   vault: mcp_hub.Vault,
 ) -> Result(mcp_hub.Vault, VaultRefusal) {
-  let address = get(store_address_name) |> option.unwrap("")
-  let file = get(store_token_name) |> option.unwrap("")
-  case address, file {
-    "", "" -> Ok(vault)
-    "", _ -> Error(Store(store_address_name))
-    _, "" -> Error(Store(store_token_name))
-    _, _ ->
-      case private(address) {
-        True -> Ok(mcp_hub.store_keys.reading(vault, address, file))
-        False -> Error(Store(store_address_name))
-      }
-  }
-}
-
-/// `https`, or `http` that does not leave this computer.
-fn private(address: String) -> Bool {
-  case base_url.check(address, or: Nil), uri.parse(address) {
-    Ok(Nil), Ok(url) ->
-      case url.scheme, url.host {
-        Some("https"), _
-        | Some("http"), Some("localhost")
-        | Some("http"), Some("127.0.0.1")
-        | Some("http"), Some("::1")
-        -> True
-        _, _ -> False
-      }
-    _, _ -> False
+  case secret_store.from_settings(get) {
+    Ok(None) -> Ok(vault)
+    Ok(Some(store)) -> Ok(mcp_vault.with_secret_store(vault, store))
+    Error(secret_store.WrongSetting(name:)) -> Error(Store(name))
   }
 }
 
@@ -253,7 +222,7 @@ fn sealing_vault(
         list.contains(others, previous),
         Error(RepeatedPrevious),
       )
-      mcp_hub.rotation.accepting(vault, previous)
+      mcp_vault.accept_previous_secret(vault, previous)
       |> result.replace_error(PreviousTooShort)
     }
   }

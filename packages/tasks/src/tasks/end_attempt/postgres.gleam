@@ -14,18 +14,20 @@ import tasks/claim_rows
 import tasks/codec
 import tasks/domain
 import tasks/end_attempt/sql
-import tasks/ports
+import tasks/failure
+import tasks/persistence
 import tasks/postgres as shared
+import tasks/submission
 
 /// A finish may free children, so it holds the board.
 pub fn end_attempt(
   database: pog.Connection,
-  journal: shared.Journal,
-  tell: shared.Tell,
+  journal: persistence.Journal,
+  tell: persistence.Tell,
   attempt: domain.Attempt,
   ending: domain.Ending,
-  submission: Option(ports.Submission),
-) -> Result(domain.Step, ports.StoreError) {
+  submission: Option(submission.Submission),
+) -> Result(domain.Step, failure.Error) {
   let domain.Attempt(board_id:, task_id:, claim_no:) = attempt
   use transaction <- shared.transaction(database)
   use _ <- result.try(case ending {
@@ -68,8 +70,8 @@ pub fn end_attempt(
 fn submit(
   tx: pog.Connection,
   attempt: domain.Attempt,
-  value: ports.Submission,
-) -> Result(Nil, ports.StoreError) {
+  value: submission.Submission,
+) -> Result(Nil, failure.Error) {
   use _ <- result.try(case value.reply {
     None -> Ok(Nil)
     Some(reply) -> publish(tx, attempt, reply)
@@ -89,7 +91,7 @@ pub fn binding(
   attempt: domain.Attempt,
   origin: Int,
   starter: String,
-) -> Result(Option(sql.SubmissionClaimsRow), ports.StoreError) {
+) -> Result(Option(sql.SubmissionClaimsRow), failure.Error) {
   use found <- result.try(
     shared.query(sql.submission_claims(
       tx,
@@ -106,8 +108,8 @@ pub fn lineage(
   attempt: domain.Attempt,
   origin: Int,
   starter: String,
-) -> Result(Option(sql.SubmissionClaimsRow), ports.StoreError) {
-  let denied = ports.Refused(domain.NotAllowed)
+) -> Result(Option(sql.SubmissionClaimsRow), failure.Error) {
+  let denied = failure.Refused(domain.NotAllowed)
   let worker = "agent/" <> starter
   let successor = worker <> "/" <> int.to_string(origin)
   use #(next, ending, binding) <- result.try(
@@ -135,8 +137,7 @@ pub fn lineage(
   Ok(binding)
 }
 
-/// Only an explicit continuation can cross a release. If it won the race
-/// against settlement, the stopped turn's claim may have expired instead.
+/// Only an explicit continuation can cross a release or a completion.
 fn continues(
   task: String,
   previous: Int,
@@ -147,7 +148,8 @@ fn continues(
     Some("expired") ->
       key == shared.recovery_key(task, previous)
       || key == shared.resume_key(task, previous)
-    Some("released") -> key == shared.resume_key(task, previous)
+    Some("released") | Some("finished") ->
+      key == shared.resume_key(task, previous)
     _ -> False
   }
 }
@@ -157,8 +159,8 @@ fn continues(
 fn publish(
   tx: pog.Connection,
   attempt: domain.Attempt,
-  reply: ports.Reply,
-) -> Result(Nil, ports.StoreError) {
+  reply: submission.Reply,
+) -> Result(Nil, failure.Error) {
   use binding <- result.try(binding(tx, attempt, reply.origin, reply.starter))
   // A legacy attempt without a thread still finishes, but cannot publish.
   case binding {
@@ -167,7 +169,7 @@ fn publish(
       use <- bool.guard(
         row.turn_id != Some(reply.turn_id)
           || row.session_id != Some(reply.session_id),
-        Error(ports.Refused(domain.NotAllowed)),
+        Error(failure.Refused(domain.NotAllowed)),
       )
       post(tx, attempt, reply)
     }
@@ -177,8 +179,8 @@ fn publish(
 fn post(
   tx: pog.Connection,
   attempt: domain.Attempt,
-  reply: ports.Reply,
-) -> Result(Nil, ports.StoreError) {
+  reply: submission.Reply,
+) -> Result(Nil, failure.Error) {
   let task = attempt.task_id
   use <- bool.guard(string.trim(reply.text) == "", Ok(Nil))
   let id = "result-" <> reply.turn_id
@@ -191,14 +193,14 @@ fn post(
     [sql.PostResultRow(True, _)] ->
       shared.record_facts(
         tx,
-        shared.Recorded(audit.Engine),
+        persistence.Recorded(audit.Engine),
         "task.comment.agent",
         attempt.board_id,
         task,
         [#("comment", audit.Code(id))],
       )
     [sql.PostResultRow(False, True)] -> Ok(Nil)
-    _ -> Error(ports.Refused(domain.IdReused))
+    _ -> Error(failure.Refused(domain.IdReused))
   }
 }
 
@@ -207,7 +209,7 @@ fn write(
   attempt: domain.Attempt,
   ending: domain.Ending,
   status: domain.Status,
-) -> Result(Nil, ports.StoreError) {
+) -> Result(Nil, failure.Error) {
   let #(reason, note, code) = case ending {
     domain.BlockedBy(reason:, note:, code:) -> #(
       codec.reason_to_text(reason),

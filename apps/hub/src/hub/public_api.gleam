@@ -42,6 +42,7 @@ import hub/policy_preview_api
 import hub/purpose_api
 import hub/result_check_api
 import hub/route_path
+import hub/schedule_runs_api
 import hub/session_search
 import hub/skill_access_api
 import hub/skill_import_api
@@ -53,7 +54,6 @@ import hub/task_thread_api
 import hub/team_board_api
 import hub/team_profile_api
 import hub/teams_api
-import hub/triggers_api
 import hub/turn_events
 import hub/webhook/api as webhook_api
 import hub/wiki_api
@@ -139,11 +139,6 @@ pub fn routes() -> List(Route) {
     Route(Put, ["mcp-servers", "{name}", "on"], Answer(mcp_servers_api.switch)),
     Route(Put, mcp_key, Answer(mcp_servers_api.put_key)),
     Route(Delete, mcp_key, Answer(mcp_servers_api.forget_key)),
-    Route(Get, ["triggers"], Answer(triggers_api.index)),
-    Route(Post, ["triggers"], Answer(triggers_api.create)),
-    Route(Delete, ["triggers", "{id}"], Answer(triggers_api.remove)),
-    Route(Put, ["triggers", "{id}", "paused"], Answer(triggers_api.pause)),
-    Route(Get, ["triggers", "{id}", "runs"], Answer(triggers_api.runs)),
     Route(Get, ["teams"], Answer(teams_api.index)),
     Route(Post, ["teams"], Answer(teams_api.create)),
     Route(Get, ["team-profiles"], Answer(team_profile_api.index)),
@@ -258,7 +253,10 @@ pub fn routes() -> List(Route) {
 }
 
 fn operation_routes() -> List(Route) {
-  use #(method, path, run) <- list.map(operations.all())
+  use #(method, path, run) <- list.map(list.append(
+    operations.all(),
+    schedule_runs_api.routes(),
+  ))
   Route(method, path, Answer(run))
 }
 

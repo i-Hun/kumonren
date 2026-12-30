@@ -5,17 +5,22 @@
 
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import people/database
 import people/domain
 import people/ports
 import people/secret.{type Secret}
+import people/session_store
 
 /// `True` holds only for the moment of the call.
 pub fn handle(
-  store: ports.Store,
+  store: database.Scope,
   provider: Option(ports.Provider),
   secret: Secret,
 ) -> Result(Bool, ports.StoreError) {
-  use found <- result.map(store.read_session(secret.digest(secret)))
+  use found <- result.map(session_store.read_session(
+    store,
+    secret.digest(secret),
+  ))
   case found {
     None -> False
     Some(session) ->

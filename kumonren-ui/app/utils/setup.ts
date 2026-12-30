@@ -9,6 +9,8 @@ export type Candidate =
   paths['/api/v1/setup/model']['put']['requestBody']['content']['application/json']
 export type ChatChoice =
   paths['/api/v1/setup/chat']['put']['requestBody']['content']['application/json']
+export type MediaChoice =
+  paths['/api/v1/setup/media']['put']['requestBody']['content']['application/json']
 export type Version =
   paths['/api/v1/version']['get']['responses'][200]['content']['application/json']
 
@@ -38,6 +40,8 @@ export const saveModel = (api: Hub, body: Candidate, signal: AbortSignal) =>
   outcome(api.PUT('/api/v1/setup/model', { body, signal }))
 export const saveChat = (api: Hub, body: ChatChoice, signal: AbortSignal) =>
   outcome(api.PUT('/api/v1/setup/chat', { body, signal }))
+export const saveMedia = (api: Hub, body: MediaChoice, signal: AbortSignal) =>
+  outcome(api.PUT('/api/v1/setup/media', { body, signal }))
 
 /** Whether `latest` is a later release than `installed`. */
 export function newer(installed: string, latest: string | null) {

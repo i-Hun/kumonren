@@ -22,10 +22,12 @@ For when company sign-in does not work: the provider is away, its settings are w
    hub emergency off
    ```
 
-   It also ends when an administrator signs in with the company. Its sessions end at once and for good. `on` and `off` need the company sign-in set, working or not.
+   It also ends when an administrator signs in with the company, the one named in the settings too. Its sessions end at once and for good. `on` and `off` need the company sign-in set, working or not.
+
+   First the role is taken away. If that fails, the account stays on and the command says why; an administrator's company sign-in then fails too, so try it again. Then the rows of the old sessions are deleted. If only that fails, the account is off, the command says so, and the rows that stay open nothing.
 4. If others saw the token, [change it](operator.md#commands-and-settings) and restart the hub.
 
-Only `emergency on` opens the account. A local administrator left from before the company sign-in loses their roles when the hub starts, and before the token or a key of theirs is accepted.
+Only `emergency on` opens the account. Roles that the local user holds from before the company sign-in, in the company or in teams, go when the hub starts, and before the token or a key of theirs is accepted.
 
 The hub has to run and reach its database. If it does not start, correct the setting that its log names.
 
@@ -37,7 +39,7 @@ An administrator names either on `/app/people`, or a group of the company direct
 
 An **auditor** reads how the company is managed and changes nothing. An **operator** reads the same and also manages tool servers, the wiki switches of the installation and the [quarantine](quarantine.md) of agents. People, roles, teams, rules, limits, outbound hosts and erasure stay with administrators. For both, conversations, memory and boards stay closed, as for an administrator.
 
-An older hub does not know these roles and refuses every request of a person who has one, so take them away before you go back to an older version.
+An older hub does not know these roles and refuses every request of a person who has one, so take them away before you go back to an older version. Taking them away does not make the earlier records readable: the older hub still cannot list role changes that name `auditor` or `operator`.
 
 ## Check
 
