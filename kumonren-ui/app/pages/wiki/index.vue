@@ -200,13 +200,13 @@ else {
     </PageSection>
 
     <WikiSources
-      v-if="on && team && (!scoped || pages)"
-      :key="team"
-      :team="team"
+      v-if="on && chosenTeam && (!scoped || pages)"
+      :key="chosenTeam"
+      :team="chosenTeam"
       :scoped="!!scoped"
     />
     <template v-if="!scoped">
-      <WikiSharing @changed="team && load()" />
+      <WikiSharing @changed="chosenTeam && load()" />
       <WikiSwitches />
     </template>
   </ScrollPage>

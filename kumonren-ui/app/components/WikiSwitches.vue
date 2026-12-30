@@ -65,7 +65,7 @@ async function set(change: Omit<Change, 'enabled'>, enabled: boolean) {
 </script>
 
 <template>
-  <PageSection v-if="switches.length" :title="t('library.switches')">
+  <PageSection v-if="switches.length" id="wiki-switches" :title="t('library.switches')">
     <USwitch
       v-for="one in switches"
       :key="one.label"

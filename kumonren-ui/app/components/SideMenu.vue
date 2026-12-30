@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import { t, numberText } from '~/utils/i18n'
-import { explicitTeam, rememberTeam, teamMarkIcon, teamPath } from '~/utils/teamSpace'
+import {
+  explicitTeam,
+  rememberTeam,
+  teamAvailability,
+  teamMarkIcon,
+  teamPath,
+  teamWikiSettingsPath,
+} from '~/utils/teamSpace'
 
 interface MenuPage {
   label: string
@@ -196,21 +203,24 @@ const personalPages = computed<MenuPage[]>(() =>
 const pages = computed<MenuPage[]>(() => {
   const slug = team.value
   if (slug === undefined) return personalPages.value
-  return [
+  const availability = teamAvailability(slug, spend.value?.teams, wiki.settings.value)
+  const wikiSettings = teamWikiSettingsPath(slug)
+  const atWikiSettings = route.value.fullPath === wikiSettings
+  const destinations = [
     { label: t('shell.teamHome'), icon: 'i-lucide-house', section: '' },
     { label: t('shell.agents'), icon: 'i-lucide-bot', section: 'agents' },
     { label: t('shell.skills'), icon: 'i-lucide-book-open', section: 'skills' },
-    ...(wiki.shows.value
+    ...(availability.wiki
       ? [{ label: t('shell.wiki'), icon: 'i-lucide-library', section: 'wiki' }]
       : []),
     { label: t('shell.schedules'), icon: 'i-lucide-alarm-clock', section: 'schedules' },
-    ...(spend.value?.teams?.includes(slug)
+    ...(availability.spend
       ? [
           {
             label: t('shell.spend'),
             icon: 'i-lucide-wallet',
             section: 'spend',
-            warns: spend.value.warnings.some((warning) => warning.team === slug),
+            warns: spend.value?.warnings.some((warning) => warning.team === slug),
           },
         ]
       : []),
@@ -226,10 +236,20 @@ const pages = computed<MenuPage[]>(() => {
         route.value.path === `${to}/` ||
         (!!section && route.value.path.startsWith(`${to}/`)) ||
         (!!section &&
+          !(section === 'wiki' && atWikiSettings) &&
           explicit.value === slug &&
           (route.value.path === legacy || route.value.path.startsWith(`${legacy}/`))),
     }
   })
+  if (availability.wikiSettings) {
+    destinations.push({
+      label: t('shell.wikiSettings'),
+      icon: 'i-lucide-settings',
+      to: wikiSettings,
+      open: atWikiSettings,
+    })
+  }
+  return destinations
 })
 
 const current = 'bg-default text-highlighted ring ring-default'

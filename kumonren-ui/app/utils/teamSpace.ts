@@ -1,7 +1,27 @@
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
+import type { WikiSettings } from '~/composables/useWiki'
 
 export function teamPath(team: string, destination?: string): string {
   return `/teams/${encodeURIComponent(team)}${destination ? `/${destination}` : ''}`
+}
+
+export function teamAvailability(
+  team: string,
+  spendTeams: readonly string[] | undefined,
+  settings: Pick<WikiSettings, 'installation' | 'teams'> | undefined,
+) {
+  const wiki = settings?.teams.find((one) => one.team === team)
+  return {
+    spend: spendTeams?.includes(team) === true,
+    wiki: settings?.installation.enabled === true && wiki?.enabled === true,
+    wikiSettings:
+      settings?.installation.may_change === true ||
+      (settings?.installation.enabled === true && wiki?.may_change === true),
+  }
+}
+
+export function teamWikiSettingsPath(team: string): string {
+  return `/wiki?team=${encodeURIComponent(team)}#wiki-switches`
 }
 
 /** Path parameters win; legacy skill links put their owner in `scope`. */

@@ -10,7 +10,7 @@ import type {
 import { outcome, type Outcome } from './outcome'
 import type { useHub } from '~/composables/useHub'
 import type { components } from '~/types/api'
-import { teamPath } from '~/utils/teamSpace'
+import { teamPath } from './teamSpace'
 
 type Hub = ReturnType<typeof useHub>
 
