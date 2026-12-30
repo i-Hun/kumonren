@@ -13,7 +13,8 @@ RULES = Path(__file__).with_name("code_rules.toml")
 GOOD = {
     "packages/a/gleam.toml": 'name = "a"\n[dependencies]\npog = "1"\nany_hex_package = "1"\n',
     "packages/a/src/a.gleam": "import a/one/handler\n\npub type Kind {\n  One\n  Two\n}\n",
-    "packages/a/src/a/domain.gleam": "import gleam/list\n// panic or echo in a comment is fine\n",
+    "packages/a/src/a/domain.gleam": "import gleam/list\nimport a/shared\n// panic or echo in a comment is fine\n",
+    "packages/a/src/a/shared.gleam": "pub fn size() -> Int { 1 }\n",
     "packages/a/src/a/one/handler.gleam": """import a/domain import a / one / postgres
 import pog.{
   type Connection,
@@ -296,10 +297,36 @@ class CheckerTest(unittest.TestCase):
         )
         self.assertEqual(Checker(self.root).run(), [])
 
-    def test_adapter_check_is_limited_to_direct_imports_from_domain(self):
-        self.write("packages/a/src/a/session_store.gleam", "import pog\n")
-        self.write("packages/a/src/a/shared.gleam", "import a/session_store\n")
+    def test_domain_cannot_reach_postgres_through_shared_modules_and_the_public_entry(self):
+        domain = "packages/a/src/a/domain.gleam"
+        self.write(domain, "// Pure rules\nimport a/shared\n")
+        self.write("packages/a/src/a/shared.gleam", "import facade\n")
+        self.write("packages/a/src/facade.gleam", "import a\n")
+        self.assertEqual(Checker(self.root).run(), [f"{domain}:2: domain.gleam must not depend on a/shared"])
+
+    def test_domain_can_use_a_shared_helper_importing_only_types_from_the_public_entry(self):
         self.write("packages/a/src/a/domain.gleam", "import a/shared\n")
+        for alias in ("", " as _", " as entry"):
+            with self.subTest(alias=alias):
+                self.write(
+                    "packages/a/src/a/shared.gleam",
+                    f"import a.{{\n  type Kind,\n}}{alias}\npub type Shared = Kind\n",
+                )
+                self.assertEqual(Checker(self.root).run(), [])
+
+    def test_type_import_with_a_qualified_value_still_reaches_an_adapter(self):
+        domain = "packages/a/src/a/domain.gleam"
+        self.write(domain, "import a.{type Kind} as entry\npub fn run() -> Int { entry.read() }\n")
+        self.write("packages/a/src/a.gleam", GOOD["packages/a/src/a.gleam"] + "pub fn read() -> Int { 1 }\n")
+        self.assertEqual(Checker(self.root).run(), [f"{domain}:1: domain.gleam must not depend on a"])
+
+    def test_domain_can_import_an_adapter_type_without_using_its_qualifier(self):
+        self.write("packages/a/src/a/session_store.gleam", "import pog\npub type Store = Int\n")
+        self.write("packages/a/src/a/domain.gleam", "import a/session_store.{type Store}\npub type Shared = Store\n")
+        self.assertEqual(Checker(self.root).run(), [])
+
+    def test_handler_and_ports_can_still_use_shared_package_modules(self):
+        self.write("packages/a/src/a/session_store.gleam", "import pog\n")
         self.write("packages/a/src/a/ports.gleam", "import a/session_store\n")
         handler = "packages/a/src/a/one/handler.gleam"
         self.write(handler, GOOD[handler] + "import a/session_store\n")
