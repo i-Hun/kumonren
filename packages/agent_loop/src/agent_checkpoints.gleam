@@ -113,6 +113,7 @@ pub fn restore(name: String, undo undo: String) -> String {
       <> "; git ls-tree -r -z --name-only "
       <> ref(undo)
       <> " | sort -z > \"$store/held\"; fi",
+    "remember_closed_parent",
     "open_up " <> name,
     "compare " <> name,
     "now=$(git write-tree)",
@@ -311,6 +312,28 @@ keep_replaced() {
   sort -z \"$store/back\" | comm -z -12 - \"$store/present\" > \"$store/aside\"
   [ ! -s \"$store/aside\" ] || { mkdir -p \"$REPLACED\"; xargs -0 -r cp -P -l --parents -t \"$REPLACED\" -- < \"$store/aside\"; }
 }
+# For a closed script parent, open_up cannot know if it is protecting a mailbox
+# until after it has opened the directory. Keep its entry mode even on failure.
+remember_closed_parent() {
+  [ ! -L ./.kumonren ] && [ -d ./.kumonren ] &&
+    ! { [ -r ./.kumonren ] && [ -x ./.kumonren ]; } || return 0
+  script_parent=$(stat -c '%d:%i:%a' -- ./.kumonren)
+  trap 'status=$?
+    if ! close_script_parent && [ \"$status\" -eq 0 ]; then status=1; fi
+    exit \"$status\"' EXIT
+}
+close_script_parent() (
+  [ ! -L ./.kumonren ] && [ -x ./.kumonren ] || return 0
+  current=$(stat -c '%d:%i' -- ./.kumonren) || return 1
+  [ \"$current\" = \"${script_parent%:*}\" ] || return 0
+  # Pin the directory for chmod so a rename after the check cannot redirect it.
+  cd -P ./.kumonren || return 1
+  current=$(stat -c '%d:%i:%a' -- .) || return 1
+  [ \"${current%:*}\" = \"${script_parent%:*}\" ] && [ \"$current\" != \"$script_parent\" ] || return 0
+  mailbox='" <> script_mailboxes <> "'
+  [ -e \"./${mailbox#*/}\" ] || [ -L \"./${mailbox#*/}\" ] || return 0
+  chmod \"0000${script_parent##*:}\" -- .
+)
 # Opens to their owner the directories that the checkpoint could read and that
 # are closed now, the outer ones first: their files are compared and written like
 # all others, and give_modes sets the mode at the end. Never through a link.
