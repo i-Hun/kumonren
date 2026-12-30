@@ -1,20 +1,8 @@
-//// Public entry of the memory module. Other packages import only this file.
-//// A record belongs to one person or to one team. A person writes records of
-//// their own, and only `share` copies one into a team. The copy lives on its
-//// own: what happens to the original does not change it.
-////
-//// | | owner | member who shared it | lead or administrator who is a member | other member |
-//// |---|---|---|---|---|
-//// | read a personal record, correct, delete, share | yes | | no | no |
-//// | read a team record | | yes | yes | yes |
-//// | correct, delete a team record | | yes | yes | no |
-////
-//// Access is read at every call. What a person may not see is `NotFound`, like
-//// an id that does not exist. The caller has checked that they are signed in;
-//// a person who was shut out is refused here too.
-//// `search` asks an engine, whose index may be behind the records. It never
-//// decides who sees what. Another engine needs `rebuild_index`. A team is named
-//// without `team/`. `memory/domain` repeats the types for slices.
+//// A person owns their records. `share` gives the team an independent copy.
+//// Team members can read it; only the sharer and team managers can change it.
+//// Access is checked on every call. Unseen records and inactive people get
+//// `NotFound`. A search index may lag, and never decides what a person sees.
+//// Switching engines needs `rebuild_index`. Team names omit `team/`.
 
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -112,7 +100,7 @@ pub type IndexPass {
   NeedsRebuild
 }
 
-/// A complete index: how many records there are, and which the engine refused.
+/// A complete index: how many source records there are, and which the engine refused.
 pub type Rebuilt {
   Rebuilt(records: Int, refused: List(String))
 }
@@ -251,7 +239,16 @@ pub fn hindsight(
   key key: String,
   timeout_ms timeout_ms: Int,
 ) -> Engine {
-  hindsight.engine(url:, key:, timeout_ms:)
+  hindsight.engine(url:, key:, audience: ports.AllRecords, timeout_ms:)
+}
+
+/// Hindsight restricted to personal records, in its own `kumonren-personal` bank.
+pub fn hindsight_personal(
+  url url: String,
+  key key: String,
+  timeout_ms timeout_ms: Int,
+) -> Engine {
+  hindsight.engine(url:, key:, audience: ports.PersonalRecords, timeout_ms:)
 }
 
 /// The engine in the PostgreSQL of the hub, with the models at these
@@ -272,6 +269,8 @@ pub fn postgres_engine(
 
 /// The records that fit the question best, the best first, at most `limit` of
 /// 1..20. Rights and texts are those of now, whatever the index still says.
+/// With a personal engine, `Everywhere` means only own records. Team searches
+/// and personal recall when the engine cannot answer use local word search.
 pub fn search(
   database: pog.Connection,
   engine: Engine,
@@ -322,7 +321,7 @@ pub fn update_index(
   })
 }
 
-/// Gives the index to this engine and builds it from all records. `None`:
+/// Gives the index to this engine and indexes the records in its audience. `None`:
 /// somebody else works on the index or reset it meanwhile. When it breaks off,
 /// the next `update_index` goes on with it.
 pub fn rebuild_index(

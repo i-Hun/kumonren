@@ -50,6 +50,12 @@ pub type EngineError {
   DocumentRefused(detail: String)
 }
 
+/// Which records and questions the engine may receive.
+pub type Audience {
+  AllRecords
+  PersonalRecords
+}
+
 /// A search engine. It finds, and it decides nothing about rights: its index is
 /// derived from the records and it answers with ids only. Every function may be
 /// repeated. `test/memory/engine_contract` checks an engine.
@@ -57,6 +63,7 @@ pub type Engine {
   Engine(
     /// Written beside the index, so that no other engine takes it for its own.
     name: String,
+    audience: Audience,
     /// A document with a known id replaces the old one.
     put: fn(List(Document)) -> Result(Nil, EngineError),
     /// Ids that are not there are no error.

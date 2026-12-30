@@ -1,4 +1,4 @@
-//// Slice: give the index to an engine and build it from all records.
+//// Slice: give the index to an engine and build it from the records it takes.
 
 import gleam/option.{type Option}
 import memory/domain

@@ -31,7 +31,7 @@ pub fn with_lease(
   }
 }
 
-/// Empties the index and fills it with every record.
+/// Empties the index and fills it with the records in the engine's audience.
 pub fn build(
   database: Connection,
   engine: ports.Engine,
@@ -101,12 +101,15 @@ fn next_batch(work: Work, refused: List(String)) -> Outcome {
   let removed = case gone {
     [] -> Ok(Nil)
     _ -> {
+      // A deletion has only an opaque id. In a personal bank a team id is
+      // absent; removing a missing id is a no-op.
       let ids = list.map(gone, fn(change) { change.record_id })
       use _ <- result.try(asked(engine, engine.remove(ids)))
       index_store.done(database, gone)
     }
   }
   use _ <- attempt(removed, refused)
+  use there <- attempt(eligible(work, there), refused)
   case there {
     [] -> next_batch(work, refused)
     [_] -> one_by_one(work, there, refused)
@@ -121,6 +124,28 @@ fn next_batch(work: Work, refused: List(String)) -> Outcome {
           use _ <- attempt(index_store.done(database, there), refused)
           next_batch(work, refused)
         }
+      }
+    }
+  }
+}
+
+fn eligible(
+  work: Work,
+  changes: List(ports.Change),
+) -> Result(List(ports.Change), ports.StoreError) {
+  case work.engine.audience {
+    ports.AllRecords -> Ok(changes)
+    ports.PersonalRecords -> {
+      let #(personal, skipped) =
+        list.partition(changes, fn(change) {
+          case change.document {
+            Some(document) -> domain.is_person_scope(document.scope)
+            None -> False
+          }
+        })
+      case skipped {
+        [] -> Ok(personal)
+        _ -> work.store.done(skipped) |> result.replace(personal)
       }
     }
   }

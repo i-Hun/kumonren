@@ -20,6 +20,9 @@ pub fn scopes(
   where: domain.Where,
 ) -> Result(List(String), ports.StoreError) {
   case where {
+    domain.PersonalOnly ->
+      shared.require_person(database, person)
+      |> result.replace([domain.scope(domain.Personal(person))])
     domain.InTeam(name:) ->
       shared.require_member(database, person, name)
       |> result.replace([domain.scope(domain.Team(name))])
