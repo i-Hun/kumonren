@@ -298,7 +298,7 @@ pub fn build(
     accept_with_choice: accept,
     turns:,
     database:,
-    installation: setup_service.live(),
+    installation: setup_service.live(config.setting),
     bucket: config.bucket,
     history: history.postgres(database),
     input_tokens: config.input_tokens,

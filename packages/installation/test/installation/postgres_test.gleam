@@ -82,6 +82,7 @@ pub fn save_replace_and_apply_test() -> Nil {
       database,
       seals(),
       revision: second,
+      replaced: [],
       values: langfuse(value),
     )
   }
@@ -121,6 +122,7 @@ pub fn save_replace_and_apply_test() -> Nil {
       database,
       seals(),
       revision: third,
+      replaced: [],
       values: disabled,
     )
     == Ok(third + 1)

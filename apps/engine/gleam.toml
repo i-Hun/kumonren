@@ -5,6 +5,7 @@ licences = ["Apache-2.0"]
 
 [dependencies]
 references = { path = "../../packages/references" }
+secret_store = { path = "../../packages/secret_store" }
 agent_loop = { path = "../../packages/agent_loop" }
 envoy = ">= 1.2.0 and < 2.0.0"
 ffi = { path = "../../packages/ffi" }

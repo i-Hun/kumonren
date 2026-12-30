@@ -14,6 +14,7 @@ import hub/agent_chain
 import hub/claimed_meter
 import hub/context.{type Context, Context, Conversations}
 import hub/executor_access.{type Failure, Denied, Refused, Unavailable}
+import hub/key_owner
 import hub/split_guard
 import hub/split_rights
 import identity
@@ -163,12 +164,15 @@ pub fn reading(tx: pog.Connection, context: Context) -> Context {
       ..context.conversations,
       right: claimed_meter.session_right(store, _),
     ),
-    is_active: fn(person) {
-      case access.is_local(person) {
-        True -> Ok(True)
-        False -> people.is_active(people.in_transaction(tx), person)
-      }
-    },
+    is_active: key_owner.or_service(
+      fn(person) {
+        case access.is_local(person) {
+          True -> Ok(True)
+          False -> people.is_active(people.in_transaction(tx), person)
+        }
+      },
+      True,
+    ),
     record: audit.record_action(tx, _),
   )
 }

@@ -75,7 +75,7 @@ pub fn personal_media_choices_are_sealed_and_used_by_both_adapters_test() -> Nil
         installation.save(database, seals, replaced: [], values:)
         |> result.replace_error(flow.StoreDown)
       },
-      store_checked: fn(_, _) { panic as "not a Langfuse save" },
+      store_checked: fn(_, _, _) { panic as "not a Langfuse save" },
       probe: fn(_) { Ok(Nil) },
       probe_langfuse: fn(_) { panic as "not a Langfuse check" },
       restart: fn() { Nil },

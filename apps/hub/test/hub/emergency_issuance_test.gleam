@@ -131,11 +131,6 @@ pub fn a_left_over_row_opens_nothing_without_the_company_test() -> Nil {
   assert me(personal, as_person) == 401
   assert me(personal, old.cookie) == 401
   assert me(personal, api_session_support.sign_in(personal).cookie) == 200
-  // The database is shared: later tests count the rows of the local user.
-  run(
-    context.database,
-    "delete from people.browser_session where person_id = 'local'",
-  )
 }
 
 /// The role is what ends the account: the sign-in of an administrator counts

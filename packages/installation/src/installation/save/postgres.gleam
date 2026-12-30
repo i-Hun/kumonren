@@ -23,9 +23,10 @@ pub fn write(
 pub fn write_if_current(
   database: pog.Connection,
   revision: Int,
+  replaced: List(String),
   rows: List(Row),
 ) -> Result(Int, StoreError) {
-  write_at(database, Some(revision), [], rows)
+  write_at(database, Some(revision), replaced, rows)
 }
 
 fn write_at(

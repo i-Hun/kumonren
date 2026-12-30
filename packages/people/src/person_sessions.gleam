@@ -7,9 +7,12 @@ import gleam/string
 import people/secret
 import people/store/sql
 import pog
+import storage
 
 pub type Failure {
   NotStored(detail: String)
+  /// A defect of ours: asking again would not help.
+  Broken(detail: String)
 }
 
 /// Ends the sessions that did not begin under the grant `current`, `0` for no
@@ -60,5 +63,8 @@ pub fn began_under(
 }
 
 fn not_stored(error: pog.QueryError) -> Failure {
-  NotStored(string.inspect(error))
+  case storage.failure(error) {
+    storage.Unavailable -> NotStored(string.inspect(error))
+    storage.Constraint(_) | storage.Defect(_) -> Broken(string.inspect(error))
+  }
 }

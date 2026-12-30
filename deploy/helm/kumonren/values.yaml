@@ -329,6 +329,33 @@ hub:
     requests: {cpu: 100m, memory: 128Mi}
     limits: {memory: 512Mi}
 
+# Secrets that stay in HashiCorp Vault or OpenBao. A key of the Secret above
+# may then hold a place, such as vault:secret/data/kumonren/hub#model_key, in place
+# of the secret itself. Keys of MCP servers may stay there too.
+vault:
+  # https, without a slash at the end. Empty: no store.
+  address: ""
+  # A ConfigMap whose key ca.crt holds, in PEM, the authorities of your company
+  # that signed the certificate of the store.
+  authorities: ""
+  # Each component signs in as its service account with a role of the Kubernetes
+  # authentication of the store, mounted at authPath. Make the service accounts
+  # before the install, as the Secret; they need no rights. audience is the one
+  # that the role asks for, or empty.
+  authPath: kubernetes
+  audience: ""
+  hub: {role: "", serviceAccount: ""}
+  # A role of the migration Job when DATABASE_URL holds a place. Without it they use
+  # the role of the hub, as they do in the pod of the hub.
+  migrate: {role: "", serviceAccount: ""}
+  # Without a role these two need their token in the Secret itself: the engine
+  # KUMONREN_ENGINE_TOKEN, the launcher, which has a service account, LAUNCHER_TOKEN.
+  engine: {role: "", serviceAccount: ""}
+  launcher: {role: ""}
+  # Instead of roles for the hub and the migrations: a Secret whose key `token` is a
+  # token of the store. Whatever renews it changes the Secret.
+  tokenSecret: ""
+
 # For MCP calls, the gateway runs
 # in the pod of each hub and talks to it over mutual TLS with certificates that
 # the pod makes for itself when it starts. A NetworkPolicy then lets other pods
@@ -352,13 +379,6 @@ mcp:
   #     publicUrl: https://airflow.example  where people open it
   #     loginPath: /auth/login/keycloak     where a sign-in begins
   airflow: []
-  # Keys of servers that stay in HashiCorp Vault or OpenBao.
-  # `address` is https. `tokenSecret`
-  # names a Secret with the key `token`, the token of the hub; whatever renews it
-  # changes the Secret, and the hub reads it again.
-  vault:
-    address: ""
-    tokenSecret: ""
   resources:
     requests: {cpu: 50m, memory: 64Mi}
     limits: {memory: 256Mi}

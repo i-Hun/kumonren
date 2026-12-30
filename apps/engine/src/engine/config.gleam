@@ -9,6 +9,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import metrics
+import secret_store
 
 /// The settings of one engine process.
 pub type Config {
@@ -30,11 +31,16 @@ pub type Config {
 pub type ConfigError {
   Missing(name: String)
   Invalid(name: String)
+  /// The setting names a place in the secret store, which did not give it.
+  NotRead(secret_store.NotRead)
 }
 
-/// Reads the environment of the process.
+/// Reads the environment of the process, and from the secret store of the company
+/// what stays there.
 pub fn load() -> Result(Config, ConfigError) {
-  read(fn(name) { envoy.get(name) |> option.from_result })
+  secret_store.settings(envoy.all(), apart: [])
+  |> result.map_error(NotRead)
+  |> result.try(read)
 }
 
 /// `get` gives the value of a variable, or none when it is not set.
@@ -99,5 +105,6 @@ pub fn describe(error: ConfigError) -> String {
   case error {
     Missing(name:) -> name <> " is not set"
     Invalid(name:) -> name <> " has an invalid value"
+    NotRead(failure) -> secret_store.not_read_to_string(failure)
   }
 }
