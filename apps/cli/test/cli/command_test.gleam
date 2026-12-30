@@ -1,5 +1,69 @@
 import cli/command
 import gleam/option.{None, Some}
+import gleam/result
+
+pub fn the_setup_command_is_read_test() -> Nil {
+  assert command.parse([
+      "setup", "--non-interactive", "--provider", "compatible", "--url", "u",
+      "--model", "m", "--chat", "none",
+    ])
+    == Ok(
+      command.Setup(command.Wizard(
+        interactive: False,
+        provider: Some(command.Compatible),
+        url: Some("u"),
+        model: Some("m"),
+        chat: Some(command.NoChat),
+        chat_url: None,
+      )),
+    )
+  assert command.parse(["setup", "--provider", "x"])
+    == Error(command.WrongArguments("setup"))
+  assert result.is_error(command.parse(["setup", "--key-value", "secret"]))
+}
+
+pub fn team_setup_takes_a_target_and_output_without_a_team_name_test() -> Nil {
+  let assert Ok(_) =
+    command.parse([
+      "setup", "--team", "--target", "compose", "--output", "./team",
+      "--non-interactive",
+    ])
+  assert command.parse([
+      "setup",
+      "--team",
+      "--target",
+      "unknown",
+      "--output",
+      "x",
+    ])
+    == Error(command.WrongArguments("setup"))
+  assert command.parse(["setup", "--team", "--output", "x"])
+    == Error(command.WrongArguments("setup"))
+  assert command.parse(["setup", "--team", "--target", "helm"])
+    == Error(command.WrongArguments("setup"))
+  assert command.parse(["setup", "--output", "x"])
+    == Error(command.WrongArguments("setup"))
+}
+
+pub fn setup_check_can_read_an_output_directory_or_the_signed_in_hub_test() -> Nil {
+  let assert Ok(_) = command.parse(["setup", "check"])
+  let assert Ok(_) = command.parse(["setup", "check", "--output", "./team"])
+  assert command.parse(["setup", "check", "--team"])
+    == Error(command.WrongArguments("setup"))
+  assert command.parse(["setup", "check", "--model", "m"])
+    == Error(command.WrongArguments("setup"))
+}
+
+pub fn setup_verify_requires_team_mode_without_a_key_or_output_directory_test() -> Nil {
+  let url = "https://team.example.test"
+  let assert Ok(_) = command.parse(["setup", "verify", "--team", url])
+  assert command.parse(["setup", "verify", url])
+    == Error(command.WrongArguments("setup"))
+  assert command.parse(["setup", "verify", "--team", url, "--key"])
+    == Error(command.WrongArguments("setup"))
+  assert command.parse(["setup", "verify", "--team", url, "--output", "dir"])
+    == Error(command.WrongArguments("setup"))
+}
 
 pub fn a_message_is_read_with_its_options_test() -> Nil {
   assert command.parse(["send", "orders", "Which", "are", "late?"])

@@ -41,14 +41,16 @@ pub fn no_secret_and_no_text_of_a_person_gets_into_the_log_test() -> Nil {
       refresh: fn(_, _) { Ok(word) },
     )
   let attempt = people.new_attempt()
+  let store = people.postgres(hub.database)
   let assert Ok(signed_in) =
     people.sign_in_company(
-      people.postgres(hub.database),
+      store,
       provider,
       door: people.Everybody(first_administrator: None),
       attempt:,
       state: people.attempt_state(attempt),
       code: "code",
+      open: fn(_, start) { start(store, False) },
     )
   let _ =
     access.open_conversation(context, signed_in.person, company_name, fn(_) {

@@ -1,5 +1,6 @@
 import gleam/erlang/process
 import gleam/option.{None, Some}
+import gleam/result
 import people
 import people/attempt
 import people/domain
@@ -9,13 +10,17 @@ import people/secret
 import people/sign_in_company/handler.{Command}
 
 fn command(attempt: attempt.Attempt, state: String) -> handler.Command {
-  Command(
-    attempt:,
-    state:,
-    code: "code-1",
-    person_id: "new-person",
-    door: domain.Everybody,
-  )
+  Command(attempt:, state:, code: "code-1", person_id: "new-person")
+}
+
+fn sign_in(
+  store: ports.Store,
+  provider: ports.Provider,
+  secret: secret.Secret,
+  command: handler.Command,
+) -> Result(domain.Person, handler.Refusal) {
+  use prepared <- result.try(handler.prepare(store, provider, secret, command))
+  handler.start(store, prepared, domain.Admit)
 }
 
 pub fn a_person_signs_in_test() -> Nil {
@@ -29,7 +34,7 @@ pub fn a_person_signs_in_test() -> Nil {
       Ok(ports.Started(fake.person))
     })
   let provider = fake.provider(calls, Ok(fake.confirmed(Some("refresh-1"))))
-  assert handler.handle(
+  assert sign_in(
       store,
       provider,
       secret,
@@ -59,7 +64,7 @@ pub fn a_foreign_state_goes_nowhere_test() -> Nil {
   let calls = process.new_subject()
   let provider = fake.provider(calls, Ok(fake.confirmed(None)))
   let refused = fn(state) {
-    handler.handle(
+    sign_in(
       fake.store(calls),
       provider,
       secret.new(),
@@ -79,7 +84,7 @@ pub fn a_repeated_return_does_not_reach_the_provider_test() -> Nil {
       assert id == attempt.id(attempt)
       Ok(ports.RepeatedReturn)
     })
-  assert handler.handle(
+  assert sign_in(
       store,
       fake.provider(calls, Ok(fake.confirmed(None))),
       secret.new(),
@@ -93,7 +98,7 @@ pub fn no_session_without_the_word_of_the_provider_test() -> Nil {
   let calls = process.new_subject()
   let attempt = attempt.new()
   let refused = fn(store, answer) {
-    handler.handle(
+    sign_in(
       store,
       fake.provider(calls, answer),
       secret.new(),
@@ -122,7 +127,7 @@ pub fn whoever_is_not_let_in_gets_no_session_test() -> Nil {
   let calls = process.new_subject()
   let attempt = attempt.new()
   let refused = fn(answer) {
-    handler.handle(
+    sign_in(
       ports.Store(..fake.store(calls), start_session: fn(_, _) { Ok(answer) }),
       fake.provider(calls, Ok(fake.confirmed(None))),
       secret.new(),
@@ -131,36 +136,6 @@ pub fn whoever_is_not_let_in_gets_no_session_test() -> Nil {
   }
   assert refused(ports.ShutOut) == Error(handler.Disabled)
   assert refused(ports.Waiting) == Error(handler.AwaitingApproval)
-}
-
-/// The store writes the request either way and hears whether it lets them in.
-pub fn the_door_decides_who_needs_an_approval_test() -> Nil {
-  let admission = fn(door) {
-    let calls = process.new_subject()
-    let kept = process.new_subject()
-    let attempt = attempt.new()
-    let store =
-      ports.Store(
-        ..fake.store(calls),
-        start_session: fn(person: ports.NewPerson, _) {
-          process.send(kept, person.admission)
-          Ok(ports.Waiting)
-        },
-      )
-    let _ =
-      handler.handle(
-        store,
-        fake.provider(calls, Ok(fake.confirmed(None))),
-        secret.new(),
-        Command(..command(attempt, attempt.state(attempt)), door:),
-      )
-    process.receive(kept, 0)
-  }
-  assert admission(domain.Everybody) == Ok(domain.Admit)
-  assert admission(domain.ApprovedOnly(None)) == Ok(domain.RequireApproval)
-  assert admission(domain.ApprovedOnly(Some("subject-1"))) == Ok(domain.Admit)
-  assert admission(domain.ApprovedOnly(Some("subject-2")))
-    == Ok(domain.RequireApproval)
 }
 
 /// Only a word about the person is a refusal. The rest is about the settings or

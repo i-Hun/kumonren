@@ -45,7 +45,16 @@ offer() { SANDBOX_IMAGES="$1" SANDBOX_SIZES="$2" personal up --detach --no-deps 
 # OpenShell keeps the image that a sandbox was made with.
 OTHER_DISK=refused
 
-trap 'docker rm --force smoke-registry >/dev/null 2>&1; docker compose up --detach --no-deps --force-recreate --wait hub engine launcher' EXIT
+cleanup() {
+  local status=$1 removed=0 restored=0
+  # Both cleanup steps must run, without replacing an earlier smoke failure.
+  docker rm --force smoke-registry >/dev/null || removed=$?
+  docker compose up --detach --no-deps --force-recreate --wait hub engine launcher || restored=$?
+  if ((status != 0)); then exit "$status"; fi
+  if ((removed != 0)); then exit "$removed"; fi
+  exit "$restored"
+}
+trap 'cleanup "$?"' EXIT
 personal up --detach --no-deps --force-recreate --wait hub engine
 personal exec -T engine sh -ec 'test -n "$KUMONREN_HUB_URL" && test -z "${LAUNCHER_TOKEN+x}"'
 echo "ok: the engine has no launcher token"

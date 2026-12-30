@@ -22,6 +22,7 @@ import sessions/refusal
 import sessions/renew_claim/handler as renew
 import sessions/renew_claim/postgres as renewal
 import sessions/sandbox_operation/handler as sandbox_operation
+import sessions/sandbox_operation/mailboxes
 import sessions/sandbox_operation/postgres as operations
 import sessions/select_model/handler as selection
 import sessions/select_model/postgres as models
@@ -194,6 +195,8 @@ pub const in_transaction = adapters.inbox
 /// Operations of sandboxes, and the sandboxes of one turn left to remove.
 pub const sandbox_operations = operations.operations
 
+pub const script_mailboxes = mailboxes.queue
+
 /// Whether an operation may run, for the note about it.
 pub type Admission =
   operations.Admission
@@ -224,8 +227,7 @@ pub const per_turn_sandbox = domain.per_turn_sandbox
 /// The list of conversations, their titles and their removal.
 pub const conversations = conversation_list.conversations
 
-/// Stores a message once per `request_key`. The same key with another text is
-/// `RequestKeyReused`.
+/// Stores once per `request_key`; a different text yields `RequestKeyReused`.
 pub fn accept_message(
   store: MessageStore,
   session_id id: String,
@@ -275,9 +277,8 @@ pub fn bind_model(
   models.bind(transaction, session_id, model) |> result.map_error(refused)
 }
 
-/// Call after `accept_message` in its transaction. Only `Accepted(1)` is first.
-/// `read` gives the stored or historically verified name under the same lock.
-/// Roll back the message and its choice on refusal.
+/// After `accept_message`, `Accepted(1)` is first. `read` verifies the name
+/// under the same lock. Roll back the message and choice on refusal.
 pub fn select_model(
   transaction: pog.Connection,
   session_id session_id: String,
@@ -365,8 +366,7 @@ pub const first_write = steering.FirstWrite
 
 pub const repeated_write = steering.RepeatedWrite
 
-/// The answer of `acknowledge` when the messages are the ones in the inbox.
-/// After any other, roll back.
+/// `acknowledge` matched the inbox messages; otherwise roll back.
 pub const acknowledged = steering.Acknowledged
 
 /// Lock a live claim in this transaction without extending its lease.

@@ -68,7 +68,7 @@ pub fn a_foreign_or_repeated_return_goes_nowhere_test() -> Nil {
 /// Somebody else may be signed in at the provider in this browser.
 pub fn the_grant_of_another_person_is_refused_test() -> Nil {
   let calls = process.new_subject()
-  let other = ports.Confirmed("subject-2", "Eve", Some("token-1"))
+  let other = ports.Confirmed("subject-2", "Eve", None, Some("token-1"))
   assert keep(store(calls), calls, Ok(other))
     == Error(handler.Provider(ports.Untrusted("another person")))
   let moved = domain.Person(..fake.person, issuer: "https://old.example")

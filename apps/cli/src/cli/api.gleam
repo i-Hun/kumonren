@@ -17,9 +17,12 @@ pub type Operation {
   Ways
   Me
   Setup
+  SetupStatus
   CheckModel
   SaveModel
   SaveChat
+  SaveLangfuse
+  DisableLangfuse
   SignOut
   MachineClaim
   MachineComplete
@@ -35,7 +38,14 @@ pub type Operation {
 
 pub fn method(operation: Operation) -> Method {
   case operation {
-    Ways | Me | Setup | Spend | Conversations(..) | Events(..) | Read(..) -> Get
+    Ways
+    | Me
+    | Setup
+    | SetupStatus
+    | Spend
+    | Conversations(..)
+    | Events(..)
+    | Read(..) -> Get
     CheckModel
     | Send(..)
     | StopTurn(..)
@@ -43,8 +53,8 @@ pub fn method(operation: Operation) -> Method {
     | AnswerQuestion(..)
     | MachineClaim
     | MachineComplete -> Post
-    SaveModel | SaveChat -> Put
-    SignOut -> Delete
+    SaveModel | SaveChat | SaveLangfuse -> Put
+    DisableLangfuse | SignOut -> Delete
   }
 }
 
@@ -54,9 +64,11 @@ pub fn template(operation: Operation) -> String {
     Ways -> "/api/v1/sign-in"
     Me -> "/api/v1/me"
     Setup -> "/api/v1/setup"
+    SetupStatus -> "/api/v1/setup/status"
     CheckModel -> "/api/v1/setup/check"
     SaveModel -> "/api/v1/setup/model"
     SaveChat -> "/api/v1/setup/chat"
+    SaveLangfuse | DisableLangfuse -> "/api/v1/setup/langfuse"
     SignOut -> "/api/v1/browser-session"
     MachineClaim -> "/api/v1/machine/claim"
     MachineComplete -> "/api/v1/machine/complete"
@@ -87,9 +99,12 @@ pub fn path(operation: Operation) -> String {
     Ways
     | Me
     | Setup
+    | SetupStatus
     | CheckModel
     | SaveModel
     | SaveChat
+    | SaveLangfuse
+    | DisableLangfuse
     | SignOut
     | Spend
     | Conversations(None)

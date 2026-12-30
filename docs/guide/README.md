@@ -3,6 +3,7 @@
 These guides describe the code in this checkout. Published releases may behave differently.
 
 - [Install](install.md): on one computer or in Kubernetes. CI runs its commands.
+- [Set up a team](team-setup.md): guide company sign-in, model, spending and installation from the terminal.
 - [Run it](operator.md): sign-in, people, models, tools, limits, backup, upgrade and troubleshooting.
 - [Secrets in Vault or OpenBao](secrets.md): keep the keys of the installation in your secret store.
 - [Your ChatGPT plan](chatgpt-plan.md): use it instead of an API key, on your own computer.

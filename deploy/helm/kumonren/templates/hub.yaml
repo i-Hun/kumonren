@@ -167,12 +167,24 @@ spec:
             - {name: KUMONREN_TURNS_PER_PERSON, value: {{ .Values.hub.turnsPerPerson | quote }}}
             - {name: KUMONREN_KEEP_CONVERSATIONS_DAYS, value: {{ .Values.hub.keepConversationsDays | quote }}}
             - {name: KUMONREN_KEEP_MEMORY_DAYS, value: {{ .Values.hub.keepMemoryDays | quote }}}
+            {{- if not (kindIs "invalid" .Values.hub.teamSetup) }}
+            {{- if not (kindIs "string" .Values.hub.teamSetup) }}
+            {{- fail "hub.teamSetup must be a string: put it in quotes, or use --set-string" }}
+            {{- end }}
+            - {name: KUMONREN_TEAM_SETUP, value: {{ .Values.hub.teamSetup | quote }}}
+            {{- end }}
             {{- with .Values.hub.signIn }}
             {{- if not (kindIs "string" .firstAdministrator) }}
             {{- fail "hub.signIn.firstAdministrator must be a string: put it in quotes, or use --set-string" }}
             {{- end }}
+            {{- if not (kindIs "string" .firstAdministratorEmail) }}
+            {{- fail "hub.signIn.firstAdministratorEmail must be a string: put it in quotes, or use --set-string" }}
+            {{- end }}
+            {{- if and .firstAdministrator .firstAdministratorEmail }}
+            {{- fail "set only one of hub.signIn.firstAdministrator and hub.signIn.firstAdministratorEmail" }}
+            {{- end }}
             {{- $admission := required "hub.signIn.admission" .admission }}
-            {{- if or .issuer .clientId .publicUrl .callbackPath .scopes .params .requiredClaim .firstAdministrator (ne $admission "everybody") }}
+            {{- if or .issuer .clientId .publicUrl .callbackPath .scopes .params .requiredClaim .firstAdministrator .firstAdministratorEmail (ne $admission "everybody") }}
             - {name: KUMONREN_OIDC_ISSUER, value: {{ required "hub.signIn.issuer" .issuer | quote }}}
             - {name: KUMONREN_OIDC_CLIENT_ID, value: {{ required "hub.signIn.clientId" .clientId | quote }}}
             - name: KUMONREN_OIDC_CLIENT_SECRET
@@ -188,6 +200,7 @@ spec:
             - {name: KUMONREN_PUBLIC_URL, value: {{ required "hub.signIn.publicUrl" .publicUrl | quote }}}
             - {name: KUMONREN_ADMISSION, value: {{ $admission | quote }}}
             - {name: KUMONREN_FIRST_ADMINISTRATOR, value: {{ .firstAdministrator | quote }}}
+            - {name: KUMONREN_FIRST_ADMINISTRATOR_EMAIL, value: {{ .firstAdministratorEmail | quote }}}
             {{- end }}
             {{- end }}
             - {name: KUMONREN_AUTONOMY, value: {{ .Values.hub.autonomy | default "full" | quote }}}
@@ -196,6 +209,11 @@ spec:
             - {name: KUMONREN_TRACES_URL, value: {{ .url | quote }}}
             - {name: KUMONREN_TRACES_TEXTS, value: {{ ternary "on" "off" .texts | quote }}}
             {{- end }}
+            {{- end }}
+            {{- range list "KUMONREN_LANGFUSE_URL" "KUMONREN_LANGFUSE_PUBLIC_KEY" "KUMONREN_LANGFUSE_SECRET_KEY" }}
+            - name: {{ . }}
+              valueFrom:
+                secretKeyRef: {name: {{ $.Values.secret | quote }}, key: {{ . }}, optional: true}
             {{- end }}
             {{- with .Values.hub.audit }}
             {{- if .url }}

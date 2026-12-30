@@ -163,5 +163,7 @@ fn valid(get: Get, values: List(#(String, String))) -> Result(Draft, Invalid) {
     | Error(config.TooLow(name, _))
     | Error(config.NotRead(secret_store.NotRead(name:, ..))) ->
       Error(Invalid(name))
+    Error(config.TraceDestinationConflict) ->
+      Error(Invalid(config.generic_traces_url_name))
   }
 }

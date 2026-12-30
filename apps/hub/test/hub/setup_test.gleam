@@ -74,7 +74,9 @@ fn setup(
       process.send(saved, values)
       Ok(1)
     },
+    store_checked: fn(_, _) { panic as "not a Langfuse save" },
     probe: fn(_) { probe },
+    probe_langfuse: fn(_) { panic as "not a Langfuse check" },
     restart: fn() { process.send(restarts, Nil) },
   )
 }
@@ -219,9 +221,11 @@ fn assert_availability(
   assert status == 200
   let me = openapi.parse(body)
   assert openapi.get(me, ["setup_available"]) == Some(openapi.Flag(setup))
+  assert openapi.get(me, ["team_setup_available"]) == Some(openapi.Flag(False))
   assert openapi.get(me, ["version_available"]) == Some(openapi.Flag(version))
   use #(path, available) <- list.each([
     #("/api/v1/setup", setup),
+    #("/api/v1/setup/status", False),
     #("/api/v1/version", version),
   ])
   let answer = ask(path)
@@ -284,7 +288,7 @@ pub fn installation_reads_stay_unavailable_to_company_users_and_programs_test() 
     False,
   )
   let key = key_support.key(enabled, people.local_user.id)
-  use path <- list.each(["me", "setup", "version"])
+  use path <- list.each(["me", "setup", "setup/status", "version"])
   assert key_support.read(enabled, key, path)
     == key_support.problem("not_for_keys", 401)
   assert support.send(enabled, simulate.request(Get, "/api/v1/" <> path))

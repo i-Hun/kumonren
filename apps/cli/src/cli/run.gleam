@@ -51,6 +51,15 @@ pub fn run(command: Command) -> exit.Code {
       use hub <- connected
       Ok(setup_command.run(hub, wizard))
     }
+    command.TeamSetup(target, directory, wizard) ->
+      setup_command.run_team(target, directory, wizard)
+    command.SetupCheck(Some(directory)) -> setup_command.check_local(directory)
+    command.SetupCheck(None) ->
+      with_connection(
+        "kumonren setup verify --team HTTPS_URL",
+        setup_command.check_live,
+      )
+    command.SetupVerify(url) -> setup_command.verify(url)
     command.Machine(url) -> machine.run(url)
     command.Chatgpt(directory) -> chatgpt.run(directory)
     command.ChatgptSignOut(directory) -> chatgpt.run_sign_out(directory)
@@ -115,10 +124,18 @@ fn not_signed(failure: sign_in.Failure) -> exit.Code {
 }
 
 fn connected(next: fn(Hub) -> Result(exit.Code, hub.Failure)) -> exit.Code {
+  with_connection("kumonren login URL", next)
+}
+
+fn with_connection(
+  sign_in_command: String,
+  next: fn(Hub) -> Result(exit.Code, hub.Failure),
+) -> exit.Code {
   case config.load() {
     Error(missing) -> {
       io.println_error(case missing {
-        config.NeverSignedIn -> "Not signed in. Run `kumonren login URL`."
+        config.NeverSignedIn ->
+          "Not signed in. Run `" <> sign_in_command <> "`."
         config.Unusable(path) -> "This file cannot be used: " <> path
         config.NoHome | config.NotKept(..) ->
           "No place for the sign-in: set KUMONREN_CONFIG."

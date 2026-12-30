@@ -248,7 +248,7 @@ fn named(
     Some(name), _ -> name
     None, True ->
       ask.pick(
-        world,
+        world.terminal,
         world.models(listed_at, ask.headers(provider, key))
           |> result.unwrap([]),
       )

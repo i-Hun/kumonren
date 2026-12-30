@@ -5,6 +5,7 @@ import gleam/erlang/process
 import gleam/option.{type Option}
 import gleam/result
 import hub/config
+import hub/langfuse
 import hub/setup/flow.{type Setup}
 import installation
 import model_probe
@@ -45,6 +46,19 @@ fn backed_by(
       installation.save(database, seals, replaced: [], values:)
       |> result.replace_error(flow.StoreDown)
     },
+    store_checked: fn(revision, values) {
+      installation.save_if_current(database, seals, revision:, values:)
+      |> result.map_error(fn(failure) {
+        case failure {
+          installation.Changed -> flow.StoreChanged
+          installation.NotAllowed(_)
+          | installation.NotSealed
+          | installation.NotOpened
+          | installation.Unavailable
+          | installation.Broken(_) -> flow.StoreFailed
+        }
+      })
+    },
     probe: fn(found: config.Config) {
       model_probe.ask(
         found.provider,
@@ -52,6 +66,7 @@ fn backed_by(
         max_output_tokens: models.max_output_tokens(found.route),
       )
     },
+    probe_langfuse: langfuse.check,
     // Compose of the installation starts the hub again.
     restart: fn() {
       process.spawn_unlinked(fn() {
