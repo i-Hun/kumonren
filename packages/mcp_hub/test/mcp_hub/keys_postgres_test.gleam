@@ -96,6 +96,7 @@ pub fn each_person_has_a_key_of_their_own_test() -> Nil {
     catalog_support.personal(catalog_support.crm)
     |> mcp_hub.publish_server(catalog, "installation", name, _, person: ada)
   let url = "https://crm.example/mcp"
+  let expected = catalog_support.personal_key()
   let keep = fn(person, value) {
     let owner = vault.Person(person)
     let assert Ok(sealed) =
@@ -104,6 +105,7 @@ pub fn each_person_has_a_key_of_their_own_test() -> Nil {
       sealed,
       None,
       Entry(name:, scope: "installation", audience: Everybody),
+      expected,
       person,
     )
   }
@@ -112,9 +114,9 @@ pub fn each_person_has_a_key_of_their_own_test() -> Nil {
     use sealed <- option.map(sealed)
     vault.open(secret, sealed)
   }
-  assert keep(ada, "one") == Ok(Nil)
-  assert keep(ada, "two") == Ok(Nil)
-  assert keep(bob, "three") == Ok(Nil)
+  assert keep(ada, "one") == Ok(ports.KeyKept)
+  assert keep(ada, "two") == Ok(ports.KeyKept)
+  assert keep(bob, "three") == Ok(ports.KeyKept)
   assert value(ada) == Ok(Some(Ok("two")))
   assert value(bob) == Ok(Some(Ok("three")))
   assert keys.find(name, vault.Everybody) == Ok(None)
@@ -129,7 +131,7 @@ pub fn each_person_has_a_key_of_their_own_test() -> Nil {
   // Whoever was shut out leaves no key behind.
   assert mcp_hub.person_keys.forget(database, ada) == Ok(Nil)
   assert keys.connected(ada) == Ok([])
-  assert keep(bob, "four") == Ok(Nil)
+  assert keep(bob, "four") == Ok(ports.KeyKept)
   assert keys.left(bob) == Ok([])
   let assert Ok(many) = mcp_hub.person_keys.forget_all(database)
   assert many >= 1
@@ -148,6 +150,7 @@ pub fn a_key_and_a_disconnect_wait_for_each_other_test() -> Nil {
     catalog_support.personal(catalog_support.crm)
     |> mcp_hub.publish_server(catalog, "installation", name, _, person: "ada")
   let url = "https://crm.example/mcp"
+  let expected = catalog_support.personal_key()
   use _ <- list.each(list.repeat(Nil, 40))
   let person = support.fresh_name()
   let owner = vault.Person(person)
@@ -156,19 +159,19 @@ pub fn a_key_and_a_disconnect_wait_for_each_other_test() -> Nil {
   let entry = Entry(name:, scope: "installation", audience: Everybody)
   let done = process.new_subject()
   process.spawn(fn() {
-    process.send(done, keys.keep(sealed, None, entry, person))
+    process.send(done, keys.keep(sealed, None, entry, expected, person))
   })
   process.spawn(fn() {
     let ended = mcp_hub.person_keys.disconnect(database, name, person)
     process.send(
       done,
       ended
-        |> result.replace(Nil)
+        |> result.replace(ports.KeyKept)
         |> result.replace_error(ports.StoreUnavailable),
     )
   })
-  assert process.receive(done, 5000) == Ok(Ok(Nil))
-  assert process.receive(done, 5000) == Ok(Ok(Nil))
+  assert process.receive(done, 5000) == Ok(Ok(ports.KeyKept))
+  assert process.receive(done, 5000) == Ok(Ok(ports.KeyKept))
   let assert Ok(connected) = keys.connected(person)
   let assert Ok(left) = keys.left(person)
   assert list.is_empty(connected) != list.is_empty(left)
@@ -197,20 +200,22 @@ pub fn one_call_renews_a_key_that_gets_old_test() -> Nil {
       |> vault.seal(secret, name, _, vault.personal_header, url, value)
     sealed
   }
+  let expected = catalog_support.personal_key()
   let keep = fn(sealed, seconds) {
     keys.keep(
       sealed,
       seconds,
       Entry(name:, scope: "installation", audience: Everybody),
+      expected,
       ada,
     )
   }
   let one = seal("one")
-  assert keep(one, None) == Ok(Nil)
+  assert keep(one, None) == Ok(ports.KeyKept)
   assert keys.age(one) == Ok(ports.Fresh)
-  assert keep(one, Some(3600)) == Ok(Nil)
+  assert keep(one, Some(3600)) == Ok(ports.KeyKept)
   assert keys.age(one) == Ok(ports.Fresh)
-  assert keep(one, Some(60)) == Ok(Nil)
+  assert keep(one, Some(60)) == Ok(ports.KeyKept)
   assert keys.age(one) == Ok(ports.Old)
   assert keys.age(one) == Ok(ports.Asked)
   let two = seal("two")

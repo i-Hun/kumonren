@@ -8,6 +8,7 @@
 
 packages = [
   { name = "acceptor_pool", version = "1.0.1", build_tools = ["rebar3"], requirements = [], otp_app = "acceptor_pool", source = "hex", outer_checksum = "F172F3D74513E8EDD445C257D596FC84DBDD56D2C6FA287434269648AE5A421E" },
+  { name = "agent_distribution", version = "0.1.0", build_tools = ["gleam"], requirements = ["gleam_json", "gleam_stdlib", "pog", "storage"], source = "local", path = "../../packages/agent_distribution" },
   { name = "agent_loop", version = "0.1.0", build_tools = ["gleam"], requirements = ["gleam_crypto", "gleam_erlang", "gleam_json", "gleam_stdlib"], source = "local", path = "../../packages/agent_loop" },
   { name = "airflow", version = "0.1.0", build_tools = ["gleam"], requirements = ["ffi", "gleam_crypto", "gleam_erlang", "gleam_http", "gleam_json", "gleam_stdlib", "gleam_time", "wisp"], source = "local", path = "../../packages/airflow" },
   { name = "api_keys", version = "0.1.0", build_tools = ["gleam"], requirements = ["gleam_crypto", "gleam_stdlib", "pog", "storage"], source = "local", path = "../../packages/api_keys" },
@@ -118,6 +119,7 @@ packages = [
 ]
 
 [requirements]
+agent_distribution = { path = "../../packages/agent_distribution" }
 agent_loop = { path = "../../packages/agent_loop" }
 airflow = { path = "../../packages/airflow" }
 api_keys = { path = "../../packages/api_keys" }

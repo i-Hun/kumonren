@@ -151,7 +151,13 @@ fn draft(
       seen: None,
       person: new.person,
     )
-  use _ <- result.try(result.map_error(saved, raced))
+  use saved <- result.try(result.map_error(saved, raced))
+  // A simultaneous local save can make the first, identical version exist.
+  // It remains local; the import may only record the origin of its own write.
+  use Nil <- result.try(case saved {
+    registry.Done -> Ok(Nil)
+    registry.Repeated -> Error(registry.TryAgain)
+  })
   sql.add_skill(
     transaction,
     new.scope,
