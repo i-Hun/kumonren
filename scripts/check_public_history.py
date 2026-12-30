@@ -8,7 +8,9 @@ import sys
 import unicodedata
 
 
-IDENTITY = b"Oleg Nagornyy <nagornyy.o@gmail.com>"
+OWNER_EMAIL = b"nagornyy.o@gmail.com"
+IDENTITY = b"Oleg Nagornyy <" + OWNER_EMAIL + b">"
+GITHUB_COMMITTER = b"GitHub <noreply@github.com>"
 OID = re.compile(rb"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 
 AI_TRAILER = re.compile(
@@ -126,6 +128,13 @@ def reserved_path(path, is_tree):
     )
 
 
+def commit_identity(oid, fields, role):
+    values = fields.get(role, ())
+    if len(values) != 1:
+        raise Rejected(f"{oid}: incorrect {role.decode()} identity")
+    return values[0].rsplit(b" ", 2)[0]
+
+
 def check_commit(oid, base):
     raw = git("cat-file", "commit", oid)
     headers, separator, message = raw.partition(b"\n\n")
@@ -137,10 +146,18 @@ def check_commit(oid, base):
         fields.setdefault(key, []).append(value)
     if base and b"parent" not in fields:
         raise Rejected(f"{oid}: outgoing history contains an unrelated root")
-    for role in (b"author", b"committer"):
-        values = fields.get(role, ())
-        if len(values) != 1 or values[0].rsplit(b" ", 2)[0] != IDENTITY:
-            raise Rejected(f"{oid}: incorrect {role.decode()} identity")
+    author = commit_identity(oid, fields, b"author")
+    committer = commit_identity(oid, fields, b"committer")
+    github_merge = len(fields.get(b"parent", ())) == 2 and committer == GITHUB_COMMITTER
+    if github_merge:
+        name, _, email = author.partition(b"<")
+        valid_author = name.endswith(b" ") and email == OWNER_EMAIL + b">"
+    else:
+        valid_author = author == IDENTITY
+    if not valid_author:
+        raise Rejected(f"{oid}: incorrect author identity")
+    if not github_merge and committer != IDENTITY:
+        raise Rejected(f"{oid}: incorrect committer identity")
     try:
         encoding = fields.get(b"encoding", [b"utf-8"])[0].decode("ascii")
         text = unicodedata.normalize("NFKC", message.decode(encoding))
