@@ -2,6 +2,7 @@
 //// and calls this with its reader.
 
 import gleam/bool
+import gleam/http
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -15,9 +16,15 @@ import pog
 type Get =
   fn(String) -> Option(String)
 
+type HindsightMode {
+  Legacy
+  Personal
+}
+
 /// The chosen engine and how to reach it.
 pub type Setting {
   Hindsight(url: String, key: String)
+  HindsightPersonal(url: String, key: String)
   /// The PostgreSQL of the hub, with the two model servers.
   Postgres(embeddings_url: String, reranker_url: String)
 }
@@ -33,6 +40,8 @@ const engine_name = "KUMONREN_MEMORY_ENGINE"
 const url_name = "KUMONREN_HINDSIGHT_URL"
 
 const key_name = "KUMONREN_HINDSIGHT_KEY"
+
+const local_http_name = "KUMONREN_HINDSIGHT_LOCAL_HTTP"
 
 const embeddings_name = "KUMONREN_EMBEDDINGS_URL"
 
@@ -57,7 +66,7 @@ const other_secrets = [
 /// The longest that a person waits for the engine.
 const search_timeout_ms = 10_000
 
-/// Nothing set means no search. With a part of the settings of the chosen engine
+/// Nothing set means word search. With a part of the settings of the chosen engine
 /// the hub does not start. The addresses of the models may stay set for another
 /// engine, so that one setting changes it. An empty value counts as not set,
 /// because Compose passes those.
@@ -80,39 +89,50 @@ pub fn read(get: Get) -> Result(Option(Setting), Problem) {
         embeddings, reranker -> Ok(Some(Postgres(embeddings, reranker)))
       }
     "", "" if key == "" -> Ok(None)
-    "", _ | "hindsight", _ -> hindsight(value) |> result.map(Some)
+    "", _ | "hindsight", _ -> hindsight(value, Legacy) |> result.map(Some)
+    "hindsight-personal", _ -> hindsight(value, Personal) |> result.map(Some)
     _, _ -> Error(Invalid(engine_name))
   }
 }
 
-/// The engines that the settings still reach besides the chosen one, for the
-/// command to clear: one holds texts until it is. `Error`: set, but wrong. The
-/// vectors of `postgres` are not named, every build empties them.
+/// Keeps the legacy cleanup when switching to Postgres. Shared credentials do
+/// not establish that another bank was used; personal bank cleanup is explicit.
 pub fn others(get: Get, chosen: Setting) -> List(Result(Setting, Problem)) {
   let value = value(get, _)
   case chosen {
-    Hindsight(..) -> []
+    Hindsight(..) | HindsightPersonal(..) -> []
     Postgres(..) ->
       case value(url_name), value(key_name) {
         "", "" -> []
-        _, _ -> [hindsight(value)]
+        _, _ -> [hindsight(value, Legacy)]
       }
   }
 }
 
-fn hindsight(value: fn(String) -> String) -> Result(Setting, Problem) {
+fn hindsight(
+  value: fn(String) -> String,
+  mode: HindsightMode,
+) -> Result(Setting, Problem) {
   let url = value(url_name)
   let key = value(key_name)
   use <- bool.guard(when: url == "", return: Error(Missing(url_name)))
-  use _ <- result.try(base_url.check(url, or: Invalid(url_name)))
+  use base <- result.try(base_url.parse(url, or: Invalid(url_name)))
+  let allowed = case mode, base.scheme {
+    Legacy, http.Http | Legacy, http.Https | Personal, http.Https -> True
+    Personal, http.Http ->
+      value(local_http_name) == "true"
+      && { base.host == "127.0.0.1" || url == "http://hindsight:8888" }
+  }
+  use <- bool.guard(when: !allowed, return: Error(Invalid(url_name)))
   use <- bool.guard(when: key == "", return: Error(Missing(key_name)))
   use prefixes <- result.try(model_setting.additional_prefixes(value))
   let shared =
     list.any(other_secrets, fn(name) { value(name) == key })
     || list.any(prefixes, fn(prefix) { value(prefix <> "MODEL_KEY") == key })
-  case is_key(key) && !shared {
-    True -> Ok(Hindsight(url:, key:))
-    False -> Error(Invalid(key_name))
+  case is_key(key) && !shared, mode {
+    True, Legacy -> Ok(Hindsight(url:, key:))
+    True, Personal -> Ok(HindsightPersonal(url:, key:))
+    False, Legacy | False, Personal -> Error(Invalid(key_name))
   }
 }
 
@@ -160,6 +180,8 @@ pub fn engine(setting: Setting, database: pog.Connection) -> memory.Engine {
   case setting {
     Hindsight(url:, key:) ->
       memory.hindsight(url:, key:, timeout_ms: search_timeout_ms)
+    HindsightPersonal(url:, key:) ->
+      memory.hindsight_personal(url:, key:, timeout_ms: search_timeout_ms)
     Postgres(embeddings_url:, reranker_url:) ->
       memory.postgres_engine(
         database,
