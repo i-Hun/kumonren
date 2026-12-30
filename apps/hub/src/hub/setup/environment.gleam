@@ -53,7 +53,22 @@ pub fn effective(values: Dict(String, String), get: Get) -> Get {
         Ok(None) | Error(gateway.NotAReceiver(_)) -> values
       }
   }
-  over(values, get)
+  over(paired(values), get)
+}
+
+const mattermost_url = "KUMONREN_MATTERMOST_URL"
+
+/// An address of Mattermost saved without a token is left from when the token
+/// of the environment went to it. Both may have changed there since, so both
+/// are read from there.
+fn paired(values: Dict(String, String)) -> Dict(String, String) {
+  case
+    dict.get(values, mattermost_url),
+    dict.has_key(values, "KUMONREN_MATTERMOST_TOKEN")
+  {
+    Ok(url), False if url != "" -> dict.delete(values, mattermost_url)
+    _, _ -> values
+  }
 }
 
 /// The settings of the hub at its start. With stored values that cannot be

@@ -142,6 +142,11 @@ pub fn settings() -> Result(Get, ConfigError) {
   resolved(envoy.all())
 }
 
+/// For a command that reads a few settings and no others.
+pub fn variables() -> Dict(String, String) {
+  envoy.all()
+}
+
 fn resolved(environment: Dict(String, String)) -> Result(Get, ConfigError) {
   secret_store.settings(environment) |> result.map_error(NotRead)
 }

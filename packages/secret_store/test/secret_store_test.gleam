@@ -88,6 +88,17 @@ fn answering(kind: String) -> fn(String) -> #(Int, String) {
           <> "\"}}",
       )
       "/v1/auth/token/revoke-self" -> #(204, "")
+      "/v1/secret/data/kumonren/other" -> #(
+        200,
+        "{\"data\":{\"data\":{\"key\":\"o-key\"}}}",
+      )
+      // Another value at each read, as in a rotation.
+      "/v1/secret/data/kumonren/turning" -> #(
+        200,
+        "{\"data\":{\"data\":{\"key\":\""
+          <> int.to_string(int.random(1_000_000_000))
+          <> "\"}}}",
+      )
       _ if path == secret -> #(
         200,
         "{\"data\":{\"data\":{\"model\":\"m-key\",\"url\":\"postgres://u:p@db/k\",\"empty\":\"\",\"number\":5}}}",
@@ -113,9 +124,10 @@ pub fn a_setting_that_names_a_place_means_what_is_there_test() -> Nil {
       ["MODEL", "DATABASE_URL", "PLAIN", "UNSET"],
     )
     == Ok([Some("m-key"), Some("postgres://u:p@db/k"), Some("as it is"), None])
-  // The token in the file is used as it is, and is not ended.
+  // The token in the file is used as it is, and is not ended. One secret is
+  // read once, so its fields are of one revision.
   let read = Asked("Get " <> secret, Some("held"), "")
-  assert asked(log) == [read, read]
+  assert asked(log) == [read]
 }
 
 pub fn a_service_account_gets_a_token_that_ends_with_the_reading_test() -> Nil {
@@ -139,9 +151,29 @@ pub fn a_service_account_gets_a_token_that_ends_with_the_reading_test() -> Nil {
         "{\"role\":\"kumonren-hub\",\"jwt\":\"a.b.c\"}",
       ),
       read,
-      read,
       Asked("Post /v1/auth/token/revoke-self", Some("given"), "{}"),
     ]
+}
+
+pub fn values_of_several_secrets_are_read_twice_and_must_agree_test() -> Nil {
+  let #(address, log) = store(answering("service"))
+  use file <- with_file("held")
+  let environment = fn(key) {
+    [
+      #(secret_store.address_name, address),
+      #(secret_store.token_file_name, file),
+      model,
+      #("KEY", key),
+    ]
+  }
+  let stable = "vault:secret/data/kumonren/other#key"
+  assert look(environment(stable), ["MODEL", "KEY"])
+    == Ok([Some("m-key"), Some("o-key")])
+  assert list.length(asked(log)) == 4
+  let turning = "vault:secret/data/kumonren/turning#key"
+  let assert Error(secret_store.NotRead(_, why)) =
+    look(environment(turning), ["KEY"])
+  assert why == "a secret changed while the settings were read"
 }
 
 /// The store does not keep a batch token, so there is nothing to end.

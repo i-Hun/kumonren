@@ -131,7 +131,8 @@ pub fn chat(
   // A token of the environment goes only where the environment says. A saved
   // address would stay when both change there.
   use replaced <- result.try(case wanted {
-    Mattermost(url:, token: typed) ->
+    Mattermost(url:, token: typed) -> {
+      use url <- result.try(filled(url, "KUMONREN_MATTERMOST_URL"))
       case
         option.unwrap(typed, "") == ""
         && !dict.has_key(stored, "KUMONREN_MATTERMOST_TOKEN")
@@ -140,12 +141,13 @@ pub fn chat(
         True ->
           case
             option.map(environment("KUMONREN_MATTERMOST_URL"), string.trim)
-            == Some(string.trim(url))
+            == Some(url)
           {
             True -> Ok(["KUMONREN_MATTERMOST_URL"])
             False -> Error(Invalid("KUMONREN_MATTERMOST_TOKEN"))
           }
       }
+    }
     Off | Slack(..) | Telegram(..) -> Ok([])
   })
   use chosen <- result.try(case wanted {
@@ -181,7 +183,14 @@ pub fn chat(
         None -> Error(Nil)
       }
     })
-  use draft <- result.map(valid(get, list.append(typed, off)))
+  // What is checked is what will be in effect: a value that goes is gone.
+  let kept_after = fn(name) {
+    case list.contains(replaced, name) {
+      True -> environment(name)
+      False -> get(name)
+    }
+  }
+  use draft <- result.map(valid(kept_after, list.append(typed, off)))
   Draft(..draft, replaced:)
 }
 

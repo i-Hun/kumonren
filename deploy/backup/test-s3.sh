@@ -404,12 +404,60 @@ backup_rejects_invalid_old_prefix() {
   ! grep -Fq '/org//invalid/' "$work/s3/requests" || fail 'backup requested S3 with an invalid old prefix'
 }
 
+# A value that ends in a line break would be read as another one, and an empty
+# prefix would take its place.
+backup_rejects_line_breaks() {
+  local name
+  for name in URL REGION BUCKET ACCESS_KEY SECRET_KEY; do
+    if (
+      eval "export KUMONREN_S3_$name=\"\$KUMONREN_S3_$name\"$'\n'"
+      run backup.sh full
+    ); then
+      fail "backup accepted a line break in $name"
+    fi
+    grep -Fq "KUMONREN_S3_$name holds a line break" "$work/result" ||
+      fail "backup did not name the setting: $(<"$work/result")"
+  done
+  [ ! -e "$work/s3/requests" ] || fail 'backup requested S3 with a broken value'
+}
+
+# Stored settings come in one call. A stand-in of the hub answers with these.
+with_stored() { # LINE...
+  printf '%s\n' '#!/bin/sh' 'shift 2' 'echo "$*" >>"$0.asked"' >"$work/entrypoint"
+  printf 'printf "%%s\\n" %s\n' "$(printf "'%s' " "$@")" >>"$work/entrypoint"
+  chmod +x "$work/entrypoint"
+  rm -f "$work/entrypoint.asked"
+  export KUMONREN_S3_ACCESS_KEY=vault:secret/data/s3#access
+  export KUMONREN_S3_SECRET_KEY=vault:secret/data/s3#secret
+  hub_shell() { sh -c "${1//\/app\/entrypoint.sh/$work\/entrypoint}"; }
+  reach_bucket() { :; }
+}
+
+open_reads_stored_settings_at_once() {
+  with_stored stored-access stored-secret
+  open_bucket hub_shell
+  [ "$S3_ACCESS_KEY $S3_SECRET_KEY" = 'stored-access stored-secret' ]
+  [ "$(<"$work/entrypoint.asked")" = 'KUMONREN_S3_ACCESS_KEY KUMONREN_S3_SECRET_KEY' ]
+}
+
+open_rejects_an_incomplete_answer() {
+  local answer
+  for answer in 'only-one' 'one two three'; do
+    # shellcheck disable=SC2086 # one line a word
+    with_stored $answer
+    if (open_bucket hub_shell) >"$work/result" 2>&1; then
+      fail "a bucket was opened with: $answer"
+    fi
+  done
+}
+
 if [ "$#" -eq 0 ]; then
   set -- restore_scope restore_occupied backup_between_prefixes backup_from_root \
     backup_explicit_old_connection backup_legacy_default backup_without_old_source backup_same_scope \
     restore_rejects_invalid_prefix backup_rejects_invalid_old_prefix restore_unconfirmed_emptiness \
     restore_root_accepts_explicit_empty_echoes restore_late_collision \
-    compose_copy_omits_old_s3 compose_restore_ignores_legacy_old_s3
+    compose_copy_omits_old_s3 compose_restore_ignores_legacy_old_s3 \
+    backup_rejects_line_breaks open_reads_stored_settings_at_once open_rejects_an_incomplete_answer
 fi
 for test in "$@"; do
   (export KUMONREN_BACKUP_DIR="$work/backups-$test"; "$test")
