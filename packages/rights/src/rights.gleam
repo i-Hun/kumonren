@@ -214,6 +214,9 @@ pub fn check_locked(
   }
 }
 
+/// Fail fast on the company lock when the caller already holds other locks.
+pub const try_hold_roles = shared.try_hold_roles
+
 /// `Ok(Nil)` for the lead of `company`, `Denied` for everybody else.
 pub fn require_administrator(
   store: Store,

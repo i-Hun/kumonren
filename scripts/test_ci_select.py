@@ -150,6 +150,7 @@ class SelectTest(unittest.TestCase):
 
     def test_scenarios(self):
         for directory, job in (
+            ("advisor", {"scenario"}),
             ("compare_reports", {"scenario"}),
             ("load", {"scenario"}),
             ("sign_in", {"sign-in", "kind"}),

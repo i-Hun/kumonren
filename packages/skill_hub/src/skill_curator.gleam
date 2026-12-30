@@ -110,6 +110,9 @@ pub fn archive(
   state_postgres.archive(database, scope, name, archived, run, by)
 }
 
+/// Hold the archive state against changes without waiting for a writer.
+pub const try_hold_archive = state_postgres.try_hold_archive
+
 /// The current archive revision and whether the skill is archived. A skill
 /// without any archive changes has revision zero and is not archived.
 pub fn archive_state(

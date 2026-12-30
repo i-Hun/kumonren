@@ -10630,7 +10630,10 @@ export interface paths {
             };
         };
         put?: never;
-        /** Set a personal model for a purpose or clear it with null. Set the card default through /board/model. */
+        /**
+         * Set a personal model for a purpose or clear it with null. Set the card default through /board/model.
+         * @description The advisor is off unless a model is explicitly set. It has no backup models.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -11327,7 +11330,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read team model settings and inherited choices. Only the team lead sees recent model requests; other members get an empty list. */
+        /**
+         * Read team model settings and inherited choices. Only the team lead sees recent model requests; other members get an empty list.
+         * @description The advisor is only available in personal model settings.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -11359,7 +11365,10 @@ export interface paths {
             };
         };
         put?: never;
-        /** Set a team model for a purpose or clear it with null. Only the team lead may change it. Set the card default through the team’s /board/model. */
+        /**
+         * Set a team model for a purpose or clear it with null. Only the team lead may change it. Set the card default through the team’s /board/model.
+         * @description The advisor is not a team purpose; attempting to set it returns invalid_purpose.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -17817,9 +17826,9 @@ export interface components {
             text?: string;
         };
         /** @enum {string} */
-        ModelPurpose: "chat" | "card" | "subagent" | "specialist" | "review" | "judge" | "scheduled" | "compaction" | "extraction";
+        ModelPurpose: "chat" | "card" | "subagent" | "specialist" | "review" | "judge" | "scheduled" | "compaction" | "extraction" | "advisor";
         /** @enum {string} */
-        ModelSource: "chat" | "card" | "subagent" | "specialist" | "review" | "judge" | "scheduled" | "compaction" | "extraction" | "session" | "lead" | "operator" | "explicit" | "setting" | "none";
+        ModelSource: "chat" | "card" | "subagent" | "specialist" | "review" | "judge" | "scheduled" | "compaction" | "extraction" | "advisor" | "session" | "lead" | "operator" | "explicit" | "setting" | "none";
         ModelPurposeSetting: {
             /** @description Whether backup models can be set for this purpose. */
             chainable: boolean;
@@ -17835,8 +17844,7 @@ export interface components {
         ModelPurposeChange: {
             /** @description Replaces the ordered backups; omit to keep them. Only the purposes marked chainable take any. For card, model must be null and is not changed. */
             backups?: string[];
-            /** @enum {string} */
-            purpose: "chat" | "card" | "subagent" | "specialist" | "review" | "judge" | "scheduled" | "compaction" | "extraction";
+            purpose: components["schemas"]["ModelPurpose"];
             model: string | null;
         };
         ModelOperation: {
