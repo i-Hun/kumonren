@@ -15,17 +15,18 @@ import hub/chain_choice
 import hub/consultation.{
   type Hop, type Mode, type Selection, Advisor, Specialist,
 }
+import hub/consultation_budget
 import hub/consultation_fence
 import hub/context.{type Context} as hub
 import hub/held_call.{type Call}
 import hub/model_chain
 import hub/model_choice
-import hub/model_meter
+
 import hub/refused_call
 import hub/reply
 import hub/send_reply
 import identity
-import model_routes
+
 import models
 import rights
 import sessions
@@ -194,26 +195,18 @@ fn ask(
   case models.retry_policy(1, 1, ms, ms) {
     Error(_) -> reply.defect("invalid consultation policy")
     Ok(once) -> {
+      let #(meter, headroom, requests) =
+        consultation_budget.admission(lead, context, parent, selection.mode)
       let single = fn() {
-        let lead_maximum =
-          model_routes.maximum_admissible_micro(
-            lead.answer_route,
-            lead.input_tokens,
-          )
-        let turn_limit_micro = context.turn_limit_micro - lead_maximum
-        let turn_request_limit = context.turn_request_limit - 1
+        let turn_limit_micro = context.turn_limit_micro - headroom
+        let turn_request_limit = context.turn_request_limit - requests
         use <- bool.guard(
           turn_request_limit < 1,
           Error(models.TurnRequestsExhausted),
         )
         use <- bool.guard(turn_limit_micro < 0, Error(models.TurnLimitReached))
         models.complete(
-          model_meter.claimed_with_headroom(
-            context.database,
-            parent,
-            context.answer_route,
-            lead_maximum,
-          ),
+          meter,
           context.answers,
           models.guarded_provider(provider, allowed),
           once,

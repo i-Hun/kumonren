@@ -43,7 +43,9 @@ pub fn try_hold_purpose(
   board: String,
   purpose: String,
 ) -> Result(Option(String), tasks.Refusal) {
-  use found <- result.map(checked(shared.query(sql.hold_purpose(transaction, board, purpose))))
+  use found <- result.map(
+    checked(shared.query(sql.hold_purpose(transaction, board, purpose))),
+  )
   case found.rows {
     [row] -> Some(row.model)
     _ -> None
