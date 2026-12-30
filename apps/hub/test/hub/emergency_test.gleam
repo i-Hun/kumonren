@@ -14,7 +14,7 @@ import hub/company_people
 import hub/context.{type Context}
 import hub/cookies
 import hub/emergency
-import hub/emergency_support.{cookie_name}
+import hub/emergency_support
 import hub/operator
 import hub/router
 import hub/support
@@ -149,11 +149,13 @@ pub fn a_later_grant_brings_back_no_session_test() -> Nil {
   let assert Ok(late) = people.sign_in_local(context.people)
   let assert Ok(Nil) =
     person_sessions.bind(context.database, cookie: late.cookie, grant: first)
-  let late = Browser(cookie_name <> cookies.value(late.cookie), "")
+  let late =
+    Browser(emergency_support.cookie_name <> cookies.value(late.cookie), "")
   assert me(context, late).0 == 401
   // And one under no grant opens nothing either.
   let assert Ok(unbound) = people.sign_in_local(context.people)
-  let unbound = Browser(cookie_name <> cookies.value(unbound.cookie), "")
+  let unbound =
+    Browser(emergency_support.cookie_name <> cookies.value(unbound.cookie), "")
   assert me(context, unbound).0 == 401
   assert me(context, emergency_support.entered(context)).0 == 200
   emergency_support.switch(context, False)
@@ -188,7 +190,7 @@ pub fn a_session_works_only_under_its_own_name_test() -> Nil {
   let as_person = Browser("__Host-kumonren=" <> secret, "")
   assert me(context, as_person).0 == 401
   let assert Ok(#(_, secret)) = string.split_once(admin.cookie, "=")
-  let as_emergency = Browser(cookie_name <> secret, "")
+  let as_emergency = Browser(emergency_support.cookie_name <> secret, "")
   assert me(context, as_emergency).0 == 401
   emergency_support.switch(context, False)
 }
@@ -203,7 +205,7 @@ pub fn the_browser_signs_out_of_the_account_test() -> Nil {
     |> router.handle(context)
   assert out.status == 204
   assert list.any(list.key_filter(out.headers, "set-cookie"), fn(header) {
-    string.starts_with(header, cookie_name <> ";")
+    string.starts_with(header, emergency_support.cookie_name <> ";")
   })
   assert me(context, browser).0 == 401
   // Without the form key nothing changes.

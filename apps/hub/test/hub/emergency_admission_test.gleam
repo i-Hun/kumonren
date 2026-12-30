@@ -9,7 +9,7 @@ import gleam/result
 import gleam/string
 import hub/context.{type Context}
 import hub/emergency
-import hub/emergency_support.{left_over, switch, with_company}
+import hub/emergency_support
 import hub/key_support
 import hub/router
 import hub/support
@@ -21,16 +21,16 @@ import wisp/simulate
 
 /// A role in a team alone, with none in the company.
 pub fn a_left_over_team_role_goes_before_the_token_counts_test() -> Nil {
-  use context, _, admin <- with_company
-  switch(context, False)
+  use context, _, admin <- emergency_support.with_company
+  emergency_support.switch(context, False)
   lead_of_a_team(context, admin)
   assert ask(context, support.access_token, "/api/v1/people") == 403
   assert holds(context) == []
 }
 
 pub fn a_left_over_team_role_goes_before_a_program_key_counts_test() -> Nil {
-  use context, _, admin <- with_company
-  switch(context, False)
+  use context, _, admin <- emergency_support.with_company
+  emergency_support.switch(context, False)
   let key = key_support.key(context, people.local_user.id)
   lead_of_a_team(context, admin)
   assert ask(context, key.secret, "/api/v1/keys/" <> key.id <> "/notifications")
@@ -39,10 +39,10 @@ pub fn a_left_over_team_role_goes_before_a_program_key_counts_test() -> Nil {
 }
 
 pub fn a_left_over_administrator_goes_before_a_program_key_counts_test() -> Nil {
-  use context, _, admin <- with_company
-  switch(context, False)
+  use context, _, admin <- emergency_support.with_company
+  emergency_support.switch(context, False)
   let key = key_support.key(context, people.local_user.id)
-  left_over(context, admin)
+  emergency_support.left_over(context, admin)
   lead_of_a_team(context, admin)
   assert ask(context, key.secret, "/api/v1/keys/" <> key.id <> "/notifications")
     == 200
@@ -50,18 +50,18 @@ pub fn a_left_over_administrator_goes_before_a_program_key_counts_test() -> Nil 
 }
 
 pub fn both_ways_out_take_the_team_roles_too_test() -> Nil {
-  use context, _, admin <- with_company
+  use context, _, admin <- emergency_support.with_company
   let key = key_support.key(context, people.local_user.id)
-  switch(context, True)
+  emergency_support.switch(context, True)
   lead_of_a_team(context, admin)
   // While the account is on, what it holds stays.
   assert ask(context, key.secret, "/api/v1/keys/" <> key.id <> "/notifications")
     == 200
   assert list.length(holds(context)) == 2
-  switch(context, False)
+  emergency_support.switch(context, False)
   assert holds(context) == []
 
-  switch(context, True)
+  emergency_support.switch(context, True)
   lead_of_a_team(context, admin)
   let assert Ok(Nil) = emergency.end_after_sign_in(context.database, admin)
   assert holds(context) == []
@@ -74,10 +74,10 @@ pub fn both_ways_out_take_the_team_roles_too_test() -> Nil {
 /// The store takes no role away. Nothing is let in until it does, and neither
 /// way out counts as taken.
 pub fn a_store_that_cannot_take_the_roles_lets_nobody_in_test() -> Nil {
-  use context, _, admin <- with_company
-  switch(context, False)
+  use context, _, admin <- emergency_support.with_company
+  emergency_support.switch(context, False)
   let key = key_support.key(context, people.local_user.id)
-  left_over(context, admin)
+  emergency_support.left_over(context, admin)
   refuse_withdrawals(context.database)
   let token = ask(context, support.access_token, "/api/v1/people")
   let program =
@@ -97,9 +97,9 @@ pub fn a_store_that_cannot_take_the_roles_lets_nobody_in_test() -> Nil {
 
 /// `emergency on` commits between the look for a grant and the withdrawal.
 pub fn a_grant_made_meanwhile_is_not_taken_back_test() -> Nil {
-  use context, _, admin <- with_company
-  switch(context, False)
-  left_over(context, admin)
+  use context, _, admin <- emergency_support.with_company
+  emergency_support.switch(context, False)
+  emergency_support.left_over(context, admin)
   let local = people.local_user.id
   let other = support.start_database()
   let answers = process.new_subject()
@@ -125,7 +125,7 @@ pub fn a_grant_made_meanwhile_is_not_taken_back_test() -> Nil {
   let assert Ok(Ok(Nil)) = process.receive(answers, 5000)
   process.send_exit(other.pid)
   assert emergency.is_on(context) == Ok(True)
-  switch(context, False)
+  emergency_support.switch(context, False)
 }
 
 /// The scopes where the local user may write, their own aside.
