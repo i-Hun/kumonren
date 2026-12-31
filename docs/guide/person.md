@@ -101,7 +101,7 @@ Estimated cost divides settled charges for accepted tasks by their count, includ
 ## Elsewhere
 
 - **Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp:** get a code at `/app/mattermost`, then send `link CODE`. Ask, `stop`, `help`, and approve by button or with `approve CODE`, `deny CODE`. The agent can write first with consent (WhatsApp: within 24 hours of your message).
-- **Shared threads** (Mattermost, Slack, Telegram) take mentions. Opted-in channels read your mention's text files only: 3, 20,000 characters (Telegram: one, captioned). Replies and cards arrive at most once; direct chats retry. If delivery is uncertain or a refusal isn't saved, read and answer on the web.
-- **Work while you are away** (`/app/background`) lets agents finish your work after you close the browser.
+- **Shared threads** (Mattermost, Slack, Telegram) take mentions; answer questions in your next one. If enabled, the model reads your mention's text files (3, 20,000 characters; Telegram: one, captioned), and a card needs your `yes`/`no` mention within an hour (Telegram: reply). Replies arrive once at most; otherwise use the web.
+- **Work while you are away** (`/app/background`) lets agents finish work after you close the browser.
 - **Keys for programs** (`/app/keys`) let your scripts ask your agent, also as an OpenAI API at `<hub>/v1`. The same page takes an address to tell when work ends or waits for you.
 - **A code editor** (ACP): after `kumonren login URL`, run `kumonren acp`.

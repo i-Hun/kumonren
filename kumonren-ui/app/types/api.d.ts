@@ -8202,6 +8202,7 @@ export interface paths {
                                 team: string | null;
                                 /** @description Whether the model reads the text files attached to a mention. */
                                 files: boolean;
+                                approval: boolean;
                             }[];
                         };
                     };
@@ -8310,7 +8311,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Allow a channel or group, optionally choosing a team for cards and attached files, or stop sharing it. Administrator only. */
+        /** Allow a channel or group, optionally choosing a team for cards, attached files and card approval, or stop sharing it. Administrator only. */
         put: {
             parameters: {
                 query?: never;
@@ -8328,6 +8329,8 @@ export interface paths {
                         team?: string | null;
                         /** @description Read the text files that the sender attaches to a mention. Left out, the channel keeps its setting; a new or re-allowed channel has it off. */
                         files?: boolean;
+                        /** @description A card of a shared turn waits for the yes of its sender. Left out, the channel keeps its setting; a new or re-allowed channel has it off. */
+                        approval?: boolean;
                     };
                 };
             };

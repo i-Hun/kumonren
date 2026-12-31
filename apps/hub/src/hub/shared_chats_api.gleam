@@ -18,6 +18,7 @@ import hub/team_roles
 import mattermost
 import mattermost_rooms as rooms
 import people.{type Person}
+import pog
 import rights
 import wisp.{type Request, type Response}
 
@@ -79,6 +80,7 @@ fn channel(room: rooms.Room) -> json.Json {
     #("allowed", json.bool(room.allowed)),
     #("team", json.nullable(room.team, json.string)),
     #("files", json.bool(room.files)),
+    #("approval", json.bool(room.approval)),
   ])
 }
 
@@ -126,30 +128,47 @@ pub fn put_channel(
       None,
       decode.optional(decode.bool),
     )
-    decode.success(#(allowed, team, files))
+    use approval <- decode.optional_field(
+      "approval",
+      None,
+      decode.optional(decode.bool),
+    )
+    decode.success(#(allowed, team, files, approval))
   }
   case values, decode.run(body, decoder) {
-    [id], Ok(#(True, team, files)) -> {
+    [id], Ok(#(True, team, files, approval)) -> {
       use <- known_team(context, person, team)
-      stored(context, person, id, allow(context, id, team, files))
+      stored(context, person, id, allow(context, id, team, files, approval))
     }
-    [id], Ok(#(False, _, _)) ->
+    [id], Ok(#(False, _, _, _)) ->
       stored(context, person, id, rooms.disallow(context.database, id))
     [_], Error(_) -> reply.problem("invalid_body", 422)
     _, _ -> wisp.response(404)
   }
 }
 
-/// Without a word on files the channel keeps what it had.
+/// Without a word on a setting the channel keeps what it had.
 fn allow(
   context: Context,
   id: String,
   team: Option(String),
   files: Option(Bool),
+  approval: Option(Bool),
 ) -> Result(Bool, mattermost.Failure) {
   use allowed <- result.try(rooms.allow(context.database, id, team))
-  case files {
-    Some(on) if allowed -> rooms.set_files(context.database, id, on)
+  use allowed <- result.try(set(context, id, allowed, files, rooms.set_files))
+  set(context, id, allowed, approval, rooms.set_approval)
+}
+
+fn set(
+  context: Context,
+  id: String,
+  allowed: Bool,
+  wanted: Option(Bool),
+  write: fn(pog.Connection, String, Bool) -> Result(Bool, mattermost.Failure),
+) -> Result(Bool, mattermost.Failure) {
+  case wanted {
+    Some(on) if allowed -> write(context.database, id, on)
     Some(_) | None -> Ok(allowed)
   }
 }

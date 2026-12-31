@@ -24,6 +24,7 @@ import hub/mattermost/question
 import hub/mattermost/recipient
 import hub/mattermost/voice
 import hub/run_delivery
+import hub/shared_card
 import hub/shared_thread
 import mattermost.{type Message}
 import mattermost_rooms as rooms
@@ -277,7 +278,14 @@ fn finish(
   text: String,
   still_mine: fn() -> Bool,
 ) -> Result(Nil, log.Postponed) {
-  let text = recipient.limit(language, text)
+  use text <- result.try(shared_card.reply(
+    context,
+    bot.api.surface,
+    message.session_id,
+    turn_id,
+    language,
+    text,
+  ))
   case outbox.result_text(bot, message, text, still_mine) {
     Ok(Nil) -> {
       // The chat already took it. Do not send it again if recording fails.

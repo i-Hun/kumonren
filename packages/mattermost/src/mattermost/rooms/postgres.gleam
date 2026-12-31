@@ -64,7 +64,7 @@ pub fn leave(
 pub fn list(
   database: pog.Connection,
 ) -> Result(
-  List(#(String, String, Bool, Bool, Option(String), String, Bool)),
+  List(#(String, String, Bool, Bool, Option(String), String, Bool, Bool)),
   Failure,
 ) {
   use found <- result.map(shared.query(sql.list_rooms(database)))
@@ -77,6 +77,7 @@ pub fn list(
     row.team_id,
     row.surface,
     row.files,
+    row.approval,
   )
 }
 
@@ -109,6 +110,7 @@ fn purge(
   all every_room: Bool,
   rooms room_ids: List(String),
 ) -> Result(Nil, Failure) {
+  use _ <- result.try(shared.query(sql.purge_cards(tx, every_room, room_ids)))
   shared.query(sql.purge_pushed(tx, every_room, room_ids))
   |> result.replace(Nil)
 }
@@ -124,11 +126,11 @@ pub fn set_files(
   found.rows != []
 }
 
-/// Since when the room may be read, its team and whether files are.
+/// Since when the room may be read, its team and its two settings.
 pub fn open(
   database: pog.Connection,
   room_id: String,
-) -> Result(Option(#(Int, Option(String), Bool)), Failure) {
+) -> Result(Option(#(Int, Option(String), Bool, Bool)), Failure) {
   use found <- result.map(shared.query(sql.open_room(database, room_id)))
   case found.rows {
     [] -> None
@@ -137,7 +139,7 @@ pub fn open(
         "" -> None
         team -> Some(team)
       }
-      Some(#(row.since_ms, team, row.files))
+      Some(#(row.since_ms, team, row.files, row.approval))
     }
   }
 }
@@ -186,4 +188,83 @@ pub fn thread_of(
     [] -> None
     [row, ..] -> Some(#(row.room_id, row.root_id, row.person_id, row.linked))
   }
+}
+
+pub fn set_approval(
+  database: pog.Connection,
+  room_id: String,
+  on: Bool,
+) -> Result(Bool, Failure) {
+  use found <- result.map(
+    shared.query(storage.write(database, sql.set_approval(_, room_id, on))),
+  )
+  found.rows != []
+}
+
+pub fn propose_card(
+  database: pog.Connection,
+  session_id: String,
+  room_id: String,
+  turn_id: String,
+  team_id: String,
+  title: String,
+  description: String,
+) -> Result(Bool, Failure) {
+  use found <- result.map(
+    shared.query(
+      storage.write(database, sql.propose_card(
+        _,
+        session_id,
+        room_id,
+        turn_id,
+        team_id,
+        title,
+        description,
+      )),
+    ),
+  )
+  found.rows != []
+}
+
+/// Title and description of the card of this turn, now marked as shown.
+pub fn show_card(
+  database: pog.Connection,
+  session_id: String,
+  turn_id: String,
+) -> Result(Option(#(String, String)), Failure) {
+  use found <- result.map(
+    shared.query(storage.write(database, sql.show_card(_, session_id, turn_id))),
+  )
+  case found.rows {
+    [] -> None
+    [row, ..] -> Some(#(row.title, row.description))
+  }
+}
+
+/// Turn, team, title, description, shown and expired.
+pub fn find_card(
+  database: pog.Connection,
+  session_id: String,
+) -> Result(Option(#(String, String, String, String, Bool, Bool)), Failure) {
+  use found <- result.map(shared.query(sql.find_card(database, session_id)))
+  case found.rows {
+    [] -> None
+    [row, ..] ->
+      Some(#(
+        row.turn_id,
+        row.team_id,
+        row.title,
+        row.description,
+        row.shown,
+        row.expired,
+      ))
+  }
+}
+
+pub fn drop_card(
+  database: pog.Connection,
+  session_id: String,
+) -> Result(Nil, Failure) {
+  shared.query(storage.write(database, sql.drop_card(_, session_id)))
+  |> result.replace(Nil)
 }

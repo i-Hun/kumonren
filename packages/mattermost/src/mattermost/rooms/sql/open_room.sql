@@ -3,7 +3,8 @@
 select
   greatest(s.enabled_since_ms, r.allowed_since_ms) as since_ms,
   coalesce(r.team_id, '') as team_id,
-  r.files
+  r.files,
+  r.approval
 from mattermost.room r
 cross join mattermost.sharing s
 where r.room_id = $1

@@ -18,6 +18,7 @@ const found = ref<{
     allowed: boolean
     team: string | null
     files: boolean
+    approval: boolean
   }[]
 }>()
 const several = computed(() => new Set(found.value?.channels.map(({ chat }) => chat)).size > 1)
@@ -60,12 +61,17 @@ async function change(send: () => Promise<Outcome<unknown>>) {
 const enable = (enabled: boolean) =>
   change(() => outcome(api.PUT('/api/v1/shared-chats', { body: { enabled } })))
 
-const put = (channel: string, allowed: boolean, team: string | null, files?: boolean) =>
+const put = (
+  channel: string,
+  allowed: boolean,
+  team: string | null,
+  settings?: { files?: boolean; approval?: boolean },
+) =>
   change(() =>
     outcome(
       api.PUT('/api/v1/shared-chats/channels/{channel}', {
         params: { path: { channel } },
-        body: { allowed, team, files },
+        body: { allowed, team, ...settings },
       }),
     ),
   )
@@ -145,7 +151,14 @@ useWhenSignedIn(load)
           :model-value="channel.files"
           :disabled="fixed"
           :label="t('admin.sharedFiles')"
-          @update:model-value="put(channel.id, true, channel.team, $event === true)"
+          @update:model-value="put(channel.id, true, channel.team, { files: $event === true })"
+        />
+        <UCheckbox
+          v-if="channel.allowed"
+          :model-value="channel.approval"
+          :disabled="fixed"
+          :label="t('admin.sharedApproval')"
+          @update:model-value="put(channel.id, true, channel.team, { approval: $event === true })"
         />
       </li>
     </ul>

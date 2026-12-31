@@ -216,12 +216,14 @@ pub type Room {
     surface: String,
     /// Whether the model reads the files of a mention.
     files: Bool,
+    /// Whether a card waits for the yes of its sender.
+    approval: Bool,
   )
 }
 
 /// A channel that may be read now. Nothing written before `since_ms` counts.
 pub type Open {
-  Open(since_ms: Int, team: Option(String), files: Bool)
+  Open(since_ms: Int, team: Option(String), files: Bool, approval: Bool)
 }
 
 /// The thread of a shared conversation and its sender.
@@ -252,8 +254,10 @@ pub fn see(
 
 pub fn list(database: pog.Connection) -> Result(List(Room), Failure) {
   use rooms <- result.map(postgres.list(database))
-  use #(id, name, private, allowed, team, surface, files) <- list.map(rooms)
-  Room(id:, name:, private:, allowed:, team:, surface:, files:)
+  use #(id, name, private, allowed, team, surface, files, approval) <- list.map(
+    rooms,
+  )
+  Room(id:, name:, private:, allowed:, team:, surface:, files:, approval:)
 }
 
 /// `False` for a channel that the bot is not in.
@@ -281,6 +285,15 @@ pub fn set_files(
   postgres.set_files(database, room_id, on)
 }
 
+/// `False` for a channel that is not allowed. Off voids its waiting cards.
+pub fn set_approval(
+  database: pog.Connection,
+  room_id: String,
+  on: Bool,
+) -> Result(Bool, Failure) {
+  postgres.set_approval(database, room_id, on)
+}
+
 /// `None` while sharing is off or the channel is not allowed.
 pub fn open(
   database: pog.Connection,
@@ -288,7 +301,7 @@ pub fn open(
 ) -> Result(Option(Open), Failure) {
   use found <- result.map(postgres.open(database, room_id))
   option.map(found, fn(open) {
-    Open(since_ms: open.0, team: open.1, files: open.2)
+    Open(since_ms: open.0, team: open.1, files: open.2, approval: open.3)
   })
 }
 

@@ -17,6 +17,7 @@ const channels = {
       allowed: false,
       team: null,
       files: false,
+      approval: false,
     },
   ],
 }
@@ -68,7 +69,10 @@ describe('shared channels', () => {
     expect(page.text()).toContain('Private channel')
   })
 
-  it('lets an administrator opt an allowed channel into attached files', async () => {
+  it.each([
+    ['Read attached text files', -2, { files: true }],
+    ['Ask the sender before creating a card', -1, { approval: true }],
+  ])('lets an administrator turn on "%s" for an allowed channel', async (label, at, setting) => {
     const allowed = { enabled: true, channels: [{ ...channels.channels[0], allowed: true }] }
     const { page, standIn } = await shown({
       'GET /api/v1/shared-chats': [json(allowed), json(allowed)],
@@ -76,14 +80,14 @@ describe('shared channels', () => {
       'PUT /api/v1/shared-chats/channels/c1': [() => new Response(null, { status: 204 })],
     })
 
-    const box = page.findAll('[role="checkbox"]').at(-1)!
+    const box = page.findAll('[role="checkbox"]').at(at)!
     expect(box.attributes('aria-checked')).toBe('false')
-    expect(page.text()).toContain('Read attached text files')
+    expect(page.text()).toContain(label)
     await box.trigger('click')
     await flushPromises()
 
     const [sent] = standIn.to('PUT', '/api/v1/shared-chats/channels/c1')
-    expect(sent!.body).toEqual({ allowed: true, team: null, files: true })
+    expect(sent!.body).toEqual({ allowed: true, team: null, ...setting })
   })
 
   it('says of which chat a channel is when the hub has several', async () => {
