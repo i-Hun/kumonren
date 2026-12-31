@@ -28,6 +28,7 @@ pub fn deliver(
   message: Message,
   run: Run,
   destination_id: String,
+  still_mine: fn() -> Bool,
 ) -> Result(Nil, log.Postponed) {
   let allowed = fn() { allowed(context, bot, message, run, destination_id) }
   use may <- result.try(allowed())
@@ -46,7 +47,7 @@ pub fn deliver(
         // The answer may speak of what a person added while the agent
         // worked, and that was not written for the thread.
         sessions.Done(answer:, ..) ->
-          case joined(entries, message.sequence) {
+          case list.any(entries, joined_after(_, message.sequence)) {
             True -> ended(context, bot, message, run, "joined_a_working_turn")
             False ->
               done_turn(
@@ -56,6 +57,7 @@ pub fn deliver(
                 run,
                 turn.turn_id,
                 answer,
+                still_mine,
                 allowed,
               )
           }
@@ -74,13 +76,10 @@ pub fn deliver(
   }
 }
 
-/// Whether a message joined the turn of the run. The messages up to the next
-/// turn are of this one; later ones say nothing of its answer.
-fn joined(entries: List(sessions.Entry), sequence: Int) -> Bool {
-  entries
-  |> list.filter(fn(entry) { entry.sequence > sequence })
-  |> list.take_while(fn(entry) { entry.turn == None })
-  |> list.any(fn(entry) { entry.correction == Some(sessions.Read) })
+/// A message that joined this turn or a later one: an entry does not say which,
+/// and a queued message may stand before it, so any of them keeps the run here.
+fn joined_after(entry: sessions.Entry, sequence: Int) -> Bool {
+  entry.sequence > sequence && entry.correction == Some(sessions.Read)
 }
 
 fn allowed(
@@ -126,6 +125,7 @@ fn done_turn(
   run: Run,
   turn_id: String,
   stored: String,
+  still_mine: fn() -> Bool,
   allowed: fn() -> Result(Bool, log.Postponed),
 ) -> Result(Nil, log.Postponed) {
   // The notes of the hub may quote a question: only the agent's answer goes.
@@ -150,6 +150,7 @@ fn done_turn(
       bot,
       message,
       recipient.limit(language, text),
+      still_mine,
       allowed,
     )
   case sent {
@@ -163,6 +164,8 @@ fn done_turn(
       files(context, bot, message, run, turn_id, allowed)
     }
     Ok(False) -> ended(context, bot, message, run, "destination_denied")
+    // Another hub has it now.
+    Error(log.Elsewhere) -> Error(log.Elsewhere)
     Error(postponed) ->
       case run_delivery.not_sent(context, run) {
         True -> ended(context, bot, message, run, "not_sent")

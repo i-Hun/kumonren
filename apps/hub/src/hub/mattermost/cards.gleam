@@ -20,6 +20,7 @@ pub fn post(
   bot: Mattermost,
   message: Message,
   turn_id: String,
+  still_mine: fn() -> Bool,
 ) -> Result(Nil, log.Postponed) {
   use found <- result.try(
     approval_api.card(context, turn_id) |> log.failed("a card"),
@@ -27,7 +28,14 @@ pub fn post(
   case found {
     Some(card) -> {
       let approvals.Question(request_id:, action_digest:, ..) = card.question
-      use person <- show(context, bot, message, request_id, action_digest)
+      use person <- show(
+        context,
+        bot,
+        message,
+        request_id,
+        action_digest,
+        still_mine,
+      )
       let surface = bot.api.surface
       #(
         confirm.text(surface, card, person.language),
@@ -40,7 +48,7 @@ pub fn post(
       )
       case asked {
         Some(asked) -> {
-          use person <- show(context, bot, message, asked.id, "")
+          use person <- show(context, bot, message, asked.id, "", still_mine)
           #(question.text(bot.api.surface, asked, person.language), [])
         }
         None -> Ok(Nil)
@@ -56,13 +64,12 @@ fn show(
   message: Message,
   id: String,
   digest: String,
+  still_mine: fn() -> Bool,
   render: fn(recipient.Recipient) -> #(String, List(mattermost.Attachment)),
 ) -> Result(Nil, log.Postponed) {
   let shown = option.map(message.card, fn(card) { card.approval_id })
   use <- bool.guard(shown == Some(id), Ok(Nil))
   let person = recipient.of(context.database, message.person_id)
   let #(text, buttons) = render(person)
-  use _ <- result.try(outbox.send(bot, message, text, buttons))
-  mattermost.card_sent(bot.store, message.post_id, id, digest)
-  |> log.failed("a card")
+  outbox.card(bot, message, id, digest, text, buttons, still_mine)
 }

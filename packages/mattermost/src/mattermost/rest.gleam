@@ -35,6 +35,10 @@ pub type Failure {
   UnexpectedAddress
   /// The database did not give what Slack delivered.
   Unstored
+  /// The chat took a message, and the database did not keep it.
+  Unkept
+  /// The chat took the first requests of a message and not a later one.
+  CutShort(Failure)
   /// The chat takes no file from the bot.
   NoFiles
   /// WhatsApp takes nothing more until the account writes.
@@ -55,9 +59,19 @@ pub fn refusal(failure: Failure) -> Option(String) {
     | UnexpectedId(_)
     | UnexpectedAddress
     | Unstored
+    | Unkept
+    | CutShort(_)
     | NoFiles
     | OutsideWindow
     | OverLimit -> None
+  }
+}
+
+/// What a failure of request `index` of one message says about the message.
+pub fn of_request(sent: Result(a, Failure), index: Int) -> Result(a, Failure) {
+  case index {
+    0 -> sent
+    _ -> result.map_error(sent, CutShort)
   }
 }
 
@@ -76,6 +90,8 @@ pub fn failure_to_string(failure: Failure) -> String {
     Declined(error:) -> "refused: " <> error
     UnexpectedAddress -> "an address that is not one of the chat"
     Unstored -> "the database did not answer"
+    Unkept -> "the message went and was not stored"
+    CutShort(failure) -> "only a part went: " <> failure_to_string(failure)
     NoFiles -> "the chat takes no files from the bot"
     OutsideWindow -> "the account has not written for 24 hours"
     OverLimit -> "the file is too large"
