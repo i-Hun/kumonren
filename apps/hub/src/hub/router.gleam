@@ -4,7 +4,7 @@ import airflow
 import gleam/http
 import gleam/http/response
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/string
 import gleam/uri
 import hub/claim_api
@@ -32,6 +32,7 @@ import hub/tasks_api
 import hub/teams_messages_api
 import hub/turn_end
 import hub/turn_signals
+import hub/web_providers
 import hub/web_ui
 import identity
 import wisp.{type Request, type Response}
@@ -57,7 +58,9 @@ pub fn handle(request: Request, context: Context) -> Response {
   use <- wisp.rescue_crashes
   let request = wisp.set_max_body_size(request, body_limit)
   let path = wisp.path_segments(request)
-  case routes.find(path) {
+  let route = routes.find(path)
+  use context <- with_models(context, route)
+  case route {
     Some(routes.PublicApi(path:)) -> public_api.handle(request, context, path)
     Some(routes.WebUi(path:)) -> web_ui.handle(request, context.web_ui, path)
     Some(routes.Bookmark(address:)) -> {
@@ -176,5 +179,49 @@ pub fn handle(request: Request, context: Context) -> Response {
     None if path == context.callback_path -> sign_in.handle(request, context)
     // Their paths are settings too.
     None -> airflow.handle(request, context.airflow)
+  }
+}
+
+/// The requests of a turn that never look at the model: some come every second,
+/// and the providers of the web UI cost a statement.
+const without_models = [
+  "events", "files", "history", "list-results", "release", "renew", "skills",
+  "steering", "stopped",
+]
+
+/// What chooses a model or asks one also knows the providers of the web UI. The
+/// other routes do not wait for them.
+fn with_models(
+  context: Context,
+  route: Option(routes.Route),
+  next: fn(Context) -> Response,
+) -> Response {
+  case route {
+    Some(routes.Turn(action:, ..)) ->
+      case list.contains(without_models, action) {
+        True -> next(context)
+        False -> web_providers.serving(context, next)
+      }
+    // Setup connects the first model and chooses none.
+    Some(routes.PublicApi(path: ["setup", ..])) -> next(context)
+    Some(routes.PublicApi(_))
+    | Some(routes.Mcp)
+    | Some(routes.WhatsAppWebhook)
+    | Some(routes.TeamsActivities)
+    | Some(routes.ClaimTurn) -> web_providers.serving(context, next)
+    Some(routes.WebUi(_))
+    | Some(routes.Bookmark(_))
+    | Some(routes.TeamBookmark(_))
+    | Some(routes.CompanySignIn)
+    | Some(routes.ConnectionCallback(_))
+    | Some(routes.Health)
+    | Some(routes.Scim(_))
+    | Some(routes.OpenAi(_))
+    | Some(routes.Hook(_))
+    | Some(routes.PublicKeys)
+    | Some(routes.SandboxOperation(_))
+    | Some(routes.TurnSignals)
+    | Some(routes.MattermostPress)
+    | None -> next(context)
   }
 }

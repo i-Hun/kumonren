@@ -44,6 +44,9 @@ pub fn ask(
           show: None,
         ))
       {
+        // A turn does not take the answer of a model that it did not pay for.
+        Ok(answer) if answer.model != model ->
+          Error(BadAnswer("the answer names another model"))
         Ok(answer) -> said(answer.output)
         Error(ports.Interrupted(failure:)) -> Error(category(failure))
       }
