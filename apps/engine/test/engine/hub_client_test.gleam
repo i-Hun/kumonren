@@ -28,6 +28,7 @@ fn claimed(claim_seconds: Int) -> hub_client.Turn {
     script: None,
     own_instructions: "",
     delegation: None,
+    worktree: None,
   )
 }
 

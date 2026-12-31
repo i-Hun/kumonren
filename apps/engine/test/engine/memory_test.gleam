@@ -20,6 +20,7 @@ fn claimed(tools: List(String)) -> hub_client.Turn {
     script: None,
     own_instructions: "",
     delegation: None,
+    worktree: None,
     id: "t1",
     token: "turn-token",
     model: "m",

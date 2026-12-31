@@ -490,19 +490,15 @@ pub type SandboxFailure =
 pub const sandbox_outcome_unknown = turn.uncertain
 
 /// The tools that read, search, write, edit and run commands.
-/// `run_sandbox_tool` runs their calls.
 pub const sandbox_tools = sandbox_handler.tools
 
-/// Execution limit of a valid base sandbox call, including time to read after a wait.
 pub const sandbox_seconds = sandbox_handler.seconds
 
-/// Whether the call asks to start a background process.
 pub const starts_process = sandbox_handler.starts_process
 
 /// A validated foreground command with the exact keyed request prefix.
 pub const keyed_command = sandbox_domain.keyed_command
 
-/// Converts the launcher's keyed output to a status or an uncertain report.
 pub const keyed_report = sandbox_handler.keyed_report
 
 /// Inspect a background process without consuming output for the process tool.
@@ -514,7 +510,6 @@ pub const parse_look = background.parse_look
 pub type LookError =
   background.LookError
 
-/// Exit code when the process directory no longer exists.
 pub const no_process = background.no_process
 
 pub const script_mailbox_path = script_mailboxes.path
@@ -531,7 +526,15 @@ pub fn run_sandbox_tool(
   sandbox_handler.run(sandbox.Sandbox(run:), call)
 }
 
-/// For a model that sees images.
+/// Run user work with a shell prefix, without moving the job registry.
+pub fn run_sandbox_tool_in(
+  run: fn(String, Int) -> Result(SandboxOutput, SandboxFailure),
+  call: ToolCall,
+  prefix: String,
+) -> ToolReport {
+  sandbox_handler.run_in(sandbox.Sandbox(run:), call, prefix)
+}
+
 pub const view_image_tool = catalog.view_image
 
 /// `keep` gives what the hub decided about the bytes: the type and the name of
@@ -545,14 +548,11 @@ pub fn run_view_image(
   view_image.run(sandbox.Sandbox(run:), keep, refusal_to_string, call)
 }
 
-/// Why a file was not read or not written as asked.
 pub type FileProblem =
   files.FileProblem
 
-/// What to tell the model.
 pub const file_problem_to_string = files.problem_to_string
 
-/// Takes `run` as above, the path and the most bytes to read.
 pub const read_sandbox_file = files.read
 
 /// Takes `run`, the path and the bytes. After an error a part may be there.
