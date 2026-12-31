@@ -1,20 +1,26 @@
 //// Which answers of the API hold private data: conversations and their files,
-//// boards, memory, instructions, wiki pages and waiting approvals. The log
-//// says who read which address, never what the answer held. A conversation is
-//// named there by its id, as its name is the person's own text. The id of the
-//// local person's conversation is that name, so it is left out.
+//// boards, memory, instructions, wiki pages, schedules, skills and waiting
+//// approvals. The log says who read which address, never what the answer held
+//// or what was searched for. A conversation is named there as in the other
+//// entries, never by its name, which is the text of a person.
 
 import audit
+import gleam/bit_array
+import gleam/crypto
+import gleam/dict
 import gleam/http.{Get, Post}
-import gleam/option.{None}
+import gleam/list
+import gleam/option.{type Option, None, Some}
+import gleam/pair
 import gleam/result
+import gleam/string
 import hub/access
 import hub/context.{type Context}
+import hub/read_scope
 import hub/record
 import hub/reply
 import people.{type Person}
 import read_log
-import rights
 import wisp.{type Request, type Response}
 
 /// Answers with `next` and records a read that gave something. One that cannot
@@ -25,43 +31,108 @@ pub fn of(
   person: Person,
   next: fn() -> Response,
 ) -> Response {
+  let #(scope, answer) = read_scope.take(next())
+  use path <- private_path(request, answer)
+  let scope = case path {
+    ["teams", team, ..] -> Some("team/" <> team)
+    _ -> scope
+  }
+  let facts = case scope {
+    Some("team/" <> _ as team) -> [#("team", team)]
+    Some(other) -> [#("scope", other)]
+    None -> []
+  }
+  keep(context, person, person, target(path), facts, answer)
+}
+
+/// Who reads a conversation. The hub finds it for `acting`: the person, or the
+/// principal of a key for a lead of its team. `key` is the id of the key that a
+/// program showed.
+pub type Reader {
+  Reader(person: Person, acting: Person, key: Option(String))
+}
+
+/// The same for the conversation `name`, as the handler finds it.
+pub fn conversation(
+  context: Context,
+  request: Request,
+  reader: Reader,
+  team: Option(String),
+  name: String,
+  next: fn() -> Response,
+) -> Response {
   let answer = next()
+  use path <- private_path(request, answer)
+  let Reader(person:, acting:, key:) = reader
+  let found = case team {
+    None -> access.existing_conversation(context, acting.id, name)
+    Some(team) -> context.conversations.find_team(acting.id, team, name)
+  }
+  let rest = case path {
+    ["teams", _, _, _, ..rest] | [_, _, ..rest] -> rest
+    _ -> []
+  }
+  case found {
+    Ok(id) -> {
+      let id =
+        record.session_target(acting.id, id)
+        |> string.replace("session/", "")
+      let facts =
+        [
+          option.map(team, fn(team) { #("team", "team/" <> team) }),
+          option.map(key, fn(key) { #("key_id", key) }),
+        ]
+        |> option.values
+      let target = target(["sessions", id, ..rest])
+      keep(context, person, acting, target, facts, answer)
+    }
+    Error(_) -> not_recorded()
+  }
+}
+
+/// The address as the target of an entry. The parts that do not fit into a code
+/// are written as a digest of the whole address.
+pub fn target(path: List(String)) -> String {
+  let whole = string.join(path, "/")
+  case audit.is_code(whole) {
+    True -> whole
+    False -> {
+      let digest =
+        crypto.hash(crypto.Sha256, bit_array.from_string(whole))
+        |> bit_array.base16_encode
+        |> string.lowercase
+      shortened(list.reverse(path), "sha256:" <> digest)
+    }
+  }
+}
+
+fn shortened(backwards: List(String), digest: String) -> String {
+  case backwards {
+    [] -> digest
+    [_, ..kept] -> {
+      let short = string.join(list.reverse([digest, ..kept]), "/")
+      case audit.is_code(short) {
+        True -> short
+        False -> shortened(kept, digest)
+      }
+    }
+  }
+}
+
+/// `next` gets the path of an answer that gave private data.
+fn private_path(
+  request: Request,
+  answer: Response,
+  next: fn(List(String)) -> Response,
+) -> Response {
+  let given = answer.status >= 200 && answer.status < 300
   case wisp.path_segments(request) {
-    ["api", "v1", ..path] ->
-      case
-        answer.status >= 200
-        && answer.status < 300
-        && private(request.method, path)
-      {
-        True ->
-          keep(context, person.id, target(context, person.id, path), answer)
+    ["api", "v1", ..path] if given ->
+      case private(request.method, path) {
+        True -> next(path)
         False -> answer
       }
     _ -> answer
-  }
-}
-
-/// What the entry of a read of this person names.
-pub fn target(context: Context, person: String, path: List(String)) -> String {
-  case path {
-    ["sessions", name, ..rest] ->
-      access.existing_conversation(context, person, name)
-      |> of_conversation(name, rest)
-    ["teams", team, "sessions", name, ..rest] ->
-      context.conversations.find_team(person, team, name)
-      |> of_conversation(name, rest)
-    _ -> read_log.target(path)
-  }
-}
-
-fn of_conversation(
-  found: Result(String, rights.Refusal),
-  name: String,
-  rest: List(String),
-) -> String {
-  case found {
-    Ok(id) if id != name -> read_log.target(["sessions", id, ..rest])
-    Ok(_) | Error(_) -> "sessions"
   }
 }
 
@@ -72,6 +143,8 @@ fn private(method: http.Method, path: List(String)) -> Bool {
     | Get, ["board", "checks"]
     | Get, ["teams", _, "board", "model"]
     | Get, ["teams", _, "board", "checks"]
+    | Get, ["sessions", _, "autonomy"]
+    | Get, ["skills", _, "access"]
     -> False
     Get, ["sessions", ..]
     | Get, ["teams", _, "sessions", ..]
@@ -81,7 +154,12 @@ fn private(method: http.Method, path: List(String)) -> Bool {
     | Get, ["teams", _, "memories"]
     | Get, ["instructions"]
     | Get, ["wiki", "pages", ..]
+    | Get, ["wiki", "sources"]
     | Get, ["approvals"]
+    | Get, ["triggers", ..]
+    | Get, ["skill-proposals", ..]
+    | Get, ["skill-curator", "runs", ..]
+    | Get, ["skills", _, ..]
     -> True
     _, _ -> False
   }
@@ -89,30 +167,42 @@ fn private(method: http.Method, path: List(String)) -> Bool {
 
 fn keep(
   context: Context,
-  person: String,
+  person: Person,
+  acting: Person,
   target: String,
+  facts: List(#(String, String)),
   answer: Response,
 ) -> Response {
   let kept = {
-    use known <- result.try(
-      read_log.recorded(context.database, person, target)
-      |> result.replace_error(Nil),
-    )
+    use known <- result.try(read_log.recorded(
+      context.database,
+      person.id,
+      target,
+      facts,
+    ))
     case known {
       True -> Ok(Nil)
       False ->
-        context.record(record.action(
-          audit.Person(person),
-          None,
-          read_log.name,
-          target,
-          audit.Allowed,
+        context.record(audit.Action(
+          actor: audit.Person(person.id),
+          on_behalf_of: case acting.id == person.id {
+            True -> None
+            False -> Some(acting.id)
+          },
+          name: read_log.name,
+          target:,
+          outcome: audit.Allowed,
+          facts: list.map(facts, pair.map_second(_, audit.Code))
+            |> dict.from_list,
         ))
-        |> result.replace_error(Nil)
     }
   }
   case kept {
     Ok(Nil) -> answer
-    Error(Nil) -> reply.problem("unavailable", 503)
+    Error(_) -> not_recorded()
   }
+}
+
+fn not_recorded() -> Response {
+  reply.problem("unavailable", 503)
 }

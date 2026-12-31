@@ -11,6 +11,7 @@ import gleam/list
 import gleam/result
 import gleam/string
 import hub/context.{type Context}
+import hub/read_scope
 import hub/reply
 import hub/wiki_api
 import hub/wiki_mcp
@@ -174,6 +175,7 @@ fn present(
         ],
         200,
       )
+      |> read_scope.of(scope)
   }
 }
 

@@ -175,7 +175,7 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
     passed,
     reports.passed,
     tell_passed,
-    wisp.log_info,
+    reports.Write(wisp.log_info, warning: wisp.log_warning),
   ))
   |> supervisor.add(
     decisions.supervised(sandbox.decisions(driver, _), report, fn(name, host) {
@@ -246,7 +246,7 @@ fn with_gate(
         queue,
         reports.refused,
         report,
-        wisp.log_warning,
+        reports.Write(wisp.log_warning, warning: wisp.log_warning),
       ))
       |> supervisor.add(gate.supervised(
         rules,

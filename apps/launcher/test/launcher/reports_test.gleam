@@ -34,7 +34,11 @@ fn queue(
       capacity:,
       per_sandbox: 32,
     )
-  let assert Ok(_) = reports.start(queue, settings, told, process.send(log, _))
+  let write =
+    reports.Write(connection: process.send(log, _), warning: fn(line) {
+      process.send(log, "warning: " <> line)
+    })
+  let assert Ok(_) = reports.start(queue, settings, told, write)
   #(queue, asked, log)
 }
 
@@ -89,7 +93,9 @@ pub fn a_full_queue_is_logged_and_takes_no_more_test() -> Nil {
       assert process.receive(log, 1000) == Ok("sandbox a-1 denied: a.org")
       assert process.receive(log, 1000) == Ok("sandbox a-1 denied: b.org")
       assert process.receive(log, 1000)
-        == Ok("queue of denied connections is full: the action log misses some")
+        == Ok(
+          "warning: queue of denied connections is full: the action log misses some",
+        )
       // Said once.
       assert process.receive(log, 100) == Error(Nil)
       assert take(asked, Ok(Nil)) == #("a-1", "a.org")
