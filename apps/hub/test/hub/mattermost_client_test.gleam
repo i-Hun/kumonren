@@ -170,7 +170,7 @@ pub fn sharing_stores_room_labels_without_blocking_reads_test() -> Nil {
   let context =
     Context(
       ..hub.context,
-      mattermost: Some(bot),
+      chats: [bot],
       rooms: Some(rooms.mattermost(url, "bot-token")),
     )
   inbox.read(context, bot, fn() { True })
@@ -181,7 +181,9 @@ pub fn sharing_stores_room_labels_without_blocking_reads_test() -> Nil {
     ]
   let assert Ok(Nil) = rooms.set_sharing(hub.database, True)
   let assert Ok(Nil) =
-    rooms.see(hub.database, [rooms.Listed(unresolved, "old", True)])
+    rooms.see(hub.database, mattermost.on_mattermost, [
+      rooms.Listed(unresolved, "old", True),
+    ])
   let assert Ok(True) = rooms.allow(hub.database, unresolved, None)
   poller.pass(context)
   let assert Ok(listed) = rooms.list(hub.database)

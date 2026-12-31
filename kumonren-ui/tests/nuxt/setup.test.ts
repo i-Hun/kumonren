@@ -34,6 +34,7 @@ const setup = {
   media_urls: ['https://api.openai.com/v1'],
   speech: mediaOff,
   transcription: mediaOff,
+  chats: [] as { kind: string; url: string; token_set: boolean }[],
 }
 const agents = {
   model: 'connect-a-model',
@@ -171,12 +172,12 @@ describe('setup across sign-in', () => {
     const configured = {
       ...setup,
       connected: true,
-      chat: { kind: 'mattermost', url: 'https://chat.example', token_set: true },
+      chats: [{ kind: 'mattermost', url: 'https://chat.example', token_set: true }],
     }
     const next = {
       ...configured,
       model: { ...model, model: 'other-model' },
-      chat: { ...configured.chat, url: 'https://other-chat.example' },
+      chats: [{ ...configured.chats[0], url: 'https://other-chat.example' }],
     }
     const refreshed = Promise.withResolvers<Response>()
     let setupReply: Response | Promise<Response> = json(configured)()
@@ -335,7 +336,7 @@ describe('connecting a model', () => {
 })
 
 describe('replacing an unsupported chat', () => {
-  const unsupported = { ...setup, chat: { ...setup.chat, kind: 'other' } }
+  const unsupported = { ...setup, chats: [{ kind: 'other', url: '', token_set: true }] }
 
   it('requires a choice before letting an administrator explicitly remove the chat', async () => {
     let current = unsupported

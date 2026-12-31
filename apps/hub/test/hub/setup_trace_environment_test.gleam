@@ -32,7 +32,7 @@ pub fn generic_environment_retains_the_personal_model_and_chat_test() -> Nil {
   let assert Ok(generic_with_vault) =
     environment.use_stored(generic_env, stored, mark)
   assert generic_with_vault.model == "vault-model"
-  assert generic_with_vault.mattermost != None
+  assert generic_with_vault.chats != []
   let generic_traces =
     Some(traces_settings.Settings(
       generic_receiver,
@@ -57,7 +57,7 @@ pub fn generic_environment_retains_the_personal_model_and_chat_test() -> Nil {
   let assert Ok(after_disable) =
     environment.use_stored(inherited, disabled, mark)
   assert after_disable.model == "vault-model"
-  assert after_disable.mattermost == generic_with_vault.mattermost
+  assert after_disable.chats == generic_with_vault.chats
   assert after_disable.traces == traces
   assert process.receive(marks, 0) == Ok(Nil)
 }
@@ -85,7 +85,7 @@ pub fn personal_trace_precedence_does_not_accept_other_invalid_settings_test() -
   let assert Ok(raw) = config.read(generic_env)
   assert fallback.model == raw.model
   assert fallback.traces == raw.traces
-  assert fallback.mattermost == None
+  assert fallback.chats == []
 
   let bad_generic =
     environment.over(

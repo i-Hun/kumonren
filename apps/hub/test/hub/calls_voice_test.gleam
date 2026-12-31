@@ -279,7 +279,10 @@ fn startup(
 pub fn unconfigured_voice_leaves_both_commands_to_written_intake_test() -> Nil {
   let bot =
     context.Mattermost(
-      mattermost.postgres(pog.named_connection(process.new_name("unused"))),
+      mattermost.postgres(
+        pog.named_connection(process.new_name("unused")),
+        mattermost.on_mattermost,
+      ),
       mattermost.http("http://127.0.0.1:1", ""),
     )
   let person = recipient.Recipient("person", people.English)
@@ -309,7 +312,7 @@ pub fn unconfigured_voice_leaves_both_commands_to_written_intake_test() -> Nil {
 
 pub fn voice_worker_requires_local_configuration_test() -> Nil {
   let bot =
-    Some(settings.Mattermost("https://mattermost.example", "credential"))
+    Some(settings.Mattermost("https://mattermost.example", "credential", None))
   manager.configured(fn(_) { None }, bot) |> should.equal(None)
   manager.configured(fn(_) { Some("remote-or-relative") }, bot)
   |> should.equal(None)
@@ -329,7 +332,9 @@ pub fn two_speakers_get_separate_shared_turns_and_only_their_exact_answer_test()
   let root = "call-" <> support.fresh("live")
   let assert Ok(Nil) = rooms.set_sharing(hub.database, True)
   let assert Ok(Nil) =
-    rooms.see(hub.database, [rooms.Listed(room, room, False)])
+    rooms.see(hub.database, mattermost.on_mattermost, [
+      rooms.Listed(room, room, False),
+    ])
   let assert Ok(True) = rooms.allow(hub.database, room, None)
   let call =
     exchange.Call(

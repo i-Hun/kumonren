@@ -28,10 +28,16 @@ pub type Model {
 }
 
 pub type Chat {
-  Off
+  /// None of the chats.
+  AllOff
+  /// Not the chat that has these settings.
+  Off(names: List(String))
   Mattermost(url: String, token: Option(String))
   Slack(app_token: Option(String), bot_token: Option(String))
   Telegram(token: Option(String))
+  /// The chat in place of every other, which is what a write meant while the
+  /// hub had one chat.
+  Alone(Chat)
 }
 
 /// The setting that is wrong. Its value is not told.
@@ -112,72 +118,38 @@ pub fn model(get: Get, wanted: Model) -> Result(Draft, Invalid) {
   valid(get, values)
 }
 
-/// The names of the other chats are stored blank, so a chat of the environment
-/// is off too. A credential that the person did not type is not stored: it keeps
-/// coming from where it came, so a change there still arrives. `get` reads what
-/// is in effect, `environment` without what `stored` holds.
+pub const mattermost_names = [
+  "KUMONREN_MATTERMOST_URL", "KUMONREN_MATTERMOST_TOKEN",
+]
+
+pub const slack_names = ["KUMONREN_SLACK_APP_TOKEN", "KUMONREN_SLACK_BOT_TOKEN"]
+
+pub const telegram_names = ["KUMONREN_TELEGRAM_TOKEN"]
+
+/// What a write does: the settings it gives, `None` for a credential that keeps
+/// coming from where it came, and the names whose stored value goes.
+type Change {
+  Change(chosen: List(#(String, Option(String))), replaced: List(String))
+}
+
+/// Changes one chat, and with `Alone` turns the others off. One that is off is
+/// stored as empty, so a chat of the environment is off too. A credential that
+/// the person did not type is not stored: it keeps coming from where it came, so
+/// a change there still arrives. `get` reads what is in effect, `environment`
+/// without what `stored` holds.
 pub fn chat(
   get: Get,
   environment: Get,
   stored: Dict(String, String),
   wanted: Chat,
 ) -> Result(Draft, Invalid) {
-  let kept = fn(given: Option(String), name, may_keep) {
-    case given, get(name) {
-      Some(value), _ if value != "" -> Ok(#(name, Some(value)))
-      _, Some(value) if value != "" && may_keep -> Ok(#(name, None))
-      _, _ -> Error(Invalid(name))
-    }
-  }
-  // A token of the environment goes only where the environment says. A saved
-  // address would stay when both change there.
-  use replaced <- result.try(case wanted {
-    Mattermost(url:, token: typed) -> {
-      use url <- result.try(filled(url, "KUMONREN_MATTERMOST_URL"))
-      case
-        option.unwrap(typed, "") == ""
-        && !dict.has_key(stored, "KUMONREN_MATTERMOST_TOKEN")
-      {
-        False -> Ok([])
-        True ->
-          case
-            option.map(environment("KUMONREN_MATTERMOST_URL"), string.trim)
-            == Some(url)
-          {
-            True -> Ok(["KUMONREN_MATTERMOST_URL"])
-            False -> Error(Invalid("KUMONREN_MATTERMOST_TOKEN"))
-          }
-      }
-    }
-    Off | Slack(..) | Telegram(..) -> Ok([])
-  })
-  use chosen <- result.try(case wanted {
-    Off -> Ok([])
-    Mattermost(url:, token:) -> {
-      use url <- result.try(filled(url, "KUMONREN_MATTERMOST_URL"))
-      let same = get("KUMONREN_MATTERMOST_URL") == Some(url)
-      use token <- result.map(kept(token, "KUMONREN_MATTERMOST_TOKEN", same))
-      let url = case replaced {
-        [] -> Some(url)
-        _ -> None
-      }
-      [#("KUMONREN_MATTERMOST_URL", url), token]
-    }
-    Slack(app_token:, bot_token:) -> {
-      use app <- result.try(kept(app_token, "KUMONREN_SLACK_APP_TOKEN", True))
-      use bot <- result.map(kept(bot_token, "KUMONREN_SLACK_BOT_TOKEN", True))
-      [app, bot]
-    }
-    Telegram(token:) -> {
-      use token <- result.map(kept(token, "KUMONREN_TELEGRAM_TOKEN", True))
-      [token]
-    }
-  })
-  let off =
-    installation.chat_names
-    |> list.filter(fn(name) { result.is_error(list.key_find(chosen, name)) })
-    |> list.map(fn(name) { #(name, "") })
-  let typed =
+  use Change(chosen:, replaced:) <- result.try(changed(
+    get,
+    environment,
+    stored,
+    wanted,
+  ))
+  let values =
     list.filter_map(chosen, fn(entry) {
       case entry.1 {
         Some(value) -> Ok(#(entry.0, value))
@@ -191,8 +163,73 @@ pub fn chat(
       False -> get(name)
     }
   }
-  use draft <- result.map(valid(kept_after, list.append(typed, off)))
+  use draft <- result.map(valid(kept_after, values))
   Draft(..draft, replaced:)
+}
+
+fn changed(
+  get: Get,
+  environment: Get,
+  stored: Dict(String, String),
+  wanted: Chat,
+) -> Result(Change, Invalid) {
+  let kept = fn(given: Option(String), name, may_keep) {
+    case given, get(name) {
+      Some(value), _ if value != "" -> Ok(#(name, Some(value)))
+      _, Some(value) if value != "" && may_keep -> Ok(#(name, None))
+      _, _ -> Error(Invalid(name))
+    }
+  }
+  let off = list.map(_, fn(name) { #(name, Some("")) })
+  case wanted {
+    Alone(one) -> {
+      use change <- result.map(changed(get, environment, stored, one))
+      let others =
+        list.filter(installation.chat_names, fn(name) {
+          result.is_error(list.key_find(change.chosen, name))
+        })
+      Change(..change, chosen: list.append(change.chosen, off(others)))
+    }
+    AllOff -> Ok(Change(off(installation.chat_names), []))
+    Off(names:) -> Ok(Change(off(names), []))
+    Mattermost(url:, token: typed) -> {
+      use url <- result.try(filled(url, "KUMONREN_MATTERMOST_URL"))
+      // A token of the environment goes only where the environment says. A
+      // saved address would stay when both change there.
+      use replaced <- result.try(
+        case
+          option.unwrap(typed, "") == ""
+          && !dict.has_key(stored, "KUMONREN_MATTERMOST_TOKEN")
+        {
+          False -> Ok([])
+          True ->
+            case
+              option.map(environment("KUMONREN_MATTERMOST_URL"), string.trim)
+              == Some(url)
+            {
+              True -> Ok(["KUMONREN_MATTERMOST_URL"])
+              False -> Error(Invalid("KUMONREN_MATTERMOST_TOKEN"))
+            }
+        },
+      )
+      let same = get("KUMONREN_MATTERMOST_URL") == Some(url)
+      use token <- result.map(kept(typed, "KUMONREN_MATTERMOST_TOKEN", same))
+      let url = case replaced {
+        [] -> Some(url)
+        _ -> None
+      }
+      Change([#("KUMONREN_MATTERMOST_URL", url), token], replaced)
+    }
+    Slack(app_token:, bot_token:) -> {
+      use app <- result.try(kept(app_token, "KUMONREN_SLACK_APP_TOKEN", True))
+      use bot <- result.map(kept(bot_token, "KUMONREN_SLACK_BOT_TOKEN", True))
+      Change([app, bot], [])
+    }
+    Telegram(token:) -> {
+      use token <- result.map(kept(token, "KUMONREN_TELEGRAM_TOKEN", True))
+      Change([token], [])
+    }
+  }
 }
 
 pub fn media(

@@ -21,7 +21,9 @@ pub fn erase_delivered_of_person(
   "-- The delivered texts from the chat account of this person.
 delete from mattermost.delivered_post d
 using mattermost.account a
-where d.user_id = a.mattermost_user_id and a.person_id = $1;
+where d.user_id = a.mattermost_user_id
+  and d.surface = a.surface
+  and a.person_id = $1;
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
@@ -43,7 +45,9 @@ pub fn erase_delivered_of_sessions(
   "-- The delivered texts of the posts that became messages of these conversations.
 delete from mattermost.delivered_post d
 using mattermost.post p
-where d.post_id = p.post_id and p.session_id = any($1::text[]);
+where d.post_id = p.post_id
+  and d.surface = p.surface
+  and p.session_id = any($1::text[]);
 "
   |> pog.query
   |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))
@@ -65,7 +69,9 @@ pub fn erase_pushed_mentions_of_person(
 
   "delete from mattermost.pushed_mention m
 using mattermost.account a
-where m.sender_id = a.mattermost_user_id and a.person_id = $1;
+where m.sender_id = a.mattermost_user_id
+  and a.surface = case when m.telegram then 'telegram' else 'slack' end
+  and a.person_id = $1;
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
@@ -87,7 +93,9 @@ pub fn erase_telegram_recent_of_person(
 
   "delete from mattermost.telegram_recent r
 using mattermost.account a
-where r.sender_id = a.mattermost_user_id and a.person_id = $1;
+where r.sender_id = a.mattermost_user_id
+  and a.surface = 'telegram'
+  and a.person_id = $1;
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
@@ -149,7 +157,9 @@ pub fn erase_whatsapp_of_person(
   "-- The number and the times of the WhatsApp account of this person.
 delete from mattermost.whatsapp_chat w
 using mattermost.account a
-where w.channel_id = a.mattermost_user_id and a.person_id = $1;
+where w.channel_id = a.mattermost_user_id
+  and a.surface = 'whatsapp'
+  and a.person_id = $1;
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))

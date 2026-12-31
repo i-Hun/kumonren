@@ -5,7 +5,6 @@ import autonomy_store
 import gleam/erlang/process
 import gleam/json
 import gleam/list
-import gleam/option.{Some}
 import gleam/string
 import hub/context.{type Context, Context, Mattermost}
 import hub/delegation_support as turns
@@ -113,9 +112,13 @@ pub fn a_chat_that_cannot_be_read_delays_the_report_test() -> Nil {
   turns.finish(context, turn, "Added")
   due.pass(context)
   turns.finish(context, turns.take(context, title).0, "The figures match")
-  let assert Some(bot) = context.mattermost
-  let broken = Mattermost(..bot, store: mattermost.postgres(support.nowhere()))
-  let broken = Context(..context, mattermost: Some(broken))
+  let assert [bot] = context.chats
+  let broken =
+    Mattermost(
+      ..bot,
+      store: mattermost.postgres(support.nowhere(), mattermost.on_mattermost),
+    )
+  let broken = Context(..context, chats: [broken])
   // The first pass ends the card, the next one tells of it.
   settle.pass(broken)
   settle.pass(broken)

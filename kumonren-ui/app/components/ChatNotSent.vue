@@ -10,7 +10,7 @@ const agents = useAgents()
 const held = shallowRef<{ why: string; conversation: string | null } | null>(null)
 
 async function read() {
-  if (agents.value?.chat !== 'WhatsApp') return
+  if (!agents.value?.chat?.includes('WhatsApp')) return
   const done = await outcome(api.GET('/api/v1/mattermost'))
   if (done.ok) held.value = done.data.not_sent
 }

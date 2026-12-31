@@ -13,7 +13,7 @@ pub type Frame {
 }
 
 pub type News {
-  /// A message. `channel_id` of one in a thread is `<channel>:<thread>`.
+  /// A message, or a press of a button. `channel_id` of one in a thread is `<channel>:<thread>`.
   Posted(
     post_id: String,
     channel_id: String,
@@ -55,6 +55,13 @@ pub fn read(frame: String) -> Result(Frame, json.DecodeError) {
     case kind {
       "events_api" -> {
         use news <- decode.subfield(["payload", "event"], event())
+        decode.success(Frame(ack:, news:))
+      }
+      "interactive" -> {
+        use news <- decode.field(
+          "payload",
+          decode.one_of(pressed(), [decode.success(Nothing)]),
+        )
         decode.success(Frame(ack:, news:))
       }
       "disconnect" -> decode.success(Frame(ack:, news: Closing))
@@ -143,6 +150,41 @@ fn posted() -> Decoder(News) {
     message: text.plain(message),
     files:,
   ))
+}
+
+/// A button of the bot, which it shows only in a direct channel. A press is the
+/// message that the button sends.
+fn pressed() -> Decoder(News) {
+  use channel <- decode.subfield(["channel", "id"], decode.string)
+  use user_id <- decode.subfield(["user", "id"], decode.string)
+  use thread <- decode.then(decode.optionally_at(
+    ["message", "thread_ts"],
+    "",
+    decode.string,
+  ))
+  use presses <- decode.field(
+    "actions",
+    decode.list({
+      use value <- decode.field("value", decode.string)
+      use ts <- decode.field("action_ts", decode.string)
+      decode.success(#(value, ts))
+    }),
+  )
+  let channel_id = case thread {
+    "" -> channel
+    _ -> channel <> ":" <> thread
+  }
+  decode.success(case channel, presses {
+    "D" <> _, [#(value, ts), ..] ->
+      Posted(
+        post_id: message.id(channel <> "-press", ts),
+        channel_id:,
+        user_id:,
+        message: value,
+        files: [],
+      )
+    _, _ -> Nothing
+  })
 }
 
 fn edited(

@@ -44,7 +44,7 @@ pub type Person {
 
 pub fn hub(run: fn(Hub) -> Nil) -> Nil {
   use sent <- send_support.hub(Ok("delivered"))
-  let store = mattermost.postgres(sent.database)
+  let store = mattermost.postgres(sent.database, mattermost.on_mattermost)
   run(Hub(
     context: Context(
       ..sent.context,
@@ -135,7 +135,7 @@ pub fn with_mattermost(
       file: fn(_) { Ok(None) },
       upload: fn(_, _, _) { Error(mattermost.refused(501)) },
     )
-  Context(..hub.context, mattermost: Some(Mattermost(store: hub.store, api:)))
+  Context(..hub.context, chats: [Mattermost(store: hub.store, api:)])
 }
 
 /// One pass of a new poller, which is what a restart gives.
