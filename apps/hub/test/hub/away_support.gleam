@@ -14,6 +14,7 @@ import hub/support
 import identity
 import mattermost
 import people
+import people_background as away
 import sessions
 
 /// How long the hub takes a word of this provider. Then a person counts as away
@@ -94,11 +95,17 @@ pub fn away(company: Company) -> Person {
 /// It also ends the pause after a silent provider, which is a minute for this
 /// person and ten seconds for everybody else, so also for the next test.
 pub fn give_grant(company: Company, id: String) -> Nil {
-  let background =
-    people.background(company.hub.context.people, Some(provider(company, Yes)))
   let attempt = people.new_attempt()
   let state = people.attempt_state(attempt)
-  let assert Ok(Nil) = background.keep_grant(id, attempt, state, "code")
+  let assert Ok(Nil) =
+    away.keep_grant(
+      company.hub.context.people,
+      Some(provider(company, Yes)),
+      id,
+      attempt,
+      state,
+      "code",
+    )
   Nil
 }
 

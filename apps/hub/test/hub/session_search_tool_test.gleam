@@ -5,7 +5,9 @@ import gleam/dynamic/decode
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/string
 import gleam/time/timestamp
+import hub/agent_support
 import hub/company_people
 import hub/context.{type Context}
 import hub/delegation_support as turns
@@ -90,6 +92,47 @@ pub fn a_team_agent_only_finds_its_person_in_this_team_test() -> Nil {
   let personal = support.claimed(context, support.fresh("current"))
   assert names(context, personal, query) == [own]
   turns.finish(context, personal, "done")
+}
+
+pub fn model_search_hides_named_chats_but_the_person_can_find_them_test() -> Nil {
+  use database <- support.with_database
+  let context = support.hub(database, None)
+  support.drain(context)
+  let name = support.fresh("notes")
+  agent_support.publish(
+    database,
+    "personal/local",
+    name,
+    1,
+    "tools: [recall]\n",
+    "Keep these notes separate.",
+  )
+  let secret = support.fresh("decision")
+  let hidden = support.fresh("named-chat")
+  let #(named, claim) =
+    agent_support.asked(context, hidden, "person/local/" <> name)
+  assert list.contains(turns.tools(claim), "recall")
+  assert !list.contains(turns.tools(claim), "remember")
+  assert search(context, named, query) == denied
+  turns.finish(context, named, secret)
+  let open = support.fresh("default-chat")
+  turns.finish(context, support.claimed(context, open), secret)
+  let viewer = support.claimed(context, support.fresh("reader"))
+  assert names(context, viewer, secret) == [open]
+  turns.finish(context, viewer, "done")
+
+  let assert #(200, visible) =
+    support.send(
+      context,
+      support.post(
+        "/api/v1/session-search",
+        support.access_token,
+        support.fresh("search"),
+        [#("query", json.string(secret))],
+      ),
+    )
+  assert string.contains(visible, hidden)
+  assert string.contains(visible, open)
 }
 
 // Public keys can even have the exact shape of a board, scheduled or wake run.

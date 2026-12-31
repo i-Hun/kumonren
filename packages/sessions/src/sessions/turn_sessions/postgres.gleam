@@ -32,6 +32,29 @@ pub fn automated(
   })
 }
 
+pub fn automated_openings(
+  database: pog.Connection,
+  turn_ids: List(String),
+) -> Result(List(#(String, Int)), storage.Failure) {
+  use found <- result.map(
+    sql.automated_openings(database, turn_ids)
+    |> result.map_error(storage.failure),
+  )
+  list.map(found.rows, fn(row) { #(row.session_id, row.sequence) })
+}
+
+pub fn opening_kept(
+  transaction: pog.Connection,
+  session_id: String,
+  turn_id: String,
+) -> Result(Bool, storage.Failure) {
+  use found <- result.map(
+    sql.kept_opening(transaction, session_id, turn_id)
+    |> result.map_error(storage.failure),
+  )
+  found.rows != []
+}
+
 pub fn message(
   database: pog.Connection,
   session_id: String,

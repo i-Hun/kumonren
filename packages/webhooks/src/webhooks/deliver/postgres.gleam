@@ -8,22 +8,10 @@ import pog
 import storage
 import webhooks/deliver/sql
 import webhooks/domain
-import webhooks/ports.{type Standing, type Store, type StoreError}
+import webhooks/ports.{type Standing, type StoreError}
 
 /// The notice of a key with this number.
-pub fn store(database: pog.Connection, key_id: String, number: Int) -> Store {
-  ports.Store(
-    find: fn() { find(database, key_id, number) },
-    delivered: fn() {
-      storage.write(database, sql.keep_delivered(_, key_id, number)) |> kept
-    },
-    failed: fn(message) {
-      storage.write(database, sql.keep_failed(_, key_id, message.salt)) |> kept
-    },
-  )
-}
-
-fn find(
+pub fn find(
   database: pog.Connection,
   key_id: String,
   number: Int,
@@ -56,6 +44,22 @@ fn find(
     }
     _ -> Error(ports.NoSuchNotice)
   }
+}
+
+pub fn delivered(
+  database: pog.Connection,
+  key_id: String,
+  number: Int,
+) -> Result(Nil, StoreError) {
+  storage.write(database, sql.keep_delivered(_, key_id, number)) |> kept
+}
+
+pub fn failed(
+  database: pog.Connection,
+  key_id: String,
+  salt: String,
+) -> Result(Nil, StoreError) {
+  storage.write(database, sql.keep_failed(_, key_id, salt)) |> kept
 }
 
 fn kept(

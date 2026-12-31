@@ -19,6 +19,7 @@ function person(name: string, changes: Partial<Person> = {}): Person {
     subject: `subject-of-${name.toLowerCase()}`,
     access: 'admitted',
     administrator: false,
+    auditor: false,
     first_seen_at: '2026-12-24T12:00:00Z',
     ...changes,
   }

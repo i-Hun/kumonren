@@ -67,7 +67,7 @@ pub fn parts(
     let tools =
       list.map(tools, fn(tool) { part(tool.reference, tool.description) })
     [
-      #("tools", json.preprocessed_array(list.append(hub_tools(), tools))),
+      #("tools", json.preprocessed_array(list.append(hub_tools(team), tools))),
       #(
         "skills",
         json.array(found, fn(skill) {
@@ -88,10 +88,10 @@ pub fn templates(
   _values: List(String),
 ) -> Response {
   use scope <- with_scope(request)
-  use _, tools <- with_servers(context, person, scope)
+  use team, tools <- with_servers(context, person, scope)
   let here =
     list.append(
-      installed(context),
+      installed(context, team),
       list.map(tools, fn(tool) { tool.reference }),
     )
   let name = skill_replies.query(request, "name")
@@ -139,9 +139,9 @@ fn with_servers(
 }
 
 /// The tools of the hub that a turn of an agent can get in this installation.
-fn installed(context: Context) -> List(String) {
+fn installed(context: Context, team: Option(String)) -> List(String) {
   let sandbox = option.is_some(access.sandbox(context))
-  use tool <- list.filter(skill_hub.hub_tools)
+  use tool <- list.filter(tools_for(team))
   case tool {
     "sandbox" -> sandbox
     "send" -> option.is_some(context.send)
@@ -177,8 +177,18 @@ fn with_scope(request: Request, next: fn(String) -> Response) -> Response {
   }
 }
 
-fn hub_tools() -> List(Json) {
-  list.map(skill_hub.hub_tools, fn(name) {
+fn tools_for(team: Option(String)) -> List(String) {
+  case team {
+    None -> skill_hub.hub_tools
+    Some(_) ->
+      list.filter(skill_hub.hub_tools, fn(tool) {
+        tool != "recall" && tool != "remember"
+      })
+  }
+}
+
+fn hub_tools(team: Option(String)) -> List(Json) {
+  list.map(tools_for(team), fn(name) {
     part(name, case name {
       "ask" -> "Asks the person a question."
       "ask_agent" ->
@@ -189,6 +199,8 @@ fn hub_tools() -> List(Json) {
         "Makes videos with the server that the operator set up."
       "watch_video" ->
         "Answers questions about videos of the conversation with the server that the operator set up."
+      "recall" -> "Searches this personal agent's own memory by words."
+      "remember" -> "Keeps a record in this personal agent's own memory."
       "sandbox" -> "Files and commands."
       "send" -> "Sends a text to the receiver that the operator set up."
       "split_task" -> "Splits work into tasks that run in parallel."

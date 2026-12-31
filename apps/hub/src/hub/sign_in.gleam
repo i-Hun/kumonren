@@ -13,11 +13,13 @@ import hub/attempt_cookie
 import hub/connect_run
 import hub/context.{type Context}
 import hub/cookies
+import hub/emergency
 import hub/first_administrator
 import hub/record
 import hub/reply
 import hub/setup/verification
 import people.{type Visit}
+import people_background as away
 import wisp.{type Request, type Response}
 
 /// The sign-in link advertised by the browser session API.
@@ -61,13 +63,18 @@ fn route(request: Request, context: Context) -> Response {
 
 fn visit(request: Request, context: Context) -> Result(Visit, people.Refusal) {
   case cookies.session(request, context) {
-    Some(cookie) ->
-      people.resume_session(
-        context.people,
-        context.company,
-        cookie:,
-        unattended: False,
+    Some(session) ->
+      emergency.provider(
+        context,
+        emergency: session.emergency,
+        cookie: session.secret,
       )
+      |> result.try(people.resume_session(
+        context.people,
+        _,
+        cookie: session.secret,
+        unattended: False,
+      ))
     None -> Error(people.NotSignedIn)
   }
 }
@@ -146,12 +153,11 @@ fn finish_sign_in(
       state:,
       code:,
       open: fn(named, start) {
-        first_administrator.at_sign_in(
+        use database, store <- emergency.company_sign_in(
           context.database,
           context.people,
-          named,
-          start,
         )
+        first_administrator.at_sign_in(database, store, named, start)
       },
     )
   }
@@ -226,18 +232,13 @@ fn ask_for_grant(
   person: String,
   silent silent: Bool,
 ) -> Option(Response) {
-  let background = people.background(context.people, context.company)
   let led_away = {
-    use wanted <- result.try(background.wants_grant(person))
+    use wanted <- result.try(away.wants_grant(context.people, person))
     use <- bool.guard(!wanted, Ok(None))
-    let address_of = case silent {
-      True -> background.silent_grant_url
-      False -> background.grant_url
-    }
     attempt_cookie.lead_away(
       request,
       attempt_cookie.ForGrant(silent:),
-      address_of,
+      away.grant_url(context.company, _, silent:),
     )
     |> result.map(Some)
   }
@@ -275,7 +276,9 @@ fn finish_grant(
       request,
       attempt,
     ))
-    people.background(context.people, context.company).keep_grant(
+    away.keep_grant(
+      context.people,
+      context.company,
       visit.person.id,
       attempt,
       state,

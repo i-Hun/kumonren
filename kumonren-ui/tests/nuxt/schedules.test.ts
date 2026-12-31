@@ -108,7 +108,7 @@ describe('schedules and events', () => {
     expect(page.text()).toContain('/hooks/t2')
     expect(page.text()).toContain('The secret comes in the header x-token.')
     expect(page.find('a[href$="/t/ops/on-call"]').exists()).toBe(true)
-    expect(page.text()).toContain('Once. Nothing is left to start.')
+    expect(page.text()).toContain('Once. No further scheduled starts.')
     // A time that has started cannot be paused; an event can.
     expect(page.find('button[aria-label="Pause Past"]').exists()).toBe(false)
     expect(page.find('button[aria-label="Pause Alarms"]').exists()).toBe(true)
@@ -139,6 +139,26 @@ describe('schedules and events', () => {
     expect(paused.text()).not.toContain('Next on')
     await press(paused, 'Resume Report')
     expect(again.changes()[0]!.body).toEqual({ paused: false })
+  })
+
+  it('makes a fresh Resume decision after a managed schedule changes', async () => {
+    const reviewed = { ...report, paused: true, definition_version: 1 }
+    const revised = { ...reviewed, prompt: 'Review daily orders', definition_version: 2 }
+    const { changes } = await hub([reviewed], {
+      'GET /api/v1/triggers': [
+        json({ works_while_away: true, triggers: [reviewed] }),
+        json({ works_while_away: true, triggers: [revised] }),
+      ],
+      'PUT /api/v1/triggers/t1/paused': [refused('trigger_definition_changed', 409), nothing],
+    })
+    const page = await open()
+    await press(page, 'Resume Report')
+    expect(changes()[0]!.body).toEqual({ paused: false, definition_version: 1 })
+    await vi.waitFor(() => expect(page.text()).toContain('Review daily orders'))
+    expect(page.text()).toContain('This schedule changed')
+    expect(changes()).toHaveLength(1)
+    await press(page, 'Resume Report')
+    expect(changes()[1]!.body).toEqual({ paused: false, definition_version: 2 })
   })
 
   it('removes only after a second word', async () => {

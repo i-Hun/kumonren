@@ -45,6 +45,8 @@ pub fn the_directory_is_off_without_a_key_of_its_own_test() -> Nil {
   assert read([#("KUMONREN_SCIM_TOKEN", "")]) == Ok(None)
   assert read([#("KUMONREN_SCIM_CLAIM", "oid")])
     == Error(Missing("KUMONREN_SCIM_TOKEN"))
+  assert read([#("KUMONREN_SCIM_TOKEN_OTHER", token)])
+    == Error(Missing("KUMONREN_SCIM_TOKEN"))
   assert read([#("KUMONREN_SCIM_TOKEN", "short")])
     == Error(Invalid("KUMONREN_SCIM_TOKEN"))
   assert read([#("KUMONREN_SCIM_TOKEN", "another secret of 32 characters!")])
@@ -66,27 +68,43 @@ pub fn a_directory_needs_a_company_provider_test() -> Nil {
   assert first == token && option.is_some(found.scim)
 }
 
+pub fn a_second_key_is_a_secret_of_its_own_test() -> Nil {
+  let name = "KUMONREN_SCIM_TOKEN_OTHER"
+  let with = fn(other) {
+    read([#("KUMONREN_SCIM_TOKEN", token), #(name, other)])
+  }
+  let other = "directory-of-tomorrow-0123456789abcdef"
+  let assert Ok(Some(found)) = with(other)
+  assert found.token == token && found.other == Some(other)
+  let assert Ok(Some(found)) = with("")
+  assert found.other == None
+  assert with("short") == Error(Invalid(name))
+  assert with(token) == Error(Invalid(name))
+  assert with("another secret of 32 characters!") == Error(Invalid(name))
+}
+
 pub fn groups_give_roles_test() -> Nil {
   let assert Ok(Some(found)) =
     read([
       #("KUMONREN_SCIM_TOKEN", token),
       #(
         "KUMONREN_SCIM_GROUPS",
-        " Platform Engineers = team/platform:member; a=b=company:lead;",
+        " Platform Engineers = team/platform:member; a=b=company:lead; Audit=company:auditor",
       ),
     ])
   assert found
-    == Scim(token:, issuer:, claim: "sub", groups: [
+    == Scim(token:, other: None, issuer:, claim: "sub", groups: [
       #("platform engineers", rights.Grant("team/platform", rights.Member)),
       #("a=b", rights.Grant("company", rights.Lead)),
+      #("audit", rights.Grant("company", rights.Auditor)),
     ])
 }
 
 pub fn a_mapping_that_gives_nothing_is_refused_test() -> Nil {
   use mapping <- list.each([
     "Engineers", "Engineers=team/platform", "Engineers=team/platform:owner",
-    "Everyone=company:member", "A=personal/x:lead", "=team/a:lead",
-    "A=team/Not A Team:lead",
+    "Everyone=company:member", "A=team/a:auditor", "A=personal/x:lead",
+    "=team/a:lead", "A=team/Not A Team:lead",
   ])
   assert read([
       #("KUMONREN_SCIM_TOKEN", token),

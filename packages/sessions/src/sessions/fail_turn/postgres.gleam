@@ -12,14 +12,7 @@ import sessions/store
 import storage
 
 /// The failure, its event and the next turn are stored together.
-pub fn adapter(
-  database: pog.Connection,
-  tell: store.Tell,
-) -> fn(domain.Fail) -> Result(domain.Failed, StoreError) {
-  fail(database, tell, _)
-}
-
-fn fail(
+pub fn fail(
   database: pog.Connection,
   tell: store.Tell,
   request: domain.Fail,

@@ -27,13 +27,8 @@ pub fn exchange(
 ) -> Result(sessions.Receipt, sessions.Refusal) {
   let command =
     handler.Command(session_id:, id:, text:, answer:, sandbox_name:, at:)
-  handler.handle(write(database, _), command)
-  |> result.map_error(fn(stop) {
-    case stop {
-      handler.Failed(refusal) -> refusal
-      handler.Invalid(invalid) -> refused(invalid)
-    }
-  })
+  use _ <- result.try(handler.validate(command) |> result.map_error(refused))
+  write(database, command)
 }
 
 /// Whether somebody wrote into the session besides the imports.

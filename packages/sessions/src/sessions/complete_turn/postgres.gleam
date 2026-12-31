@@ -13,17 +13,9 @@ import sessions/ports.{type StoreError, StoreRefused}
 import sessions/store
 import storage
 
-/// Writes the answer, or nothing while a correction is unread.
-pub fn adapter(
-  database: pog.Connection,
-  pending: store.Pending,
-  tell: store.Tell,
-) -> fn(domain.Complete) -> Result(domain.Completed, StoreError) {
-  complete(database, pending, tell, _)
-}
-
 /// The answer, final event and any next turn share the session lock.
-fn complete(
+/// Nothing is written while a correction is unread.
+pub fn complete(
   database: pog.Connection,
   pending: store.Pending,
   tell: store.Tell,

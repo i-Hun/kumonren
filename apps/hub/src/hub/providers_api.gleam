@@ -25,6 +25,7 @@ import model_probe
 import model_providers.{type Stored}
 import models
 import people.{type Person}
+import rights
 import storage
 import wisp.{type Request, type Response}
 
@@ -60,7 +61,10 @@ fn allowed(
   person: Person,
   action: String,
 ) -> Result(Nil, Stop) {
-  mcp_servers_api.allow(context, person, action) |> result.map_error(Refused)
+  mcp_servers_api.allow(context, person, action, fn(store, person) {
+    rights.require_administrator(store, person:)
+  })
+  |> result.map_error(Refused)
 }
 
 fn all(context: Context) -> Result(List(Stored), Stop) {

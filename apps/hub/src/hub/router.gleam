@@ -5,6 +5,8 @@ import gleam/http
 import gleam/http/response
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/string
+import gleam/uri
 import hub/claim_api
 import hub/connections_api
 import hub/context.{type Context}
@@ -66,6 +68,20 @@ pub fn handle(request: Request, context: Context) -> Response {
       case context.web_ui {
         None -> wisp.not_found()
         Some(_) -> wisp.redirect(address)
+      }
+    }
+    Some(routes.TeamBookmark(path:)) -> {
+      use <- wisp.require_method(request, http.Get)
+      case context.web_ui {
+        None -> wisp.not_found()
+        Some(_) -> {
+          let path = path |> list.map(uri.percent_encode) |> string.join("/")
+          let query = case request.query {
+            Some(query) -> "?" <> query
+            None -> ""
+          }
+          wisp.redirect("/app/" <> path <> query)
+        }
       }
     }
     Some(routes.CompanySignIn) -> sign_in.handle(request, context)
@@ -195,6 +211,7 @@ fn with_models(
     | Some(routes.ClaimTurn) -> web_providers.serving(context, next)
     Some(routes.WebUi(_))
     | Some(routes.Bookmark(_))
+    | Some(routes.TeamBookmark(_))
     | Some(routes.CompanySignIn)
     | Some(routes.ConnectionCallback(_))
     | Some(routes.Health)

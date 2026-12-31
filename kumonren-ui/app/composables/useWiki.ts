@@ -13,12 +13,16 @@ export function useWiki() {
     'wiki',
     () => null,
   )
+  const reading = useState('wiki-reading', () => 0)
   async function load() {
+    const now = ++reading.value
     const of = session.person?.id
     const answer = await outcome(api.GET('/api/v1/wiki/settings'))
-    if (answer.ok && answer.data.installation && of === session.person?.id) {
-      const { installation, personal, teams } = answer.data
-      read.value = { of, settings: { installation, personal, teams } }
+    if (now === reading.value && of === session.person?.id) {
+      if (answer.ok && answer.data.installation && answer.data.teams) {
+        const { installation, personal, teams } = answer.data
+        read.value = { of, settings: { installation, personal, teams } }
+      } else read.value = null
     }
     return answer
   }

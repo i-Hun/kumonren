@@ -18,6 +18,7 @@ import hub/reply
 import hub/shared_chats_api
 import mattermost
 import people.{type Person}
+import people_background as away
 import wisp.{type Request, type Response}
 
 /// The routes of the chat: the link of a person, and the shared channels.
@@ -140,8 +141,8 @@ pub fn background(
   person: Person,
   _values: List(String),
 ) -> Response {
-  use background <- with_background(context, person)
-  case background.grant(person.id) {
+  use <- with_background(context, person)
+  case away.grant(context.people, person.id) {
     Ok(grant) -> {
       let name = case grant {
         people.Absent -> "absent"
@@ -162,14 +163,14 @@ pub fn put_background(
   person: Person,
   _values: List(String),
 ) -> Response {
-  use background <- with_background(context, person)
+  use <- with_background(context, person)
   use body <- wisp.require_json(request)
   case decode.run(body, decode.at(["allowed"], decode.bool)) {
     Error(_) -> reply.problem("invalid_body", 422)
     Ok(allowed) -> {
       let changed = case allowed {
-        True -> background.allow_grant(person.id)
-        False -> background.withdraw_grant(person.id)
+        True -> away.allow_grant(context.people, person.id)
+        False -> away.withdraw_grant(context.people, person.id)
       }
       case changed {
         Ok(Nil) -> wisp.response(204)
@@ -183,10 +184,10 @@ pub fn put_background(
 fn with_background(
   context: Context,
   person: Person,
-  next: fn(people.Background) -> Response,
+  next: fn() -> Response,
 ) -> Response {
   case context.company, person == people.local_user {
-    Some(_), False -> next(people.background(context.people, context.company))
+    Some(_), False -> next()
     _, _ -> wisp.response(404)
   }
 }

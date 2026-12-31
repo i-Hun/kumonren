@@ -19,6 +19,7 @@ const labels = computed(() => ({
   scheduled: t('modelPurposes.scheduled'),
   compaction: t('modelPurposes.compaction'),
   extraction: t('modelPurposes.extraction'),
+  advisor: t('modelPurposes.advisor'),
 }))
 const sources = computed(() => ({
   chat: t('modelPurposes.fromChat'),
@@ -30,6 +31,7 @@ const sources = computed(() => ({
   scheduled: t('modelPurposes.fromScheduled'),
   compaction: t('modelPurposes.fromSummaries'),
   extraction: t('modelPurposes.fromExtraction'),
+  advisor: t('modelPurposes.fromAdvisor'),
   lead: t('modelPurposes.fromLead'),
   session: t('modelPurposes.fromConversation'),
   operator: t('modelPurposes.fromOperator'),
@@ -39,6 +41,7 @@ const sources = computed(() => ({
 }))
 
 function source(row: components['schemas']['ModelPurposeSetting']) {
+  if (row.purpose === 'advisor' && row.source === 'none') return t('modelPurposes.advisorOff')
   if (row.source !== row.purpose) return sources.value[row.source]
   return row.purpose === 'card' ? sources.value.setting : t('modelPurposes.setHere')
 }
@@ -236,12 +239,21 @@ useWhenSignedIn(load)
             <p v-if="row.purpose === 'extraction'" class="max-w-prose text-sm text-muted">
               {{ t('modelPurposes.extractionNote') }}
             </p>
+            <p v-if="row.purpose === 'advisor'" class="max-w-prose text-sm text-muted">
+              {{ t('modelPurposes.advisorNote') }}
+            </p>
             <form v-if="editing === row.purpose" class="space-y-3 py-2" @submit.prevent="save(row)">
               <CardModelSelect
                 v-model="draft"
                 :label="labels[row.purpose]"
                 :models="settings.models"
-                :inherit="t('modelPurposes.noSetting')"
+                :inherit="
+                  t(
+                    row.purpose === 'advisor'
+                      ? 'modelPurposes.advisorOff'
+                      : 'modelPurposes.noSetting',
+                  )
+                "
                 :disabled="busy"
               />
               <ModelBackups

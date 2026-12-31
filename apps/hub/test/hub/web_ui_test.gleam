@@ -177,7 +177,6 @@ pub fn bookmarks_lead_to_the_same_screen_without_carrying_a_query_test() -> Nil 
     #("/", "/app/"),
     #("/session/month-1", "/app/c/month-1"),
     #("/teams", "/app/teams"),
-    #("/teams/ops", "/app/teams/ops"),
     #("/mattermost", "/app/mattermost"),
     #("/background", "/app/background"),
   ])
@@ -186,6 +185,39 @@ pub fn bookmarks_lead_to_the_same_screen_without_carrying_a_query_test() -> Nil 
   assert header(redirect, "location") == new
   assert simulate.read_body(get(context, new)) == index()
   assert router.handle(simulate.request(Post, old), context).status == 405
+}
+
+pub fn team_destinations_forward_to_the_spa_with_their_query_test() -> Nil {
+  let context = hub(built())
+  use path <- list.each([
+    "/teams/ops",
+    "/teams/ops/conversations",
+    "/teams/ops/conversations/new",
+    "/teams/ops/conversations/c/month-1",
+    "/teams/ops/board",
+    "/teams/ops/board/task-1",
+    "/teams/ops/agents",
+    "/teams/ops/agents/agent-1",
+    "/teams/ops/agents/agent-1/propose",
+    "/teams/ops/agents/agent-1/versions/1",
+    "/teams/ops/skills",
+    "/teams/ops/skills/skill-1",
+    "/teams/ops/skills/skill-1/propose",
+    "/teams/ops/skills/skill-1/versions/1",
+    "/teams/ops/wiki",
+    "/teams/ops/wiki/page-1",
+    "/teams/ops/schedules",
+    "/teams/ops/spend",
+    "/teams/ops/members",
+    "/t/ops/month-1",
+  ])
+  let query = "?q=a%2Fb&tab=recent"
+  let redirect = get(context, path <> query)
+  assert redirect.status == 303
+  assert header(redirect, "location") == "/app" <> path <> query
+  assert simulate.read_body(get(context, "/app" <> path)) == index()
+  assert get(context, "/teams/ops/unknown").status == 404
+  assert get(context, "/teams/ops/skills/skill-1/unknown").status == 404
 }
 
 pub fn the_old_forms_and_their_stylesheet_are_gone_test() -> Nil {

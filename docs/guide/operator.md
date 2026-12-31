@@ -11,7 +11,7 @@ hub() { docker compose --project-directory deploy/compose exec -T hub /app/entry
 hub() { kubectl --namespace kumonren exec -i deploy/kumonren-hub -c hub -- /app/entrypoint.sh run "$@"; }
 ```
 
-Settings: [values.yaml](../../deploy/helm/kumonren/values.yaml).
+Settings: [values.yaml](../../deploy/helm/kumonren/values.yaml). Secrets: also [Vault or OpenBao](secrets.md).
 
 | | One computer | Kubernetes |
 |---|---|---|
@@ -32,19 +32,22 @@ Without company sign-in, `KUMONREN_TOKEN` grants access as the local user. For c
 | `KUMONREN_FIRST_ADMINISTRATOR` | `hub.signIn.firstAdministrator` | your subject (claim `sub`) at the provider |
 | `KUMONREN_ADMISSION` | `hub.signIn.admission` | `everybody` whom the provider knows, or `approval` |
 
-Keycloak, Entra ID, Okta, Google, GitLab, Dex or a bridge to Active Directory or SAML work.
+Keycloak, Entra ID, Okta, Google, GitLab, Dex and AD or SAML bridges work.
+
+[Interface language packs](interface-language-pack.md).
 
 ## People and teams
 
-Administrators manage `/app/people` and `/app/teams`, or run:
+Manage `/app/people` and `/app/teams`, or:
 
 ```sh
 hub people                          # ids, names, state
 hub enable PERSON_ID                # admit or readmit
 hub disable PERSON_ID               # revoke access and roles
-hub erase PERSON_ID                 # permanently delete content
-hub administrator PERSON_ID         # set first administrator only
-hub team ADMIN_ID TEAM PERSON_ID    # add member; create team if needed
+hub erase PERSON_ID                 # delete content for good
+hub administrator PERSON_ID         # first administrator only
+hub team ADMIN_ID TEAM PERSON_ID    # add member, create team
+hub emergency on                    # emergency.md
 hub audit                           # action log
 ```
 
@@ -63,8 +66,8 @@ Replace the Compose stand-in with an OpenAI-compatible model endpoint:
 | `KUMONREN_MODEL_IMAGE_TOKENS` | set it if the model takes images |
 | `KUMONREN_REASONING_EFFORT` | how hard it thinks, such as `low`; optional |
 
-[Compose model gateways](../../deploy/compose/models.yaml) and Helm `modelGateway` support other formats and key pools. Entries sharing `model_name` rotate, skipping exhausted keys. See [ChatGPT plans](chatgpt-plan.md), [web providers](model-providers.md) and [Helm model settings](../../deploy/helm/kumonren/values.yaml) for multiple models, caching and timeouts.
-Media: `KUMONREN_TRANSCRIPTION_*`, `KUMONREN_SPEECH_*`, `KUMONREN_IMAGE_GENERATION_*`, `KUMONREN_VIDEO_GENERATION_*`, `KUMONREN_VIDEO_ANALYSIS_*`.
+[Compose model gateways](../../deploy/compose/models.yaml) and Helm `modelGateway` support other formats and key pools. Entries sharing `model_name` rotate, skipping exhausted keys. [ChatGPT plans](chatgpt-plan.md), [web providers](model-providers.md) and [Helm model settings](../../deploy/helm/kumonren/values.yaml) cover multiple models, caching and timeouts.
+Images and video: `KUMONREN_IMAGE_GENERATION_*`, `KUMONREN_VIDEO_GENERATION_*`, `KUMONREN_VIDEO_ANALYSIS_*`. Dictation, read-aloud and Calls: [voice providers](mattermost-calls.md#voice-providers).
 
 [Trace export to a Collector or Langfuse](trace-export.md).
 
@@ -96,9 +99,10 @@ Set the company limit with `KUMONREN_AUTONOMY` (`hub.autonomy` in Helm): `revers
 
 ## Chat, memory and programs
 
-- Configure a bot, or one of each kind, in [Helm](../../deploy/helm/kumonren/values.yaml) or [Compose](../../deploy/compose/compose.yaml): Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp. For approval buttons turn on interactivity in the Slack app; Mattermost must reach the hub.
-- Allow shared chats in `/app/mattermost`. For Telegram, disable BotFather privacy (`/setprivacy`) and re-add the bot to existing groups.
-- Memory searches by word outside the [demo](install.md#on-one-computer). For semantic search, configure [Compose memory](../../deploy/compose/memory.yaml), or run the Kubernetes memory servers and set `KUMONREN_HINDSIGHT_*` or `KUMONREN_MEMORY_ENGINE` in the Secret.
+- Configure a bot, or one of each kind, in [Helm](../../deploy/helm/kumonren/values.yaml) or [Compose](../../deploy/compose/compose.yaml): Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp. Approval buttons need Slack interactivity; Mattermost must reach the hub.
+- Allow shared chats in `/app/mattermost`. For Telegram, disable BotFather privacy (`/setprivacy`) and re-add the bot to groups.
+- Mattermost calls: [live voice](mattermost-calls.md).
+- [Memory search](memory.md): opt in to personal semantic recall, switch engines, or erase old provider banks.
 - Programs use keys or MCP.
 
 [Quarantine a faulty agent](quarantine.md).
@@ -142,15 +146,15 @@ Rehearse [backup and restore](../BACKUP.md) before launch. Save `.env` or `kumon
 
 **Before 0110**, scale unfenced hub Deployments to zero and await termination before Helm's migration Job. After election, upgrade or restore a backup offline (losing later writes); never roll back to builds that bypass epoch checks.
 
-**Before 0118 or 0169**, stop every hub first: old ones bypass new limits and lose chat messages. `helm rollback` undoes no migration; restore the backup. A link of no certain chat becomes `unknown`: link again.
+**Before 0118 or 0169**, stop every hub first: old ones bypass new limits and still change chat records. `helm rollback` undoes no migration: restore. A number link with no messages, or those of two chats, becomes `unknown`: link again.
 
 1. [Back up](../BACKUP.md#make-one), then `git pull`.
-2. Compose: `docker compose --project-directory deploy/compose stop hub`, then `./deploy/compose/up.sh`.
-3. Kubernetes: `kubectl -n kumonren scale deploy/kumonren-hub --replicas=0`, `kubectl -n kumonren wait --for=delete pod -l app.kubernetes.io/component=hub`, [build and push](install.md#in-kubernetes) a new `TAG`, update `kumonren.yaml`, repeat `helm template` and `helm upgrade`. Keep the Secret.
+2. Compose ([team installs](team-upgrade.md)): `docker compose --project-directory deploy/compose stop hub` (HA: `stop hub hub-a hub-b`), check `ps` shows no hub, then `./deploy/compose/up.sh`.
+3. Kubernetes: `kubectl -n kumonren scale deploy/kumonren-hub --replicas=0`, `kubectl -n kumonren wait --for=delete pod -l app.kubernetes.io/component=hub`, [build and push](install.md#in-kubernetes) a new `TAG`, update `kumonren.yaml`, repeat `helm template`, `helm upgrade`. Keep the Secret.
 
-Migration is automatic. When upgrading from a version without configurable autonomy, set `read` to retain approval questions.
+Migration is automatic. From before configurable autonomy? Set `read` to keep approval questions.
 
-Then check an old conversation, a follow-up and personal settings.
+Then check an old conversation, a follow-up and settings.
 
 ## Troubleshooting
 

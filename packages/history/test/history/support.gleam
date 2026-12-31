@@ -1,4 +1,4 @@
-//// Random histories for the property tests, and a store in memory.
+//// Random histories for the property tests, and PostgreSQL test setup.
 
 import envoy
 import gleam/erlang/process
@@ -11,7 +11,6 @@ import history/domain.{
   type Event, type Recorded, Compacted, ModelReply, Recorded, ResultRemoved,
   ResultRetold, ResultShortened, Said, Summarized, ToolCall, ToolResult, User,
 }
-import history/ports.{type HistoryStore, HistoryStore}
 import pog
 import qcheck.{type Generator}
 import storage
@@ -27,30 +26,6 @@ pub fn with_store(run: fn(history.HistoryStore, pog.Connection) -> Nil) -> Nil {
 
 pub fn fresh_turn() -> String {
   "turn-" <> int.to_string(int.random(1_000_000_000))
-}
-
-/// A store that holds these events and takes no new one.
-pub fn holding(events: List(Recorded)) -> HistoryStore {
-  HistoryStore(
-    record: fn(_) { Error(ports.StoreDefect("the store must not be written")) },
-    read: fn(_) { Ok(events) },
-    find: fn(_, sequence) {
-      Ok(
-        list.find(events, fn(recorded) { recorded.sequence == sequence })
-        |> option.from_result,
-      )
-    },
-    text_parts: fn(_, _, _) { Ok([]) },
-  )
-}
-
-pub fn failing(error: ports.StoreError) -> HistoryStore {
-  HistoryStore(
-    record: fn(_) { Error(error) },
-    read: fn(_) { Error(error) },
-    find: fn(_, _) { Error(error) },
-    text_parts: fn(_, _, _) { Error(error) },
-  )
 }
 
 pub fn numbered(events: List(Event)) -> List(Recorded) {

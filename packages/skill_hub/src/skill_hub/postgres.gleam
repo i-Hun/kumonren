@@ -10,9 +10,12 @@ import gleam/result
 import pog
 import registry
 import skill_hub/domain
-import skill_hub/ports
 import skill_hub/sql
 import storage
+
+pub type Reach {
+  Reach(shared: List(#(String, String)), archived: List(#(String, String)))
+}
 
 /// The error of the driver in the words of the registry.
 pub fn query(
@@ -54,11 +57,11 @@ pub fn find_cards(
 pub fn list_shared(
   database: pog.Connection,
   scopes: List(String),
-) -> Result(ports.Reach, registry.Refusal) {
+) -> Result(Reach, registry.Refusal) {
   use found <- result.map(query(sql.list_shared(database, scopes)))
   let #(archived, shared) = list.partition(found.rows, fn(row) { row.archived })
   let names = list.map(_, fn(row: sql.ListSharedRow) { #(row.scope, row.name) })
-  ports.Reach(shared: names(shared), archived: names(archived))
+  Reach(shared: names(shared), archived: names(archived))
 }
 
 /// The proposal and its bundle, only for those whom the list shows it.

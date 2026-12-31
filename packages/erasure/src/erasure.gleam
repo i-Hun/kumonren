@@ -6,6 +6,7 @@
 
 import erasure/sql
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import pog
 import storage
@@ -75,6 +76,21 @@ pub fn all(
         Error(storage.Defect("unknown kind of erasure: " <> kind))
     }
   })
+}
+
+/// The most recent erasure of this subject, if any.
+pub fn last_erased(
+  database: pog.Connection,
+  subject: Subject,
+) -> Result(Option(Int), storage.Failure) {
+  use answer <- result.map(
+    sql.last_erased(database, kind(subject), id(subject))
+    |> result.map_error(storage.failure),
+  )
+  case answer.rows {
+    [row, ..] -> Some(row.erased_at)
+    [] -> None
+  }
 }
 
 /// Whether this database holds that erasure, or a later one of the same

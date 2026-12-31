@@ -51,7 +51,7 @@ fn resume(
   next: String,
 ) -> Result(Run, tasks.Refusal) {
   use tx <- storage.transaction(db, tasks.failure)
-  task_threads.resume(tx, previous, next, 60, [])
+  task_threads.resume(tx, previous, next, 60, [], task_threads.StoppedAttempt)
 }
 
 pub fn a_released_part_can_finish_only_from_its_new_turn_test() -> Nil {

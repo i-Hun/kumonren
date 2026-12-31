@@ -13,8 +13,8 @@ import tasks
 import tasks/checks
 import tasks/claim_rows
 import tasks/domain
+import tasks/failure
 import tasks/models/sql
-import tasks/ports
 import tasks/postgres as shared
 
 pub fn setting(
@@ -35,6 +35,21 @@ pub fn purposes(
 ) -> Result(List(#(String, String)), tasks.Refusal) {
   use found <- result.map(checked(shared.query(sql.read_purposes(db, board))))
   list.map(found.rows, fn(row) { #(row.purpose, row.model) })
+}
+
+/// Hold an explicit model choice against replacement or deletion.
+pub fn try_hold_purpose(
+  transaction: pog.Connection,
+  board: String,
+  purpose: String,
+) -> Result(Option(String), tasks.Refusal) {
+  use found <- result.map(
+    checked(shared.query(sql.hold_purpose(transaction, board, purpose))),
+  )
+  case found.rows {
+    [row] -> Some(row.model)
+    _ -> None
+  }
 }
 
 pub fn configure_purpose(
@@ -317,6 +332,6 @@ fn valid(rule: Result(Nil, domain.Refusal)) -> Result(Nil, tasks.Refusal) {
   checked(shared.rule(rule))
 }
 
-fn checked(outcome: Result(a, ports.StoreError)) -> Result(a, tasks.Refusal) {
+fn checked(outcome: Result(a, failure.Error)) -> Result(a, tasks.Refusal) {
   tasks.answered(outcome, fn(value) { value })
 }

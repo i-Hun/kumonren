@@ -5,11 +5,22 @@ import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
+import hub/browser_reseal
 import hub/web_providers
 import mcp_hub
 import model_providers
 import pog
 import storage
+
+/// The passwords of websites and then these keys, as one report.
+pub fn with_sites(
+  database: pog.Connection,
+  vault: mcp_hub.Vault,
+) -> Result(String, storage.Failure) {
+  use sites <- result.try(browser_reseal.run(database, vault))
+  use providers <- result.map(run(database, vault))
+  sites <> "\n" <> providers
+}
 
 /// What the operator reads. A key that neither secret opens stays.
 pub fn run(

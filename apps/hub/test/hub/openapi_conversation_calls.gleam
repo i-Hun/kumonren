@@ -154,6 +154,7 @@ fn list_conversations(
     first,
     second,
     openapi_calls.expect(context, of, 401, refused),
+    try(context, 404, "?team=" <> support.fresh("absent")),
     try(context, 422, "?cursor=wrong"),
     try(without_scopes(rights.Failed("synthetic")), 500, ""),
     try(without_scopes(rights.TryAgain), 503, ""),

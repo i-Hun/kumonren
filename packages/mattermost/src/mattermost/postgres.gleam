@@ -5,6 +5,10 @@ import mattermost/ports.{type Failure}
 import pog
 import storage
 
+/// The database and one chat of it.
+pub type Store =
+  ports.Store(pog.Connection)
+
 /// A constraint is a defect here.
 pub fn failure(failure: storage.Failure) -> Failure {
   case failure {

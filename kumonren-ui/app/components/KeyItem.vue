@@ -12,6 +12,8 @@ const props = defineProps<{
   changeable: boolean
   /** One of somebody else, so it says whose it is. */
   managed?: boolean
+  /** Shows the key without a way to end it. */
+  readonly?: boolean
   change: (send: () => Promise<Outcome<unknown>>) => Promise<boolean>
 }>()
 
@@ -113,6 +115,7 @@ function revoke() {
         {{ t('admin.notifications') }}
       </UButton>
       <UButton
+        v-if="!readonly"
         :aria-label="t('admin.revokeKey', { name: entry.name })"
         color="error"
         variant="outline"

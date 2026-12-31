@@ -1,15 +1,14 @@
 //// Slice: the record of a call that needs no yes. An engine that lost its
 //// answer asks with the same id again and gets the record, never a second call.
 
-import gleam/bit_array
 import gleam/bool
-import gleam/crypto
-import gleam/int
 import gleam/option.{type Option, None, Some}
 import gleam/result
-import gleam/string
 import mcp_calls/arguments
-import mcp_calls/ports.{type Passage, type Records, type StoreError}
+import mcp_calls/keep_call/digest
+import mcp_calls/keep_call/postgres.{type Passage}
+import mcp_calls/store_error.{type StoreError}
+import pog.{type Connection} as _
 
 /// The call and its exact arguments: the record keeps only a digest of them.
 pub type Command {
@@ -30,7 +29,7 @@ pub type Earlier {
 
 /// Writes down a new call. Only after this it may be sent, once.
 pub fn start(
-  records: Records,
+  database: Connection,
   command: Command,
   session_id session_id: String,
   address address: Option(String),
@@ -38,30 +37,30 @@ pub fn start(
   place place: Option(String),
   plan plan: Option(String),
 ) -> Result(Earlier, StoreError) {
-  let route = option.map(place, fingerprint)
+  let route = option.map(place, digest.route)
   let start = record(command, session_id, address, limit, route, plan)
-  use started <- result.try(records.start(start))
+  use started <- result.try(postgres.start(database, start))
   case started {
-    ports.StartedNow -> Ok(New)
-    ports.NotStarted -> {
-      use earlier <- result.try(find(records, command, plan, route))
+    postgres.StartedNow -> Ok(New)
+    postgres.NotStarted -> {
+      use earlier <- result.try(find(database, command, plan, route))
       use <- bool.guard(earlier != New, Ok(earlier))
       use <- bool.guard(limit != None, Ok(TooMany))
-      Error(ports.StoreDefect("a started call without a record"))
+      Error(store_error.StoreDefect("a started call without a record"))
     }
   }
 }
 
 /// Keeps what a server answered to a call that a person allowed, for `may_open`.
 pub fn keep_answer(
-  records: Records,
+  database: Connection,
   command: Command,
   session_id session_id: String,
   address address: Option(String),
   result result: String,
 ) -> Result(Nil, StoreError) {
   record(command, session_id, address, None, None, None)
-  |> records.keep_answer(result)
+  |> postgres.keep_answer(database, _, result)
 }
 
 /// A server may repeat in its answer what the model wrote, and then it has not
@@ -73,14 +72,22 @@ fn record(
   limit: Option(Int),
   route: Option(String),
   plan: Option(String),
-) -> ports.Start {
+) -> postgres.Start {
   let Command(turn_id:, call_id:, tool:, ..) = command
   let session_id = case arguments.bring_address(command.arguments, address) {
     True -> None
     False -> Some(session_id)
   }
   let digest = binding(command, route, plan)
-  ports.Start(turn_id:, call_id:, digest:, session_id:, tool:, address:, limit:)
+  postgres.Start(
+    turn_id:,
+    call_id:,
+    digest:,
+    session_id:,
+    tool:,
+    address:,
+    limit:,
+  )
 }
 
 fn binding(
@@ -88,7 +95,7 @@ fn binding(
   route: Option(String),
   plan: Option(String),
 ) -> String {
-  let action = action_digest(command.tool, command.arguments)
+  let action = digest.action(command.tool, command.arguments)
   case route, plan {
     None, _ -> action
     Some(route), None -> action <> ":" <> route
@@ -98,30 +105,31 @@ fn binding(
 
 /// `LetThrough` once for a call that was written down.
 pub fn allow(
-  records: Records,
+  database: Connection,
   command: Command,
   place: String,
   plan: Option(String),
 ) -> Result(Passage, StoreError) {
-  records.allow(
+  postgres.allow(
+    database,
     command.turn_id,
     command.call_id,
-    binding(command, Some(fingerprint(place)), plan),
+    binding(command, Some(digest.route(place)), plan),
   )
-}
-
-fn fingerprint(place: String) -> String {
-  crypto.hash(crypto.Sha256, <<place:utf8>>) |> bit_array.base16_encode
 }
 
 /// Writes nothing, so `New` permits no call.
 pub fn find(
-  records: Records,
+  database: Connection,
   command: Command,
   plan: Option(String),
   route: Option(String),
 ) -> Result(Earlier, StoreError) {
-  use record <- result.map(records.find(command.turn_id, command.call_id))
+  use record <- result.map(postgres.find(
+    database,
+    command.turn_id,
+    command.call_id,
+  ))
   case record {
     None -> New
     Some(record) -> {
@@ -133,13 +141,4 @@ pub fn find(
       }
     }
   }
-}
-
-/// The size keeps two different pairs from giving the same text.
-pub fn action_digest(tool: String, arguments: String) -> String {
-  let size = bit_array.byte_size(<<tool:utf8>>)
-  let text = int.to_string(size) <> ":" <> tool <> arguments
-  crypto.hash(crypto.Sha256, <<text:utf8>>)
-  |> bit_array.base16_encode
-  |> string.lowercase
 }

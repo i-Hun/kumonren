@@ -138,3 +138,30 @@ pub fn the_channels_of_one_chat_do_not_close_those_of_another_test() -> Nil {
   let assert Ok(room) = list.find(listed, fn(room) { room.id == id })
   assert room.allowed && room.surface == "mattermost"
 }
+
+/// Other tables name a room by its id alone, so the id stays with the chat that
+/// saw it first: another chat changes nothing of it and takes it for no direct
+/// channel.
+pub fn a_room_id_stays_with_the_chat_that_saw_it_first_test() -> Nil {
+  use _, database <- database.with_store
+  let slack = mattermost.postgres(database, mattermost.on_slack)
+  let #(id, person, account) = #(
+    database.fresh(),
+    database.fresh(),
+    database.fresh(),
+  )
+  let ours = rooms.Listed(id:, name: "dev", private: False)
+  assert rooms.see(database, mattermost.on_mattermost, [ours]) == Ok(Nil)
+  assert rooms.allow(database, id, None) == Ok(True)
+  let theirs = rooms.Listed(id:, name: "other", private: True)
+  assert rooms.see(database, mattermost.on_slack, [theirs]) == Ok(Nil)
+  assert rooms.see(database, mattermost.on_slack, []) == Ok(Nil)
+  let assert Ok(listed) = rooms.list(database)
+  let assert Ok(room) = list.find(listed, fn(room) { room.id == id })
+  assert room.allowed && room.surface == "mattermost" && room.name == "dev"
+  let assert Ok(code) = mattermost.issue_code(slack, person)
+  let assert Ok(Some(_)) = mattermost.link(slack, code, account)
+  let assert Ok(Nil) =
+    mattermost.accepted(slack, database.fresh(), id, account, person, "s", 1)
+  assert mattermost.chat_of(slack, person) == Ok(None)
+}

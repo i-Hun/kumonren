@@ -133,7 +133,8 @@ pub fn run(context: Context, call: Call) -> Response {
 /// The chat to write to, and the arguments bound to it. A question that was
 /// asked keeps its chat: the answer may come from another one, and the person
 /// wrote there last then. A question of a version with one chat named the
-/// channel alone. `None` for `asked` takes the chat where the person wrote last.
+/// channel alone; where two chats have such a channel, it is for neither.
+/// `None` for `asked` takes the chat where the person wrote last.
 fn destination(
   context: Context,
   call: Call,
@@ -153,10 +154,11 @@ fn destination(
     _, [] -> Unlinked
     None, [first, ..] -> To(first.0, first.1)
     Some(asked), _ -> {
+      let bears = fn(one: #(home.Home, String)) { one.1 == asked }
       let before = list.map(homes, fn(one) { bound(one, one.channel) })
-      case list.append(now, before) |> list.find(fn(one) { one.1 == asked }) {
-        Ok(one) -> To(one.0, one.1)
-        Error(Nil) -> Gone
+      case list.filter(now, bears), list.filter(before, bears) {
+        [one, ..], _ | [], [one] -> To(one.0, one.1)
+        [], [] | [], [_, _, ..] -> Gone
       }
     }
   }

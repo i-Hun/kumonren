@@ -23,17 +23,36 @@ pub type Stored {
     paused: Bool,
     script: Option(String),
     report: domain.Report,
+    /// Present only on a managed cron, and unchanged by pauses or runs.
+    definition_version: Option(Int),
+    loop_status: Option(String),
   )
 }
 
-/// All of a person, or the one with this id.
+pub fn of_person(
+  database: pog.Connection,
+  person_id: String,
+) -> Result(List(Stored), storage.Failure) {
+  list(database, person_id, "", "")
+}
+
+pub fn of_team(
+  database: pog.Connection,
+  person_id: String,
+  team: String,
+) -> Result(List(Stored), storage.Failure) {
+  list(database, person_id, "", team)
+}
+
+/// The triggers of a person, optionally narrowed by id or exact team slug.
 pub fn list(
   database: pog.Connection,
   person_id: String,
   id: String,
+  team: String,
 ) -> Result(List(Stored), storage.Failure) {
   use returned <- result.map(
-    sql.list_triggers(database, person_id, id)
+    sql.list_triggers(database, person_id, id, team)
     |> result.map_error(storage.failure),
   )
   use row <- list.map(returned.rows)
@@ -63,6 +82,11 @@ pub fn list(
     paused: row.paused,
     script: given(row.script),
     report: domain.report_named(row.report) |> result.unwrap(domain.Kept),
+    definition_version: case row.definition_version {
+      0 -> None
+      version -> Some(version)
+    },
+    loop_status: given(row.loop_status),
   )
 }
 
@@ -86,14 +110,12 @@ pub fn remove_changed(
   )
   case list.first(returned.rows) {
     Ok(sql.RemoveTriggerRow(changed: True)) ->
-      refuse_waiting(tx, id, None) |> result.replace(Some(True))
+      refuse_waiting(tx, id) |> result.replace(Some(True))
     Ok(sql.RemoveTriggerRow(changed: False)) -> Ok(Some(False))
     Error(Nil) -> Ok(None)
   }
 }
 
-/// Like the quarantine sweep, lock the trigger before any of its runs. A
-/// refusal keeps its own reason; other waiting runs are simply stopped.
 pub fn pause_after_refusal(
   database: pog.Connection,
   person_id: String,
@@ -101,19 +123,39 @@ pub fn pause_after_refusal(
   slot: Int,
   reason: String,
 ) -> Result(Nil, storage.Failure) {
-  pause(database, person_id, id, Some(#(slot, reason))) |> result.replace(Nil)
+  pause_if_due(database, person_id, id, slot, reason)
+  |> result.replace(Nil)
+}
+
+/// A failed explicit run does not change the underlying schedule. For other
+/// runs, lock the trigger first and only pause if the refusal wins.
+pub fn pause_if_due(
+  database: pog.Connection,
+  person_id: String,
+  id: String,
+  slot: Int,
+  reason: String,
+) -> Result(Bool, storage.Failure) {
+  use tx <- storage.transaction(database, fn(failure) { failure })
+  use refused <- result.try(
+    changed(sql.pause_after_refusal(tx, id, person_id, slot, reason)),
+  )
+  case refused, slot < 0 {
+    False, _ -> Ok(False)
+    True, True -> Ok(True)
+    True, False -> refuse_waiting(tx, id) |> result.replace(True)
+  }
 }
 
 pub fn pause(
   database: pog.Connection,
   person_id: String,
   id: String,
-  refusal: Option(#(Int, String)),
 ) -> Result(Bool, storage.Failure) {
   use tx <- storage.transaction(database, fn(failure) { failure })
   use paused <- result.try(changed(sql.pause_trigger(tx, id, person_id)))
   case paused {
-    True -> refuse_waiting(tx, id, refusal) |> result.replace(True)
+    True -> refuse_waiting(tx, id) |> result.replace(True)
     False -> Ok(False)
   }
 }
@@ -137,16 +179,66 @@ pub fn pause_conversations(
   |> result.replace(Nil)
 }
 
+/// Whether the prior id still belongs to this person, and whether a different
+/// active trigger already uses this name.
+pub fn distribution_target(
+  database: pog.Connection,
+  person_id: String,
+  name: String,
+  previous: Option(String),
+) -> Result(#(Bool, Bool), storage.Failure) {
+  case
+    sql.distribution_target(
+      database,
+      person_id,
+      name,
+      option.unwrap(previous, ""),
+    )
+  {
+    Ok(pog.Returned(rows: [row], ..)) -> Ok(#(row.owned, row.taken))
+    Ok(_) -> Error(storage.Defect("no distribution target status"))
+    Error(error) -> Error(storage.failure(error))
+  }
+}
+
+/// Change a managed cron and stop unsent runs while holding its row lock.
+pub fn revise_cron(
+  tx: pog.Connection,
+  person_id: String,
+  id: String,
+  name: String,
+  prompt: String,
+  expression: String,
+  zone: String,
+  start: Option(domain.Start),
+) -> Result(Bool, storage.Failure) {
+  let #(at, wall) = domain.start_times(start)
+  use revised <- result.try(
+    changed(sql.revise_cron(
+      tx,
+      id,
+      person_id,
+      name,
+      prompt,
+      expression,
+      zone,
+      at,
+      wall,
+    )),
+  )
+  case revised {
+    False -> Ok(False)
+    True -> refuse_waiting(tx, id) |> result.replace(True)
+  }
+}
+
 pub fn resume(
   database: pog.Connection,
   person_id: String,
   id: String,
   start: Option(domain.Start),
 ) -> Result(Bool, storage.Failure) {
-  let #(at, wall) = case start {
-    Some(start) -> #(start.at, start.wall)
-    None -> #(0, 0)
-  }
+  let #(at, wall) = domain.start_times(start)
   changed(
     storage.write(database, sql.resume_trigger(_, id, person_id, at, wall)),
   )
@@ -167,16 +259,14 @@ pub fn pause_every(database: pog.Connection) -> Result(Int, storage.Failure) {
   use returned <- result.try(
     sql.pause_every(tx) |> result.map_error(storage.failure),
   )
-  refuse_waiting(tx, "", None) |> result.replace(returned.count)
+  refuse_waiting(tx, "") |> result.replace(returned.count)
 }
 
 fn refuse_waiting(
   tx: pog.Connection,
   id: String,
-  refusal: Option(#(Int, String)),
 ) -> Result(Nil, storage.Failure) {
-  let #(slot, reason) = option.unwrap(refusal, #(0, "stopped"))
-  sql.refuse_waiting(tx, id, slot, reason)
+  sql.refuse_waiting(tx, id)
   |> result.replace(Nil)
   |> result.map_error(storage.failure)
 }

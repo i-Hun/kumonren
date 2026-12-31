@@ -4,12 +4,10 @@ import agent_fence
 import gleam/bool
 import gleam/dynamic/decode.{type Decoder}
 import gleam/int
-import gleam/json.{type Json}
+import gleam/json
 import gleam/list
-import gleam/option.{None}
+import gleam/option.{type Option, None, Some}
 import gleam/result
-import gleam/time/calendar
-import gleam/time/timestamp.{type Timestamp}
 import hub/agent_access
 import hub/agent_retirement
 import hub/context.{type Context}
@@ -17,6 +15,7 @@ import hub/skill_agent_history
 import hub/skill_import_api
 import hub/skill_replies
 import hub/skills.{Skill}
+import hub/team_scope
 import hub/working_scope
 import people.{type Person}
 import registry
@@ -29,8 +28,8 @@ import wisp.{type Request, type Response}
 /// ASCII as an escape of three times its size.
 pub const text_body_limit = 3_500_000
 
-/// The skills in use that the person may use, and the newest version of every
-/// skill that they write.
+/// The skills in use and the newest versions the person writes. With `team`,
+/// only skills and agents belonging to that team.
 pub fn index(
   request: Request,
   context: Context,
@@ -38,18 +37,28 @@ pub fn index(
   _values: List(String),
 ) -> Response {
   let words = skill_replies.query(request, "words") |> option.unwrap("")
+  case skill_replies.query(request, "team") {
+    None -> inventory(context, person, words, None)
+    Some(team) -> {
+      use scope <- team_scope.require(context, person, team)
+      inventory(context, person, words, Some(scope))
+    }
+  }
+}
+
+fn inventory(
+  context: Context,
+  person: Person,
+  words: String,
+  team: Option(String),
+) -> Response {
   skill_replies.answer({
-    use use_in <- result.try(skills.scopes(context, person.id, rights.Use))
+    use found <- result.try(in_use(context, person, words, team))
     use write_in <- result.try(skills.scopes(context, person.id, rights.Write))
-    use found <- result.try(
-      skill_hub.find_skills(
-        skills.store(context),
-        scopes: use_in,
-        label: working_scope.in_use,
-        words:,
-      )
-      |> result.map_error(Skill),
-    )
+    let write_in = case team {
+      Some(scope) -> list.filter(write_in, fn(writable) { writable == scope })
+      None -> write_in
+    }
     use newest <- result.try(
       registry.list_newest(
         registry.postgres(context.database),
@@ -59,15 +68,36 @@ pub fn index(
       |> skills.in_registry,
     )
     use written <- result.map(list.try_map(newest, with_kind(context, _)))
-    let visible =
+    [
+      #("in_use", json.array(found, skill_replies.found_json)),
+      #("written", json.array(written, skill_replies.written_json)),
+    ]
+  })
+}
+
+fn in_use(
+  context: Context,
+  person: Person,
+  words: String,
+  team: Option(String),
+) -> Result(List(skill_hub.Found), skills.Stop) {
+  let store = skills.store(context)
+  let label = working_scope.in_use
+  case team {
+    Some(scope) ->
+      skill_hub.find_owned_skills(store, scopes: [scope], label:, words:)
+      |> result.map_error(Skill)
+    None -> {
+      use scopes <- result.try(skills.scopes(context, person.id, rights.Use))
+      use found <- result.map(
+        skill_hub.find_skills(store, scopes:, label:, words:)
+        |> result.map_error(Skill),
+      )
       list.filter(found, fn(card) {
         !card.agent || working_scope.vouched(card.scope, person.id, None)
       })
-    [
-      #("in_use", json.array(visible, found_json)),
-      #("written", json.array(written, written_json)),
-    ]
-  })
+    }
+  }
 }
 
 /// The version in use, for whoever puts the skill to use. It may be shared with
@@ -160,13 +190,13 @@ pub fn history(
       agent_retirement.names(context, actors) |> result.replace_error(away),
     )
     Ok([
-      #("versions", json.array(history.versions, version_json)),
+      #("versions", json.array(history.versions, skill_replies.version_json)),
       #("in_use", json.nullable(skills.current(history), json.int)),
       #("moves", json.int(skills.moves(history))),
       #("archive_revision", json.int(revision)),
       #("resource_id", json.string(resource)),
       #("may_publish", json.bool(list.contains(may, skill.scope))),
-      #("releases", json.array(released, move_json)),
+      #("releases", json.array(released, skill_replies.move_json)),
       #("people", names),
       #("agent_changes", changes),
       ..agent_retirement.history_json(decisions)
@@ -315,17 +345,6 @@ fn step_decoder() -> Decoder(registry.Step) {
   }
 }
 
-fn found_json(found: skill_hub.Found) -> Json {
-  json.object([
-    #("scope", json.string(found.scope)),
-    #("name", json.string(found.name)),
-    #("description", json.string(found.description)),
-    #("version", json.int(found.version)),
-    #("sha256", json.string(found.sha256)),
-    #("agent", json.bool(found.agent)),
-  ])
-}
-
 fn with_kind(
   context: Context,
   newest: #(registry.Record, registry.Version),
@@ -342,50 +361,6 @@ fn with_kind(
     #(record, version, skill_kinds.is_agent(found.files))
   })
   |> result.map_error(Skill)
-}
-
-fn written_json(written: #(registry.Record, registry.Version, Bool)) -> Json {
-  let #(record, version, agent) = written
-  json.object([
-    #("scope", json.string(record.scope)),
-    #("name", json.string(record.name)),
-    #("version", json.int(version.number)),
-    #("state", json.string(state_name(version.state))),
-    #("agent", json.bool(agent)),
-  ])
-}
-
-fn version_json(version: registry.Version) -> Json {
-  json.object([
-    #("version", json.int(version.number)),
-    #("state", json.string(state_name(version.state))),
-    #("sha256", json.string(version.sha256)),
-    #("author", json.string(version.author)),
-    #("changed_by", json.string(version.changed_by)),
-    #("changed_at", time_json(version.changed_at)),
-  ])
-}
-
-fn move_json(move: registry.Move) -> Json {
-  json.object([
-    #("move", json.int(move.number)),
-    #("version", json.int(move.version)),
-    #("moved_by", json.string(move.moved_by)),
-    #("moved_at", time_json(move.moved_at)),
-  ])
-}
-
-fn time_json(time: Timestamp) -> Json {
-  json.string(timestamp.to_rfc3339(time, calendar.utc_offset))
-}
-
-fn state_name(state: registry.State) -> String {
-  case state {
-    registry.Draft -> "draft"
-    registry.InReview -> "in_review"
-    registry.Published -> "published"
-    registry.Rejected -> "rejected"
-  }
 }
 
 fn numbered(values: List(String), next: fn(Int) -> Response) -> Response {

@@ -1,4 +1,5 @@
 {{- if .Values.launcher.enabled }}
+{{- $vault := include "kumonren.vaultWay" (list . "launcher") }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -79,6 +80,9 @@ spec:
             - name: LAUNCHER_TOKEN
               valueFrom:
                 secretKeyRef: {name: {{ .Values.secret | quote }}, key: LAUNCHER_TOKEN}
+            {{- if $vault }}
+            {{- include "kumonren.vaultEnv" (list . "launcher") | nindent 12 }}
+            {{- end }}
             - {name: SANDBOX_DRIVER, value: kubernetes}
             - {name: SANDBOX_NAMESPACE, value: {{ .Release.Namespace | quote }}}
             - {name: SANDBOX_IMAGE, value: {{ .Values.images.sandbox | quote }}}
@@ -89,7 +93,7 @@ spec:
             {{- include "kumonren.offered" . | nindent 12 }}
             {{- with .Values.launcher.sandbox }}
             - name: SANDBOX_PLACEMENT
-              value: {{ pick . "nodeSelector" "tolerations" "imagePullSecrets" "imagePullPolicy" | mustToJson | quote }}
+              value: {{ pick . "nodeSelector" "tolerations" "imagePullSecrets" "imagePullPolicy" "runtimeClassName" | mustToJson | quote }}
             - {name: SANDBOX_MEMORY_MB, value: {{ .memoryMb | quote }}}
             - {name: SANDBOX_CPUS, value: {{ .cpus | quote }}}
             - {name: SANDBOX_DISK_GB, value: {{ .diskGb | quote }}}
@@ -98,6 +102,10 @@ spec:
             - {name: SANDBOX_STORAGE_CLASS, value: {{ . | quote }}}
             {{- end }}
             {{- end }}
+          {{- if $vault }}
+          volumeMounts:
+            {{- include "kumonren.vaultMounts" (list . "launcher") | nindent 12 }}
+          {{- end }}
           ports:
             - {name: http, containerPort: 4100}
             - {name: proxy, containerPort: 4750}
@@ -115,6 +123,10 @@ spec:
             failureThreshold: 6
           resources:
             {{- toYaml .Values.launcher.resources | nindent 12 }}
+      {{- if $vault }}
+      volumes:
+        {{- include "kumonren.vaultVolumes" (list . "launcher") | nindent 8 }}
+      {{- end }}
 ---
 apiVersion: v1
 kind: Service

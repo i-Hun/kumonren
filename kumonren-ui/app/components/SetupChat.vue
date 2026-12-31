@@ -15,16 +15,20 @@ const kinds = computed(() => [
   { value: 'none' as ChatChoice['kind'], label: t('setup.noChat') },
   ...chats.map(({ value, name }) => ({ value: value as ChatChoice['kind'], label: name })),
 ])
-const other = computed(() => setup.chats.some((chat) => chat.kind === 'other'))
+/** A hub of the version with one chat answers `chat` alone. */
+const linked = computed(
+  () => setup.chats ?? (setup.chat && setup.chat.kind !== 'none' ? [setup.chat] : []),
+)
+const other = computed(() => linked.value.some((chat) => chat.kind === 'other'))
 const connected = computed(() =>
-  chats.filter(({ value }) => setup.chats.some((chat) => chat.kind === value)),
+  chats.filter(({ value }) => linked.value.some((chat) => chat.kind === value)),
 )
 const kind = ref<ChatChoice['kind'] | undefined>(
   (connected.value[0]?.value as ChatChoice['kind']) ?? (other.value ? undefined : 'none'),
 )
 /** What the hub has for the kind that is chosen here. */
-const current = computed(() => setup.chats.find((chat) => chat.kind === kind.value))
-const url = ref(setup.chats.find((chat) => chat.kind === 'mattermost')?.url ?? '')
+const current = computed(() => linked.value.find((chat) => chat.kind === kind.value))
+const url = ref(linked.value.find((chat) => chat.kind === 'mattermost')?.url ?? '')
 const token = ref('')
 const appToken = ref('')
 const botToken = ref('')
@@ -34,11 +38,18 @@ const problem = ref('')
 
 function choice(selected: ChatChoice['kind']): ChatChoice {
   if (selected === 'mattermost')
-    return { kind: selected, url: url.value.trim(), ...(token.value && { token: token.value }) }
-  if (selected === 'telegram') return { kind: selected, ...(token.value && { token: token.value }) }
+    return {
+      kind: selected,
+      keep_others: true,
+      url: url.value.trim(),
+      ...(token.value && { token: token.value }),
+    }
+  if (selected === 'telegram')
+    return { kind: selected, keep_others: true, ...(token.value && { token: token.value }) }
   if (selected === 'slack')
     return {
       kind: selected,
+      keep_others: true,
       ...(appToken.value && { app_token: appToken.value }),
       ...(botToken.value && { bot_token: botToken.value }),
     }
@@ -51,7 +62,9 @@ async function save(off = false) {
   if (!access) return
   pending.value = access
   problem.value = ''
-  const done = await saveChat(api, off ? { kind: kind.value, off } : choice(kind.value), access)
+  // A hub with one chat knows no `off` of a kind: there, off is none.
+  const stop: ChatChoice = setup.chats ? { kind: kind.value, off } : { kind: 'none' }
+  const done = await saveChat(api, off ? stop : choice(kind.value), access)
   if (pending.value === access) pending.value = undefined
   if (access.aborted) return
   if (!done.ok) return void (problem.value = setupProblem(done))

@@ -41,6 +41,7 @@ import hub/policy_preview_api
 import hub/purpose_api
 import hub/result_check_api
 import hub/route_path
+import hub/schedule_runs_api
 import hub/session_search
 import hub/skill_access_api
 import hub/skill_import_api
@@ -50,8 +51,8 @@ import hub/speech_api
 import hub/spend_api
 import hub/task_thread_api
 import hub/team_board_api
+import hub/team_profile_api
 import hub/teams_api
-import hub/triggers_api
 import hub/turn_events
 import hub/webhook/api as webhook_api
 import hub/wiki_api
@@ -92,16 +93,16 @@ pub type Run {
 pub fn routes() -> List(Route) {
   let mcp_key = ["mcp-servers", "{name}", "key"]
   let team_hosts = ["teams", "{team}", "sandbox-hosts"]
+  let profile = ["teams", "{team}", "profile"]
   let purposes = ["teams", "{team}", "model-purposes"]
-  let session = ["browser-session"]
   let version = ["skills", "{name}", "versions", "{version}"]
   let conversations = list.append(list_change_routes(), key_checked_routes())
   let conversations = list.append(conversations, board_routes())
   let conversations = list.append(conversations, operation_routes())
   list.append(conversations, [
     Route(Get, ["sign-in"], WithoutSession(browser.ways)),
-    Route(Post, session, WithoutSession(browser.sign_in)),
-    Route(Delete, session, WithoutSession(browser.sign_out)),
+    Route(Post, ["browser-session"], WithoutSession(browser.sign_in)),
+    Route(Delete, ["browser-session"], WithoutSession(browser.sign_out)),
     Route(Get, ["model-purposes"], Answer(purpose_api.read)),
     Route(Post, ["model-purposes"], Answer(purpose_api.configure)),
     Route(Get, purposes, Answer(purpose_api.read)),
@@ -110,6 +111,7 @@ pub fn routes() -> List(Route) {
     Route(Put, ["me", "language"], Answer(browser.set_language)),
     Route(Get, ["people"], Answer(people_api.index)),
     Route(Put, ["people", "{id}", "access"], Answer(people_api.decide)),
+    Route(Put, ["people", "{id}", "auditor"], Answer(people_api.put_auditor)),
     Route(Delete, ["people", "{id}", "content"], Answer(erase_api.person)),
     Route(Get, ["sessions"], Answer(conversation_list_api.index)),
     Route(Get, ["machines"], Answer(machine_api.index)),
@@ -140,13 +142,11 @@ pub fn routes() -> List(Route) {
     Route(Put, ["mcp-servers", "{name}", "on"], Answer(mcp_servers_api.switch)),
     Route(Put, mcp_key, Answer(mcp_servers_api.put_key)),
     Route(Delete, mcp_key, Answer(mcp_servers_api.forget_key)),
-    Route(Get, ["triggers"], Answer(triggers_api.index)),
-    Route(Post, ["triggers"], Answer(triggers_api.create)),
-    Route(Delete, ["triggers", "{id}"], Answer(triggers_api.remove)),
-    Route(Put, ["triggers", "{id}", "paused"], Answer(triggers_api.pause)),
-    Route(Get, ["triggers", "{id}", "runs"], Answer(triggers_api.runs)),
     Route(Get, ["teams"], Answer(teams_api.index)),
     Route(Post, ["teams"], Answer(teams_api.create)),
+    Route(Get, ["team-profiles"], Answer(team_profile_api.index)),
+    Route(Get, profile, Answer(team_profile_api.read)),
+    Route(Put, profile, Answer(team_profile_api.put)),
     Route(Get, ["sandbox-hosts"], Answer(hosts_api.company)),
     Route(Post, ["sandbox-hosts"], Answer(hosts_api.allow)),
     Route(Put, ["sandbox-hosts"], Answer(hosts_api.put_company)),
@@ -256,7 +256,10 @@ pub fn routes() -> List(Route) {
 }
 
 fn operation_routes() -> List(Route) {
-  use #(method, path, run) <- list.map(operations.all())
+  use #(method, path, run) <- list.map(list.append(
+    operations.all(),
+    schedule_runs_api.routes(),
+  ))
   Route(method, path, Answer(run))
 }
 

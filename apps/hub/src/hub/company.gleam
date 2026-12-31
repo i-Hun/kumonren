@@ -39,6 +39,8 @@ pub type Scim {
   Scim(
     /// The key of the directory, and of nothing else.
     token: String,
+    /// One more key that is accepted while the directory changes keys.
+    other: Option(String),
     /// The provider whose people the directory names.
     issuer: String,
     /// The claim of an ID token that holds what the directory sends as

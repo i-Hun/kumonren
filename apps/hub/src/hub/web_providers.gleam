@@ -11,10 +11,11 @@ import hub/company
 import hub/context.{type Context, Context}
 import hub/guard
 import hub/mcp/settings as mcp_settings
-import hub/message_intake
+import hub/model_intake
 import hub/model_setting
 import hub/reply
 import mcp_hub
+import mcp_vault
 import model_providers.{type Stored}
 import models
 import storage
@@ -77,7 +78,7 @@ pub fn seal(
   stored: Stored,
   key: String,
 ) -> Result(Stored, NotServed) {
-  mcp_hub.site_passwords.seal(vault, sealed_for, stored.name, key)
+  mcp_vault.seal_site_password(vault, sealed_for, stored.name, key)
   |> result.map(model_providers.with_key(stored, _))
   |> result.replace_error(KeyClosed)
 }
@@ -87,14 +88,23 @@ pub fn sealed_again(
   vault: mcp_hub.Vault,
   stored: Stored,
 ) -> Result(Option(Stored), NotServed) {
-  let vaults = mcp_hub.site_passwords
   let current =
     stored.sealed_key == <<>>
-    || vaults.is_current(vault, sealed_for, stored.name, stored.sealed_key)
+    || mcp_vault.site_password_is_current(
+      vault,
+      sealed_for,
+      stored.name,
+      stored.sealed_key,
+    )
   case current {
     True -> Ok(None)
     False ->
-      vaults.open(vault, sealed_for, stored.name, stored.sealed_key)
+      mcp_vault.open_site_password(
+        vault,
+        sealed_for,
+        stored.name,
+        stored.sealed_key,
+      )
       |> result.replace_error(KeyClosed)
       |> result.try(seal(vault, stored, _))
       |> result.map(Some)
@@ -107,7 +117,7 @@ pub fn key(context: Context, stored: Stored) -> Result(String, NotServed) {
     <<>> -> Ok("")
     sealed -> {
       use vault <- result.try(vault(context) |> option.to_result(KeyClosed))
-      mcp_hub.site_passwords.open(vault, sealed_for, stored.name, sealed)
+      mcp_vault.open_site_password(vault, sealed_for, stored.name, sealed)
       |> result.replace_error(KeyClosed)
     }
   }
@@ -227,13 +237,13 @@ pub fn added(context: Context) -> Result(Context, storage.Failure) {
       let additional_models = list.append(context.additional_models, found)
       let available = model_setting.names(context.model, additional_models)
       let accept =
-        message_intake.accepting(context.database, context.model, available)
+        model_intake.accepting(context.database, context.model, available)
       Context(
         ..context,
         additional_models:,
         accept_with_choice: accept,
         accept_message: fn(id, key, text, sandbox) {
-          accept(id, key, text, sandbox, message_intake.unchosen)
+          accept(id, key, text, sandbox, model_intake.unchosen)
         },
       )
     }

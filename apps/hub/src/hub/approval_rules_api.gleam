@@ -1,5 +1,5 @@
 //// The approval rules of tools in the public API: an administrator
-//// names who may allow the calls of a tool. Nobody else sees them.
+//// names who may allow the calls of a tool. Only an auditor sees them too.
 
 import approval_rules.{type Rule}
 import audit
@@ -12,6 +12,7 @@ import gleam/option.{None}
 import gleam/result
 import gleam/string
 import hub/context.{type Context}
+import hub/person_answers
 import hub/record
 import hub/reply
 import hub/team_roles
@@ -37,7 +38,12 @@ pub fn index(
   _values: List(String),
 ) -> Response {
   let found = {
-    use Nil <- result.try(administrator(context, person, "approval.rules_read"))
+    use Nil <- result.try(permitted(
+      context,
+      person,
+      "approval.rules_read",
+      person_answers.require_reviewer,
+    ))
     use rules <- result.try(
       approval_rules.list(context.database) |> result.map_error(stored),
     )
@@ -70,11 +76,11 @@ pub fn put(
     Error(_) -> reply.problem("invalid_body", 422)
     Ok(#(tool, approvers)) -> {
       let changed = {
-        use Nil <- result.try(administrator(
-          context,
-          person,
-          "approval.rule_changed",
-        ))
+        use Nil <- result.try(
+          permitted(context, person, "approval.rule_changed", fn(store, person) {
+            rights.require_administrator(store, person:)
+          }),
+        )
         use #(_, active) <- result.try(everybody(context))
         use <- bool.guard(
           !list.all(approvers, list.contains(
@@ -123,16 +129,14 @@ fn target(tool: String) -> String {
   "approval-rule/" <> string.replace(tool, "*", "_all")
 }
 
-/// Only an administrator of the company goes on. A refusal is in the action log.
-fn administrator(
+/// Whoever `require` lets through goes on. A refusal is in the action log.
+fn permitted(
   context: Context,
   person: Person,
   action: String,
+  require: fn(rights.Store, String) -> Result(Nil, rights.Refusal),
 ) -> Result(Nil, Stop) {
-  rights.require_administrator(
-    rights.postgres(context.database),
-    person: person.id,
-  )
+  require(rights.postgres(context.database), person.id)
   |> result.map_error(fn(refusal) {
     case refusal == rights.Denied {
       True ->

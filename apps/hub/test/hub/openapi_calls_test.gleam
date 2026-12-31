@@ -42,6 +42,7 @@ import hub/openapi_skill_calls
 import hub/openapi_skill_sharing_calls
 import hub/openapi_speech_calls
 import hub/openapi_team_calls
+import hub/openapi_team_profile_calls
 import hub/openapi_trigger_calls
 import hub/openapi_webhook_calls
 import hub/openapi_wiki_calls
@@ -50,9 +51,11 @@ import hub/support
 type Area {
   Curator
   BrowserSession
+  DelegationSettings
   Quarantine
   Memories
   TeamBoard
+  TeamProfiles
   PersonalBoard
   ModelPurposes
   Teams
@@ -78,10 +81,12 @@ fn area(path: String) -> Area {
     | "/api/v1/browser-session"
     | "/api/v1/me"
     | "/api/v1/me/language" -> BrowserSession
+    "/api/v1/autonomy/delegation" -> DelegationSettings
     "/api/v1/agent-quarantine" <> _ -> Quarantine
     "/api/v1/wiki/" <> _ -> Wiki
     "/api/v1/memories" <> _ | "/api/v1/teams/{team}/memories" <> _ -> Memories
     "/api/v1/teams/{team}/board" <> _ -> TeamBoard
+    "/api/v1/team-profiles" | "/api/v1/teams/{team}/profile" -> TeamProfiles
     "/api/v1/board" <> _ -> PersonalBoard
     "/api/v1/model-purposes" | "/api/v1/teams/{team}/model-purposes" ->
       ModelPurposes
@@ -113,6 +118,10 @@ pub fn every_browser_session_operation_answers_as_described_test() -> Nil {
   walk(BrowserSession)
 }
 
+pub fn delegation_settings_answer_as_described_test() -> Nil {
+  walk(DelegationSettings)
+}
+
 pub fn every_quarantine_operation_answers_as_described_test() -> Nil {
   walk(Quarantine)
 }
@@ -131,6 +140,10 @@ pub fn every_operation_on_a_team_board_answers_as_described_test() -> Nil {
 
 pub fn every_operation_on_a_personal_board_answers_as_described_test() -> Nil {
   walk(PersonalBoard)
+}
+
+pub fn every_operation_on_team_profiles_answers_as_described_test() -> Nil {
+  walk(TeamProfiles)
 }
 
 pub fn every_operation_on_teams_answers_as_described_test() -> Nil {
@@ -197,6 +210,7 @@ fn walk(wanted: Area) -> Nil {
   use of <- list.each(operations)
   case wanted {
     BrowserSession -> openapi_browser_session_calls.session_operation(of)
+    DelegationSettings -> openapi_autonomy_calls.autonomy_operation(of)
     Quarantine -> openapi_agent_calls.quarantine(of)
     Memories -> openapi_memory_calls.memory_operation(of)
     TeamBoard | PersonalBoard ->
@@ -206,6 +220,7 @@ fn walk(wanted: Area) -> Nil {
       }
     ModelPurposes -> openapi_board_calls.board_operation(of)
     Teams -> openapi_team_calls.team_operation(of)
+    TeamProfiles -> openapi_team_profile_calls.run(of)
     Roles -> openapi_account_calls.account_operation(of)
     Sharing -> openapi_skill_sharing_calls.sharing_operation(of)
     Skills -> openapi_skill_calls.skill_operation(of)

@@ -44,6 +44,7 @@ pub fn engine(
 ) -> ports.Engine {
   ports.Engine(
     name:,
+    audience: ports.AllRecords,
     put: put(database, models, _),
     remove: fn(ids) {
       stored("remove", storage.write(database, sql.delete_vectors(_, ids)))

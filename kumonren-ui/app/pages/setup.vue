@@ -66,6 +66,26 @@ async function apply(revision: number, access: AbortSignal) {
             @saved="apply"
           />
         </PageSection>
+        <PageSection v-show="available" :title="t('setup.transcriptionSection')">
+          <SetupMedia
+            :key="version"
+            :setup="formSetup"
+            service="transcription"
+            :busy="busy"
+            :capture-access="captureAccess"
+            @saved="apply"
+          />
+        </PageSection>
+        <PageSection v-show="available" :title="t('setup.speechSection')">
+          <SetupMedia
+            :key="version"
+            :setup="formSetup"
+            service="speech"
+            :busy="busy"
+            :capture-access="captureAccess"
+            @saved="apply"
+          />
+        </PageSection>
       </template>
     </template>
   </ScrollPage>

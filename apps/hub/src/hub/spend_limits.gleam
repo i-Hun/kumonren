@@ -1,6 +1,6 @@
 //// The limits of people and teams as a person reads and changes them, and the
-//// warning before one is reached. Only an administrator changes a limit; a lead
-//// sees that of their team. A change and its entry in the action log
+//// warning before one is reached. Only an administrator changes a limit; an
+//// auditor sees each, a lead that of their team. A change and its entry in the action log
 //// are stored together. A person or a team may have three limits: of all time,
 //// of each day and of each month, both of UTC.
 
@@ -11,6 +11,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/context.{type Context}
+import hub/person_answers
 import hub/record
 import hub/spend_report_view.{type Sees}
 import limit_windows
@@ -55,7 +56,7 @@ pub type Limit {
 pub type Whose {
   OwnLimit
   TeamLimit(name: String)
-  /// The budget of everything, for an administrator.
+  /// The budget of everything, for an administrator and an auditor.
   InstallationLimit
 }
 
@@ -88,6 +89,13 @@ pub fn list(
   use seen <- result.try(
     spend_report_view.sees(context, person) |> result.map_error(Rights),
   )
+  use may_change <- result.try(
+    person_answers.is_administrator(
+      rights.postgres(context.database),
+      person.id,
+    )
+    |> result.map_error(Rights),
+  )
   use names <- result.try(
     spend_report_view.names(context) |> result.map_error(People),
   )
@@ -113,7 +121,7 @@ pub fn list(
       }
       Limit(kind, id, name, of(Never), of(Day), of(Month))
     })
-  #(seen.company, limits)
+  #(may_change, limits)
 }
 
 /// The three windows of each of these accounts.

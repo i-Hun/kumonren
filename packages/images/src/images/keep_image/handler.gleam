@@ -3,70 +3,52 @@
 //// is allowed even when the turn is full. The content goes into the bucket
 //// between `check` and `keep`.
 
-import gleam/bit_array
-import gleam/bool
-import gleam/list
 import gleam/result
-import images/domain.{type Image, Image}
-import images/ports.{type Store, type StoreError}
+import images/domain.{type Image, type Placement}
+import images/keep_image/postgres
+import images/store.{type StoreError}
+import pog.{type Connection} as _
 
 pub type Refusal {
-  NotAnImage
-  TooLarge
-  TooMany
+  Rejected(domain.Rejection)
   NotStored(StoreError)
-}
-
-pub type Checked {
-  There(Image)
-  New(Image)
 }
 
 /// What would be refused anyway is not uploaded.
 pub fn check(
-  store: Store,
+  database: Connection,
   turn_id turn_id: String,
   content content: BitArray,
-) -> Result(Checked, Refusal) {
-  use <- bool.guard(
-    bit_array.byte_size(content) > domain.byte_limit,
-    Error(TooLarge),
-  )
-  use media_type <- result.try(
-    domain.media_type(content) |> result.replace_error(NotAnImage),
-  )
-  look(
-    store,
-    turn_id,
-    Image(sha256: domain.sha256(content), media_type:, content:),
-  )
+) -> Result(Placement, Refusal) {
+  use image <- result.try(domain.prepare(content) |> result.map_error(Rejected))
+  look(database, turn_id, image)
 }
 
-/// Looks once more, because others wrote since `check`. The store is the one of
-/// a turn that no other writer holds now.
+/// Looks once more, because others wrote since `check`. The caller holds the
+/// turn lock in this transaction.
 pub fn keep(
-  store: Store,
+  transaction: Connection,
   turn_id turn_id: String,
   image image: Image,
   object object: String,
 ) -> Result(Image, Refusal) {
-  use checked <- result.try(look(store, turn_id, image))
+  use checked <- result.try(look(transaction, turn_id, image))
   case checked {
-    There(image) -> Ok(image)
-    New(image) ->
-      store.add(turn_id, image, object)
+    domain.There(image) -> Ok(image)
+    domain.New(image) ->
+      postgres.add(transaction, turn_id, image, object)
       |> result.replace(image)
       |> result.map_error(NotStored)
   }
 }
 
 fn look(
-  store: Store,
+  database: Connection,
   turn_id: String,
   image: Image,
-) -> Result(Checked, Refusal) {
-  use names <- result.try(store.names(turn_id) |> result.map_error(NotStored))
-  use <- bool.guard(list.contains(names, image.sha256), Ok(There(image)))
-  use <- bool.guard(list.length(names) >= domain.turn_limit, Error(TooMany))
-  Ok(New(image))
+) -> Result(Placement, Refusal) {
+  use names <- result.try(
+    postgres.names(database, turn_id) |> result.map_error(NotStored),
+  )
+  domain.placement(image, names) |> result.map_error(Rejected)
 }

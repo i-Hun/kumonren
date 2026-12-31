@@ -15,6 +15,8 @@ import gleam/string
 import history.{
   CallHeld, CallStarted, Compacted, ModelReply, Said, System, ToolResult, User,
 }
+import hub/answer
+import hub/answer_note
 import hub/context_retry
 import hub/media_request
 import hub/model_receipt
@@ -26,7 +28,7 @@ import hub/wiki_extract
 import mcp_calls
 import models
 import pog
-import sessions
+import session_sandboxes
 import storage
 
 pub type Snapshot {
@@ -43,6 +45,14 @@ pub fn read(
   tx: pog.Connection,
   turn_id: String,
 ) -> Result(Snapshot, storage.Failure) {
+  handoff(tx, turn_id, None)
+}
+
+pub fn handoff(
+  tx: pog.Connection,
+  turn_id: String,
+  completed: Option(String),
+) -> Result(Snapshot, storage.Failure) {
   use rows <- result.try(
     history.read_reported(tx, turn_id) |> result.map_error(unread),
   )
@@ -57,9 +67,13 @@ pub fn read(
   )
   let #(steering, progress) = excerpts(rows)
   use live <- result.map(streamed(tx, turn_id, list.length(progress)))
-  let recent = case live {
-    "" -> progress
-    _ -> [live, ..progress]
+  let recent = case completed, live {
+    Some(stored), _ -> {
+      let shown = answer_note.present(stored)
+      [answer.personal(shown) |> result.unwrap(shown), ..progress]
+    }
+    None, "" -> progress
+    None, _ -> [live, ..progress]
   }
   let tools =
     list.take(review.recent, 12)
@@ -101,7 +115,7 @@ fn unconfirmed(
   turn: String,
   rows: List(#(history.Recorded, Option(String))),
 ) -> Result(Bool, storage.Failure) {
-  use open <- result.try(sessions.sandbox_operations.unconfirmed(tx, turn))
+  use open <- result.try(session_sandboxes.unconfirmed(tx, turn))
   use <- bool.guard(open, Ok(True))
   use sent <- result.try(approvals.unconfirmed(tx, turn))
   use <- bool.guard(sent, Ok(True))

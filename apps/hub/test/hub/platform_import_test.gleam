@@ -23,6 +23,7 @@ import people
 import person_imports
 import pog
 import rights
+import session_activity
 import sessions
 import skill_hub
 import task_assignments
@@ -165,7 +166,7 @@ fn session_of(
 ) -> String {
   let assert Ok(owned) = rights.sessions_of_person(database, person)
   let assert Ok(page) =
-    sessions.conversations.page_of(
+    session_activity.page_of(
       database,
       list.map(owned, fn(owned) { owned.0 }),
       None,

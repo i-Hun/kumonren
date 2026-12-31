@@ -1,10 +1,7 @@
-//// The triggers of a person in the public API: make one, see them
-//// and their runs, pause, resume and remove. Each belongs to the person who
-//// made it, and nobody else sees it.
+//// A person's trigger definitions. Only that person can see or manage them.
 
 import audit
 import gleam/bool
-import gleam/dynamic/decode
 import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -17,6 +14,7 @@ import hub/keys_api
 import hub/record
 import hub/reply
 import hub/run_delivery
+import hub/team_scope
 import hub/trigger_body
 import hub/trigger_loop
 import people.{type Person}
@@ -27,21 +25,34 @@ import triggers
 import wisp.{type Request, type Response}
 
 pub fn index(
-  _request: Request,
+  request: Request,
   context: Context,
   person: Person,
-  _values: List(String),
+  _: List(String),
 ) -> Response {
+  case wisp.get_query(request) |> list.key_find("team") {
+    Ok(team) -> {
+      use _ <- team_scope.require(context, person, team)
+      listed(context, person, Some(team))
+    }
+    Error(Nil) -> listed(context, person, None)
+  }
+}
+
+fn listed(context: Context, person: Person, team: Option(String)) -> Response {
   let answer = {
     use away <- result.try(keys_api.works_while_away(context, person))
     use found <- result.map(
-      triggers.of_person(context.database, person.id)
+      case team {
+        None -> triggers.of_person(context.database, person.id)
+        Some(team) -> triggers.of_team(context.database, person.id, team)
+      }
       |> result.map_error(key_answers.not_stored),
     )
     reply.ok(
       [
         #("works_while_away", json.bool(away)),
-        #("triggers", json.array(found, view)),
+        #("triggers", json.array(found, trigger_body.view)),
       ],
       200,
     )
@@ -101,8 +112,7 @@ pub fn create(
   }
 }
 
-/// The id, and for events where to send them and the secret, which only this
-/// answer holds.
+/// For events, only creation returns the secret and destination.
 fn made_view(
   context: Context,
   id: String,
@@ -153,7 +163,6 @@ fn may_report(
   })
 }
 
-/// A script runs in a sandbox.
 fn has_sandbox(
   context: Context,
   script: Option(String),
@@ -200,7 +209,6 @@ fn not_created(reason: triggers.NotCreated) -> Response {
   }
 }
 
-/// A repeat changes nothing.
 pub fn remove(
   _request: Request,
   context: Context,
@@ -219,7 +227,10 @@ pub fn pause(
   values: List(String),
 ) -> Response {
   use id <- keys_api.only(values)
-  use paused <- key_answers.body(request, decode.at(["paused"], decode.bool))
+  use #(paused, definition_version) <- key_answers.body(
+    request,
+    trigger_body.pause_decoder(),
+  )
   case paused {
     True ->
       triggers.pause(context.database, person_id: person.id, id:)
@@ -227,39 +238,24 @@ pub fn pause(
     False -> {
       let #(now, _) =
         timestamp.system_time() |> timestamp.to_unix_seconds_and_nanoseconds
-      case triggers.resume(context.database, person_id: person.id, id:, now:) {
+      case
+        triggers.resume_definition(
+          context.database,
+          person_id: person.id,
+          id:,
+          definition_version:,
+          now:,
+        )
+      {
         Ok(Nil) -> done(Ok(True), context, person, id, "trigger.resume")
         Error(triggers.Unknown) -> unknown()
+        Error(triggers.DefinitionChanged) ->
+          reply.problem("trigger_definition_changed", 409)
         Error(triggers.NothingToStart) -> reply.problem("never_starts", 409)
         Error(triggers.NotWritten(failure)) -> key_answers.not_stored(failure)
       }
     }
   }
-}
-
-pub fn runs(
-  _request: Request,
-  context: Context,
-  person: Person,
-  values: List(String),
-) -> Response {
-  use id <- keys_api.only(values)
-  let answer = {
-    use found <- result.try(
-      triggers.of_person(context.database, person.id)
-      |> result.map_error(key_answers.not_stored),
-    )
-    use <- bool.guard(
-      !list.any(found, fn(trigger) { trigger.id == id }),
-      Error(unknown()),
-    )
-    use past <- result.map(
-      triggers.history(context.database, person_id: person.id, id:)
-      |> result.map_error(key_answers.not_stored),
-    )
-    reply.ok([#("runs", json.array(past, run_view))], 200)
-  }
-  key_answers.either(answer)
 }
 
 fn done(
@@ -294,98 +290,4 @@ fn log(context: Context, person: Person, id: String, name: String) -> Nil {
       audit.Allowed,
     ),
   )
-}
-
-fn view(trigger: triggers.Trigger) -> Json {
-  let plan = case triggers.expression(trigger.plan) {
-    Some(#(cron, zone)) -> [
-      #("cron", json.string(cron)),
-      #("zone", json.string(zone)),
-    ]
-    None -> []
-  }
-  let event = case triggers.checked_by(trigger.plan) {
-    Some(#(check, header)) -> [
-      #(
-        "event",
-        json.object([
-          #("check", json.string(check)),
-          #("header", json.string(header)),
-          #("path", json.string("/hooks/" <> trigger.id)),
-          ..only_view(trigger.plan)
-        ]),
-      ),
-    ]
-    None -> []
-  }
-  json.object(
-    list.flatten([
-      [
-        #("id", json.string(trigger.id)),
-        #("name", json.string(trigger.name)),
-        #("prompt", json.string(trigger.prompt)),
-        #("team", json.nullable(trigger.team, json.string)),
-        #("conversation", json.nullable(trigger.conversation, json.string)),
-        #("next_at", json.nullable(trigger.next_at, key_answers.time)),
-        #("paused", json.bool(trigger.paused)),
-        #("script", json.nullable(trigger.script, json.string)),
-        #("report", json.string(triggers.report_name(trigger.report))),
-      ],
-      plan,
-      event,
-    ]),
-  )
-}
-
-fn only_view(plan: triggers.Plan) -> List(#(String, Json)) {
-  case triggers.narrowed_to(plan) {
-    Some(#(field, values)) -> [
-      #(
-        "only",
-        json.object([
-          #("field", json.string(field)),
-          #("values", json.array(values, json.string)),
-        ]),
-      ),
-    ]
-    None -> []
-  }
-}
-
-fn run_view(run: triggers.Run) -> Json {
-  let outcome = case run.outcome {
-    None -> [#("state", json.string("due"))]
-    Some(triggers.Sent(conversation:)) -> [
-      #("state", json.string("sent")),
-      #("conversation", json.string(conversation)),
-    ]
-    Some(triggers.Refused(note:)) -> [
-      #("state", json.string("refused")),
-      #("note", json.string(note)),
-    ]
-  }
-  let delivery = case run.delivery {
-    None -> []
-    Some(triggers.Pending(note: "")) -> delivered("waiting", [])
-    Some(triggers.Pending(note:)) ->
-      delivered("waiting", [#("delivery_note", json.string(note))])
-    Some(triggers.Delivered) -> delivered("delivered", [])
-    Some(triggers.Silent) -> delivered("quiet", [])
-    Some(triggers.Failed(note:)) ->
-      delivered("failed", [#("delivery_note", json.string(note))])
-  }
-  json.object(
-    list.flatten([
-      [#("planned_at", key_answers.time(run.planned_at))],
-      outcome,
-      delivery,
-    ]),
-  )
-}
-
-fn delivered(
-  state: String,
-  note: List(#(String, Json)),
-) -> List(#(String, Json)) {
-  [#("delivery", json.string(state)), ..note]
 }

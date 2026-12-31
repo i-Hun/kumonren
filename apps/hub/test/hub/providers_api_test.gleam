@@ -18,6 +18,7 @@ import hub/provider_support as fixture
 import hub/support
 import hub/web_providers
 import mcp_hub
+import mcp_vault
 import model_providers
 import models
 import pog
@@ -302,7 +303,7 @@ pub fn a_key_is_sealed_again_with_a_new_secret_test() -> Nil {
     "\"state\":\"key_closed\"",
   )
   let assert Ok(renewed) = mcp_hub.vault(new)
-  let assert Ok(both) = mcp_hub.rotation.accepting(renewed, secret)
+  let assert Ok(both) = mcp_vault.accept_previous_secret(renewed, secret)
   let assert Ok(report) = provider_reseal.run(world.database, both)
   assert string.contains(report, "Keys of model providers sealed again: 1.")
   assert web_providers.key(after, stored()) == Ok("sk-good")

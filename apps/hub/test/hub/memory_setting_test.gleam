@@ -16,6 +16,8 @@ const url = "KUMONREN_HINDSIGHT_URL"
 
 const key = "KUMONREN_HINDSIGHT_KEY"
 
+const local_http = "KUMONREN_HINDSIGHT_LOCAL_HTTP"
+
 const embeddings_url = "KUMONREN_EMBEDDINGS_URL"
 
 const reranker_url = "KUMONREN_RERANKER_URL"
@@ -50,6 +52,57 @@ pub fn an_address_chooses_hindsight_test() -> Nil {
   assert read([#(engine, ""), #(url, address), #(key, secret)]) == chosen
   assert read([#(engine, "hindsight"), #(url, address), #(key, secret)])
     == chosen
+}
+
+pub fn personal_hindsight_requires_explicit_opt_in_test() -> Nil {
+  let hosted = "https://memory.example"
+  let credentials = [#(url, hosted), #(key, secret)]
+  let personal = #(engine, "hindsight-personal")
+  let assert Ok(Some(chosen)) = read([personal, ..credentials])
+  assert read(credentials) != Ok(Some(chosen))
+  assert read([personal]) == Error(Missing(url))
+  assert read([personal, #(url, hosted)]) == Error(Missing(key))
+  assert read([personal, #(url, hosted), #(key, "short")])
+    == Error(Invalid(key))
+  assert memory_setting.others(
+      support.reader(dict.from_list(credentials)),
+      chosen,
+    )
+    == []
+}
+
+pub fn personal_hindsight_http_requires_the_flag_even_on_local_addresses_test() -> Nil {
+  use local <- list.each([address, "http://127.0.0.1:8123"])
+  let settings = [
+    #(engine, "hindsight-personal"),
+    #(url, local),
+    #(key, secret),
+  ]
+  assert read(settings) == Error(Invalid(url))
+  assert read([#(local_http, "false"), ..settings]) == Error(Invalid(url))
+  assert read([#(local_http, "1"), ..settings]) == Error(Invalid(url))
+  assert read([#(local_http, "true"), ..settings])
+    == Ok(Some(memory_setting.HindsightPersonal(local, secret)))
+}
+
+pub fn personal_hindsight_http_flag_cannot_enable_unrelated_hosts_test() -> Nil {
+  use remote <- list.each([
+    "http://memory.example",
+    "http://localhost:8123",
+    "http://127.0.0.2:8123",
+    "http://[::1]:8123",
+    "http://127.0.0.1.example:8123",
+    "http://127.0.0.1@memory.example",
+    "http://hindsight:8889",
+    address <> "/service",
+  ])
+  assert read([
+      #(engine, "hindsight-personal"),
+      #(url, remote),
+      #(key, secret),
+      #(local_http, "true"),
+    ])
+    == Error(Invalid(url))
 }
 
 /// Half of the settings would leave the hub without a search in silence.

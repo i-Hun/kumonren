@@ -22,41 +22,35 @@ language sql stable as $$
   end
 $$;
 
--- A number is a Telegram account or a phone of WhatsApp. One with no post or
--- WhatsApp chat of its own is placed by what else this installation holds. Where
--- that names no single chat, the link stays as `unknown`: nothing is sent to it,
--- and its person links it again.
-create function mattermost.number_surface() returns text
-language sql stable as $$
-  select case
-    when telegram and not whatsapp then 'telegram'
-    when whatsapp and not telegram then 'whatsapp'
-    else 'unknown'
-  end
-  from (
-    select
-      exists (
-        select from mattermost.post where post_id ~ '^-?[0-9]+-g?[0-9]+$'
-      ) as telegram,
-      exists (select from mattermost.whatsapp_chat)
-      or exists (select from mattermost.post where post_id ~ '^wa-') as whatsapp
-  ) traces
-$$;
-
+-- A number is a Telegram account or a phone of WhatsApp. Only a post of the
+-- account or a WhatsApp chat with it says which; what else the installation
+-- holds says nothing about this link. Without one, or with one of each, it
+-- stays as `unknown`: nothing is sent to it, and its person links it again.
 create function mattermost.surface_of_account(id text) returns text
 language sql stable as $$
   select case
-    when mattermost.surface_of(id) <> 'telegram' or id !~ '^[0-9]{1,16}$'
-      then mattermost.surface_of(id)
-    when exists (
-      select from mattermost.post p
-      where p.mattermost_user_id = id and p.post_id ~ '^-?[0-9]+-g?[0-9]+$'
-    ) then 'telegram'
-    when exists (
-      select from mattermost.post p
-      where p.mattermost_user_id = id and p.post_id ~ '^wa-'
-    ) then 'whatsapp'
-    else mattermost.number_surface()
+    when id !~ '^[0-9]{1,16}$' then mattermost.surface_of(id)
+    else (
+      select case
+        when telegram and not whatsapp then 'telegram'
+        when whatsapp and not telegram then 'whatsapp'
+        else 'unknown'
+      end
+      from (
+        select
+          exists (
+            select from mattermost.post p
+            where p.mattermost_user_id = id
+              and p.post_id ~ '^-?[0-9]+-g?[0-9]+$'
+          ) as telegram,
+          exists (
+            select from mattermost.post p
+            where p.mattermost_user_id = id and p.post_id ~ '^wa-'
+          ) or exists (
+            select from mattermost.whatsapp_chat w where w.channel_id = id
+          ) as whatsapp
+      ) evidence
+    )
   end
 $$;
 
@@ -98,6 +92,7 @@ alter table mattermost.imported_account
 alter table mattermost.post add column surface text;
 update mattermost.post set surface = case
   when post_id ~ '^wa-' then 'whatsapp'
+  when post_id ~ '^-?[0-9]+-g?[0-9]+$' then 'telegram'
   else mattermost.surface_of(mattermost_user_id)
 end;
 alter table mattermost.post
@@ -129,12 +124,15 @@ drop index mattermost.delivered_post_channel;
 create index delivered_post_channel
   on mattermost.delivered_post (surface, channel_id, received_ms);
 
+-- The other tables of shared channels name a room by its id alone, so an id
+-- stays with the one chat that recorded it first: no other chat changes that
+-- room, and no chat takes the id for a direct channel. The chats write their
+-- ids in ways of their own, so this is not expected to happen.
 alter table mattermost.room add column surface text;
 update mattermost.room set surface = mattermost.surface_of(room_id);
 alter table mattermost.room alter column surface set not null;
 
 drop function mattermost.surface_of_account(text);
-drop function mattermost.number_surface();
 drop function mattermost.surface_of(text);
 
 -- Each chat has a pass of its own, so a slow one holds up no other. A lease

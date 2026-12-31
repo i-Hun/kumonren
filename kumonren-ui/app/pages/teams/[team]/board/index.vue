@@ -1,15 +1,18 @@
 <script setup lang="ts">
 import { t } from '~/utils/i18n'
+import { teamPath } from '~/utils/teamSpace'
+
 const route = useRoute()
 const team = String(route.params.team)
 const board = useTeamBoard(team)
-const agents = useAgents()
-const teams = computed(() => agents.value?.teams ?? [])
+const { profiles, load: loadTeamProfiles } = useTeamProfiles()
+useWhenSignedIn(loadTeamProfiles)
+const teams = computed(() => profiles.value.map(({ slug, name }) => ({ value: slug, label: name })))
 useHead({ title: () => `${board.title} · Kumonren` })
 
 async function openBoard(other: string) {
   await navigateTo({
-    path: `/teams/${encodeURIComponent(other)}/board`,
+    path: teamPath(other, 'board'),
     query: route.query,
     hash: route.hash,
   })

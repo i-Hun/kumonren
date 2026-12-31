@@ -13,10 +13,12 @@ import hub/collector
 import hub/context.{type Context}
 import hub/record
 import hub/reply
+import hub/setup/chat_view
 import hub/setup/draft
 import hub/setup/environment
 import hub/setup/flow.{type Setup}
 import hub/setup/langfuse
+import hub/setup/media_settings
 import hub/setup_vault
 import installation
 import model_probe
@@ -33,6 +35,7 @@ pub fn operations() -> List(#(Method, List(String), Operation)) {
     #(Post, ["setup", "check"], check),
     #(Put, ["setup", "model"], put_model),
     #(Put, ["setup", "chat"], put_chat),
+    #(Put, ["setup", "media"], put_media),
     #(Put, ["setup", "langfuse"], put_langfuse),
     #(Delete, ["setup", "langfuse"], delete_langfuse),
   ]
@@ -96,47 +99,21 @@ fn show(setup: Setup) -> Response {
           #("live", json.bool(stored.applied >= stored.revision)),
           #("model", json.object(model)),
           #("key_set", json.bool(text("KUMONREN_MODEL_KEY") != "")),
-          ..chat_fields(chats(text))
+          #(
+            "media_urls",
+            json.array(media_settings.endpoints(setup.environment), json.string),
+          ),
+          #("speech", media_settings.state(get, media_settings.Speech)),
+          #(
+            "transcription",
+            media_settings.state(get, media_settings.Transcription),
+          ),
+          ..chat_view.fields(text)
         ],
         200,
       )
     }
   }
-}
-
-/// The chats that are set. `other` is one that only the environment sets.
-fn chats(text: fn(String) -> String) -> List(#(String, String, String)) {
-  let other =
-    text("KUMONREN_DISCORD_TOKEN")
-    <> text("KUMONREN_TEAMS_APP_ID")
-    <> text("KUMONREN_WHATSAPP_TOKEN")
-  [
-    #(
-      "mattermost",
-      text("KUMONREN_MATTERMOST_URL"),
-      "KUMONREN_MATTERMOST_TOKEN",
-    ),
-    #("slack", "", "KUMONREN_SLACK_BOT_TOKEN"),
-    #("telegram", "", "KUMONREN_TELEGRAM_TOKEN"),
-  ]
-  |> list.map(fn(chat) { #(chat.0, chat.1, text(chat.2)) })
-  |> list.append([#("other", "", other)])
-  |> list.filter(fn(chat) { chat.1 <> chat.2 != "" })
-}
-
-/// `chat` is for a client of the version with one chat: the first of `chats`.
-fn chat_fields(
-  found: List(#(String, String, String)),
-) -> List(#(String, json.Json)) {
-  let shown = fn(chat: #(String, String, String)) {
-    json.object([
-      #("kind", json.string(chat.0)),
-      #("url", json.string(chat.1)),
-      #("token_set", json.bool(chat.2 != "")),
-    ])
-  }
-  let first = list.first(found) |> result.unwrap(#("none", "", ""))
-  [#("chat", shown(first)), #("chats", json.array(found, shown))]
 }
 
 fn check(
@@ -159,8 +136,9 @@ pub fn checked(outcome: Result(Nil, flow.Failure)) -> Response {
     Ok(Nil) -> reply.ok([#("ok", json.bool(True))], 200)
     Error(flow.CheckFailed(failure)) ->
       reply.ok([#("ok", json.bool(False)), ..described(failure)], 200)
-    Error(flow.NotNow as failure) | Error(flow.Invalid(_) as failure) ->
-      refuse(failure)
+    Error(flow.NotNow as failure)
+    | Error(flow.Invalid(_) as failure)
+    | Error(flow.Changed as failure) -> refuse(failure)
   }
 }
 
@@ -203,6 +181,23 @@ fn put_chat(
         flow.save_chat(setup, wanted),
         setup.restart,
       )
+  }
+}
+
+fn put_media(
+  request: Request,
+  context: Context,
+  person: Person,
+  _values: List(String),
+) -> Response {
+  use setup <- with_setup(context, person)
+  use body <- wisp.require_json(request)
+  case decode.run(body, media_settings.decoder()) {
+    Error(_) -> reply.problem("invalid_body", 422)
+    Ok(wanted) -> {
+      let saved = flow.save_media(setup, wanted)
+      stored(context, person, "setup.media", saved, setup.restart)
+    }
   }
 }
 
@@ -262,14 +257,10 @@ fn langfuse_refused(failure: langfuse.Failure) -> Response {
       reply.problem("langfuse_partial_rejection", 422)
     langfuse.CheckFailed(collector.InvalidAcknowledgement) ->
       reply.problem("langfuse_invalid_acknowledgement", 422)
-    langfuse.CheckFailed(collector.Refused(status:)) ->
-      reply.ok(
-        [
-          #("error", json.string("langfuse_refused")),
-          #("status", json.int(status)),
-        ],
-        422,
-      )
+    langfuse.CheckFailed(collector.Refused(status:)) -> {
+      let error = #("error", json.string("langfuse_refused"))
+      reply.ok([error, #("status", json.int(status))], 422)
+    }
   }
 }
 
@@ -322,6 +313,7 @@ fn refuse(failure: flow.Failure) -> Response {
   case failure {
     flow.NotNow -> reply.problem("try_again", 503)
     flow.Invalid(name) -> invalid_setting(name)
+    flow.Changed -> reply.problem("setup_changed", 409)
     flow.CheckFailed(failure) ->
       reply.ok(
         [#("error", json.string("check_failed")), ..described(failure)],
@@ -370,14 +362,22 @@ fn chat_decoder() -> Decoder(draft.Chat) {
   use app_token <- optional("app_token", decode.string)
   use bot_token <- optional("bot_token", decode.string)
   use off <- decode.optional_field("off", False, decode.bool)
+  use keep_others <- decode.optional_field("keep_others", False, decode.bool)
+  // Without `keep_others` a chat takes the place of the others, as before.
+  let chosen = fn(chat) {
+    case keep_others {
+      True -> decode.success(chat)
+      False -> decode.success(draft.Alone(chat))
+    }
+  }
   case kind {
     "none" -> decode.success(draft.AllOff)
     "mattermost" if off -> decode.success(draft.Off(draft.mattermost_names))
     "slack" if off -> decode.success(draft.Off(draft.slack_names))
     "telegram" if off -> decode.success(draft.Off(draft.telegram_names))
-    "mattermost" -> decode.success(draft.Mattermost(url:, token:))
-    "slack" -> decode.success(draft.Slack(app_token:, bot_token:))
-    "telegram" -> decode.success(draft.Telegram(token:))
+    "mattermost" -> chosen(draft.Mattermost(url:, token:))
+    "slack" -> chosen(draft.Slack(app_token:, bot_token:))
+    "telegram" -> chosen(draft.Telegram(token:))
     _ -> decode.failure(draft.AllOff, "ChatKind")
   }
 }

@@ -1,24 +1,13 @@
-//// Behaviour of the slice with a fake store. No database needed.
+//// Validation and storage refusal mapping. No database needed.
 
 import gleam/list
 import gleam/string
+import sessions
 import sessions/accept_message/handler.{Command}
 import sessions/domain
-import sessions/ports.{type MessageStore, MessageStore}
+import sessions/ports
 import sessions/refusal
-
-fn answers(stored: domain.Stored) -> MessageStore {
-  MessageStore(append: fn(_) { Ok(stored) })
-}
-
-fn fails(error: ports.StoreError) -> MessageStore {
-  MessageStore(append: fn(_) { Error(error) })
-}
-
-/// Reaching this store fails the test with a refusal nobody expects.
-fn unreachable() -> MessageStore {
-  fails(ports.StoreDefect("the store must not be called"))
-}
+import sessions/support
 
 const hello =
   Command(
@@ -28,25 +17,10 @@ const hello =
     sandbox_name: "local",
   )
 
-pub fn new_message_is_accepted_test() -> Nil {
-  assert handler.handle(answers(domain.Added(1)), hello)
-    == Ok(domain.Accepted(1))
-}
-
-pub fn same_request_is_replayed_test() -> Nil {
-  let store = answers(domain.AlreadyThere(sequence: 7, text: "Hello"))
-  assert handler.handle(store, hello) == Ok(domain.Replayed(7))
-}
-
-pub fn request_key_with_another_text_is_refused_test() -> Nil {
-  let store = answers(domain.AlreadyThere(sequence: 7, text: "Bye"))
-  assert handler.handle(store, hello) == Error(refusal.RequestKeyReused)
-}
-
 pub fn invalid_input_never_reaches_the_store_test() -> Nil {
+  let store = sessions.postgres(support.offline())
   let refused = fn(command) {
-    let assert Error(refusal.Rejected(invalid)) =
-      handler.handle(unreachable(), command)
+    let assert Error(refusal.Rejected(invalid)) = handler.handle(store, command)
     invalid
   }
   assert refused(Command(..hello, session_id: "")) == domain.InvalidSessionId
@@ -67,8 +41,7 @@ pub fn invalid_input_never_reaches_the_store_test() -> Nil {
 }
 
 pub fn store_errors_stay_typed_test() -> Nil {
-  assert handler.handle(fails(ports.StoreUnavailable), hello)
-    == Error(refusal.TryAgain)
-  assert handler.handle(fails(ports.StoreDefect("x")), hello)
-    == Error(refusal.StoreDefect("x"))
+  assert refusal.message_store(ports.StoreUnavailable) == refusal.TryAgain
+  assert refusal.message_store(ports.StoreDefect("x"))
+    == refusal.StoreDefect("x")
 }

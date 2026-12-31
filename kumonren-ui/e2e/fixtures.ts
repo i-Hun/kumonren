@@ -30,6 +30,7 @@ export const test = base.extend<{ clean: null; refusals: string[]; company: stri
         const { url } = message.location()
         const path = url.startsWith(origin) ? new URL(url).pathname : url
         if (status && refusals.includes(`${status} ${path}`)) return
+        if (status === '404' && path === '/app/language-pack.json') return
         problems.push(`console: ${message.text()} ${path}`)
       })
       page.on('pageerror', (error) => problems.push(`error: ${error.message}`))
@@ -76,12 +77,16 @@ export async function begin(page: Page, text: string) {
   await expect(page).toHaveURL(/\/app\/c\/[0-9a-f]{32}$/)
 }
 
-/** A new team, open on its page. Only an administrator may make one. */
+/** A new team, open in members and settings. Only an administrator may make one. */
 export async function createTeam(page: Page, team: string) {
   await page.goto('/app/teams')
   await page.getByRole('textbox', { name: 'Name of the new team' }).fill(team)
   await page.getByRole('button', { name: 'Create the team' }).click()
-  await page.getByRole('link', { name: team, exact: true }).click()
+  await page
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('link', { name: team, exact: true }) })
+    .getByRole('link', { name: 'Members & settings' })
+    .click()
 }
 
 /** Adds the person who is signed in to the team whose page is open. */

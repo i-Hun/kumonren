@@ -1,5 +1,6 @@
 import agent_loop
 import engine/config
+import envoy
 import gleam/dict
 import gleam/list
 import gleam/option.{None, Some}
@@ -60,4 +61,20 @@ pub fn the_listener_is_off_without_its_port_test() -> Nil {
   assert off.metrics_port == None
   assert on.metrics_port == Some(9464)
   assert read([url, token, #(name, "no")]) == Error(config.Invalid(name))
+}
+
+/// A place in the secret store is not taken for the secret itself.
+pub fn the_token_may_stay_in_the_secret_store_test() -> Nil {
+  let name = "KUMONREN_ENGINE_TOKEN"
+  let before = envoy.get(name)
+  envoy.set(name, "vault:secret/data/kumonren/engine#token")
+  let loaded = config.load()
+  case before {
+    Ok(value) -> envoy.set(name, value)
+    Error(Nil) -> envoy.unset(name)
+  }
+  let assert Error(config.NotRead(_) as error) = loaded
+  assert config.describe(error)
+    == name
+    <> " cannot be read from the secret store: KUMONREN_VAULT_ADDR is not set"
 }

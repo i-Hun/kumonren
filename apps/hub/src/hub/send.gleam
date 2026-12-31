@@ -20,6 +20,8 @@ import hub/control_executor
 import hub/conversation_mode_tool
 import hub/gateway.{type Gateway}
 import hub/held_call.{type Call, Call}
+import hub/helper_message
+
 import hub/machine_tool
 import hub/mcp/free_call
 import hub/mcp/tools_api
@@ -96,7 +98,7 @@ pub fn handle(request: Request, context: Context, turn_id: String) -> Response {
       let granted = list.contains(grant.tools, name)
       // The one tool of a shared thread; nothing else of it goes further.
       use <- bool.lazy_guard(grant.agent == shared_grant.agent, fn() {
-        case granted && name == shared_thread.create_card {
+        case granted && name == shared_grant.create_card {
           True -> {
             use <- holding(context, grant)
             shared_thread.run_card(context, grant, arguments)
@@ -164,9 +166,16 @@ pub fn handle(request: Request, context: Context, turn_id: String) -> Response {
           use <- holding(context, grant)
           split_task.run(context, call, fn() { denied(context, grant) })
         }
+
+        _, _, _ if granted && name == agent_powers.message_helper -> {
+          use <- holding(context, grant)
+          helper_message.run(context, call)
+        }
         _, _, _ if granted && name == agent_powers.control_executor -> {
           use <- holding(context, grant)
-          use context <- model_choice.require(context, grant)
+          // Authenticate the lead's route; a continuation needs the catalogue
+          // to resolve the saved route of a different conversation.
+          use _ <- model_choice.require(context, grant)
           control_executor.run(context, call, fn() { denied(context, grant) })
         }
         _, Some(mcp), _ if granted -> {

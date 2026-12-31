@@ -16,6 +16,7 @@ import gleam/set
 import gleam/string
 import history
 import hub/browser_tool
+import hub/loop_meter
 import hub/person_answers
 import hub/person_content
 import hub/person_conversations
@@ -115,12 +116,15 @@ fn content(
   part_tasks: List(String),
 ) -> Result(List(String), storage.Failure) {
   use erased <- result.try(session_erasure.erase(transaction, ids))
+  // Fence loop judges before looking up the reservations whose answers to erase.
+  use Nil <- result.try(trigger_erasure.of_sessions(transaction, ids))
   use collected <- result.try(wiki_collection.conversations(transaction, ids))
   let turns = list.map(erased, fn(turn) { turn.turn_id })
-  // The judge of a goal and the automatic approver pay under a name made of
-  // the turn that they read.
+  // Judges and the automatic approver pay under names made of the turns they read.
   let judged =
-    list.flat_map(turns, fn(turn) { ["judge-" <> turn, "approval-" <> turn] })
+    list.flat_map(turns, fn(turn) {
+      ["judge-" <> turn, "approval-" <> turn, loop_meter.judge_turn_id(turn)]
+    })
   let paid = list.append(collected, list.append(turns, judged))
   use requests <- result.try(usage_requests.of_turns(transaction, paid))
   use Nil <- result.try(model_erasure.erase(transaction, requests))
@@ -141,7 +145,6 @@ fn content(
   use Nil <- result.try(task_erasure.blank(transaction, part_tasks))
   use Nil <- result.try(delegation.erase_titles(transaction, ids))
   use Nil <- result.try(autonomy_store.erase_sessions(transaction, ids))
-  use Nil <- result.try(trigger_erasure.of_sessions(transaction, ids))
   use Nil <- result.map(mattermost_erasure.of_sessions(transaction, ids))
   list.filter_map(erased, fn(turn) { option.to_result(turn.sandbox, Nil) })
 }
@@ -192,7 +195,9 @@ fn erase_person(
   person_id: String,
   by: audit.Actor,
 ) -> Result(Int, Failure) {
-  use Nil <- result.try(stored(trigger_erasure.of_person(database, person_id)))
+  use Nil <- result.try(
+    stored(person_content.stop_automation(database, person_id)),
+  )
   use there <- result.try(stored(person_conversations.of(database, person_id)))
   use erased <- result.try(each(database, turns, there, by))
   use copies <- result.try(

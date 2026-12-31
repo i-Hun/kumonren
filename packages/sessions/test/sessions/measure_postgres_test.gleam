@@ -3,6 +3,7 @@
 
 import gleam/option.{Some}
 import pog
+import session_sandboxes
 import sessions
 import sessions/forced_end/sql as forced
 import sessions/support
@@ -14,7 +15,7 @@ fn load(
   sandboxes: sessions.Sandboxes,
 ) -> sessions.Load {
   let assert Ok(load) =
-    sessions.measures.load(database, sandboxes, sessions.turns_per_person)
+    sessions.load(database, sandboxes, sessions.turns_per_person)
   load
 }
 
@@ -49,8 +50,7 @@ pub fn a_turn_beside_a_busy_sandbox_is_queued_while_there_is_a_place_test() -> N
   let _ = open(turns, messages, box)
   assert load(database, sessions.with_sandboxes).queued == 1
   // With one turn of a person at a time it waits for the disk.
-  let assert Ok(single) =
-    sessions.measures.load(database, sessions.with_sandboxes, 1)
+  let assert Ok(single) = sessions.load(database, sessions.with_sandboxes, 1)
   assert single.queued == 0
   support.drain(turns, 0)
 }
@@ -145,7 +145,7 @@ pub fn a_conversation_with_files_on_the_busy_disk_is_blocked_test() -> Nil {
   let turn = ask()
   let #(_, number) = claim(turns)
   let operation = support.operation()
-  assert sessions.sandbox_operations.admit(
+  assert session_sandboxes.admit(
       database,
       operation,
       box,
@@ -156,7 +156,7 @@ pub fn a_conversation_with_files_on_the_busy_disk_is_blocked_test() -> Nil {
       fn(_, _) { Ok(Nil) },
     )
     == Ok(sessions.operation_changed)
-  assert sessions.sandbox_operations.finish(database, operation)
+  assert session_sandboxes.finish(database, operation)
     == Ok(sessions.operation_changed)
   let assert Ok(_) = sessions.fail_turn(turns, turn, number, "over")
   // Another conversation of the person has the disk now.

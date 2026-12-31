@@ -5,9 +5,9 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import mcp_hub/catalog.{type Server}
 import mcp_hub/ports
-import mcp_hub/secret_store
 import mcp_hub/sign_in.{type Grant}
 import mcp_hub/vault.{type Sealed}
+import secret_store
 
 pub type Refusal {
   /// The server wants the key of the person, and there is none for the address

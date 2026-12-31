@@ -45,7 +45,7 @@ pub fn checked(request: Request, context: Context) -> Result(Bool, Fault) {
         string.split_once(header, ".") |> result.replace_error(InvalidProof),
       )
       use Nil <- result.try(nonce(challenge))
-      use secret <- result.try(
+      use cookies.Session(secret:, ..) <- result.try(
         cookies.session(request, context) |> option.to_result(InvalidProof),
       )
       use text <- result.try(

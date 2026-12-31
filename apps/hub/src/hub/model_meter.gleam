@@ -1,14 +1,17 @@
 //// The meter of a turn: what a model request checks in the transaction that
 //// reserves its money, and whom it counts for.
 
-import gleam/option.{Some}
+import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/claimed_meter
+import hub/loop_meter
 import hub/model_record
 import identity
+import model_admission
 import models
 import pog
 import sessions
+import usage
 import wisp
 
 pub fn claimed(
@@ -16,21 +19,72 @@ pub fn claimed(
   grant: identity.Grant,
   route: models.Route,
 ) -> models.Meter {
-  let leave = fn(transaction, billed) {
-    claimed_meter.leave(transaction, grant.turn_id, billed, route)
+  claimed_with_headroom(database, grant, route, 0)
+}
+
+pub fn claimed_with_headroom(
+  database: pog.Connection,
+  grant: identity.Grant,
+  route: models.Route,
+  payer_headroom_micro: Int,
+) -> models.Meter {
+  guarded(
+    database,
+    grant,
+    grant,
+    Some(headroom(grant.turn_id, route)),
+    fn(request) { request.turn_id },
+    payer_headroom_micro,
+  )
+}
+
+/// An ordinary review has its own billing turn. For delegated work it shares
+/// the lead's allowance and must leave the same room as other executor work.
+pub fn approver(
+  database: pog.Connection,
+  grant: identity.Grant,
+  billed: String,
+  answer_route: models.Route,
+) -> models.Meter {
+  let reviewer =
+    identity.Grant(..grant, agent: "approval", tools: [], claim_number: 0)
+  let claimed = case billed == grant.turn_id {
+    True -> None
+    False -> Some(headroom(grant.turn_id, answer_route))
   }
-  models.guarded_meter(
+  guarded(database, grant, reviewer, claimed, fn(_) { billed }, 0)
+}
+
+fn headroom(turn_id: String, route: models.Route) -> #(String, usage.Headroom) {
+  #(turn_id, fn(transaction, billed) {
+    claimed_meter.leave(transaction, turn_id, billed, route)
+  })
+}
+
+fn guarded(
+  database: pog.Connection,
+  grant: identity.Grant,
+  recorded: identity.Grant,
+  claimed: Option(#(String, usage.Headroom)),
+  billed: fn(model_admission.Reservation) -> String,
+  payer_headroom_micro: Int,
+) -> models.Meter {
+  model_admission.guarded_meter_with_headroom(
     database,
     lock_for_model(_, grant),
     claimed_meter.payers(_, grant.session_id),
-    Some(#(grant.turn_id, leave)),
-    model_record.admitted(_, grant),
-    model_record.refused(database, grant, _),
+    claimed,
+    model_record.admitted(_, recorded),
+    model_record.refused(database, recorded, _),
     fn(reason) {
       wisp.log_warning(
         "hold of " <> grant.turn_id <> " not returned: " <> reason,
       )
     },
+    fn(transaction, request) {
+      loop_meter.check(transaction, grant.turn_id, billed(request), request)
+    },
+    payer_headroom_micro,
   )
 }
 
@@ -49,6 +103,7 @@ fn lock_for_model(
         sessions.TryAgain -> models.meter_unavailable
         sessions.ModelNotSelected
         | sessions.OtherModel
+        | sessions.OtherAgent
         | sessions.ModelUnavailable
         | sessions.AgentQuarantined
         | sessions.InvalidSessionId

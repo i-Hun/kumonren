@@ -1,5 +1,5 @@
 //// Shutting a person out from the command line: their access, their roles and
-//// their keys end.
+//// their keys end. And letting them in again.
 
 import api_keys
 import audit
@@ -33,10 +33,19 @@ pub fn disable(
   use done <- result.try(shut_out(database, person_id))
   // Once more: whoever came back from a provider before the commit still counted
   // as active and kept a key.
-  mcp_hub.person_keys.forget(database, person_id)
+  mcp_hub.forget_person_keys(database, person_id)
   |> result.try(fn(_) { browser.forget(database, person_id) })
   |> result.replace(done)
   |> result.map_error(NotStored)
+}
+
+/// Lets a person sign in, for the first time or again.
+pub fn enable(
+  database: pog.Connection,
+  person_id: String,
+) -> Result(String, people.Refusal) {
+  people.enable(people.postgres(database), person_id:, by: audit.Installation)
+  |> result.replace(person_id <> " may sign in now. This gives no role back.")
 }
 
 fn shut_out(
@@ -53,7 +62,7 @@ fn shut_out(
     |> result.map_error(PersonRefused),
   )
   use _ <- result.try(
-    mcp_hub.person_keys.forget(transaction, person_id)
+    mcp_hub.forget_person_keys(transaction, person_id)
     |> result.map_error(NotStored),
   )
   use _ <- result.try(

@@ -17,7 +17,6 @@ pub fn delete(
   use _ <- result.try(
     shared.query(sql.delete_record(transaction, named.record_id)),
   )
-  use _ <- result.try(shared.mark_changed(transaction, named.record_id))
   shared.log(
     transaction,
     "memory.deleted",

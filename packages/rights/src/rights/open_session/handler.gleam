@@ -2,7 +2,9 @@
 
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import pog.{type Connection} as _
 import rights/domain
+import rights/open_session/postgres
 import rights/ports
 
 /// `new_id` is used only when the person has no conversation of this name.
@@ -13,11 +15,11 @@ pub type Command {
 
 /// A repeat gives the same session, also with another `new_id`.
 pub fn handle(
-  store: ports.Store,
+  database: Connection,
   command: Command,
 ) -> Result(String, ports.StoreError) {
   use new <- result.try(checked(command) |> result.map_error(ports.Refused))
-  store.open_session(new)
+  postgres.open(database, new)
 }
 
 fn checked(command: Command) -> Result(ports.NewSession, domain.Refusal) {

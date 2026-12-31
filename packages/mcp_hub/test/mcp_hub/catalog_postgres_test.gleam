@@ -205,11 +205,11 @@ pub fn a_restore_switches_every_server_off_test() -> Nil {
     mcp_hub.describe_tool(catalog, [scope], name <> "/one") |> result.is_ok
   }
   assert found(on)
-  let assert Ok(count) = catalog.switch_all_off()
+  let assert Ok(count) = mcp_hub.switch_all_off(database)
   assert count >= 1
   assert !found(on)
   assert mcp_hub.routes(catalog, fn(_) { Nil }) == Ok([])
-  assert catalog.switch_all_off() == Ok(0)
+  assert mcp_hub.switch_all_off(database) == Ok(0)
   // Only a server that was on is in the action log.
   let assert Ok(actions) = audit.actions(database, after: 0, limit: 100_000)
   assert list.filter_map(actions, fn(recorded) {

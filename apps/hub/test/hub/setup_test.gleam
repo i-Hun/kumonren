@@ -75,7 +75,10 @@ fn setup(
       process.send(saved, values)
       Ok(1)
     },
-    store_checked: fn(_, _) { panic as "not a Langfuse save" },
+    store_checked: fn(_, _, values) {
+      process.send(saved, values)
+      Ok(1)
+    },
     probe: fn(_) { probe },
     probe_langfuse: fn(_) { panic as "not a Langfuse check" },
     restart: fn() { process.send(restarts, Nil) },
@@ -190,6 +193,117 @@ pub fn a_chat_is_set_beside_the_others_and_turned_off_alone_test() -> Nil {
   assert list.key_find(values, "KUMONREN_TELEGRAM_TOKEN") == Ok("")
   assert flow.save_chat(setup, draft.Telegram(None))
     == Error(flow.Invalid("KUMONREN_TELEGRAM_TOKEN"))
+}
+
+/// A client of the version with one chat meant to replace it, and still does.
+pub fn a_write_without_keep_others_replaces_the_chat_that_was_set_test() -> Nil {
+  let saved = process.new_subject()
+  let setup = setup(Ok(Nil), saved, process.new_subject())
+  let base = setup_support.settings()
+  let environment = fn(name) {
+    case name {
+      "KUMONREN_SLACK_APP_TOKEN" -> Some("xapp-set")
+      "KUMONREN_SLACK_BOT_TOKEN" -> Some("xoxb-set")
+      _ -> base(name)
+    }
+  }
+  let hub = setup_support.with_setup(hub(), flow.Setup(..setup, environment:))
+  let put = fn(fields) {
+    let response =
+      model_request(Put, "chat", [
+        #("kind", json.string("telegram")),
+        #("token", json.string("1:abc")),
+        ..fields
+      ])
+      |> as_local(hub)
+    assert response.status == 202
+    let assert Ok(values) = process.receive(saved, 0)
+    values
+  }
+  let replaced = put([])
+  assert list.key_find(replaced, "KUMONREN_TELEGRAM_TOKEN") == Ok("1:abc")
+  assert list.key_find(replaced, "KUMONREN_SLACK_BOT_TOKEN") == Ok("")
+  assert list.key_find(replaced, "KUMONREN_SLACK_APP_TOKEN") == Ok("")
+  let added = put([#("keep_others", json.bool(True))])
+  assert list.key_find(added, "KUMONREN_TELEGRAM_TOKEN") == Ok("1:abc")
+  assert list.key_find(added, "KUMONREN_SLACK_BOT_TOKEN") == Error(Nil)
+}
+
+pub fn a_credential_that_is_not_typed_keeps_its_source_test() -> Nil {
+  let saved = process.new_subject()
+  let environment_with = fn(token) {
+    environment.over(
+      dict.from_list([#("KUMONREN_TELEGRAM_TOKEN", token)]),
+      setup_support.settings(),
+    )
+  }
+  let setup =
+    flow.Setup(
+      ..setup(Ok(Nil), saved, process.new_subject()),
+      environment: environment_with("1:first"),
+    )
+  assert flow.save_chat(setup, draft.Alone(draft.Telegram(None))) == Ok(1)
+  let assert Ok(values) = process.receive(saved, 0)
+  assert list.key_find(values, "KUMONREN_TELEGRAM_TOKEN") == Error(Nil)
+  assert list.key_find(values, "KUMONREN_SLACK_BOT_TOKEN") == Ok("")
+  let effective =
+    environment.effective(dict.from_list(values), environment_with("1:rotated"))
+  assert effective("KUMONREN_TELEGRAM_TOKEN") == Some("1:rotated")
+}
+
+pub fn a_chat_is_not_saved_over_another_save_test() -> Nil {
+  let saved = process.new_subject()
+  let setup =
+    flow.Setup(
+      ..setup(Ok(Nil), saved, process.new_subject()),
+      load: fn() { Ok(flow.Stored(dict.new(), 7, 7)) },
+      store_checked: fn(revision, _, _) {
+        assert revision == 7
+        Error(flow.StoreChanged)
+      },
+    )
+  assert flow.save_chat(setup, draft.Telegram(Some("1:abc")))
+    == Error(flow.Changed)
+  assert process.receive(saved, 0) == Error(Nil)
+}
+
+/// A token that is not typed goes only where its own source says.
+pub fn an_inherited_mattermost_pair_keeps_its_source_test() -> Nil {
+  let saved = process.new_subject()
+  let environment_with = fn(url, token) {
+    environment.over(
+      dict.from_list([
+        #("KUMONREN_MATTERMOST_URL", url),
+        #("KUMONREN_MATTERMOST_TOKEN", token),
+      ]),
+      setup_support.settings(),
+    )
+  }
+  let setup =
+    flow.Setup(
+      ..setup(Ok(Nil), saved, process.new_subject()),
+      environment: environment_with("https://one.example", "first"),
+      load: fn() {
+        let values = [#("KUMONREN_MATTERMOST_URL", "https://one.example")]
+        Ok(flow.Stored(dict.from_list(values), 1, 1))
+      },
+      store_checked: fn(_, replaced, values) {
+        assert replaced == ["KUMONREN_MATTERMOST_URL"]
+        process.send(saved, values)
+        Ok(2)
+      },
+    )
+  assert flow.save_chat(setup, draft.Mattermost("https://one.example", None))
+    == Ok(2)
+  let assert Ok(values) = process.receive(saved, 0)
+  assert list.key_find(values, "KUMONREN_MATTERMOST_URL") == Error(Nil)
+  let effective =
+    environment.effective(
+      dict.from_list(values),
+      environment_with("https://two.example", "second"),
+    )
+  assert effective("KUMONREN_MATTERMOST_URL") == Some("https://two.example")
+  assert effective("KUMONREN_MATTERMOST_TOKEN") == Some("second")
 }
 
 pub fn what_is_read_holds_no_secret_test() -> Nil {

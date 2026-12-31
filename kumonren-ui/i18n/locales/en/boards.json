@@ -94,6 +94,7 @@
     "teams": "Teams",
     "managed": "Teams you manage",
     "noTeams": "You manage no team.",
+    "noTeamsYet": "There are no teams.",
     "teamName": "Team {team}",
     "boardOf": "Board of {team}",
     "newTeam": "New team",

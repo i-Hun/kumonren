@@ -190,7 +190,7 @@ async def ready(hub, child):
 
 
 @asynccontextmanager
-async def stack(url, *, concurrency=1, provider_type=Model):
+async def stack(url, *, concurrency=1, provider_type=Model, configure=None):
     with socket.socket() as reserved:
         reserved.bind((HOST, 0))
         port = reserved.getsockname()[1]
@@ -211,6 +211,8 @@ async def stack(url, *, concurrency=1, provider_type=Model):
             KUMONREN_S3_REGION='local', KUMONREN_S3_ACCESS_KEY=secrets.token_hex(16),
             KUMONREN_S3_SECRET_KEY=secrets.token_hex(32),
         )
+        if configure is not None:
+            configure(settings)
         engine = {'KUMONREN_ENGINE_TOKEN': engine_key, 'KUMONREN_HUB_URL': address(observer),
                   'KUMONREN_ENGINE_CONCURRENCY': str(concurrency)}
         model.settings = settings

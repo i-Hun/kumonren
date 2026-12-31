@@ -9,6 +9,7 @@ import hub/config
 import hub/langfuse_settings
 import hub/setup/environment
 import hub/setup/flow.{type Setup}
+import secret_store
 
 pub type Draft {
   Draft(url: String, public_key: String, secret_key: String)
@@ -66,7 +67,7 @@ fn store(
   revision: Int,
   values: List(#(String, String)),
 ) -> Result(Int, Failure) {
-  setup.store_checked(revision, values)
+  setup.store_checked(revision, [], values)
   |> result.map_error(fn(failure) {
     case failure {
       flow.StoreChanged -> SetupChanged
@@ -89,6 +90,7 @@ fn invalid(error: config.ConfigError) -> Failure {
     config.Missing(name)
     | config.Invalid(name)
     | config.Served(name)
-    | config.TooLow(name, _) -> Invalid(name)
+    | config.TooLow(name, _)
+    | config.NotRead(secret_store.NotRead(name:, ..)) -> Invalid(name)
   }
 }

@@ -5,18 +5,20 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import mattermost/accounts/sql
 import mattermost/ports.{type Failure}
-import mattermost/postgres as shared
-import pog
+import mattermost/postgres.{type Store} as shared
 import storage
 
 /// Drops the open codes of the person first: one works at a time.
 pub fn add_code(
-  database: pog.Connection,
+  store: Store,
   person_id: String,
   digest: String,
   ttl_seconds: Int,
 ) -> Result(Nil, Failure) {
-  use transaction <- storage.transaction(database, on_failure: shared.failure)
+  use transaction <- storage.transaction(
+    store.database,
+    on_failure: shared.failure,
+  )
   use _ <- result.try(shared.query(sql.drop_codes(transaction, person_id)))
   shared.query(sql.add_code(transaction, digest, person_id, ttl_seconds))
   |> result.replace(Nil)
@@ -24,12 +26,14 @@ pub fn add_code(
 
 /// The code is used and the link replaced, or neither.
 pub fn link(
-  database: pog.Connection,
-  surface: String,
+  store: Store,
   digest: String,
   user_id: String,
 ) -> Result(Option(String), Failure) {
-  use transaction <- storage.transaction(database, on_failure: shared.failure)
+  use transaction <- storage.transaction(
+    store.database,
+    on_failure: shared.failure,
+  )
   use taken <- result.try(shared.query(sql.take_code(transaction, digest)))
   case taken.rows {
     [] -> Ok(None)
@@ -37,12 +41,17 @@ pub fn link(
       use _ <- result.try(
         shared.query(sql.remove_links(
           transaction,
-          surface,
+          store.surface,
           row.person_id,
           user_id,
         )),
       )
-      shared.query(sql.add_link(transaction, surface, user_id, row.person_id))
+      shared.query(sql.add_link(
+        transaction,
+        store.surface,
+        user_id,
+        row.person_id,
+      ))
       |> result.replace(Some(row.person_id))
     }
   }
@@ -50,12 +59,11 @@ pub fn link(
 
 /// `None` for an account that nobody linked.
 pub fn person_of(
-  database: pog.Connection,
-  surface: String,
+  store: Store,
   user_id: String,
 ) -> Result(Option(String), Failure) {
   use returned <- result.map(
-    shared.query(sql.person_of(database, surface, user_id)),
+    shared.query(sql.person_of(store.database, store.surface, user_id)),
   )
   case returned.rows {
     [] -> None
@@ -64,13 +72,12 @@ pub fn person_of(
 }
 
 /// The link and the open code go together.
-pub fn unlink(
-  database: pog.Connection,
-  surface: String,
-  person_id: String,
-) -> Result(Nil, Failure) {
-  use transaction <- storage.transaction(database, on_failure: shared.failure)
+pub fn unlink(store: Store, person_id: String) -> Result(Nil, Failure) {
+  use transaction <- storage.transaction(
+    store.database,
+    on_failure: shared.failure,
+  )
   use _ <- result.try(shared.query(sql.drop_codes(transaction, person_id)))
-  shared.query(sql.remove_links(transaction, surface, person_id, ""))
+  shared.query(sql.remove_links(transaction, store.surface, person_id, ""))
   |> result.replace(Nil)
 }

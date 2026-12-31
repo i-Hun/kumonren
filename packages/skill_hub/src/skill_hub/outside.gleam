@@ -69,6 +69,16 @@ pub type SourceKind {
   Archive
 }
 
+pub type NewImport {
+  NewImport(
+    id: String,
+    scope: String,
+    source: Source,
+    package: Package,
+    person: String,
+  )
+}
+
 /// A draft that an import made.
 pub type Drafted {
   Drafted(name: String, version: Int, sha256: String)

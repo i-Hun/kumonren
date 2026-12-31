@@ -29,7 +29,12 @@ async function hub(
   managed: object[] = [],
   more: Record<string, Answer[]> = {},
 ) {
-  const list = { works_while_away: away, keys: [nightly], makes_team_keys: managed.length > 0 }
+  const list = {
+    works_while_away: away,
+    keys: [nightly],
+    makes_team_keys: managed.length > 0,
+    reviewed: [],
+  }
   const standIn = hubStandIn({
     'GET /api/v1/me': [json({ person: { id: 'p1', name: 'Ann' }, form_key: 'key-1' })],
     'GET /api/v1/keys': [json({ ...list, managed })],
@@ -66,6 +71,26 @@ enableAutoUnmount(afterEach)
 afterEach(() => vi.unstubAllGlobals())
 
 describe('keys', () => {
+  it('shows an auditor the keys of others without a way to change them', async () => {
+    const other = { ...nightly, id: 'k9', name: 'Theirs', owner: 'person/p9', owner_name: 'Zoe' }
+    await hub([secret], true, [], {
+      'GET /api/v1/keys': [
+        json({
+          works_while_away: true,
+          keys: [nightly],
+          makes_team_keys: false,
+          managed: [],
+          reviewed: [other],
+        }),
+      ],
+    })
+    const page = await open()
+    expect(page.text()).toContain('Theirs')
+    expect(page.find('button[aria-label="Revoke Nightly"]').exists()).toBe(true)
+    expect(page.find('button[aria-label="Revoke Theirs"]').exists()).toBe(false)
+    expect(page.find('button[aria-label*="Theirs"]').exists()).toBe(false)
+  })
+
   it('shows what a key asks and what it spent', async () => {
     await hub([secret])
     const page = await open()

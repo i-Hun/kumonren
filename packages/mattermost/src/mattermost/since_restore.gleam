@@ -35,10 +35,9 @@ pub fn discord_catch_up(
   token: String,
 ) -> Result(List(catch_up.NotCaughtUp), Failure) {
   use floor_ms <- result.try(restored.floor(database))
-  use channels <- result.map(posts.ask_again(
-    database,
-    surface.conversation(surface.Discord),
-  ))
+  use channels <- result.map(
+    posts.ask_again(ports.Store(database, surface.conversation(surface.Discord))),
+  )
   catch_up.run(database, hosts, token, channels, floor_ms:)
 }
 

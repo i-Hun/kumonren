@@ -4,6 +4,7 @@
 import approvals
 import approvals/database
 import approvals/database/sql
+import approvals/domain
 import audit
 import gleam/dict
 import gleam/list
@@ -21,6 +22,13 @@ pub fn a_repeat_never_moves_the_deadline_test() -> Nil {
   let id = database.fresh("r")
   let turn = database.fresh("t")
   let digest = database.ask(store, id, turn)
+  let assert Ok(action) =
+    domain.action(
+      turn_id: turn,
+      tool: "mail.send",
+      arguments: database.arguments,
+    )
+  assert digest == domain.digest(action)
   let before = deadline(database, id)
   assert database.ask_for(store, id, turn, 604_800)
     == Ok(approvals.Waiting(action_digest: digest))

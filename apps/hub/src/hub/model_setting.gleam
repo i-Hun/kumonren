@@ -93,6 +93,29 @@ fn valid_id(id: String) -> Bool {
   }
 }
 
+/// The models beside the first one, each with the prefix of its settings.
+pub fn others(
+  get: Get,
+  first: String,
+  secrets: List(String),
+) -> Result(List(#(String, Model)), Problem) {
+  use prefixes <- result.try(
+    additional_prefixes(fn(name) { get(name) |> option.unwrap("") }),
+  )
+  list.try_fold(prefixes, [], fn(others, prefix) {
+    use model <- result.try(additional(get, prefix, secrets))
+    let taken = [
+      first,
+      ..list.map(others, fn(other: #(String, Model)) { { other.1 }.model })
+    ]
+    case list.contains(taken, model.model) {
+      True -> Error(Invalid(prefix <> "MODEL"))
+      False -> Ok([#(prefix, model), ..others])
+    }
+  })
+  |> result.map(list.reverse)
+}
+
 /// Only the primary can nominate a spare. Additional model IDs are not names.
 pub fn spare(
   get: Get,

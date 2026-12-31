@@ -81,6 +81,8 @@ pub fn a_team_uses_a_skill_while_it_is_shared_test() -> Nil {
   assert found(store, owner) == [owner]
   assert changes(store, owner)
     == [#(skill_hub.given, "ann"), #(skill_hub.not_given, "bob")]
+  assert change(store, owner, other, skill_hub.given, 2, "ann")
+    == Ok(registry.Done)
 }
 
 pub fn a_shared_skill_shows_only_what_is_in_use_test() -> Nil {

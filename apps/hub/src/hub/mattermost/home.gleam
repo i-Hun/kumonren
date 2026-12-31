@@ -4,7 +4,7 @@
 
 import gleam/int
 import gleam/list
-import gleam/option.{type Option, None, Some}
+import gleam/option.{type Option}
 import gleam/result
 import hub/context.{type Context, type Mattermost}
 import mattermost
@@ -19,8 +19,15 @@ pub fn all(
   context: Context,
   person: String,
 ) -> Result(List(Home), mattermost.Failure) {
+  linked(context.chats, person)
+}
+
+fn linked(
+  chats: List(Mattermost),
+  person: String,
+) -> Result(List(Home), mattermost.Failure) {
   use found <- result.map(
-    list.try_map(context.chats, fn(bot) {
+    list.try_map(chats, fn(bot) {
       use chat <- result.map(mattermost.chat_of(bot.store, person))
       option.map(chat, fn(chat) { #(chat.2, Home(bot, chat.0, chat.1)) })
     }),
@@ -35,9 +42,14 @@ pub fn of(
   context: Context,
   person: String,
 ) -> Result(Option(Home), mattermost.Failure) {
-  use found <- result.map(all(context, person))
-  case found {
-    [first, ..] -> Some(first)
-    [] -> None
-  }
+  among(context.chats, person)
+}
+
+/// As `of`, among these chats.
+pub fn among(
+  chats: List(Mattermost),
+  person: String,
+) -> Result(Option(Home), mattermost.Failure) {
+  use found <- result.map(linked(chats, person))
+  list.first(found) |> option.from_result
 }

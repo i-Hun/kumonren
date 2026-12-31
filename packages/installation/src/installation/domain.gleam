@@ -22,6 +22,13 @@ pub const chat_names = [
   "KUMONREN_TELEGRAM_TOKEN",
 ]
 
+const media_names = [
+  "KUMONREN_SPEECH_URL", "KUMONREN_SPEECH_KEY", "KUMONREN_SPEECH_MODEL",
+  "KUMONREN_SPEECH_VOICE", "KUMONREN_SPEECH_PRICE", "KUMONREN_TRANSCRIPTION_URL",
+  "KUMONREN_TRANSCRIPTION_KEY", "KUMONREN_TRANSCRIPTION_MODEL",
+  "KUMONREN_TRANSCRIPTION_PRICE",
+]
+
 const langfuse_public_key = "KUMONREN_LANGFUSE_PUBLIC_KEY"
 
 const langfuse_secret_key = "KUMONREN_LANGFUSE_SECRET_KEY"
@@ -32,17 +39,18 @@ const langfuse_names = [
 
 const secret_names = [
   "KUMONREN_MODEL_KEY", "KUMONREN_MATTERMOST_TOKEN", "KUMONREN_SLACK_APP_TOKEN",
-  "KUMONREN_SLACK_BOT_TOKEN", "KUMONREN_TELEGRAM_TOKEN", langfuse_public_key,
-  langfuse_secret_key,
+  "KUMONREN_SLACK_BOT_TOKEN", "KUMONREN_TELEGRAM_TOKEN", "KUMONREN_SPEECH_KEY",
+  "KUMONREN_TRANSCRIPTION_KEY", langfuse_public_key, langfuse_secret_key,
 ]
 
 pub fn names() -> List(String) {
-  list.append(model_names, list.append(chat_names, langfuse_names))
+  list.flatten([model_names, chat_names, media_names, langfuse_names])
 }
 
 pub fn allowed(name: String) -> Bool {
   list.contains(model_names, name)
   || list.contains(chat_names, name)
+  || list.contains(media_names, name)
   || list.contains(langfuse_names, name)
 }
 

@@ -10,6 +10,7 @@ import gleam/result
 import pog
 import storage
 import tasks
+import tasks/persistence
 import tasks/postgres as shared
 import tasks/stuck/sql
 
@@ -244,7 +245,7 @@ pub fn noted(
 ) -> Result(Nil, tasks.Refusal) {
   shared.record_facts(
     tx,
-    shared.Recorded(audit.Engine),
+    persistence.Recorded(audit.Engine),
     "task.agent_decision",
     board,
     task,

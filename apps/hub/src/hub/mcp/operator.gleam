@@ -1,9 +1,4 @@
-//// What whoever runs the installation does with MCP servers from the command
-//// line: `server read` and `server list` change nothing. `server reseal` changes
-//// only the secret that keys are sealed with. For `server publish`,
-//// `server on`, `server off`, `server key`, `server key-from-store` and
-//// `server forget-key` a person is named, who needs the right to publish in the scope, and the action log keeps
-//// their id.
+//// Operator MCP management. A server or key write names an authorized person.
 
 import airflow
 import audit
@@ -16,14 +11,15 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
-import hub/browser_reseal
 import hub/company
 import hub/gateway
+import hub/mcp/reviewed
 import hub/mcp/settings
 import hub/provider_reseal
 import hub/record
 import mcp_calls
 import mcp_hub
+import mcp_vault
 import people
 import pog
 import rights
@@ -46,13 +42,13 @@ pub type Command {
 pub type Change {
   PublishServer(file: String)
   SwitchServer(to: mcp_hub.Switch)
+  SwitchReviewed(sha256: String)
   KeepKey(header: String, file: String)
   /// The key stays in the secret store, at this place.
   KeepKeyFromStore(header: String, place: String)
   ForgetKey
 }
 
-/// The arguments are no command. Show `usage`.
 pub type ParseError {
   UnknownCommand(arguments: List(String))
 }
@@ -74,18 +70,16 @@ pub type Failure {
   ServerNotRead(mcp_calls.ServerNotRead)
   FileNotRead(path: String, reason: simplifile.FileError)
   Refused(mcp_hub.CatalogRefusal)
-  /// Why no place in the secret store was kept.
+  ReviewedEnableRefused(mcp_hub.DistributionRefusal)
   PlaceNotKept(reason: String)
 }
 
-/// All commands in one line.
 pub const usage =
-  "server list | server reseal | server read URL [HEADER FILE] | server publish PERSON_ID SCOPE NAME FILE | server on|off PERSON_ID SCOPE NAME | server key PERSON_ID SCOPE NAME HEADER FILE | server key-from-store PERSON_ID SCOPE NAME HEADER PATH#FIELD | server forget-key PERSON_ID SCOPE NAME"
+  "server list | server reseal | server read URL [HEADER FILE] | server publish PERSON_ID SCOPE NAME FILE | server on PERSON_ID SCOPE NAME [--reviewed SHA256] | server off PERSON_ID SCOPE NAME | server key PERSON_ID SCOPE NAME HEADER FILE | server key-from-store PERSON_ID SCOPE NAME HEADER PATH#FIELD | server forget-key PERSON_ID SCOPE NAME"
 
 const hidden_text =
   "the text holds invisible or direction-changing characters. Take them out, or write them as \\uXXXX"
 
-/// The arguments after `server`.
 pub fn parse(arguments: List(String)) -> Result(Command, ParseError) {
   case arguments {
     ["list"] -> Ok(ListServers)
@@ -97,6 +91,13 @@ pub fn parse(arguments: List(String)) -> Result(Command, ParseError) {
       Ok(Change(person, scope, server, PublishServer(file:)))
     ["on", person, scope, server] ->
       Ok(Change(person, scope, server, SwitchServer(to: mcp_hub.on)))
+    ["on", person, scope, server, "--reviewed", sha256] -> {
+      use <- bool.guard(
+        !reviewed.digest(sha256),
+        Error(UnknownCommand(arguments)),
+      )
+      Ok(Change(person, scope, server, SwitchReviewed(sha256:)))
+    }
     ["off", person, scope, server] ->
       Ok(Change(person, scope, server, SwitchServer(to: mcp_hub.off)))
     ["key", person, scope, server, header, file] ->
@@ -142,14 +143,11 @@ pub fn run(
     ResealKeys -> {
       use vault <- result.try(vault() |> result.map_error(NoSecret))
       use keys <- result.try(
-        mcp_hub.rotation.reseal(database, vault, airflows.resealed)
+        mcp_vault.reseal_keys(database, vault, airflows.resealed)
         |> result.map_error(fn(stopped) { NotResealed(stopped.reason) }),
       )
-      {
-        use sites <- result.try(browser_reseal.run(database, vault))
-        use providers <- result.map(provider_reseal.run(database, vault))
-        string.join([keys, sites, providers], "\n")
-      }
+      provider_reseal.with_sites(database, vault)
+      |> result.map(fn(sites) { keys <> "\n" <> sites })
       |> result.map_error(fn(failure) { NotResealed(string.inspect(failure)) })
     }
     ReadServer(url:, key:) -> {
@@ -193,6 +191,10 @@ pub fn run(
             False -> server <> " is off."
           })
           |> result.map_error(Refused)
+        SwitchReviewed(sha256:) ->
+          mcp_hub.distribution.enable(database, scope, server, person, sha256)
+          |> result.replace(server <> " is on.")
+          |> result.map_error(ReviewedEnableRefused)
         KeepKey(header:, file:) -> {
           use keys <- result.try(keys(database, vault))
           use value <- result.try(key_value(file))
@@ -212,7 +214,7 @@ pub fn run(
         }
         KeepKeyFromStore(header:, place:) -> {
           use keys <- result.try(keys(database, vault))
-          mcp_hub.store_keys.keep(
+          mcp_vault.keep_store_key(
             catalog,
             keys,
             scope,
@@ -368,6 +370,7 @@ pub fn failure_to_string(failure: Failure) -> String {
     FileNotRead(path:, reason:) ->
       path <> ": " <> simplifile.describe_error(reason)
     Refused(refusal) -> refusal_to_string(refusal)
+    ReviewedEnableRefused(refusal) -> mcp_hub.distribution.message(refusal)
     PlaceNotKept(reason:) -> reason
   }
 }

@@ -41,6 +41,20 @@ pub fn held(
   option.values(rows)
 }
 
+/// Whether the scope is in the table of scopes, without taking a lock.
+pub fn find_scope(
+  database: pog.Connection,
+  scope: domain.Scope,
+) -> Result(domain.Presence, ports.StoreError) {
+  use found <- result.map(
+    query(sql.find_scope(database, domain.scope_to_text(scope))),
+  )
+  case found.rows {
+    [] -> domain.Missing
+    [_, ..] -> domain.Exists
+  }
+}
+
 /// The role of a stored row, none when it was taken away.
 pub fn held_in(
   scope: String,
@@ -80,6 +94,14 @@ pub fn lock(
     True -> domain.Exists
     False -> domain.Missing
   }
+}
+
+pub fn try_hold_roles(
+  transaction: pog.Connection,
+) -> Result(Bool, storage.Failure) {
+  sql.try_hold_roles(transaction)
+  |> result.map(fn(found) { found.rows != [] })
+  |> result.map_error(storage.failure)
 }
 
 /// The conversations of a team and the personal ones have separate names.

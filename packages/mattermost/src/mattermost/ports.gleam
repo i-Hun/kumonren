@@ -1,5 +1,4 @@
-//// What the module needs from outside: a store of codes, links and posts, one
-//// for each chat.
+//// Shared types for the database of the chat bot.
 
 import gleam/option.{type Option}
 
@@ -56,45 +55,8 @@ pub type Card {
   Card(approval_id: String, action_digest: String)
 }
 
-/// Links, posts, cursors and the lease of a pass. Of a link code it gets only the digest.
-pub type Store {
-  Store(
-    /// Person, digest of the code and its life in seconds.
-    add_code: fn(String, String, Int) -> Result(Nil, Failure),
-    /// Digest of a code and account; the person that is linked now.
-    link: fn(String, String) -> Result(Option(String), Failure),
-    person_of: fn(String) -> Result(Option(String), Failure),
-    unlink: fn(String) -> Result(Nil, Failure),
-    is_handled: fn(String) -> Result(Bool, Failure),
-    /// Post, channel and account.
-    handled: fn(String, String, String) -> Result(Nil, Failure),
-    accepted: fn(Message) -> Result(Nil, Failure),
-    /// Session, the sequence that opened a turn and those that it took in
-    /// earlier: whether a post among them brings its answer.
-    brought: fn(String, Int, List(Int)) -> Result(Bool, Failure),
-    pending: fn() -> Result(List(Message), Failure),
-    /// Account, channel and the beginning of an approval id.
-    cards: fn(String, String, String) -> Result(List(Message), Failure),
-    done: fn(String) -> Result(Nil, Failure),
-    /// Post, approval id and action digest.
-    card_sent: fn(String, String, String) -> Result(Nil, Failure),
-    /// How many messages of the result of a post went to the chat.
-    sent_parts: fn(String) -> Result(Int, Failure),
-    part_sent: fn(String, Int) -> Result(Nil, Failure),
-    cursor: fn(String) -> Result(Int, Failure),
-    move_cursor: fn(String, Int) -> Result(Nil, Failure),
-    /// The floor of a restore, 0 without one.
-    floor: fn() -> Result(Int, Failure),
-    /// Channel, reason and its last post. `True` when the reason is new.
-    hold: fn(String, Reason, Int) -> Result(Held, Failure),
-    held: fn(String) -> Result(Option(Hold), Failure),
-    release: fn(String) -> Result(Nil, Failure),
-    /// Holder and lease in milliseconds; `False` while another one has it.
-    take_pass: fn(String, Int) -> Result(Bool, Failure),
-    /// Renews it; `False` when another one has had it since.
-    keep_pass: fn(String, Int) -> Result(Bool, Failure),
-    leave_pass: fn(String) -> Result(Nil, Failure),
-    /// Account and direct channel of a person, and when they last wrote there.
-    chat_of: fn(String) -> Result(Option(#(String, String, Int)), Failure),
-  )
+/// The database, and the chat whose rows are meant: the ids of one mean nothing
+/// on another.
+pub type Store(connection) {
+  Store(database: connection, surface: String)
 }

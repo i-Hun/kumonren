@@ -8,12 +8,12 @@ import gleam/result
 import pog
 import storage
 import usage/domain
-import usage/ports
+import usage/store
 
 /// The error of the driver as one of this module.
 pub fn query(
   result: Result(value, pog.QueryError),
-) -> Result(value, ports.StoreError) {
+) -> Result(value, store.StoreError) {
   result.map_error(result, fn(error) { store_error(storage.failure(error)) })
 }
 
@@ -21,29 +21,29 @@ pub fn query(
 pub fn one(
   result: Result(pog.Returned(row), pog.QueryError),
   read: fn(row) -> value,
-) -> Result(value, ports.StoreError) {
+) -> Result(value, store.StoreError) {
   use returned <- result.try(query(result))
   case returned.rows {
     [row] -> Ok(read(row))
-    _ -> Error(ports.StoreDefect(detail: "expected exactly one row"))
+    _ -> Error(store.StoreDefect(detail: "expected exactly one row"))
   }
 }
 
 /// A constraint is a defect here, unless the slice looked at it before.
-pub fn store_error(failure: storage.Failure) -> ports.StoreError {
+pub fn store_error(failure: storage.Failure) -> store.StoreError {
   case failure {
-    storage.Unavailable -> ports.StoreUnavailable
+    storage.Unavailable -> store.StoreUnavailable
     storage.Constraint(name:) ->
-      ports.StoreDefect(detail: "constraint " <> name)
-    storage.Defect(detail:) -> ports.StoreDefect(detail:)
+      store.StoreDefect(detail: "constraint " <> name)
+    storage.Defect(detail:) -> store.StoreDefect(detail:)
   }
 }
 
 /// The reservation state stored in the row. An unknown text is a defect.
-pub fn state(text: String) -> Result(domain.State, ports.StoreError) {
+pub fn state(text: String) -> Result(domain.State, store.StoreError) {
   domain.state_from_text(text)
   |> result.map_error(fn(_) {
-    ports.StoreDefect(detail: "unknown reservation state")
+    store.StoreDefect(detail: "unknown reservation state")
   })
 }
 
@@ -54,7 +54,7 @@ pub fn record_audit(
   turn_id: String,
   kind: String,
   facts: Dict(String, audit.Fact),
-) -> Result(Nil, ports.StoreError) {
+) -> Result(Nil, store.StoreError) {
   audit.record(
     transaction,
     audit.Event(turn_id: turn_id, kind: kind, facts: facts),
@@ -68,7 +68,7 @@ pub fn record_late_audit(
   turn_id: String,
   kind: String,
   facts: Dict(String, audit.Fact),
-) -> Result(Nil, ports.StoreError) {
+) -> Result(Nil, store.StoreError) {
   audit.record_late(transaction, audit.Event(turn_id:, kind:, facts:))
   |> result.map_error(store_error)
 }
@@ -79,7 +79,7 @@ pub fn record_action(
   name: String,
   target: String,
   facts: Dict(String, audit.Fact),
-) -> Result(Nil, ports.StoreError) {
+) -> Result(Nil, store.StoreError) {
   audit.record_action(
     transaction,
     audit.Action(
