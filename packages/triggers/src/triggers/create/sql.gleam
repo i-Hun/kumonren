@@ -32,6 +32,7 @@ pub fn add_trigger(
   arg_16: List(String),
   arg_17: String,
   arg_18: Bool,
+  arg_19: String,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
@@ -39,14 +40,14 @@ pub fn add_trigger(
 insert into triggers.trigger (
   id, person_id, team, name, prompt, conversation, cron, zone, next_at, next_wall,
   check_kind, check_header, salt, script, only_field, only_values, report,
-  paused, definition_version
+  paused, definition_version, destination
 )
 values (
   $1, $2, nullif($3, ''), $4, $5, nullif($6, ''), nullif($7, ''),
   nullif($8, ''), to_timestamp(nullif($9::bigint, 0)), nullif($10::bigint, 0),
   nullif($11, ''), nullif($12, ''), nullif($13, ''), nullif($14, ''),
   nullif($15, ''), nullif($16::text[], '{}'), $17, $18::boolean,
-  case when $18 then 1 end
+  case when $18 then 1 end, nullif($19, '')
 )
 on conflict (id) do nothing;
 "
@@ -69,6 +70,7 @@ on conflict (id) do nothing;
   |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_16))
   |> pog.parameter(pog.text(arg_17))
   |> pog.parameter(pog.bool(arg_18))
+  |> pog.parameter(pog.text(arg_19))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

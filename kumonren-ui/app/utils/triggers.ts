@@ -48,6 +48,7 @@ export function noteText(note: string): string {
 
 /** Where its results go besides the conversation; nothing when they stay there. */
 export function reportText(trigger: Trigger): string {
+  if (trigger.destination) return t('admin.threadResults')
   if (trigger.report === 'chat') return t('admin.resultsChat')
   if (trigger.report === 'chat_if_news') return t('admin.resultsNews')
   return ''
@@ -69,6 +70,14 @@ function deliveryNote(note: string): string {
       return t('admin.messageCancelled')
     case 'taken_back':
       return t('admin.takenBack')
+    case 'destination_denied':
+      return t('admin.threadDenied')
+    case 'turn_failed':
+      return t('admin.turnFailed')
+    case 'turn_stopped':
+      return t('admin.turnStopped')
+    case 'files_not_sent':
+      return t('admin.filesNotSent')
     default:
       return note
   }

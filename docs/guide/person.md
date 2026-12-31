@@ -71,9 +71,11 @@ Large work may become a project, which waits on **My board** for **Start plan** 
 
 Under **Teams**, [create tasks](task-evidence.md) and choose [who checks results](result-check.md). Only leads set the board model. Direct, stop or continue executors from split-work cards.
 
+Team threads allowed at `/app/mattermost` can receive schedule and card results.
+
 ## Spend
 
-**Spend** (`/app/spend`) shows estimated costs by conversation, model, day or month and exports them as CSV. Choose all time or a recent span. Estimates use token counts and your company's prices. Leads also see their team. Daily or monthly limits reset in UTC. At 80% of a limit, the menu and start page warn you.
+**Spend** (`/app/spend`) estimates costs from token counts and company prices, by conversation, model, day or month, for any span, with CSV export. Leads see their team. Daily or monthly limits reset in UTC. At 80% of a limit, the menu and start page warn you.
 
 Choose a team under **Spend** to compare **Task outcomes**. Leads and administrators can compare two closed UTC months. Choose an earlier baseline from before adoption yourself. Reads are logged. The comparison shows neither individual performance nor what caused a change.
 

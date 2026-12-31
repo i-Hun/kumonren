@@ -55,6 +55,26 @@ where d.post_id = p.post_id
   |> pog.execute(db)
 }
 
+/// The destination stays for its team; only who added it is forgotten.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn erase_destination_author(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- The destination stays for its team; only who added it is forgotten.
+update mattermost.destination set added_by = '' where added_by = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// Runs the `erase_pushed_mentions_of_person` query
 /// defined in `./src/mattermost/erase/sql/erase_pushed_mentions_of_person.sql`.
 ///

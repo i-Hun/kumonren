@@ -2,6 +2,7 @@
 
 import egress
 import gleam/json.{type Json}
+import gleam/list
 import gleam/option.{type Option}
 import gleam/result
 import gleam/string
@@ -16,6 +17,8 @@ pub type Allowance {
     hosts: Option(List(String)),
     image: Option(String),
     size: Option(String),
+    /// Scope and name of the written agent and all its leads.
+    agents: List(#(String, String)),
   )
 }
 
@@ -54,6 +57,7 @@ pub fn of_authority(
     hosts,
     option.then(agent, fn(agent) { agent.image }),
     option.then(agent, fn(agent) { agent.size }),
+    list.map(authority.agents, fn(address) { #(address.scope, address.name) }),
   )
 }
 

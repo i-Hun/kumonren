@@ -80,6 +80,17 @@ fn serve_with(
   process.send_abnormal_exit(server.pid, "done")
 }
 
+/// The address of a thread is for the post: an upload takes the channel alone.
+pub fn a_file_for_a_thread_is_uploaded_to_its_channel_test() -> Nil {
+  let seen = process.new_subject()
+  use url <- serve(seen)
+  let api = mattermost.http(url, "bot-token")
+  assert api.upload(rooms.address("c1", "root"), "a.csv", <<"1":utf8>>)
+    == Ok(mattermost.Stored("f2"))
+  let assert Ok(sent) = process.receive(seen, 5000)
+  assert string.contains(sent, "channel_id=c1&filename=a.csv")
+}
+
 pub fn the_client_speaks_the_api_of_mattermost_test() -> Nil {
   let seen = process.new_subject()
   use url <- serve(seen)

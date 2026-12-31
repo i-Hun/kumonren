@@ -2,6 +2,7 @@
 import { t } from '~/utils/i18n'
 import type { paths } from '~/types/api'
 import { mayRepeat, type Outcome } from '~/utils/outcome'
+import { destinationText, type ThreadDestination } from '~/utils/threadDestinations'
 
 type Body = paths['/api/v1/triggers']['post']['requestBody']['content']['application/json']
 
@@ -35,6 +36,11 @@ const conversation = ref(fresh)
 const script = ref('')
 const report = ref<'kept' | 'chat' | 'chat_if_news'>('kept')
 const lost = ref(false)
+/** A select has no empty value, so this stands for no thread. No thread has this id. */
+const noThread = ' - '
+const thread = ref(noThread)
+const threads = shallowRef<ThreadDestination[]>([])
+const posting = computed(() => thread.value !== noThread)
 
 const kinds = computed<{ value: typeof kind.value; label: string }[]>(() => [
   { value: 'once', label: t('admin.once') },
@@ -46,11 +52,18 @@ const checks = computed<{ value: typeof check.value; label: string }[]>(() => [
   { value: 'signed', label: t('admin.signed') },
   { value: 'token', label: t('admin.token') },
 ])
-const reports = computed<{ value: typeof report.value; label: string }[]>(() => [
-  { value: 'kept', label: t('admin.kept') },
-  { value: 'chat', label: t('admin.reportChat') },
-  { value: 'chat_if_news', label: t('admin.reportNews') },
-])
+const reports = computed<{ value: typeof report.value; label: string }[]>(() =>
+  posting.value
+    ? [
+        { value: 'chat', label: t('admin.threadAll') },
+        { value: 'chat_if_news', label: t('admin.threadNews') },
+      ]
+    : [
+        { value: 'kept', label: t('admin.kept') },
+        { value: 'chat', label: t('admin.reportChat') },
+        { value: 'chat_if_news', label: t('admin.reportNews') },
+      ],
+)
 const teams = computed(() => [
   { label: t('admin.personal'), value: personal },
   ...(agents?.value?.teams ?? []).map((one) => ({
@@ -68,6 +81,28 @@ const places = computed(() => [
     .map((entry) => ({ label: entry.title, value: entry.name })),
 ])
 watch(selectedTeam, () => (conversation.value = fresh))
+watch(thread, () => {
+  if (posting.value && report.value === 'kept') report.value = 'chat'
+})
+
+const threadChoices = computed(() => [
+  { label: t('admin.threadNotPost'), value: noThread },
+  ...threads.value.map((one) => ({ label: destinationText(one), value: one.id })),
+])
+
+async function loadThreads() {
+  const team = chosenTeam.value
+  thread.value = noThread
+  threads.value = []
+  if (!team) return
+  const read = await outcome(
+    api.GET('/api/v1/thread-destinations', { params: { query: { team } } }),
+  )
+  // A later choice of the team has a newer answer.
+  if (read.ok && team === chosenTeam.value) threads.value = read.data.destinations
+}
+watch(chosenTeam, loadThreads)
+useWhenSignedIn(loadThreads)
 
 const needsHeader = computed(() => kind.value === 'event' && check.value !== 'standard')
 /** The values that the person wrote, between commas. */
@@ -98,7 +133,8 @@ function body(): Body {
     name: name.value.trim(),
     prompt: prompt.value,
     team: chosenTeam.value,
-    conversation: conversation.value === fresh ? null : conversation.value,
+    conversation: posting.value || conversation.value === fresh ? null : conversation.value,
+    ...(posting.value && { destination: thread.value }),
     script: script.value.trim() === '' ? null : script.value,
     ...(report.value !== 'kept' && { report: report.value }),
     // The field holds the time of the clock here.
@@ -191,7 +227,19 @@ async function create() {
           class="w-full"
         />
       </UFormField>
-      <UFormField :label="t('admin.conversation')">
+      <UFormField
+        v-if="threads.length"
+        :label="t('admin.threadPost')"
+        :help="posting ? t('admin.threadPostHint') : undefined"
+      >
+        <USelect
+          v-model="thread"
+          :items="threadChoices"
+          :aria-label="t('admin.threadPost')"
+          class="w-full"
+        />
+      </UFormField>
+      <UFormField v-if="!posting" :label="t('admin.conversation')">
         <USelect
           v-model="conversation"
           :items="places"
@@ -199,7 +247,7 @@ async function create() {
           class="w-full"
         />
       </UFormField>
-      <UFormField :label="t('admin.result')" :help="t('admin.reportHint')">
+      <UFormField :label="t('admin.result')" :help="posting ? undefined : t('admin.reportHint')">
         <USelect v-model="report" :items="reports" :aria-label="t('admin.result')" class="w-full" />
       </UFormField>
       <UFormField :label="t('admin.firstCommand')" :help="t('admin.firstHint')">

@@ -35,7 +35,10 @@ select
   coalesce(t.conversation, '') as conversation,
   coalesce(l.event, '') as event,
   coalesce(t.script, '') as script,
-  case when l.slot < 0 then 'kept' else t.report end as report,
+  -- A run started by hand stays in its conversation, unless the schedule is
+  -- for a thread: that was asked for.
+  case when l.slot < 0 and t.destination is null then 'kept' else t.report end as report,
+  coalesce(t.destination, '') as destination,
   coalesce(c.session_id, '') as loop_session_id
 from looked l
 join triggers.trigger t on t.id = l.trigger_id
