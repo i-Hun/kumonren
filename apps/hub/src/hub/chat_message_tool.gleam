@@ -198,7 +198,15 @@ fn freely(
     }
     Ok(outside) -> {
       let decided = fn(tx) {
-        unasked.record_call(tx, governed, Message, call, person:, outside:)
+        unasked.record_call(
+          context,
+          tx,
+          governed,
+          Message,
+          call,
+          person:,
+          outside:,
+        )
         |> result.replace_error(mcp_calls.TryAgain)
       }
       use <- send_text.unasked(

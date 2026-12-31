@@ -77,6 +77,8 @@ pub fn listed_fields(
     #("id", json.string(person.id)),
     #("name", json.string(person.name)),
     #("subject", json.string(person.subject)),
+    // The same name or subject at another provider is somebody else.
+    #("issuer", json.string(person.issuer)),
     #("access", json.string(access)),
     #("administrator", json.bool(role == Some(rights.Lead))),
     #("operator", json.bool(role == Some(rights.Operator))),

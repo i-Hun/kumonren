@@ -1,7 +1,10 @@
 //// The adapter of a company provider: OpenID Connect through `oidcc`.
 
 import ffi
+import gleam/bit_array
+import gleam/crypto
 import gleam/dict.{type Dict}
+import gleam/erlang/process
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/otp/actor
@@ -18,26 +21,75 @@ const request_ms = 10_000
 /// Two computers never agree on the second.
 const clock_skew_seconds = 10
 
-/// The process that keeps the settings and keys of the provider. It becomes an
-/// atom, so the name is fixed: one provider for an installation.
-const worker = "kumonren_people_provider"
+/// The process that keeps the settings and keys of a provider.
+pub type Worker {
+  /// `supervised` starts it: the provider of the environment.
+  Supervised
+  /// Started by the first question. When it dies, the next one starts it again.
+  OnDemand
+}
+
+/// It becomes an atom, so only an administrator makes new ones: one for each
+/// issuer.
+fn worker_name(worker: Worker, issuer: String) -> String {
+  case worker {
+    Supervised -> "kumonren_people_provider"
+    OnDemand ->
+      "kumonren_people_provider_"
+      <> {
+        crypto.hash(crypto.Sha256, <<issuer:utf8>>)
+        |> bit_array.base16_encode
+      }
+  }
+}
 
 /// Starts without the provider and loads its settings in the background.
 pub fn supervised(issuer: String) -> ChildSpecification(Nil) {
   use <- supervision.worker
-  ffi.oidc_start(worker, issuer, request_ms, clock_skew_seconds)
+  start(Supervised, issuer)
   |> result.map(fn(pid) { actor.Started(pid:, data: Nil) })
   |> result.map_error(fn(failure) {
     actor.InitFailed(ffi.oidc_start_failure_to_string(failure))
   })
 }
 
-/// Asks with the settings that the process of `supervised` keeps. Until they are
+fn start(
+  worker: Worker,
+  issuer: String,
+) -> Result(process.Pid, ffi.OidcStartFailure) {
+  let name = worker_name(worker, issuer)
+  ffi.oidc_start(name, issuer, request_ms, clock_skew_seconds)
+}
+
+/// The process lives with the one that started it, which has to outlast the
+/// request. A second start of the same name does nothing.
+fn started(worker: Worker, issuer: String) -> Nil {
+  case worker {
+    Supervised -> Nil
+    OnDemand -> {
+      let done = process.new_subject()
+      process.spawn_unlinked(fn() {
+        let started = start(worker, issuer)
+        process.send(done, Nil)
+        case started {
+          Ok(_) -> process.sleep_forever()
+          Error(_) -> Nil
+        }
+      })
+      // Without an answer the question that follows fails by itself.
+      let _ = process.receive(done, within: request_ms)
+      Nil
+    }
+  }
+}
+
+/// Asks with the settings that the process of `worker` keeps. Until they are
 /// there every call is `Unanswered`. `redirect_uri` is where the provider sends
 /// the browser back. `scopes` are in addition to `openid` and `profile`,
 /// `params` go with every request of a browser, `grant_secret` seals the
 /// background grants. Only a token with `required_claim` counts.
 pub fn provider(
+  worker worker: Worker,
   issuer issuer: String,
   client_id client_id: String,
   client_secret client_secret: String,
@@ -46,12 +98,12 @@ pub fn provider(
   params params: List(#(String, String)),
   required_claim required_claim: Option(#(String, String)),
   grant_secret grant_secret: String,
-  claim claim: String,
-  seen seen: fn(Option(String), String) -> Result(Nil, error),
+  seen seen: fn(fn(String) -> Option(String), String) -> Result(Nil, error),
 ) -> ports.Provider {
-  let client =
+  let client = fn() {
+    started(worker, issuer)
     ffi.oidc_client(
-      worker,
+      worker_name(worker, issuer),
       client_id,
       client_secret,
       redirect_uri,
@@ -60,10 +112,11 @@ pub fn provider(
       ports.Untrusted,
       ports.Unanswered,
     )
+  }
   let scopes = list.unique(["openid", "profile", ..scopes])
   let url = fn(attempt, scopes, others) {
     ffi.oidc_sign_in_url(
-      client,
+      client(),
       scopes,
       attempt.state(attempt),
       attempt.nonce(attempt),
@@ -74,7 +127,7 @@ pub fn provider(
   let said = fn(claims, subject, verified_email, refresh_token) {
     use Nil <- result.try(admitted(claims, required_claim))
     // Before the person is written: what is learnt here may shut them out.
-    let recorded = seen(directory_key(claims, claim, subject), subject)
+    let recorded = seen(directory_key(claims, _, subject), subject)
     use Nil <- result.map(
       recorded |> result.replace_error(ports.Unanswered("sign-in not recorded")),
     )
@@ -91,7 +144,7 @@ pub fn provider(
     vault: vault.vault(grant_secret),
     sign_in_url: fn(attempt) { url(attempt, scopes, params) },
     grant_url: fn(attempt, silent) {
-      use supported <- result.try(ffi.oidc_scopes_supported(client))
+      use supported <- result.try(ffi.oidc_scopes_supported(client()))
       url(
         attempt,
         grant_scopes(scopes, supported),
@@ -100,7 +153,7 @@ pub fn provider(
     },
     exchange: fn(code, attempt) {
       ffi.oidc_exchange(
-        client,
+        client(),
         code,
         attempt.nonce(attempt),
         attempt.verifier(attempt),
@@ -115,11 +168,12 @@ pub fn provider(
       })
     },
     refresh: fn(refresh_token, subject) {
-      ffi.oidc_refresh(client, refresh_token, subject)
+      ffi.oidc_refresh(client(), refresh_token, subject)
       |> result.try(fn(token) {
         said(token.claims, token.subject, None, token.refresh_token)
       })
     },
+    elsewhere: alone,
   )
 }
 
@@ -205,7 +259,12 @@ pub fn custom(
     },
     exchange: fn(code, attempt) { exchange(code, attempt) |> answer },
     refresh: fn(token, subject) { refresh(token, subject) |> answer },
+    elsewhere: alone,
   )
+}
+
+fn alone(_issuer: String) -> Result(Option(ports.Provider), ports.StoreError) {
+  Ok(None)
 }
 
 /// The error that the browser brought back instead of a code. Anybody can write

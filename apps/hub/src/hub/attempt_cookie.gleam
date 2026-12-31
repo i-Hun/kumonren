@@ -22,11 +22,18 @@ pub type Errand {
   ForGrant(silent: Bool)
 }
 
-/// Sends the browser to the provider with a new attempt.
+/// What a browser left with: for what, to which provider and the attempt.
+pub type Kept {
+  Kept(errand: Errand, at: String, attempt: String)
+}
+
+/// Sends the browser to the provider with a new attempt. `at` is the name of the
+/// provider, empty for the one of the environment.
 pub fn lead_away(
   request: Request,
   errand: Errand,
-  address_of: fn(people.Attempt) -> Result(String, people.Refusal),
+  at provider: String,
+  to address_of: fn(people.Attempt) -> Result(String, people.Refusal),
 ) -> Result(Response, people.Refusal) {
   let attempt = people.new_attempt()
   use address <- result.map(address_of(attempt))
@@ -37,6 +44,10 @@ pub fn lead_away(
     ForGrant(silent: True) -> "grant:app:"
     ForGrant(silent: False) -> "grant:away:"
   }
+  let mark = case provider {
+    "" -> mark
+    _ -> "at:" <> provider <> ":" <> mark
+  }
   let seconds = people.attempt_seconds
   let value = stamp(mark <> people.attempt_to_text(attempt), seconds)
   wisp.redirect(address)
@@ -44,10 +55,19 @@ pub fn lead_away(
 }
 
 /// What this browser left with. An absent or invalid attempt gives no session.
-pub fn kept(request: Request, context: Context) -> Option(#(Errand, String)) {
+pub fn kept(request: Request, context: Context) -> Option(Kept) {
   use value <- option.then(
     cookies.signed(request, context, name) |> option.then(unstamp),
   )
+  let #(at, value) = case value {
+    "at:" <> rest -> string.split_once(rest, ":") |> result.unwrap(#("", ""))
+    _ -> #("", value)
+  }
+  use #(errand, attempt) <- option.map(errand_of(value))
+  Kept(errand:, at:, attempt:)
+}
+
+fn errand_of(value: String) -> Option(#(Errand, String)) {
   case value {
     "app:" <> rest -> Some(#(ForSession, rest))
     "terminal:" <> rest -> Some(#(ForTerminal(None), rest))

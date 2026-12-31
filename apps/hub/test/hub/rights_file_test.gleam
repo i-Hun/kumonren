@@ -1,13 +1,17 @@
 //// What a rights file keeps of quarantines and of withdrawals from wiki pages.
 
 import agent_fence
+import autonomy_ceiling
 import autonomy_store
+import gleam/dict
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/set
 import gleam/string
 import hub/agent_support
 import hub/company_people
 import hub/operator.{Restored, RightsNow}
+import hub/restore_limits
 import hub/rights_file.{Newer}
 import hub/support
 import hub/written_agent
@@ -418,4 +422,44 @@ pub fn a_refused_file_leaves_the_roles_as_they_were_test() -> Nil {
   assert rights.current_roles(database) == Ok(before)
   let assert Ok(Nil) = simplifile.delete(file)
   Nil
+}
+
+/// The strictest limit wins, and a newer hub does not lose one that the backup
+/// did not have yet.
+pub fn a_restore_keeps_the_newer_limits_of_teams_and_cards_test() -> Nil {
+  use database <- support.with_database
+  let team = "team/" <> support.fresh("limits")
+  let person = support.fresh("limits")
+  let put = fn(board, task, level) {
+    use tx <- storage.transaction(database, fn(failure) { failure })
+    autonomy_ceiling.set(tx, board:, task:, level:)
+  }
+  let assert Ok(_) = put(team, None, person_autonomy.ReversibleOnly)
+  let assert Ok(_) = put(team, Some("card"), person_autonomy.ReadOnly)
+  let assert Ok(_) = put("person/" <> person, None, person_autonomy.ReadOnly)
+  let assert Ok(lines) = restore_limits.lines(database, set.new())
+  let newer =
+    list.filter(lines, fn(line) {
+      list.contains(line, team) || list.contains(line, "person/" <> person)
+    })
+    |> list.fold(dict.new(), fn(limits, line) {
+      let assert ["autonomy-limit", ..limit] = line
+      let assert Ok(limits) = restore_limits.read(limits, limit)
+      assert restore_limits.read(limits, limit)
+        == Error(person_autonomy.UnknownLevel)
+      limits
+    })
+  assert dict.size(newer) == 3
+  // The backup had another limit of the team and none of the others.
+  let assert Ok(_) = put(team, None, person_autonomy.ReadOnly)
+  let assert Ok(_) = put(team, Some("card"), person_autonomy.Unlimited)
+  let assert Ok(_) = put("person/" <> person, None, person_autonomy.Unlimited)
+  let assert Ok(Nil) =
+    restore_limits.reconcile(database, newer, set.from_list([person]))
+  let assert Ok(limits) = autonomy_ceiling.of_board(database, team)
+  assert limits.board == person_autonomy.ReadOnly
+  assert autonomy_ceiling.of_task(limits, "card") == person_autonomy.ReadOnly
+  let assert Ok(limits) =
+    autonomy_ceiling.of_board(database, "person/" <> person)
+  assert autonomy_ceiling.none(limits)
 }

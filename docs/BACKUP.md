@@ -55,15 +55,6 @@ deploy/backup/restore.sh /srv/kumonren-backups/20270115T101500Z \
 
 Restore checks the backup, loads, migrates and secures the database, restores objects and disks, then starts services. On failure remove the incomplete installation and retry with a clean destination.
 
-Kubernetes restores one hub with Helm `--wait` (explicit zero stays zero). To return to HA, reapply the original values **without `--wait`**:
-
-```sh
-helm upgrade "$KUMONREN_RELEASE" deploy/helm/kumonren --kube-context "$KUMONREN_CONTEXT" \
-  --namespace "$KUMONREN_NAMESPACE" --reset-values --values "$KUMONREN_VALUES"
-```
-
-Verify [one Ready leader behind the Service and running, unready standbys](guide/install.md#in-kubernetes).
-
 ## What a restore ends
 
 - Browser sessions, company sign-ins and background grants.

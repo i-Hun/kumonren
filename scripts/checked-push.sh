@@ -110,6 +110,8 @@ quiet_git worktree add --quiet --detach "$tree" "$sha" >/dev/null ||
     python3 scripts/test_ci_select.py &&
     python3 scripts/test_tool_versions.py &&
     python3 scripts/test_check_public_history.py &&
+    python3 -B scripts/test_cli_bundle.py &&
+    python3 -B scripts/test_compose_secrets.py &&
     python3 scripts/check_code.py &&
     python3 scripts/link_check.py
 )

@@ -68,6 +68,7 @@ pub fn provider(
       process.send(asked, token)
       refresh()
     },
+    elsewhere: fn(_) { Ok(None) },
   )
 }
 
@@ -113,7 +114,15 @@ pub fn give(
 ) -> Result(Nil, people.Refusal) {
   let attempt = people.new_attempt()
   let state = attempt.state(attempt)
-  away.keep_grant(store, Some(provider), person_id, attempt, state, "code")
+  use keep <- away.keep_grant(
+    store,
+    Some(provider),
+    person_id,
+    attempt,
+    state,
+    "code",
+  )
+  keep(store)
 }
 
 /// As if the provider had vouched for the person so many seconds ago.

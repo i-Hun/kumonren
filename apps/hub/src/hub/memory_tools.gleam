@@ -310,6 +310,7 @@ fn complete(
     Inline(..), False -> Ok(Nil)
     Inline(governed, outside), True ->
       unasked.record_call(
+        context,
         context.database,
         governed,
         person_autonomy.Mem,

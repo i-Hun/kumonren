@@ -14,6 +14,7 @@ import gleam/result
 import gleam/string
 import hub/approval_target
 import hub/autonomy_api
+import hub/ceiling
 import hub/claimed_meter
 import hub/context.{type Context}
 import hub/group_review.{type Coverage, Coverage}
@@ -91,6 +92,10 @@ pub fn automatic(
       )
       use governed <- result.try(
         locked_policy(context, tx, grant.session_id)
+        |> result.replace_error(approvals.TryAgain),
+      )
+      use context <- result.try(
+        ceiling.held(context, tx, grant.session_id)
         |> result.replace_error(approvals.TryAgain),
       )
       let level = autonomy_api.level(context)

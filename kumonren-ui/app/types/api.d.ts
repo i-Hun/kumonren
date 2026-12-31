@@ -1759,6 +1759,8 @@ export interface paths {
                         "application/json": {
                             machines: {
                                 id: string;
+                                /** @description What the person called it. Empty if nothing. */
+                                name: string;
                             }[];
                         };
                     };
@@ -1781,7 +1783,10 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": {
+                        /** @description What to call it in the list. It may be left out. */
+                        name?: string;
+                    };
                 };
             };
             responses: {
@@ -1875,7 +1880,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Select an own machine for an existing private conversation with the personal agent. Each command still requires local approval. */
+        /** Select an own machine for an existing private conversation with the personal agent. The settings of the person and the policy of the machine decide whether a command waits for approval. */
         put: {
             parameters: {
                 query?: never;
@@ -2013,7 +2018,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Answer once within 120 seconds of delivery. Stop on any error; never retry the command or the report. */
+        /** Answer once within 120 seconds of delivery. After 409 poll again; stop on any other error. Never retry the command or the report. */
         post: {
             parameters: {
                 query?: never;
@@ -2041,6 +2046,18 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["MachineDenied"];
+                /** @description stale_delivery: the credential is valid, but the delivery takes no answer any more. The turn was stopped, the delivery expired or it already has an answer. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "stale_delivery";
+                        };
+                    };
+                };
                 413: components["responses"]["TooLarge"];
                 415: components["responses"]["UnsupportedType"];
                 422: components["responses"]["InvalidMachineBody"];
@@ -2152,9 +2169,18 @@ export interface paths {
                             path: string;
                             /** @description For a program in a terminal. After the same sign-in the browser gets no cookie: it shows the value of a session cookie once, and the person pastes it into the program, which sends it in the cookie __Host-kumonren. Such a session is that of a browser: it has a form key (GET /api/v1/me) and ends in the same way. */
                             terminal_path: string;
+                            /** @description Other providers of the company, when there are any. */
+                            others?: {
+                                /** @description The text of the button. */
+                                label: string;
+                                path: string;
+                                terminal_path: string;
+                            }[];
                         };
                     };
                 };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
             };
         };
         put?: never;
@@ -10274,6 +10300,7 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            autonomy: components["schemas"]["CardLimits"];
                             /** @description The autonomy of the conversation that holds for the card; null where it follows the settings of the person. */
                             rule: {
                                 /** @enum {string} */
@@ -10338,6 +10365,97 @@ export interface paths {
             };
         };
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/board/{task}/autonomy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set the limit of a personal card, in the browser of its owner. It holds at once, and for the cards that its run makes. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    task: components["parameters"]["TaskId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /**
+                         * @description Null takes the limit away.
+                         * @enum {string|null}
+                         */
+                        level: "reversible" | "read" | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Stored. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description browser_only, invalid_form_key */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "browser_only" | "invalid_form_key";
+                        };
+                    };
+                };
+                /** @description unknown_task */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_task";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body, invalid_task_id */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "invalid_task_id";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
         post?: never;
         delete?: never;
         options?: never;
@@ -12495,6 +12613,241 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{team}/autonomy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The limit of a team on what its agents do without a person, below the one of the installation. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
+                    team: components["parameters"]["Team"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The limits. The strictest holds. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            installation: "full" | "reversible" | "read";
+                            /**
+                             * @description Null for no limit of the team.
+                             * @enum {string|null}
+                             */
+                            team: "reversible" | "read" | null;
+                            /** @enum {string} */
+                            effective: "full" | "reversible" | "read";
+                            /** @description The caller leads the team. */
+                            may_edit: boolean;
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description unknown_session */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_session";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        /** Set the limit of a team, as its lead in a browser. It holds at once, also for work that is queued or running. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
+                    team: components["parameters"]["Team"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /**
+                         * @description Null takes the limit away.
+                         * @enum {string|null}
+                         */
+                        level: "reversible" | "read" | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Stored. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description browser_only, forbidden, invalid_form_key */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "browser_only" | "forbidden" | "invalid_form_key";
+                        };
+                    };
+                };
+                /** @description unknown_session */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_session";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{team}/board/{task}/autonomy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set the limit of a card of a team, in the browser of a member. It never widens the one of the team. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
+                    team: components["parameters"]["Team"];
+                    task: components["parameters"]["TaskId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /**
+                         * @description Null takes the limit away.
+                         * @enum {string|null}
+                         */
+                        level: "reversible" | "read" | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Stored. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description browser_only, invalid_form_key */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "browser_only" | "invalid_form_key";
+                        };
+                    };
+                };
+                /** @description unknown_session, unknown_task */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_session" | "unknown_task";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body, invalid_task_id */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "invalid_task_id";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{team}/board/{task}": {
         parameters: {
             query?: never;
@@ -12523,6 +12876,7 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            autonomy: components["schemas"]["CardLimits"];
                             /** @description The lead and the executors of split work. */
                             delegation: components["schemas"]["Delegation"] | null;
                             /** @description Null for a card that is not for the agent. */
@@ -13825,6 +14179,495 @@ export interface paths {
             };
         };
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sign-in-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How a company signs in: the providers beside the one of the environment, and the settings of the company directory. No secret comes out. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The settings of now. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description The provider of the environment, which does not change here. */
+                            issuer: string;
+                            /** @description The redirect URI to register at every provider. */
+                            callback: string | null;
+                            /** @description The hub can keep a client secret. */
+                            vault: boolean;
+                            providers: components["schemas"]["SignInProvider"][];
+                            directory: components["schemas"]["DirectorySettings"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden: the caller is not an administrator. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden";
+                        };
+                    };
+                };
+                /** @description no_company_sign_in */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_company_sign_in";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sign-in-providers/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Add a provider of sign-in, or change the revision that was read. Turned off, it signs its people out. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description The name of the provider. It stands in the address of its sign-in and does not change. */
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description The text of its button. */
+                        label: string;
+                        /** @description HTTPS. It never changes: who a person is depends on it. */
+                        issuer: string;
+                        client_id: string;
+                        /** @description As KUMONREN_OIDC_SCOPES. */
+                        scopes?: string;
+                        /** @description As KUMONREN_OIDC_PARAMS. */
+                        params?: string;
+                        /** @description As KUMONREN_OIDC_REQUIRED_CLAIM. */
+                        required_claim?: string;
+                        /** @description False: a new person waits for an administrator. */
+                        admits_everybody: boolean;
+                        enabled: boolean;
+                        /** @description Null keeps the stored one. */
+                        client_secret?: string | null;
+                        /** @description The revision that was read, null for a new provider. */
+                        revision: number | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Stored. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            revision: number;
+                        };
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden: the caller is not an administrator. invalid_form_key: with the session cookie, a wrong form key. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden" | "invalid_form_key";
+                        };
+                    };
+                };
+                /** @description sign_in_settings_changed: somebody else was first. sign_in_name_taken, sign_in_issuer_taken: another provider has it. key_closed: the hub cannot keep or open a client secret. shuts_you_out: the caller signs in there. no_company_sign_in */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "sign_in_settings_changed" | "sign_in_name_taken" | "sign_in_issuer_taken" | "key_closed" | "shuts_you_out" | "no_company_sign_in";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body, or invalid with the name of the field that cannot be used. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "invalid";
+                            field?: string;
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        post?: never;
+        /** Remove a provider with its client secret, and sign its people out. Added again with the same issuer, it knows the same people. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description The name of the provider. It stands in the address of its sign-in and does not change. */
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Gone. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden: the caller is not an administrator. invalid_form_key: with the session cookie, a wrong form key. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden" | "invalid_form_key";
+                        };
+                    };
+                };
+                /** @description unknown_sign_in_setting */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_sign_in_setting";
+                        };
+                    };
+                };
+                /** @description shuts_you_out: the caller signs in there. no_company_sign_in */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "shuts_you_out" | "no_company_sign_in";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/directory-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set what the hub takes from the company directory, in place of the settings of the environment. It holds at once for everybody in the directory. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description Null goes back to the settings of the environment. */
+                        settings: {
+                            /** @description The claim of an ID token that holds what the directory knows a person by. */
+                            claim: string;
+                            /** @description group=scope:role, as in KUMONREN_SCIM_GROUPS. */
+                            role_groups: string[];
+                            /** @description Only their members may work here. Empty: everybody in the directory. */
+                            allowed_groups: string[];
+                        } | null;
+                        /** @description Null while the settings are those of the environment. */
+                        revision: number | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Stored. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden: the caller is not an administrator. invalid_form_key: with the session cookie, a wrong form key. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden" | "invalid_form_key";
+                        };
+                    };
+                };
+                /** @description sign_in_settings_changed: somebody else was first. shuts_you_out: the caller would wait for an administrator. no_company_sign_in */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "sign_in_settings_changed" | "shuts_you_out" | "no_company_sign_in";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body, or invalid with the name of the field that cannot be used. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "invalid";
+                            field?: string;
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/directory-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make one more key with which the company directory comes to /scim/v2. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The key, which only this answer holds. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            key: string;
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden: the caller is not an administrator. invalid_form_key: with the session cookie, a wrong form key. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden" | "invalid_form_key";
+                        };
+                    };
+                };
+                /** @description no_company_sign_in */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_company_sign_in";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/directory-keys/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a key of the company directory. It opens nothing from now on. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description The id of the key. */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Gone. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden: the caller is not an administrator. invalid_form_key: with the session cookie, a wrong form key. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden" | "invalid_form_key";
+                        };
+                    };
+                };
+                /** @description unknown_sign_in_setting */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_sign_in_setting";
+                        };
+                    };
+                };
+                /** @description no_company_sign_in */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_company_sign_in";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
         options?: never;
         head?: never;
         patch?: never;
@@ -19008,6 +19851,48 @@ export interface components {
             /** @description A word that the model takes, empty for what it does by itself. */
             reasoning_effort: string;
         };
+        SignInProvider: {
+            name: string;
+            /** @description The text of its button. */
+            label: string;
+            issuer: string;
+            client_id: string;
+            /** @description As KUMONREN_OIDC_SCOPES. */
+            scopes: string;
+            /** @description As KUMONREN_OIDC_PARAMS. */
+            params: string;
+            /** @description As KUMONREN_OIDC_REQUIRED_CLAIM. */
+            required_claim: string;
+            /** @description False: a new person waits for an administrator. */
+            admits_everybody: boolean;
+            enabled: boolean;
+            revision: number;
+            /**
+             * @description key_closed: the vault does not open its client secret. in_environment: the environment has this issuer too, and that provider counts.
+             * @enum {string}
+             */
+            state: "ready" | "key_closed" | "invalid" | "in_environment";
+            /** @description With invalid, what cannot be used. */
+            field: string | null;
+        };
+        DirectorySettings: {
+            /** @description The directory has a key or settings. */
+            on: boolean;
+            /** @description The claim of an ID token that holds what the directory knows a person by. */
+            claim: string;
+            /** @description group=scope:role, as in KUMONREN_SCIM_GROUPS. */
+            role_groups: string[];
+            /** @description Only their members may work here. Empty: everybody in the directory. */
+            allowed_groups: string[];
+            /** @description Null while the settings are those of the environment. */
+            revision: number | null;
+            /** @description Keys in the environment, which do not change here. */
+            configured_keys: number;
+            keys: {
+                id: string;
+                created_at: string;
+            }[];
+        };
         ModelProvider: {
             name: string;
             /** @enum {string} */
@@ -19302,6 +20187,28 @@ export interface components {
             /** @description Only on the board of a team: a result without evidence blocks the card. */
             evidence?: boolean;
         };
+        /** @description The limits that meet in a card. The strictest holds. */
+        CardLimits: {
+            /** @enum {string} */
+            installation: "full" | "reversible" | "read";
+            /**
+             * @description Null for no limit, and on a personal board.
+             * @enum {string|null}
+             */
+            team: "reversible" | "read" | null;
+            /**
+             * @description Null for no limit of this card.
+             * @enum {string|null}
+             */
+            card: "reversible" | "read" | null;
+            /**
+             * @description Also under the limit of a card whose run made this one.
+             * @enum {string}
+             */
+            effective: "full" | "reversible" | "read";
+            /** @description The aspects of autonomy that a run of the card asks about, with the settings of the person on a personal board. */
+            asks: ("stuck" | "ask" | "idea" | "plan" | "grow" | "model" | "drop" | "review" | "undo" | "final" | "send" | "machine" | "chat" | "message" | "sched" | "mem" | "skill")[];
+        };
         /** @description Who checks the result of the card, in order. Empty: nobody. */
         CardCheck: {
             by: ("automatic" | "verifier" | "reviewer" | "person")[];
@@ -19436,6 +20343,8 @@ export interface components {
             name: string;
             /** @description Who they are at the provider. */
             subject: string;
+            /** @description The provider. The same subject at another one is somebody else. */
+            issuer?: string;
             /**
              * @description waiting: they asked to come in, and no administrator has answered.
              * @enum {string}
@@ -20748,7 +21657,7 @@ export interface components {
                 };
             };
         };
-        /** @description No valid machine credential or the delivery no longer accepts an answer. */
+        /** @description No valid machine credential. */
         MachineDenied: {
             headers: {
                 [name: string]: unknown;

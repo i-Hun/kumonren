@@ -37,3 +37,13 @@ pub fn a_wrong_rule_is_named_test() -> Nil {
     == Error(host_preview.InvalidRule("*.org"))
   assert host_preview.run(database, []) == Error(host_preview.Usage)
 }
+
+pub fn a_host_is_read_as_the_gate_reads_it_test() -> Nil {
+  use database <- support.with_database
+  let assert Ok(text) =
+    host_preview.run(database, ["a.example.net", "A.Example.net:443"])
+  assert string.starts_with(text, "a.example.net\n  a.example.net")
+  use wrong <- list.each(["https://a.example.net", "*.example.net", "a.net:0"])
+  assert host_preview.run(database, ["a.example.net", wrong])
+    == Error(host_preview.InvalidHost(wrong))
+}

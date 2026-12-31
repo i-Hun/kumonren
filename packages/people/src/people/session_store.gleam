@@ -40,7 +40,9 @@ pub fn stop_asking(
   |> database.done
 }
 
-/// The provider confirmed the person, who has this name now.
+/// The provider confirmed the person, who has this name now. The person is
+/// locked first: a session that ends at the same moment is then seen as gone,
+/// and nobody is vouched for through it.
 pub fn confirm(
   scope: database.Scope,
   session: ports.NewSession,
@@ -49,13 +51,9 @@ pub fn confirm(
 ) -> Result(ports.Confirmation, StoreError) {
   let ports.NewSession(id:, refresh_token:) = session
   let token = option.unwrap(refresh_token, <<>>)
-  storage.write(database.connection(scope), sql.confirm_session(
-    _,
-    id,
-    token,
-    name,
-    unattended,
-  ))
+  use transaction <- database.together(scope)
+  use _ <- result.try(sql.lock_person_of(transaction, id) |> database.done)
+  sql.confirm_session(transaction, id, token, name, unattended)
   |> database.changed(yes: ports.Kept, no: ports.SessionGone)
 }
 

@@ -3,6 +3,7 @@
 //// a machine and requests with a granted key have tests of their own.
 
 import audit
+import autonomy_ceiling
 import gleam/dict
 import gleam/http
 import gleam/http/request
@@ -20,6 +21,7 @@ import hub/openapi.{Text} as doc
 import hub/stuck_support.{type Owner, Owner} as board
 import hub/support.{type Turn}
 import person_autonomy.{type Mode, Full, Limited, Yolo}
+import storage
 import triggers
 
 fn at(owner: Owner, ceiling: autonomy.Autonomy) -> Owner {
@@ -168,6 +170,30 @@ pub fn what_went_without_a_question_is_in_the_action_log_test() -> Nil {
       })
     })
   assert facts == [["remember", "no", turn.id], ["schedule", "yes", turn.id]]
+}
+
+/// The level of the limit, not the wider one of the installation.
+pub fn the_action_log_tells_the_level_that_let_a_call_through_test() -> Nil {
+  use owner <- board.with_newcomer
+  let owner = at(owner, autonomy.Full)
+  let #(_, turn) = board.chat(owner)
+  let start = action_log_support.mark(owner.context.database)
+  assert !memory_waits(owner, turn)
+  let assert Ok(_) = {
+    use tx <- storage.transaction(owner.context.database, fn(error) { error })
+    autonomy_ceiling.set(
+      tx,
+      board: "person/" <> owner.id,
+      task: None,
+      level: person_autonomy.ReversibleOnly,
+    )
+  }
+  assert !memory_waits(owner, turn)
+  let entries =
+    action_log_support.after(owner.context.database, start)
+    |> action_log_support.named("agent.unasked")
+  assert list.map(entries, fn(one) { dict.get(one.action.facts, "autonomy") })
+    == [Ok(audit.Code("full")), Ok(audit.Code("reversible"))]
 }
 
 fn put_mode(owner: Owner, mode: String) -> Int {

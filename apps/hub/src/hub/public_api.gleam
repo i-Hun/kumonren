@@ -382,14 +382,13 @@ fn serve(
     Answer(run) -> {
       use caller <- api_caller.require_person(request, context)
       let person = api_caller.person(caller)
-      use <- read_record.of(context, request, person)
+      use <- read_record.of(context, request, person, None)
       run(request, context, person, values)
     }
     AboutCaller(run) ->
       api_caller.require_person(request, context, run(context, _))
     ForPrograms(run) -> {
       use caller <- api_caller.require(request, context)
-      use <- read_record.of(context, request, api_caller.person(caller))
       run(request, context, caller, values)
     }
     WithoutSession(run) -> run(request, context)

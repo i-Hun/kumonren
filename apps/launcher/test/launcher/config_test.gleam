@@ -45,6 +45,8 @@ pub fn defaults_test() -> Nil {
       bind: "127.0.0.1",
       port: 4100,
       metrics_port: None,
+      election: None,
+      drain_seconds: 0,
     ))
 }
 
@@ -110,6 +112,7 @@ pub fn kubernetes_defaults_test() -> Nil {
       proxy_port: 4750,
       upstream_host: "egress",
       upstream_port: 4750,
+      private_upstream_host: None,
       hosts: [],
     )
 }
@@ -122,6 +125,7 @@ pub fn kubernetes_settings_test() -> Nil {
       #("SANDBOX_DISK_GB", "5"),
       #("SANDBOX_STORAGE_CLASS", "fast"),
       #("SANDBOX_PROXY_PORT", "4751"),
+      #("SANDBOX_PRIVATE_UPSTREAM_HOST", "egress-private"),
     ])
   assert config.driver
     == Kubernetes(
@@ -136,6 +140,7 @@ pub fn kubernetes_settings_test() -> Nil {
       proxy_port: 4751,
       upstream_host: "egress",
       upstream_port: 4750,
+      private_upstream_host: Some("egress-private"),
       hosts: [],
     )
 }
@@ -273,4 +278,22 @@ pub fn the_token_may_stay_in_the_secret_store_test() -> Nil {
   assert config.describe(error)
     == name
     <> " cannot be read from the secret store: KUMONREN_VAULT_ADDR is not set"
+}
+
+/// Only on Kubernetes can several launchers agree on the one that works.
+pub fn an_election_needs_a_lease_and_a_pod_test() -> Nil {
+  let assert Ok(Config(election: None, ..)) = read_kubernetes([])
+  let assert Ok(Config(election:, drain_seconds: 630, ..)) =
+    read_kubernetes([
+      #("SANDBOX_LEASE", "kumonren-launcher"),
+      #("POD_NAME", "kumonren-launcher-1"),
+      #("KUMONREN_DRAIN_SECONDS", "630"),
+    ])
+    as "a whole election"
+  assert election
+    == Some(config.Election("kumonren-launcher", "kumonren-launcher-1"))
+  assert read_kubernetes([#("SANDBOX_LEASE", "l")])
+    == Error(Missing("POD_NAME"))
+  assert read([#("SANDBOX_LEASE", "l"), #("POD_NAME", "p")])
+    == Error(Invalid("SANDBOX_LEASE"))
 }

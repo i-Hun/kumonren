@@ -16,7 +16,7 @@ Settings: [values.yaml](../../deploy/helm/kumonren/values.yaml). Secrets: also [
 | | One computer | Kubernetes |
 |---|---|---|
 | Where | `deploy/compose/.env` | Secret `kumonren` (`kumonren.env`) and chart values (`kumonren.yaml`) |
-| Apply | `./deploy/compose/up.sh` | `helm upgrade` as [installed](install.md#in-kubernetes); after a change of the Secret also `kubectl --namespace kumonren rollout restart deployment/kumonren-hub` |
+| Apply | `./deploy/compose/up.sh` | `helm upgrade` as [installed](install.md#in-kubernetes); after a change of the Secret `kubectl --namespace kumonren rollout restart deployment/kumonren-hub` |
 
 ## Sign-in
 
@@ -93,7 +93,7 @@ hub server list
 
 ### Autonomy
 
-[Personal settings](person.md#approvals) default to **Full**. Agents without them, like team agents, do not ask by default.
+[Personal settings](person.md#approvals) default to **Full**. Other agents ask only under a [team or card limit](agent-limits.md).
 
 Set the company limit with `KUMONREN_AUTONOMY` (`hub.autonomy` in Helm): `reversible` requires approval for irreversible actions, messages sent on someone's behalf, and commands on their computer; `read` also covers reversible changes. Named approvers still apply. Consider tighter limits for agents that read strangers' messages.
 
@@ -150,20 +150,20 @@ Rehearse [backup and restore](../BACKUP.md) before launch. Save `.env` or `kumon
 
 1. [Back up](../BACKUP.md#make-one), then `git pull`.
 2. Compose ([team installs](team-upgrade.md)): `docker compose --project-directory deploy/compose stop hub` (HA: `stop hub hub-a hub-b`), check `ps` shows no hub, then `./deploy/compose/up.sh`.
-3. Kubernetes: `kubectl -n kumonren scale deploy/kumonren-hub --replicas=0`, `kubectl -n kumonren wait --for=delete pod -l app.kubernetes.io/component=hub`, [build and push](install.md#in-kubernetes) a new `TAG`, update `kumonren.yaml`, repeat `helm template`, `helm upgrade`. Keep the Secret.
+3. Kubernetes ([several hubs](replicas.md#upgrade): no stop): `kubectl -n kumonren scale deploy/kumonren-hub --replicas=0`, `kubectl -n kumonren wait --for=delete pod -l app.kubernetes.io/component=hub`, [build and push](install.md#in-kubernetes) a new `TAG`, update `kumonren.yaml`, repeat `helm template`, `helm upgrade`. Keep the Secret.
 
 Migration is automatic. From before configurable autonomy? Set `read` to keep approval questions.
 
-Then check an old conversation, a follow-up and settings.
+Then check an old conversation, follow-up and settings.
 
 ## Troubleshooting
 
-Logs: `docker compose --project-directory deploy/compose logs hub` (or `engine`, `launcher`), `kubectl --namespace kumonren logs pod/LEADER_NAME -c hub`.
+Logs: `docker compose --project-directory deploy/compose logs hub` (or `engine`, `launcher`), `kubectl --namespace kumonren logs deploy/kumonren-hub -c hub`.
 
 | What you see | What to do |
 |---|---|
 | `hub did not start: NAME is not set`, `has an invalid value` or `is too low` | Correct that setting and apply. |
-| `helm upgrade` fails | Check `kubectl --namespace kumonren logs job/kumonren-migrate` or the new hub's `migrate` logs ([restricted namespace](install.md#in-a-restricted-namespace)). |
+| `helm upgrade` fails | Check `kubectl --namespace kumonren logs job/kumonren-migrate` or the new hub's `migrate` logs. |
 | Card: `model_not_selected` | [Choose a model](task-evidence.md#choose-a-model). |
 | `model_unavailable` | Check model name, key, URL, access. |
 | `model_no_answer` | Check provider, timeout. |

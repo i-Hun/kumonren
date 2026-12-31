@@ -160,6 +160,10 @@ secret: kumonren
 nodeSelector: {}
 tolerations: []
 
+# A PodDisruptionBudget for each component with more than one replica: a drain of
+# nodes then takes one of its pods at a time.
+disruptionBudgets: true
+
 # Built by deploy/app.Dockerfile, deploy/migrate.Dockerfile and
 # deploy/sandbox.Dockerfile of the same commit.
 images:
@@ -194,8 +198,10 @@ images:
 # Migration 0110: stop unfenced hubs before migration, including before the
 # pre-upgrade Job. Never roll back to them after election (docs/guide/operator.md#upgrade).
 #
-# Migration 0118: the hub Deployment uses Recreate. Expect downtime. Stop all
-# old hubs sharing this database outside the Deployment before upgrading.
+# With several hubs an upgrade replaces them one by one, so the hubs of the last
+# release go on for a while with the tables of the new one.
+#
+# Migration 0118: stop all old hubs sharing this database before upgrading.
 # Do not roll back to old hubs with live executor continuations. See
 # docs/guide/operator.md#upgrade.
 #
@@ -209,7 +215,7 @@ migrate:
   # hubs. The migrations before a failed one stay applied.
   # initContainer: in the pod of the hub, before it, for a namespace where the
   # installer may not create Jobs. Several hubs take turns and one applies them.
-  # If migration fails, the old hubs have already stopped. See hub.replicas.
+  # If a migration fails, several old hubs go on; one alone has already stopped.
   mode: job
   resources:
     requests: {cpu: 50m, memory: 64Mi}
@@ -242,11 +248,17 @@ modelGateway:
       limits: {memory: 2Gi}
 
 hub:
-  # Use Helm --wait with one hub only. Standbys run but are not ready.
-  # For several pods see docs/guide/install.md#in-kubernetes. Expect upgrade downtime.
+  # Every hub serves requests. One of them, elected in PostgreSQL, also does the
+  # background work, and another takes over when it is gone. With one hub an
+  # upgrade has downtime, with several it has none. See deploy/helm/replicated.yaml.
   replicas: 1
-  # Request connections, from 1 to 200. Also allow for the direct election,
-  # queue, notifications, probes, commands and migrations in max_connections.
+  # With several hubs: how long a stopping one waits for its open requests, up to
+  # 3600. A model request may take KUMONREN_MODEL_TIMEOUT_SECONDS; one that is cut
+  # off is paid twice and sent again only after that time.
+  drainSeconds: 630
+  # Request connections of each hub, from 1 to 200. In max_connections allow for
+  # those of all hubs, twice during an upgrade, and 11 more a hub for the election,
+  # the queue, notifications, probes, commands and migrations.
   databaseConnections: 20
   # The commands of the hub for people of a company, in its pod:
   #   /app/entrypoint.sh run people              everybody who signed in or waits
@@ -416,9 +428,13 @@ webSearch:
 # The proxy of the sandboxes. It runs with launcher.enabled.
 egress:
   # The private addresses of the `private:` hosts of launcher.hosts, such as
-  # ["10.20.0.5/32"]. Any allowed name that resolves into them is let through,
-  # so keep them small.
+  # ["10.20.0.5/32"], within 10.0.0.0/8, 172.16.0.0/12 or 192.168.0.0/16. Those
+  # hosts then get a proxy of their own, the pod <release>-egress-private. Each
+  # of them may reach all of the ranges, so keep them small.
   privateRanges: []
+  # Any of them serves any sandbox. A change of launcher.hosts stops all of them
+  # first, so that none keeps an old list.
+  replicas: 1
   resources:
     requests: {cpu: 50m, memory: 64Mi}
     limits: {memory: 256Mi}
@@ -460,6 +476,13 @@ metrics:
 # pod <release>-egress.
 launcher:
   enabled: false
+  # One launcher works, the others wait and take over in about 15 seconds when it
+  # is gone, at once in an upgrade. Several need the rights to a Lease and to the
+  # labels of pods, which the Role then gives. A command that ran on a lost
+  # launcher has an unknown outcome, and the model is told so.
+  replicas: 1
+  # With several launchers: how long a stopping one waits for its commands.
+  drainSeconds: 630
   # The most that any sandbox may reach, such as [pypi.org,
   # "*.pythonhosted.org", "git.example.com:8443", "private:wiki.example.com"].
   # Port 443 unless one is named; `*.` is one label; `private:` also needs its

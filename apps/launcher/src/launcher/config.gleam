@@ -30,7 +30,16 @@ pub type Config {
     port: Int,
     /// Where the operator reads the metrics, or nowhere.
     metrics_port: Option(Int),
+    /// One of several launchers, of which one works.
+    election: Option(Election),
+    /// How long a stop waits for the commands that run.
+    drain_seconds: Int,
   )
+}
+
+/// The Lease of Kubernetes that the launchers share, and the pod of this one.
+pub type Election {
+  Election(lease: String, pod: String)
 }
 
 /// What runs the sandboxes.
@@ -58,6 +67,8 @@ pub type Driver {
     /// The proxy behind it, which looks up names.
     upstream_host: String,
     upstream_port: Int,
+    /// The one for the hosts that may have a private address, if there is one.
+    private_upstream_host: Option(String),
     /// What a sandbox may reach. The operator lists it.
     hosts: List(sandbox.Host),
   )
@@ -144,6 +155,7 @@ pub fn read(get: fn(String) -> Option(String)) -> Result(Config, ConfigError) {
     use hosts <- result.map(listed())
     let account = get("KUBERNETES_ACCOUNT") |> option.unwrap(account)
     let storage_class = get("SANDBOX_STORAGE_CLASS")
+    let private_upstream_host = get("SANDBOX_PRIVATE_UPSTREAM_HOST")
     Kubernetes(
       host:,
       port:,
@@ -156,6 +168,7 @@ pub fn read(get: fn(String) -> Option(String)) -> Result(Config, ConfigError) {
       proxy_port:,
       upstream_host:,
       upstream_port:,
+      private_upstream_host:,
       hosts:,
     )
   }
@@ -213,11 +226,25 @@ pub fn read(get: fn(String) -> Option(String)) -> Result(Config, ConfigError) {
   )
   use idle_seconds <- result.try(number("SANDBOX_IDLE_SECONDS", 1800))
   use port <- result.try(number("PORT", 4100))
-  use metrics_port <- result.map(
+  use metrics_port <- result.try(
     get("KUMONREN_METRICS_PORT")
     |> metrics.port
     |> result.replace_error(Invalid("KUMONREN_METRICS_PORT")),
   )
+  use election <- result.try(case get("SANDBOX_LEASE") {
+    None -> Ok(None)
+    Some(lease) ->
+      case driver {
+        Kubernetes(..) ->
+          required("POD_NAME")
+          |> result.map(fn(pod) { Some(Election(lease:, pod:)) })
+        OpenShell(..) | Ssh(..) -> Error(Invalid("SANDBOX_LEASE"))
+      }
+  })
+  use drain_seconds <- result.map(case get("KUMONREN_DRAIN_SECONDS") {
+    None -> Ok(0)
+    Some(_) -> number("KUMONREN_DRAIN_SECONDS", 1)
+  })
   let bind = get("BIND") |> option.unwrap("127.0.0.1")
   Config(
     token:,
@@ -231,6 +258,8 @@ pub fn read(get: fn(String) -> Option(String)) -> Result(Config, ConfigError) {
     bind:,
     port:,
     metrics_port:,
+    election:,
+    drain_seconds:,
   )
 }
 

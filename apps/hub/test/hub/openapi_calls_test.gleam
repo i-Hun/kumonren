@@ -39,6 +39,7 @@ import hub/openapi_question_calls
 import hub/openapi_sandbox_calls
 import hub/openapi_setup_calls
 import hub/openapi_sign_in_calls
+import hub/openapi_sign_in_settings_calls
 import hub/openapi_skill_calls
 import hub/openapi_skill_sharing_calls
 import hub/openapi_speech_calls
@@ -54,6 +55,7 @@ type Area {
   Curator
   BrowserSession
   DelegationSettings
+  Limits
   Quarantine
   Memories
   TeamBoard
@@ -84,6 +86,9 @@ fn area(path: String) -> Area {
     | "/api/v1/me"
     | "/api/v1/me/language" -> BrowserSession
     "/api/v1/autonomy/delegation" -> DelegationSettings
+    "/api/v1/teams/{team}/autonomy"
+    | "/api/v1/board/{task}/autonomy"
+    | "/api/v1/teams/{team}/board/{task}/autonomy" -> Limits
     "/api/v1/agent-quarantine" <> _ -> Quarantine
     "/api/v1/wiki/" <> _ -> Wiki
     "/api/v1/memories" <> _ | "/api/v1/teams/{team}/memories" <> _ -> Memories
@@ -122,6 +127,10 @@ pub fn every_browser_session_operation_answers_as_described_test() -> Nil {
 
 pub fn delegation_settings_answer_as_described_test() -> Nil {
   walk(DelegationSettings)
+}
+
+pub fn every_limit_operation_answers_as_described_test() -> Nil {
+  walk(Limits)
 }
 
 pub fn every_quarantine_operation_answers_as_described_test() -> Nil {
@@ -213,6 +222,7 @@ fn walk(wanted: Area) -> Nil {
   case wanted {
     BrowserSession -> openapi_browser_session_calls.session_operation(of)
     DelegationSettings -> openapi_autonomy_calls.autonomy_operation(of)
+    Limits -> openapi_autonomy_calls.limit_operation(of)
     Quarantine -> openapi_agent_calls.quarantine(of)
     Memories -> openapi_memory_calls.memory_operation(of)
     TeamBoard | PersonalBoard ->
@@ -320,6 +330,10 @@ fn other_operation(of: Operation) -> Nil {
       openapi_mcp_server_calls.server_operation(of)
     _, "/api/v1/model-providers" <> _ ->
       openapi_provider_calls.provider_operation(of)
+    _, "/api/v1/sign-in-settings"
+    | _, "/api/v1/sign-in-providers" <> _
+    | _, "/api/v1/directory-" <> _
+    -> openapi_sign_in_settings_calls.settings_operation(of)
     _, path -> panic as { "no calls test for " <> path }
   }
 }

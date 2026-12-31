@@ -1,0 +1,20 @@
+# Three PostgreSQL servers under CloudNativePG, Apache-2.0:
+# github.com/cloudnative-pg/cloudnative-pg. Its operator promotes a standby when the
+# primary is gone. A commit waits for one standby, so the new primary has it.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: postgres-ha
+spec:
+  instances: 3
+  imageName: ghcr.io/cloudnative-pg/postgresql:18-minimal-trixie
+  storage: {size: 1Gi}
+  # Both hubs, and those that an upgrade adds.
+  postgresql:
+    parameters: {max_connections: "300"}
+    synchronous: {method: any, number: 1}
+  bootstrap:
+    initdb:
+      database: kumonren
+      owner: kumonren
+      secret: {name: postgres-ha-owner}

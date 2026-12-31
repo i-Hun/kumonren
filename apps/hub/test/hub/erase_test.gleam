@@ -282,7 +282,7 @@ pub fn a_person_is_erased_by_the_command_test() -> Nil {
   let disk = turn_sandbox.of_card("person/" <> member, card)
   let assert Ok(Nil) =
     task_disks.keep(database, task_disks.Disk(disk, "person/" <> member, card))
-  let assert Ok(#(_, bearer)) = session_machines.register(database, member)
+  let assert Ok(#(_, bearer)) = session_machines.register(database, member, "")
   let assert Ok(said) = operator.run(database, operator.Erase(member))
   assert session_machines.claim(database, bearer)
     == Error(session_machines.Denied)

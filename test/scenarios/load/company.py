@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from script import COMPLETION_TOKENS, PROMPT_TOKENS
 
 ISSUER = "https://people.test:8443"
+# The local user had it before the company sign-in. Only its history is left.
 TEAM = "readers"
 MODEL = "synthetic-model"
 # Microdollars for a million tokens: one for a token of the input, ten for one of the output.
@@ -39,6 +40,8 @@ class Profile:
     team_size: int = 20
     readers: int = 8  # Of each team turn, so that about 300 streams are open.
     concurrency: int = 8  # Pinned for this load, not the installation default.
+    hubs: int = 1
+    hub_cpus: float = 4  # Of each hub.
     stops: int = 0  # Personal turns that are stopped in any case.
 
 
@@ -47,6 +50,11 @@ PROFILES = {
         "company", registered=5000, teams=250, history=100_000, online=1500, sign_ins=25,
         page_every=60, turns=7.5, steady=600, engines=24, burst=3,
         burst_seconds=60, gates_latency=True),
+    # About a thousand people: a fifth of the company.
+    "thousand": Profile(
+        "thousand", registered=1000, teams=50, history=50_000, online=300, sign_ins=10,
+        page_every=60, turns=1.5, steady=600, engines=6, burst=3,
+        burst_seconds=60, gates_latency=True, hubs=2, hub_cpus=2),
     # For CI with four processors: a shared computer gives no steady times.
     "short": Profile(
         "short", registered=300, teams=15, history=2000, online=60, sign_ins=10,
@@ -119,6 +127,7 @@ class Turn:
     sequence: int = 1
     answer: str | None = None
     events: int = 0
+    team: str = ""  # Whose agent was asked, for the kind "team".
 
     @property
     def question(self):

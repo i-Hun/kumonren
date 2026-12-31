@@ -5,6 +5,7 @@
 ////
 
 import gleam/dynamic/decode
+import gleam/json.{type Json}
 import pog
 
 /// A row you get from running the `read_within_hour` query
@@ -27,6 +28,7 @@ pub fn read_within_hour(
   db: pog.Connection,
   actor: String,
   target: String,
+  facts: Json,
 ) -> Result(pog.Returned(ReadWithinHourRow), pog.QueryError) {
   let decoder = {
     use id <- decode.field(0, decode.int)
@@ -34,13 +36,14 @@ pub fn read_within_hour(
   }
 
   "select id from audit.action
-where target = $2 and actor = $1 and name = 'data.read'
-  and created_at > clock_timestamp() - interval '1 hour'
+where target = $2 and actor = $1 and name = 'data.read' and facts = $3
+  and created_at > now() - interval '1 hour'
 limit 1;
 "
   |> pog.query
   |> pog.parameter(pog.text(actor))
   |> pog.parameter(pog.text(target))
+  |> pog.parameter(pog.text(json.to_string(facts)))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

@@ -21,6 +21,7 @@ const recent = 500
 pub type Failure {
   Usage
   InvalidRule(rule: String)
+  InvalidHost(host: String)
   LogNotRead(storage.Failure)
 }
 
@@ -35,6 +36,7 @@ pub fn run(
   case arguments {
     [text, ..given] -> {
       use rules <- result.try(read(text))
+      use given <- result.try(list.try_map(given, host))
       use logged <- result.map(logged(database))
       report(rules, list.unique(list.append(given, logged)))
     }
@@ -46,6 +48,7 @@ pub fn describe(failure: Failure) -> String {
   case failure {
     Usage -> "usage: hub " <> usage
     InvalidRule(rule) -> "not a rule of a host: " <> rule
+    InvalidHost(host) -> "not a host: " <> host
     LogNotRead(_) -> "database unavailable"
   }
 }
@@ -59,6 +62,18 @@ fn read(text: String) -> Result(List(Rule), Failure) {
     |> result.map(Rule(written, _))
     |> result.replace_error(InvalidRule(written))
   })
+}
+
+/// A host as the gate writes it: in lower case, with the port unless it is 443.
+fn host(given: String) -> Result(String, Failure) {
+  case sandbox.host_names(string.lowercase(given)) {
+    Ok([one]) ->
+      case string.contains(one, "*") {
+        True -> Error(InvalidHost(given))
+        False -> Ok(one)
+      }
+    Ok(_) | Error(_) -> Error(InvalidHost(given))
+  }
 }
 
 /// The hosts that sandboxes asked for lately, refused or let through.

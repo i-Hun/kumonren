@@ -137,3 +137,27 @@ pub fn only_the_operator_makes_a_host_private_test() -> Nil {
   assert host_rules.hosts("private:*.corp.example")
     == Error(host_rules.PrivateNotHere("private:*.corp.example"))
 }
+
+pub fn a_private_host_within_a_wildcard_is_there_once_test() -> Nil {
+  let text = "*.example.com,private:wiki.example.com"
+  let assert Ok(ceiling) = host_rules.hosts(text)
+  let narrowed = fn(allowed) {
+    host_rules.narrow(ceiling, allowed)
+    |> list.map(fn(host) {
+      #(host_rules.host_name(host), host_rules.is_private(host))
+    })
+  }
+  let both = [#("*.example.com", False), #("wiki.example.com", True)]
+  assert narrowed(None) == both
+  assert narrowed(Some(["*.example.com"])) == both
+  assert narrowed(Some(["*.example.com", "wiki.example.com"])) == both
+  assert narrowed(Some(["wiki.example.com"])) == [#("wiki.example.com", True)]
+  assert narrowed(Some(["a.example.com"])) == [#("a.example.com", False)]
+  assert sandbox.may_be_private(ceiling, "wiki.example.com")
+  assert !sandbox.may_be_private(ceiling, "a.example.com")
+  assert !sandbox.may_be_private(ceiling, "wiki.example.com:8443")
+}
+
+pub fn a_host_written_twice_is_there_once_test() -> Nil {
+  assert names("pypi.org,pypi.org:443") == Ok(["pypi.org"])
+}

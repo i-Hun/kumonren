@@ -47,12 +47,13 @@ pub fn hosts(text: String) -> Result(List(Host), InvalidHost) {
     |> list.unique
     |> list.try_map(host),
   )
-  // A host that is named both ways is the private one.
-  let private = list.filter(all, fn(host) { host.private })
-  list.filter(all, fn(one) {
-    one.private
-    || !list.any(private, fn(other) { Host(..other, private: False) == one })
-  })
+  once(all)
+}
+
+/// Every name and port once. One that is there both ways is the private one.
+fn once(all: List(Host)) -> List(Host) {
+  use one <- list.filter(list.unique(all))
+  one.private || !list.contains(all, Host(..one, private: True))
 }
 
 /// The same for the list of anybody else, who makes no host private.
@@ -186,7 +187,16 @@ pub fn narrow(ceiling: List(Host), allowed: Allowed) -> List(Host) {
           False, False -> Error(Nil)
         }
       })
-      |> list.unique
+      |> once
+  }
+}
+
+/// Whether the operator names exactly this host, as `name` or `name:port`, as
+/// private. A wildcard that it also fits changes nothing.
+pub fn may_be_private(ceiling: List(Host), target: String) -> Bool {
+  case host(target) {
+    Ok(target) -> list.contains(ceiling, Host(..target, private: True))
+    Error(_) -> False
   }
 }
 

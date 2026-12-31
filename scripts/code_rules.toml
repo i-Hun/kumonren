@@ -32,6 +32,27 @@ max_lines = 400
 "workers/mattermost-calls/receive.go" = "Mattermost Calls Opus capture"
 "workers/mattermost-calls/signal.go" = "Mattermost Calls WebRTC signaling"
 "workers/mattermost-calls/transport_test.go" = "Mattermost Calls transport tests"
+"vendor/pgo/gleam.toml" = "pgo 0.20.0 with upstream fix 42c09fc"
+"vendor/pgo/src/pgo.erl" = "pgo 0.20.0 with upstream fix 42c09fc"
+"vendor/pgo/src/pgo_app.erl" = "pgo 0.20.0 with upstream fix 42c09fc"
+"vendor/pgo/src/pgo_connection.erl" = "pgo 0.20.0 with upstream fix 42c09fc"
+"vendor/pgo/src/pgo_connection_starter.erl" = "pgo 0.20.0 with upstream fix 42c09fc"
+"vendor/pgo/src/pgo_connection_sup.erl" = "pgo 0.20.0 with upstream fix 42c09fc"
+"vendor/pgo/src/pgo_handler.erl" = "pgo 0.20.0 with upstream fix 42c09fc"
+"vendor/pgo/src/pgo_internal.hrl" = "pgo 0.20.0 with upstream fix 42c09fc"
+"vendor/pgo/src/pgo_notifications.erl" = "pgo 0.20.0 with upstream fix 42c09fc"
+"vendor/pgo/src/pgo_pool.erl" = "pgo 0.20.0 with upstream fix 42c09fc"
+"vendor/pgo/src/pgo_pool_sup.erl" = "pgo 0.20.0 with upstream fix 42c09fc"
+"vendor/pgo/src/pgo_protocol.erl" = "pgo 0.20.0 with upstream fix 42c09fc"
+"vendor/pgo/src/pgo_query_cache.erl" = "pgo 0.20.0 with upstream fix 42c09fc"
+"vendor/pgo/src/pgo_sasl_prep_profile.erl" = "pgo 0.20.0 with upstream fix 42c09fc"
+"vendor/pgo/src/pgo_scram.erl" = "pgo 0.20.0 with upstream fix 42c09fc"
+"vendor/pgo/src/pgo_sup.erl" = "pgo 0.20.0 with upstream fix 42c09fc"
+"vendor/pgo/src/pgo_type_server.erl" = "pgo 0.20.0 with upstream fix 42c09fc"
+
+# Patched copies of Hex packages: name = path as a gleam.toml writes it.
+[vendored]
+pgo = "../../vendor/pgo"
 
 [postgres]
 # Package-shared queries physically nested beneath a package-level facade.
@@ -52,6 +73,7 @@ max_elixir_lines = 300
 
 # Word limits keep the documentation short. A document without one is refused.
 [documentation]
+"vendor/pgo/README.md" = 150
 "AGENTS.md" = 700
 "README.md" = 500
 "DESIGN.md" = 1000

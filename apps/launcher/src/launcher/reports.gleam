@@ -48,6 +48,12 @@ pub const passed =
 pub type Report =
   fn(String, String) -> Result(Nil, report.Failure)
 
+/// Where a line goes: one that tells a connection, and one that says that some
+/// are missing.
+pub type Write {
+  Write(connection: fn(String) -> Nil, warning: fn(String) -> Nil)
+}
+
 pub opaque type Queue {
   Queue(name: process.Name(Message))
 }
@@ -81,7 +87,7 @@ pub fn supervised(
   queue: Queue,
   settings: Settings,
   report: Report,
-  write: fn(String) -> Nil,
+  write: Write,
 ) -> ChildSpecification(Nil) {
   supervision.worker(fn() { start(queue, settings, report, write) })
 }
@@ -90,7 +96,7 @@ pub fn start(
   queue: Queue,
   settings: Settings,
   report: Report,
-  write: fn(String) -> Nil,
+  write: Write,
 ) -> actor.StartResult(Nil) {
   actor.new_with_initialiser(1000, fn(self) {
     actor.initialised(State(self, dict.new(), [], False, False))
@@ -115,7 +121,7 @@ fn answer(
   message: Message,
   settings: Settings,
   report: Report,
-  write: fn(String) -> Nil,
+  write: Write,
 ) -> State {
   case message {
     Add(key) -> take(state, key, settings, report, write)
@@ -139,7 +145,7 @@ fn take(
   key: Key,
   settings: Settings,
   report: Report,
-  write: fn(String) -> Nil,
+  write: Write,
 ) -> State {
   let now = now_ms()
   let taken =
@@ -155,7 +161,7 @@ fn take(
       case state.full {
         True -> Nil
         False ->
-          write(
+          write.warning(
             "queue of "
             <> settings.decision
             <> " connections is full: the action log misses some",
@@ -164,7 +170,9 @@ fn take(
       State(..state, full: True)
     }
     False, True -> {
-      write("sandbox " <> key.0 <> " " <> settings.decision <> ": " <> key.1)
+      write.connection(
+        "sandbox " <> key.0 <> " " <> settings.decision <> ": " <> key.1,
+      )
       let state =
         State(
           ..state,

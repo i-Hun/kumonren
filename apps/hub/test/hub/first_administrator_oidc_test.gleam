@@ -12,6 +12,7 @@ import hub/support
 import people
 import pog
 import rights
+import sign_in_providers
 
 const email = oidc.email
 
@@ -204,4 +205,22 @@ fn listed(database: pog.Connection, subject: String) -> people.Listed {
   let assert Ok(person) =
     list.find(everybody, fn(item) { item.person.subject == subject })
   person
+}
+
+/// A provider of the web UI has no process under the supervisor of the hub. The
+/// first question starts it, and it stays for the next ones.
+pub fn a_provider_that_nobody_supervises_answers_test() -> Nil {
+  use database <- support.with_database
+  use #(context, settings) <- oidc.company_sign_in(database, [])
+  let context =
+    Context(
+      ..context,
+      company: Some(sign_in_providers.provider(settings)),
+      door: people.Everybody(first_administrator: None),
+    )
+  use _ <- list.each([1, 2])
+  let signed = oidc.sign_in(context, support.fresh("on-demand"), [], "HS256")
+  assert api_session_support.session_of(signed) != None
+  let forged = oidc.sign_in(context, support.fresh("on-demand"), [], "forged")
+  api_session_support.sign_in_failed(forged, "refused")
 }

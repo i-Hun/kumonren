@@ -40,13 +40,13 @@ helm_cmd() {
 }
 
 printf 'hub:\n  replicas: 2\n' >"$KUMONREN_VALUES"
-ready=1
+ready=2
 start_rest
-[ "$requested" = 1 ]
-ready=0
+[ "$requested" = 2 ]
+ready=1
 status=0
 start_rest 2>"$tunnel_log" || status=$?
-[ "$status" = 1 ] || { echo "expected a timeout without a leader, got $status" >&2; exit 1; }
+[ "$status" = 1 ] || { echo "expected a timeout with one of two hubs, got $status" >&2; exit 1; }
 printf 'hub: {replicas: 0}\nengine: {replicas: 0}\n' >"$KUMONREN_VALUES"
 start_rest
 [ "$requested" = 0 ]

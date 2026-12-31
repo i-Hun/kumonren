@@ -11,7 +11,7 @@ import cli/exit
 import cli/follow
 import cli/help
 import cli/hub.{type Hub}
-import cli/machine
+import cli/machine_service
 import cli/setup_command
 import cli/sign_in
 import cli/submit
@@ -61,7 +61,7 @@ pub fn run(command: Command) -> exit.Code {
         setup_command.check_live,
       )
     command.SetupVerify(url) -> setup_command.verify(url)
-    command.Machine(url) -> machine.run(url)
+    command.Machine(action) -> machine_service.run(action)
     command.Chatgpt(directory) -> chatgpt.run(directory)
     command.ChatgptSignOut(directory) -> chatgpt.run_sign_out(directory)
     command.Snapshot(root) -> local(workspace.snapshot(root))

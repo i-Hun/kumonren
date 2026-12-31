@@ -22,9 +22,9 @@ services:
     volumes:
       # The hub trusts the authority of this run, as an installation trusts its own.
       - ${LOAD_FILES:?run run.py}/ca.crt:/etc/ssl/certs/ca-certificates.crt:ro
-    ports: !override
-      - "127.0.0.1:${LOAD_HUB_PORT:?run run.py}:4000"
-    cpus: 4
+    ports: !reset []
+    # Fixed, so that one more hub is one more share of the computer.
+    cpus: ${LOAD_HUB_CPUS:?run run.py}
     mem_limit: 2g
     ulimits:
       nofile: 65536
@@ -32,7 +32,29 @@ services:
       people:
         condition: service_healthy
 
+  # In front of one hub too, so that a second one is the only difference.
+  balancer:
+    image: haproxy:3.2-alpine
+    volumes:
+      - ${LOAD_SCENARIO:?run run.py}/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    ports:
+      - "127.0.0.1:${LOAD_HUB_PORT:?run run.py}:4000"
+    networks: [default, engine]
+    cpus: 1
+    ulimits:
+      nofile: 65536
+    depends_on:
+      hub:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4000/healthz"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
   engine:
+    environment:
+      KUMONREN_HUB_URL: http://balancer:4000
     cpus: 1
     mem_limit: 512m
     # The one that is killed stays dead, and one that crashes is seen.
@@ -74,7 +96,7 @@ services:
     command: ["python3", "/load/peers.py", "launcher"]
     environment: !override
       LAUNCHER_TOKEN: ${LAUNCHER_TOKEN:?run run.py}
-      KUMONREN_HUB_URL: http://hub:4000
+      KUMONREN_HUB_URL: http://balancer:4000
       PYTHONDONTWRITEBYTECODE: "1"
     networks: !override [default, engine]
     ports: !reset []

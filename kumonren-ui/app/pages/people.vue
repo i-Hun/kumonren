@@ -36,6 +36,10 @@ const found = computed(() => {
     [person.name, person.subject].some((text) => text.toLowerCase().includes(wanted)),
   )
 })
+/** With one provider its address says nothing. */
+const severalIssuers = computed(
+  () => new Set((people.value ?? []).map((one) => one.issuer)).size > 1,
+)
 const waiting = computed(() => found.value.filter((person) => person.access === 'waiting'))
 const others = computed(() => found.value.filter((person) => person.access !== 'waiting'))
 const consequence = computed(() =>
@@ -226,6 +230,7 @@ useWhenSignedIn(open)
             v-for="person in waiting"
             :key="person.id"
             :person="person"
+            :issuer="severalIssuers ? person.issuer : undefined"
             :running="running?.id === person.id ? running.change : undefined"
             :waits="!!running"
             :readonly="!decides"
@@ -242,6 +247,7 @@ useWhenSignedIn(open)
             v-for="person in others"
             :key="person.id"
             :person="person"
+            :issuer="severalIssuers ? person.issuer : undefined"
             :running="running?.id === person.id ? running.change : undefined"
             :waits="!!running"
             :readonly="!decides"

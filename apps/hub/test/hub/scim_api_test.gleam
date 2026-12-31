@@ -3,6 +3,7 @@
 
 import api_keys
 import audit
+import directory_settings
 import gleam/dynamic/decode
 import gleam/http.{type Method, Delete, Get, Patch, Post, Put}
 import gleam/http/request.{Request}
@@ -36,9 +37,8 @@ fn with_directory(run: fn(Context, String, String) -> Nil) -> Nil {
   let admins = support.fresh("Admins")
   let scim =
     Scim(
-      token:,
+      keys: [directory_settings.digest(token)],
       issuer: "https://login.example",
-      other: option.None,
       claim: "sub",
       groups: [
         #(
@@ -184,9 +184,9 @@ pub fn the_directory_changes_its_key_without_a_refusal_test() -> Nil {
   use context, _, _ <- with_directory
   let assert Some(before) = context.scim
   let next = "directory-of-tomorrow-0123456789abcdef"
-  let both = Scim(..before, other: Some(next))
-  let swapped = Scim(..before, token: next, other: Some(token))
-  let after = Scim(..before, token: next)
+  let digest = directory_settings.digest
+  let both = Scim(..before, keys: [digest(token), digest(next)])
+  let after = Scim(..before, keys: [digest(next)])
   let ask = fn(scim, key) {
     let request =
       simulate.request(Get, "/scim/v2/Users")
@@ -195,12 +195,10 @@ pub fn the_directory_changes_its_key_without_a_refusal_test() -> Nil {
     api_session_support.answer(context, request).status
   }
   assert ask(before, next) == 401
-  list.each([both, swapped], fn(scim) {
-    assert ask(scim, token) == 200
-    assert ask(scim, next) == 200
-    assert ask(scim, support.access_token) == 401
-    assert ask(scim, "") == 401
-  })
+  assert ask(both, token) == 200
+  assert ask(both, next) == 200
+  assert ask(both, support.access_token) == 401
+  assert ask(both, "") == 401
   assert ask(after, next) == 200
   assert ask(after, token) == 401
 }
@@ -217,7 +215,8 @@ pub fn who_leaves_the_company_loses_access_keys_and_roles_test() -> Nil {
   let #(cookie, id) = enter(approval, subject)
   assert holds(context.database, id, team)
   let key = key_support.key(context, id)
-  let assert Ok(#(_, bearer)) = session_machines.register(context.database, id)
+  let assert Ok(#(_, bearer)) =
+    session_machines.register(context.database, id, "")
 
   assert set_active(context, user, "False") == 200
   assert me(context, cookie).0 == 401
@@ -342,7 +341,8 @@ pub fn a_person_who_comes_before_their_group_keeps_what_is_theirs_test() -> Nil 
   let subject = api_session_support.fresh_subject()
   let #(_, id) = enter(context, subject)
   let key = key_support.key(context, id)
-  let assert Ok(#(_, bearer)) = session_machines.register(context.database, id)
+  let assert Ok(#(_, bearer)) =
+    session_machines.register(context.database, id, "")
   use admin <- company_people.with_administrator(context.database)
   let by_hand = company_people.team_of(context.database, admin, id)
 

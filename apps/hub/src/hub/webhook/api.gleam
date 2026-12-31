@@ -14,6 +14,8 @@ import hub/api_caller.{type Caller, Browser, Program, TokenHolder}
 import hub/context.{type Context}
 import hub/key_answers
 import hub/keys_api
+import hub/read_record
+import hub/read_scope
 import hub/record
 import hub/reply
 import people.{type Person}
@@ -33,9 +35,20 @@ pub fn read(
   values: List(String),
 ) -> Response {
   use key_id <- keys_api.only(values)
+  let shown = case caller {
+    Program(key:, ..) -> Some(key.id)
+    TokenHolder | Browser(..) -> None
+  }
+  let person = api_caller.person(caller)
+  use <- read_record.of(context, request, person, shown)
   let answer = {
     use Nil <- result.try(may_read(context, caller, key_id))
-    told(request, context, key_id)
+    use #(key, _) <- result.try(keys_api.find(context.database, key_id))
+    use answer <- result.map(told(request, context, key_id))
+    case key.team {
+      Some(team) -> read_scope.of(answer, "team/" <> team)
+      None -> answer
+    }
   }
   key_answers.either(answer)
 }

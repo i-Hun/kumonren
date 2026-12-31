@@ -133,7 +133,10 @@ const personalPages = computed<MenuPage[]>(() =>
         ]
       : []),
     ...(session.administrator
-      ? [{ label: t('providers.title'), icon: 'i-lucide-cloud', to: '/providers', exact: true }]
+      ? [
+          { label: t('signIn.title'), icon: 'i-lucide-log-in', to: '/sign-in', exact: true },
+          { label: t('providers.title'), icon: 'i-lucide-cloud', to: '/providers', exact: true },
+        ]
       : []),
     ...(others.value || session.reviews
       ? [
@@ -153,6 +156,7 @@ const personalPages = computed<MenuPage[]>(() =>
       ? [{ label: t('shell.wiki'), icon: 'i-lucide-library', to: '/wiki' }]
       : []),
     { label: t('shell.keys'), icon: 'i-lucide-key-round', to: '/keys', exact: true },
+    { label: t('shell.machines'), icon: 'i-lucide-laptop', to: '/machines', exact: true },
     { label: t('shell.accounts'), icon: 'i-lucide-plug', to: '/connections', exact: true },
     {
       label: t('shell.instructions'),

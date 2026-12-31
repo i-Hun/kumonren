@@ -14,6 +14,7 @@ import hub/context.{type Context}
 import hub/curator/owner
 import hub/curator/retire
 import hub/curator/undo
+import hub/read_scope
 import hub/reply
 import hub/skill_creation_undo
 import hub/skill_curator as curator
@@ -59,7 +60,9 @@ fn runs(
   use scope <- access.scoped(request, context, person, access.Read)
   case skill_curator.runs(context.database, [scope], run_limit) {
     Error(_) -> reply.problem("try_again", 503)
-    Ok(found) -> reply.ok([#("runs", json.array(found, run_json))], 200)
+    Ok(found) ->
+      reply.ok([#("runs", json.array(found, run_json))], 200)
+      |> read_scope.of(scope)
   }
 }
 
@@ -114,7 +117,7 @@ fn one_run(
   values: List(String),
 ) -> Response {
   use run <- found_run(context, person, values, access.Read)
-  reply.ok([#("run", run_json(run))], 200)
+  reply.ok([#("run", run_json(run))], 200) |> read_scope.of(run.scope)
 }
 
 fn undo_run(

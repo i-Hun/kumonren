@@ -101,14 +101,15 @@ fn start(does: Behind, limits: gate.Limits) -> #(Int, Seen) {
       refused: fn(name, what) { process.send(seen.refused, #(name, what)) },
       passed: fn(name, host) { process.send(seen.passed, #(name, host)) },
     )
-  let upstream = gate.Upstream("127.0.0.1", behind(does, seen.got))
+  let public = gate.Upstream("127.0.0.1", behind(does, seen.got))
+  let upstream = gate.behind(ceiling, public:, private: None)
   #(listen(rules, upstream, limits, 10), seen)
 }
 
 /// The gate takes a port of its caller, so try until one is free.
 fn listen(
   rules: gate.Rules,
-  upstream: gate.Upstream,
+  upstream: fn(String) -> gate.Upstream,
   limits: gate.Limits,
   tries: Int,
 ) -> Int {
@@ -198,6 +199,22 @@ pub fn only_an_allowed_host_gets_through_with_a_request_of_the_gate_test() -> Ni
   assert process.receive(seen.refused, 100) == Error(Nil)
   assert process.receive(seen.passed, 1000)
     == Ok(#("a-1", "mirror.example.com"))
+}
+
+pub fn only_a_private_host_goes_to_the_proxy_with_private_ranges_test() -> Nil {
+  let assert Ok(ceiling) =
+    sandbox.hosts("*.example.com,private:wiki.example.com,git.example.com:8443")
+  let public = gate.Upstream("egress", 4750)
+  let private = gate.Upstream("egress-private", 4750)
+  let to = gate.behind(ceiling, public:, private: Some(private))
+  assert to("wiki.example.com") == private
+  assert to("wiki.example.com:443") == private
+  // These may rebind to a private address, and their proxy refuses it.
+  assert to("other.example.com") == public
+  assert to("wiki.example.com:8443") == public
+  assert to("git.example.com:8443") == public
+  assert gate.behind(ceiling, public:, private: None)("wiki.example.com")
+    == public
 }
 
 pub fn every_refusal_of_the_gate_is_told_with_the_sandbox_test() -> Nil {

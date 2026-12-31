@@ -111,7 +111,8 @@ class Stack:
             raise SystemExit(f"no {self.compose_file}")
         self.measured = measured_code(source)
         self.settings = {name: secrets.token_hex(32) for name in SECRETS} | SETTINGS | {
-            "KUMONREN_ENGINE_CONCURRENCY": str(profile.concurrency)}
+            "KUMONREN_ENGINE_CONCURRENCY": str(profile.concurrency),
+            "LOAD_HUB_CPUS": f"{profile.hub_cpus:g}"}
         self.settings["LOAD_SCENARIO"] = str(HERE)
         self.computer = machine.Machine()
 
@@ -161,9 +162,10 @@ class Stack:
 
     def start(self):
         self.compose("up", "--detach", "--wait", "--scale", f"engine={self.profile.engines}",
-                     "hub", "engine", "mcp-gateway", *PEERS)
-        [self.hub] = self.containers("hub")
-        self.hub_started = self.inspected()["StartedAt"]
+                     "--scale", f"hub={self.profile.hubs}",
+                     "hub", "balancer", "engine", "mcp-gateway", *PEERS)
+        self.hubs = {hub: self.inspected(hub)["StartedAt"] for hub in self.containers("hub")}
+        same(len(self.hubs), self.profile.hubs, "hubs")
         self.publish()
         self.sql("select pg_stat_statements_reset()")
 
@@ -185,14 +187,17 @@ class Stack:
                      text=peers.Tools.published())
         wait_for(before + 1)
 
-    def inspected(self):
-        return json.loads(self.run(["docker", "inspect", self.hub]))[0]["State"]
+    def inspected(self, container):
+        return json.loads(self.run(["docker", "inspect", container]))[0]["State"]
 
     def hub_end(self):
-        """Why the hub that started with the run is no longer there, or None."""
-        state = self.inspected()
-        if state["Running"] and state["StartedAt"] == self.hub_started:
+        """Why a hub that started with the run is no longer there, or None."""
+        states = {hub: self.inspected(hub) for hub in self.hubs}
+        gone = [state for hub, state in states.items()
+                if not state["Running"] or state["StartedAt"] != self.hubs[hub]]
+        if not gone:
             return None
+        state = gone[0]
         return (f"it {'was restarted' if state['Running'] else 'stopped'}: "
                 f"OOMKilled {state['OOMKilled']}, exit code {state['ExitCode']}")
 

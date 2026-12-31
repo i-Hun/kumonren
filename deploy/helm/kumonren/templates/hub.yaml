@@ -14,11 +14,15 @@ metadata:
     app.kubernetes.io/component: hub
 spec:
   replicas: {{ .Values.hub.replicas }}
-  # A successor cannot become ready until the old session gives up its lock.
-  # Old hubs cannot enforce the limits of resumed executors (migration 0118).
   strategy:
+    {{- if gt (int .Values.hub.replicas) 1 }}
+    # Every hub serves requests, so a new one comes before an old one goes.
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+    {{- else }}
     type: Recreate
     rollingUpdate: null # Clear the previous Deployment's default on upgrade.
+    {{- end }}
   selector:
     matchLabels:
       {{- include "kumonren.hub" . | nindent 6 }}
@@ -30,6 +34,10 @@ spec:
       {{- include "kumonren.scrape" . | nindent 6 }}
     spec:
       automountServiceAccountToken: false
+      {{- if gt (int .Values.hub.replicas) 1 }}
+      terminationGracePeriodSeconds: {{ add .Values.hub.drainSeconds 30 }}
+      {{- include "kumonren.spread" (list . "hub") | nindent 6 }}
+      {{- end }}
       {{- include "kumonren.pod" . | nindent 6 }}
       {{- if eq $vault "role" }}
       {{- include "kumonren.vaultAccount" (list . "hub") | nindent 6 }}
@@ -144,6 +152,9 @@ spec:
                 secretKeyRef: {name: {{ .Values.secret | quote }}, key: DATABASE_DIRECT_URL, optional: true}
             - name: KUMONREN_DATABASE_CONNECTIONS
               value: {{ .Values.hub.databaseConnections | quote }}
+            {{- if gt (int .Values.hub.replicas) 1 }}
+            - {name: KUMONREN_DRAIN_SECONDS, value: {{ .Values.hub.drainSeconds | quote }}}
+            {{- end }}
             {{- range list "KUMONREN_TOKEN" "KUMONREN_ENGINE_TOKEN" "KUMONREN_TURN_KEY" "KUMONREN_MODEL" "KUMONREN_MODEL_PROFILE" "KUMONREN_PRICE_VERSION" "KUMONREN_INPUT_PRICE" "KUMONREN_OUTPUT_PRICE" "KUMONREN_MAX_OUTPUT_TOKENS" "KUMONREN_CONTEXT_TOKENS" "KUMONREN_MODEL_KEY" "KUMONREN_MODEL_TIMEOUT_SECONDS" "KUMONREN_BUDGET_MICRO" "KUMONREN_TURN_LIMIT_MICRO" "KUMONREN_TURN_REQUEST_LIMIT" "KUMONREN_S3_URL" "KUMONREN_S3_REGION" "KUMONREN_S3_BUCKET" "KUMONREN_S3_ACCESS_KEY" "KUMONREN_S3_SECRET_KEY" }}
             - name: {{ . }}
               valueFrom:
@@ -309,13 +320,7 @@ spec:
             httpGet: {path: /readyz, port: metrics}
             periodSeconds: 5
           livenessProbe:
-            {{- if gt (int .Values.hub.replicas) 1 }}
-            # Standbys do not listen. The leader exits on loss of its election session.
-            exec:
-              command: ["sh", "-ec", "kill -0 1"]
-            {{- else }}
             httpGet: {path: /healthz, port: http}
-            {{- end }}
             initialDelaySeconds: 10
             periodSeconds: 10
             failureThreshold: 6

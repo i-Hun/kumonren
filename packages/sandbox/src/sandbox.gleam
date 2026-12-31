@@ -360,12 +360,7 @@ pub fn hosts(text: String) -> Result(List(Host), InvalidHost) {
 }
 
 /// What both lists allow. `None` is the whole list of the operator.
-pub fn both(
-  one: Option(List(String)),
-  other: Option(List(String)),
-) -> Option(List(String)) {
-  host_rules.both(one, other)
-}
+pub const both = host_rules.both
 
 /// The same rule for a list that is kept as text, sorted as written.
 pub fn host_names(text: String) -> Result(List(String), InvalidHost) {
@@ -380,6 +375,10 @@ pub fn may_reach(
 ) -> Bool {
   host_rules.may_reach(ceiling, allowed, host)
 }
+
+/// Whether the operator names exactly this host as one that may have a private
+/// address.
+pub const may_be_private = host_rules.may_be_private
 
 /// On which nodes the pods run and how they get their image.
 pub type Placement =

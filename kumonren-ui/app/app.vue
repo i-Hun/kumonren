@@ -12,7 +12,9 @@ const failure = useSignInFailure()
 const { profiles, load: loadTeamProfiles } = useTeamProfiles()
 const team = computed(() => explicitTeam(router.currentRoute.value))
 
-onMounted(session.load)
+onMounted(() =>
+  router.currentRoute.value.query.signin === 'terminal' ? session.choose() : session.load(),
+)
 
 watch([team, profiles], ([slug, teams]) => {
   const person = session.person?.id

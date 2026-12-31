@@ -1,6 +1,7 @@
 //// The run of a personal card follows the mode of the conversation that made
 //// the card, and its history shows what the agent decided.
 
+import autonomy_ceiling
 import autonomy_store
 import gleam/dynamic/decode
 import gleam/http
@@ -18,9 +19,13 @@ import hub/openapi.{Text} as doc
 import hub/send_support
 import hub/support.{type Turn}
 import hub/team_board/personal
+import hub/team_board/settle
+import hub/team_board/stuck_state
 import person_autonomy
 import pog
 import storage
+import tasks
+import wisp/simulate
 
 type Owner {
   Owner(context: Context, browser: browser.Browser, id: String)
@@ -303,4 +308,85 @@ pub fn a_card_of_a_run_that_asks_about_everything_asks_test() -> Nil {
   personal.dispatch(owner.context)
   let next = turns.take(owner.context, title).0
   assert send(owner, next) == send_support.waiting
+}
+
+/// Sets the limit of a card in the browser of its owner.
+fn limit(owner: Owner, card: String, level: json.Json) -> Nil {
+  let path = "/api/v1/board/" <> card <> "/autonomy"
+  let request =
+    browser.ask(owner.browser, http.Put, path)
+    |> browser.with_key(owner.browser.form_key)
+    |> simulate.json_body(json.object([#("level", level)]))
+  assert support.send(owner.context, request) == #(204, "")
+}
+
+/// The limit holds whatever the person lets their agent do, and for the cards
+/// that the run makes, too.
+pub fn a_limit_of_a_card_holds_for_the_cards_of_its_run_test() -> Nil {
+  use owner <- with_owner
+  let #(id, turn) = running(owner, person_autonomy.Chosen(person_autonomy.Yolo))
+  limit(owner, id, json.string("reversible"))
+  let shown = history(owner, id)
+  assert string.contains(
+    shown,
+    "\"autonomy\":{\"installation\":\"full\",\"team\":null,\"card\":\"reversible\",\"effective\":\"reversible\",\"asks\":[\"final\",\"send\",\"machine\",\"message\",\"sched\"]}",
+  )
+  assert send(owner, turn) == send_support.waiting
+  let title = support.fresh("next")
+  let made =
+    id_of(
+      tasks_tool(owner, turn, [
+        #("action", json.string("add")),
+        #("title", json.string(title)),
+        #("body", json.string("Goal of " <> title)),
+        #("assignee", json.string("agent")),
+      ]),
+    )
+  assert string.contains(
+    history(owner, made),
+    "\"card\":null,\"effective\":\"reversible\"",
+  )
+  turns.finish(owner.context, turn, "Added")
+  personal.dispatch(owner.context)
+  let next = turns.take(owner.context, title).0
+  assert send(owner, next) == send_support.waiting
+}
+
+/// Its words would run with more autonomy there.
+pub fn a_limited_run_writes_no_card_without_the_limit_test() -> Nil {
+  use owner <- with_owner
+  let full = person_autonomy.Chosen(person_autonomy.Yolo)
+  let #(_, free) = waiting(owner, full)
+  let #(id, turn) = running(owner, full)
+  limit(owner, id, json.string("read"))
+  assert edit(owner, turn, free) == ask_the_person
+  limit(owner, free, json.string("read"))
+  assert edit(owner, turn, free).0 == 200
+}
+
+/// The conversation that made the card may accept results, but not this one.
+pub fn an_agent_does_not_accept_the_result_of_a_limited_card_test() -> Nil {
+  use owner <- with_owner
+  let #(id, turn) = running(owner, person_autonomy.Chosen(person_autonomy.Yolo))
+  limit(owner, id, json.string("reversible"))
+  turns.finish(owner.context, turn, "The result")
+  settle.pass(owner.context)
+  assert string.contains(history(owner, id), "\"status\":\"review\"")
+  let board = "person/" <> owner.id
+  let db = owner.context.database
+  let assert Ok(task) = tasks.get(tasks.postgres(db), board, id)
+  let assert Ok(Some(stuck)) = stuck_state.of(db, board, task)
+  assert stuck.kept_by_person
+}
+
+pub fn the_limits_of_a_person_go_with_their_content_test() -> Nil {
+  use owner <- with_owner
+  let #(id, _) = running(owner, person_autonomy.Chosen(person_autonomy.Yolo))
+  limit(owner, id, json.string("read"))
+  let db = owner.context.database
+  let assert Ok(limits) = autonomy_ceiling.of_board(db, "person/" <> owner.id)
+  assert !autonomy_ceiling.none(limits)
+  let assert Ok(Nil) = autonomy_store.erase_person(db, person: owner.id)
+  let assert Ok(limits) = autonomy_ceiling.of_board(db, "person/" <> owner.id)
+  assert autonomy_ceiling.none(limits)
 }
