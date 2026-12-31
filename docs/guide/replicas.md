@@ -27,7 +27,7 @@ With `launcher.replicas` above one the Role of the launcher also lets it change 
 
 ## Upgrade
 
-Back up, build and set the new images, then run the command above. New hubs start beside old ones. A stopping hub takes no new requests and waits up to `hub.drainSeconds` for open ones, so an upgrade may take minutes. The launcher waits for its commands too, up to `launcher.drainSeconds`. The next one works at once and takes over their lists of allowed hosts, so they can still open connections. Until the old one ends, at most `launcher.drainSeconds` and half a minute, a new command in such a sandbox reaches only hosts that the running ones allow too. An open connection through the old launcher lasts until that one ends. Changing `launcher.hosts` or the proxy image stops all sandbox proxies for a moment.
+Back up, build and set the new images, then run the command above. New hubs start beside old ones. A stopping hub takes no new requests and waits up to `hub.drainSeconds` for open ones, so an upgrade may take minutes. The launcher waits for its commands too, up to `launcher.drainSeconds`. The next one works at once and takes over their lists of allowed hosts, so they can still open connections. For `launcher.drainSeconds` and half a minute after the stop, a new command in such a sandbox reaches only hosts that the handed over lists allow too. An open connection through the old launcher lasts until that one ends. Changing `launcher.hosts` or the proxy image stops all sandbox proxies for a moment.
 
 Going from one launcher to several, stop the old one first, because it knows nothing of the Lease: `kubectl --namespace "$NAMESPACE" scale deployment/kumonren-launcher --replicas=0`, wait until its pod is gone, then upgrade.
 
