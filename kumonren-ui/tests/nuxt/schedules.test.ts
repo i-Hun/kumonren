@@ -223,6 +223,25 @@ describe('schedules and events', () => {
     expect(page.text()).toContain('Not sent to your chat. The message was taken back.')
   })
 
+  it('says what became of a result for a thread', async () => {
+    const sent = { planned_at: '2027-01-01T05:00:00Z', state: 'sent', conversation: 'trigger-t1-1' }
+    await hub([{ ...report, report: 'chat', destination: 'd1' }], {
+      'GET /api/v1/triggers/t1/runs': [
+        json({
+          runs: [
+            { ...sent, delivery: 'failed', delivery_note: 'thread_joined_a_working_turn' },
+            { ...sent, delivery: 'failed', delivery_note: 'files_unconfirmed' },
+          ],
+        }),
+      ],
+    })
+    const page = await open()
+    await press(page, 'Starts of Report')
+    await vi.waitFor(() => expect(page.text()).toContain('Nothing was posted to the thread:'))
+    expect(page.text()).toContain('its files are not confirmed.')
+    expect(page.text()).not.toContain('Not sent to your chat.')
+  })
+
   it('asks for the result in the chat', async () => {
     const { changes } = await hub([report], {
       'POST /api/v1/triggers': [refused('chat_not_linked', 409)],
