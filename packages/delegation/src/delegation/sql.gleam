@@ -350,7 +350,8 @@ order by requested.position;
   |> pog.execute(db)
 }
 
-/// Erase the work but keep the link to the turn that pays for it.
+/// Erase the work but keep the link to the turn that pays for it, and the agent of
+/// each part, because the card of a part can run again.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -361,7 +362,8 @@ pub fn erase_titles(
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
-  "-- Erase the work but keep the link to the turn that pays for it.
+  "-- Erase the work but keep the link to the turn that pays for it, and the agent of
+-- each part, because the card of a part can run again.
 with erased as (
   update delegation.command c set response = ''
   from delegation.part p join delegation.split s
@@ -370,7 +372,7 @@ with erased as (
     and (s.lead_session_id = any($1::text[]) or p.session_id = any($1::text[]))
 )
 update delegation.part p
-set title = '', instructions = '', agent = ''
+set title = '', instructions = ''
 from delegation.split s
 where s.lead_turn_id = p.lead_turn_id and s.call_id = p.call_id
   and (s.lead_session_id = any($1::text[]) or p.session_id = any($1::text[]));
