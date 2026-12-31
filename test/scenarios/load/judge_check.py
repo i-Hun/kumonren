@@ -54,10 +54,19 @@ def check_judge():
     check_skipped()
     check_stops()
     check_old_source()
-    for ended, broken in ((1, 0), (2, 1)):
-        judge = Judge([], {})
-        judge.streams(Counter({"people": 10, "people, ended by the hub": ended}))
-        same(len(judge.rules[ENDINGS]), broken, f"broken for {ended} of 10 ended streams")
+    check_endings()
+
+
+def check_endings():
+    """Many steady streams of one kind of turn do not hide the ended ones of the other."""
+    for kind, other in (("personal", "team"), ("team", "personal")):
+        for ended, broken in ((1, 0), (2, 1)):
+            judge = Judge([], {})
+            judge.streams(Counter({
+                f"{kind}: people": 10, f"{kind}: people, ended by the hub": ended,
+                f"{other}: people": 100}))
+            same(len(judge.rules[ENDINGS]), broken,
+                 f"broken for {ended} of 10 ended {kind} streams")
 
 
 def check_readers():

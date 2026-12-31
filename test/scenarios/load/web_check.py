@@ -32,6 +32,7 @@ class Hub:
         self.me = {"person": {"id": self.person.id, "name": "Person 1"}, "form_key": "form"}
         self.shells = []
         self.sessions = {}
+        self.routes = []
         self.keys = {}
         self.board = []
         self.records = []
@@ -43,6 +44,7 @@ class Hub:
         self.crowd = Crowd(self, PROFILES["short"], "token", old_names(PROFILES["short"]))
 
     async def request(self, method, path, headers, body):
+        self.routes.append((method, path))
         if path == "/":
             return reply(303, None, ("location", "/app/"))
         if path == "/api/v1/sign-in":
@@ -182,6 +184,10 @@ async def check_web():
     same(crowd.checks["compared streams"], 4 + crowd.profile.readers, "every tab and reader")
     first, second, third = crowd.turns
     same((third.kind, third.person, third.team), ("team", person.id, "t-1"), "a member asks")
+    team = f"/api/v1/teams/t-1/sessions/{third.name}"
+    same([route for route in hub.routes if third.name in route[1]],
+         [("POST", team + "/messages")] * 2 + [("GET", team)] * 2,
+         "a team question and its reads go to the team")
     same(first.name, second.name, "a follow-up")
     path = f"/api/v1/sessions/{first.name}"
     await crowd.look(person, first.name, crowd.now())

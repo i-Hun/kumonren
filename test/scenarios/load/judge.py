@@ -323,9 +323,13 @@ class Judge:
             self.broken(STOPS, f"{stopped} personal turns were stopped, not {wanted}")
 
     def streams(self, counts):
-        ended, people = counts["people, ended by the hub"], counts["people"]
-        if ended > people * MOST_ENDED:
-            self.broken(ENDINGS, f"the hub ended {ended} of {people} streams of browsers")
+        # Each kind apart: the many readers of team turns would hide the personal tabs.
+        for kind in script.STEPS:
+            ended = counts[f"{kind}: people, ended by the hub"]
+            people = counts[f"{kind}: people"]
+            if ended > people * MOST_ENDED:
+                self.broken(ENDINGS, f"the hub ended {ended} of {people} streams of browsers "
+                                     f"of {kind} turns")
 
     def memories(self, rows, memos):
         """The records in the database against those that people wrote and shared."""
