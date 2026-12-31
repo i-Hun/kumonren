@@ -94,8 +94,16 @@ pub type Level {
 /// What holds where two limits meet.
 pub fn strictest(one: Level, other: Level) -> Level {
   case one, other {
-    ReadOnly, _ | _, ReadOnly -> ReadOnly
-    ReversibleOnly, _ | _, ReversibleOnly -> ReversibleOnly
+    ReadOnly, ReadOnly
+    | ReadOnly, ReversibleOnly
+    | ReadOnly, Unlimited
+    | ReversibleOnly, ReadOnly
+    | Unlimited, ReadOnly
+    -> ReadOnly
+    ReversibleOnly, ReversibleOnly
+    | ReversibleOnly, Unlimited
+    | Unlimited, ReversibleOnly
+    -> ReversibleOnly
     Unlimited, Unlimited -> Unlimited
   }
 }

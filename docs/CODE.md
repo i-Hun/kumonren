@@ -40,7 +40,7 @@ packages/approvals/  one yes of a person permits one action
 packages/tasks/      task boards
 packages/questions/  questions of a turn
 packages/memory/     memory records of people and teams
-packages/autonomy/   choices of persons, limits of teams and cards
+packages/autonomy/   choices and limits
 packages/registry/   versions and labels of skills, servers and agents
 packages/skill_hub/  skills and agents of teams: check, sharing, proposed changes
 packages/rights/     roles of people and their conversations
