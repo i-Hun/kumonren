@@ -13,7 +13,7 @@ const session = useSessionStore()
 const route = useRoute()
 
 /** The teams whose log the person may read. All of them for an administrator and
- * an auditor. */
+ * an operator or an auditor. */
 const teams = ref<string[]>()
 const team = ref(company)
 const person = ref(anybody)
@@ -66,7 +66,8 @@ function page(query: ReturnType<typeof auditQuery> & { before?: number }) {
   return outcome(api.GET('/api/v1/audit', { params: { query } })) as Promise<Outcome<Listing>>
 }
 
-/** An administrator or an auditor may read everybody, a lead the people of their team. */
+/** An administrator, an operator or an auditor may read everybody, a lead the
+ * people of their team. */
 async function readNames(of: string) {
   const source = session.reviews ? company : of
   if (read.has(source)) return

@@ -1,6 +1,6 @@
 //// The MCP servers of the company in the public API: what an
-//// administrator otherwise does with the command `server`. An auditor sees the
-//// list, nobody else sees anything. A key goes in and never comes out.
+//// administrator or an operator does here instead of with the command `server`.
+//// An auditor sees the list, nobody else sees anything. A key goes in and never comes out.
 //// `mcp_server_draft` reads the tools of a server that is not here yet.
 
 import audit
@@ -198,13 +198,22 @@ pub fn forget_key(
   either(answer)
 }
 
-/// Goes on for a change: an administrator, on an installation with MCP servers.
-pub fn changing(
+/// Goes on for what asks a server at an address that somebody typed, and may
+/// register the hub at its provider: an administrator, on an installation with
+/// MCP servers.
+pub fn drafting(
   context: Context,
   person: Person,
   next: fn(McpTools) -> Response,
 ) -> Response {
-  case managed(context, person) {
+  let require = fn(store, person) {
+    rights.require_administrator(store, person:)
+  }
+  let answer = {
+    use Nil <- result.try(allow(context, person, "mcp.server_changed", require))
+    option.to_result(context.mcp, McpOff)
+  }
+  case answer {
     Ok(mcp) -> next(mcp)
     Error(stop) -> refuse(stop)
   }
@@ -237,20 +246,22 @@ pub fn allow(
   })
 }
 
-/// For a change: an administrator, on an installation with MCP servers.
+/// For a change: an operator or an administrator, on an installation with MCP
+/// servers.
 fn managed(context: Context, person: Person) -> Result(McpTools, Stop) {
-  use Nil <- result.try(
-    allow(context, person, "mcp.server_changed", fn(store, person) {
-      rights.require_administrator(store, person:)
-    }),
-  )
+  use Nil <- result.try(allow(
+    context,
+    person,
+    "mcp.server_changed",
+    person_answers.require_operator,
+  ))
   option.to_result(context.mcp, McpOff)
 }
 
 /// The names of the teams of the company.
 fn teams(context: Context, person: Person) -> Result(List(String), Stop) {
-  rights.management(rights.postgres(context.database), person: person.id)
-  |> result.map(fn(management) { management.teams })
+  rights.review(rights.postgres(context.database), person: person.id)
+  |> result.map(fn(review) { review.teams })
   |> result.map_error(NotAdministrator)
 }
 

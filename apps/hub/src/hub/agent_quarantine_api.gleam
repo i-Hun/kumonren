@@ -1,5 +1,5 @@
-//// Company administrators inspect, quarantine and release a written agent. An
-//// auditor inspects it.
+//// Company administrators and operators inspect, quarantine and release a
+//// written agent. An auditor inspects it.
 
 import audit
 import gleam/dynamic/decode
@@ -45,7 +45,12 @@ pub fn stop(
   person: Person,
   _values: List(String),
 ) -> Response {
-  use <- permitted(context, person, "agent.quarantine", administrator)
+  use <- permitted(
+    context,
+    person,
+    "agent.quarantine",
+    person_answers.require_operator,
+  )
   change(request, context, person, True)
 }
 
@@ -55,15 +60,13 @@ pub fn release(
   person: Person,
   _values: List(String),
 ) -> Response {
-  use <- permitted(context, person, "agent.release", administrator)
+  use <- permitted(
+    context,
+    person,
+    "agent.release",
+    person_answers.require_operator,
+  )
   change(request, context, person, False)
-}
-
-fn administrator(
-  store: rights.Store,
-  person: String,
-) -> Result(Nil, rights.Refusal) {
-  rights.require_administrator(store, person:)
 }
 
 fn permitted(
@@ -90,14 +93,14 @@ fn permitted(
       reply.problem("forbidden", 403)
     }
     Error(rights.TryAgain) -> reply.problem("try_again", 503)
-    Error(rights.Failed(detail)) -> reply.defect("administrator: " <> detail)
+    Error(rights.Failed(detail)) -> reply.defect("operator: " <> detail)
     Error(rights.Invalid(..))
     | Error(rights.NotFound)
     | Error(rights.TeamExists)
     | Error(rights.RoleChanged)
     | Error(rights.LastAdministrator)
     | Error(rights.AdministratorExists) ->
-      reply.defect("unexpected administrator refusal")
+      reply.defect("unexpected operator refusal")
   }
 }
 

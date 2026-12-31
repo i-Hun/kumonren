@@ -18,13 +18,24 @@ pub fn an_auditor_reads_every_team_and_changes_nothing_test() -> Nil {
     database.change(store, scope, auditor, role, seen, person)
   }
   assert rights.review(store, person: auditor)
-    == Ok(rights.Review(company: False, teams: []))
+    == Ok(
+      rights.Review(
+        company: False,
+        operates: False,
+        administers: False,
+        teams: [],
+      ),
+    )
   assert give("company", Some(Auditor), 0, "ann") == Error(Denied)
   assert give(team, Some(Auditor), 0, "eve") == Error(Invalid("role"))
   assert give("company", Some(Auditor), 0, "eve") == Ok(Done)
 
-  let assert Ok(rights.Review(company: True, teams:)) =
-    rights.review(store, person: auditor)
+  let assert Ok(rights.Review(
+    company: True,
+    operates: False,
+    administers: False,
+    teams:,
+  )) = rights.review(store, person: auditor)
   assert list.contains(teams, name)
   let assert Ok([_, ..]) =
     rights.list_roles(store, scope: team, person: auditor)
@@ -45,7 +56,14 @@ pub fn an_auditor_reads_every_team_and_changes_nothing_test() -> Nil {
 
   assert give("company", None, 1, "eve") == Ok(Done)
   assert rights.review(store, person: auditor)
-    == Ok(rights.Review(company: False, teams: []))
+    == Ok(
+      rights.Review(
+        company: False,
+        operates: False,
+        administers: False,
+        teams: [],
+      ),
+    )
 }
 
 pub fn an_auditor_keeps_the_rights_of_their_own_team_test() -> Nil {
