@@ -16,7 +16,7 @@ helm upgrade --install kumonren deploy/helm/kumonren --namespace "$NAMESPACE" \
 | Hub | Every hub serves requests. One, elected in PostgreSQL, also runs chats, schedules, boards and cleaning | Others go on serving. Another is elected as soon as PostgreSQL drops the session of the lost one: at once for a crash, in about 25 seconds for a lost node. A model request that was on its way is sent again after its timeout, and may be paid twice |
 | Engine | Each works on its own turns | Another continues a turn when its claim ends, after 20 seconds by default |
 | Launcher | One works and holds a Lease, the others wait | Another works after about 15 seconds. The outcome of a command that ran is unknown, and the model is told so |
-| Sandbox proxy (`egress`) | Each serves any sandbox | Its open connections break |
+| Sandbox proxy (`egress`, and `egress-private` with `private:` hosts) | Each serves any sandbox | Its open connections break |
 
 A launcher that cannot renew its Lease for 10 seconds ends itself, and its commands end with it. Nothing else keeps two from working at once, which has two consequences:
 
