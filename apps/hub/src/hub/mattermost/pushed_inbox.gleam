@@ -94,7 +94,8 @@ fn handle(
           written_ms: post.written_ms,
           request:,
           human: fn() { Ok(True) },
-          input: fn() { input(context, source, post, request) },
+          files: fn() { Ok(rooms.pushed_files(post)) },
+          input: fn(files) { input(context, source, post, request, files) },
         ),
       )
     }
@@ -117,6 +118,7 @@ fn input(
   source: Push,
   post: Pending,
   request: String,
+  files: List(String),
 ) -> Result(String, log.Postponed) {
   case source {
     rooms.Telegram -> {
@@ -135,11 +137,12 @@ fn input(
           0,
           0,
         )
-      shared_input.text(list.reverse(posts), post.root, mention, request, Ok)
+      let posts = list.reverse(posts)
+      shared_input.text(posts, post.root, mention, request, files, Ok)
     }
     rooms.Slack(api:, token:) ->
       case rooms.slack_thread(api, token, post) {
-        Ok(posts) -> shared_input.slack_text(posts, post.id, request)
+        Ok(posts) -> shared_input.slack_text(posts, post.id, request, files)
         Error(failure) ->
           case rooms.slack_thread_gone(failure) {
             True -> log.discard("a Slack thread")

@@ -7,6 +7,7 @@ import gleam/dynamic/decode.{type Decoder}
 import gleam/int
 import gleam/list
 import gleam/result
+import mattermost/listing
 import mattermost/rest
 
 /// Fields of a post: id, root, account, text, automated, created, edited and
@@ -42,6 +43,20 @@ pub fn since(
   use id <- result.try(rest.identifier(room_id))
   let path = "/channels/" <> id <> "/posts?since=" <> int.to_string(since_ms)
   rest.read(base <> path, token, posts(build))
+}
+
+pub fn files(
+  base: String,
+  token: String,
+  post_id: String,
+  build: fn(String, String, Int) -> file,
+) -> Result(List(file), rest.Failure) {
+  use id <- result.try(rest.identifier(post_id))
+  rest.read(
+    base <> "/posts/" <> id <> "/files/info",
+    token,
+    decode.list(listing.one_file(build)),
+  )
 }
 
 /// The newest `limit` posts of a thread, its root among them when it fits.

@@ -31,7 +31,8 @@ pub fn a_room_is_read_only_while_sharing_is_on_and_it_is_allowed_test() -> Nil {
   let assert Ok(Some(open)) = rooms.open(db, id)
   assert open.team == None && open.since_ms > 0
   assert rooms.allow(db, id, Some("t")) == Ok(True)
-  assert rooms.open(db, id) == Ok(Some(rooms.Open(open.since_ms, Some("t"))))
+  assert rooms.open(db, id)
+    == Ok(Some(rooms.Open(open.since_ms, Some("t"), False)))
   assert rooms.disallow(db, id) == Ok(True)
   assert rooms.open(db, id) == Ok(None)
   assert rooms.allow(db, database.fresh(), None) == Ok(False)

@@ -1,9 +1,12 @@
 //// Shared mentions delivered by Slack and Telegram, and recent Telegram posts.
 
 import gleam/bool
+import gleam/dynamic/decode
+import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import mattermost/delivered.{type Attached, Attached}
 import mattermost/ports.{type Failure}
 import mattermost/postgres as shared
 import mattermost/push/sql
@@ -22,6 +25,7 @@ pub type Pending {
     text: String,
     written_ms: Int,
     telegram: Bool,
+    files: List(Attached),
   )
 }
 
@@ -50,9 +54,15 @@ pub fn see_group(
 
 pub const leave_group = rooms.leave
 
-pub fn is_open(database: pog.Connection, id: String) -> Result(Bool, Failure) {
+/// `None` while the channel is not read, else whether its files are.
+pub fn is_open(
+  database: pog.Connection,
+  id: String,
+) -> Result(Option(Bool), Failure) {
   use found <- result.map(shared.query(sql.is_open(database, id)))
-  list.any(found.rows, fn(row) { row.open })
+  list.first(found.rows)
+  |> option.from_result
+  |> option.map(fn(row) { row.files })
 }
 
 /// Slack has already normalized the request id; keep the raw mention.
@@ -64,11 +74,12 @@ pub fn slack(
   sender: String,
   text: String,
   written_ms: Int,
+  files: List(Attached),
 ) -> Result(Nil, Failure) {
   use tx, _ <- while_open(database, room, written_ms)
   keep_mention(
     tx,
-    Pending(id, room, root, "", root, sender, text, written_ms, False),
+    Pending(id, room, root, "", root, sender, text, written_ms, False, files),
     "",
   )
 }
@@ -147,6 +158,7 @@ pub fn telegram(
   topic: String,
   post: TelegramPost,
   parent: Option(TelegramPost),
+  files: List(Attached),
 ) -> Result(Nil, Failure) {
   use tx, since_ms <- while_open(database, room, post.written_ms)
   use _ <- result.try(case parent {
@@ -170,6 +182,7 @@ pub fn telegram(
           text:,
           written_ms: post.written_ms,
           telegram: True,
+          files:,
         ),
         post.parent,
       )
@@ -207,6 +220,14 @@ fn keep_mention(
     mention.text,
     mention.written_ms,
     mention.telegram,
+    json.array(mention.files, fn(file) {
+      json.object([
+        #("id", json.string(file.id)),
+        #("name", json.string(file.name)),
+        #("bytes", json.int(file.bytes)),
+      ])
+    })
+      |> json.to_string,
   ))
   |> result.replace(Nil)
 }
@@ -242,8 +263,18 @@ fn keep_recent(
 }
 
 pub fn pending(database: pog.Connection) -> Result(List(Pending), Failure) {
-  use found <- result.map(shared.query(sql.pending(database)))
-  use row <- list.map(found.rows)
+  use found <- result.try(shared.query(sql.pending(database)))
+  use row <- list.try_map(found.rows)
+  let file = {
+    use id <- decode.field("id", decode.string)
+    use name <- decode.field("name", decode.string)
+    use bytes <- decode.field("bytes", decode.int)
+    decode.success(Attached(id:, name:, bytes:))
+  }
+  use files <- result.map(
+    json.parse(row.files, decode.list(file))
+    |> result.replace_error(ports.Defect("the files of a mention")),
+  )
   Pending(
     row.request_id,
     row.room_id,
@@ -254,6 +285,7 @@ pub fn pending(database: pog.Connection) -> Result(List(Pending), Failure) {
     row.body,
     row.written_ms,
     row.telegram,
+    files,
   )
 }
 

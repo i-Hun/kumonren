@@ -29,6 +29,7 @@ pub type News {
     sender: String,
     text: String,
     written_ms: Int,
+    files: List(Attached),
   )
   Edited(post_id: String, message: String)
   Deleted(post_id: String)
@@ -115,6 +116,12 @@ fn shared() -> Decoder(News) {
       use ts <- decode.field("ts", decode.string)
       use written <- optional_text("text")
       use thread <- optional_text("thread_ts")
+      // A file that cannot be read must not lose the mention.
+      use files <- decode.optional_field(
+        "files",
+        [],
+        decode.one_of(decode.list(attached()), [decode.success([])]),
+      )
       use written_ms <- decode.then(message.millis(ts))
       let root = case thread {
         "" -> ts
@@ -127,6 +134,7 @@ fn shared() -> Decoder(News) {
         sender,
         written,
         written_ms,
+        files,
       ))
     }
   }

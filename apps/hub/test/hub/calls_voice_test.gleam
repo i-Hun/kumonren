@@ -300,7 +300,8 @@ pub fn unconfigured_voice_leaves_both_commands_to_written_intake_test() -> Nil {
         1,
         words,
         fn() { Ok(True) },
-        fn() { Ok(words) },
+        fn() { Ok([]) },
+        fn(_) { Ok(words) },
       )
     assert manager.accept(None, bot, mention, person) == None
     let configured = process.new_subject()

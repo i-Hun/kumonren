@@ -64,12 +64,20 @@ pub fn leave(
 pub fn list(
   database: pog.Connection,
 ) -> Result(
-  List(#(String, String, Bool, Bool, Option(String), String)),
+  List(#(String, String, Bool, Bool, Option(String), String, Bool)),
   Failure,
 ) {
   use found <- result.map(shared.query(sql.list_rooms(database)))
   use row <- list.map(found.rows)
-  #(row.room_id, row.name, row.private, row.allowed, row.team_id, row.surface)
+  #(
+    row.room_id,
+    row.name,
+    row.private,
+    row.allowed,
+    row.team_id,
+    row.surface,
+    row.files,
+  )
 }
 
 pub fn allow(
@@ -105,11 +113,22 @@ fn purge(
   |> result.replace(Nil)
 }
 
-/// Since when the room may be read, and its team.
+pub fn set_files(
+  database: pog.Connection,
+  room_id: String,
+  on: Bool,
+) -> Result(Bool, Failure) {
+  use found <- result.map(
+    shared.query(storage.write(database, sql.set_files(_, room_id, on))),
+  )
+  found.rows != []
+}
+
+/// Since when the room may be read, its team and whether files are.
 pub fn open(
   database: pog.Connection,
   room_id: String,
-) -> Result(Option(#(Int, Option(String))), Failure) {
+) -> Result(Option(#(Int, Option(String), Bool)), Failure) {
   use found <- result.map(shared.query(sql.open_room(database, room_id)))
   case found.rows {
     [] -> None
@@ -118,7 +137,7 @@ pub fn open(
         "" -> None
         team -> Some(team)
       }
-      Some(#(row.since_ms, team))
+      Some(#(row.since_ms, team, row.files))
     }
   }
 }

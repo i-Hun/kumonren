@@ -129,6 +129,10 @@ pub fn context(shared: Shared, posts: List(rooms.Post)) -> Context {
           }),
         )
       },
+      files: fn(post) {
+        process.send(hub.reads, "files " <> post)
+        Ok([])
+      },
     )
   Context(..context, rooms: Some(chat))
 }

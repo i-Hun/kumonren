@@ -157,7 +157,8 @@ fn read_room(
           written_ms: post.create_at,
           request:,
           human:,
-          input: fn() { input(chat, root, post, request) },
+          files: fn() { chat.files(post.id) },
+          input: fn(files) { input(chat, root, post, request, files) },
         ),
         command,
       )
@@ -176,11 +177,12 @@ fn input(
   root: String,
   post: Post,
   request: String,
+  files: List(String),
 ) -> Result(String, log.Postponed) {
   use posts <- result.try(
     chat.thread(root) |> from_chat("a thread of the chat"),
   )
-  shared_input.text(posts, root, post, request, fn(user) {
+  shared_input.text(posts, root, post, request, files, fn(user) {
     chat.account(user)
     |> result.map(fn(account) { account.name })
     |> from_chat("an account of the chat")

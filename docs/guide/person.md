@@ -35,7 +35,7 @@ The card shows exactly what would be done: **Approve** it once or **Deny** it. A
 
 ## Your accounts
 
-Use **Your accounts** (`/app/connections`) to connect, disconnect or skip tools such as GitLab. The agent sees only what you see.
+**Your accounts** (`/app/connections`) connects, disconnects or skips tools such as GitLab. The agent sees only what you see.
 
 ## Files
 
@@ -73,7 +73,7 @@ Under **Teams**, [create tasks](task-evidence.md) and choose [who checks results
 
 ## Spend
 
-**Spend** (`/app/spend`) shows estimated costs by conversation, model, day or month and exports them as CSV. Choose all time or a recent span. Estimates use token counts and your company's prices. Leads also see their team. Daily or monthly limits reset in UTC. At 80% of a limit, the menu and start page warn you.
+**Spend** (`/app/spend`) shows estimated costs by conversation, model, day or month and exports them as CSV. Choose a span. Estimates use token counts and your company's prices. Leads also see their team. Daily or monthly limits reset in UTC. At 80% of a limit, the menu and start page warn you.
 
 Choose a team under **Spend** to compare **Task outcomes**. Leads and administrators can compare two closed UTC months. Choose an earlier baseline from before adoption yourself. Reads are logged. The comparison shows neither individual performance nor what caused a change.
 
@@ -100,8 +100,8 @@ Estimated cost divides settled charges for accepted tasks by their count, includ
 
 ## Elsewhere
 
-- **Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp:** get a code at `/app/mattermost`, then send `link CODE`. Ask, `stop`, `help`, and approve by button or with `approve CODE`, `deny CODE`. The agent can write first with consent (WhatsApp: within 24 hours of your message). Mattermost, Slack and Telegram also support mentions in shared threads.
-- **Shared threads** get each reply or card at most once; direct chats retry. If delivery is uncertain or a refusal isn't saved, it isn't repeated: read and answer on the web.
+- **Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp:** get a code at `/app/mattermost`, then send `link CODE`. Ask, `stop`, `help`, and approve by button or with `approve CODE`, `deny CODE`. The agent can write first with consent (WhatsApp: within 24 hours of your message).
+- **Shared threads** (Mattermost, Slack, Telegram) take mentions. Opted-in channels read your mention's text files only: 3, 20,000 characters (Telegram: one, captioned). Replies and cards arrive at most once; direct chats retry. If delivery is uncertain or a refusal isn't saved, read and answer on the web.
 - **Work while you are away** (`/app/background`) lets agents finish your work after you close the browser.
 - **Keys for programs** (`/app/keys`) let your scripts ask your agent, also as an OpenAI API at `<hub>/v1`. The same page takes an address to tell when work ends or waits for you.
 - **A code editor** (ACP): after `kumonren login URL`, run `kumonren acp`.

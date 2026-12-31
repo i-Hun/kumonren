@@ -418,6 +418,7 @@
     "sharedPrivate": "Закрытый канал",
     "sharedNoTeam": "Без карточек",
     "sharedTeam": "Команда для карточек из канала {channel}",
+    "sharedFiles": "Читать приложенные текстовые файлы",
     "sharedSlackTitle": "Общие каналы Slack",
     "sharedSlackNone": "Пригласите бота в канал Slack, и он появится здесь.",
     "sharedTelegramTitle": "Общие группы Telegram",

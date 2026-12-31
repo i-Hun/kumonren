@@ -104,7 +104,7 @@ pub fn disallow(
 
   "-- A channel is read no more.
 update mattermost.room
-set allowed_since_ms = null, team_id = null
+set allowed_since_ms = null, team_id = null, files = false
 where room_id = $1 and present
 returning room_id;
 "
@@ -240,6 +240,7 @@ pub type ListRoomsRow {
     allowed: Bool,
     team_id: Option(String),
     surface: String,
+    files: Bool,
   )
 }
 
@@ -258,6 +259,7 @@ pub fn list_rooms(
     use allowed <- decode.field(3, decode.bool)
     use team_id <- decode.field(4, decode.optional(decode.string))
     use surface <- decode.field(5, decode.string)
+    use files <- decode.field(6, decode.bool)
     decode.success(ListRoomsRow(
       room_id:,
       name:,
@@ -265,12 +267,13 @@ pub fn list_rooms(
       allowed:,
       team_id:,
       surface:,
+      files:,
     ))
   }
 
   "-- The channels that the bot is in.
 select room_id, name, private, allowed_since_ms is not null as allowed, team_id,
-  surface
+  surface, files
 from mattermost.room
 where present
 order by name, room_id;
@@ -318,7 +321,7 @@ select only_row from mattermost.sharing where only_row for share;
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type OpenRoomRow {
-  OpenRoomRow(since_ms: Int, team_id: String)
+  OpenRoomRow(since_ms: Int, team_id: String, files: Bool)
 }
 
 /// A channel that may be read now: shared chats are on and it is allowed.
@@ -334,14 +337,16 @@ pub fn open_room(
   let decoder = {
     use since_ms <- decode.field(0, decode.int)
     use team_id <- decode.field(1, decode.string)
-    decode.success(OpenRoomRow(since_ms:, team_id:))
+    use files <- decode.field(2, decode.bool)
+    decode.success(OpenRoomRow(since_ms:, team_id:, files:))
   }
 
   "-- A channel that may be read now: shared chats are on and it is allowed.
 -- Nothing written before both is answered.
 select
   greatest(s.enabled_since_ms, r.allowed_since_ms) as since_ms,
-  coalesce(r.team_id, '') as team_id
+  coalesce(r.team_id, '') as team_id,
+  r.files
 from mattermost.room r
 cross join mattermost.sharing s
 where r.room_id = $1
@@ -439,6 +444,43 @@ where room.surface = excluded.surface;
   |> pog.parameter(pog.text(arg_2))
   |> pog.parameter(pog.bool(arg_3))
   |> pog.parameter(pog.text(arg_4))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `set_files` query
+/// defined in `./src/mattermost/rooms/sql/set_files.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type SetFilesRow {
+  SetFilesRow(room_id: String)
+}
+
+/// Whether the model reads the files of a mention in an allowed channel.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn set_files(
+  db: pog.Connection,
+  room_id: String,
+  files: Bool,
+) -> Result(pog.Returned(SetFilesRow), pog.QueryError) {
+  let decoder = {
+    use room_id <- decode.field(0, decode.string)
+    decode.success(SetFilesRow(room_id:))
+  }
+
+  "-- Whether the model reads the files of a mention in an allowed channel.
+update mattermost.room set files = $2
+where room_id = $1 and present and allowed_since_ms is not null
+returning room_id;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(room_id))
+  |> pog.parameter(pog.bool(files))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

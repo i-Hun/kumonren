@@ -78,6 +78,7 @@ fn channel(room: rooms.Room) -> json.Json {
     #("private", json.bool(room.private)),
     #("allowed", json.bool(room.allowed)),
     #("team", json.nullable(room.team, json.string)),
+    #("files", json.bool(room.files)),
   ])
 }
 
@@ -120,17 +121,36 @@ pub fn put_channel(
       None,
       decode.optional(decode.string),
     )
-    decode.success(#(allowed, team))
+    use files <- decode.optional_field(
+      "files",
+      None,
+      decode.optional(decode.bool),
+    )
+    decode.success(#(allowed, team, files))
   }
   case values, decode.run(body, decoder) {
-    [id], Ok(#(True, team)) -> {
+    [id], Ok(#(True, team, files)) -> {
       use <- known_team(context, person, team)
-      stored(context, person, id, rooms.allow(context.database, id, team))
+      stored(context, person, id, allow(context, id, team, files))
     }
-    [id], Ok(#(False, _)) ->
+    [id], Ok(#(False, _, _)) ->
       stored(context, person, id, rooms.disallow(context.database, id))
     [_], Error(_) -> reply.problem("invalid_body", 422)
     _, _ -> wisp.response(404)
+  }
+}
+
+/// Without a word on files the channel keeps what it had.
+fn allow(
+  context: Context,
+  id: String,
+  team: Option(String),
+  files: Option(Bool),
+) -> Result(Bool, mattermost.Failure) {
+  use allowed <- result.try(rooms.allow(context.database, id, team))
+  case files {
+    Some(on) if allowed -> rooms.set_files(context.database, id, on)
+    Some(_) | None -> Ok(allowed)
   }
 }
 

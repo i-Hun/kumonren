@@ -418,6 +418,7 @@
     "sharedPrivate": "Private channel",
     "sharedNoTeam": "No cards",
     "sharedTeam": "Team for cards from {channel}",
+    "sharedFiles": "Read attached text files",
     "sharedSlackTitle": "Shared Slack channels",
     "sharedSlackNone": "Invite the bot to a Slack channel to see it here.",
     "sharedTelegramTitle": "Shared Telegram groups",

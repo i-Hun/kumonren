@@ -81,6 +81,7 @@ pub fn shared_posts_keep_native_text_and_exact_thread_identity_test() -> Nil {
       "U1",
       "<@U9> a &amp; b",
       17_012,
+      [],
     )
   assert news(shared("group", ",\"subtype\":\"file_share\""))
     == event.Shared(
@@ -90,6 +91,7 @@ pub fn shared_posts_keep_native_text_and_exact_thread_identity_test() -> Nil {
       "U1",
       "<@U9> a &amp; b",
       17_012,
+      [],
     )
   assert news(shared(
       "channel",
@@ -102,6 +104,7 @@ pub fn shared_posts_keep_native_text_and_exact_thread_identity_test() -> Nil {
       "U1",
       "<@U9> a &amp; b",
       17_012,
+      [],
     )
   assert rooms.latest("C1-17_012345") == "17.012345"
   assert rooms.latest("C1-17_000100") == "17.000100"

@@ -17,6 +17,7 @@ const found = ref<{
     private: boolean
     allowed: boolean
     team: string | null
+    files: boolean
   }[]
 }>()
 const several = computed(() => new Set(found.value?.channels.map(({ chat }) => chat)).size > 1)
@@ -59,12 +60,12 @@ async function change(send: () => Promise<Outcome<unknown>>) {
 const enable = (enabled: boolean) =>
   change(() => outcome(api.PUT('/api/v1/shared-chats', { body: { enabled } })))
 
-const put = (channel: string, allowed: boolean, team: string | null) =>
+const put = (channel: string, allowed: boolean, team: string | null, files?: boolean) =>
   change(() =>
     outcome(
       api.PUT('/api/v1/shared-chats/channels/{channel}', {
         params: { path: { channel } },
-        body: { allowed, team },
+        body: { allowed, team, files },
       }),
     ),
   )
@@ -138,6 +139,13 @@ useWhenSignedIn(load)
           "
           class="min-w-40"
           @update:model-value="put(channel.id, true, $event === noTeam ? null : String($event))"
+        />
+        <UCheckbox
+          v-if="channel.allowed"
+          :model-value="channel.files"
+          :disabled="fixed"
+          :label="t('admin.sharedFiles')"
+          @update:model-value="put(channel.id, true, channel.team, $event === true)"
         />
       </li>
     </ul>

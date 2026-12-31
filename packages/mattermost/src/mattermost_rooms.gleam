@@ -12,6 +12,7 @@ import mattermost/ports
 import mattermost/push
 import mattermost/rest as transport
 import mattermost/rooms/http as rest
+import mattermost/rooms/mention
 import mattermost/rooms/postgres
 import mattermost/slack/rooms as slack_rooms
 import pog
@@ -31,6 +32,8 @@ pub type Rooms {
     /// The newest posts of the thread with this root, at most `thread_limit`
     /// and one, so that a cut is seen.
     thread: fn(String) -> Result(List(Post), ApiFailure),
+    /// The files of the post with this id.
+    files: fn(String) -> Result(List(mattermost.File), ApiFailure),
   )
 }
 
@@ -68,6 +71,7 @@ pub fn mattermost(url: String, token: String) -> Rooms {
     account: rest.account(base, token, _, Account),
     posts: fn(room, since) { rest.since(base, token, room, since, Post) },
     thread: fn(root) { rest.thread(base, token, root, thread_limit + 1, Post) },
+    files: rest.files(base, token, _, mattermost.File),
   )
 }
 
@@ -109,6 +113,12 @@ pub type Pending =
 pub const pending = push.pending
 
 pub const handled = push.done
+
+/// The files of a mention that waits.
+pub fn pushed_files(post: Pending) -> List(mattermost.File) {
+  use file <- list.map(post.files)
+  mattermost.File(file.id, file.name, file.bytes)
+}
 
 pub const prune = push.prune
 
@@ -204,12 +214,14 @@ pub type Room {
     team: Option(String),
     /// The word of its chat, as `mattermost.conversation` gives it.
     surface: String,
+    /// Whether the model reads the files of a mention.
+    files: Bool,
   )
 }
 
 /// A channel that may be read now. Nothing written before `since_ms` counts.
 pub type Open {
-  Open(since_ms: Int, team: Option(String))
+  Open(since_ms: Int, team: Option(String), files: Bool)
 }
 
 /// The thread of a shared conversation and its sender.
@@ -240,8 +252,8 @@ pub fn see(
 
 pub fn list(database: pog.Connection) -> Result(List(Room), Failure) {
   use rooms <- result.map(postgres.list(database))
-  use #(id, name, private, allowed, team, surface) <- list.map(rooms)
-  Room(id:, name:, private:, allowed:, team:, surface:)
+  use #(id, name, private, allowed, team, surface, files) <- list.map(rooms)
+  Room(id:, name:, private:, allowed:, team:, surface:, files:)
 }
 
 /// `False` for a channel that the bot is not in.
@@ -260,13 +272,24 @@ pub fn disallow(
   postgres.disallow(database, room_id)
 }
 
+/// `False` for a channel that is not allowed.
+pub fn set_files(
+  database: pog.Connection,
+  room_id: String,
+  on: Bool,
+) -> Result(Bool, Failure) {
+  postgres.set_files(database, room_id, on)
+}
+
 /// `None` while sharing is off or the channel is not allowed.
 pub fn open(
   database: pog.Connection,
   room_id: String,
 ) -> Result(Option(Open), Failure) {
   use found <- result.map(postgres.open(database, room_id))
-  option.map(found, fn(open) { Open(since_ms: open.0, team: open.1) })
+  option.map(found, fn(open) {
+    Open(since_ms: open.0, team: open.1, files: open.2)
+  })
 }
 
 /// The conversation of this sender in this thread, `new_id` when there is none.
@@ -340,60 +363,6 @@ pub fn room_of(
 }
 
 /// Whether the text names `@name` itself, not a longer or another name.
-pub fn mentions(text: String, name: String) -> Bool {
-  case cut(text, name) {
-    [_] -> False
-    _ -> True
-  }
-}
+pub const mentions = mention.mentions
 
-pub fn without_mention(text: String, name: String) -> String {
-  cut(text, name) |> string.concat |> string.trim
-}
-
-/// The text between the mentions of `name`.
-fn cut(text: String, name: String) -> List(String) {
-  let letters = string.to_graphemes(text)
-  let wanted = string.to_graphemes("@" <> string.lowercase(name))
-  split(letters, wanted, "", "", [])
-}
-
-fn split(
-  rest: List(String),
-  wanted: List(String),
-  before: String,
-  piece: String,
-  pieces: List(String),
-) -> List(String) {
-  case rest {
-    [] -> list.reverse([piece, ..pieces])
-    [letter, ..others] -> {
-      let length = list.length(wanted)
-      let found =
-        { before == "" || !is_name_letter(before) && before != "." }
-        && list.map(list.take(rest, length), string.lowercase) == wanted
-        && ends(list.drop(rest, length))
-      case found {
-        True ->
-          split(list.drop(rest, length), wanted, "x", "", [piece, ..pieces])
-        False -> split(others, wanted, letter, piece <> letter, pieces)
-      }
-    }
-  }
-}
-
-/// A dot ends a name only when no letter of a name follows it.
-fn ends(after: List(String)) -> Bool {
-  case after {
-    [] -> True
-    [".", next, ..] -> !is_name_letter(next)
-    [next, ..] -> !is_name_letter(next)
-  }
-}
-
-fn is_name_letter(letter: String) -> Bool {
-  string.contains(
-    "abcdefghijklmnopqrstuvwxyz0123456789_-@",
-    string.lowercase(letter),
-  )
-}
+pub const without_mention = mention.without_mention

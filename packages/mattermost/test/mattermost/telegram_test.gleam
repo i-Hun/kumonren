@@ -76,7 +76,9 @@ pub fn human_group_text_is_read_test() -> Nil {
         [],
         "",
         None,
+        False,
       )),
+      [],
     )
 }
 
@@ -85,7 +87,10 @@ pub fn group_membership_discovers_a_public_chat_test() -> Nil {
     "{\"result\":[{\"update_id\":8,\"my_chat_member\":{\"chat\":{\"id\":-5,\"type\":\"supergroup\",\"title\":\"Team\",\"username\":\"team\"},\"new_chat_member\":{\"status\":\"member\"}}}]}"
   assert update.read(<<body:utf8>>)
     == Ok([
-      update.Update(8, update.Shared(shared.Chat("-5", "Team", False), None)),
+      update.Update(
+        8,
+        update.Shared(shared.Chat("-5", "Team", False), None, []),
+      ),
     ])
 }
 
@@ -93,22 +98,22 @@ pub fn an_addressed_mention_uses_exact_utf16_span_test() -> Nil {
   let raw = ",\"text\":\"😀 @kumonren ask @kumonren\""
   let entity =
     ",\"entities\":[{\"type\":\"mention\",\"offset\":3,\"length\":9}]"
-  let assert update.Shared(_, Some(post)) = read(group(raw <> entity))
+  let assert update.Shared(_, Some(post), _) = read(group(raw <> entity))
   assert shared.request(post, "kumonren") == Some("😀  ask @kumonren")
   assert shared.request(post, "kumon") == None
   assert shared.request(post, "Kumonren") == None
   let broken = string.replace(entity, "\"offset\":3", "\"offset\":1")
-  let assert update.Shared(_, Some(post)) = read(group(raw <> broken))
+  let assert update.Shared(_, Some(post), _) = read(group(raw <> broken))
   assert shared.request(post, "kumonren") == None
 }
 
 pub fn only_an_addressed_stop_command_is_a_group_request_test() -> Nil {
   let raw =
     ",\"text\":\"/stop@kumonren\",\"entities\":[{\"type\":\"bot_command\",\"offset\":0,\"length\":14}]"
-  let assert update.Shared(_, Some(post)) = read(group(raw))
+  let assert update.Shared(_, Some(post), _) = read(group(raw))
   assert shared.request(post, "kumonren") == Some("stop")
   assert shared.request(post, "anotherbot") == None
-  let assert update.Shared(_, Some(post)) =
+  let assert update.Shared(_, Some(post), _) =
     read(group(string.replace(raw, "/stop", "/help")))
   assert shared.request(post, "kumonren") == None
 }
@@ -119,7 +124,7 @@ pub fn only_an_immediate_reply_from_the_same_topic_is_embedded_test() -> Nil {
     <> "\"from\":{\"id\":9,\"is_bot\":false,\"first_name\":\"Anna\",\"last_name\":\"A\"},\"text\":\"context\",\"reply_to_message\":{\"message_id\":11}}"
   let current =
     ",\"text\":\"reply\",\"is_topic_message\":true,\"message_thread_id\":4,\"reply_to_message\":"
-  let assert update.Shared(_, Some(post)) = read(group(current <> parent))
+  let assert update.Shared(_, Some(post), _) = read(group(current <> parent))
   assert post.topic == "4"
   assert post.parent == "12"
   assert post.embedded
@@ -129,7 +134,7 @@ pub fn only_an_immediate_reply_from_the_same_topic_is_embedded_test() -> Nil {
     string.replace(parent, "\"message_thread_id\":4", "\"message_thread_id\":6")
   let cross_room = string.replace(parent, "\"id\":-5", "\"id\":-6")
   use outside <- list.each([cross_topic, cross_room])
-  let assert update.Shared(_, Some(post)) = read(group(current <> outside))
+  let assert update.Shared(_, Some(post), _) = read(group(current <> outside))
   assert post.parent == "" && post.embedded == None
 }
 
@@ -138,18 +143,24 @@ pub fn a_reply_to_a_bot_is_not_a_mention_test() -> Nil {
     "{\"message_id\":12,\"date\":99,\"chat\":{\"id\":-5},\"from\":{\"id\":9,\"is_bot\":true,\"first_name\":\"Bot\"},\"text\":\"prior answer\"}"
   let current =
     ",\"text\":\"reply\",\"message_thread_id\":12,\"reply_to_message\":"
-  let assert update.Shared(_, Some(post)) = read(group(current <> parent))
+  let assert update.Shared(_, Some(post), _) = read(group(current <> parent))
   assert post.topic == "" && post.parent == "12" && post.embedded == None
   assert shared.request(post, "kumonren") == None
 }
 
-pub fn group_captions_system_messages_and_bot_posts_are_discovery_only_test() -> Nil {
-  let file =
-    group(",\"caption\":\"@kumonren look\",\"voice\":{\"file_id\":\"V\"}")
+pub fn group_system_messages_and_bot_posts_are_discovery_only_test() -> Nil {
   let service = group(",\"pinned_message\":{\"text\":\"@kumonren start\"}")
   let bot = string.replace(group(",\"text\":\"@kumonren\""), "false", "true")
-  use found <- list.each([file, service, bot])
-  assert read(found) == update.Shared(shared.Chat("-5", "Team", True), None)
+  use found <- list.each([service, bot])
+  assert read(found) == update.Shared(shared.Chat("-5", "Team", True), None, [])
+}
+
+pub fn a_group_caption_is_read_apart_from_text_test() -> Nil {
+  let found =
+    group(",\"caption\":\"@kumonren look\",\"voice\":{\"file_id\":\"V\"}")
+  let assert update.Shared(_, Some(message), [update.File("V", "voice.ogg", 0)]) =
+    read(found)
+  assert message.captioned && message.post.text == "@kumonren look"
 }
 
 pub fn bots_and_service_messages_are_not_taken_test() -> Nil {
