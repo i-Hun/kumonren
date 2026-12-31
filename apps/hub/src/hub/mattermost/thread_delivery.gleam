@@ -3,6 +3,7 @@
 //// question or error text. The destination and the rights of the author are
 //// asked again before every call, and nothing goes anywhere else.
 
+import files
 import gleam/bool
 import gleam/list
 import gleam/option.{None, Some}
@@ -48,7 +49,8 @@ pub fn deliver(
         // worked, and that was not written for the thread.
         sessions.Done(answer:, ..) ->
           case list.any(entries, joined_after(_, message.sequence)) {
-            True -> ended(context, bot, message, run, "joined_a_working_turn")
+            True ->
+              ended(context, bot, message, run, "thread_joined_a_working_turn")
             False ->
               done_turn(
                 context,
@@ -70,7 +72,7 @@ pub fn deliver(
     Ok(sessions.Entry(correction: Some(sessions.Cancelled), ..)) ->
       ended(context, bot, message, run, "message_cancelled")
     Ok(sessions.Entry(correction: Some(sessions.Read), ..)) ->
-      ended(context, bot, message, run, "joined_a_working_turn")
+      ended(context, bot, message, run, "thread_joined_a_working_turn")
     Ok(sessions.Entry(..)) -> Ok(Nil)
     Error(Nil) -> log.missing("a message of a session")
   }
@@ -139,6 +141,8 @@ fn done_turn(
     use Nil <- result.try(run_delivery.record(context, run, triggers.Silent))
     done(bot, message)
   })
+  // Read before anything is sent: an unread list is not a turn without files.
+  use given <- result.try(attachments.of_turn(context, message, turn_id))
   let language = recipient.of(context.database, message.person_id).language
   let surface = bot.api.surface
   let text =
@@ -154,15 +158,18 @@ fn done_turn(
       allowed,
     )
   case sent {
-    Ok(True) -> {
-      use Nil <- result.try(run_delivery.record(
-        context,
-        run,
-        triggers.Delivered,
-      ))
-      use Nil <- result.try(done(bot, message))
-      files(context, bot, message, run, turn_id, allowed)
-    }
+    Ok(True) ->
+      case given {
+        [] -> {
+          use Nil <- result.try(run_delivery.record(
+            context,
+            run,
+            triggers.Delivered,
+          ))
+          done(bot, message)
+        }
+        _ -> post_given(context, bot, message, run, given, allowed)
+      }
     Ok(False) -> ended(context, bot, message, run, "destination_denied")
     // Another hub has it now.
     Error(log.Elsewhere) -> Error(log.Elsewhere)
@@ -176,20 +183,25 @@ fn done_turn(
   }
 }
 
-/// One attempt, after the answer. What did not get there is on the run.
-fn files(
+/// One attempt, after the answer. The message is done first, so no file is
+/// posted twice; until the files are there the run says they are not confirmed,
+/// which is what a restart leaves.
+fn post_given(
   context: Context,
   bot: Mattermost,
   message: Message,
   run: Run,
-  turn_id: String,
+  given: List(files.File),
   allowed: fn() -> Result(Bool, log.Postponed),
 ) -> Result(Nil, log.Postponed) {
+  use Nil <- result.try(ended(context, bot, message, run, "files_unconfirmed"))
   let missing =
-    attachments.post_files(context, bot, message, turn_id, fn() {
+    attachments.post_files(context, bot, message, given, fn() {
       allowed() == Ok(True)
     })
-  use <- bool.guard(missing == [], Ok(Nil))
+  use <- bool.lazy_guard(missing == [], fn() {
+    run_delivery.record(context, run, triggers.Delivered)
+  })
   let why = case allowed() {
     Ok(False) -> "destination_denied"
     Ok(True) | Error(_) -> "files_not_sent"
