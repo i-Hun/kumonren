@@ -7,6 +7,7 @@ import gleam/otp/supervision.{type ChildSpecification}
 import gleam/result
 import sandbox/allow_hosts/handler as allow_hosts
 import sandbox/domain
+import sandbox/host_rules
 import sandbox/kubernetes/api
 import sandbox/kubernetes/driver as kubernetes_driver
 import sandbox/kubernetes/manifest
@@ -347,15 +348,15 @@ fn driver_refusal(error: ports.DriverError) -> Refusal {
 
 /// A host that sandboxes may reach. Built by `hosts`.
 pub type Host =
-  domain.Host
+  host_rules.Host
 
 /// The first name in the list that cannot be used, and why.
 pub type InvalidHost =
-  domain.InvalidHost
+  host_rules.InvalidHost
 
 /// Reads names of hosts with commas between them.
 pub fn hosts(text: String) -> Result(List(Host), InvalidHost) {
-  domain.hosts(text)
+  host_rules.hosts(text)
 }
 
 /// What both lists allow. `None` is the whole list of the operator.
@@ -363,12 +364,12 @@ pub fn both(
   one: Option(List(String)),
   other: Option(List(String)),
 ) -> Option(List(String)) {
-  domain.both(one, other)
+  host_rules.both(one, other)
 }
 
 /// The same rule for a list that is kept as text, sorted as written.
 pub fn host_names(text: String) -> Result(List(String), InvalidHost) {
-  domain.hosts(text) |> result.map(list.map(_, domain.host_name))
+  host_rules.names(text)
 }
 
 /// Whether the list names this host and the operator allows it.
@@ -377,7 +378,7 @@ pub fn may_reach(
   allowed: Option(List(String)),
   host: String,
 ) -> Bool {
-  domain.may_reach(ceiling, allowed, host)
+  host_rules.may_reach(ceiling, allowed, host)
 }
 
 /// On which nodes the pods run and how they get their image.
