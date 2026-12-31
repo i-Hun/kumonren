@@ -527,6 +527,19 @@
     "cardPost": "Post result to thread",
     "cardThread": "Thread",
     "cardFiles": "Files to post",
-    "cardPosted": "Posted to the thread."
+    "cardPosted": "Posted to the thread.",
+    "machines": "Your machines",
+    "machinesHint": "Your personal agent can run commands on a computer where you installed the connector.",
+    "noMachines": "No machine is registered.",
+    "machineUnnamed": "Machine without a name",
+    "revokeMachine": "Revoke the machine {name}",
+    "revokeMachineHint": "The connector stops at its next request, within seconds. A command that already runs there is not stopped.",
+    "newMachine": "New machine",
+    "machineName": "So that you know which one to revoke.",
+    "machineExample": "Work laptop",
+    "registerMachine": "Register",
+    "machineCredential": "Credential of the machine",
+    "copyCredential": "Copy the credential now into a private file on that machine. Kumonren does not keep it and cannot show it again.",
+    "machineInstall": "Then install the background service there:"
   }
 }

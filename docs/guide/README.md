@@ -13,6 +13,7 @@ These guides describe the code in this checkout. Published releases may behave d
 - [Files a command can touch](sandbox-files.md): how the sandboxes of Docker and Kubernetes differ.
 - [Hosts of sandboxes](sandbox-hosts.md): ports, wildcards, private hosts and a preview of them.
 - [Keyed requests](keyed-requests.md): let a command call an API with a token that the sandbox never holds.
+- [Speech, images and video](media-models.md): send them through the model gateway.
 - [Web search](web-search.md): switch it on, with SearXNG or Exa.
 - [Browser](browser.md): test forms and take screenshots in the standard sandbox.
 - [Documents](documents.md): text of PDF, Word, Excel and PowerPoint files in the standard sandbox.
@@ -30,5 +31,5 @@ These guides describe the code in this checkout. Published releases may behave d
 - [Local projects](local-project.md): snapshot, rollback, send files and page requests, and opt into send hooks.
 - [Checkpoints](checkpoints.md): see what the agent changed in your files, and restore them.
 - [Sandbox state](sandbox-state.md): why a sandbox stopped or broke.
-- [Commands on your machine](machines.md): select a computer and decide whether commands need terminal confirmation.
+- [Commands on your machine](machines.md): install the connector, set what may run without a question, and revoke it.
 - [Release](release.md): publish a version, and rehearse it without publishing.

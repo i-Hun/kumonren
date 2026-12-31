@@ -1517,7 +1517,7 @@
       "get": {
         "summary": "List the person's registered machines without their credentials.",
         "responses": {
-          "200": {"description": "Current registrations.", "content": {"application/json": {"schema": {"type": "object", "required": ["machines"], "properties": {"machines": {"type": "array", "items": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}}, "additionalProperties": false}}}, "additionalProperties": false}}}},
+          "200": {"description": "Current registrations.", "content": {"application/json": {"schema": {"type": "object", "required": ["machines"], "properties": {"machines": {"type": "array", "items": {"type": "object", "required": ["id", "name"], "properties": {"id": {"type": "string"}, "name": {"type": "string", "description": "What the person called it. Empty if nothing."}}, "additionalProperties": false}}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "503": {"$ref": "#/components/responses/Unavailable"}
         }
@@ -1525,7 +1525,7 @@
       "post": {
         "summary": "Register a machine for the signed-in person. Each request creates a new registration. The bearer credential is shown only once. Registration does not select a conversation.",
         "parameters": [{"$ref": "#/components/parameters/FormKey"}],
-        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false}}}},
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "properties": {"name": {"type": "string", "maxLength": 100, "description": "What to call it in the list. It may be left out."}}, "additionalProperties": false}}}},
         "responses": {
           "201": {"description": "Registered. Keep the credential secret.", "content": {"application/json": {"schema": {"type": "object", "required": ["id", "credential"], "properties": {"id": {"type": "string"}, "credential": {"type": "string"}}, "additionalProperties": false}}}},
           "400": {"$ref": "#/components/responses/BadRequest"},
@@ -1553,7 +1553,7 @@
     },
     "/api/v1/sessions/{name}/machine": {
       "put": {
-        "summary": "Select an own machine for an existing private conversation with the personal agent. Each command still requires local approval.",
+        "summary": "Select an own machine for an existing private conversation with the personal agent. The settings of the person and the policy of the machine decide whether a command waits for approval.",
         "parameters": [{"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/FormKey"}],
         "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string", "description": "Registration id. An empty string clears the selection."}}, "additionalProperties": false}}}},
         "responses": {
@@ -1589,13 +1589,14 @@
     },
     "/api/v1/machine/complete": {
       "post": {
-        "summary": "Answer once within 120 seconds of delivery. Stop on any error; never retry the command or the report.",
+        "summary": "Answer once within 120 seconds of delivery. After 409 poll again; stop on any other error. Never retry the command or the report.",
         "security": [{"machine": []}],
         "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["id", "result"], "properties": {"id": {"type": "string", "minLength": 1, "description": "Delivery id from claim."}, "result": {"type": "string", "minLength": 1, "maxLength": 16000, "description": "Exit status and combined output or an explicit refusal. Nonblank, at most 16000 UTF-8 bytes, no NUL."}}, "additionalProperties": false}}}},
         "responses": {
           "204": {"description": "Result accepted."},
           "400": {"$ref": "#/components/responses/BadRequest"},
           "401": {"$ref": "#/components/responses/MachineDenied"},
+          "409": {"description": "stale_delivery: the credential is valid, but the delivery takes no answer any more. The turn was stopped, the delivery expired or it already has an answer.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["stale_delivery"]}}, "additionalProperties": false}}}},
           "413": {"$ref": "#/components/responses/TooLarge"},
           "415": {"$ref": "#/components/responses/UnsupportedType"},
           "422": {"$ref": "#/components/responses/InvalidMachineBody"},
@@ -6669,7 +6670,7 @@
       "InvalidHostReport": {"description": "Invalid event or exact host name.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body"]}}, "additionalProperties": false}}}},
       "InvalidFormKey": {"description": "invalid_form_key", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_form_key"]}}, "additionalProperties": false}}}},
       "InvalidMachineBody": {"description": "The machine request has invalid fields or values.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body"]}}, "additionalProperties": false}}}},
-      "MachineDenied": {"description": "No valid machine credential or the delivery no longer accepts an answer.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unauthorized"]}}, "additionalProperties": false}}}},
+      "MachineDenied": {"description": "No valid machine credential.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unauthorized"]}}, "additionalProperties": false}}}},
       "TooLarge": {"description": "The body is over 200000 bytes.", "content": {"text/plain": {"schema": {"type": "string", "enum": ["Content too large"]}}}},
       "UnsupportedType": {"description": "Content-Type is not application/json.", "content": {"text/plain": {"schema": {"type": "string", "enum": ["Unsupported media type"]}}}},
       "Failure": {"description": "A defect. The detail is only in the log of the hub.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["internal"]}}, "additionalProperties": false}}, "text/plain": {"schema": {"type": "string", "enum": ["Internal server error"]}}}},

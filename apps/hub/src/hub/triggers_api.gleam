@@ -11,6 +11,7 @@ import hub/access
 import hub/context.{type Context}
 import hub/key_answers
 import hub/keys_api
+import hub/read_scope
 import hub/record
 import hub/reply
 import hub/run_delivery
@@ -34,8 +35,8 @@ pub fn index(
 ) -> Response {
   case wisp.get_query(request) |> list.key_find("team") {
     Ok(team) -> {
-      use _ <- team_scope.require(context, person, team)
-      listed(context, person, Some(team))
+      use scope <- team_scope.require(context, person, team)
+      listed(context, person, Some(team)) |> read_scope.of(scope)
     }
     Error(Nil) -> listed(context, person, None)
   }

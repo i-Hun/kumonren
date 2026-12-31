@@ -32,3 +32,13 @@ model_list:
   #     extra_body: {store: false}
   #     additional_drop_params:
   #       [max_tokens, max_output_tokens, temperature, top_p, user, metadata]
+  # Speech, images and video go the same way. Add the ones that you want, then
+  # point the hub at the gateway (docs/guide/media-models.md).
+  # - model_name: transcribe
+  #   litellm_params: {model: openai/YOUR-MODEL, api_key: os.environ/OPENAI_KEY}
+  # - model_name: speak
+  #   litellm_params: {model: openai/YOUR-MODEL, api_key: os.environ/OPENAI_KEY}
+  # - model_name: draw
+  #   litellm_params: {model: openai/YOUR-MODEL, api_key: os.environ/OPENAI_KEY}
+  # - model_name: film
+  #   litellm_params: {model: openai/YOUR-MODEL, api_key: os.environ/OPENAI_KEY}

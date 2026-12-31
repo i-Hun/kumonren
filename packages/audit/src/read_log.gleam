@@ -1,36 +1,30 @@
 //// The reads of private data in the action log. A page asks again every few
-//// seconds, so one entry stands for a person, an address and an hour.
+//// seconds, so one entry stands for a person, what they read and an hour.
 
 import audit/domain
 import audit/find_read/sql
+import gleam/json
 import gleam/list
+import gleam/pair
 import gleam/result
-import gleam/string
 import pog
 import storage
 
 /// The name of the entry.
 pub const name = "data.read"
 
-/// The address as the target of an entry. An address that is no code, such as
-/// a very long one, keeps only its first part.
-pub fn target(path: List(String)) -> String {
-  let whole = string.join(path, "/")
-  case domain.is_code(whole) {
-    True -> whole
-    False -> list.first(path) |> result.unwrap("api")
-  }
-}
-
-/// Whether this read of the person is in the log since an hour ago.
+/// Whether this read of the person is in the log since an hour ago, with the
+/// same facts: the team, the scope or the key. Each of them is a code.
 pub fn recorded(
   database: pog.Connection,
   person: String,
   target: String,
+  facts: List(#(String, String)),
 ) -> Result(Bool, storage.Failure) {
   let actor = domain.actor_to_text(domain.Person(person))
+  let facts = json.object(list.map(facts, pair.map_second(_, json.string)))
   use found <- result.map(
-    sql.read_within_hour(database, actor, target)
+    sql.read_within_hour(database, actor, target, facts)
     |> result.map_error(storage.failure),
   )
   found.rows != []
