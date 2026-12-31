@@ -1,6 +1,7 @@
 //// The output of a scheduled run in the thread of its team.
 
 import gleam/dynamic/decode
+import gleam/erlang/process
 import gleam/http.{Post}
 import gleam/http/request
 import gleam/list
@@ -120,7 +121,7 @@ pub fn a_message_that_joined_the_run_keeps_it_out_of_the_thread_test() -> Nil {
   chat.deliver(context)
   assert chat.sent(setup) == []
   assert chat.delivery_of(setup, id)
-    == Some(triggers.Failed("joined_a_working_turn"))
+    == Some(triggers.Failed("thread_joined_a_working_turn"))
 }
 
 fn own_sessions(setup: Setup, prompt: String) -> List(String) {
@@ -191,4 +192,58 @@ pub fn revocation_between_two_files_stops_the_rest_test() -> Nil {
   assert list.length(out) == 2
   let assert [Said(..), Uploaded(..)] = out
   assert chat.delivery_of(setup, id) == denied
+}
+
+pub fn a_restart_during_an_upload_leaves_the_files_unconfirmed_test() -> Nil {
+  use setup <- chat.with_setup
+  let out =
+    restarted_at(setup, fn(out) {
+      case out {
+        Uploaded(..) -> True
+        Said(..) -> False
+      }
+    })
+  let assert [Said(_, _, []), Uploaded(_, "report.csv")] = out
+  Nil
+}
+
+pub fn a_restart_during_the_files_post_posts_nothing_twice_test() -> Nil {
+  use setup <- chat.with_setup
+  let out =
+    restarted_at(setup, fn(out) {
+      case out {
+        Said(files: [_, ..], ..) -> True
+        Said(..) | Uploaded(..) -> False
+      }
+    })
+  let assert [Said(_, _, []), Uploaded(_, "report.csv"), Said(_, "", _)] = out
+  Nil
+}
+
+/// Delivers in a process that dies at the call `dies`, as a hub that restarts
+/// there does, and then delivers again. Returns what went out before.
+fn restarted_at(setup: Setup, dies: fn(chat.Out) -> Bool) -> List(chat.Out) {
+  let destination = chat.destination(setup, "root1")
+  let #(id, prompt) = chat.fired(setup, destination)
+  chat.answer(setup, prompt, "short", ["report.csv"])
+  let dying =
+    chat.with_chat(setup, fn(out) {
+      case dies(out) {
+        True -> process.kill(process.self())
+        False -> Nil
+      }
+      Ok(Nil)
+    })
+  let pid = process.spawn_unlinked(fn() { chat.deliver(dying.context) })
+  let monitor = process.monitor(pid)
+  let assert Ok(process.ProcessDown(reason: process.Killed, ..)) =
+    process.new_selector()
+    |> process.select_specific_monitor(monitor, fn(down) { down })
+    |> process.selector_receive(10_000)
+  let out = chat.sent(setup)
+  chat.deliver(setup.context)
+  assert chat.sent(setup) == []
+  assert chat.delivery_of(setup, id)
+    == Some(triggers.Failed("files_unconfirmed"))
+  out
 }

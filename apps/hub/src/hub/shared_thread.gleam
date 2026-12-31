@@ -1,10 +1,7 @@
 //// A turn of a thread that a team shares. Its grant is built here
 //// and nowhere else: what is not written here, such a turn does not have.
 
-import audit
-import gleam/bit_array
 import gleam/bool
-import gleam/crypto
 import gleam/dynamic/decode
 import gleam/json
 import gleam/option.{type Option, None, Some}
@@ -14,14 +11,12 @@ import hub/model_choice
 import hub/model_profile
 import hub/reply
 import hub/send_reply
+import hub/shared_card
 import hub/shared_grant
-import hub/team_board/card_request
-import hub/team_board/creation
-import hub/team_board/shared
 import identity
+import mattermost_cards as cards
 import mattermost_rooms as rooms
 import rights.{type SessionRight}
-import tasks
 import wisp.{type Response}
 
 /// The database did not say whether the thread is still shared.
@@ -214,47 +209,72 @@ pub fn run_card(
     Ok(#(title, description)), Ok(Some(mark)) ->
       case standing(context, mark) {
         Unknown -> reply.problem("try_again", 503)
-        Open(team: Some(team), ..) -> {
-          let task_id = "task-" <> digest([grant.turn_id, title, description])
-          let card =
-            card_request.New(
-              title:,
-              body: description,
-              assignee: None,
-              waits_for: [],
-              model: None,
-              plan: None,
-              priority: None,
-              start_at: None,
-              check: None,
-            )
-          let board = shared.new(context, team, audit.Person(mark.person))
-          case creation.add(board, mark.person, task_id, card) {
-            Ok(_) -> said("card created: " <> title)
-            Error(shared.Refused(tasks.TryAgain)) ->
-              reply.problem("try_again", 503)
-            Error(shared.Refused(..) as problem)
-            | Error(shared.Turn(..) as problem)
-            | Error(shared.Members(..) as problem)
-            | Error(shared.NotAssignee as problem)
-            | Error(shared.NoSandbox as problem)
-            | Error(shared.ModelChanged as problem)
-            | Error(shared.ConversationUsed as problem) ->
-              said("no card: " <> string.inspect(problem))
+        Open(team: Some(team), ..) ->
+          case rooms.open(context.database, mark.room) {
+            Error(_) -> reply.problem("try_again", 503)
+            Ok(Some(open)) if open.approval ->
+              propose(context, grant, mark, team, title, description)
+            Ok(_) -> make(context, grant, mark, team, title, description)
           }
-        }
         Open(team: None, ..) | Closed ->
           said("no card: the person may not create one here now")
       }
   }
 }
 
-fn digest(parts: List(String)) -> String {
-  json.array(parts, json.string)
-  |> json.to_string
-  |> bit_array.from_string
-  |> crypto.hash(crypto.Sha256, _)
-  |> bit_array.base16_encode
-  |> string.lowercase
-  |> string.slice(0, 32)
+fn make(
+  context: Context,
+  grant: identity.Grant,
+  mark: rooms.Mark,
+  team: String,
+  title: String,
+  description: String,
+) -> Response {
+  case
+    shared_card.create(
+      context,
+      mark.person,
+      team,
+      grant.turn_id,
+      title,
+      description,
+    )
+  {
+    shared_card.Made -> send_reply.done("card created: " <> title)
+    shared_card.Busy -> reply.problem("try_again", 503)
+    shared_card.Refused(why) -> send_reply.done("no card: " <> why)
+  }
+}
+
+/// Nothing is written to the board: the card waits for the yes of its sender.
+fn propose(
+  context: Context,
+  grant: identity.Grant,
+  mark: rooms.Mark,
+  team: String,
+  title: String,
+  description: String,
+) -> Response {
+  case shared_card.fits(title, description) {
+    Error(shared_card.Unfit(why)) -> send_reply.done(why)
+    Ok(Nil) ->
+      case
+        cards.propose(
+          context.database,
+          grant.session_id,
+          mark.room,
+          grant.turn_id,
+          team,
+          title,
+          description,
+        )
+      {
+        Error(_) -> reply.problem("try_again", 503)
+        Ok(False) -> send_reply.done("no card: the channel changed, try again")
+        Ok(True) ->
+          send_reply.done(
+            "the card is not created yet: it waits for the yes of the person who asks. The hub shows it in a message after your reply and says how to answer. Only the last card you ask for waits.",
+          )
+      }
+  }
 }

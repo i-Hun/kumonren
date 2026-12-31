@@ -96,6 +96,7 @@ pub fn post(person: Person, root: String, text: String) -> rooms.Post {
     create_at: 9_000_000_000_000,
     edit_at: 0,
     delete_at: 0,
+    has_files: False,
   )
 }
 
@@ -128,6 +129,10 @@ pub fn context(shared: Shared, posts: List(rooms.Post)) -> Context {
             post.id == root || post.root_id == root
           }),
         )
+      },
+      files: fn(post) {
+        process.send(hub.reads, "files " <> post)
+        Ok([])
       },
     )
   Context(..context, rooms: Some(chat))
