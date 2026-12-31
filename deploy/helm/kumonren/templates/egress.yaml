@@ -1,13 +1,20 @@
 {{- if .Values.launcher.enabled }}
+{{- $names := list }}
+{{- $ports := list 443 }}
 {{- range .Values.launcher.hosts }}
-{{- if not (regexMatch "^([a-z0-9]([a-z0-9-]*[a-z0-9])?[.])+[a-z0-9-]*[a-z][a-z0-9-]*$" .) }}
-{{- fail (printf "launcher.hosts: %q is not the name of a host" .) }}
+{{- if not (regexMatch "^(private:|[*][.])?([a-z0-9]([a-z0-9-]*[a-z0-9])?[.])+[a-z0-9-]*[a-z][a-z0-9-]*(:[1-9][0-9]{0,4})?$" .) }}
+{{- fail (printf "launcher.hosts: %q is not the rule of a host" .) }}
+{{- end }}
+{{- $names = append $names (regexReplaceAll "^private:|:[0-9]+$" . "") }}
+{{- if regexMatch ":[0-9]+$" . }}
+{{- $ports = append $ports (regexFind "[0-9]+$" . | atoi) }}
 {{- end }}
 {{- end }}
 # Smokescreen is the only way out behind the proxy of the launcher, which knows
 # the list of each sandbox. It lets a request through if the host is on the list
 # of the operator and all is well with its address: it resolves the name itself,
-# refuses private addresses and connects to the address it checked.
+# refuses private addresses outside egress.privateRanges and connects to the
+# address it checked. It knows no ports: the launcher and the policy below do.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -23,13 +30,16 @@ data:
     # The launcher has no certificate, so it falls under the default rule.
     allow_missing_role: true
     deny_message_extra: "Only an operator can add a host for sandboxes."
+    {{- with .Values.egress.privateRanges }}
+    allow_ranges: {{ . | toJson }}
+    {{- end }}
   hosts.yaml: |
     version: v1
     services: []
     default:
       project: sandboxes
       action: enforce
-      allowed_domains: {{ .Values.launcher.hosts | toJson }}
+      allowed_domains: {{ $names | uniq | toJson }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -51,7 +61,7 @@ spec:
         {{- include "kumonren.egress" . | nindent 8 }}
       annotations:
         # The proxy reads the list only at its start.
-        kumonren.dev/hosts: {{ .Values.launcher.hosts | toJson | sha256sum }}
+        kumonren.dev/hosts: {{ list .Values.launcher.hosts .Values.egress.privateRanges | toJson | sha256sum }}
     spec:
       automountServiceAccountToken: false
       # Open connections would hold it for hours.
@@ -94,7 +104,8 @@ spec:
     - {name: proxy, port: 4750, targetPort: proxy}
 ---
 # The same limits once more, in case the proxy itself is broken: only the
-# launcher comes in, and only name lookups and HTTPS to public addresses go out.
+# launcher comes in, and only name lookups and the ports of launcher.hosts go
+# out, to public addresses and egress.privateRanges.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -123,6 +134,12 @@ spec:
             cidr: 0.0.0.0/0
             except:
               {{- include "kumonren.privateRanges" . | nindent 14 }}
+        {{- range .Values.egress.privateRanges }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
       ports:
-        - {protocol: TCP, port: 443}
+        {{- range $ports | uniq }}
+        - {protocol: TCP, port: {{ . }}}
+        {{- end }}
 {{- end }}

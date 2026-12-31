@@ -415,6 +415,10 @@ webSearch:
 
 # The proxy of the sandboxes. It runs with launcher.enabled.
 egress:
+  # The private addresses of the `private:` hosts of launcher.hosts, such as
+  # ["10.20.0.5/32"]. Any allowed name that resolves into them is let through,
+  # so keep them small.
+  privateRanges: []
   resources:
     requests: {cpu: 50m, memory: 64Mi}
     limits: {memory: 256Mi}
@@ -456,10 +460,12 @@ metrics:
 # pod <release>-egress.
 launcher:
   enabled: false
-  # The most that any sandbox may reach, over HTTPS and only at public addresses,
-  # such as [pypi.org, files.pythonhosted.org]. No wildcards. Administrators
-  # narrow it for teams on the pages of teams. What was refused is in the log of
-  # the launcher, or of egress for a private address, and in the action log.
+  # The most that any sandbox may reach, such as [pypi.org,
+  # "*.pythonhosted.org", "git.example.com:8443", "private:wiki.example.com"].
+  # Port 443 unless one is named; `*.` is one label; `private:` also needs its
+  # address in egress.privateRanges. Administrators narrow the list for teams
+  # on the pages of teams. What was refused is in the log of the launcher, or of
+  # egress for a private address, and in the action log.
   hosts: []
   resources:
     requests: {cpu: 50m, memory: 128Mi}
