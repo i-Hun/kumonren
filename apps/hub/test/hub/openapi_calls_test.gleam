@@ -35,6 +35,7 @@ import hub/openapi_memory_calls
 import hub/openapi_people_calls
 import hub/openapi_personal_calls
 import hub/openapi_question_calls
+import hub/openapi_sandbox_calls
 import hub/openapi_setup_calls
 import hub/openapi_sign_in_calls
 import hub/openapi_skill_calls
@@ -247,6 +248,8 @@ fn other_operation(of: Operation) -> Nil {
     _, "/api/v1/sandbox-hosts" | _, "/api/v1/teams/{team}/sandbox-hosts" ->
       openapi_host_calls.host_operation(of)
     Delete, "/api/v1/people/{id}/content" -> openapi_erase_calls.person(of)
+    Get, "/api/v1/sandbox" | Get, "/api/v1/people/{id}/sandbox" ->
+      openapi_sandbox_calls.sandbox_operation(of)
     _, "/api/v1/people" <> _ -> openapi_people_calls.people_operation(of)
     Delete, "/api/v1/sessions/{name}/content" ->
       openapi_personal_calls.own_erasure(of)

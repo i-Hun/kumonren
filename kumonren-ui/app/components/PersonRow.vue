@@ -50,6 +50,7 @@ const askedOn = computed(() =>
       </p>
     </div>
     <div v-if="!readonly" class="flex shrink-0 flex-wrap gap-2">
+      <SandboxDiagnostics v-if="person.access === 'admitted'" :person="person" />
       <UButton
         v-if="person.access === 'admitted' && !person.administrator"
         color="neutral"

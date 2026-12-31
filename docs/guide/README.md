@@ -25,5 +25,6 @@ These guides describe the code in this checkout. Published releases may behave d
 - [Tool approvals](approvals.md): what a yes permits for a send, MCP call, list, plan or executor.
 - [Local projects](local-project.md): snapshot, rollback, send files and page requests, and opt into send hooks.
 - [Checkpoints](checkpoints.md): see what the agent changed in your files, and restore them.
+- [Sandbox state](sandbox-state.md): why a sandbox stopped or broke.
 - [Commands on your machine](machines.md): select a computer and decide whether commands need terminal confirmation.
 - [Release](release.md): publish a version, and rehearse it without publishing.

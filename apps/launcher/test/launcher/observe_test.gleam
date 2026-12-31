@@ -19,6 +19,7 @@ fn context(refusal: Refusal) -> Context {
     run: fn(_, _, _, _, _) { Error(refusal) },
     resume: fn(_, _, _) { Error(refusal) },
     look: fn(_, _, _) { Error(refusal) },
+    diagnose: fn(_) { Error(refusal) },
     ready: fn() { Error(refusal) },
     token: "token",
     hub_url: "http://hub",

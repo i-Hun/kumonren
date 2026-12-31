@@ -63,6 +63,7 @@ fn context(
       work(book, ceiling)
     },
     look: fn(_, _, _) { panic as "unexpected look" },
+    diagnose: fn(_) { panic as "unexpected diagnose" },
     ready: fn() { panic as "unexpected probe" },
     token:,
     hub_url: hub,
