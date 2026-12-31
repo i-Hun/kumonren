@@ -99,10 +99,10 @@ Set the company limit with `KUMONREN_AUTONOMY` (`hub.autonomy` in Helm): `revers
 
 ## Chat, memory and programs
 
-- Configure a bot, or one of each kind, in [Helm](../../deploy/helm/kumonren/values.yaml) or [Compose](../../deploy/compose/compose.yaml): Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp. Approval buttons need Slack interactivity; Mattermost must reach the hub.
-- Allow shared chats in `/app/mattermost`. For Telegram, disable BotFather privacy (`/setprivacy`) and re-add the bot to groups.
+- Configure bots, one per kind, in [Helm](../../deploy/helm/kumonren/values.yaml) or [Compose](../../deploy/compose/compose.yaml): Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp. Approval buttons need Slack interactivity; Mattermost must reach the hub.
+- Set shared chats, files (Slack `files:read`) and card approval in `/app/mattermost`. For Telegram, disable BotFather privacy (`/setprivacy`) and re-add the bot to groups.
 - Mattermost calls: [live voice](mattermost-calls.md).
-- [Memory search](memory.md): opt in to personal semantic recall, switch engines, or erase old provider banks.
+- [Memory search](memory.md): opt in to semantic recall, switch engines or erase old banks.
 - Programs use keys or MCP.
 
 [Quarantine a faulty agent](quarantine.md).
