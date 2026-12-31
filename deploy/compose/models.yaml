@@ -60,6 +60,7 @@ services:
       - ${KUMONREN_PROVIDER_KEYS_FILE:-./provider-keys.env}
     volumes:
       - ./models/litellm.yaml:/config/litellm.yaml:ro
+      - ./models/own_keys.py:/config/own_keys.py:ro
       - type: bind
         source: ${KUMONREN_MODEL_LIST_FILE:-./model-list.yaml}
         target: /config/model-list.yaml
