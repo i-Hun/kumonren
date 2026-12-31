@@ -1,7 +1,10 @@
 """The rules of judge.py and the report of proof.py by cases made by hand, each with a broken
 one."""
 
+import ast
+import inspect
 import json
+import textwrap
 from collections import Counter
 
 import proof
@@ -55,6 +58,25 @@ def check_judge():
     check_stops()
     check_old_source()
     check_endings()
+    check_applied()
+
+
+def called(function, on):
+    """The methods of `on` that this function calls. A comment or a text calls nothing."""
+    tree = ast.parse(textwrap.dedent(inspect.getsource(function)))
+    return {node.func.attr for node in ast.walk(tree)
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name) and node.func.value.id == on}
+
+
+def check_applied():
+    """A rule that the report does not ask for, itself or through another, judges nothing."""
+    rules = {name for name in vars(Judge) if not name.startswith("_") and name != "broken"}
+    applied, new = set(), called(proof.report, "judge") & rules
+    while new:
+        applied |= new
+        new = {one for name in new for one in called(vars(Judge)[name], "self")} & rules - applied
+    same(sorted(rules - applied), [], "rules not applied")
 
 
 def check_endings():
