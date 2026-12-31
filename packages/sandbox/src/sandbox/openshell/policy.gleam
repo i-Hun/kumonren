@@ -5,9 +5,6 @@ import gleam/list
 import protobuf as wire
 import sandbox/domain.{type Host}
 
-/// HTTPS only. Nobody on the way can change what a sandbox gets through it.
-const port = 443
-
 /// Writes only to its directory and `/tmp`, connects only to these hosts.
 /// Without the kernel's Landlock the sandbox does not start. OpenShell takes a
 /// new list for a sandbox that exists, but no other change.
@@ -50,8 +47,8 @@ fn endpoint(host: Host) -> BitArray {
   wire.bytes(
     2,
     wire.message([
-      wire.text(1, domain.host_name(host)),
-      wire.number(2, port),
+      wire.text(1, domain.bare_name(host)),
+      wire.number(2, domain.port(host)),
       wire.flag(18, True),
     ]),
   )

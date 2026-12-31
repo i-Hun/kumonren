@@ -1,7 +1,8 @@
-//// What a caller of the gate asks for: a tunnel to port 443, or something that
-//// is refused.
+//// What a caller of the gate asks for: a tunnel to a host and port, or
+//// something that is refused.
 
 import gleam/bit_array
+import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -12,13 +13,13 @@ const host_limit = 253
 
 pub const unreadable = "invalid-request"
 
-/// Anything but a tunnel to port 443: the host it names, or `unreadable`.
+/// Anything but a tunnel: the host it names, or `unreadable`.
 pub type Refused {
   NotATunnel(told: String)
 }
 
-/// `None` until the headers are all there. With a tunnel comes what came after
-/// them.
+/// `None` until the headers are all there. With a tunnel comes its host, with
+/// the port unless that is 443, and what came after the headers.
 pub fn read(head: BitArray) -> Option(Result(#(String, BitArray), Refused)) {
   case split(head, <<>>) {
     None -> None
@@ -46,12 +47,13 @@ fn target(
   case string.split(line, " ") {
     ["CONNECT", authority, "HTTP/1." <> _] ->
       case string.split(authority, ":") {
-        [host, "443"] if host != "" ->
-          case named(host) == unreadable {
-            True -> Error(NotATunnel(unreadable))
-            False -> Ok(#(string.lowercase(host), rest))
+        [host, port] if host != "" ->
+          case named(host) == unreadable, port_of(port) {
+            True, _ -> Error(NotATunnel(unreadable))
+            False, Ok(443) -> Ok(#(string.lowercase(host), rest))
+            False, Ok(_) -> Ok(#(string.lowercase(host) <> ":" <> port, rest))
+            False, Error(Nil) -> Error(NotATunnel(named(host)))
           }
-        [host, _] -> Error(NotATunnel(named(host)))
         _ -> Error(NotATunnel(unreadable))
       }
     [_, address, "HTTP/1." <> _] ->
@@ -68,6 +70,15 @@ fn target(
         Error(Nil) -> Error(NotATunnel(unreadable))
       }
     _ -> Error(NotATunnel(unreadable))
+  }
+}
+
+/// A port written in the one way that the rules of hosts take.
+fn port_of(text: String) -> Result(Int, Nil) {
+  use number <- result.try(int.parse(text))
+  case number > 0 && number < 65_536 && int.to_string(number) == text {
+    True -> Ok(number)
+    False -> Error(Nil)
   }
 }
 

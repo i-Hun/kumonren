@@ -126,7 +126,12 @@ fn target(
         bit_array.to_string(body) |> result.replace_error(unknown),
       )
       case sandbox.host_names(host) {
-        Ok([literal]) if literal == host -> Ok(host)
+        // A keyed request goes to one host over HTTPS.
+        Ok([literal]) if literal == host ->
+          case string.contains(host, "*") || string.contains(host, ":") {
+            True -> Error(unknown)
+            False -> Ok(host)
+          }
         Ok(_) | Error(_) -> Error(unknown)
       }
     }

@@ -211,7 +211,7 @@ pub fn every_refusal_of_the_gate_is_told_with_the_sandbox_test() -> Nil {
     #(
       "CONNECT mirror.example.com:22 HTTP/1.1\r\n\r\n",
       "403",
-      "mirror.example.com",
+      "mirror.example.com:22",
     ),
     #(
       "GET http://Plain.example.com/a HTTP/1.1\r\n\r\n",
@@ -294,13 +294,13 @@ pub fn a_host_taken_off_the_list_closes_its_open_tunnel_test() -> Nil {
   assert refusal(seen) == Told("a-1", "mirror.example.com")
 }
 
-pub fn nothing_but_a_tunnel_to_443_is_read_test() -> Nil {
+pub fn nothing_but_a_tunnel_is_read_test() -> Nil {
   let asks = fn(text) { connect_request.read(bit_array.from_string(text)) }
   assert asks("CONNECT a.org:443 HTTP/1.1\r\nHost: b.org\r\n\r\nmore")
     == Some(Ok(#("a.org", bit_array.from_string("more"))))
   assert asks("CONNECT a.org:443 HTTP/1.1\r\n") == None
-  assert asks("CONNECT a.org:22 HTTP/1.1\r\n\r\n")
-    == Some(Error(connect_request.NotATunnel("a.org")))
+  assert asks("CONNECT A.org:8443 HTTP/1.1\r\n\r\n")
+    == Some(Ok(#("a.org:8443", <<>>)))
   // Nothing of a password goes on.
   assert asks("GET http://me:secret@A.org:80/x?k=1 HTTP/1.1\r\n\r\n")
     == Some(Error(connect_request.NotATunnel("a.org")))
@@ -308,6 +308,9 @@ pub fn nothing_but_a_tunnel_to_443_is_read_test() -> Nil {
     == Some(Error(connect_request.NotATunnel("invalid-request")))
   assert asks("CONNECT " <> string.repeat("a", 254) <> ":22 HTTP/1.1\r\n\r\n")
     == Some(Error(connect_request.NotATunnel("invalid-request")))
+  use port <- list.each(["0", "08443", "+22", "65536", "https", ""])
+  assert asks("CONNECT a.org:" <> port <> " HTTP/1.1\r\n\r\n")
+    == Some(Error(connect_request.NotATunnel("a.org")))
 }
 
 pub fn a_host_with_control_characters_is_no_tunnel_test() -> Nil {
