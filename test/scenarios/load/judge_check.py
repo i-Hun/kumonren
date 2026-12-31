@@ -47,6 +47,7 @@ def check_judge():
     check_memories()
     check_answers()
     check_persisted()
+    check_teams()
     check_conversations()
     check_held()
     check_open_operations()
@@ -164,6 +165,14 @@ def check_persisted():
                          ({"team": "team/readers"}, PRIVATE), ({"events": 4}, STREAMS)):
         judge = judged([row(MARKER, 1, **change)])
         same(len(judge.rules[rule]), 1, f"stored turn disagrees with the reader: {change}")
+
+
+def check_teams():
+    for team, broken in (("team/t-1", 0), ("team/t-2", 1), (None, 1)):
+        asked = Turn("team", "steady", "p", "n", {MARKER}, MARKER, key=MARKER, team="t-1")
+        judge = Judge([asked], {})
+        judge.turns([row(MARKER, 1, team=team)], None)
+        same(len(judge.rules[PRIVATE]), broken, f"broken for a message in {team}")
 
 
 def check_conversations():

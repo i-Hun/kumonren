@@ -6,7 +6,7 @@ import math
 from collections import Counter, defaultdict
 
 import script
-from company import COST, MODEL, TEAM
+from company import COST, MODEL
 from memory import MEMO, MEMORY
 from record import PRIVATE
 from streams import ENDINGS, MOST_ENDED, STREAMS
@@ -135,7 +135,7 @@ class Judge:
             if not row["turn_id"]:
                 self.broken(ONE_TURN, f"{marker} has no turn")
                 continue
-            team = f"team/{TEAM}" if turn.kind == "team" else None
+            team = f"team/{turn.team}" if turn.kind == "team" else None
             if (row["person"], row["team"], row["name"], row["request_key"]) != (
                     turn.person, team, turn.name, turn.key):
                 self.broken(PRIVATE, f"{marker} is a message of {row['person']} in {row['team']}")
