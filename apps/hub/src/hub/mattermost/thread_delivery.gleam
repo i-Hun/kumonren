@@ -46,7 +46,7 @@ pub fn deliver(
         // The answer may speak of what a person added while the agent
         // worked, and that was not written for the thread.
         sessions.Done(answer:, ..) ->
-          case list.any(entries, joined_after(_, message.sequence)) {
+          case joined(entries, message.sequence) {
             True -> ended(context, bot, message, run, "joined_a_working_turn")
             False ->
               done_turn(
@@ -74,8 +74,13 @@ pub fn deliver(
   }
 }
 
-fn joined_after(entry: sessions.Entry, sequence: Int) -> Bool {
-  entry.sequence > sequence && entry.correction == Some(sessions.Read)
+/// Whether a message joined the turn of the run. The messages up to the next
+/// turn are of this one; later ones say nothing of its answer.
+fn joined(entries: List(sessions.Entry), sequence: Int) -> Bool {
+  entries
+  |> list.filter(fn(entry) { entry.sequence > sequence })
+  |> list.take_while(fn(entry) { entry.turn == None })
+  |> list.any(fn(entry) { entry.correction == Some(sessions.Read) })
 }
 
 fn allowed(
