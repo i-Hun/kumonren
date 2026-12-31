@@ -7,7 +7,6 @@ import gleam/erlang/process
 import gleam/string
 import hub/first_administrator_oidc as oidc
 import hub/support
-import people
 
 pub fn no_request_and_no_browser_leave_an_https_issuer_without_tls_test() -> Nil {
   use database <- support.with_database
