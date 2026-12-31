@@ -11,6 +11,7 @@ import gleam/result
 import gleam/string
 import hub/context.{type Context}
 import hub/gateway
+import hub/read_scope
 import hub/reply
 import hub/wiki_reach
 import hub/wiki_view
@@ -59,7 +60,9 @@ pub fn index(
       fn(owner, team) { wiki_reach.contributor(context.database, owner, team) },
     )
   {
-    Ok(pages) -> reply.ok([#("pages", json.array(pages, wiki_view.head))], 200)
+    Ok(pages) ->
+      reply.ok([#("pages", json.array(pages, wiki_view.head))], 200)
+      |> read_scope.of(scope)
     Error(refusal) -> refused(refusal)
   }
 }
@@ -146,6 +149,7 @@ pub fn read(
         ]),
         200,
       )
+      |> read_scope.of(head.scope)
     }
   }
 }

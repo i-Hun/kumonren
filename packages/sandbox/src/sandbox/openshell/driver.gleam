@@ -11,7 +11,7 @@ import gleam/option.{type Option, None}
 import gleam/result
 import protobuf.{type Fields} as wire
 import sandbox/domain.{
-  type Allowed, type Asked, type Command, type Denial, type Host, type Made,
+  type Allowed, type Asked, type Command, type Decision, type Host, type Made,
   type Name, type Output, type State,
 }
 import sandbox/openshell/journal
@@ -96,9 +96,9 @@ pub fn driver(channel: Channel, settings: Settings) -> Driver {
     run: fn(name, command) { run(channel, name, command) },
     refresh: fn(name, allowed) { refresh(channel, settings, name, allowed) },
     at: fn(_) { Ok(None) },
-    // A stopped one too: its last denials may be new.
+    // A stopped one too: its last decisions may be new.
     recorded: fn() { names(channel, fn(_) { True }, <<>>, []) },
-    denials: fn(name, since) { denials(channel, name, since) },
+    decisions: fn(name, since) { decisions(channel, name, since) },
     diagnose: fn(name) {
       state(channel, name) |> result.map(domain.Look(_, domain.NotRecorded))
     },
@@ -250,11 +250,11 @@ fn refresh(
   }
 }
 
-fn denials(
+fn decisions(
   channel: Channel,
   name: Name,
   since: Int,
-) -> Result(List(Denial), DriverError) {
+) -> Result(List(Decision), DriverError) {
   let message = [
     about(6),
     wire.text(1, listing.called(name)),
@@ -263,7 +263,7 @@ fn denials(
     wire.text(4, "sandbox"),
   ]
   use answer <- result.try(ask(channel, "GetSandboxLogs", message))
-  journal.denials(answer)
+  journal.decisions(answer)
   |> result.replace_error(ports.Refused("unreadable log of a sandbox"))
 }
 

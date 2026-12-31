@@ -61,7 +61,7 @@ pub fn driver(api: Api, settings: Settings, proxy: Proxy) -> Driver {
     refresh: fn(_, _) { Ok(ports.HostsInForce) },
     at: at(api, _),
     recorded: fn() { Ok([]) },
-    denials: fn(_, _) { Ok([]) },
+    decisions: fn(_, _) { Ok([]) },
     diagnose: diagnose(api, _),
     made: made(api, _),
     wait: fn() { process.sleep(250) },
