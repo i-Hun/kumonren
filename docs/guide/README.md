@@ -6,6 +6,7 @@ These guides describe the code in this checkout. Published releases may behave d
 - [Object storage](object-storage.md): configure an S3 bucket or directory, move objects and choose a restore destination.
 - [Set up a team](team-setup.md): guide company sign-in, model, spending and installation from the terminal.
 - [Run it](operator.md): sign-in, people, models, tools, limits, backup, upgrade and troubleshooting.
+- [Several replicas](replicas.md): upgrades without downtime, the loss of a node, PostgreSQL failover and load.
 - [Emergency account](emergency.md): get in when company sign-in does not work.
 - [Secrets in Vault or OpenBao](secrets.md): keep the keys of the installation in your secret store.
 - [Model providers](model-providers.md): add them in the web, with a key or a role of a cloud account.
@@ -31,5 +32,5 @@ These guides describe the code in this checkout. Published releases may behave d
 - [Local projects](local-project.md): snapshot, rollback, send files and page requests, and opt into send hooks.
 - [Checkpoints](checkpoints.md): see what the agent changed in your files, and restore them.
 - [Sandbox state](sandbox-state.md): why a sandbox stopped or broke.
-- [Commands on your machine](machines.md): select a computer and decide whether commands need terminal confirmation.
+- [Commands on your machine](machines.md): install the connector, set what may run without a question, and revoke it.
 - [Release](release.md): publish a version, and rehearse it without publishing.

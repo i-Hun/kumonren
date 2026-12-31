@@ -334,7 +334,8 @@ pub fn whoever_is_shut_out_starts_nothing_with_a_key_of_theirs_test() -> Nil {
   use context, admin, _ <- with_company
   let #(_, _, zoe) = api_session_support.company(context, "Zoe")
   let key = key_support.key(context, zoe)
-  let assert Ok(#(_, bearer)) = session_machines.register(context.database, zoe)
+  let assert Ok(#(_, bearer)) =
+    session_machines.register(context.database, zoe, "")
   let own = webhooks.person_owner(zoe)
   list.each([key.id, own], fn(owner) {
     let assert Ok(_) =

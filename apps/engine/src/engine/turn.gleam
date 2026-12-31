@@ -67,9 +67,10 @@ pub fn run(
   pause_ms: Int,
   steer_policy policy: agent_loop.SteerPolicy,
   draining draining: fn() -> Bool,
+  launcher_wait_ms launcher_wait_ms: Int,
   stops stops: Option(process.Name(Nil)),
 ) -> End {
-  let connect = launcher.http(_, turn.id, turn.token)
+  let connect = launcher.http(_, turn.id, turn.token, launcher_wait_ms)
   run_at(send, connect, turn, pause_ms, stop_limit_ms, policy, draining, stops)
 }
 

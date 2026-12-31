@@ -188,6 +188,8 @@ def report(stack, profile, limits, facts):
     busy = machine.busy(computer, flushes.values(), os.cpu_count())
     if busy and verdict != "INVALID":
         verdict += " on a busy computer"
+    done = sum(turn.phase == "steady" and turns.get(turn.marker, {}).get("state") == "done"
+               for turn in crowd.turns)
     over = sum(row["state"] in ("done", "stopped", "failed") for row in turns.values())
     return {
         "verdict": verdict, "valid": valid, "measured code": stack.measured,
@@ -197,6 +199,7 @@ def report(stack, profile, limits, facts):
         "rules": judge.rules, "apart": judge.apart,
         "counts": {
             "turns": dict(Counter(f"{turn.kind}, {turn.phase}" for turn in crowd.turns)),
+            "steady turns done a second": round(done / max(1, ended - began), 2),
             "states": dict(Counter(row["state"] for row in turns.values())),
             "signed in": len(crowd.online), "requests": dict(crowd.requests),
             "refused with 503": dict(crowd.refused), "errors": dict(crowd.errors),

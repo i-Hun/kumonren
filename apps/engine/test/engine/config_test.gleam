@@ -32,6 +32,16 @@ pub fn bounded_workers_test() -> Nil {
   assert most.concurrency == 32
 }
 
+pub fn the_wait_for_another_launcher_is_off_by_default_test() -> Nil {
+  let name = "KUMONREN_LAUNCHER_WAIT_SECONDS"
+  let assert Ok(off) = read([url, token])
+  let assert Ok(on) = read([url, token, #(name, "30")])
+  assert off.launcher_wait_seconds == 0
+  assert on.launcher_wait_seconds == 30
+  use value <- list.each(["", "-1", "301", "long"])
+  assert read([url, token, #(name, value)]) == Error(config.Invalid(name))
+}
+
 pub fn both_settings_are_needed_test() -> Nil {
   let assert Ok(settings) = read([url, token])
   assert settings.hub_url == "http://hub:4000"

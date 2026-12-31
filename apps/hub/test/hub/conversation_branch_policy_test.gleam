@@ -165,7 +165,7 @@ pub fn a_linked_machine_choice_cannot_become_branch_authority_test() -> Nil {
   let context = support.hub(database, None)
   let #(name, session) = opened(context)
   let assert Ok(#(machine, _)) =
-    session_machines.register(database, people.local_user.id)
+    session_machines.register(database, people.local_user.id, "")
   let assert Ok(Nil) =
     session_machines.select(database, people.local_user.id, name, machine)
   assert attempt(context, name, session)

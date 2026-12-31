@@ -1,5 +1,6 @@
-//// One election per VM. The serving tree is never started by a contender.
-//// A reconnect must not let old processes run under a fresh epoch.
+//// One election per VM. A contender may serve requests, but it starts no
+//// background work before it wins. A reconnect must not let old processes run
+//// under a fresh epoch.
 
 import ffi
 import gleam/erlang/process.{type Subject}

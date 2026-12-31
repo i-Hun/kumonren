@@ -1,4 +1,5 @@
 {{- if .Values.launcher.enabled }}
+{{- $several := gt (int .Values.launcher.replicas) 1 }}
 {{- $vault := include "kumonren.vaultWay" (list . "launcher") }}
 apiVersion: v1
 kind: ServiceAccount
@@ -29,6 +30,20 @@ rules:
   - apiGroups: [""]
     resources: [pods/exec]
     verbs: [get, create]
+  {{- if $several }}
+  # The label by which the Service finds the launcher that works.
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [patch]
+  # Kubernetes cannot limit a creation by the name.
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [create]
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    resourceNames: [{{ .Release.Name }}-launcher]
+    verbs: [get, update]
+  {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -54,8 +69,9 @@ metadata:
     {{- include "kumonren.labels" . | nindent 4 }}
     app.kubernetes.io/component: launcher
 spec:
-  # One: only it knows which commands run, and so which sandboxes may stop.
-  replicas: 1
+  # One works, because only it knows which commands run, and so which sandboxes
+  # may stop. The others wait for its lease.
+  replicas: {{ .Values.launcher.replicas }}
   selector:
     matchLabels:
       {{- include "kumonren.launcher" . | nindent 6 }}
@@ -68,6 +84,10 @@ spec:
     spec:
       serviceAccountName: {{ .Release.Name }}-launcher
       automountServiceAccountToken: true
+      {{- if $several }}
+      terminationGracePeriodSeconds: {{ add .Values.launcher.drainSeconds 30 }}
+      {{- include "kumonren.spread" (list . "launcher") | nindent 6 }}
+      {{- end }}
       {{- include "kumonren.pod" . | nindent 6 }}
       containers:
         - name: launcher
@@ -84,6 +104,13 @@ spec:
             {{- include "kumonren.vaultEnv" (list . "launcher") | nindent 12 }}
             {{- end }}
             - {name: SANDBOX_DRIVER, value: kubernetes}
+            {{- if $several }}
+            - {name: SANDBOX_LEASE, value: {{ .Release.Name }}-launcher}
+            - name: POD_NAME
+              valueFrom:
+                fieldRef: {fieldPath: metadata.name}
+            - {name: KUMONREN_DRAIN_SECONDS, value: {{ .Values.launcher.drainSeconds | quote }}}
+            {{- end }}
             - {name: SANDBOX_NAMESPACE, value: {{ .Release.Namespace | quote }}}
             - {name: SANDBOX_IMAGE, value: {{ .Values.images.sandbox | quote }}}
             # Sandboxes come to the launcher, and it sends on to the egress proxy.
@@ -111,13 +138,18 @@ spec:
             - {name: proxy, containerPort: 4750}
             {{- include "kumonren.metricsPort" . | nindent 12 }}
           readinessProbe:
-            httpGet: {path: /readyz, port: http}
+            # One that waits is ready to take over, but does not listen yet.
+            httpGet: {path: /readyz, port: {{ ternary "metrics" "http" $several }}}
             periodSeconds: 5
             # It asks the Kubernetes API, which may take a while.
             timeoutSeconds: 5
           # Not /readyz: a restart does not help when the Kubernetes API is down.
           livenessProbe:
+            {{- if $several }}
+            httpGet: {path: /healthz, port: metrics}
+            {{- else }}
             tcpSocket: {port: http}
+            {{- end }}
             initialDelaySeconds: 10
             periodSeconds: 10
             failureThreshold: 6
@@ -138,6 +170,10 @@ metadata:
 spec:
   selector:
     {{- include "kumonren.launcher" . | nindent 4 }}
+    {{- if $several }}
+    # The launcher that holds the lease sets it on its pod.
+    kumonren.dev/active: "true"
+    {{- end }}
   ports:
     - {name: http, port: 4100, targetPort: http}
     - {name: proxy, port: 4750, targetPort: proxy}

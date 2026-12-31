@@ -1,6 +1,11 @@
 # Keep the deposed process stopped so the drill can distinguish an automatic
 # takeover by its peer from a restart of the same hub. Both run the normal image.
 services:
+  # The drill says which hub gets the requests.
+  hub:
+    command: [haproxy, -f, /usr/local/etc/haproxy/haproxy.cfg, -f, /drill.cfg]
+    volumes:
+      - ../../test/scenarios/mcp_hub/haproxy.cfg:/drill.cfg:ro
   engine:
     restart: "no"
   hub-a:

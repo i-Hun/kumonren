@@ -153,6 +153,7 @@ const personalPages = computed<MenuPage[]>(() =>
       ? [{ label: t('shell.wiki'), icon: 'i-lucide-library', to: '/wiki' }]
       : []),
     { label: t('shell.keys'), icon: 'i-lucide-key-round', to: '/keys', exact: true },
+    { label: t('shell.machines'), icon: 'i-lucide-laptop', to: '/machines', exact: true },
     { label: t('shell.accounts'), icon: 'i-lucide-plug', to: '/connections', exact: true },
     {
       label: t('shell.instructions'),
