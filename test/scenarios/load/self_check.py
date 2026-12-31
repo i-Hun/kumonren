@@ -316,6 +316,9 @@ async def check_streams():
         same([number for number, _ in events], ["1", "2"], "the events of a stream in two parts")
         same((record.errors.total(), len(record.wrong[ENDINGS])), (errors, broken), "its errors")
         same(record.samples["steady", "event"], [], "times of events from before")
+        counted = ({"personal: people": 1, "personal: people, ended by the hub": 1}
+                   if "cookie" in headers else {"token": 1})
+        same(dict(record.streams), counted, "readers by the kind of their turn")
 
 
 def check_machine(files):

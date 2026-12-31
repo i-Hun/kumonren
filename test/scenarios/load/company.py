@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from script import COMPLETION_TOKENS, PROMPT_TOKENS
 
 ISSUER = "https://people.test:8443"
+# The local user had it before the company sign-in. Only its history is left.
 TEAM = "readers"
 MODEL = "synthetic-model"
 # Microdollars for a million tokens: one for a token of the input, ten for one of the output.
@@ -119,6 +120,7 @@ class Turn:
     sequence: int = 1
     answer: str | None = None
     events: int = 0
+    team: str = ""  # Whose agent was asked, for the kind "team".
 
     @property
     def question(self):
