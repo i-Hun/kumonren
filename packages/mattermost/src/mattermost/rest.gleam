@@ -194,6 +194,11 @@ pub fn upload(
   name: String,
   content: BitArray,
 ) -> Result(String, Failure) {
+  // The address of a thread is for `send`; a file belongs to the channel.
+  let channel_id = case string.split_once(channel_id, ":") {
+    Ok(#(channel, _)) -> channel
+    Error(Nil) -> channel_id
+  }
   let query =
     uri.query_to_string([#("channel_id", channel_id), #("filename", name)])
   let url = base <> "/files?" <> query

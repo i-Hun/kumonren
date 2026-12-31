@@ -76,5 +76,6 @@ useWhenSignedIn(async () => {
     <p v-if="unlinked" role="status">{{ t('admin.unlinked', { chat: unlinked }) }}</p>
     <ErrorNote v-if="problem" :text="problemText(problem)" />
     <SharedChats />
+    <ThreadDestinations />
   </ScrollPage>
 </template>

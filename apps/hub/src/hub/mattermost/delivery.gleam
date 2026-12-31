@@ -4,7 +4,6 @@
 //// is still open. What was not posted is posted at a later pass; into a shared
 //// thread, only what surely was not posted.
 
-import approvals
 import gleam/bool
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -12,23 +11,21 @@ import gleam/result
 import hub/access
 import hub/answer
 import hub/answer_note
-import hub/approval_api
 import hub/context.{type Context, type Mattermost}
 import hub/mattermost/attachments
-import hub/mattermost/confirm
+import hub/mattermost/cards
 import hub/mattermost/joined
 import hub/mattermost/log
 import hub/mattermost/notes
 import hub/mattermost/outbox
-import hub/mattermost/question
 import hub/mattermost/recipient
+import hub/mattermost/thread_delivery
 import hub/mattermost/voice
 import hub/run_delivery
 import hub/shared_thread
 import mattermost.{type Message}
 import mattermost_rooms as rooms
 import people.{type Language}
-import questions
 import rights
 import sessions
 import triggers
@@ -58,6 +55,29 @@ fn one(
   still_mine: fn() -> Bool,
 ) -> Result(Nil, log.Postponed) {
   use run <- result.try(run_delivery.of(context, message.post_id))
+  case run {
+    Some(run_delivery.Run(destination: Some(destination), ..) as found) ->
+      thread_delivery.deliver(
+        context,
+        bot,
+        message,
+        found,
+        destination,
+        still_mine,
+      )
+    Some(run_delivery.Run(destination: None, ..)) | None ->
+      personal(context, bot, message, run, still_mine)
+  }
+}
+
+/// To the chat of the person who asked.
+fn personal(
+  context: Context,
+  bot: Mattermost,
+  message: Message,
+  run: Option(run_delivery.Run),
+  still_mine: fn() -> Bool,
+) -> Result(Nil, log.Postponed) {
   use allowed <- result.try(still_theirs(context, bot, message, run))
   case allowed {
     False -> dropped(context, bot, message, run, "chat_not_linked")
@@ -250,7 +270,8 @@ fn turn_state(
       }
       finish(language, text)
     }
-    sessions.Waiting -> card(context, bot, message, turn.turn_id, still_mine)
+    sessions.Waiting ->
+      cards.post(context, bot, message, turn.turn_id, still_mine)
     sessions.Running | sessions.Stopping -> Ok(Nil)
   }
 }
@@ -327,64 +348,4 @@ fn not_sent(
 
 fn done(bot: Mattermost, message: Message) -> Result(Nil, log.Postponed) {
   mattermost.done(bot.store, message.post_id) |> log.failed("a result")
-}
-
-/// One post for each question of the turn: to allow a call, or to choose.
-fn card(
-  context: Context,
-  bot: Mattermost,
-  message: Message,
-  turn_id: String,
-  still_mine: fn() -> Bool,
-) -> Result(Nil, log.Postponed) {
-  use found <- result.try(
-    approval_api.card(context, turn_id) |> log.failed("a card"),
-  )
-  case found {
-    Some(card) -> {
-      let approvals.Question(request_id:, action_digest:, ..) = card.question
-      use person <- show(
-        context,
-        bot,
-        message,
-        request_id,
-        action_digest,
-        still_mine,
-      )
-      let surface = bot.api.surface
-      #(
-        confirm.text(surface, card, person.language),
-        confirm.buttons(surface, card, person),
-      )
-    }
-    None -> {
-      use asked <- result.try(
-        questions.open(context.database, turn_id) |> log.failed("a question"),
-      )
-      case asked {
-        Some(asked) -> {
-          use person <- show(context, bot, message, asked.id, "", still_mine)
-          #(question.text(bot.api.surface, asked, person.language), [])
-        }
-        None -> Ok(Nil)
-      }
-    }
-  }
-}
-
-/// Posts a card that is not the one that the person got last.
-fn show(
-  context: Context,
-  bot: Mattermost,
-  message: Message,
-  id: String,
-  digest: String,
-  still_mine: fn() -> Bool,
-  render: fn(recipient.Recipient) -> #(String, List(mattermost.Attachment)),
-) -> Result(Nil, log.Postponed) {
-  let shown = option.map(message.card, fn(card) { card.approval_id })
-  use <- bool.guard(shown == Some(id), Ok(Nil))
-  let person = recipient.of(context.database, message.person_id)
-  let #(text, buttons) = render(person)
-  outbox.card(bot, message, id, digest, text, buttons, still_mine)
 }

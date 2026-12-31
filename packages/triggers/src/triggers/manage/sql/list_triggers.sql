@@ -17,7 +17,8 @@ select
   coalesce(t.only_values, '{}') as only_values,
   t.report,
   coalesce(t.definition_version, 0) as definition_version,
-  coalesce(case when l.trigger_id is not null then coalesce(l.terminal_reason, 'active') end, '') as loop_status
+  coalesce(case when l.trigger_id is not null then coalesce(l.terminal_reason, 'active') end, '') as loop_status,
+  coalesce(t.destination, '') as destination
 from triggers.trigger t
 left join triggers.conversation_loop l on l.trigger_id = t.id
 where t.person_id = $1 and t.removed_at is null

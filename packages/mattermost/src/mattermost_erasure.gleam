@@ -27,6 +27,7 @@ pub fn of_person(
 ) -> Result(Nil, storage.Failure) {
   sql.erase_delivered_of_person(transaction, person_id)
   |> result.try(fn(_) { sql.erase_whatsapp_of_person(transaction, person_id) })
+  |> result.try(fn(_) { sql.erase_destination_author(transaction, person_id) })
   |> result.try(fn(_) { sql.erase_threads_of_person(transaction, person_id) })
   |> result.try(fn(_) {
     sql.erase_telegram_recent_of_person(transaction, person_id)
