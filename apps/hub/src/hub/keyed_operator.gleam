@@ -4,7 +4,9 @@
 import agent_fence
 import agent_keys.{type Withheld, Withheld}
 import audit
+import gleam/bit_array
 import gleam/bool
+import gleam/crypto
 import gleam/dict
 import gleam/list
 import gleam/option.{None}
@@ -28,6 +30,7 @@ pub type Failure {
   GrantsNotRead(company.Problem)
   NoSuchKey(String)
   NoSuchAgent(String)
+  NotWithheld(String)
   RegistryNotRead(registry.Refusal)
   NotKept(storage.Failure)
 }
@@ -38,6 +41,7 @@ pub fn describe(failure: Failure) -> String {
     GrantsNotRead(problem) -> string.inspect(problem)
     NoSuchKey(key) -> "no grant has the key " <> key
     NoSuchAgent(agent) -> "no published agent " <> agent
+    NotWithheld(line) -> "nothing to give back, not withheld: " <> line
     RegistryNotRead(_) | NotKept(_) -> "database unavailable"
   }
 }
@@ -64,7 +68,16 @@ pub fn run(
         Error(NoSuchKey(key)),
       )
       use withheld <- result.try(named(database, key, agent))
-      change(database, "keyed.withheld", withheld, agent_keys.withhold)
+      use changed <- result.map(change(
+        database,
+        "keyed.withheld",
+        withheld,
+        agent_keys.withhold,
+      ))
+      case changed {
+        True -> line(withheld)
+        False -> "already withheld: " <> line(withheld)
+      }
     }
     // A key or an agent that is gone can still be given back.
     ["allow", key, agent] -> {
@@ -74,7 +87,16 @@ pub fn run(
       )
       let Address(scope, name) = address
       let withheld = Withheld(key, scope, name)
-      change(database, "keyed.allowed", withheld, agent_keys.allow)
+      use changed <- result.try(change(
+        database,
+        "keyed.allowed",
+        withheld,
+        agent_keys.allow,
+      ))
+      case changed {
+        True -> Ok(line(withheld))
+        False -> Error(NotWithheld(line(withheld)))
+      }
     }
     _ -> Error(Usage)
   }
@@ -110,10 +132,13 @@ fn change(
   database: pog.Connection,
   action: String,
   withheld: Withheld,
-  store: fn(pog.Connection, Withheld) -> Result(Nil, storage.Failure),
-) -> Result(String, Failure) {
+  store: fn(pog.Connection, Withheld) -> Result(Bool, storage.Failure),
+) -> Result(Bool, Failure) {
   use transaction <- storage.transaction(database, NotKept)
-  use _ <- result.try(store(transaction, withheld) |> result.map_error(NotKept))
+  use changed <- result.try(
+    store(transaction, withheld) |> result.map_error(NotKept),
+  )
+  use <- bool.guard(!changed, Ok(False))
   let entry =
     record.action(
       audit.Installation,
@@ -123,12 +148,21 @@ fn change(
       audit.Done,
     )
   let entry =
-    audit.Action(
-      ..entry,
-      facts: dict.from_list([#("key", audit.Code(withheld.key))]),
-    )
+    audit.Action(..entry, facts: dict.from_list([key_fact(withheld.key)]))
   use _ <- result.map(
     audit.record_action(transaction, entry) |> result.map_error(NotKept),
   )
-  line(withheld)
+  True
+}
+
+/// The log takes no `~` and at most 128 characters, a grant takes any key of
+/// letters, digits and `-._~`: such a key is told by its digest.
+fn key_fact(key: String) -> #(String, audit.Fact) {
+  case string.length(key) <= 128 && !string.contains(key, "~") {
+    True -> #("key", audit.Code(key))
+    False -> {
+      let digest = crypto.hash(crypto.Sha256, <<key:utf8>>)
+      #("key_sha256", audit.Code(bit_array.base16_encode(digest)))
+    }
+  }
 }

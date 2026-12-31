@@ -77,9 +77,9 @@ Verify [one Ready leader behind the Service and running, unready standbys](guide
 - Memory index: rebuilt.
 - Content deleted since the backup.
 - Rights that the newer `rights.tsv` no longer holds. The restore gives no new ones.
-- Retirement and stricter personal autonomy from newer rights files.
+- Retirement, stricter autonomy and withheld keys from newer rights files.
 
-**Limit:** Changes after export are unknown. Older files omit these protections; `--without-rights` compares nothing. Check settings before admitting users.
+**Limit:** Changes after export are unknown. Older files omit these protections, older releases refuse withheld keys; `--without-rights` compares nothing. Check settings before admitting users.
 
 ## Two moments
 

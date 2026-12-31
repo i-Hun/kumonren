@@ -7,6 +7,16 @@
 import gleam/dynamic/decode
 import pog
 
+/// A row you get from running the `allow` query
+/// defined in `./src/skill_hub/withheld_keys/sql/allow.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type AllowRow {
+  AllowRow(key: String)
+}
+
 /// Runs the `allow` query
 /// defined in `./src/skill_hub/withheld_keys/sql/allow.sql`.
 ///
@@ -17,17 +27,40 @@ pub fn allow(
   db: pog.Connection,
   key: String,
   scope: String,
-  arg_3: String,
-) -> Result(pog.Returned(Nil), pog.QueryError) {
-  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+  name: String,
+) -> Result(pog.Returned(AllowRow), pog.QueryError) {
+  let decoder = {
+    use key <- decode.field(0, decode.string)
+    decode.success(AllowRow(key:))
+  }
 
   "delete from skill_hub.withheld_key
-where key = $1 and scope = $2 and name = $3;
+where key = $1 and scope = $2 and name = $3 returning key;
 "
   |> pog.query
   |> pog.parameter(pog.text(key))
   |> pog.parameter(pog.text(scope))
-  |> pog.parameter(pog.text(arg_3))
+  |> pog.parameter(pog.text(name))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Runs the `erase_scope` query
+/// defined in `./src/skill_hub/withheld_keys/sql/erase_scope.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn erase_scope(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "delete from skill_hub.withheld_key where scope = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -102,6 +135,16 @@ where (scope, name) in (select * from unnest($1::text[], $2::text[]));
   |> pog.execute(db)
 }
 
+/// A row you get from running the `withhold` query
+/// defined in `./src/skill_hub/withheld_keys/sql/withhold.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type WithholdRow {
+  WithholdRow(key: String)
+}
+
 /// Runs the `withhold` query
 /// defined in `./src/skill_hub/withheld_keys/sql/withhold.sql`.
 ///
@@ -113,11 +156,14 @@ pub fn withhold(
   arg_1: String,
   arg_2: String,
   arg_3: String,
-) -> Result(pog.Returned(Nil), pog.QueryError) {
-  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+) -> Result(pog.Returned(WithholdRow), pog.QueryError) {
+  let decoder = {
+    use key <- decode.field(0, decode.string)
+    decode.success(WithholdRow(key:))
+  }
 
   "insert into skill_hub.withheld_key (key, scope, name) values ($1, $2, $3)
-on conflict do nothing;
+on conflict do nothing returning key;
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))

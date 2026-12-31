@@ -15,18 +15,29 @@ pub type Withheld {
 pub fn withhold(
   database: pog.Connection,
   withheld: Withheld,
-) -> Result(Nil, storage.Failure) {
+) -> Result(Bool, storage.Failure) {
   sql.withhold(database, withheld.key, withheld.scope, withheld.name)
   |> result.map_error(storage.failure)
-  |> result.replace(Nil)
+  |> result.map(fn(found) { found.rows != [] })
 }
 
-/// Gives the key back, as far as the grant of the operator says.
+/// Gives the key back, as far as the grant of the operator says. As `withhold`,
+/// whether anything changed.
 pub fn allow(
   database: pog.Connection,
   withheld: Withheld,
-) -> Result(Nil, storage.Failure) {
+) -> Result(Bool, storage.Failure) {
   sql.allow(database, withheld.key, withheld.scope, withheld.name)
+  |> result.map_error(storage.failure)
+  |> result.map(fn(found) { found.rows != [] })
+}
+
+/// For the erasure of a person, whose own agents are under this scope.
+pub fn erase_scope(
+  database: pog.Connection,
+  scope: String,
+) -> Result(Nil, storage.Failure) {
+  sql.erase_scope(database, scope)
   |> result.map_error(storage.failure)
   |> result.replace(Nil)
 }

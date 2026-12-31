@@ -25,7 +25,7 @@ Write `grants.json`, a list of grants:
 - `methods` and `paths` are exact. A path holds no query.
 - `people` (ids) and `teams` say whose conversations may use the key. Program keys cannot.
 - `token_file` holds a bearer token.
-- `response_fields` are the only fields of a JSON answer that the command sees. Without them it sees the status alone. Write requests with a body never return fields.
+- `response_fields` are the only fields of a JSON answer that the command sees. Without them it sees the status alone. A write whose body a person approved returns the status alone.
 
 In Compose, put `grants.json` and the token files into one directory, set `KUMONREN_SANDBOX_GRANTS_DIR` to it and `KUMONREN_SANDBOX_GRANTS_FILE` to `/grants/grants.json`. In Kubernetes, put the same files into a Secret and name it in `hub.sandboxGrantsSecret`. Only the hub sees them.
 
@@ -49,4 +49,4 @@ To take a key from one [written agent](quarantine.md) at once, without a restart
 hub keyed withhold tracker team/sales/reports
 ```
 
-The next request is refused, also one that waits for approval, and also from agents that this agent hands work to. A request already sent is not recalled. `keyed list` shows what is withheld and `keyed allow tracker team/sales/reports` gives the key back. Each change is in the action log. The person's own conversations without that agent keep the key.
+The next request is refused, also one that waits for approval, and also from agents that this agent hands work to. A request already sent is not recalled. `keyed list` shows what is withheld and `keyed allow tracker team/sales/reports` gives the key back. Each change is in the action log. The person's own conversations without that agent keep the key, and so does a timed schedule that the agent made, which runs as the person's own agent: look at its schedules too. A restore keeps what `rights.tsv` withholds ([backup](../BACKUP.md)); a release without this command ignores it.
