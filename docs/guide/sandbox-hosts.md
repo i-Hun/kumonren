@@ -13,7 +13,9 @@ A sandbox reaches the hosts that you list and nothing else. The list is `SANDBOX
 
 `*.` needs two labels after it and cannot be private. A port and `*.` can go together. No rule names an address.
 
-On Kubernetes a private host also needs its address in `egress.privateRanges`, such as `10.20.0.5/32`. The proxy behind the launcher sees addresses, not rules, so any allowed name that resolves into these ranges is let through: keep them small.
+A host that fits both `*.example.com` and `private:wiki.example.com` follows the second: only the exact name may have a private address.
+
+On Kubernetes a private host also needs its address in `egress.privateRanges`, such as `10.20.0.5/32`. Only ranges within `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16` are taken. The private hosts then get a proxy of their own, the pod `<release>-egress-private`: any of them may reach all of the ranges, so keep these small. The other hosts never reach a private address.
 
 What a sandbox sends over HTTPS is not opened: a rule is a host and a port. Methods and paths are for [keyed requests](keyed-requests.md), which the hub sends itself and which go to port 443 only.
 

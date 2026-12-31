@@ -89,6 +89,9 @@ spec:
             # Sandboxes come to the launcher, and it sends on to the egress proxy.
             - {name: SANDBOX_PROXY_HOST, value: {{ .Release.Name }}-launcher}
             - {name: SANDBOX_UPSTREAM_HOST, value: {{ .Release.Name }}-egress}
+            {{- if include "kumonren.privateEgress" . }}
+            - {name: SANDBOX_PRIVATE_UPSTREAM_HOST, value: {{ .Release.Name }}-egress-private}
+            {{- end }}
             - {name: SANDBOX_HOSTS, value: {{ join "," .Values.launcher.hosts | quote }}}
             {{- include "kumonren.offered" . | nindent 12 }}
             {{- with .Values.launcher.sandbox }}

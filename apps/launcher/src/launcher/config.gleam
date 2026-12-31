@@ -58,6 +58,8 @@ pub type Driver {
     /// The proxy behind it, which looks up names.
     upstream_host: String,
     upstream_port: Int,
+    /// The one for the hosts that may have a private address, if there is one.
+    private_upstream_host: Option(String),
     /// What a sandbox may reach. The operator lists it.
     hosts: List(sandbox.Host),
   )
@@ -144,6 +146,7 @@ pub fn read(get: fn(String) -> Option(String)) -> Result(Config, ConfigError) {
     use hosts <- result.map(listed())
     let account = get("KUBERNETES_ACCOUNT") |> option.unwrap(account)
     let storage_class = get("SANDBOX_STORAGE_CLASS")
+    let private_upstream_host = get("SANDBOX_PRIVATE_UPSTREAM_HOST")
     Kubernetes(
       host:,
       port:,
@@ -156,6 +159,7 @@ pub fn read(get: fn(String) -> Option(String)) -> Result(Config, ConfigError) {
       proxy_port:,
       upstream_host:,
       upstream_port:,
+      private_upstream_host:,
       hosts:,
     )
   }

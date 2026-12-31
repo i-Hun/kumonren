@@ -416,8 +416,9 @@ webSearch:
 # The proxy of the sandboxes. It runs with launcher.enabled.
 egress:
   # The private addresses of the `private:` hosts of launcher.hosts, such as
-  # ["10.20.0.5/32"]. Any allowed name that resolves into them is let through,
-  # so keep them small.
+  # ["10.20.0.5/32"], within 10.0.0.0/8, 172.16.0.0/12 or 192.168.0.0/16. Those
+  # hosts then get a proxy of their own, the pod <release>-egress-private. Each
+  # of them may reach all of the ranges, so keep them small.
   privateRanges: []
   resources:
     requests: {cpu: 50m, memory: 64Mi}
