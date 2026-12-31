@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import peers
 import wire
-from company import PROFILES, TEAM, TURNS_OF_SESSION, Person, old_names
+from company import PROFILES, TURNS_OF_SESSION, Person, old_names
 from judge import BOARDS, ONE_TURN, STOPS
 from memory import MEMORY, Memo
 from people import Crowd
@@ -19,7 +19,6 @@ from stack import check, same
 
 COOKIE = "__Host-kumonren=session"
 WRITE = {"cookie": COOKIE, "x-form-key": "form"}
-TOKEN = {"authorization": "Bearer token"}
 
 
 def reply(status, value=None, *headers):
@@ -33,6 +32,7 @@ class Hub:
         self.me = {"person": {"id": self.person.id, "name": "Person 1"}, "form_key": "form"}
         self.shells = []
         self.sessions = {}
+        self.routes = []
         self.keys = {}
         self.board = []
         self.records = []
@@ -44,6 +44,7 @@ class Hub:
         self.crowd = Crowd(self, PROFILES["short"], "token", old_names(PROFILES["short"]))
 
     async def request(self, method, path, headers, body):
+        self.routes.append((method, path))
         if path == "/":
             return reply(303, None, ("location", "/app/"))
         if path == "/api/v1/sign-in":
@@ -92,11 +93,10 @@ class Hub:
         if path == "/api/v1/board":
             same(headers, {"cookie": COOKIE}, "personal board")
             return reply(200, {"tasks": self.board})
-        team = path.startswith(f"/api/v1/teams/{TEAM}/sessions/")
-        check(team or path.startswith("/api/v1/sessions/"), f"unexpected {path}")
+        check(path.startswith(("/api/v1/sessions/", "/api/v1/teams/t-1/sessions/")),
+              f"unexpected {path}")
         if path.endswith("/messages"):
-            auth = TOKEN if team else WRITE
-            same((method, headers), ("POST", auth | {"content-type": "application/json",
+            same((method, headers), ("POST", WRITE | {"content-type": "application/json",
                  "idempotency-key": headers["idempotency-key"]}), "message credentials")
             key, text = headers["idempotency-key"], json.loads(body)["text"]
             if key in self.keys:
@@ -116,7 +116,7 @@ class Hub:
             same(tail, turn["turn_id"] + "/stop", "stop the current turn")
             self.stop.set()
             return self.stop_reply
-        same((method, headers), ("GET", TOKEN if team else {"cookie": COOKIE}), "history reader")
+        same((method, headers), ("GET", {"cookie": COOKIE}), "history reader")
         return reply(200, {"session_id": path.split("/")[-1], "messages": self.sessions[path]})
 
     @asynccontextmanager
@@ -127,9 +127,7 @@ class Hub:
             self.foreign.append(path)
             yield (200 if self.leak else 404), None
             return
-        team = "authorization" in headers
-        same(headers, (TOKEN if team else {"cookie": COOKIE}) | {"accept": "text/event-stream"},
-             "live reader")
+        same(headers, {"cookie": COOKIE, "accept": "text/event-stream"}, "live reader")
         messages = list(self.sessions.values())[-1]
         last = messages[-1]
         turn = last["turn"]
@@ -184,7 +182,12 @@ async def check_web():
     same(crowd.checks["message sent twice"], 1, "replaying a team question")
     same([turn.state for turn in crowd.turns], ["stopped", "done", "done"], "terminal reads")
     same(crowd.checks["compared streams"], 4 + crowd.profile.readers, "every tab and reader")
-    first, second, _ = crowd.turns
+    first, second, third = crowd.turns
+    same((third.kind, third.person, third.team), ("team", person.id, "t-1"), "a member asks")
+    team = f"/api/v1/teams/t-1/sessions/{third.name}"
+    same([route for route in hub.routes if third.name in route[1]],
+         [("POST", team + "/messages")] * 2 + [("GET", team)] * 2,
+         "a team question and its reads go to the team")
     same(first.name, second.name, "a follow-up")
     path = f"/api/v1/sessions/{first.name}"
     await crowd.look(person, first.name, crowd.now())

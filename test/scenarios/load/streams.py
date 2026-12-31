@@ -28,7 +28,7 @@ async def follow(record, turn, headers, cut=None):
     """Reads to the final event, as an `EventSource` does: after a break it goes on behind the
     last event that it has. `cut` breaks it once after so many events."""
     browser = "cookie" in headers
-    record.streams["people" if browser else "token"] += 1
+    record.streams[f"{turn.kind}: people" if browser else "token"] += 1
     ended = False  # By the hub, before the final event.
     path = f"/api/v1/turns/{turn.turn_id}/events"
     events = []  # The id and the text of each.
@@ -64,7 +64,7 @@ async def follow(record, turn, headers, cut=None):
                     continue
                 if status == 200 and browser:
                     record.checks["stream ended by the hub and resumed"] += 1
-                    record.streams["people, ended by the hub"] += not ended
+                    record.streams[f"{turn.kind}: people, ended by the hub"] += not ended
                     ended = resumed = True
                     # The next request makes the hub ask the provider.
                     await asyncio.sleep(RETRY_SECONDS if incoming.retry is None
