@@ -35,7 +35,7 @@ modelGateway:
 
 **One computer in a cloud.** The machine's own role or identity is used. On AWS a container needs a hop limit of 2 for the metadata service.
 
-**Keys in the gateway win over a role.** With `AZURE_API_KEY` or `AWS_BEARER_TOKEN_BEDROCK` in the environment of the model gateway, LiteLLM sends that key for a provider that was added with a role. Do not set them there if roles should sign in.
+**Keys in the gateway win over a role.** With `AZURE_API_KEY`, `AZURE_OPENAI_API_KEY`, `AWS_BEARER_TOKEN_BEDROCK` or `AWS_ACCESS_KEY_ID` with `AWS_SECRET_ACCESS_KEY` in the environment of the model gateway, LiteLLM uses that key for a provider that was added with a role, also to take on a role of another account. Do not set them there if roles should sign in.
 
 **A role in another AWS account.** Enter its ARN in the form. Its trust policy has to allow the identity of the gateway to call `sts:AssumeRole`.
 

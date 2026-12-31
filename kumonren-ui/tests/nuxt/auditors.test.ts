@@ -101,6 +101,7 @@ describe('auditors', () => {
     const links = menu.findAll('a').map((link) => link.attributes('href'))
     for (const to of ['/people', '/audit', '/mcp-servers', '/approvals'])
       expect(links.some((link) => link?.endsWith(to))).toBe(true)
-    expect(links.some((link) => link?.endsWith('/setup'))).toBe(false)
+    for (const to of ['/setup', '/providers'])
+      expect(links.some((link) => link?.endsWith(to))).toBe(false)
   })
 })

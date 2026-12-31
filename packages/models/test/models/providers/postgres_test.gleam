@@ -54,6 +54,23 @@ pub fn a_provider_is_added_changed_and_removed_test() -> Nil {
   assert read() == Error(Nil)
 }
 
+/// A form that was read before a removal holds a number that must not come back.
+pub fn a_revision_is_never_given_twice_test() -> Nil {
+  use database <- with_db
+  let name = "r" <> int.to_string(int.random(1_000_000_000))
+  let stored = Stored(name, Settings(Anthropic, "", "", "", Key), <<1>>, [], 1)
+  let save = fn(revision) { model_providers.save(database, stored, revision:) }
+  let assert Ok(Some(added)) = save(None)
+  let assert Ok(Some(once)) = save(Some(added))
+  let assert Ok(Some(twice)) = save(Some(once))
+  let assert Ok(True) = model_providers.remove(database, name)
+  let assert Ok(Some(again)) = save(None)
+  assert again > twice
+  assert save(Some(once)) == Ok(None)
+  let assert Ok(True) = model_providers.remove(database, name)
+  Nil
+}
+
 pub fn a_key_is_replaced_only_while_it_is_the_same_test() -> Nil {
   use database <- with_db
   let name = "k" <> int.to_string(int.random(1_000_000_000))
