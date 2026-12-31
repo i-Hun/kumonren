@@ -18,13 +18,13 @@ import hub/mattermost/attachments
 import hub/mattermost/confirm
 import hub/mattermost/joined
 import hub/mattermost/log
+import hub/mattermost/note_card
 import hub/mattermost/notes
 import hub/mattermost/outbox
 import hub/mattermost/question
 import hub/mattermost/recipient
 import hub/mattermost/voice
 import hub/run_delivery
-import hub/shared_card
 import hub/shared_thread
 import mattermost.{type Message}
 import mattermost_rooms as rooms
@@ -192,7 +192,7 @@ fn turn_state(
   }
   let finish = fn(language, text) {
     let text = title <> text
-    finish(context, bot, message, run, turn.turn_id, language, text, still_mine)
+    finish(context, bot, message, run, turn, language, text, still_mine)
   }
   case turn.state {
     sessions.Done(answer:, private_draft:) -> {
@@ -273,19 +273,12 @@ fn finish(
   bot: Mattermost,
   message: Message,
   run: Option(run_delivery.Run),
-  turn_id: String,
+  turn: sessions.Turn,
   language: Language,
   text: String,
   still_mine: fn() -> Bool,
 ) -> Result(Nil, log.Postponed) {
-  use text <- result.try(shared_card.reply(
-    context,
-    bot.api.surface,
-    message.session_id,
-    turn_id,
-    language,
-    text,
-  ))
+  let text = recipient.limit(language, text)
   case outbox.result_text(bot, message, text, still_mine) {
     Ok(Nil) -> {
       // The chat already took it. Do not send it again if recording fails.
@@ -293,8 +286,16 @@ fn finish(
         Some(run) -> run_delivery.record(context, run, triggers.Delivered)
         None -> Ok(Nil)
       }
+      use Nil <- result.try(note_card.show(
+        context,
+        bot,
+        message,
+        turn,
+        language,
+        still_mine,
+      ))
       use _ <- result.map(done(bot, message))
-      attachments.send(context, bot, message, turn_id, language, fn() {
+      attachments.send(context, bot, message, turn.turn_id, language, fn() {
         still_theirs(context, bot, message, run) == Ok(True)
       })
     }

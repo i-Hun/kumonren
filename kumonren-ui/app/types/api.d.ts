@@ -8327,7 +8327,7 @@ export interface paths {
                     "application/json": {
                         allowed: boolean;
                         team?: string | null;
-                        /** @description Read the text files that the sender attaches to a mention. Left out, the channel keeps its setting; a new or re-allowed channel has it off. */
+                        /** @description Read the text files that the sender attaches to a mention; their text is kept in the sender's conversation. Left out, the channel keeps its setting; a new or re-allowed channel has it off. */
                         files?: boolean;
                         /** @description A card of a shared turn waits for the yes of its sender. Left out, the channel keeps its setting; a new or re-allowed channel has it off. */
                         approval?: boolean;

@@ -13,7 +13,7 @@ import mattermost/rest
 /// Fields of a post: id, root, account, text, automated, created, edited and
 /// deleted.
 type Build(post) =
-  fn(String, String, String, String, Bool, Int, Int, Int) -> post
+  fn(String, String, String, String, Bool, Int, Int, Int, Bool) -> post
 
 pub fn me_name(base: String, token: String) -> Result(String, rest.Failure) {
   rest.read(base <> "/users/me", token, decode.at(["username"], decode.string))
@@ -85,6 +85,12 @@ pub fn posts(build: Build(post)) -> Decoder(List(post)) {
     use delete_at <- decode.field("delete_at", decode.int)
     use from_bot <- decode.then(flag("from_bot"))
     use from_webhook <- decode.then(flag("from_webhook"))
+    // Absent or `null` for a post without attachments.
+    use file_ids <- decode.optional_field(
+      "file_ids",
+      [],
+      decode.one_of(decode.list(decode.string), [decode.success([])]),
+    )
     let automated = kind != "" || from_bot || from_webhook
     decode.success(build(
       id,
@@ -95,6 +101,7 @@ pub fn posts(build: Build(post)) -> Decoder(List(post)) {
       create_at,
       edit_at,
       delete_at,
+      file_ids != [],
     ))
   }
   use order <- decode.field("order", decode.list(decode.string))

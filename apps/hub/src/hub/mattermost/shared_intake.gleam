@@ -126,6 +126,7 @@ fn started(
     mention.room,
     mention.root,
     mention.request,
+    mention.written_ms,
     person,
     open.approval,
   ))

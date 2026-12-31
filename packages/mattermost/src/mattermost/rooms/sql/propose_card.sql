@@ -14,5 +14,5 @@ on conflict (session_id) do update set
   room_id = excluded.room_id, turn_id = excluded.turn_id,
   team_id = excluded.team_id, title = excluded.title,
   description = excluded.description, made_at = excluded.made_at,
-  shown = false
+  sending = false, shown_at = null
 returning session_id;

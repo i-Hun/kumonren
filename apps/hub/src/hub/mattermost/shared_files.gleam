@@ -1,5 +1,6 @@
 //// The text files that the sender attached to their own mention, read for the
-//// model in a channel that was opted in. Nothing of them is kept.
+//// model in a channel that was opted in. Their text becomes part of the message
+//// in the sender's own conversation and is kept there like any message.
 
 import gleam/bit_array
 import gleam/bool

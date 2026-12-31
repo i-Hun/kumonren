@@ -96,6 +96,7 @@ pub fn post(person: Person, root: String, text: String) -> rooms.Post {
     create_at: 9_000_000_000_000,
     edit_at: 0,
     delete_at: 0,
+    has_files: False,
   )
 }
 

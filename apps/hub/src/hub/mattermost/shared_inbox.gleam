@@ -157,7 +157,13 @@ fn read_room(
           written_ms: post.create_at,
           request:,
           human:,
-          files: fn() { chat.files(post.id) },
+          files: fn() {
+            // A list that cannot be read must not refuse a mention without files.
+            case post.has_files {
+              True -> chat.files(post.id)
+              False -> Ok([])
+            }
+          },
           input: fn(files) { input(chat, root, post, request, files) },
         ),
         command,

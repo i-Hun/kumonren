@@ -78,6 +78,52 @@ returning room_id;
   |> pog.execute(db)
 }
 
+/// The chat accepted the message that shows the card: it may be answered.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn card_shown(
+  db: pog.Connection,
+  session_id: String,
+  turn_id: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- The chat accepted the message that shows the card: it may be answered.
+update mattermost.pending_card set shown_at = clock_timestamp()
+where session_id = $1 and turn_id = $2 and sending;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(session_id))
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// The chat surely did not take the message: it is sent again later.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn card_unsent(
+  db: pog.Connection,
+  session_id: String,
+  turn_id: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- The chat surely did not take the message: it is sent again later.
+update mattermost.pending_card set sending = false
+where session_id = $1 and turn_id = $2 and shown_at is null;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(session_id))
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `disallow` query
 /// defined in `./src/mattermost/rooms/sql/disallow.sql`.
 ///
@@ -134,6 +180,28 @@ delete from mattermost.pending_card where session_id = $1;
   |> pog.execute(db)
 }
 
+/// A turn that did not succeed offers no card.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn drop_turn_card(
+  db: pog.Connection,
+  session_id: String,
+  arg_2: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- A turn that did not succeed offers no card.
+delete from mattermost.pending_card where session_id = $1 and turn_id = $2;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(session_id))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `find_card` query
 /// defined in `./src/mattermost/rooms/sql/find_card.sql`.
 ///
@@ -146,12 +214,13 @@ pub type FindCardRow {
     team_id: String,
     title: String,
     description: String,
-    shown: Bool,
+    shown_ms: Int,
     expired: Bool,
   )
 }
 
-/// The card that waits in a conversation. It waits for one hour.
+/// The card that waits in a conversation. It waits for one hour. `shown_ms` is
+/// -1 while the chat has not accepted the message that shows it.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -165,20 +234,22 @@ pub fn find_card(
     use team_id <- decode.field(1, decode.string)
     use title <- decode.field(2, decode.string)
     use description <- decode.field(3, decode.string)
-    use shown <- decode.field(4, decode.bool)
+    use shown_ms <- decode.field(4, decode.int)
     use expired <- decode.field(5, decode.bool)
     decode.success(FindCardRow(
       turn_id:,
       team_id:,
       title:,
       description:,
-      shown:,
+      shown_ms:,
       expired:,
     ))
   }
 
-  "-- The card that waits in a conversation. It waits for one hour.
-select turn_id, team_id, title, description, shown,
+  "-- The card that waits in a conversation. It waits for one hour. `shown_ms` is
+-- -1 while the chat has not accepted the message that shows it.
+select turn_id, team_id, title, description,
+  coalesce((extract(epoch from shown_at) * 1000)::bigint, -1) as shown_ms,
   made_at < statement_timestamp() - interval '1 hour' as expired
 from mattermost.pending_card
 where session_id = $1;
@@ -254,13 +325,52 @@ pub fn gone(
 
   "-- The bot is not a member of any other channel of this chat. Losing one forgets the yes.
 update mattermost.room
-set present = false, allowed_since_ms = null, team_id = null
+set present = false, allowed_since_ms = null, team_id = null, files = false,
+  approval = false
 where surface = $2 and present and not (room_id = any($1::text[]))
 returning room_id;
 "
   |> pog.query
   |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))
   |> pog.parameter(pog.text(surface))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `intend_card` query
+/// defined in `./src/mattermost/rooms/sql/intend_card.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type IntendCardRow {
+  IntendCardRow(title: String, description: String)
+}
+
+/// The message that shows the card of this turn is about to be sent, once.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn intend_card(
+  db: pog.Connection,
+  session_id: String,
+  turn_id: String,
+) -> Result(pog.Returned(IntendCardRow), pog.QueryError) {
+  let decoder = {
+    use title <- decode.field(0, decode.string)
+    use description <- decode.field(1, decode.string)
+    decode.success(IntendCardRow(title:, description:))
+  }
+
+  "-- The message that shows the card of this turn is about to be sent, once.
+update mattermost.pending_card set sending = true
+where session_id = $1 and turn_id = $2 and not sending
+returning title, description;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(session_id))
+  |> pog.parameter(pog.text(turn_id))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -291,7 +401,8 @@ pub fn leave(
 
   "-- Losing this membership forgets the yes, without changing other rooms.
 update mattermost.room
-set present = false, allowed_since_ms = null, team_id = null
+set present = false, allowed_since_ms = null, team_id = null, files = false,
+  approval = false
 where room_id = $1 and present
 returning room_id;
 "
@@ -485,7 +596,7 @@ on conflict (session_id) do update set
   room_id = excluded.room_id, turn_id = excluded.turn_id,
   team_id = excluded.team_id, title = excluded.title,
   description = excluded.description, made_at = excluded.made_at,
-  shown = false
+  sending = false, shown_at = null
 returning session_id;
 "
   |> pog.query
@@ -715,44 +826,6 @@ end;
 "
   |> pog.query
   |> pog.parameter(pog.bool(arg_1))
-  |> pog.returning(decoder)
-  |> pog.execute(db)
-}
-
-/// A row you get from running the `show_card` query
-/// defined in `./src/mattermost/rooms/sql/show_card.sql`.
-///
-/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
-/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
-///
-pub type ShowCardRow {
-  ShowCardRow(title: String, description: String)
-}
-
-/// The card of this turn is about to be shown to its sender.
-///
-/// > 🐿️ This function was generated automatically using v4.7.0 of
-/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
-///
-pub fn show_card(
-  db: pog.Connection,
-  session_id: String,
-  turn_id: String,
-) -> Result(pog.Returned(ShowCardRow), pog.QueryError) {
-  let decoder = {
-    use title <- decode.field(0, decode.string)
-    use description <- decode.field(1, decode.string)
-    decode.success(ShowCardRow(title:, description:))
-  }
-
-  "-- The card of this turn is about to be shown to its sender.
-update mattermost.pending_card set shown = true
-where session_id = $1 and turn_id = $2
-returning title, description;
-"
-  |> pog.query
-  |> pog.parameter(pog.text(session_id))
-  |> pog.parameter(pog.text(turn_id))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

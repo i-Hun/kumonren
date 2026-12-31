@@ -53,6 +53,8 @@ pub type Post {
     create_at: Int,
     edit_at: Int,
     delete_at: Int,
+    /// Whether files are attached, where the post itself says it.
+    has_files: Bool,
   )
 }
 
@@ -171,6 +173,7 @@ pub fn slack_thread(
         written,
         edited,
         deleted,
+        False,
       )
     },
   )
@@ -192,6 +195,7 @@ pub fn telegram_thread(
     post.written_ms,
     0,
     0,
+    False,
   )
 }
 

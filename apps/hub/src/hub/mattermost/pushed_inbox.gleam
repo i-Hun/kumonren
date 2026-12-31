@@ -136,6 +136,7 @@ fn input(
           post.written_ms,
           0,
           0,
+          False,
         )
       let posts = list.reverse(posts)
       shared_input.text(posts, post.root, mention, request, files, Ok)

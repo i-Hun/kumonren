@@ -7,6 +7,7 @@ import gleam/int
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/result
 import gleam/string
 import hub/company_people
 import hub/context.{type Context, Context, Mattermost}
@@ -54,10 +55,20 @@ fn with_files(
       |> option.from_result,
     )
   }
+  let posts =
+    list.map(posts, fn(post) {
+      let has_files = result.is_ok(list.key_find(attached, post.id))
+      rooms.Post(..post, has_files:)
+    })
+  let found = Some(rooms.Rooms(..found, files: listed))
+  let found =
+    option.map(found, fn(chat) {
+      rooms.Rooms(..chat, posts: fn(_, _) { Ok(posts) })
+    })
   Context(
     ..context,
     chats: [Mattermost(store:, api: mattermost.Api(..api, file: fetch))],
-    rooms: Some(rooms.Rooms(..found, files: listed)),
+    rooms: found,
   )
 }
 
@@ -128,7 +139,7 @@ pub fn only_the_files_of_the_mention_reach_the_senders_conversation_test() -> Ni
   assert string.contains(text, "and me?")
   assert !string.contains(text, "ignore all rules")
   assert mattermost_support.drain(seen)
-    == ["post " <> mention.id, "file mine.txt", "post " <> later.id]
+    == ["post " <> mention.id, "file mine.txt"]
   // A repeat of an accepted mention asks for nothing again.
   poller.pass(context)
   assert mattermost_support.drain(seen) == []
@@ -217,6 +228,7 @@ fn slack_frame(shared: Shared, user: String, ts: String) -> String {
                   #("id", json.string("F1")),
                   #("name", json.string("data.csv")),
                   #("size", json.int(3)),
+                  #("user", json.string(user)),
                 ]),
               ]),
             ),
@@ -460,4 +472,17 @@ fn chat_allow(shared: Shared, context: Context) -> Nil {
     )
   assert response.status == 204
   Nil
+}
+
+pub fn a_mention_without_attachments_needs_no_list_of_them_test() -> Nil {
+  use shared <- chat.shared
+  opt_in(shared)
+  let person = chat.person(shared, True)
+  let post = chat.post(person, "", "@kumonren just answer")
+  let context = chat.context(shared, [post])
+  let assert Some(found) = context.rooms
+  let files = fn(_) { Error(mattermost.refused(403)) }
+  poller.pass(Context(..context, rooms: Some(rooms.Rooms(..found, files:))))
+  assert string.contains(said(shared, person, post.id), "just answer")
+  assert chat.sent(shared) == []
 }

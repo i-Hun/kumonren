@@ -47,9 +47,9 @@ Skills are instructions for jobs; [the curator](skill-curator.md) tidies them.
 
 - Find available skills or write yours in **Skills** (`/app/skills`). **Import skills** creates drafts from a repository commit or archive.
 - New versions start as drafts. **Send to review**. The publisher (you for personal skills) selects **Publish**, then **Put in use**.
-- To change somebody else's skill, open it and **Propose a change**. The answer is under **Proposed changes**.
-- After work with several steps your agent may suggest a skill, in the web only. It is saved when you press **Keep for me**; a team's agent can also send it to the team for review.
-- You can share a skill that you publish with a team.
+- To change another's skill, open it and **Propose a change**. The answer is under **Proposed changes**.
+- After multi-step work your agent may suggest a skill, in the web only. It is saved when you press **Keep for me**; a team's agent can also send it to the team for review.
+- You can share your published skill with a team.
 
 ## Agents
 
@@ -73,7 +73,7 @@ Under **Teams**, [create tasks](task-evidence.md) and choose [who checks results
 
 ## Spend
 
-**Spend** (`/app/spend`) shows estimated costs by conversation, model, day or month and exports them as CSV. Choose a span. Estimates use token counts and your company's prices. Leads also see their team. Daily or monthly limits reset in UTC. At 80% of a limit, the menu and start page warn you.
+**Spend** (`/app/spend`) estimates costs from token counts and company prices, by conversation, model, day or month, for any span, with CSV export. Leads see their team. Daily or monthly limits reset in UTC. At 80% of a limit, the menu and start page warn you.
 
 Choose a team under **Spend** to compare **Task outcomes**. Leads and administrators can compare two closed UTC months. Choose an earlier baseline from before adoption yourself. Reads are logged. The comparison shows neither individual performance nor what caused a change.
 
@@ -101,7 +101,7 @@ Estimated cost divides settled charges for accepted tasks by their count, includ
 ## Elsewhere
 
 - **Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp:** get a code at `/app/mattermost`, then send `link CODE`. Ask, `stop`, `help`, and approve by button or with `approve CODE`, `deny CODE`. The agent can write first with consent (WhatsApp: within 24 hours of your message).
-- **Shared threads** (Mattermost, Slack, Telegram) take mentions; answer questions in your next one. If enabled, the model reads your mention's text files (3, 20,000 characters; Telegram: one, captioned), and a card needs your `yes`/`no` mention within an hour (Telegram: reply). Replies arrive once at most; otherwise use the web.
+- **Shared threads** (Mattermost, Slack, Telegram) take mentions; answer questions in your next one. If enabled, your mention's text files are read and kept in your conversation (3, 20,000 characters; Telegram: one, captioned), and a card needs your `yes`/`no` mention within an hour (Telegram: reply). Replies arrive at most once; check the web.
 - **Work while you are away** (`/app/background`) lets agents finish work after you close the browser.
-- **Keys for programs** (`/app/keys`) let your scripts ask your agent, also as an OpenAI API at `<hub>/v1`. The same page takes an address to tell when work ends or waits for you.
+- **Keys for programs** (`/app/keys`) let your scripts ask your agent, also as an OpenAI API at `<hub>/v1`. It also takes an address to tell when work ends or waits.
 - **A code editor** (ACP): after `kumonren login URL`, run `kumonren acp`.

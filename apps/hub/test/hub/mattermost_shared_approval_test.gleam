@@ -1,5 +1,7 @@
 //// The yes of the sender before a shared turn writes a card.
 
+import ffi
+import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/http
 import gleam/int
@@ -17,10 +19,12 @@ import hub/slack_stand_in.{Called}
 import hub/support.{type Turn}
 import hub/telegram_stand_in.{Written}
 import mattermost
+import mattermost_notice
 import mattermost_rooms as rooms
 import people
 import pog
 import rights
+import sessions
 import tasks
 import wisp/simulate
 
@@ -78,8 +82,8 @@ fn shown(shared: Shared, person: Person) -> #(rooms.Post, String, String) {
   let #(post, turn, title) = proposed(shared, person)
   mattermost_support.finish(shared.hub, turn)
   chat.pass(shared, [post])
-  let assert [#(_, reply)] = chat.sent(shared)
-  #(post, title, reply)
+  let assert [_, #(_, card)] = chat.sent(shared)
+  #(post, title, card)
 }
 
 fn say(
@@ -491,4 +495,111 @@ pub fn telegram_takes_the_yes_that_replies_to_the_card_test() -> Nil {
   let sent = telegram_pass(shared, stand, context, 8)
   assert cards(shared, title) == 1
   assert list.any(sent, string.contains(_, "Card created"))
+}
+
+/// A pass whose chat fails every send with this.
+fn failing_pass(
+  shared: Shared,
+  posts: List(rooms.Post),
+  failure: mattermost.ApiFailure,
+) -> Nil {
+  let context = chat.context(shared, posts)
+  let assert [Mattermost(store:, api:)] = context.chats
+  let api = mattermost.Api(..api, send: fn(_, _, _) { Error(failure) })
+  poller.pass(Context(..context, chats: [Mattermost(store:, api:)]))
+}
+
+/// A card that the model proposes, whose reply the chat does not accept.
+fn not_accepted(
+  shared: Shared,
+  person: Person,
+  root: String,
+  failure: mattermost.ApiFailure,
+) -> #(rooms.Post, String) {
+  let marker = support.fresh("marker")
+  let post = chat.post(person, root, "@kumonren again " <> marker)
+  chat.pass(shared, [post])
+  let title = propose_and_finish(shared, marker)
+  failing_pass(shared, [post], failure)
+  let _ = chat.sent(shared)
+  #(post, title)
+}
+
+pub fn a_card_that_the_chat_did_not_accept_cannot_be_answered_test() -> Nil {
+  use failure <- list.each([
+    mattermost.refused(429),
+    mattermost_notice.no_reply(ffi.HttpBroken),
+  ])
+  use shared <- chat.shared
+  opt_in(shared)
+  let person = chat.person(shared, True)
+  let #(post, first, _) = shown(shared, person)
+  let #(asked, second) = not_accepted(shared, person, post.id, failure)
+  let yes = chat.post(person, post.id, "@kumonren yes")
+  failing_pass(shared, [asked, yes], failure)
+  assert cards(shared, first) == 0
+  assert cards(shared, second) == 0
+}
+
+pub fn a_yes_written_before_the_card_was_shown_creates_nothing_test() -> Nil {
+  use shared <- chat.shared
+  opt_in(shared)
+  let person = chat.person(shared, True)
+  let #(post, first, _) = shown(shared, person)
+  let assert Ok(pog.Returned(rows: [written], ..)) =
+    pog.query("select (extract(epoch from clock_timestamp()) * 1000)::bigint")
+    |> pog.returning(decode.at([0], decode.int))
+    |> pog.execute(shared.hub.database)
+  process.sleep(20)
+  let marker = support.fresh("marker")
+  let again = chat.post(person, post.id, "@kumonren another " <> marker)
+  chat.pass(shared, [again])
+  let second = propose_and_finish(shared, marker)
+  chat.pass(shared, [again])
+  let _ = chat.sent(shared)
+  let old =
+    rooms.Post(
+      ..chat.post(person, post.id, "@kumonren yes"),
+      create_at: written,
+    )
+  chat.pass(shared, [old])
+  assert cards(shared, first) == 0
+  assert cards(shared, second) == 0
+  let _ = say(shared, person, post.id, "yes")
+  assert cards(shared, second) == 1
+}
+
+pub fn punctuation_after_the_word_is_no_other_message_test() -> Nil {
+  use shared <- chat.shared
+  opt_in(shared)
+  let person = chat.person(shared, True)
+  use #(word, made) <- list.each([
+    #("yes.", 1),
+    #("Yes!", 1),
+    #("да!!", 1),
+    #("no.", 0),
+  ])
+  let #(post, title, _) = shown(shared, person)
+  let #(_, replies) = say(shared, person, post.id, word)
+  assert replies != []
+  assert cards(shared, title) == made
+}
+
+pub fn a_stopped_or_failed_turn_offers_no_card_test() -> Nil {
+  use shared <- chat.shared
+  opt_in(shared)
+  let person = chat.person(shared, True)
+  let #(post, turn, title) = proposed(shared, person)
+  let assert Ok(_) =
+    sessions.fail_turn(
+      shared.hub.context.turns,
+      turn_id: turn.id,
+      claim_number: 1,
+      code: "budget_exhausted",
+    )
+  chat.pass(shared, [post])
+  let assert [#(_, reply)] = chat.sent(shared)
+  assert !string.contains(reply, title)
+  let _ = say(shared, person, post.id, "yes")
+  assert cards(shared, title) == 0
 }

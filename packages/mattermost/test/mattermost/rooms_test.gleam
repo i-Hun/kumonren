@@ -1,7 +1,10 @@
+import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import mattermost
 import mattermost/database
+import mattermost/push
+import mattermost/rooms/http
 import mattermost_rooms as rooms
 
 pub fn a_mention_is_the_exact_username_test() -> Nil {
@@ -70,4 +73,48 @@ pub fn one_thread_and_sender_have_one_conversation_test() -> Nil {
   assert mark.room == room && mark.root == root && mark.person == person
   assert !mark.linked
   assert rooms.mark_of(db, database.fresh()) == Ok(None)
+}
+
+pub fn a_room_that_is_gone_forgets_its_settings_test() -> Nil {
+  use _, db <- database.with_store
+  let id = database.fresh()
+  let here = rooms.Listed(id:, name: "dev", private: True)
+  assert rooms.set_sharing(db, True) == Ok(Nil)
+  use leave <- list.each([
+    fn() { rooms.see(db, mattermost.on_mattermost, []) },
+    fn() { push.leave_group(db, id) },
+  ])
+  assert rooms.see(db, mattermost.on_mattermost, [here]) == Ok(Nil)
+  assert rooms.allow(db, id, None) == Ok(True)
+  assert rooms.set_files(db, id, True) == Ok(True)
+  assert rooms.set_approval(db, id, True) == Ok(True)
+  assert leave() == Ok(Nil)
+  assert rooms.see(db, mattermost.on_mattermost, [here]) == Ok(Nil)
+  assert rooms.allow(db, id, None) == Ok(True)
+  let assert Ok(Some(open)) = rooms.open(db, id)
+  assert !open.files
+  assert !open.approval
+}
+
+pub fn a_post_says_whether_it_has_files_test() -> Nil {
+  let one = fn(id, more) {
+    "\""
+    <> id
+    <> "\":{\"id\":\""
+    <> id
+    <> "\",\"user_id\":\"u\","
+    <> "\"message\":\"m\",\"type\":\"\",\"create_at\":1,\"delete_at\":0"
+    <> more
+    <> "}"
+  }
+  let body =
+    "{\"order\":[\"a\",\"b\",\"c\"],\"posts\":{"
+    <> one("a", "")
+    <> ","
+    <> one("b", ",\"file_ids\":null")
+    <> ","
+    <> one("c", ",\"file_ids\":[\"f\"]")
+    <> "}}"
+  let build = fn(_, _, _, _, _, _, _, _, has_files) { has_files }
+  assert json.parse(body, http.posts(build)) == Ok([False, False, True])
 }

@@ -226,14 +226,17 @@ pub fn propose_card(
   found.rows != []
 }
 
-/// Title and description of the card of this turn, now marked as shown.
-pub fn show_card(
+/// Title and description of the card of this turn, unless its message was
+/// sent before.
+pub fn intend_card(
   database: pog.Connection,
   session_id: String,
   turn_id: String,
 ) -> Result(Option(#(String, String)), Failure) {
   use found <- result.map(
-    shared.query(storage.write(database, sql.show_card(_, session_id, turn_id))),
+    shared.query(
+      storage.write(database, sql.intend_card(_, session_id, turn_id)),
+    ),
   )
   case found.rows {
     [] -> None
@@ -241,11 +244,40 @@ pub fn show_card(
   }
 }
 
-/// Turn, team, title, description, shown and expired.
+pub fn card_shown(
+  database: pog.Connection,
+  session_id: String,
+  turn_id: String,
+) -> Result(Nil, Failure) {
+  shared.query(storage.write(database, sql.card_shown(_, session_id, turn_id)))
+  |> result.replace(Nil)
+}
+
+pub fn card_unsent(
+  database: pog.Connection,
+  session_id: String,
+  turn_id: String,
+) -> Result(Nil, Failure) {
+  shared.query(storage.write(database, sql.card_unsent(_, session_id, turn_id)))
+  |> result.replace(Nil)
+}
+
+pub fn drop_turn_card(
+  database: pog.Connection,
+  session_id: String,
+  turn_id: String,
+) -> Result(Nil, Failure) {
+  shared.query(
+    storage.write(database, sql.drop_turn_card(_, session_id, turn_id)),
+  )
+  |> result.replace(Nil)
+}
+
+/// Turn, team, title, description, when shown (-1: not yet) and expired.
 pub fn find_card(
   database: pog.Connection,
   session_id: String,
-) -> Result(Option(#(String, String, String, String, Bool, Bool)), Failure) {
+) -> Result(Option(#(String, String, String, String, Int, Bool)), Failure) {
   use found <- result.map(shared.query(sql.find_card(database, session_id)))
   case found.rows {
     [] -> None
@@ -255,7 +287,7 @@ pub fn find_card(
         row.team_id,
         row.title,
         row.description,
-        row.shown,
+        row.shown_ms,
         row.expired,
       ))
   }

@@ -120,7 +120,7 @@ fn shared() -> Decoder(News) {
       use files <- decode.optional_field(
         "files",
         [],
-        decode.one_of(decode.list(attached()), [decode.success([])]),
+        decode.one_of(sent_by(sender), [decode.success([])]),
       )
       use written_ms <- decode.then(message.millis(ts))
       let root = case thread {
@@ -227,4 +227,19 @@ fn attached() -> Decoder(Attached) {
   use name <- decode.optional_field("name", "file", decode.string)
   use bytes <- decode.optional_field("size", 0, decode.int)
   decode.success(Attached(id:, name:, bytes:))
+}
+
+/// The files that the sender uploaded. An entry that cannot be read, or that
+/// does not say it is theirs, is left out alone.
+fn sent_by(sender: String) -> Decoder(List(Attached)) {
+  let one = {
+    use file <- decode.then(attached())
+    use uploader <- optional_text("user")
+    decode.success(case uploader == sender {
+      True -> Some(file)
+      False -> None
+    })
+  }
+  decode.list(decode.one_of(one, [decode.success(None)]))
+  |> decode.map(option.values)
 }

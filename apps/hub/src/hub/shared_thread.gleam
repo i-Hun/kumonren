@@ -273,7 +273,7 @@ fn propose(
         Ok(False) -> send_reply.done("no card: the channel changed, try again")
         Ok(True) ->
           send_reply.done(
-            "the card is not created yet: it waits for the yes of the person who asks. The hub shows it under your reply and says how to answer. Only the last card you ask for waits.",
+            "the card is not created yet: it waits for the yes of the person who asks. The hub shows it in a message after your reply and says how to answer. Only the last card you ask for waits.",
           )
       }
   }

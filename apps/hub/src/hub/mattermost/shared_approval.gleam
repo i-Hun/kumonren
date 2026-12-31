@@ -1,5 +1,6 @@
 //// `yes` or `no` of a sender to the card that waits in their thread.
 
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
@@ -32,6 +33,7 @@ pub fn answer(
   room: String,
   root: String,
   request: String,
+  written_ms: Int,
   person: Recipient,
   asks: Bool,
 ) -> Result(Option(Answered), log.Postponed) {
@@ -47,10 +49,15 @@ pub fn answer(
       )
       case card, word(request) {
         None, Some(Yes) | None, Some(No) | None, None -> Ok(None)
-        Some(card), Some(Yes) if asks && card.shown ->
-          agreed(context, bot, room, root, person, session_id, card)
-          |> result.map(Some)
-        Some(card), Some(No) if asks && card.shown -> {
+        Some(card), Some(Yes) if asks ->
+          case card.shown_ms {
+            // Written after the person could see this very card.
+            Some(shown_ms) if written_ms >= shown_ms ->
+              agreed(context, bot, room, root, person, session_id, card)
+              |> result.map(Some)
+            Some(_) | None -> Ok(Some(too_early(person)))
+          }
+        Some(_), Some(No) if asks -> {
           use Nil <- result.map(drop(context, session_id))
           Some(Answered(
             recipient.say(
@@ -68,11 +75,31 @@ pub fn answer(
   }
 }
 
+/// The card stays: it was not in front of the person when they wrote.
+fn too_early(person: Recipient) -> Answered {
+  Answered(
+    recipient.say(
+      person.language,
+      "Nothing was created: the card had not reached you when you wrote this. Answer again once you see it.",
+      "Ничего не создано: когда вы это писали, карточка до вас ещё не дошла. Ответьте снова, когда увидите её.",
+    ),
+    None,
+  )
+}
+
 fn word(request: String) -> Option(Word) {
-  case string.lowercase(string.trim(request)) {
+  case unpunctuated(string.lowercase(string.trim(request))) {
     "yes" | "да" -> Some(Yes)
     "no" | "нет" -> Some(No)
     _ -> None
+  }
+}
+
+/// Without the dots and marks that end a sentence. A question stays one.
+fn unpunctuated(text: String) -> String {
+  case list.any([".", "!", "…", ",", ";"], string.ends_with(text, _)) {
+    True -> unpunctuated(string.trim(string.drop_end(text, 1)))
+    False -> text
   }
 }
 
