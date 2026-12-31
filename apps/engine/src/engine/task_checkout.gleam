@@ -6,15 +6,14 @@ import agent_loop.{
 }
 import change_github
 import engine/hub_client.{type Send, type Turn}
+import engine/isolated_checkout
 import engine/tools
-import gleam/bit_array
 import gleam/bool
 import gleam/dict
 import gleam/dynamic/decode
 import gleam/json
 import gleam/option.{None, Some}
 import gleam/result
-import gleam/string
 
 pub const name = "task_checkout"
 
@@ -117,12 +116,7 @@ fn checkout(
       _, _, _ -> Error(InvalidRequest)
     },
   )
-  use <- bool.guard(
-    string.code_unit_size(commit) != 40
-      || commit != string.lowercase(commit)
-      || result.is_error(bit_array.base16_decode(commit)),
-    Error(InvalidRequest),
-  )
+  use <- bool.guard(!isolated_checkout.hex(commit, 40), Error(InvalidRequest))
   let item = {
     use id <- decode.field("id", decode.string)
     use status <- decode.field("status", decode.string)
@@ -169,104 +163,18 @@ fn checkout(
   }
 }
 
-/// One filesystem transaction under a lock on the task directory. All arguments
-/// are engine paths or verified hex. No user config, templates or Git environment.
 fn command(key: String, root: String, commit: String) -> String {
-  "/usr/bin/env -i PATH=/usr/bin:/bin HOME=/dev/null LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ALLOW_PROTOCOL=file GIT_TERMINAL_PROMPT=0 GIT_NO_REPLACE_OBJECTS=1 GIT_NO_LAZY_FETCH=1 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null /bin/bash -euo pipefail -s -- "
-  <> key
-  <> " "
-  <> root
-  <> " "
-  <> commit
-  <> " <<'CHECKOUT'\n"
-  <> filesystem
-  <> prepare
-  <> "CHECKOUT\n"
-}
-
-const filesystem = "umask 077
-root=$2 base=$3
-work=$root/work stage=$root/staging
-owner=kumonren:$1:$base
-branch=" <> change_github.branch_prefix <> "$1
-for dir in .kumonren .kumonren/tasks $root; do
-  [[ ! -L $dir ]] || exit 41
-  mkdir -p -- $dir
-  [[ -d $dir && -O $dir ]] || exit 41
+  isolated_checkout.command(
+    [key, root, commit],
+    isolated_checkout.locking
+      <> isolated_checkout.prepare
+      <> "for dir in .kumonren .kumonren/tasks \"$2\"; do
+  ensure_directory \"$dir\"
 done
-exec 9<$root
-flock -x 9
-
-# Do not follow redirects even for a read. No shared inodes or special files.
-private_tree() {
-  local bad
-  bad=$(find \"$1\" \\( ! -uid \"$EUID\" -o ! -type d ! \\( -type f -links 1 \\) \\) -printf x -quit)
-  [[ -z $bad ]] || exit 41
+lock_directory \"$2\"
+prepare \"$2\" \"$3\" "
+      <> change_github.branch_prefix
+      <> "$1 kumonren-task \"kumonren:$1:$3\"
+",
+  )
 }
-owned() {
-  [[ -f $1 && ! -L $1 && -O $1 ]] || exit 41
-  printf '%s\\n' $owner | cmp -s - \"$1\" || exit 41
-}
-standalone() {
-  local gitdir=$1/.git entry
-  [[ -d $1 && ! -L $1 && -O $1 && -d $gitdir && ! -L $gitdir ]] || exit 41
-  for entry in commondir gitdir worktrees config.worktree objects/info/alternates objects/info/http-alternates info/grafts refs/replace; do
-    [[ ! -e $gitdir/$entry && ! -L $gitdir/$entry ]] || exit 41
-  done
-}
-validate() {
-  local tree=$1 keys key
-  private_tree $tree
-  standalone $tree
-  owned $tree/.git/kumonren-task
-  [[ -f $tree/.git/index && -f $tree/.git/HEAD ]] || exit 41
-  keys=$(git config --file $tree/.git/config --no-includes --name-only --list)
-  while read -r key; do
-    case $key in
-      core.repositoryformatversion|core.filemode|core.bare|core.logallrefupdates|core.hookspath|user.name|user.email) ;;
-      *) exit 41 ;;
-    esac
-  done <<< \"$keys\"
-  [[ $(git -C $tree config --local core.hooksPath) == /dev/null ]] || exit 41
-  [[ $(git -C $tree rev-parse --show-toplevel) == \"$PWD/$tree\" ]] || exit 41
-  [[ $(git -C $tree symbolic-ref HEAD) == refs/heads/$branch ]] || exit 41
-  git -C $tree merge-base --is-ancestor $base HEAD || exit 41
-}
-"
-
-/// A published tree is only inspected. The separate staging marker survives a
-/// killed Git process, so the next holder can remove its partial tree safely.
-const prepare =
-  "if [[ -e $work || -L $work ]]; then
-  validate $work
-  exit 0
-fi
-standalone project
-private_tree project/.git
-[[ $(git --git-dir=project/.git cat-file -t $base) == commit ]] || exit 42
-if [[ -e $stage || -L $stage ]]; then
-  [[ -d $stage && ! -L $stage && -O $stage ]] || exit 41
-  owned $stage/owner
-  [[ ! -L $stage/tree ]] || exit 41
-  rm -rf --one-file-system -- $stage/tree
-else
-  # A crash before the marker is complete must not reserve the staging name.
-  pending=$(mktemp -d $root/.staging.XXXXXXXX)
-  printf '%s\\n' $owner > $pending/owner
-  mv -Tn -- $pending $stage
-  [[ ! -e $pending ]] || exit 41
-fi
-tree=$stage/tree
-git init -q --template= $tree
-git -C $tree config core.hooksPath /dev/null
-git -C $tree fetch -q --no-tags --no-write-fetch-head --no-recurse-submodules \"$PWD/project/.git\" $base || exit 42
-[[ $(git -C $tree cat-file -t $base) == commit ]] || exit 42
-git -C $tree checkout -qb $branch $base
-[[ $(git -C $tree rev-parse HEAD) == $base ]] || exit 42
-printf '%s\\n' $owner > $tree/.git/kumonren-task
-validate $tree
-mv -Tn -- $tree $work
-[[ ! -e $tree ]] || exit 41
-rm -- $stage/owner
-rmdir $stage
-"

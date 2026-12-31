@@ -158,9 +158,9 @@ pub fn check(
       ..rest
     ] ->
       case input.read_for_replay(meta) {
-        Ok(input.Opening(model, reports, config)) -> {
+        Ok(input.Opening(model, reports, config, worktree)) -> {
           use notes <- result.try(
-            opening_notes.messages(notes)
+            opening_notes.messages(notes, worktree)
             |> result.replace_error(Divergence(0, divergence.NoOpening)),
           )
           let opening = [

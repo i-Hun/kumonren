@@ -34,7 +34,15 @@ pub fn seconds(call: ToolCall) -> Result(Int, domain.InvalidCall) {
 /// Always gives a report: a refusal or a lost sandbox is a text for the model.
 /// A long report loses its middle.
 pub fn run(sandbox: sandbox.Sandbox, call: ToolCall) -> ToolReport {
-  case work(sandbox, call) {
+  run_in(sandbox, call, "")
+}
+
+pub fn run_in(
+  sandbox: sandbox.Sandbox,
+  call: ToolCall,
+  prefix: String,
+) -> ToolReport {
+  case work(sandbox, call, prefix) {
     Ok(content) -> Returned(call.id, text.both_ends(content, text.report_limit))
     Error(problem) -> {
       let message = problem_to_string(problem)
@@ -62,13 +70,30 @@ fn problem_to_string(problem: Problem) -> String {
   }
 }
 
-fn work(sandbox: sandbox.Sandbox, call: ToolCall) -> Result(String, Problem) {
+fn work(
+  home: sandbox.Sandbox,
+  call: ToolCall,
+  prefix: String,
+) -> Result(String, Problem) {
   use request <- result.try(domain.parse(call) |> result.map_error(InvalidCall))
+  let sandbox = case request {
+    domain.Read(..) | domain.Search(..) | domain.Write(..) | domain.Edit(..) ->
+      sandbox.Sandbox(run: fn(command, seconds) {
+        home.run(prefix <> command, seconds)
+      })
+    domain.Bash(..)
+    | domain.Start(..)
+    | domain.Processes
+    | domain.Output(..)
+    | domain.Await(..)
+    | domain.Kill(..) -> home
+  }
   let file = diagnostics.baseline(sandbox, request)
   use #(printed, seconds, keyed) <- result.try(send(
     sandbox,
     request,
     text.report_limit,
+    prefix,
   ))
   use <- bool.lazy_guard(keyed, fn() { status(printed) })
   let reply = replies.reply(request, printed, seconds, text.report_limit)
@@ -107,7 +132,7 @@ fn preview(
 ) -> Result(String, Problem) {
   let request = domain.Read(path, offset: 1, limit: 512)
   let bytes = 16_384
-  case send(sandbox, request, bytes) {
+  case send(sandbox, request, bytes, "") {
     Ok(#(sandbox.Output(extent: sandbox.Whole, ..) as output, seconds, _)) ->
       case replies.reply(request, output, seconds, bytes) {
         Ok(numbered) -> Ok(fragments.closest(old, numbered))
@@ -128,8 +153,27 @@ fn send(
   sandbox: sandbox.Sandbox,
   request: domain.Request,
   bytes: Int,
+  prefix: String,
 ) -> Result(#(sandbox.Output, Int, Bool), Problem) {
-  let #(script, keyed) = noticed(request, commands.command(request, bytes:))
+  let #(script, keyed) = case request {
+    domain.Start(command:) -> #(
+      processes.restart_notice() <> commands.start(command, prefix),
+      False,
+    )
+    domain.Bash(command:, ..) ->
+      case string.starts_with(command, domain.keyed_prefix) {
+        True -> #(command, True)
+        False -> #(processes.restart_notice() <> prefix <> command, False)
+      }
+    domain.Read(..)
+    | domain.Search(..)
+    | domain.Write(..)
+    | domain.Edit(..)
+    | domain.Processes
+    | domain.Output(..)
+    | domain.Await(..)
+    | domain.Kill(..) -> #(commands.command(request, bytes:), False)
+  }
   use script <- result.try(fitting(script) |> result.map_error(NotSent))
   let seconds = commands.seconds(request)
   use output <- result.try(
@@ -159,27 +203,6 @@ pub fn keyed_report(id: String, output: sandbox.Output) -> ToolReport {
   case status(output) {
     Ok(code) -> Returned(id, code)
     Error(_) -> Errored(id, tools.sandbox_unavailable_text)
-  }
-}
-
-/// Leave the launcher prefix at byte zero. Restart notices must not become
-/// part of a producer's JSON, nor exit annotations part of the HTTP status.
-fn noticed(request: domain.Request, command: String) -> #(String, Bool) {
-  case request, string.starts_with(command, domain.keyed_prefix) {
-    domain.Bash(..), True -> #(command, True)
-    domain.Bash(..), _ | domain.Start(..), _ -> #(
-      processes.restart_notice() <> command,
-      False,
-    )
-    domain.Read(..), _
-    | domain.Search(..), _
-    | domain.Write(..), _
-    | domain.Edit(..), _
-    | domain.Processes, _
-    | domain.Output(..), _
-    | domain.Await(..), _
-    | domain.Kill(..), _
-    -> #(command, False)
   }
 }
 

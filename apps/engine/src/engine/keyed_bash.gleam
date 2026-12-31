@@ -34,17 +34,21 @@ pub fn after_hook(
 pub fn run_or(
   launcher: Launcher,
   door: Commands,
+  prefix: String,
   call: ToolCall,
   otherwise: fn() -> ToolReport,
 ) -> ToolReport {
   case agent_loop.keyed_command(call) {
     None -> otherwise()
-    Some(#(command, seconds)) ->
+    Some(#("kumonren-get " <> body, seconds)) -> {
+      let command = "kumonren-get " <> prefix <> body
       send(door, call.id, False, fn() {
         sandbox.start_if_needed(launcher, fn() {
           launcher.keyed(call.id, command, seconds)
         })
       })
+    }
+    Some(_) -> otherwise()
   }
 }
 

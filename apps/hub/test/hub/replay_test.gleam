@@ -44,6 +44,47 @@ pub fn an_opening_without_sandbox_tools_is_read_test() -> Nil {
   Nil
 }
 
+pub fn worktree_opening_replays_without_a_paid_answer_test() -> Nil {
+  let #(opening, _) = worktree_opening()
+  let answer = sessions.Done("{\"text\":\"Selected the worktree.\"}", "")
+  assert replay.check("test", [opening], [], answer) == Ok(run.Finished)
+  let ordinary =
+    history.Batch(
+      ..opening,
+      replay: string.replace(opening.replay, ",\"worktree\":true", ""),
+    )
+  assert replay.check("test", [ordinary], [], answer)
+    == Error(Divergence(0, divergence.NoOpening))
+}
+
+pub fn worktree_opening_replays_steering_before_a_paid_answer_test() -> Nil {
+  let #(opening, final) = worktree_opening()
+  let correction =
+    history.Batch("v1:{\"kind\":\"record\"}", [
+      history.Said(history.User("Use the selected checkout.")),
+    ])
+  let assert #(_, [_, answer]) = examples.fixture(examples.Success)
+  assert replay.check(
+      "test",
+      [opening, correction, final],
+      [answer],
+      examples.done,
+    )
+    == Ok(run.Finished)
+}
+
+fn worktree_opening() -> #(history.Batch, history.Batch) {
+  let assert #([opening, _, _, _, final], _) =
+    examples.fixture(examples.Success)
+  let marked = string.drop_end(opening.replay, 1) <> ",\"worktree\":true}"
+  let events =
+    list.append(opening.events, [
+      history.Said(history.User("Selected project guidance")),
+      history.Said(history.ModelReply("Selected the worktree.", "", [])),
+    ])
+  #(history.Batch(marked, events), final)
+}
+
 pub fn replay_delivers_corrections_only_at_their_recorded_boundary_test() -> Nil {
   let #(journal, replies) = examples.fixture(examples.Success)
   let assert [opening, reply, marks, results, final] = journal
