@@ -49,7 +49,8 @@ pub fn address(context: Context, wanted: String) -> Result(Address, Stop) {
   parse_address(wanted) |> option.to_result(NotThere)
 }
 
-fn parse_address(wanted: String) -> Option(Address) {
+/// Reads `scope/name`.
+pub fn parse_address(wanted: String) -> Option(Address) {
   use #(scope, name) <- option.map(split_last(wanted, "/"))
   Address(catalog_scope(scope), name)
 }
