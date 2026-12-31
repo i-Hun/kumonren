@@ -12,6 +12,9 @@ import rights/ports
 import storage
 
 /// Who is written as the actor of a change that no person made.
+/// Who is written as the author of the role that `emergency on` gives.
+pub const emergency = "emergency"
+
 pub const installation = "installation"
 
 /// Who is written as the one who changed a role as the company directory says.

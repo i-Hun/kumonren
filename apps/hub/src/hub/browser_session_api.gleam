@@ -10,6 +10,7 @@ import gleam/result
 import hub/api_caller.{type Caller}
 import hub/context.{type Context}
 import hub/cookies
+import hub/emergency
 import hub/person_answers
 import hub/record
 import hub/reply
@@ -36,12 +37,17 @@ pub fn ways(_request: Request, context: Context) -> Response {
   reply.ok(fields, 200)
 }
 
-/// The local user signs in with their token. No form key is needed: a page of
+/// The local user signs in with their token, at the hub of a company only while
+/// the emergency account is on. No form key is needed: a page of
 /// another site knows no token, and it cannot send this content type without a
 /// permission that the hub never gives.
 pub fn sign_in(request: Request, context: Context) -> Response {
-  let company = option.is_some(context.company)
-  use <- bool.lazy_guard(company, fn() { reply.problem("company_sign_in", 409) })
+  let open = case context.company {
+    None -> Ok(True)
+    Some(_) -> emergency.is_on(context)
+  }
+  use open <- on_success(context, open)
+  use <- bool.lazy_guard(!open, fn() { reply.problem("company_sign_in", 409) })
   use body <- wisp.require_json(request)
   case decode.run(body, decode.at(["token"], decode.string)) {
     Error(_) -> reply.problem("invalid_body", 422)
@@ -59,7 +65,26 @@ pub fn sign_in(request: Request, context: Context) -> Response {
 }
 
 fn start(request: Request, context: Context) -> Response {
-  use signed <- on_success(context, people.sign_in_local(context.people))
+  case context.company {
+    None -> {
+      use signed <- on_success(context, people.sign_in_local(context.people))
+      signed_in(signed)
+      |> cookies.keep_session(request, context, signed.cookie)
+    }
+    Some(_) -> {
+      use made <- on_success(context, emergency.sign_in(context))
+      case made {
+        // `emergency off` came first.
+        None -> reply.problem("company_sign_in", 409)
+        Some(signed) ->
+          signed_in(signed)
+          |> cookies.keep_emergency(request, context, signed.cookie)
+      }
+    }
+  }
+}
+
+fn signed_in(signed: people.SignedIn) -> Response {
   reply.ok(
     [
       #("person", person_json(signed.person)),
@@ -67,7 +92,6 @@ fn start(request: Request, context: Context) -> Response {
     ],
     200,
   )
-  |> cookies.keep_session(request, context, signed.cookie)
 }
 
 fn on_success(
@@ -82,8 +106,8 @@ fn on_success(
   }
 }
 
-/// The person, whether they administer the company, and the form key for their
-/// next request. Whoever comes with the token needs no form key.
+/// The person, whether they administer or audit the company, and the form key for
+/// their next request. Whoever comes with the token needs no form key.
 pub fn me(context: Context, caller: Caller) -> Response {
   let person = api_caller.person(caller)
   use language <- on_success(
@@ -95,18 +119,25 @@ pub fn me(context: Context, caller: Caller) -> Response {
     api_caller.Browser(visit:, ..) -> Some(visit.form_key)
   }
   case
-    person_answers.is_administrator(
-      rights.postgres(context.database),
-      person.id,
-    )
+    {
+      let store = rights.postgres(context.database)
+      use administrator <- result.try(person_answers.is_administrator(
+        store,
+        person.id,
+      ))
+      use review <- result.map(rights.review(store, person: person.id))
+      #(administrator, review.company && !administrator)
+    }
   {
     Error(refusal) -> person_answers.refused(refusal)
-    Ok(administrator) ->
+    Ok(#(administrator, auditor)) ->
       reply.ok(
         [
           #("person", person_json(person)),
           #("form_key", json.nullable(form_key, json.string)),
           #("administrator", json.bool(administrator)),
+          // Reads what an administrator reads and changes none of it.
+          #("auditor", json.bool(auditor)),
           #("language", json.nullable(language, json.string)),
           // Without it there is no button to dictate.
           #("dictation", json.bool(option.is_some(context.media.transcriber))),
@@ -161,7 +192,7 @@ pub fn sign_out(request: Request, context: Context) -> Response {
     case shown {
       api_caller.Token | api_caller.Secret(_) ->
         Error(api_caller.Refused(409, "no_browser_session"))
-      api_caller.Cookie(cookie:) -> {
+      api_caller.Cookie(cookie:, ..) -> {
         use Nil <- result.try(api_caller.check_form_key(
           request,
           context,

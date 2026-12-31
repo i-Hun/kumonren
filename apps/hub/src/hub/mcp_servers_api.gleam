@@ -1,7 +1,7 @@
 //// The MCP servers of the company in the public API: what an
-//// administrator otherwise does with the command `server`. Nobody else sees
-//// anything. A key goes in and never comes out. `mcp_server_draft` reads the
-//// tools of a server that is not here yet.
+//// administrator otherwise does with the command `server`. An auditor sees the
+//// list, nobody else sees anything. A key goes in and never comes out.
+//// `mcp_server_draft` reads the tools of a server that is not here yet.
 
 import audit
 import gleam/bool
@@ -14,6 +14,7 @@ import gleam/string
 import hub/autonomy
 import hub/context.{type Context, type McpTools}
 import hub/gateway
+import hub/person_answers
 import hub/record
 import hub/reply
 import mcp_hub
@@ -41,8 +42,16 @@ pub fn index(
   _values: List(String),
 ) -> Response {
   let answer = {
-    use Nil <- result.try(allow(context, person, "mcp.servers_read"))
-    use teams <- result.try(teams(context, person))
+    use Nil <- result.try(allow(
+      context,
+      person,
+      "mcp.servers_read",
+      person_answers.require_reviewer,
+    ))
+    use review <- result.try(
+      rights.review(rights.postgres(context.database), person: person.id)
+      |> result.map_error(NotAdministrator),
+    )
     use servers <- result.map(case context.mcp {
       None -> Ok([])
       Some(mcp) ->
@@ -53,7 +62,7 @@ pub fn index(
       [
         #("configured", json.bool(option.is_some(context.mcp))),
         #("autonomy", json.string(autonomy.text(context.autonomy))),
-        #("teams", json.array(teams, json.string)),
+        #("teams", json.array(review.teams, json.string)),
         #("servers", json.array(servers, server_json)),
       ],
       200,
@@ -201,16 +210,14 @@ pub fn changing(
   }
 }
 
-/// Only an administrator of the company goes on. A refusal is in the action log.
+/// Whoever `require` lets through goes on. A refusal is in the action log.
 fn allow(
   context: Context,
   person: Person,
   action: String,
+  require: fn(rights.Store, String) -> Result(Nil, rights.Refusal),
 ) -> Result(Nil, Stop) {
-  rights.require_administrator(
-    rights.postgres(context.database),
-    person: person.id,
-  )
+  require(rights.postgres(context.database), person.id)
   |> result.map_error(fn(refusal) {
     case refusal == rights.Denied {
       True ->
@@ -232,7 +239,11 @@ fn allow(
 
 /// For a change: an administrator, on an installation with MCP servers.
 fn managed(context: Context, person: Person) -> Result(McpTools, Stop) {
-  use Nil <- result.try(allow(context, person, "mcp.server_changed"))
+  use Nil <- result.try(
+    allow(context, person, "mcp.server_changed", fn(store, person) {
+      rights.require_administrator(store, person:)
+    }),
+  )
   option.to_result(context.mcp, McpOff)
 }
 

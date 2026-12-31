@@ -124,7 +124,7 @@ const personalPages = computed<MenuPage[]>(() =>
       to: '/proposals',
       exact: true,
     },
-    ...(session.administrator
+    ...(session.reviews
       ? [
           { label: t('shell.people'), icon: 'i-lucide-user-check', to: '/people', exact: true },
           // A lead of a team comes to it from the page of the team.
@@ -132,7 +132,7 @@ const personalPages = computed<MenuPage[]>(() =>
           { label: t('shell.servers'), icon: 'i-lucide-server', to: '/mcp-servers', exact: true },
         ]
       : []),
-    ...(others.value || session.administrator
+    ...(others.value || session.reviews
       ? [
           {
             label: t('shell.approvals'),

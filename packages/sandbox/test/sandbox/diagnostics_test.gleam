@@ -88,6 +88,19 @@ pub fn what_is_not_said_is_not_zero_test() -> Nil {
   assert string.contains(zero, "\"exit_code\":0")
 }
 
+/// Kubernetes also writes `null` for a time that it does not know.
+pub fn a_time_that_is_null_is_unknown_test() -> Nil {
+  let ended =
+    shown(pod(
+      "{\"state\":{\"terminated\":{\"exitCode\":1,\"startedAt\":null,"
+      <> "\"finishedAt\":null}}}",
+    ))
+  assert string.contains(ended, "\"exit_code\":1")
+  assert string.contains(ended, "\"finished_at\":null")
+  let alive = shown(pod("{\"state\":{\"running\":{\"startedAt\":null}}}"))
+  assert string.contains(alive, "\"state\":\"running\"")
+}
+
 pub fn only_a_moment_that_exists_is_a_time_test() -> Nil {
   assert words.time("2028-02-29T23:59:60Z") != None
   use text <- list.each([

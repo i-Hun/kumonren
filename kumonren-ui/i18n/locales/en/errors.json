@@ -73,6 +73,7 @@
     "already_decided": "Somebody decided about it before.",
     "check_failed": "The text did not pass the check.",
     "last_administrator": "You are the only administrator. Appoint another one first.",
+    "is_administrator": "An administrator sees everything already.",
     "local_user": "The local user cannot be shut out.",
     "unknown_person": "There is no such person any more. Reload the page.",
     "unknown_team": "There is no such team, or it is not for you.",

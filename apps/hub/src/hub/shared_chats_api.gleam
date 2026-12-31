@@ -1,5 +1,5 @@
 //// Which channels of the chat a team shares with the bot. Only an
-//// administrator reads or changes it; a hub without such a chat has no such
+//// administrator changes it, and an auditor reads it too; a hub without such a chat has no such
 //// thing.
 
 import audit
@@ -10,6 +10,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/context.{type Context}
 import hub/mattermost/log
+import hub/person_answers
 import hub/record
 import hub/reply
 import hub/team_roles
@@ -25,7 +26,7 @@ pub fn show(
   person: Person,
   _values: List(String),
 ) -> Response {
-  use <- administered(context, person)
+  use <- permitted(context, person, person_answers.require_reviewer)
   let found = {
     use known <- result.try(refresh(context))
     use enabled <- result.try(rooms.is_sharing(context.database))
@@ -164,15 +165,22 @@ fn administered(
   person: Person,
   next: fn() -> Response,
 ) -> Response {
+  let require = fn(store, person) {
+    rights.require_administrator(store, person:)
+  }
+  permitted(context, person, require, next)
+}
+
+fn permitted(
+  context: Context,
+  person: Person,
+  require: fn(rights.Store, String) -> Result(Nil, rights.Refusal),
+  next: fn() -> Response,
+) -> Response {
   case context.rooms, context.pushed_rooms {
     None, None -> wisp.response(404)
     Some(_), _ | _, Some(_) ->
-      case
-        rights.require_administrator(
-          rights.postgres(context.database),
-          person: person.id,
-        )
-      {
+      case require(rights.postgres(context.database), person.id) {
         Ok(Nil) -> next()
         Error(rights.TryAgain) | Error(rights.Failed(..)) ->
           reply.problem("try_again", 503)

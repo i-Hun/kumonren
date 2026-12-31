@@ -284,7 +284,10 @@ fn word(name: String, next: fn(Option(Reason)) -> Decoder(a)) -> Decoder(a) {
 }
 
 fn time(name: String, next: fn(Option(Time)) -> Decoder(a)) -> Decoder(a) {
-  decode.optional_field(name, None, decode.map(decode.string, words.time), next)
+  let said =
+    decode.optional(decode.string)
+    |> decode.map(option.then(_, words.time))
+  decode.optional_field(name, None, said, next)
 }
 
 fn number(name: String, next: fn(Option(Int)) -> Decoder(a)) -> Decoder(a) {

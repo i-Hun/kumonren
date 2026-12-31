@@ -35,13 +35,19 @@ fn with_directory(run: fn(Context, String, String) -> Nil) -> Nil {
   let engineers = support.fresh("Engineers")
   let admins = support.fresh("Admins")
   let scim =
-    Scim(token:, issuer: "https://login.example", claim: "sub", groups: [
-      #(
-        string.lowercase(engineers),
-        rights.Grant("team/" <> team, rights.Member),
-      ),
-      #(string.lowercase(admins), rights.Grant("company", rights.Lead)),
-    ])
+    Scim(
+      token:,
+      issuer: "https://login.example",
+      other: option.None,
+      claim: "sub",
+      groups: [
+        #(
+          string.lowercase(engineers),
+          rights.Grant("team/" <> team, rights.Member),
+        ),
+        #(string.lowercase(admins), rights.Grant("company", rights.Lead)),
+      ],
+    )
   let context = Context(..support.hub(database, option.None), scim: Some(scim))
   run(context, engineers, admins)
 }
@@ -169,6 +175,33 @@ pub fn only_the_key_of_the_directory_opens_it_test() -> Nil {
   assert ask(token) == 200
   assert ask(support.access_token) == 401
   assert ask("") == 401
+}
+
+/// The steps of a change of the key: no request of the directory is refused,
+/// whichever of the two it shows, and afterwards the old one opens nothing.
+pub fn the_directory_changes_its_key_without_a_refusal_test() -> Nil {
+  use context, _, _ <- with_directory
+  let assert Some(before) = context.scim
+  let next = "directory-of-tomorrow-0123456789abcdef"
+  let both = Scim(..before, other: Some(next))
+  let swapped = Scim(..before, token: next, other: Some(token))
+  let after = Scim(..before, token: next)
+  let ask = fn(scim, key) {
+    let request =
+      simulate.request(Get, "/scim/v2/Users")
+      |> simulate.header("authorization", "Bearer " <> key)
+    let context = Context(..context, scim: Some(scim))
+    api_session_support.answer(context, request).status
+  }
+  assert ask(before, next) == 401
+  list.each([both, swapped], fn(scim) {
+    assert ask(scim, token) == 200
+    assert ask(scim, next) == 200
+    assert ask(scim, support.access_token) == 401
+    assert ask(scim, "") == 401
+  })
+  assert ask(after, next) == 200
+  assert ask(after, token) == 401
 }
 
 pub fn who_leaves_the_company_loses_access_keys_and_roles_test() -> Nil {

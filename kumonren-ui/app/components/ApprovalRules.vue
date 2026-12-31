@@ -5,6 +5,8 @@ import type { Failure } from '~/utils/outcome'
 
 type Rules = paths['/api/v1/approval-rules']['get']['responses'][200]['content']['application/json']
 
+/** An auditor sees the rules and changes none. */
+defineProps<{ readonly?: boolean }>()
 const api = useHub()
 const found = ref<Rules>()
 const tool = ref('')
@@ -70,6 +72,7 @@ useWhenSignedIn(load)
           </p>
         </div>
         <UButton
+          v-if="!readonly"
           size="xs"
           color="neutral"
           variant="outline"
@@ -81,6 +84,7 @@ useWhenSignedIn(load)
       </li>
     </ul>
     <form
+      v-if="!readonly"
       class="grid max-w-xl gap-3"
       @submit.prevent="
         write(tool.trim(), reviewed === true ? [...approvers, automatic] : approvers)

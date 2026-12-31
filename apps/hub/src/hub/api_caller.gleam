@@ -14,6 +14,7 @@ import gleam/result
 import gleam/string
 import hub/context.{type Context}
 import hub/cookies
+import hub/emergency
 import hub/key_owner
 import hub/key_session
 import hub/record
@@ -44,7 +45,7 @@ pub type Refused {
 /// What a request shows. The session of the cookie is not checked yet.
 pub type Shown {
   Token
-  Cookie(cookie: String)
+  Cookie(cookie: String, emergency: Bool)
   /// The key is not checked yet.
   Secret(secret: String)
 }
@@ -72,16 +73,20 @@ pub fn admit(
 ) -> Result(Caller, Refused) {
   use shown <- result.try(shown(request, context, target))
   case shown {
-    Token -> Ok(TokenHolder)
+    Token ->
+      emergency.before_admission(context, people.local_user.id)
+      |> result.replace(TokenHolder)
+      |> result.map_error(refused(_, context, target))
     Secret(secret:) -> program(context, target, secret)
-    Cookie(cookie:) -> {
+    Cookie(cookie:, emergency:) -> {
       use visit <- result.try(
-        people.resume_session(
+        emergency.provider(context, emergency:, cookie:)
+        |> result.try(people.resume_session(
           context.people,
-          context.company,
+          _,
           cookie:,
           unattended: unattended(request),
-        )
+        ))
         |> result.map_error(refused(_, context, target)),
       )
       use Nil <- result.map(check_form_key(
@@ -115,7 +120,10 @@ fn program(
     }
   }
   case owner {
-    Ok(Some(person)) -> Ok(Program(person:, key:))
+    Ok(Some(person)) ->
+      emergency.before_admission(context, person.id)
+      |> result.replace(Program(person:, key:))
+      |> result.map_error(refused(_, context, target))
     Ok(None) -> Error(key_denied(context, target, "person_not_active"))
     Error(refusal) -> Error(refused(refusal, context, target))
   }
@@ -205,7 +213,7 @@ pub fn shown(
     }
     Error(Nil) ->
       case cookies.session(request, context) {
-        Some(secret) -> Ok(Cookie(secret))
+        Some(session) -> Ok(Cookie(session.secret, session.emergency))
         None -> Error(unauthorized(context, target))
       }
   }
@@ -254,14 +262,20 @@ pub fn still_admitted(
           Error(KeyNotChecked(trouble))
         }
       }
-    Browser(cookie:, ..) ->
-      case people.session_holds(context.people, context.company, cookie:) {
+    Browser(cookie:, visit:) -> {
+      let emergency =
+        context.company != None && visit.person.id == people.local_user.id
+      let holds =
+        emergency.provider(context, emergency:, cookie:)
+        |> result.try(people.session_holds(context.people, _, cookie:))
+      case holds {
         Ok(holds) -> Ok(holds)
         Error(refusal) ->
           case refusal {
             people.TryAgain(detail:) -> Error(SessionNotChecked(detail))
-            people.NotSignedIn
-            | people.AttemptRefused
+            // The emergency account is off.
+            people.NotSignedIn -> Ok(False)
+            people.AttemptRefused
             | people.ProviderRefused(_)
             | people.PersonDisabled
             | people.AwaitingApproval
@@ -273,6 +287,7 @@ pub fn still_admitted(
             }
           }
       }
+    }
   }
 }
 
