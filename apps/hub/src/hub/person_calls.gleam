@@ -11,6 +11,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/autonomy
 import hub/autonomy_api
+import hub/ceiling
 import hub/claimed_meter
 import hub/context.{type Context}
 import hub/conversation_rule
@@ -127,6 +128,9 @@ pub fn of_personal(
     conversation_rule.holding(db, chain) |> result.replace_error(Unread),
   )
   let chosen = option.map(held, fn(one) { one.mode })
+  use context <- result.try(
+    ceiling.of_chain(context, db, board, chain) |> result.replace_error(Unread),
+  )
   use resolved <- result.map(resolve(context, db, person, chosen))
   ByPerson(resolved, option.map(task, Card(board, _)))
 }
@@ -168,7 +172,8 @@ pub fn decided_in(
   note(governed, Some(aspect))(transaction) |> result.replace_error(Unread)
 }
 
-fn resolve(
+/// The settings of the person at the level of this context.
+pub fn resolve(
   context: Context,
   db: pog.Connection,
   person: String,
@@ -197,58 +202,8 @@ pub fn lets(
   }
 }
 
-/// Whether the conversation `writer` asks more than a run of this card would,
-/// so that its words in the card would run with more autonomy than it has. `db`
-/// is the transaction of the write.
-pub fn above(
-  context: Context,
-  db: pog.Connection,
-  person: String,
-  writer: String,
-  task: tasks.Task,
-) -> Result(Bool, Unread) {
-  let board = board_of(context, person)
-  use origin <- result.try(
-    task_stuck.origin_of(db, board, task.task_id)
-    |> result.replace_error(Unread),
-  )
-  // Without a creator only a card of the agent runs by itself.
-  use <- bool.guard(
-    origin == None && task.assignee != Some(shared.agent),
-    Ok(False),
-  )
-  use mine <- result.try(of_session(context, db, person, writer))
-  case mine {
-    ByLevel -> Ok(False)
-    ByPerson(resolved: mine, ..) -> {
-      use theirs <- result.try(case origin {
-        None -> resolve(context, db, person, None)
-        Some(origin) -> {
-          use found <- result.try(of_session(context, db, person, origin))
-          case found {
-            ByPerson(resolved:, ..) -> Ok(resolved)
-            ByLevel -> Ok(unlimited(context))
-          }
-        }
-      })
-      Ok(person_autonomy.stricter(mine, than: theirs))
-    }
-  }
-}
-
-/// What holds where only the installation level does.
-fn unlimited(context: Context) -> person_autonomy.Resolved {
-  let settings =
-    person_autonomy.Settings(
-      mode: person_autonomy.Yolo,
-      changes: dict.new(),
-      tools: dict.new(),
-    )
-  person_autonomy.resolve(autonomy_api.level(context), settings, None)
-}
-
 /// A conversation of the personal board of `person`.
-fn of_session(
+pub fn of_session(
   context: Context,
   db: pog.Connection,
   person: String,
@@ -310,7 +265,7 @@ pub fn catalog(
   }
 }
 
-/// What a call of `tool` needs, when the level alone says `mode`.
+/// What a call of `tool` needs, when the installation alone says `mode`.
 pub fn mode(
   context: Context,
   governed: Governed,
@@ -319,8 +274,13 @@ pub fn mode(
   mode: mcp_hub.Mode,
 ) -> Result(mcp_hub.Mode, mcp_hub.CatalogRefusal) {
   case governed {
-    ByPerson(..) if mode == mcp_hub.allow -> {
-      let store = catalog(context, governed, mcp_hub.catalog(context.database))
+    // The level of a team or a card, or the person, may ask all the same.
+    ByPerson(..) | ByLevel if mode == mcp_hub.allow -> {
+      let store = case governed {
+        ByLevel -> autonomy.catalog(context.database, context.autonomy)
+        ByPerson(..) ->
+          catalog(context, governed, mcp_hub.catalog(context.database))
+      }
       mcp_hub.describe_tool(store, scopes:, reference: tool)
       |> result.map(fn(about) { about.mode })
     }

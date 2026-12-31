@@ -18,6 +18,7 @@ import hub/split_guard
 import hub/split_scope
 import hub/written_agent
 import rights.{type SessionRight}
+import sandbox
 import skill_hub.{type Agent}
 
 pub type Refusal {
@@ -92,7 +93,11 @@ fn hosts_within(
   case pinned, live {
     _, None -> True
     None, Some(_) -> False
-    Some(hosts), Some(allowed) -> list.all(hosts, list.contains(allowed, _))
+    // Each pinned rule has to be within a live one, as `a.x` is within `*.x`.
+    Some(hosts), Some(allowed) -> {
+      let shared = sandbox.both(Some(hosts), Some(allowed)) |> option.unwrap([])
+      list.all(hosts, list.contains(shared, _))
+    }
   }
 }
 

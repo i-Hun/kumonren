@@ -105,7 +105,8 @@ fn line(denial: Decision) -> String {
   "sandbox " <> denial.sandbox <> " denied at " <> at <> ": " <> denial.text
 }
 
-/// The host of a line such as `... -> example.com:443 [policy:- ...]`.
+/// The host of a line such as `... -> example.com:443 [policy:- ...]`, with
+/// the port unless it is 443.
 pub fn host(text: String) -> String {
   case string.split_once(text, "-> ") {
     Ok(#(_, after)) -> {
@@ -114,8 +115,8 @@ pub fn host(text: String) -> String {
         Error(Nil) -> after
       }
       case string.split_once(word, ":") {
-        Ok(#(host, _)) -> host
-        Error(Nil) -> word
+        Ok(#(host, "443")) -> host
+        Ok(_) | Error(Nil) -> word
       }
     }
     Error(Nil) -> "unknown"

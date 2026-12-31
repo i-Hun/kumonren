@@ -14,12 +14,12 @@ import hub/airflow_setting
 import hub/budget_setting
 import hub/company
 import hub/config.{type Config}
+import hub/console
 import hub/context
 import hub/cookies
 import hub/drain
 import hub/event_server
 import hub/kept_objects
-import hub/keyed_operator
 import hub/leader
 import hub/local_administrator
 import hub/mcp/gateway as mcp_gateway
@@ -61,7 +61,7 @@ type Failure {
   DatabaseNotStarted(actor.StartError)
   CommandFailed(operator.Failure)
   ServerCommandFailed(mcp_operator.Failure)
-  KeyedNotChanged(keyed_operator.Failure)
+  ConsoleFailed(console.Failure)
   AirflowNotSet(company.Problem)
   BucketNotSet(company.Problem)
   BucketNotComplete(kept_objects.Failure)
@@ -130,12 +130,12 @@ pub fn main() -> Nil {
         }
         Error(_) -> Error(UnknownServerCommand)
       }
-    ["keyed", ..arguments] -> {
+    [word, ..arguments] if word == "keyed" || word == "preview-hosts" -> {
       use get <- with_settings
       use database <- result.try(one_connection())
-      keyed_operator.run(database, get, arguments)
+      console.run(database, get, word, arguments)
       |> result.map(io.println)
-      |> result.map_error(KeyedNotChanged)
+      |> result.map_error(ConsoleFailed)
     }
     ["settings", ..names] ->
       setting_lines.print(names) |> result.map_error(SettingMissing)
@@ -173,7 +173,7 @@ fn failure_to_string(failure: Failure) -> String {
     DatabaseNotStarted(_) -> "database unavailable"
     CommandFailed(failure) -> operator_words.failure_to_string(failure)
     ServerCommandFailed(failure) -> mcp_operator.failure_to_string(failure)
-    KeyedNotChanged(failure) -> keyed_operator.describe(failure)
+    ConsoleFailed(failure) -> console.describe(failure)
     AirflowNotSet(problem) | BucketNotSet(problem) -> string.inspect(problem)
     BucketNotComplete(failure) -> kept_objects.failure_to_string(failure)
     MemoryEngineNotSet(reason) -> memory_setting.not_chosen_to_string(reason)

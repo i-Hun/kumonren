@@ -106,6 +106,13 @@ pub fn deny_before_dns_secret_and_transport_test() -> Nil {
   assert run(Request(..request, body: Some("{}"))) == Error(Denied)
   assert run(Request(..request, path: "/status/details")) == Error(Denied)
   assert run_granted(client, request, local, Some([])) == Error(Denied)
+  // A rule stands for the host as the launcher reads it.
+  let listed = fn(rule) {
+    keyed_get.check(client, request, local, Some([rule])) |> result.is_ok
+  }
+  assert listed("*.example.com")
+  assert !listed("*.example.org")
+  assert !listed("api.example.com:8443")
   let others = [
     SessionRight("someone", None, ["team/ops"]),
     SessionRight("someone", Some("team/other"), ["team/other"]),
@@ -130,6 +137,7 @@ pub fn not_even_the_operator_can_grant_ambiguous_targets_test() -> Nil {
   assert invalid("[\"GET\"]", "[]")
   assert invalid(fixture.host, "api.example.com:443")
   assert invalid(fixture.host, "*.example.com")
+  assert invalid(fixture.host, "api.example.com:8443")
   list.each(
     [
       "",

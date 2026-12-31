@@ -20,6 +20,7 @@ import hub/skill_source
 import identity
 import pog
 import rights.{type SessionRight}
+import sandbox
 import session_sandboxes
 import sessions
 import simplifile
@@ -160,6 +161,8 @@ fn valid(grant: Grant) -> Bool {
   && list.all(grant.methods, list.contains(methods, _))
   && literal(grant.key)
   && sandbox_record.exact_host(grant.host)
+  // A keyed request goes to one host over HTTPS.
+  && !string.contains(grant.host, ":")
   && grant.paths != []
   && list.all(grant.paths, path)
   && list.all(grant.fields, list.all(_, fn(name) { name != "" }))
@@ -232,7 +235,9 @@ pub fn check(
   )
   let allowed = case hosts {
     None -> True
-    Some(names) -> list.contains(names, request.host)
+    // A rule of the list may stand for the host, as `*.` does.
+    Some(names) ->
+      sandbox.both(Some(names), Some([request.host])) == Some([request.host])
   }
   use <- bool.guard(!allowed, Error(Denied))
   list.find(client.grants, permits(_, request, right))

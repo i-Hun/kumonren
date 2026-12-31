@@ -29,10 +29,33 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/component: models
 {{- end }}
 
+{{- /* Not empty when the `private:` hosts have a proxy of their own. A range is
+within 10/8, 172.16/12 or 192.168/16, so it holds no loopback or link-local
+address and none that a cloud gives its metadata, such as 100.100.100.200. */ -}}
+{{- define "kumonren.privateEgress" -}}
+{{- $byte := "(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])" -}}
+{{- $ten := printf "10([.]%s){3}/([89]|[12][0-9]|3[0-2])" $byte -}}
+{{- $middle := printf "172[.](1[6-9]|2[0-9]|3[01])([.]%s){2}/(1[2-9]|2[0-9]|3[0-2])" $byte -}}
+{{- $small := printf "192[.]168([.]%s){2}/(1[6-9]|2[0-9]|3[0-2])" $byte -}}
+{{- range .Values.egress.privateRanges -}}
+{{- if not (regexMatch (printf "^(%s|%s|%s)$" $ten $middle $small) .) -}}
+{{- fail (printf "egress.privateRanges: %q is not a range within 10.0.0.0/8, 172.16.0.0/12 or 192.168.0.0/16" .) -}}
+{{- end -}}
+{{- end -}}
+{{- if .Values.egress.privateRanges -}}
+{{- range .Values.launcher.hosts -}}
+{{- if hasPrefix "private:" . -}}yes{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end }}
+
+{{- /* The two proxies of the launcher, for what takes a component by its name. */ -}}
 {{- define "kumonren.egress" -}}
-app.kubernetes.io/name: kumonren
-app.kubernetes.io/instance: {{ .Release.Name }}
-app.kubernetes.io/component: egress
+{{- include "kumonren.component" (list . "egress") }}
+{{- end }}
+
+{{- define "kumonren.egress-private" -}}
+{{- include "kumonren.component" (list . "egress-private") }}
 {{- end }}
 
 {{- /* The labels of a component: (list . "web-search"). */ -}}

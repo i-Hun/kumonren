@@ -8,6 +8,7 @@ import gleam/list
 import gleam/option.{Some}
 import gleam/result
 import hub/autonomy
+import hub/ceiling
 import hub/context.{type Context}
 import hub/keyed_get.{type Failure, type Review, HumanYes, Proceed, Unavailable}
 import hub/person_calls
@@ -18,6 +19,10 @@ pub fn review(
   session_id: String,
   method: String,
 ) -> Result(Review, Failure) {
+  use context <- result.try(
+    ceiling.of_session(context, context.database, session_id)
+    |> result.replace_error(Unavailable),
+  )
   case autonomy.asks(context.autonomy, undo: autonomy.CannotBeTakenBack) {
     True -> Ok(HumanYes)
     False -> {

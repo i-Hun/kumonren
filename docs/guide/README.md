@@ -13,6 +13,7 @@ These guides describe the code in this checkout. Published releases may behave d
 - [Model providers](model-providers.md): add them in the web, with a key or a role of a cloud account.
 - [Your ChatGPT plan](chatgpt-plan.md): use it instead of an API key, on your own computer.
 - [Files a command can touch](sandbox-files.md): how the sandboxes of Docker and Kubernetes differ.
+- [Hosts of sandboxes](sandbox-hosts.md): ports, wildcards, private hosts and a preview of them.
 - [Keyed requests](keyed-requests.md): let a command call an API with a token that the sandbox never holds.
 - [Speech, images and video](media-models.md): send them through the model gateway.
 - [Web search](web-search.md): switch it on, with SearXNG or Exa.
@@ -25,6 +26,7 @@ These guides describe the code in this checkout. Published releases may behave d
 - [Use it](person.md): chat, approvals, files, skills, memory and boards.
 - [Ask an advisor](advisor.md): opt in to a second opinion during a personal chat turn.
 - [Who checks the result](result-check.md): choose how your agent's card is checked.
+- [Limit the agents of a team or a card](agent-limits.md): what waits for a person, whatever the agent may decide.
 - [Plugins](plugins.md): add tools, local MCP servers and hooks to your sandbox.
 - [Skill curator](skill-curator.md): skills that the agent writes and keeps small.
 - [Team wiki sources](wiki-sources.md): connect a tracker, documents or a repository, and check authored pages.

@@ -4,7 +4,8 @@
 
 import gleam/option.{None}
 import gleam/result
-import sandbox/domain.{type Allowed, type Asked, type Misfit, type Name, Asked}
+import sandbox/domain.{type Asked, type Misfit, type Name, Asked}
+import sandbox/host_rules.{type Allowed}
 import sandbox/ports.{type Driver, type DriverError}
 
 /// Why the sandbox does not take commands yet.

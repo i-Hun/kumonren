@@ -4,6 +4,9 @@ a single pod would only hold it up. */ -}}
 {{- $counts := dict "hub" .Values.hub.replicas "engine" .Values.engine.replicas }}
 {{- if .Values.launcher.enabled }}
 {{- $counts = merge $counts (dict "launcher" .Values.launcher.replicas "egress" .Values.egress.replicas) }}
+{{- if include "kumonren.privateEgress" . }}
+{{- $_ := set $counts "egress-private" .Values.egress.replicas }}
+{{- end }}
 {{- end }}
 {{- if (.Values.modelGateway).enabled }}
 {{- $counts = merge $counts (dict "models" .Values.modelGateway.replicas) }}

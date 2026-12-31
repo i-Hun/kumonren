@@ -101,14 +101,15 @@ fn start(does: Behind, limits: gate.Limits) -> #(Int, Seen) {
       refused: fn(name, what) { process.send(seen.refused, #(name, what)) },
       passed: fn(name, host) { process.send(seen.passed, #(name, host)) },
     )
-  let upstream = gate.Upstream("127.0.0.1", behind(does, seen.got))
+  let public = gate.Upstream("127.0.0.1", behind(does, seen.got))
+  let upstream = gate.behind(ceiling, public:, private: None)
   #(listen(rules, upstream, limits, 10), seen)
 }
 
 /// The gate takes a port of its caller, so try until one is free.
 fn listen(
   rules: gate.Rules,
-  upstream: gate.Upstream,
+  upstream: fn(String) -> gate.Upstream,
   limits: gate.Limits,
   tries: Int,
 ) -> Int {
@@ -200,6 +201,22 @@ pub fn only_an_allowed_host_gets_through_with_a_request_of_the_gate_test() -> Ni
     == Ok(#("a-1", "mirror.example.com"))
 }
 
+pub fn only_a_private_host_goes_to_the_proxy_with_private_ranges_test() -> Nil {
+  let assert Ok(ceiling) =
+    sandbox.hosts("*.example.com,private:wiki.example.com,git.example.com:8443")
+  let public = gate.Upstream("egress", 4750)
+  let private = gate.Upstream("egress-private", 4750)
+  let to = gate.behind(ceiling, public:, private: Some(private))
+  assert to("wiki.example.com") == private
+  assert to("wiki.example.com:443") == private
+  // These may rebind to a private address, and their proxy refuses it.
+  assert to("other.example.com") == public
+  assert to("wiki.example.com:8443") == public
+  assert to("git.example.com:8443") == public
+  assert gate.behind(ceiling, public:, private: None)("wiki.example.com")
+    == public
+}
+
 pub fn every_refusal_of_the_gate_is_told_with_the_sandbox_test() -> Nil {
   let #(port, seen) = start(Opens, gate.limits)
   use #(request, status, what) <- list.each([
@@ -211,7 +228,7 @@ pub fn every_refusal_of_the_gate_is_told_with_the_sandbox_test() -> Nil {
     #(
       "CONNECT mirror.example.com:22 HTTP/1.1\r\n\r\n",
       "403",
-      "mirror.example.com",
+      "mirror.example.com:22",
     ),
     #(
       "GET http://Plain.example.com/a HTTP/1.1\r\n\r\n",
@@ -294,13 +311,13 @@ pub fn a_host_taken_off_the_list_closes_its_open_tunnel_test() -> Nil {
   assert refusal(seen) == Told("a-1", "mirror.example.com")
 }
 
-pub fn nothing_but_a_tunnel_to_443_is_read_test() -> Nil {
+pub fn nothing_but_a_tunnel_is_read_test() -> Nil {
   let asks = fn(text) { connect_request.read(bit_array.from_string(text)) }
   assert asks("CONNECT a.org:443 HTTP/1.1\r\nHost: b.org\r\n\r\nmore")
     == Some(Ok(#("a.org", bit_array.from_string("more"))))
   assert asks("CONNECT a.org:443 HTTP/1.1\r\n") == None
-  assert asks("CONNECT a.org:22 HTTP/1.1\r\n\r\n")
-    == Some(Error(connect_request.NotATunnel("a.org")))
+  assert asks("CONNECT A.org:8443 HTTP/1.1\r\n\r\n")
+    == Some(Ok(#("a.org:8443", <<>>)))
   // Nothing of a password goes on.
   assert asks("GET http://me:secret@A.org:80/x?k=1 HTTP/1.1\r\n\r\n")
     == Some(Error(connect_request.NotATunnel("a.org")))
@@ -308,6 +325,9 @@ pub fn nothing_but_a_tunnel_to_443_is_read_test() -> Nil {
     == Some(Error(connect_request.NotATunnel("invalid-request")))
   assert asks("CONNECT " <> string.repeat("a", 254) <> ":22 HTTP/1.1\r\n\r\n")
     == Some(Error(connect_request.NotATunnel("invalid-request")))
+  use port <- list.each(["0", "08443", "+22", "65536", "https", ""])
+  assert asks("CONNECT a.org:" <> port <> " HTTP/1.1\r\n\r\n")
+    == Some(Error(connect_request.NotATunnel("a.org")))
 }
 
 pub fn a_host_with_control_characters_is_no_tunnel_test() -> Nil {

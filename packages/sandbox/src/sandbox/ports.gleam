@@ -5,9 +5,10 @@
 
 import gleam/option.{type Option}
 import sandbox/domain.{
-  type Allowed, type Asked, type Command, type Decision, type Look, type Made,
-  type Name, type Output, type State,
+  type Asked, type Command, type Decision, type Look, type Made, type Name,
+  type Output, type State,
 }
+import sandbox/host_rules.{type Allowed}
 
 /// Why the driver did not do a step, or why nobody knows.
 pub type DriverError {

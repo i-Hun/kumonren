@@ -29,8 +29,8 @@ pub type Stuck {
     digest: String,
     result: String,
     comments: List(Comment),
-    /// Only the person lets it go on: they stopped or quarantined it, or a
-    /// restore lost what it did.
+    /// Only the person lets it go on: they stopped or quarantined it, a
+    /// restore lost what it did, or its result is theirs to accept.
     kept_by_person: Bool,
   )
 }
@@ -68,9 +68,16 @@ pub fn of(
       case
         task.acceptance == task_assignments.needs_review && !task.agent_review
       {
-        True ->
-          found(db, board, task, person_autonomy.Review, "", "", False)
+        True -> {
+          // A person chose to accept it, or a limit left it to one.
+          use kept <- result.try(task_assignments.person_checks(
+            db,
+            board,
+            task.task_id,
+          ))
+          found(db, board, task, person_autonomy.Review, "", "", kept)
           |> result.map(Some)
+        }
         False -> Ok(None)
       }
     tasks.Blocked, None

@@ -98,8 +98,18 @@ pub fn an_agent_may_narrow_the_hosts_of_its_sandbox_test() -> Nil {
   assert hosts("") == None
   assert hosts("hosts: []\n") == Some([])
   assert hosts("hosts: [pypi.org]\n") == Some(["pypi.org"])
+  assert hosts("hosts: [a.org:80, \"*.b.org:8443\"]\n")
+    == Some(["a.org:80", "*.b.org:8443"])
+  // Whether a host may be private is for the operator's rule to say.
   list.each(
-    ["[\"*\"]", "[10.0.0.1]", "[\"a.org,b.org\"]", "[a.org:80]", "pypi.org"],
+    [
+      "[\"*\"]",
+      "[10.0.0.1]",
+      "[\"a.org,b.org\"]",
+      "[a.org:443]",
+      "[\"private:wiki.a.org\"]",
+      "pypi.org",
+    ],
     fn(value) {
       assert problems("hosts: " <> value) == [FieldInvalid("hosts")]
     },
