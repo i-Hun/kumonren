@@ -12,6 +12,7 @@ import gleam/set
 import gleam/string
 import hub/restore_protections
 import pog
+import rights
 import storage
 import wiki
 
@@ -161,14 +162,31 @@ fn ending(line: String, count: Int) -> Result(Nil, FileProblem) {
   }
 }
 
+/// The contract of `rights`: a team has leads and members, the company
+/// administrators, operators and auditors.
+fn can_be_held(scope: String, word: String) -> Bool {
+  let role = case word {
+    "member" -> Ok(rights.Member)
+    "lead" -> Ok(rights.Lead)
+    "auditor" -> Ok(rights.Auditor)
+    "operator" -> Ok(rights.Operator)
+    _ -> Error(Nil)
+  }
+  case role {
+    Ok(role) -> rights.can_be_given(rights.Grant(scope:, role:))
+    Error(Nil) -> False
+  }
+}
+
 fn entry(newer: Newer, line: String) -> Result(Newer, FileProblem) {
   let fields = string.split(line, "\t")
   case list.contains(fields, ""), fields {
-    False, ["role", scope, person, "member" as role]
-    | False, ["role", scope, person, "lead" as role]
-    | False, ["role", scope, person, "auditor" as role]
-    | False, ["role", scope, person, "operator" as role]
-    -> Ok(Newer(..newer, roles: [#(scope, person, role), ..newer.roles]))
+    False, ["role", scope, person, role] ->
+      case can_be_held(scope, role) {
+        True ->
+          Ok(Newer(..newer, roles: [#(scope, person, role), ..newer.roles]))
+        False -> Error(UnknownLine(line))
+      }
     False, ["share", scope, name, with] ->
       Ok(Newer(..newer, shares: [#(scope, name, with), ..newer.shares]))
     False, ["disabled", person] ->

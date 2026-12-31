@@ -92,6 +92,14 @@ pub fn a_group_of_operators_counts_more_than_one_of_auditors_test() -> Nil {
   assert follow([Now(Company, Some(Operator), "eve", 1)], auditors, []) == []
   assert follow([Now(Company, Some(Operator), by, 1)], auditors, [])
     == [RoleWrite(Company, Some(Auditor), 2)]
-  assert follow([Now(Company, Some(Auditor), "eve", 1)], both, [])
+  // Nor an auditor, whose role would leave with the group.
+  assert follow([Now(Company, Some(Auditor), "eve", 1)], both, []) == []
+  assert follow(
+      [Now(Company, Some(Auditor), "eve", 1)],
+      Wants([Held(Company, Lead)]),
+      [],
+    )
+    == []
+  assert follow([Now(Company, Some(Auditor), by, 1)], both, [])
     == [RoleWrite(Company, Some(Operator), 2)]
 }

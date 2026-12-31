@@ -47,7 +47,12 @@ pub fn handle(
 
 /// How the company is managed, for whoever may read it.
 pub type Review {
-  Review(company: Bool, operates: Bool, teams: List(domain.Scope))
+  Review(
+    company: Bool,
+    operates: Bool,
+    administers: Bool,
+    teams: List(domain.Scope),
+  )
 }
 
 /// An administrator, an operator and an auditor read every team, a lead only
@@ -65,6 +70,7 @@ pub fn review(
   Review(
     company: domain.reviews(held),
     operates: domain.operates(held) == Ok(Nil),
+    administers: domain.administers(held) == Ok(Nil),
     teams: list.filter(teams, fn(team) {
       domain.sees_roles(held, team, presence: domain.Exists) == Ok(Nil)
     }),

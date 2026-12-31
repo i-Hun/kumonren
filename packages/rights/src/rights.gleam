@@ -7,10 +7,9 @@
 //// | `Use` | yes | yes | yes | yes |
 //// | `Write` | yes | yes | yes | no |
 //// | `Publish` | yes | yes | no | no |
-//// All else is denied. The company lead creates teams and changes their roles,
-//// but cannot see into them; its auditor only reads how it is managed, and its
-//// operator also manages the technical side. Conversation names are private.
-//// Revocation counts from the next read on. Slices use `rights/domain` types.
+//// All else is denied. The company lead manages teams without seeing into them,
+//// its auditor only reads how it is managed, its operator also runs it. Names of
+//// conversations are private. Revocation counts from the next read on.
 
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -262,15 +261,16 @@ fn names(teams: List(domain.Scope)) -> List(String) {
   }
 }
 
-/// What a person may read of the management; `operates` also lets its technics change.
 pub type Review {
-  Review(company: Bool, operates: Bool, teams: List(String))
+  Review(company: Bool, operates: Bool, administers: Bool, teams: List(String))
 }
 
 pub fn review(store: Store, person person: String) -> Result(Review, Refusal) {
   let command = list_managed_handler.Command(person:)
   list_managed_handler.review(route.connection(store), command)
-  |> result.map(fn(r) { Review(r.company, r.operates, names(r.teams)) })
+  |> result.map(fn(r) {
+    Review(r.company, r.operates, r.administers, names(r.teams))
+  })
   |> result.map_error(refusal)
 }
 

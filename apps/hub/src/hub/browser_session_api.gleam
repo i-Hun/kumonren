@@ -118,20 +118,13 @@ pub fn me(context: Context, caller: Caller) -> Response {
     api_caller.TokenHolder | api_caller.Program(..) -> None
     api_caller.Browser(visit:, ..) -> Some(visit.form_key)
   }
-  case
-    {
-      let store = rights.postgres(context.database)
-      use administrator <- result.try(person_answers.is_administrator(
-        store,
-        person.id,
-      ))
-      use review <- result.map(rights.review(store, person: person.id))
-      let operator = review.operates && !administrator
-      #(administrator, operator, review.company && !review.operates)
-    }
-  {
+  // One read: a role that changes meanwhile is told as it was or as it is.
+  case rights.review(rights.postgres(context.database), person: person.id) {
     Error(refusal) -> person_answers.refused(refusal)
-    Ok(#(administrator, operator, auditor)) ->
+    Ok(review) -> {
+      let administrator = review.administers
+      let operator = review.operates && !administrator
+      let auditor = review.company && !review.operates
       reply.ok(
         [
           #("person", person_json(person)),
@@ -162,6 +155,7 @@ pub fn me(context: Context, caller: Caller) -> Response {
         ],
         200,
       )
+    }
   }
 }
 

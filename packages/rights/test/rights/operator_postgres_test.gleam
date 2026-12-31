@@ -22,8 +22,14 @@ pub fn an_operator_reads_the_company_and_names_nobody_test() -> Nil {
 
   assert operates(store, operator)
   assert operates(store, "eve")
-  let assert Ok(rights.Review(company: True, operates: True, teams: [_, ..])) =
-    rights.review(store, person: operator)
+  let assert Ok(rights.Review(
+    company: True,
+    operates: True,
+    administers: False,
+    teams: [_, ..],
+  )) = rights.review(store, person: operator)
+  let assert Ok(rights.Review(administers: True, ..)) =
+    rights.review(store, person: "eve")
   let assert Ok([_, ..]) =
     rights.list_roles(store, scope: "company", person: operator)
   assert rights.management(store, person: operator)

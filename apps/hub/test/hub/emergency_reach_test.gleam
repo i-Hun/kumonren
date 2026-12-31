@@ -27,7 +27,12 @@ pub fn a_left_over_auditor_reads_nothing_with_the_token_test() -> Nil {
     |> simulate.header("authorization", "Bearer " <> support.access_token)
   assert router.handle(request, context).status == 403
   assert review(context)
-    == rights.Review(company: False, operates: False, teams: [])
+    == rights.Review(
+      company: False,
+      operates: False,
+      administers: False,
+      teams: [],
+    )
   // The roles of the people of the company stay.
   assert rights.require_administrator(
       rights.postgres(context.database),
@@ -44,7 +49,12 @@ pub fn a_left_over_auditor_goes_before_a_program_key_counts_test() -> Nil {
   let path = "notifications"
   let _ = key_support.read(context, key, "keys/" <> key.id <> "/" <> path)
   assert review(context)
-    == rights.Review(company: False, operates: False, teams: [])
+    == rights.Review(
+      company: False,
+      operates: False,
+      administers: False,
+      teams: [],
+    )
 }
 
 /// The key asks the agent of a team, where the local user has a role from

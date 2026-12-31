@@ -198,14 +198,22 @@ pub fn forget_key(
   either(answer)
 }
 
-/// Goes on for a change: an operator or an administrator, on an installation
-/// with MCP servers.
-pub fn changing(
+/// Goes on for what asks a server at an address that somebody typed, and may
+/// register the hub at its provider: an administrator, on an installation with
+/// MCP servers.
+pub fn drafting(
   context: Context,
   person: Person,
   next: fn(McpTools) -> Response,
 ) -> Response {
-  case managed(context, person) {
+  let require = fn(store, person) {
+    rights.require_administrator(store, person:)
+  }
+  let answer = {
+    use Nil <- result.try(allow(context, person, "mcp.server_changed", require))
+    option.to_result(context.mcp, McpOff)
+  }
+  case answer {
     Ok(mcp) -> next(mcp)
     Error(stop) -> refuse(stop)
   }

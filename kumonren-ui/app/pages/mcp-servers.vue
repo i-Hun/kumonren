@@ -67,8 +67,9 @@ useWhenSignedIn(load)
           </ul>
         </PageSection>
 
+        <!-- A new server is read from its address, which only an administrator may ask for. -->
         <McpServerCreate
-          v-if="session.operates"
+          v-if="session.administrator"
           :teams="found.teams"
           :taken="found.servers.map((one) => one.name)"
           :busy="busy"

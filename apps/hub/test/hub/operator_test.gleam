@@ -1,14 +1,16 @@
 //// An operator of a company reads what an auditor reads, runs the technical
 //// side of the installation and changes nobody's rights.
 
-import gleam/http.{type Method, Get, Post, Put}
+import gleam/http.{type Method, Delete, Get, Post, Put}
 import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{None}
 import gleam/string
+import hub/agent_support
 import hub/api_session_support.{type Browser}
 import hub/company_people
 import hub/context.{type Context}
+import hub/mcp/tools_support
 import hub/support
 import rights
 import wisp/simulate
@@ -147,4 +149,69 @@ pub fn a_person_has_one_of_the_two_roles_of_the_company_test() -> Nil {
   assert string.contains(body, "\"operator\":true,\"auditor\":false")
   let #(_, body) = name(it, "operator", False)
   assert string.contains(body, "\"operator\":false,\"auditor\":false")
+}
+
+/// Reading a server from its address registers a client at its provider and
+/// stays with an administrator.
+pub fn an_operator_reads_no_server_from_its_address_test() -> Nil {
+  use it <- with_company
+  let assert #(200, _) = name(it, "operator", True)
+  list.each(
+    statuses(it, [
+      #(Post, "mcp-server-drafts", [#("url", json.string("http://crm/mcp"))]),
+      #(Post, "mcp-server-drafts/signed-in", []),
+    ]),
+    fn(one) {
+      assert one.1 == 403 as one.0
+    },
+  )
+}
+
+pub fn the_operations_of_an_operator_succeed_test() -> Nil {
+  use hub <- tools_support.hub(tools_support.Works)
+  let #(context, admin, admin_id) =
+    api_session_support.company(hub.context, "Admin")
+  use <- company_people.appointed(hub.database, admin_id)
+  let #(_, bob, id) = api_session_support.company(context, "Bob")
+  let it = Company(context:, admin:, team: "", bob:, id:)
+  let assert #(200, _) = name(it, "operator", True)
+  let text = json.string
+  let server = "mcp-servers/" <> hub.server <> "-operated"
+  assert call(it, bob, Put, server, [
+      #("text", text(tools_support.text("ask"))),
+      #("teams", json.null()),
+    ])
+    == #(200, "{\"version\":1,\"new_version\":true}")
+  assert call(it, bob, Put, server <> "/key", [
+      #("header", text("authorization")),
+      #("value", text("x")),
+    ]).0
+    == 204
+  assert call(it, bob, Delete, server <> "/key", []).0 == 204
+  assert call(it, bob, Put, server <> "/on", [#("on", json.bool(False))]).0
+    == 200
+
+  let agent = support.fresh("operated")
+  agent_support.publish(hub.database, "company", agent, 1, "", "Help.")
+  let quarantine = fn(path, revision) {
+    call(it, bob, Post, "agent-quarantine" <> path, [
+      #("scope", text("company")),
+      #("name", text(agent)),
+      #("reason", text("check")),
+      #("revision", json.int(revision)),
+    ]).0
+  }
+  assert quarantine("", 0) == 200
+  assert quarantine("/release", 1) == 200
+
+  let wiki = fn(enabled) {
+    call(it, bob, Put, "wiki/settings", [
+      #("of", text("installation")),
+      #("enabled", json.bool(enabled)),
+    ]).0
+  }
+  let #(_, before) = call(it, bob, Get, "wiki/settings", [])
+  assert string.contains(before, "installation")
+  assert wiki(False) == 204
+  assert wiki(True) == 204
 }

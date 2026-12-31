@@ -4,7 +4,8 @@ import gleam/bool
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import rights/domain.{
-  type Held, type Role, type Scope, Auditor, Held, Lead, Member, Operator,
+  type Held, type Role, type Scope, Auditor, Company, Held, Lead, Member,
+  Operator,
 }
 
 /// What a company directory wants of the role of one person in one scope now.
@@ -26,8 +27,9 @@ pub type RoleWrite {
 }
 
 /// `by` is who the record names for the directory. Of two roles in one scope the
-/// higher one counts. A role that the directory did not give stays until it
-/// wants a higher one there: it does not lower a lead whom a person appointed.
+/// higher one counts. A role in a team that the directory did not give stays
+/// until it wants a higher one there. A role in the company that a person gave
+/// stays whatever the groups say: the directory would take it away with its own.
 /// The last administrator stays in any case.
 pub fn follow(
   now: List(Now),
@@ -51,7 +53,10 @@ pub fn follow(
       case last {
         Ok(Now(role: Some(current), ..)) if current == role -> Error(Nil)
         Ok(Now(role: Some(current), changed_by:, number:, ..)) ->
-          case changed_by != by && rank(current) > rank(role) {
+          case
+            changed_by != by
+            && { scope == Company || rank(current) > rank(role) }
+          {
             True -> Error(Nil)
             False -> Ok(RoleWrite(scope, Some(role), number + 1))
           }
