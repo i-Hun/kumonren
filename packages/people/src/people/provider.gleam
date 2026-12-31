@@ -107,6 +107,7 @@ pub fn provider(
       client_id,
       client_secret,
       redirect_uri,
+      issuer,
       request_ms,
       refused,
       ports.Untrusted,
