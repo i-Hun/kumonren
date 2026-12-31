@@ -33,6 +33,8 @@ HUB = tuple(
 # Each can carry an address or a provider past the rules; the hub sends none.
 NEVER = (
     "account_id",
+    # A second name of api_base, which alone is looked at.
+    "base_url",
     "extra_body",
     "fallbacks",
     "context_window_fallbacks",
@@ -95,7 +97,7 @@ def refused(data, call_type):
     by_name = call_type not in BY_ID
     if by_name and model.startswith("kumonren/") and not model.startswith(HUB):
         return "this provider is not asked through a request"
-    address = data.get("api_base") or data.get("base_url")
+    address = data.get("api_base")
     if not address:
         return None
     key = data.get("api_key")
