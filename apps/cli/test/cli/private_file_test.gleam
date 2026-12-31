@@ -1,6 +1,6 @@
 import cli/private_file
 import gleam/int
-import gleam/result
+import gleam/list
 import gleam/string
 import simplifile
 
@@ -9,8 +9,7 @@ pub fn nobody_else_can_reach_a_file_while_it_is_written_test() -> Nil {
   let path = root <> "/secret"
   let assert Ok(Nil) =
     private_file.staged(path, fn(new) {
-      let assert Ok(parts) = parent(new)
-      assert mode(parts) == 0o700
+      assert mode(parent(new)) == 0o700
       simplifile.write(new, "text")
     })
   assert simplifile.read(path) == Ok("text")
@@ -41,11 +40,9 @@ fn root() -> String {
   root
 }
 
-fn parent(path: String) -> Result(String, Nil) {
-  path
-  |> string.reverse
-  |> string.split_once("/")
-  |> result.map(fn(parts) { string.reverse(parts.1) })
+fn parent(path: String) -> String {
+  let parts = string.split(path, "/")
+  parts |> list.take(list.length(parts) - 1) |> string.join("/")
 }
 
 fn mode(path: String) -> Int {
