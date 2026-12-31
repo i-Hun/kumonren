@@ -32,11 +32,17 @@ spec:
     metadata:
       labels:
         {{- include "kumonren.models" . | nindent 8 }}
+        {{- with .Values.modelGateway.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
       annotations:
         # Both read their files only at the start. After a change of the list of
         # models or of the keys restart the deployment.
         kumonren.dev/config: {{ print (.Files.Get "files/model-gateway.yaml") (.Files.Get "files/litellm.yaml") | sha256sum }}
     spec:
+      {{- with .Values.modelGateway.serviceAccount }}
+      serviceAccountName: {{ . | quote }}
+      {{- end }}
       automountServiceAccountToken: false
       {{- include "kumonren.pod" . | nindent 6 }}
       containers:

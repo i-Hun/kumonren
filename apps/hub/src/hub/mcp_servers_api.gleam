@@ -220,7 +220,7 @@ pub fn drafting(
 }
 
 /// Whoever `require` lets through goes on. A refusal is in the action log.
-fn allow(
+pub fn allow(
   context: Context,
   person: Person,
   action: String,

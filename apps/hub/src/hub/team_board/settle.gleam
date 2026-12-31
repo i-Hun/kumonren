@@ -15,7 +15,6 @@ import hub/answer
 import hub/answer_note
 import hub/card_model
 import hub/context.{type Context}
-import hub/guard
 import hub/task_evidence as evidence
 import hub/team_board/attempt_end
 import hub/team_board/cycles
@@ -25,6 +24,7 @@ import hub/team_board/review
 import hub/team_board/review_notice
 import hub/team_board/shared.{type Board, type Problem, Agent, Person}
 import hub/team_board/stuck_cards
+import hub/web_providers
 import sessions
 import task_assignments
 import task_goals
@@ -317,8 +317,8 @@ pub fn start(
     actor.initialised(tick) |> Ok
   })
   |> actor.on_message(fn(tick, _) {
-    guard.run("tasks not settled", fn() { pass(context) })
-    guard.run("splits not settled", fn() { settle_splits(context) })
+    web_providers.pass(context, "tasks not settled", pass)
+    web_providers.pass(context, "splits not settled", settle_splits)
     process.send_after(tick, period_ms, Nil)
     actor.continue(tick)
   })

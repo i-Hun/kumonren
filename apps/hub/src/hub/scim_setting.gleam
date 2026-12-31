@@ -10,6 +10,7 @@ import hub/company.{
   type Company, type Problem, type Scim, Invalid, Missing, Scim,
 }
 import hub/reply
+import people
 import rights
 import wisp.{type Request}
 
@@ -23,6 +24,10 @@ const claim_name = "KUMONREN_SCIM_CLAIM"
 /// `name=team/x:member`, `name=company:lead`, `name=company:operator` or
 /// `name=company:auditor`, with a `;` between two.
 const groups_name = "KUMONREN_SCIM_GROUPS"
+
+/// Names of groups with a `;` between two. Without it the directory admits
+/// everybody whom it holds.
+const allowed_name = "KUMONREN_SCIM_ALLOWED_GROUPS"
 
 const token_minimum = 32
 
@@ -38,10 +43,25 @@ pub fn read(
   use scim <- result.map(directory(get, company, secrets))
   case company, scim {
     Some(company), Some(scim) -> #(
-      Some(company.Company(..company, scim: Some(scim))),
+      Some(
+        company.Company(..company, door: door(company, scim), scim: Some(scim)),
+      ),
       [scim.token, ..list.append(option.values([scim.other]), secrets)],
     )
     _, _ -> #(company, secrets)
+  }
+}
+
+/// With a list of groups, somebody who signs in waits until the directory names
+/// them in one of those, whatever the admission says.
+fn door(company: Company, scim: Scim) -> people.Door {
+  case company.door {
+    people.Everybody(first_administrator:) ->
+      case scim.allowed {
+        [] -> company.door
+        [_, ..] -> people.ApprovedOnly(first_administrator:)
+      }
+    people.ApprovedOnly(..) -> company.door
   }
 }
 
@@ -57,11 +77,13 @@ fn directory(
     }
   }
   case get(token_name) {
-    None ->
-      case option.values(list.map([other_name, claim_name, groups_name], get)) {
+    None -> {
+      let others = [other_name, claim_name, groups_name, allowed_name]
+      case option.values(list.map(others, get)) {
         [] -> Ok(None)
         [_, ..] -> Error(Missing(token_name))
       }
+    }
     Some(token) -> {
       use company <- result.try(option.to_result(
         company,
@@ -78,6 +100,7 @@ fn directory(
       )
       let claim = get(claim_name) |> option.unwrap("sub")
       use <- bool.guard(string.contains(claim, " "), Error(Invalid(claim_name)))
+      use allowed <- result.try(allowed(get(allowed_name)))
       use groups <- result.map(
         groups(get(groups_name) |> option.unwrap(""))
         |> result.replace_error(Invalid(groups_name)),
@@ -88,6 +111,7 @@ fn directory(
         issuer: company.settings.issuer,
         claim:,
         groups:,
+        allowed:,
       ))
     }
   }
@@ -103,6 +127,23 @@ pub fn token_for(scim: Scim, request: Request) -> String {
         False -> scim.token
       }
     None -> scim.token
+  }
+}
+
+/// A list that names no group would shut out everybody or let everybody in:
+/// neither is meant.
+fn allowed(setting: Option(String)) -> Result(List(String), Problem) {
+  case setting {
+    None -> Ok([])
+    Some(text) ->
+      case
+        string.split(text, ";")
+        |> list.map(fn(name) { string.lowercase(string.trim(name)) })
+        |> list.filter(fn(name) { name != "" })
+      {
+        [] -> Error(Invalid(allowed_name))
+        names -> Ok(names)
+      }
   }
 }
 

@@ -13518,6 +13518,311 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/model-providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The providers of models that administrators keep here. No key comes out. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The providers, by name. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description The installation has the model gateway, which kinds other than openai and every cloud role need. */
+                            gateway: boolean;
+                            /** @description The hub can keep a key. */
+                            vault: boolean;
+                            /** @description The models of the configuration, which do not change here. */
+                            configured: string[];
+                            providers: components["schemas"]["ModelProvider"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden: the caller is not an administrator. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/model-providers/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Add a provider, or change the revision that was read. Its models can be chosen from the next request on. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description The name of the provider. It stands before the names of its models, as in work/claude-x, and does not change. */
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ModelProviderChange"];
+                };
+            };
+            responses: {
+                /** @description Stored. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            revision: number;
+                        };
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden: the caller is not an administrator. invalid_form_key: with the session cookie, a wrong form key. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden" | "invalid_form_key";
+                        };
+                    };
+                };
+                /** @description provider_changed: somebody else added, changed or removed it. no_model_gateway: only the model gateway can reach this kind, and the installation has none. key_closed: the hub has no secret that opens the key. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "provider_changed" | "no_model_gateway" | "key_closed";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body: the JSON does not have the expected shape; invalid: the named setting. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body";
+                        } | {
+                            /** @enum {string} */
+                            error: "invalid";
+                            field: string;
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        post?: never;
+        /** Remove a provider with its key. Work with its models ends as with any model that is no longer offered. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description The name of the provider. It stands before the names of its models, as in work/claude-x, and does not change. */
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Gone. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden: the caller is not an administrator. invalid_form_key: with the session cookie, a wrong form key. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden" | "invalid_form_key";
+                        };
+                    };
+                };
+                /** @description unknown_provider */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_provider";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/model-providers/{name}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask the first model of the body for one short answer. Nothing is stored or counted, but the provider may charge for it. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description The name of the provider. It stands before the names of its models, as in work/claude-x, and does not change. */
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ModelProviderChange"];
+                };
+            };
+            responses: {
+                /** @description Whether the model answered; if not, why. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {boolean} */
+                            ok: true;
+                        } | {
+                            /** @enum {boolean} */
+                            ok: false;
+                            /** @enum {string} */
+                            category: "unreachable" | "unauthorized" | "model_not_found" | "bad_answer" | "timeout";
+                            detail?: string;
+                        };
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden: the caller is not an administrator. invalid_form_key: with the session cookie, a wrong form key. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden" | "invalid_form_key";
+                        };
+                    };
+                };
+                /** @description no_model_gateway: only the model gateway can reach this kind, and the installation has none. key_closed: the hub has no secret that opens the key. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_model_gateway" | "key_closed";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body: the JSON does not have the expected shape; invalid: the named setting. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body";
+                        } | {
+                            /** @enum {string} */
+                            error: "invalid";
+                            field: string;
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/triggers": {
         parameters: {
             query?: never;
@@ -18657,6 +18962,118 @@ export interface components {
             mark: components["schemas"]["TeamMark"];
             /** @description True only for a lead of this team. */
             may_edit: boolean;
+        };
+        ModelProviderModel: {
+            /** @description As the provider calls it. */
+            name: string;
+            /** @description As people choose it. */
+            shown_as: string;
+            /** @description The context of the model with its answer. */
+            context_tokens: number | null;
+            /** @description The longest answer. */
+            max_output_tokens: number | null;
+            /** @description Microdollars per million tokens. */
+            input_price: number | null;
+            /** @description Microdollars per million tokens. */
+            output_price: number | null;
+            /** @description Of input that the provider reads from its cache; the input price without it. */
+            cached_input_price: number | null;
+            /** @description Of input that it writes there; the input price without it. */
+            cache_write_price: number | null;
+            /** @description The most tokens of one image. Without it the model sees none. */
+            image_tokens: number | null;
+            /** @description 180 without it. */
+            timeout_seconds: number | null;
+            /** @description What a turn may cost, 2000000 without it. */
+            turn_limit_micro: number | null;
+            /** @description Requests of a turn, 40 without it. */
+            turn_request_limit: number | null;
+            /**
+             * @description guided without it.
+             * @enum {string}
+             */
+            profile: "guided" | "free";
+            /**
+             * @description cache_control marks what the provider should keep; both cache prices are then needed.
+             * @enum {string}
+             */
+            prompt_cache: "" | "cache_control";
+            /** @description A word that the model takes, empty for what it does by itself. */
+            reasoning_effort: string;
+        };
+        ModelProvider: {
+            name: string;
+            /** @enum {string} */
+            kind: "openai" | "anthropic" | "gemini" | "bedrock" | "azure" | "vertex";
+            /** @description Of openai and azure. */
+            address: string;
+            /** @description Of bedrock and vertex. */
+            region: string;
+            /** @description Of vertex. */
+            project: string;
+            /** @description Null: a key signs in. A role of a cloud account otherwise: empty for the identity that the model gateway runs with, or for bedrock the ARN of a role to take on. */
+            role: string | null;
+            models: components["schemas"]["ModelProviderModel"][];
+            revision: number;
+            /**
+             * @description Whether its models can be chosen now, and why not.
+             * @enum {string}
+             */
+            state: "ready" | "no_gateway" | "key_closed" | "invalid";
+            /** @description The setting that is invalid. */
+            field: string | null;
+        };
+        ModelProviderChange: {
+            /** @enum {string} */
+            kind: "openai" | "anthropic" | "gemini" | "bedrock" | "azure" | "vertex";
+            /** @description Of openai and azure. */
+            address?: string;
+            /** @description Of bedrock and vertex. */
+            region?: string;
+            /** @description Of vertex. */
+            project?: string;
+            /** @description Null: a key signs in. A role of a cloud account otherwise: empty for the identity that the model gateway runs with, or for bedrock the ARN of a role to take on. */
+            role: string | null;
+            /** @description Without it the stored key stays, for the same kind and address alone. */
+            key?: string | null;
+            models: {
+                /** @description As the provider calls it. */
+                name: string;
+                /** @description The context of the model with its answer. */
+                context_tokens: number;
+                /** @description The longest answer. */
+                max_output_tokens: number;
+                /** @description Microdollars per million tokens. */
+                input_price: number;
+                /** @description Microdollars per million tokens. */
+                output_price: number;
+                /** @description Of input that the provider reads from its cache; the input price without it. */
+                cached_input_price?: number | null;
+                /** @description Of input that it writes there; the input price without it. */
+                cache_write_price?: number | null;
+                /** @description The most tokens of one image. Without it the model sees none. */
+                image_tokens?: number | null;
+                /** @description 180 without it. */
+                timeout_seconds?: number | null;
+                /** @description What a turn may cost, 2000000 without it. */
+                turn_limit_micro?: number | null;
+                /** @description Requests of a turn, 40 without it. */
+                turn_request_limit?: number | null;
+                /**
+                 * @description guided without it.
+                 * @enum {string|null}
+                 */
+                profile?: "guided" | "free" | null;
+                /**
+                 * @description cache_control marks what the provider should keep; both cache prices are then needed.
+                 * @enum {string|null}
+                 */
+                prompt_cache?: "" | "cache_control" | null;
+                /** @description A word that the model takes, empty for what it does by itself. */
+                reasoning_effort?: string | null;
+            }[];
+            /** @description The revision that was read, null for a new provider. */
+            revision: number | null;
         };
         SignIn: {
             address: string;

@@ -37,12 +37,13 @@ pub fn run(
   turn: Turn,
   launcher: Launcher,
   door: commands.Commands,
+  prefix: String,
 ) -> Scripted {
   case turn.script {
     None -> NoScript
     Some(script) -> {
       keep(turn, launcher, door)
-      said(command(script, launcher, door))
+      said(command(script, launcher, door, prefix))
     }
   }
 }
@@ -52,16 +53,18 @@ pub fn check(
   turn: Turn,
   launcher: Launcher,
   door: commands.Commands,
+  prefix: String,
 ) -> Option(Checked) {
   use check <- option.then(turn.check)
   keep(turn, launcher, door)
-  command(check, launcher, door)
+  command(check, launcher, door, prefix)
 }
 
 /// Both commands may change files, also before any tool of the model has.
 fn keep(turn: Turn, launcher: Launcher, door: commands.Commands) -> Nil {
-  use command, seconds <- checkpoint.of_turn(turn)
-  sandbox.run(launcher, door, command, seconds)
+  checkpoint.of_turn(turn, fn(command, seconds) {
+    sandbox.run(launcher, door, command, seconds)
+  })
 }
 
 fn said(ran: Option(Checked)) -> Scripted {
@@ -88,10 +91,13 @@ fn command(
   check: Check,
   launcher: Launcher,
   door: commands.Commands,
+  prefix: String,
 ) -> Option(Checked) {
   // Foreground bash reports the remote status as text, not an exit code.
   use <- bool.guard(string.starts_with(check.command, "kumonren-get "), None)
-  case sandbox.run(launcher, door, check.command, check.timeout_seconds) {
+  case
+    sandbox.run(launcher, door, prefix <> check.command, check.timeout_seconds)
+  {
     Error(_) -> None
     Ok(output) -> {
       let exit_code = case

@@ -26,6 +26,7 @@ const claimed =
     script: None,
     own_instructions: "",
     delegation: None,
+    worktree: None,
   )
 
 fn hub(answer: fake_hub.Reply) -> fake_hub.Hub {

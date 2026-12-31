@@ -1,5 +1,6 @@
 //// Kumonren as an MCP server, with a key of a program.
 
+import audit
 import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/http.{Delete, Get, Post, Put}
@@ -258,6 +259,25 @@ pub fn a_key_that_ends_while_waiting_reads_nothing_test() -> Nil {
   process.spawn(fn() {
     process.sleep(300)
     key_support.revoke(context, key)
+  })
+  assert wait(context, key.secret, "orders", 2)
+    == #(True, "{\"error\":\"unauthorized\"}")
+  support.drain(context)
+}
+
+pub fn a_key_of_a_person_set_aside_while_waiting_reads_nothing_test() -> Nil {
+  use context, person <- with_ann
+  let key = key_support.key(context, person.id)
+  let assert #(False, _) =
+    send(context, key.secret, "orders", support.fresh("q"))
+  process.spawn(fn() {
+    process.sleep(300)
+    let assert Ok(Nil) =
+      people.set_aside(
+        context.people,
+        person_id: person.id,
+        by: audit.Installation,
+      )
   })
   assert wait(context, key.secret, "orders", 2)
     == #(True, "{\"error\":\"unauthorized\"}")

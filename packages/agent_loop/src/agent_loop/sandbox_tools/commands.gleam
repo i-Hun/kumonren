@@ -123,19 +123,23 @@ pub fn command(request: Request, bytes bytes: Int) -> String {
         int.to_string(string.code_unit_size(old)),
       ])
     domain.Bash(command:, ..) -> command
-    domain.Start(command:) ->
-      with_arguments(processes.script(processes.Begin), [
-        command,
-        int.to_string(processes.running_limit),
-        int.to_string(processes.segment_bytes),
-        processes.supervisor_script(),
-      ])
+    domain.Start(command:) -> start(command, "")
     domain.Processes -> processes.script(processes.List)
     domain.Output(id:) -> on_process(processes.Read, id, [])
     domain.Kill(id:) -> on_process(processes.Stop, id, [])
     domain.Await(id:, seconds:) ->
       on_process(processes.Wait, id, [int.to_string(seconds)])
   }
+}
+
+pub fn start(command: String, prefix: String) -> String {
+  with_arguments(processes.script(processes.Begin), [
+    command,
+    int.to_string(processes.running_limit),
+    int.to_string(processes.segment_bytes),
+    processes.supervisor_script(),
+    prefix,
+  ])
 }
 
 /// For the reading after a wait.

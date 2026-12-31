@@ -48,6 +48,9 @@ pub type Scim {
     claim: String,
     /// The role that a group gives, by the name of the group in lower case.
     groups: List(#(String, rights.Grant)),
+    /// The names, in lower case, of the groups whose members may work here.
+    /// Empty: everybody whom the directory holds.
+    allowed: List(String),
   )
 }
 

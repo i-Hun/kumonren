@@ -34,6 +34,7 @@ import hub/openapi_mcp_server_calls
 import hub/openapi_memory_calls
 import hub/openapi_people_calls
 import hub/openapi_personal_calls
+import hub/openapi_provider_calls
 import hub/openapi_question_calls
 import hub/openapi_sandbox_calls
 import hub/openapi_setup_calls
@@ -317,6 +318,8 @@ fn other_operation(of: Operation) -> Nil {
     Get, "/api/v1/turns/{turn_id}/events" -> openapi_event_calls.read_events(of)
     _, "/api/v1/mcp-servers" <> _ | _, "/api/v1/mcp-server-drafts" <> _ ->
       openapi_mcp_server_calls.server_operation(of)
+    _, "/api/v1/model-providers" <> _ ->
+      openapi_provider_calls.provider_operation(of)
     _, path -> panic as { "no calls test for " <> path }
   }
 }

@@ -74,7 +74,7 @@ exec(compile(_source, 'script.py', 'exec'),
 /// The session leader and Python share the live lock. Only the leader clears
 /// processes in its own session; no PID comes from the mailbox. The pipe is
 /// drained even after the output file reaches its cap.
-pub const supervisor =
+pub fn supervisor(prefix: String) -> String {
   "root=$1
 seconds=$2
 cap=$3
@@ -88,7 +88,7 @@ mkfifo stream || exit 1
 reader=$!
 (
   cd -- \"$root\" || exit 1
-  exec env PYTHONHASHSEED=0 python3 /proc/self/fd/8/run.py \"$seconds\" \"$$\"
+  " <> prefix <> "exec env PYTHONHASHSEED=0 python3 /proc/self/fd/8/run.py \"$seconds\" \"$$\"
 ) > stream 2>&1 &
 worker=$!
 
@@ -137,3 +137,4 @@ wait \"$reader\" 2>/dev/null
 [ ! -e cancel ] && [ ! -L cancel ] || exit 0
 printf '%s' \"$code\" > exit.tmp && mv -fT -- exit.tmp exit
 "
+}

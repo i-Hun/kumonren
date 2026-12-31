@@ -14,7 +14,12 @@ import hub/shared_grant
 
 /// What one batch of the journal keeps for a replay.
 pub type Input {
-  Opening(model: String, reports: List(String), config: agent_loop.TurnConfig)
+  Opening(
+    model: String,
+    reports: List(String),
+    config: agent_loop.TurnConfig,
+    worktree: Bool,
+  )
   Completion(number: Int, maximum: Int, finish: agent_loop.Finish)
   Reports(List(Report))
   Record
@@ -45,8 +50,9 @@ pub fn metadata(
     False -> reports
   }
   case input {
-    Opening(saved, names, _) if saved != model || names != expected_reports ->
-      decode.failure(None, "the claimed turn")
+    Opening(model: saved, reports: names, ..)
+      if saved != model || names != expected_reports
+    -> decode.failure(None, "the claimed turn")
     Opening(..) -> encoded(shared)
     Completion(..) | Reports(_) | Record -> encoded(False)
   }
@@ -129,6 +135,7 @@ fn opening(purpose: Purpose) -> Decoder(Input) {
   use request_limit <- decode.field("request_limit", decode.int)
   use context_window <- decode.field("context_window", decode.int)
   use max_output_tokens <- decode.field("max_output_tokens", decode.int)
+  use worktree <- decode.optional_field("worktree", False, decode.bool)
   let catalog_valid = case profile, reports {
     profile, [] if profile == shared_grant.agent ->
       shared_catalog(purpose, tools)
@@ -144,6 +151,11 @@ fn opening(purpose: Purpose) -> Decoder(Input) {
     && context_window >= 0
     && max_output_tokens >= 0
     && catalog_valid
+    && { !worktree || profile == "personal" }
+  let fields = case worktree {
+    True -> 9
+    False -> 8
+  }
   case valid {
     True -> {
       let config =
@@ -153,9 +165,9 @@ fn opening(purpose: Purpose) -> Decoder(Input) {
           context_window:,
           max_output_tokens:,
         )
-      let value = Opening(model, reports, config)
+      let value = Opening(model, reports, config, worktree)
       case agent_loop.needs_tool_search(tools) {
-        False -> exact(8, value)
+        False -> exact(fields, value)
         True -> {
           use version <- decode.optional_field(
             "tool_search",
@@ -163,11 +175,11 @@ fn opening(purpose: Purpose) -> Decoder(Input) {
             decode.map(decode.string, Some),
           )
           case version, purpose {
-            None, StoredFacts -> exact(8, value)
+            None, StoredFacts -> exact(fields, value)
             Some("v1"), StoredFacts
             | Some("v1"), Replayable
             | Some("v1"), Claimed(..)
-            -> exact(9, value)
+            -> exact(fields + 1, value)
             None, Replayable
             | None, Claimed(..)
             | Some(_), StoredFacts

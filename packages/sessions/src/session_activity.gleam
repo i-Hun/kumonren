@@ -130,6 +130,9 @@ pub fn latest_input(
   }
 }
 
+/// A matching first-party opening without attachments, never a correction.
+pub const personal_opening = postgres.personal_opening
+
 /// Mark the input only when its receipt was newly written, in the same
 /// transaction holding the session lock and before committing the opening.
 pub fn mark_personal_chat(

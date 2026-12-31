@@ -104,6 +104,16 @@ pub fn users(store: Store, search: Search) -> Result(List(User), Refusal) {
   |> result.map_error(database_refused)
 }
 
+/// The one of those that the directory has now who signs in as `subject`.
+pub fn signing_in(
+  store: Store,
+  subject subject: String,
+) -> Result(Option(User), Refusal) {
+  adapter.by_subject(store.transaction, subject)
+  |> result.map(option.map(_, user_of))
+  |> result.map_error(database_refused)
+}
+
 pub fn user(store: Store, id id: String) -> Result(User, Refusal) {
   use found <- result.try(users(store, Search(..everything, id:)))
   case found {

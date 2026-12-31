@@ -10,8 +10,8 @@ import gleam/otp/supervision
 import gleam/result
 import hub/context.{type Context, Context}
 import hub/erase
-import hub/guard
 import hub/private_input
+import hub/web_providers
 import hub/wiki_extract
 import hub/wiki_model
 import hub/wiki_route
@@ -34,7 +34,8 @@ pub fn supervised(context: Context) -> supervision.ChildSpecification(Nil) {
       actor.initialised(tick) |> Ok
     })
     |> actor.on_message(fn(tick, _) {
-      guard.run("personal wiki collection interrupted", fn() {
+      let name = "personal wiki collection interrupted"
+      web_providers.pass(context, name, fn(context) {
         case pass(context) {
           Ok(_) -> Nil
           Error(_) -> wisp.log_warning("personal wiki collection unavailable")

@@ -76,11 +76,16 @@ fn quoted(path: String) -> String {
 
 /// The note on a new message of a turn with a sandbox. Only the home that is
 /// kept between turns has guidance files; a sandbox that never ran has none.
-pub fn read(turn: Turn, launcher: Launcher, door: Commands) -> Option(String) {
+pub fn read(
+  turn: Turn,
+  launcher: Launcher,
+  door: Commands,
+  prefix: String,
+) -> Option(String) {
   let run = fn(command) {
-    printed(sandbox.run(launcher, door, command, read_seconds))
+    printed(sandbox.run(launcher, door, prefix <> command, read_seconds))
   }
-  note(turn.question, guidance(turn, launcher, door), Some(run))
+  note(turn.question, guidance(turn, launcher, door, prefix), Some(run))
 }
 
 fn printed(
@@ -115,11 +120,16 @@ pub fn messages(
 
 /// A sandbox that is stopped starts for this; one that never ran has no files
 /// and is not created for it.
-fn guidance(turn: Turn, launcher: Launcher, door: Commands) -> String {
+fn guidance(
+  turn: Turn,
+  launcher: Launcher,
+  door: Commands,
+  prefix: String,
+) -> String {
   case turn.sandbox {
     Some(hub_client.Sandbox(home: hub_client.Kept, ..)) -> {
       let outcome =
-        sandbox.look(launcher, door, guidance_command(), read_seconds)
+        sandbox.look(launcher, door, prefix <> guidance_command(), read_seconds)
       printed(outcome) |> result.map(string.trim) |> result.unwrap("")
     }
     Some(hub_client.Sandbox(home: hub_client.OneTurn, ..))

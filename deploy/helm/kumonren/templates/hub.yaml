@@ -151,6 +151,8 @@ spec:
             {{- end }}
             {{- if (.Values.modelGateway).enabled }}
             - {name: KUMONREN_MODEL_URL, value: "http://{{ .Release.Name }}-models:4000/v1"}
+            # For the providers that an administrator adds in the web interface.
+            - {name: KUMONREN_MODEL_GATEWAY_URL, value: "http://{{ .Release.Name }}-models:4000/v1"}
             {{- else }}
             - name: KUMONREN_MODEL_URL
               valueFrom:
@@ -230,7 +232,7 @@ spec:
               valueFrom:
                 secretKeyRef: {name: {{ $.Values.secret | quote }}, key: {{ . }}, optional: true}
             {{- end }}
-            {{- range list "KUMONREN_SCIM_TOKEN" "KUMONREN_SCIM_TOKEN_OTHER" "KUMONREN_SCIM_CLAIM" "KUMONREN_SCIM_GROUPS" }}
+            {{- range list "KUMONREN_SCIM_TOKEN" "KUMONREN_SCIM_TOKEN_OTHER" "KUMONREN_SCIM_CLAIM" "KUMONREN_SCIM_GROUPS" "KUMONREN_SCIM_ALLOWED_GROUPS" }}
             - name: {{ . }}
               valueFrom:
                 secretKeyRef: {name: {{ $.Values.secret | quote }}, key: {{ . }}, optional: true}
@@ -250,15 +252,16 @@ spec:
             - {name: KUMONREN_REPORT_A, value: {{ printf "/reports/%s" (index .Values.hub.reportKeys 0) | quote }}}
             - {name: KUMONREN_REPORT_B, value: {{ printf "/reports/%s" (index .Values.hub.reportKeys 1) | quote }}}
             {{- end }}
-            {{- if (.Values.mcp).enabled }}
-            - {name: KUMONREN_MCP_CERTIFICATES, value: /certificates}
+            # Seals the keys of MCP servers and of model providers.
             - name: KUMONREN_MCP_SECRET
               valueFrom:
-                secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMONREN_MCP_SECRET}
+                secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMONREN_MCP_SECRET, optional: {{ not (.Values.mcp).enabled }}}
             # Only while the secret is being changed.
             - name: KUMONREN_MCP_SECRET_PREVIOUS
               valueFrom:
                 secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMONREN_MCP_SECRET_PREVIOUS, optional: true}
+            {{- if (.Values.mcp).enabled }}
+            - {name: KUMONREN_MCP_CERTIFICATES, value: /certificates}
             - {name: KUMONREN_MCP_GATEWAY_CONFIG, value: /gateway/config.json}
             - {name: KUMONREN_MCP_HOST, value: localhost}
             - {name: KUMONREN_MCP_GATEWAY_URL, value: "http://127.0.0.1:3000"}

@@ -28,6 +28,7 @@ import engine/skills
 import engine/task_change
 import engine/task_checkout
 import engine/tools
+import engine/worktree_scope
 import gleam/dict.{type Dict}
 import gleam/json
 import gleam/list
@@ -41,13 +42,16 @@ pub fn assignment(
   turn: Turn,
   launcher: Launcher,
   door: Commands,
+  scope: worktree_scope.Scope,
 ) -> Assignment {
+  let prefix = worktree_scope.prefix(scope)
   let run = fn(command: String, seconds: Int) -> Result(
     SandboxOutput,
     SandboxFailure,
   ) {
     sandbox.run(launcher, door, command, seconds)
   }
+  let user_files = fn(command, seconds) { run(prefix <> command, seconds) }
   let Guidance(prompt:, tools: offered) = guidance.with_sandbox(turn)
   let loaded = plugins.load(turn, launcher, door)
   // These make calls of their own, which no hook would see.
@@ -64,22 +68,25 @@ pub fn assignment(
     answering(
       send,
       turn,
-      Guidance(prompt: prompt <> plugins.notice(loaded), tools:),
+      Guidance(
+        prompt: prompt <> worktree_scope.notice(scope) <> plugins.notice(loaded),
+        tools:,
+      ),
       execute: fn(call) {
         use <- plugins.run_or(loaded, run, call, before: fn() {
           checkpoint.of_turn(turn, run)
         })
         use <- checkpoint.before(turn, run, call)
-        use <- call_files.run_or(send, turn, run, call)
-        use <- script_calls.run_or(send, turn, launcher, door, call)
-        use <- images.run_or(send, turn, run, call)
-        use <- files.run_or(send, turn, run, call)
+        use <- call_files.run_or(send, turn, user_files, call)
+        use <- script_calls.run_or(send, turn, launcher, door, prefix, call)
+        use <- images.run_or(send, turn, user_files, call)
+        use <- files.run_or(send, turn, user_files, call)
         use <- task_change.run_or(send, turn, call)
         use <- task_checkout.run_or(send, turn, run, call)
-        use <- keyed_bash.run_or(launcher, door, call)
+        use <- keyed_bash.run_or(launcher, door, prefix, call)
         // A process outlives its call, so it stays open for a stop to end.
         let _ = agent_loop.starts_process(call) && commands.enter(door)
-        agent_loop.run_sandbox_tool(run, call)
+        agent_loop.run_sandbox_tool_in(run, call, prefix)
       },
       journal_read: fn(entries) {
         let open = unfinished(entries, plugins.names(loaded))
