@@ -48,11 +48,14 @@ fn target(
     ["CONNECT", authority, "HTTP/1." <> _] ->
       case string.split(authority, ":") {
         [host, port] if host != "" ->
-          case named(host) == unreadable, port_of(port) {
-            True, _ -> Error(NotATunnel(unreadable))
-            False, Ok(443) -> Ok(#(string.lowercase(host), rest))
-            False, Ok(_) -> Ok(#(string.lowercase(host) <> ":" <> port, rest))
-            False, Error(NoPort) -> Error(NotATunnel(named(host)))
+          case named(host) == unreadable {
+            True -> Error(NotATunnel(unreadable))
+            False ->
+              case port_of(port) {
+                Ok(443) -> Ok(#(string.lowercase(host), rest))
+                Ok(_) -> Ok(#(string.lowercase(host) <> ":" <> port, rest))
+                Error(NoPort) -> Error(NotATunnel(named(host)))
+              }
           }
         _ -> Error(NotATunnel(unreadable))
       }
