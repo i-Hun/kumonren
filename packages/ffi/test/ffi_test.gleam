@@ -3,6 +3,7 @@ import ffi/aes
 import ffi/application
 import ffi/ed25519
 import ffi/memory
+import ffi/oidc_options
 import ffi/tls_peer
 import gleam/bit_array
 import gleam/dynamic
@@ -10,6 +11,7 @@ import gleam/erlang/atom
 import gleam/erlang/process
 import gleam/int
 import gleam/list
+import gleam/result
 import gleeunit
 
 pub fn main() -> Nil {
@@ -104,6 +106,7 @@ pub fn no_provider_is_a_typed_failure_test() -> Nil {
       "client",
       "secret",
       "https://hub.example/auth/callback",
+      "https://127.0.0.1:1",
       1000,
       fn(code) { "refused " <> code },
       fn(detail) { "untrusted " <> detail },
@@ -191,4 +194,26 @@ pub fn a_connect_that_gets_no_answer_is_not_a_connection_test() -> Nil {
   let _ = post()
   let _ = post()
   assert post() == Error(ffi.HttpUnreachable)
+}
+
+/// The settings of a provider name where its keys and tokens are.
+pub fn an_issuer_with_https_may_not_name_an_address_without_test() -> Nil {
+  let assert Ok(_) = application.start(["inets"])
+  let send = fn(issuer, address) {
+    let target = dynamic.array([dynamic.string(address), dynamic.list([])])
+    let get = atom.create("get")
+    oidc_options.request(
+      get,
+      target,
+      [],
+      dynamic.list([]),
+      oidc_options.transport(issuer),
+    )
+  }
+  let refused = Error(atom.to_dynamic(atom.create("insecure_endpoint")))
+  assert send("https://idp.example.com", "http://127.0.0.1:1/keys") == refused
+  assert send("HTTPS://idp.example.com", "http://127.0.0.1:1/token") == refused
+  // Nobody answers there, which only a request that was sent can find out.
+  let unanswered = send("http://idp.example.com", "http://127.0.0.1:1/keys")
+  assert unanswered != refused && result.is_error(unanswered)
 }

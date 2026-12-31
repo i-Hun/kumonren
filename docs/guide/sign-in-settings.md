@@ -5,7 +5,7 @@ An administrator opens **Sign-in** in the menu (`/app/sign-in`). Company sign-in
 ## More providers
 
 1. Register a confidential OpenID Connect client at the provider, with the redirect URI that the page shows. All providers share it.
-2. Add the provider: a short name, its issuer (HTTPS), client ID and client secret, and the text of its button.
+2. Add the provider: a short name, its issuer (HTTPS), client ID and client secret, and the text of its button. The addresses that the issuer names for signing in, tokens and keys need HTTPS too, also for the provider of `KUMONREN_OIDC_ISSUER` when it uses HTTPS.
 3. Sign in with it in another browser before you tell people.
 
 The secret is sealed with `KUMONREN_MCP_SECRET`, which has to be set, and is not shown again. `server reseal` covers it when that secret changes.
