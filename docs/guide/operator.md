@@ -109,7 +109,7 @@ Set the company limit with `KUMONREN_AUTONOMY` (`hub.autonomy` in Helm): `revers
 
 ## Commands and files of agents
 
-Allow sandbox hosts with `SANDBOX_HOSTS` (`.env`) or `launcher.hosts` (chart). [Keyed requests](keyed-requests.md) require a grant. Check refusals:
+Allow [sandbox hosts](sandbox-hosts.md) with `SANDBOX_HOSTS` (`.env`) or `launcher.hosts` (chart). [Keyed requests](keyed-requests.md) require a grant. Check refusals:
 
 ```sh
 docker compose --project-directory deploy/compose logs launcher    # one computer
