@@ -1,9 +1,14 @@
 import ffi
 import ffi/aes
+import ffi/application
 import ffi/ed25519
 import ffi/memory
+import ffi/tls_peer
 import gleam/bit_array
+import gleam/dynamic
+import gleam/erlang/atom
 import gleam/erlang/process
+import gleam/int
 import gleam/list
 import gleeunit
 
@@ -166,4 +171,24 @@ pub fn garbage_is_given_back_test() -> Nil {
   let assert Ok(#(before, after)) = process.receive(answers, within: 5000)
   assert before > 100_000
   assert after < 10_000
+}
+
+pub fn a_connect_that_gets_no_answer_is_not_a_connection_test() -> Nil {
+  let assert Ok(Nil) = application.start(["ssl"])
+  // Nobody accepts, so the queue of the port is soon full and drops the rest.
+  let assert Ok(server) =
+    tls_peer.listen(0, [#(atom.create("backlog"), dynamic.int(0))])
+  let assert Ok(#(_, port)) = tls_peer.sockname(server)
+  let post = fn() {
+    ffi.http_post(
+      url: "http://127.0.0.1:" <> int.to_string(port) <> "/",
+      headers: [],
+      content_type: "application/json",
+      body: <<>>,
+      timeout_ms: 1500,
+    )
+  }
+  let _ = post()
+  let _ = post()
+  assert post() == Error(ffi.HttpUnreachable)
 }

@@ -47,7 +47,7 @@ pub fn text(
               request: None,
             ),
           )
-          |> result.replace_error(rest.Unstored)
+          |> result.replace_error(rest.Unkept)
         }),
       )
     }
