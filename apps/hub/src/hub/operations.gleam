@@ -5,6 +5,7 @@ import gleam/list
 import hub/account_api
 import hub/autonomy_waiting
 import hub/context.{type Context}
+import hub/sandbox_diagnostics_api
 import hub/setup/api as setup_api
 import hub/setup/status as setup_status
 import hub/setup/updates
@@ -28,5 +29,6 @@ pub fn all() -> List(
     setup_api.operations(),
     setup_status.operations(),
     updates.operations(),
+    sandbox_diagnostics_api.routes(),
   ])
 }

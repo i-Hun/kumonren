@@ -9,6 +9,7 @@ These guides describe the code in this checkout. Published releases may behave d
 - [Emergency account](emergency.md): get in when company sign-in does not work.
 - [Secrets in Vault or OpenBao](secrets.md): keep the keys of the installation in your secret store.
 - [Your ChatGPT plan](chatgpt-plan.md): use it instead of an API key, on your own computer.
+- [Files a command can touch](sandbox-files.md): how the sandboxes of Docker and Kubernetes differ.
 - [Web search](web-search.md): switch it on, with SearXNG or Exa.
 - [Browser](browser.md): test forms and take screenshots in the standard sandbox.
 - [Documents](documents.md): text of PDF, Word, Excel and PowerPoint files in the standard sandbox.
@@ -24,5 +25,6 @@ These guides describe the code in this checkout. Published releases may behave d
 - [Tool approvals](approvals.md): what a yes permits for a send, MCP call, list, plan or executor.
 - [Local projects](local-project.md): snapshot, rollback, send files and page requests, and opt into send hooks.
 - [Checkpoints](checkpoints.md): see what the agent changed in your files, and restore them.
+- [Sandbox state](sandbox-state.md): why a sandbox stopped or broke.
 - [Commands on your machine](machines.md): select a computer and decide whether commands need terminal confirmation.
 - [Release](release.md): publish a version, and rehearse it without publishing.

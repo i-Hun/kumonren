@@ -2707,6 +2707,33 @@
         }
       }
     },
+    "/api/v1/sandbox": {
+      "get": {
+        "summary": "How your own sandbox runs or ended, in fixed words, numbers and times. No output, command or message of anybody is in it. Each read is written in the action log.",
+        "responses": {
+          "200": {"description": "What the launcher tells.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SandboxDiagnostics"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"description": "no_sandbox: this hub has no sandboxes.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["no_sandbox"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/people/{id}/sandbox": {
+      "get": {
+        "summary": "For an administrator: the same about the sandbox of a person. Each read and refusal is written in the action log.",
+        "parameters": [{"$ref": "#/components/parameters/PersonId"}],
+        "responses": {
+          "200": {"description": "What the launcher tells.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SandboxDiagnostics"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"description": "forbidden", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["forbidden"]}}, "additionalProperties": false}}}},
+          "404": {"description": "unknown_person", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_person"]}}, "additionalProperties": false}}}},
+          "409": {"description": "no_sandbox: this hub has no sandboxes.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["no_sandbox"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/v1/sandbox-hosts": {
       "get": {"summary": "The company host list and installation-wide sandbox activity, for an administrator or an auditor.", "responses": {"200": {"description": "The list and runtime diagnostics.", "content": {"application/json": {"schema": {"type": "object", "required": ["hosts", "may_change", "runtime"], "properties": {"hosts": {"type": ["array", "null"], "items": {"type": "string"}, "description": "null without a list of its own."}, "may_change": {"type": "boolean", "description": "Whether the person is an administrator."}, "runtime": {"$ref": "#/components/schemas/SandboxRuntime"}}, "additionalProperties": false}}}}, "404": {"description": "unknown_team", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_team"]}}, "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}},
       "post": {
@@ -7047,6 +7074,9 @@
           "host": {"type": "string", "description": "The exact destination shown for this event."}
         }
       },
+      "SandboxDiagnostics": {"type": "object", "required": ["state", "recorded", "current", "previous"], "properties": {"state": {"type": "string", "enum": ["absent", "running", "changing", "stopped", "broken"]}, "recorded": {"type": "boolean", "description": "False where what runs the sandboxes keeps no such evidence."}, "current": {"oneOf": [{"$ref": "#/components/schemas/SandboxInstance"}, {"type": "null"}]}, "previous": {"oneOf": [{"$ref": "#/components/schemas/SandboxInstance"}, {"type": "null"}]}}, "additionalProperties": false},
+      "SandboxInstance": {"type": "object", "required": ["phase", "reason", "restarts", "container", "last_end"], "properties": {"phase": {"type": "string", "enum": ["Pending", "Running", "Succeeded", "Failed", "Unknown"]}, "reason": {"type": ["string", "null"], "enum": ["Completed", "ContainerCannotRun", "ContainerCreating", "CrashLoopBackOff", "CreateContainerConfigError", "CreateContainerError", "DeadlineExceeded", "Error", "ErrImagePull", "Evicted", "ImagePullBackOff", "InvalidImageName", "NodeLost", "OOMKilled", "OutOfcpu", "OutOfmemory", "PodInitializing", "Preempting", "RunContainerError", "Shutdown", "StartError", "Terminated", "UnexpectedAdmissionError", "Other", null]}, "restarts": {"type": ["integer", "null"], "description": "Null where it is not known."}, "container": {"type": "object", "required": ["state"], "properties": {"state": {"type": "string", "enum": ["unreported", "waiting", "running", "ended"]}, "reason": {"type": ["string", "null"], "enum": ["Completed", "ContainerCannotRun", "ContainerCreating", "CrashLoopBackOff", "CreateContainerConfigError", "CreateContainerError", "DeadlineExceeded", "Error", "ErrImagePull", "Evicted", "ImagePullBackOff", "InvalidImageName", "NodeLost", "OOMKilled", "OutOfcpu", "OutOfmemory", "PodInitializing", "Preempting", "RunContainerError", "Shutdown", "StartError", "Terminated", "UnexpectedAdmissionError", "Other", null]}, "started_at": {"type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"}, "end": {"$ref": "#/components/schemas/SandboxEnd"}}, "additionalProperties": false}, "last_end": {"oneOf": [{"$ref": "#/components/schemas/SandboxEnd"}, {"type": "null"}]}}, "additionalProperties": false},
+      "SandboxEnd": {"type": "object", "required": ["reason", "exit_code", "signal", "finished_at"], "properties": {"reason": {"type": ["string", "null"], "enum": ["Completed", "ContainerCannotRun", "ContainerCreating", "CrashLoopBackOff", "CreateContainerConfigError", "CreateContainerError", "DeadlineExceeded", "Error", "ErrImagePull", "Evicted", "ImagePullBackOff", "InvalidImageName", "NodeLost", "OOMKilled", "OutOfcpu", "OutOfmemory", "PodInitializing", "Preempting", "RunContainerError", "Shutdown", "StartError", "Terminated", "UnexpectedAdmissionError", "Other", null]}, "exit_code": {"type": ["integer", "null"], "description": "Null where it is not known."}, "signal": {"type": ["integer", "null"]}, "finished_at": {"type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"}}, "additionalProperties": false},
       "SandboxRuntime": {
         "type": "object", "required": ["launcher", "images", "sizes", "events"], "additionalProperties": false,
         "properties": {

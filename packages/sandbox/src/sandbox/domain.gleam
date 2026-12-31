@@ -6,6 +6,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import sandbox/words.{type Instance}
 
 const name_limit = 40
 
@@ -302,4 +303,19 @@ pub fn fits(made: Option(Made), asked: Asked) -> Result(Nil, Misfit) {
 pub fn may_reach(ceiling: List(Host), allowed: Allowed, host: String) -> Bool {
   narrow(ceiling, allowed)
   |> list.any(fn(one) { host_name(one) == host })
+}
+
+/// What a driver tells of the running of a sandbox.
+pub type Evidence {
+  /// This driver keeps no such evidence.
+  NotRecorded
+  /// There is nothing to look at now.
+  NoInstance
+  /// `uid` tells one instance from another and is shown to nobody.
+  Seen(uid: String, instance: Instance)
+}
+
+/// The state and the evidence of one observation.
+pub type Look {
+  Look(state: State, evidence: Evidence)
 }

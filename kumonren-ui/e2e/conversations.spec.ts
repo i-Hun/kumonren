@@ -16,7 +16,8 @@ test('the list names conversations, renames them and lets them go', async ({ pag
   await begin(page, first)
   await expect(page.getByText(`You wrote: ${first}`)).toBeVisible()
   const address = page.url()
-  await page.getByRole('link', { name: 'New conversation' }).click()
+  // The choice of an agent may offer a link with the same words.
+  await page.getByRole('link', { name: 'New conversation', exact: true }).click()
   // Both pages have a box of the message: write only into the box of the new one.
   await expect(page.getByRole('heading', { name: 'What should the agent do?' })).toBeVisible()
   await write(page, second)
@@ -92,6 +93,8 @@ test.describe('a removal that the hub cannot do', () => {
         ? route.fulfill({ status: 503, json: { error: 'try_again' } })
         : route.fallback(),
     )
+    // A row that leaves the working group is drawn anew and closes its menu.
+    await expect(list(page).getByRole('heading')).toHaveCount(0)
     await choose(page, title, 'Remove from list')
     const dialog = page.getByRole('dialog')
     const remove = dialog.getByRole('button', { name: 'Remove' })
