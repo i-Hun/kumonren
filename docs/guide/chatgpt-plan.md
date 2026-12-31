@@ -12,7 +12,7 @@ You may, if you run Kumonren with Docker Compose on your own computer, are its o
 2. In `apps/cli`, run `gleam run -- chatgpt DIR`, where `DIR` is the full path of a directory for the tokens.
 3. Type `yes`, open the printed address in a browser on this computer and sign in.
 4. Keep the command running, because it renews the token.
-5. In `deploy/compose`, add the `chatgpt` entry that [model-list.example.yaml](../../deploy/compose/models/model-list.example.yaml) has commented out to `model-list.yaml`, and make `provider-keys.env`, which may be empty.
+5. In `deploy/compose`, add the `chatgpt` entry that [model-list.example.yaml](../../deploy/compose/models/model-list.example.yaml) has commented out to `model-list.yaml`, and make `provider-keys.env`, which may be empty, readable by you only (`chmod 600`).
 6. Set these lines in `deploy/compose/.env`, with what `id -u` and `id -g` print for `uid:gid`:
 
 ```sh
