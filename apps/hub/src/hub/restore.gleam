@@ -324,7 +324,7 @@ fn withdraw(
     |> result.map_error(PeopleNotReached),
   )
   use disabled <- result.try(disable(transaction, everybody, newer.disabled))
-  use #(agents, sources) <- result.try(
+  use redone <- result.try(
     rights_file.redo(transaction, newer, installation)
     |> result.map_error(MarksNotKept),
   )
@@ -349,10 +349,7 @@ fn withdraw(
       <> " shares taken back, "
       <> int.to_string(disabled)
       <> " people disabled, "
-      <> int.to_string(agents)
-      <> " agents quarantined again, "
-      <> int.to_string(sources)
-      <> " wiki withdrawals done again",
+      <> rights_file.redone(redone),
     protections,
   )
 }

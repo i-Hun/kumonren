@@ -30,6 +30,7 @@ pub type Authority {
     right: SessionRight,
     agent: Option(Agent),
     hosts: List(Option(List(String))),
+    agents: List(Address),
     depth: Int,
     root: String,
   )
@@ -171,13 +172,17 @@ fn walk(
     Some(version) -> live_agent(context, right, version) |> result.map(Some)
   })
   let hosts = option.then(agent, fn(agent) { agent.hosts })
+  let named =
+    option.then(written, written_agent.pinned_address)
+    |> option.map(list.wrap)
+    |> option.unwrap([])
   use part <- result.try(
     split_guard.bound(context, split, session, turn)
     |> result.replace_error(Unknown),
   )
   case part {
     None if ancestor && split != None -> Error(Denied)
-    None -> Ok(Authority(right, agent, [hosts], 0, turn))
+    None -> Ok(Authority(right, agent, [hosts], named, 0, turn))
     Some(split) -> {
       use live <- result.try(
         split_guard.may_work(context, split) |> result.replace_error(Unknown),
@@ -205,6 +210,7 @@ fn walk(
         effective,
         agent,
         [hosts, ..parent.hosts],
+        list.append(named, parent.agents),
         parent.depth + 1,
         parent.root,
       ))

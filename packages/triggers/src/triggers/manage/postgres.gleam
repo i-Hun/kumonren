@@ -26,6 +26,7 @@ pub type Stored {
     /// Present only on a managed cron, and unchanged by pauses or runs.
     definition_version: Option(Int),
     loop_status: Option(String),
+    destination: Option(String),
   )
 }
 
@@ -87,6 +88,7 @@ pub fn list(
       version -> Some(version)
     },
     loop_status: given(row.loop_status),
+    destination: given(row.destination),
   )
 }
 

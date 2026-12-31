@@ -15,6 +15,7 @@ import hub/context.{type Context}
 import hub/mattermost/home
 import hub/mattermost/log
 import hub/message_intake
+import hub/thread_admission
 import mattermost
 import pog
 import rights
@@ -42,6 +43,7 @@ pub type Run {
     name: String,
     team: Option(String),
     report: triggers.Report,
+    destination: Option(String),
   )
 }
 
@@ -143,10 +145,23 @@ fn start(
   sequence: Int,
   chats chats: List(context.Mattermost),
 ) -> Result(Option(triggers.Delivery), NotKept) {
-  case waiting.report == triggers.kept, chats {
-    True, _ -> Ok(None)
-    False, [] -> Ok(Some(triggers.Failed("no_chat")))
-    False, _ -> {
+  let post = prefix <> waiting.trigger_id <> "-" <> int.to_string(waiting.slot)
+  case waiting.report == triggers.kept, waiting.destination, chats {
+    True, _, _ -> Ok(None)
+    False, Some(destination), _ ->
+      thread_admission.queue(
+        transaction,
+        waiting,
+        destination,
+        post:,
+        session_id:,
+        sequence:,
+        chats:,
+      )
+      |> result.map(Some)
+      |> result.replace_error(NotKept)
+    False, None, [] -> Ok(Some(triggers.Failed("no_chat")))
+    False, None, _ -> {
       // The same chats, read and written within the admission.
       let chats =
         list.map(chats, fn(bot) {
@@ -163,7 +178,7 @@ fn start(
         Some(home.Home(bot:, account:, channel:)) ->
           mattermost.accepted(
             bot.store,
-            prefix <> waiting.trigger_id <> "-" <> int.to_string(waiting.slot),
+            post,
             channel,
             account,
             waiting.person_id,
@@ -273,6 +288,7 @@ pub fn of(
           name: found.name,
           team: found.team,
           report: found.report,
+          destination: found.destination,
         )
       })
     }
@@ -286,12 +302,20 @@ type NotARun {
 
 fn parts(post_id: String) -> Result(#(String, Int), NotARun) {
   case string.split(post_id, "-") {
-    ["run", trigger_id, slot] ->
-      int.parse(slot)
-      |> result.map(fn(slot) { #(trigger_id, slot) })
-      |> result.replace_error(NotARun)
+    ["run", trigger_id, slot] -> numbered(trigger_id, slot)
+    // A run started by hand has a number below zero.
+    ["run", trigger_id, "", slot] -> numbered(trigger_id, "-" <> slot)
     _ -> Error(NotARun)
   }
+}
+
+fn numbered(
+  trigger_id: String,
+  slot: String,
+) -> Result(#(String, Int), NotARun) {
+  int.parse(slot)
+  |> result.map(fn(slot) { #(trigger_id, slot) })
+  |> result.replace_error(NotARun)
 }
 
 /// Whether this answer of the run is not to be sent.

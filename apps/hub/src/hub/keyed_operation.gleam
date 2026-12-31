@@ -1,5 +1,6 @@
 //// Launcher callbacks for a granted request, and for resuming its approval.
 
+import agent_keys
 import audit
 import gleam/bool
 import gleam/dict.{type Dict}
@@ -7,7 +8,8 @@ import gleam/option.{None, Some}
 import gleam/result
 import hub/access
 import hub/agent_powers
-import hub/context.{type Context}
+import hub/context.{type Context, Context}
+import hub/keyed_body
 import hub/keyed_get.{type Failure, Denied, NeedsHuman, Unavailable}
 import hub/keyed_policy
 import hub/keyed_review.{type Scope, Scope}
@@ -30,10 +32,10 @@ pub fn start(
     get("host"),
     get("method"),
     get("path"),
-    keyed_get.body_of(dict.delete(fields, "call_id"))
+    keyed_body.of(dict.delete(fields, "call_id"))
   {
     Ok(key), Ok(host), Ok(method), Ok(path), Ok(body) -> {
-      use scope <- authorized(
+      use context, scope <- authorized(
         context,
         fields,
         operation,
@@ -100,7 +102,7 @@ pub fn target(
   case dict.get(fields, "call_id") {
     Error(Nil) -> reply.problem("invalid_body", 422)
     Ok(call_id) -> {
-      use scope <- authorized(context, fields, operation, call_id)
+      use context, scope <- authorized(context, fields, operation, call_id)
       case keyed_review.target(context, scope) {
         Ok(host) -> wisp.response(200) |> wisp.string_body(host)
         Error(reason) -> problem(reason)
@@ -116,7 +118,7 @@ pub fn resume(
 ) -> Response {
   case dict.get(fields, "call_id"), dict.get(fields, "host") {
     Ok(call_id), Ok(host) -> {
-      use scope <- authorized(context, fields, operation, call_id)
+      use context, scope <- authorized(context, fields, operation, call_id)
       case keyed_review.resume(context, scope, host) {
         Ok(answer) -> output(answer)
         Error(NeedsHuman) -> wisp.response(202)
@@ -133,7 +135,7 @@ fn authorized(
   fields: Dict(String, String),
   operation: String,
   call_id: String,
-  next: fn(Scope) -> Response,
+  next: fn(Context, Scope) -> Response,
 ) -> Response {
   let get = dict.get(fields, _)
   case get("turn_id"), get("token"), get("sandbox") {
@@ -159,7 +161,16 @@ fn authorized(
       case allowance.current(context, grant, right.team) {
         Error(allowance.Unknown) -> refuse()
         Ok(allowed) ->
-          next(Scope(grant, right, allowed.hosts, name, operation, call_id))
+          case agent_keys.of(context.database, allowed.agents) {
+            Error(_) -> refuse()
+            Ok(keys) -> {
+              let client = keyed_get.without(context.keyed_get, keys)
+              next(
+                Context(..context, keyed_get: client),
+                Scope(grant, right, allowed.hosts, name, operation, call_id),
+              )
+            }
+          }
       }
     }
     _, _, _ -> reply.problem("invalid_body", 422)

@@ -11,6 +11,7 @@ These guides describe the code in this checkout. Published releases may behave d
 - [Model providers](model-providers.md): add them in the web, with a key or a role of a cloud account.
 - [Your ChatGPT plan](chatgpt-plan.md): use it instead of an API key, on your own computer.
 - [Files a command can touch](sandbox-files.md): how the sandboxes of Docker and Kubernetes differ.
+- [Keyed requests](keyed-requests.md): let a command call an API with a token that the sandbox never holds.
 - [Speech, images and video](media-models.md): send them through the model gateway.
 - [Web search](web-search.md): switch it on, with SearXNG or Exa.
 - [Browser](browser.md): test forms and take screenshots in the standard sandbox.

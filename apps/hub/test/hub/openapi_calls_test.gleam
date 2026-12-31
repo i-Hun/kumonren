@@ -44,6 +44,7 @@ import hub/openapi_skill_sharing_calls
 import hub/openapi_speech_calls
 import hub/openapi_team_calls
 import hub/openapi_team_profile_calls
+import hub/openapi_thread_calls
 import hub/openapi_trigger_calls
 import hub/openapi_webhook_calls
 import hub/openapi_wiki_calls
@@ -217,6 +218,8 @@ fn walk(wanted: Area) -> Nil {
     TeamBoard | PersonalBoard ->
       case of.method, of.path {
         Get, "/api/v1/board" -> read_board(of)
+        _, "/api/v1/teams/{team}/board/{task}/thread" ->
+          openapi_thread_calls.thread_operation(of)
         _, _ -> openapi_board_calls.board_operation(of)
       }
     ModelPurposes -> openapi_board_calls.board_operation(of)
@@ -244,6 +247,8 @@ fn walk(wanted: Area) -> Nil {
 
 fn other_operation(of: Operation) -> Nil {
   case of.method, of.path {
+    _, "/api/v1/thread-destinations" <> _ ->
+      openapi_thread_calls.thread_operation(of)
     _, "/api/v1/autonomy" <> _ | _, "/api/v1/sessions/{name}/autonomy" ->
       openapi_autonomy_calls.autonomy_operation(of)
     _, "/api/v1/sandbox-hosts" | _, "/api/v1/teams/{team}/sandbox-hosts" ->
