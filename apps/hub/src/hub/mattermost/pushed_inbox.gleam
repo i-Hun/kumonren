@@ -3,7 +3,7 @@
 
 import gleam/bool
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/context.{type Context, type Mattermost}
 import hub/mattermost/log
@@ -17,13 +17,24 @@ pub fn read(
   bot: Mattermost,
   still_mine: fn() -> Bool,
 ) -> Nil {
-  case context.pushed_rooms {
+  case source(context, bot) {
     None -> Nil
     Some(source) -> {
       let _ = drain(context, bot, source, still_mine)
       Nil
     }
   }
+}
+
+/// The shared chats that this bot delivers, if it does.
+pub fn source(context: Context, bot: Mattermost) -> Option(Push) {
+  list.find(context.pushed_rooms, fn(push) {
+    case push {
+      rooms.Slack(..) -> bot.api.surface == mattermost.on_slack
+      rooms.Telegram -> bot.api.surface == mattermost.on_telegram
+    }
+  })
+  |> option.from_result
 }
 
 fn drain(

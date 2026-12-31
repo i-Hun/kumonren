@@ -94,18 +94,21 @@
 #     video in microdollars
 #   KUMONREN_MATTERMOST_URL, KUMONREN_MATTERMOST_TOKEN   optional, both or none:
 #     the https address of the company's Mattermost and the token of its bot
-#   KUMONREN_SLACK_APP_TOKEN, KUMONREN_SLACK_BOT_TOKEN   optional, both or none,
-#     and without Mattermost: the two tokens of the Slack app
-#   KUMONREN_TELEGRAM_TOKEN   optional, without Mattermost and Slack: the token
-#     of the Telegram bot
-#   KUMONREN_DISCORD_TOKEN   optional, without the other chats: the token of
-#     the bot of a Discord application
+#     Several chats work together, one bot of each kind. For approval buttons turn
+#     on interactivity in the Slack app; the server of Mattermost has to reach the
+#     hub (for an internal address add it to AllowedUntrustedInternalConnections)
+#     and shows buttons only with KUMONREN_PUBLIC_URL
+#   KUMONREN_SLACK_APP_TOKEN, KUMONREN_SLACK_BOT_TOKEN   optional, both or none:
+#     the two tokens of the Slack app
+#   KUMONREN_TELEGRAM_TOKEN   optional: the token of the Telegram bot
+#   KUMONREN_DISCORD_TOKEN   optional: the token of the bot
+#     of a Discord application
 #   KUMONREN_TEAMS_APP_ID, KUMONREN_TEAMS_APP_PASSWORD,
-#     KUMONREN_TEAMS_TENANT_ID   optional, without the other chats, all three:
+#     KUMONREN_TEAMS_TENANT_ID   optional, all three or none:
 #     the application of the bot of Teams.
 #     Microsoft has to reach the hub at /webhooks/teams over HTTPS.
 #   KUMONREN_WHATSAPP_TOKEN, _PHONE_ID, _APP_SECRET, _VERIFY_TOKEN   optional,
-#     all four or none, without another chat; KUMONREN_WHATSAPP_TEMPLATE an
+#     all four or none; KUMONREN_WHATSAPP_TEMPLATE an
 #     approved template as name:language. Meta calls /webhooks/whatsapp
 #   KUMONREN_WEBHOOK_HOSTS, KUMONREN_WEBHOOK_SECRET   optional: the hosts
 #     at which programs may hear of their turns. They need the second, one more such
@@ -472,5 +475,10 @@ launcher:
     tolerations: []
     imagePullSecrets: []
     imagePullPolicy: IfNotPresent
+    # A RuntimeClass of the cluster, such as one for gVisor or Kata. The admission
+    # policy allows only this one. Empty: the default runtime. A sandbox that runs
+    # keeps its runtime until it stops. If the class schedules, list its node
+    # selector and tolerations in the two settings above as well.
+    runtimeClassName: ""
     # Empty: the default class of the cluster.
     storageClass: ""

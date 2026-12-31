@@ -72,14 +72,15 @@ fn pass(
       },
     )
   let bot = Mattermost(store: hub.store, api:)
-  poller.pass(Context(..hub.context, mattermost: Some(bot)))
+  poller.pass(Context(..hub.context, chats: [bot]))
   mattermost_support.drain(seen)
 }
 
-fn id_of(file: mattermost.Upload) -> String {
+fn id_of(file: mattermost.Attachment) -> String {
   case file {
     mattermost.Stored(id:) -> id
     mattermost.Held(name:, ..) -> name
+    mattermost.Button(label:, ..) -> label
   }
 }
 

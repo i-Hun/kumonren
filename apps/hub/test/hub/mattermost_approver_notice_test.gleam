@@ -207,7 +207,7 @@ pub fn a_pass_that_lost_its_hold_sends_nothing_test() -> Nil {
     mattermost_support.with_mattermost(hub, [], [], fn(_, _) {
       panic as "sent without the hold"
     })
-  let assert Some(bot) = context.mattermost
+  let assert [bot] = context.chats
   approver_notice.tell(context, bot, fn() { False })
   let assert [_] = told(hub, ann)
   Nil

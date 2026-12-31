@@ -275,8 +275,8 @@ fn put_member(of: Operation, context: Context, admin: String) -> Nil {
 fn mattermost(of: Operation, context: Context, done: Int) -> Nil {
   let api = mattermost.http("https://chat.example", "token")
   let configured = fn(context: Context) {
-    let store = mattermost.postgres(context.database)
-    Context(..context, mattermost: Some(Mattermost(store, api)))
+    let store = mattermost.postgres(context.database, mattermost.on_mattermost)
+    Context(..context, chats: [Mattermost(store, api)])
   }
   let request = case of.method {
     Post -> call(Post, "mattermost/code")
@@ -311,7 +311,9 @@ fn shared_chats(of: Operation, context: Context, admin: String) -> Nil {
   }
   let room = support.fresh("room")
   let assert Ok(Nil) =
-    rooms.see(context.database, [rooms.Listed(room, "dev", False)])
+    rooms.see(context.database, mattermost.on_mattermost, [
+      rooms.Listed(room, "dev", False),
+    ])
   let send = fn(method, path, body) {
     simulate.request(method, "/api/v1/" <> path)
     |> simulate.header("authorization", "Bearer " <> support.access_token)
@@ -368,8 +370,8 @@ fn broken_bodies(good: Request) -> List(#(Int, Request)) {
 fn not_sent(of: Operation, context: Context) -> Nil {
   let api = mattermost.http("https://chat.example", "token")
   let configured = fn(context: Context) {
-    let store = mattermost.postgres(context.database)
-    Context(..context, mattermost: Some(Mattermost(store, api)))
+    let store = mattermost.postgres(context.database, mattermost.on_mattermost)
+    Context(..context, chats: [Mattermost(store, api)])
   }
   let request = call(Get, "mattermost")
   let browser = api_session_support.sign_in(context)

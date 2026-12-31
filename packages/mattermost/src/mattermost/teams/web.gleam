@@ -83,13 +83,15 @@ fn ask_keys(hosts: Hosts, name: String, now: Int) -> Result(String, Failure) {
 }
 
 /// Writes a text of the bot into a conversation, at the server that delivered
-/// its messages.
+/// its messages. A press of a button, a label and a text, is a message of the
+/// person with this text.
 pub fn send(
   hosts: Hosts,
   bot: Bot,
   service_url service_url: String,
   conversation conversation: String,
   message message: String,
+  buttons buttons: List(#(String, String)),
   now_ms now: Int,
 ) -> Result(Nil, Failure) {
   use <- bool.guard(!allowed(hosts, service_url), Error(rest.UnexpectedAddress))
@@ -104,11 +106,31 @@ pub fn send(
     #("text", json.string(message)),
     // The only format that Microsoft names as one with blocks of code.
     #("textFormat", json.string("extendedmarkdown")),
+    ..card(buttons)
   ])
   |> json.to_string
   |> bit_array.from_string
   |> rest.post(url, token, "application/json", _)
   |> result.replace(Nil)
+}
+
+fn card(buttons: List(#(String, String))) -> List(#(String, json.Json)) {
+  use <- bool.guard(buttons == [], [])
+  let actions =
+    json.array(buttons, fn(button) {
+      json.object([
+        #("type", json.string("messageBack")),
+        #("title", json.string(button.0)),
+        #("displayText", json.string(button.0)),
+        #("text", json.string(button.1)),
+      ])
+    })
+  let card =
+    json.object([
+      #("contentType", json.string("application/vnd.microsoft.card.hero")),
+      #("content", json.object([#("buttons", actions)])),
+    ])
+  [#("attachments", json.preprocessed_array([card]))]
 }
 
 /// A token of the application for the Bot Connector.

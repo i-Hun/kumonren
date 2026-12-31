@@ -52,7 +52,9 @@ fn with_discord(every_ms: Int, run: fn(Discord) -> Nil) -> Nil {
   let api =
     mattermost.discord(hub.database, hosts:, token: discord_stand_in.token)
   let context =
-    Context(..hub.context, mattermost: Some(Mattermost(hub.store, api)))
+    Context(..hub.context, chats: [
+      Mattermost(mattermost.postgres(hub.database, api.surface), api),
+    ])
   let assert Ok(listener) =
     discord_socket.start(
       hub.database,
@@ -262,6 +264,16 @@ pub fn a_linked_person_asks_and_gets_the_answer_as_a_block_test() -> Nil {
   Nil
 }
 
+/// The body of the next call of this path.
+fn told(discord: Discord, path: String) -> String {
+  case process.receive(discord.stand.seen, 5000) {
+    Ok(Called("POST", at, _, body)) if at == path -> body
+    Ok(Called(..)) | Ok(Connected(..)) | Ok(Heard(..)) | Ok(Beaten(..)) ->
+      told(discord, path)
+    Error(Nil) -> panic as "no such call"
+  }
+}
+
 pub fn a_confirmation_is_answered_and_stop_ends_what_runs_test() -> Nil {
   use discord <- with_discord(rarely)
   let approver = company_people.someone(discord.hub.database, "Discord user")
@@ -277,9 +289,20 @@ pub fn a_confirmation_is_answered_and_stop_ends_what_runs_test() -> Nil {
     == send_support.waiting
   let assert #(200, _) = send_support.wait(discord.context, turn)
   let assert [card] = pass(discord)
-  let assert Ok(#(_, rest)) = string.split_once(card, "`approve ")
-  let assert Ok(#(code, _)) = string.split_once(rest, "`")
-  write(discord, snowflake(discord.context), "approve " <> code)
+  let assert Ok(#(_, rest)) =
+    string.split_once(card, "\"custom_id\":\"approve ")
+  let assert Ok(#(value, _)) = string.split_once(rest, "\"")
+  let press = snowflake(discord.context)
+  dispatch(discord, 7_000_000, "INTERACTION_CREATE", [
+    #("id", json.string(press)),
+    #("type", json.int(3)),
+    #("token", json.string("press.token")),
+    #("channel_id", json.string(discord.channel)),
+    #("user", json.object([#("id", json.string(discord.user))])),
+    #("data", json.object([#("custom_id", json.string("approve " <> value))])),
+  ])
+  let path = "/api/interactions/" <> press <> "/press.token/callback"
+  assert told(discord, path) == "{\"type\":6}"
   let assert [approved] = pass(discord)
   assert string.contains(approved, "Approved.")
   write(discord, snowflake(discord.context), "stop")
@@ -313,13 +336,14 @@ pub fn a_message_changed_or_deleted_while_it_waits_test() -> Nil {
   ])
   assert pass(discord) == []
   let _ = mattermost_support.claim(discord.hub, text)
-  let assert Ok(entries) = mattermost.pending(discord.hub.store)
+  let store = mattermost.postgres(discord.hub.database, mattermost.on_discord)
+  let assert Ok(entries) = mattermost.pending(store)
   assert list.count(entries, fn(one) { one.channel_id == discord.channel }) == 1
 }
 
 pub fn files_go_both_ways_test() -> Nil {
   use discord <- with_discord(rarely)
-  let assert Some(Mattermost(api:, ..)) = discord.context.mattermost
+  let assert [Mattermost(api:, ..)] = discord.context.chats
   let content = Ok(Some(<<discord_stand_in.file_content:utf8>>))
   assert api.file(discord.channel <> "/1/7") == content
   assert api.file(discord.channel <> "/1/9") == Ok(None)
@@ -338,7 +362,7 @@ pub fn files_go_both_ways_test() -> Nil {
 
 pub fn a_call_that_was_one_too_many_is_made_again_test() -> Nil {
   use discord <- with_discord(rarely)
-  let assert Some(Mattermost(api:, ..)) = discord.context.mattermost
+  let assert [Mattermost(api:, ..)] = discord.context.chats
   assert api.send(discord.channel, "slow down", []) == Ok(Nil)
   let assert [_, _] = said(discord)
   Nil
@@ -435,11 +459,9 @@ pub fn discord_takes_the_place_of_another_chat_test() -> Nil {
     settings.read(support.reader(dict.from_list(values)))
   }
   let own = #("KUMONREN_DISCORD_TOKEN", "MTIz.AbC_d.e-f")
-  assert read([own]) == Ok(Some(settings.Discord("MTIz.AbC_d.e-f")))
-  assert read([#(own.0, "")]) == Ok(None)
+  assert read([own]) == Ok([settings.Discord("MTIz.AbC_d.e-f")])
+  assert read([#(own.0, "")]) == Ok([])
   // The token goes into a header of every call.
   use wrong <- list.each(["abc", "a.b", "a.b.c d", "a.b.c\r\n", "a..c"])
   assert read([#(own.0, wrong)]) == Error(settings.NotSuchToken(own.0))
-  assert read([own, #("KUMONREN_TELEGRAM_TOKEN", "1:a")])
-    == Error(settings.SecondChat(own.0))
 }

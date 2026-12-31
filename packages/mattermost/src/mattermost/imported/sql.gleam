@@ -17,14 +17,17 @@ pub fn insert_link(
   db: pog.Connection,
   arg_1: String,
   arg_2: String,
+  arg_3: String,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
-  "insert into mattermost.account (mattermost_user_id, person_id) values ($1, $2);
+  "insert into mattermost.account (surface, mattermost_user_id, person_id)
+values ($1, $2, $3);
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
   |> pog.parameter(pog.text(arg_2))
+  |> pog.parameter(pog.text(arg_3))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -43,8 +46,8 @@ pub type LinksOfRow {
   )
 }
 
-/// Whom the account $1 and the person $2 are linked to now, and whether this link
-/// came from an import before.
+/// Whom the account $1 and the person $2 are linked to now on
+/// the chat $3, and whether this link came from an import before.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -53,6 +56,7 @@ pub fn links_of(
   db: pog.Connection,
   mattermost_user_id: String,
   person_id: String,
+  surface: String,
 ) -> Result(pog.Returned(LinksOfRow), pog.QueryError) {
   let decoder = {
     use person_of_account <- decode.field(0, decode.string)
@@ -65,23 +69,26 @@ pub fn links_of(
     ))
   }
 
-  "-- Whom the account $1 and the person $2 are linked to now, and whether this link
--- came from an import before.
+  "-- Whom the account $1 and the person $2 are linked to now on
+-- the chat $3, and whether this link came from an import before.
 select
   coalesce((
-    select person_id from mattermost.account where mattermost_user_id = $1
+    select person_id from mattermost.account
+    where surface = $3 and mattermost_user_id = $1
   ), '') as person_of_account,
   coalesce((
-    select mattermost_user_id from mattermost.account where person_id = $2
+    select mattermost_user_id from mattermost.account
+    where surface = $3 and person_id = $2
   ), '') as account_of_person,
   exists (
     select 1 from mattermost.imported_account
-    where mattermost_user_id = $1 and person_id = $2
+    where surface = $3 and mattermost_user_id = $1 and person_id = $2
   ) as imported_before;
 "
   |> pog.query
   |> pog.parameter(pog.text(mattermost_user_id))
   |> pog.parameter(pog.text(person_id))
+  |> pog.parameter(pog.text(surface))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -121,16 +128,18 @@ pub fn remember_link(
   db: pog.Connection,
   arg_1: String,
   arg_2: String,
+  arg_3: String,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
-  "insert into mattermost.imported_account (mattermost_user_id, person_id)
-values ($1, $2)
+  "insert into mattermost.imported_account (surface, mattermost_user_id, person_id)
+values ($1, $2, $3)
 on conflict do nothing;
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
   |> pog.parameter(pog.text(arg_2))
+  |> pog.parameter(pog.text(arg_3))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

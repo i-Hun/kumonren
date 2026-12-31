@@ -54,3 +54,9 @@ pub type Held {
 pub type Card {
   Card(approval_id: String, action_digest: String)
 }
+
+/// The database, and the chat whose rows are meant: the ids of one mean nothing
+/// on another.
+pub type Store(connection) {
+  Store(database: connection, surface: String)
+}

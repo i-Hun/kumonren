@@ -1,5 +1,6 @@
 import gleam/list
 import gleam/option.{None, Some}
+import mattermost
 import mattermost/database
 import mattermost_rooms as rooms
 
@@ -22,7 +23,7 @@ pub fn a_room_is_read_only_while_sharing_is_on_and_it_is_allowed_test() -> Nil {
   use _, db <- database.with_store
   let id = database.fresh()
   let here = rooms.Listed(id:, name: "dev", private: False)
-  assert rooms.see(db, [here]) == Ok(Nil)
+  assert rooms.see(db, mattermost.on_mattermost, [here]) == Ok(Nil)
   assert rooms.set_sharing(db, False) == Ok(Nil)
   assert rooms.allow(db, id, None) == Ok(True)
   assert rooms.open(db, id) == Ok(None)
@@ -40,12 +41,12 @@ pub fn a_room_that_the_bot_left_loses_its_yes_test() -> Nil {
   use _, db <- database.with_store
   let id = database.fresh()
   let here = rooms.Listed(id:, name: "dev", private: True)
-  assert rooms.see(db, [here]) == Ok(Nil)
+  assert rooms.see(db, mattermost.on_mattermost, [here]) == Ok(Nil)
   assert rooms.allow(db, id, None) == Ok(True)
-  assert rooms.see(db, []) == Ok(Nil)
+  assert rooms.see(db, mattermost.on_mattermost, []) == Ok(Nil)
   let assert Ok(listed) = rooms.list(db)
   assert !list.any(listed, fn(room) { room.id == id })
-  assert rooms.see(db, [here]) == Ok(Nil)
+  assert rooms.see(db, mattermost.on_mattermost, [here]) == Ok(Nil)
   let assert Ok(listed) = rooms.list(db)
   let assert Ok(room) = list.find(listed, fn(room) { room.id == id })
   assert !room.allowed

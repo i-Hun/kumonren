@@ -78,13 +78,14 @@ fn mention(room: String, sender: String) -> String {
 }
 
 pub fn slack_thread_keeps_its_root_and_the_latest_replies_through_the_mention_test() -> Nil {
-  use shared <- mattermost_shared_support.shared
+  use shared <- mattermost_shared_support.shared_on(mattermost.on_slack)
   let db = shared.hub.database
   let room = string.replace(shared.room.id, "-", "")
   let shared =
     Shared(..shared, room: mattermost.Channel(..shared.room, id: room))
   let person = mattermost_shared_support.person(shared, False)
-  let assert Ok(Nil) = rooms.see(db, [rooms.Listed(room, room, False)])
+  let assert Ok(Nil) =
+    rooms.see(db, mattermost.on_slack, [rooms.Listed(room, room, False)])
   let assert Ok(True) = rooms.allow(db, room, Some(shared.team))
   let reply = fn(query) {
     let assert Ok(query) = uri.parse_query(query)
@@ -120,8 +121,10 @@ pub fn slack_thread_keeps_its_root_and_the_latest_replies_through_the_mention_te
   let context =
     Context(
       ..shared.hub.context,
-      mattermost: Some(Mattermost(shared.hub.store, bot)),
-      pushed_rooms: Some(rooms.Slack(api, token)),
+      chats: [
+        Mattermost(mattermost.postgres(shared.hub.database, bot.surface), bot),
+      ],
+      pushed_rooms: [rooms.Slack(api, token)],
     )
   poller.pass(context)
   let assert [entry] = mattermost_shared_support.entries(shared, person, ts(0))
@@ -141,13 +144,9 @@ pub fn slack_thread_keeps_its_root_and_the_latest_replies_through_the_mention_te
 }
 
 fn admin_context(shared: Shared, stand: Stand) -> Context {
-  Context(
-    ..shared.hub.context,
-    pushed_rooms: Some(rooms.Slack(
-      stand.url <> "/api",
-      slack_stand_in.bot_token,
-    )),
-  )
+  Context(..shared.hub.context, pushed_rooms: [
+    rooms.Slack(stand.url <> "/api", slack_stand_in.bot_token),
+  ])
 }
 
 fn show(shared: Shared, stand: Stand) -> Response {
@@ -160,7 +159,7 @@ fn show(shared: Shared, stand: Stand) -> Response {
 }
 
 pub fn slack_without_channel_scopes_leaves_the_admin_listing_usable_test() -> Nil {
-  use shared <- mattermost_shared_support.shared
+  use shared <- mattermost_shared_support.shared_on(mattermost.on_slack)
   use stand <- slack_stand_in.run_with_room_calls(
     fn(_) { #(200, "{\"ok\":false,\"error\":\"missing_scope\"}") },
     fn(_) { #(503, "") },
@@ -186,7 +185,7 @@ pub fn slack_without_channel_scopes_leaves_the_admin_listing_usable_test() -> Ni
 }
 
 pub fn failed_slack_channel_discovery_surfaces_as_unavailable_test() -> Nil {
-  use shared <- mattermost_shared_support.shared
+  use shared <- mattermost_shared_support.shared_on(mattermost.on_slack)
   use stand <- slack_stand_in.run_with_room_calls(fn(_) { #(503, "") }, fn(_) {
     #(503, "")
   })

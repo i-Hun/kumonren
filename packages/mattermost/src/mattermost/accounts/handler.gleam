@@ -6,7 +6,7 @@ import gleam/option.{type Option}
 import gleam/result
 import gleam/string
 import mattermost/accounts/postgres
-import mattermost/ports.{type Failure}
+import mattermost/ports.{type Failure, type Store}
 import pog.{type Connection} as _
 
 /// Random bytes of a code: 128 bits.
@@ -16,15 +16,15 @@ pub const code_seconds = 600
 
 /// A new code of this person. It replaces their open one.
 pub fn issue(
-  database: Connection,
+  store: Store(Connection),
   person_id: String,
 ) -> Result(String, Failure) {
-  issue_for(database, person_id, code_seconds)
+  issue_for(store, person_id, code_seconds)
 }
 
 /// Of a link code the tables hold only the digest.
 pub fn issue_for(
-  database: Connection,
+  store: Store(Connection),
   person_id: String,
   ttl_seconds: Int,
 ) -> Result(String, Failure) {
@@ -32,17 +32,17 @@ pub fn issue_for(
     crypto.strong_random_bytes(code_bytes)
     |> bit_array.base16_encode
     |> string.lowercase
-  postgres.add_code(database, person_id, digest(code), ttl_seconds)
+  postgres.add_code(store, person_id, digest(code), ttl_seconds)
   |> result.replace(code)
 }
 
 /// The person that the account is linked to now, or none for a bad code.
 pub fn link(
-  database: Connection,
+  store: Store(Connection),
   code: String,
   user_id: String,
 ) -> Result(Option(String), Failure) {
-  postgres.link(database, digest(string.lowercase(string.trim(code))), user_id)
+  postgres.link(store, digest(string.lowercase(string.trim(code))), user_id)
 }
 
 fn digest(code: String) -> String {

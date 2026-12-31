@@ -23,7 +23,7 @@ pub fn result_text(
   |> list.index_map(fn(part, index) { #(index + 1, part) })
   |> list.drop(gone)
   |> list.try_each(fn(next) {
-    use Nil <- result.try(send(bot, message, next.1))
+    use Nil <- result.try(send(bot, message, next.1, []))
     case next.0 < count {
       False -> Ok(Nil)
       True ->
@@ -37,8 +37,9 @@ pub fn send(
   bot: Mattermost,
   message: Message,
   text: String,
+  buttons: List(mattermost.Attachment),
 ) -> Result(Nil, log.Postponed) {
-  case bot.api.send(message.channel_id, text, []) {
+  case bot.api.send(message.channel_id, text, buttons) {
     // It goes out when the account writes, so there is nothing to log.
     Error(failure) if failure == mattermost.outside_window -> Error(log.Waiting)
     sent ->

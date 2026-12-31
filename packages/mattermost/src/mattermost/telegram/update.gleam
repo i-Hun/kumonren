@@ -26,6 +26,14 @@ pub type News {
     written_ms: Int,
   )
   Edited(post_id: String, message: String)
+  /// A person pressed a button of the bot. `message` is what it sends.
+  Pressed(
+    press: String,
+    post_id: String,
+    channel_id: String,
+    user_id: String,
+    message: String,
+  )
   Shared(group.Chat, Option(group.Message))
   SharedEdit(group.Chat, group.Message)
   Left(room: String)
@@ -51,6 +59,7 @@ fn update() -> Decoder(Update) {
       under("edited_message", shared_edit()),
       under("edited_message", edited()),
       under("my_chat_member", membership()),
+      under("callback_query", pressed()),
       decode.success(Nothing),
     ]),
   )
@@ -160,6 +169,27 @@ fn edited() -> Decoder(News) {
       decode.success(Edited(post_id:, message:))
     _ -> decode.success(Nothing)
   }
+}
+
+/// The bot shows buttons only in a private chat.
+fn pressed() -> Decoder(News) {
+  use press <- decode.field("id", decode.string)
+  use user <- decode.subfield(["from", "id"], decode.int)
+  use kind <- decode.subfield(["message", "chat", "type"], decode.string)
+  use chat <- decode.subfield(["message", "chat", "id"], decode.int)
+  use message <- decode.field("data", decode.string)
+  let chat = int.to_string(chat)
+  decode.success(case kind {
+    "private" ->
+      Pressed(
+        press:,
+        post_id: chat <> "-press-" <> press,
+        channel_id: chat,
+        user_id: int.to_string(user),
+        message: storable(message),
+      )
+    _ -> Nothing
+  })
 }
 
 /// Something that a person sends and that is neither text nor a file.

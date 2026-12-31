@@ -165,6 +165,7 @@ spec:
 END
   expect "a disk without a pod" '{"state":"stopped"} 200' "$(api GET "$one")"
   expect "start with the disk that is there" ' 204' "$(start "$one")"
+  . ./runtime-smoke.sh
 )
 
 provider_admin() {

@@ -45,7 +45,9 @@ fn with_slack(run: fn(Slack) -> Nil) -> Nil {
       token: slack_stand_in.bot_token,
     )
   let context =
-    Context(..hub.context, mattermost: Some(Mattermost(hub.store, api)))
+    Context(..hub.context, chats: [
+      Mattermost(mattermost.postgres(hub.database, api.surface), api),
+    ])
   let open = fn() {
     mattermost.slack_open_at(stand.url <> "/api", slack_stand_in.app_token)
     |> opened
@@ -84,11 +86,35 @@ fn connected(stand: Stand) -> process.Subject(String) {
 
 /// Sends a frame as Slack does and waits for the acknowledgement.
 fn deliver(slack: Slack, event: List(#(String, json.Json))) -> Nil {
+  frame(slack, "events_api", [#("event", json.object(event))])
+}
+
+/// Presses a button that sends this value, below a message of the thread.
+fn press(slack: Slack, value: String, thread: String) -> Nil {
+  let action = [
+    #("type", json.string("button")),
+    #("value", json.string(value)),
+    #("action_ts", json.string("4.000001")),
+  ]
+  frame(slack, "interactive", [
+    #("type", json.string("block_actions")),
+    #("user", json.object([#("id", json.string(slack.user))])),
+    #("channel", json.object([#("id", json.string(slack.channel))])),
+    #("message", json.object([#("thread_ts", json.string(thread))])),
+    #("actions", json.preprocessed_array([json.object(action)])),
+  ])
+}
+
+fn frame(
+  slack: Slack,
+  kind: String,
+  payload: List(#(String, json.Json)),
+) -> Nil {
   let id = support.fresh("envelope")
   json.object([
-    #("type", json.string("events_api")),
+    #("type", json.string(kind)),
     #("envelope_id", json.string(id)),
-    #("payload", json.object([#("event", json.object(event))])),
+    #("payload", json.object(payload)),
   ])
   |> json.to_string
   |> process.send(slack.link, _)
@@ -228,6 +254,13 @@ pub fn a_confirmation_in_a_thread_is_answered_from_the_channel_test() -> Nil {
   write(slack, "3.000001", "approve " <> code, None)
   let assert [reply] = pass(slack)
   assert string.contains(reply, "Approved.")
+  // The button is pressed later than the code was written.
+  let assert Ok(#(_, rest)) = string.split_once(card, "\"value\":\"deny ")
+  let assert Ok(#(value, _)) = string.split_once(rest, "\"")
+  press(slack, "deny " <> value, "1.500000")
+  let assert [reply] = pass(slack)
+  assert string.contains(reply, "already answered")
+  assert string.contains(reply, "\"thread_ts\":\"1.500000\"")
 }
 
 pub fn the_agent_writes_first_after_a_yes_test() -> Nil {
@@ -310,7 +343,7 @@ pub fn a_new_websocket_follows_one_that_slack_closes_test() -> Nil {
 
 pub fn files_go_both_ways_test() -> Nil {
   use slack <- with_slack
-  let assert Some(Mattermost(api:, ..)) = slack.context.mattermost
+  let assert [Mattermost(api:, ..)] = slack.context.chats
   assert api.file("F1") == Ok(Some(<<slack_stand_in.file_content:utf8>>))
   assert api.file("gone") == Ok(None)
   // The token goes to no other address.
@@ -346,7 +379,7 @@ pub fn slack_takes_the_place_of_mattermost_test() -> Nil {
   }
   let app = #("KUMONREN_SLACK_APP_TOKEN", "xapp-1")
   let bot = #("KUMONREN_SLACK_BOT_TOKEN", "xoxb-1")
-  assert read([app, bot]) == Ok(Some(settings.Slack("xapp-1", "xoxb-1")))
+  assert read([app, bot]) == Ok([settings.Slack("xapp-1", "xoxb-1")])
   assert read([app]) == Error(settings.NotSet("KUMONREN_SLACK_BOT_TOKEN"))
   assert read([bot]) == Error(settings.NotSet("KUMONREN_SLACK_APP_TOKEN"))
   assert read([#(app.0, bot.1), #(bot.0, app.1)])
@@ -359,5 +392,8 @@ pub fn slack_takes_the_place_of_mattermost_test() -> Nil {
       #("KUMONREN_MATTERMOST_URL", "https://chat.example"),
       #("KUMONREN_MATTERMOST_TOKEN", "t"),
     ])
-    == Error(settings.SecondChat("KUMONREN_SLACK_APP_TOKEN"))
+    == Ok([
+      settings.Mattermost("https://chat.example", "t", None),
+      settings.Slack("xapp-1", "xoxb-1"),
+    ])
 }
