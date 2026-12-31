@@ -9,7 +9,7 @@ secret() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
 add() { grep -q "^$1=" .env || printf '%s=%s\n' "$1" "$2" >> .env; }
 # Keeps every value that is there already.
 add_secrets() {
-  touch .env
+  (umask 077 && touch .env)
   chmod 600 .env
   for name in $own_secrets; do
     add "$name" "$(secret)"
