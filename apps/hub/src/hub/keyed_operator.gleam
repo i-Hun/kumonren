@@ -1,5 +1,5 @@
-//// Takes a granted key from one written agent, and gives it back, while the
-//// hub runs. The grant file is not changed.
+//// Takes a granted key from one agent, and gives it back, while the hub runs.
+//// The grant file is not changed.
 
 import agent_fence
 import agent_keys.{type Withheld, Withheld}
@@ -12,13 +12,16 @@ import gleam/list
 import gleam/option.{None}
 import gleam/result
 import gleam/string
+import hub/agent_scope
 import hub/company
 import hub/keyed_get
 import hub/record
 import hub/skills.{Address}
 import hub/written_agent
+import people
 import pog
 import registry
+import rights
 import storage
 
 pub const usage =
@@ -32,6 +35,8 @@ pub type Failure {
   NoSuchAgent(String)
   NotWithheld(String)
   RegistryNotRead(registry.Refusal)
+  PeopleNotRead(people.Refusal)
+  TeamsNotRead(rights.Refusal)
   NotKept(storage.Failure)
 }
 
@@ -40,9 +45,10 @@ pub fn describe(failure: Failure) -> String {
     Usage -> "usage: hub " <> usage
     GrantsNotRead(problem) -> string.inspect(problem)
     NoSuchKey(key) -> "no grant has the key " <> key
-    NoSuchAgent(agent) -> "no published agent " <> agent
+    NoSuchAgent(agent) -> "no agent " <> agent
     NotWithheld(line) -> "nothing to give back, not withheld: " <> line
-    RegistryNotRead(_) | NotKept(_) -> "database unavailable"
+    RegistryNotRead(_) | PeopleNotRead(_) | TeamsNotRead(_) | NotKept(_) ->
+      "database unavailable"
   }
 }
 
@@ -115,17 +121,37 @@ fn named(
   use Address(scope, name) <- result.try(
     written_agent.parse_address(agent) |> option.to_result(missing),
   )
-  use known <- result.try(
-    agent_fence.known(database, scope, name)
-    |> result.try_recover(fn(refusal) {
-      case refusal == registry.NotFound {
-        True -> Ok(False)
-        False -> Error(RegistryNotRead(refusal))
-      }
-    }),
-  )
+  use known <- result.try(known(database, scope, name))
   use <- bool.guard(!known, Error(missing))
   Ok(Withheld(key, scope, name))
+}
+
+fn known(
+  database: pog.Connection,
+  scope: String,
+  name: String,
+) -> Result(Bool, Failure) {
+  use <- bool.lazy_guard(scope == agent_scope.person_scope, fn() {
+    people.find_person(people.postgres(database), person_id: name)
+    |> result.replace(True)
+    |> result.try_recover(fn(refusal) {
+      case refusal == people.UnknownPerson {
+        True -> Ok(False)
+        False -> Error(PeopleNotRead(refusal))
+      }
+    })
+  })
+  use <- bool.lazy_guard(scope == agent_scope.team_scope, fn() {
+    rights.scope_exists(rights.postgres(database), scope: "team/" <> name)
+    |> result.map_error(TeamsNotRead)
+  })
+  agent_fence.known(database, scope, name)
+  |> result.try_recover(fn(refusal) {
+    case refusal == registry.NotFound {
+      True -> Ok(False)
+      False -> Error(RegistryNotRead(refusal))
+    }
+  })
 }
 
 fn change(

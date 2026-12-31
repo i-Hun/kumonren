@@ -45,19 +45,20 @@ where key = $1 and scope = $2 and name = $3 returning key;
   |> pog.execute(db)
 }
 
-/// Runs the `erase_scope` query
-/// defined in `./src/skill_hub/withheld_keys/sql/erase_scope.sql`.
+/// Runs the `erase_person` query
+/// defined in `./src/skill_hub/withheld_keys/sql/erase_person.sql`.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
-pub fn erase_scope(
+pub fn erase_person(
   db: pog.Connection,
   arg_1: String,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
-  "delete from skill_hub.withheld_key where scope = $1;
+  "delete from skill_hub.withheld_key
+where scope = 'personal/' || $1::text or (scope = 'personal' and name = $1);
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))

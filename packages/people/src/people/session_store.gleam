@@ -41,8 +41,8 @@ pub fn stop_asking(
 }
 
 /// The provider confirmed the person, who has this name now. The person is
-/// locked first: a session that ends at the same moment is then seen as gone,
-/// and nobody is vouched for through it.
+/// locked first, as by whoever ends a session: one that ends at the same moment
+/// is then seen as gone, and nobody is vouched for through it.
 pub fn confirm(
   scope: database.Scope,
   session: ports.NewSession,
@@ -225,13 +225,24 @@ pub fn refuse(scope: database.Scope, id: String) -> Result(Nil, StoreError) {
   }
 }
 
+/// Deletes the session, with its person locked first as in `confirm`: otherwise
+/// a confirmation could still vouch for the person through a session that is
+/// being deleted.
+fn delete(
+  transaction: pog.Connection,
+  id: String,
+) -> Result(pog.Returned(sql.EndSessionRow), StoreError) {
+  use _ <- result.try(sql.lock_person_of(transaction, id) |> database.done)
+  sql.end_session(transaction, id) |> database.query
+}
+
 /// The hub ends it: the person did not ask.
 pub fn end_session(
   scope: database.Scope,
   id: String,
 ) -> Result(Nil, StoreError) {
   use transaction <- database.together(scope)
-  use ended <- result.try(sql.end_session(transaction, id) |> database.query)
+  use ended <- result.try(delete(transaction, id))
   list.try_each(ended.rows, fn(row) { ended_by_hub(transaction, row.person_id) })
   |> result.replace(Nil)
 }
@@ -252,7 +263,7 @@ fn ended_by_hub(
 /// The person asked to end the session.
 pub fn sign_out(scope: database.Scope, id: String) -> Result(Nil, StoreError) {
   use transaction <- database.together(scope)
-  use ended <- result.try(sql.end_session(transaction, id) |> database.query)
+  use ended <- result.try(delete(transaction, id))
   list.try_each(ended.rows, fn(row) {
     database.record(
       transaction,
