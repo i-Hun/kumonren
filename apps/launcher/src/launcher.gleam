@@ -12,13 +12,13 @@ import gleam/result
 import gleam/string
 import launcher/asked
 import launcher/config.{type Config}
-import launcher/denials
+import launcher/decisions
 import launcher/gate
 import launcher/hosts
 import launcher/observe
 import launcher/operation
-import launcher/refusals
 import launcher/report
+import launcher/reports
 import launcher/router.{Context}
 import metrics
 import mist
@@ -158,6 +158,10 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
     |> mist.new
     |> mist.bind(config.bind)
     |> mist.port(config.port)
+  let passed = reports.new()
+  let tell_passed = fn(name, host) {
+    report.passed(config.hub_url, config.token, name, host)
+  }
   let report = fn(name, host) {
     report.refused(config.hub_url, config.token, name, host)
   }
@@ -167,8 +171,18 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
   |> supervisor.add(instances)
   |> supervisor.add(idle)
   |> supervisor.add(mist.supervised(http))
-  |> supervisor.add(denials.supervised(sandbox.denials(driver, _), report))
-  |> with_gate(config, driver, book, report)
+  |> supervisor.add(reports.supervised(
+    passed,
+    reports.passed,
+    tell_passed,
+    wisp.log_info,
+  ))
+  |> supervisor.add(
+    decisions.supervised(sandbox.decisions(driver, _), report, fn(name, host) {
+      reports.add(passed, name, host)
+    }),
+  )
+  |> with_gate(config, driver, book, report, passed)
   |> listener
   |> supervisor.start
   |> result.replace(Nil)
@@ -193,6 +207,7 @@ fn with_gate(
   driver: sandbox.Driver,
   book: hosts.Book,
   report: fn(String, String) -> Result(Nil, report.Failure),
+  passed: reports.Queue,
 ) -> supervisor.Builder {
   case config.driver {
     config.OpenShell(..) | config.Ssh(..) -> tree
@@ -203,7 +218,7 @@ fn with_gate(
       hosts: ceiling,
       ..,
     ) -> {
-      let queue = refusals.new()
+      let queue = reports.new()
       let rules =
         gate.Rules(
           caller: fn(address) {
@@ -222,11 +237,17 @@ fn with_gate(
               Error(hosts.NoOperation) -> False
             }
           },
-          refused: fn(name, what) { refusals.add(queue, name, what) },
+          refused: fn(name, what) { reports.add(queue, name, what) },
+          passed: fn(name, host) { reports.add(passed, name, host) },
         )
       let upstream = gate.Upstream(upstream_host, upstream_port)
       tree
-      |> supervisor.add(refusals.supervised(queue, report))
+      |> supervisor.add(reports.supervised(
+        queue,
+        reports.refused,
+        report,
+        wisp.log_warning,
+      ))
       |> supervisor.add(gate.supervised(
         rules,
         upstream,

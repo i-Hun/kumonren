@@ -12,7 +12,7 @@ import sandbox/kubernetes/driver as kubernetes_driver
 import sandbox/kubernetes/manifest
 import sandbox/openshell/driver as openshell_driver
 import sandbox/ports
-import sandbox/read_denials/handler as read_denials
+import sandbox/read_decisions/handler as read_decisions
 import sandbox/refusals
 import sandbox/remove_sandbox/handler as remove_sandbox
 import sandbox/run_command/handler as run_command
@@ -294,33 +294,34 @@ pub fn run(
   }
 }
 
-/// A connection that a sandbox tried and was refused.
-pub type Denial {
+/// A connection that a sandbox tried, and what was decided about it.
+pub type Decision {
   /// `at` counts nanoseconds from 1970.
-  Denial(sandbox: String, at: Int, text: String)
+  Decision(sandbox: String, at: Int, text: String, refused: Bool)
 }
 
-/// What `denials` told already.
+/// What `decisions` told already.
 pub type Seen =
-  read_denials.Seen
+  read_decisions.Seen
 
 /// For the first look.
 pub fn nothing_seen() -> Seen {
   dict.new()
 }
 
-/// Refusals since the last look, for the caller's log: OpenShell forgets them.
+/// Decisions since the last look, for the caller's log: OpenShell forgets them.
 /// Empty elsewhere. After an error repeat with the same `seen`.
-pub fn denials(
+pub fn decisions(
   driver: Driver,
   seen: Seen,
-) -> Result(#(List(Denial), Seen), Refusal) {
+) -> Result(#(List(Decision), Seen), Refusal) {
   use #(told, seen) <- result.map(
-    read_denials.handle(driver, seen) |> result.map_error(driver_refusal),
+    read_decisions.handle(driver, seen) |> result.map_error(driver_refusal),
   )
   let told = {
-    use #(sandbox, denial) <- list.map(told)
-    Denial(sandbox:, at: denial.at, text: denial.text)
+    use #(sandbox, decision) <- list.map(told)
+    let domain.Decision(at:, text:, refused:) = decision
+    Decision(sandbox:, at:, text:, refused:)
   }
   #(told, seen)
 }
