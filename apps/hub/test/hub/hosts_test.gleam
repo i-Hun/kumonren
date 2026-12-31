@@ -19,6 +19,7 @@ import hub/config
 import hub/context.{type Context, Context, Conversations}
 import hub/launcher_setting
 import hub/openapi
+import hub/sandbox_record
 import hub/skills
 import hub/support.{type Turn}
 import identity
@@ -270,6 +271,11 @@ pub fn a_refused_connection_is_in_the_action_log_test() -> Nil {
   assert send(context, launcher, "denied", fields) == #(204, "")
   let odd = [#("sandbox", name), #("host", "a b/c")]
   assert send(context, launcher, "denied", odd) == #(204, "")
+  // A port is part of the host; a wildcard is no host that was asked for.
+  assert sandbox_record.host_fact("a.example.com:8443")
+    == audit.Code("a.example.com:8443")
+  let assert audit.Code("sha256:" <> _) =
+    sandbox_record.host_fact("*.example.com")
   let unrecognized = [#("sandbox", name), #("host", "secretblob")]
   assert send(context, launcher, "denied", unrecognized) == #(204, "")
   let entries =

@@ -189,7 +189,11 @@ fn check_tool(text: String) -> Result(Nil, Problem) {
 }
 
 fn check_host(text: String) -> Result(Nil, Problem) {
-  case sandbox.host_names(text) == Ok([text]) {
+  // An agent narrows the list. The mark of a private host stays with the rule.
+  case
+    sandbox.host_names(text) == Ok([text])
+    && !string.starts_with(text, "private:")
+  {
     True -> Ok(Nil)
     False -> Error(FieldInvalid("hosts"))
   }

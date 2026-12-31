@@ -3,10 +3,7 @@
 
 import gleam/list
 import protobuf as wire
-import sandbox/domain.{type Host}
-
-/// HTTPS only. Nobody on the way can change what a sandbox gets through it.
-const port = 443
+import sandbox/host_rules.{type Host}
 
 /// Writes only to its directory and `/tmp`, connects only to these hosts.
 /// Without the kernel's Landlock the sandbox does not start. OpenShell takes a
@@ -45,14 +42,15 @@ fn network(hosts: List(Host)) -> BitArray {
 
 /// OpenShell lets a host that is named exactly lead to a private address, unless
 /// its advisor proposed the host, which `advisor_proposed`, field 18, says. With
-/// it every address of the host must be public.
+/// it every address of the host must be public, so only a private one goes
+/// without. An exact host that goes without wins over a wildcard that has it.
 fn endpoint(host: Host) -> BitArray {
   wire.bytes(
     2,
     wire.message([
-      wire.text(1, domain.host_name(host)),
-      wire.number(2, port),
-      wire.flag(18, True),
+      wire.text(1, host_rules.bare_name(host)),
+      wire.number(2, host_rules.port(host)),
+      wire.flag(18, !host_rules.is_private(host)),
     ]),
   )
 }
