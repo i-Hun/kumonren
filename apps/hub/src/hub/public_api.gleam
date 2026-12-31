@@ -40,6 +40,7 @@ import hub/people_api
 import hub/plan_api
 import hub/policy_preview_api
 import hub/purpose_api
+import hub/read_record
 import hub/result_check_api
 import hub/route_path
 import hub/schedule_runs_api
@@ -380,12 +381,15 @@ fn serve(
   case run {
     Answer(run) -> {
       use caller <- api_caller.require_person(request, context)
-      run(request, context, api_caller.person(caller), values)
+      let person = api_caller.person(caller)
+      use <- read_record.of(context, request, person)
+      run(request, context, person, values)
     }
     AboutCaller(run) ->
       api_caller.require_person(request, context, run(context, _))
     ForPrograms(run) -> {
       use caller <- api_caller.require(request, context)
+      use <- read_record.of(context, request, api_caller.person(caller))
       run(request, context, caller, values)
     }
     WithoutSession(run) -> run(request, context)
