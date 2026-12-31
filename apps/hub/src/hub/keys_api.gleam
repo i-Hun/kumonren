@@ -245,7 +245,7 @@ fn management(
   |> result.map_error(person_answers.refused)
 }
 
-fn find(
+pub fn find(
   database: pog.Connection,
   id: String,
 ) -> Result(#(api_keys.Key, api_keys.State), Response) {

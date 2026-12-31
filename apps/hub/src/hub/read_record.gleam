@@ -1,8 +1,9 @@
 //// Which answers of the API hold private data: conversations and their files,
-//// boards, memory, instructions, wiki pages, schedules, skills and waiting
-//// approvals. The log says who read which address, never what the answer held
-//// or what was searched for. A conversation is named there as in the other
-//// entries, never by its name, which is the text of a person.
+//// boards, memory, instructions, wiki pages, schedules, skills, waiting
+//// approvals, notices of turns and stored sign-ins. The log says who read which
+//// address, never what the answer held or what was searched for. A conversation
+//// is named there as in the other entries, never by its name, which is the text
+//// of a person.
 
 import audit
 import gleam/bit_array
@@ -24,11 +25,12 @@ import read_log
 import wisp.{type Request, type Response}
 
 /// Answers with `next` and records a read that gave something. One that cannot
-/// be recorded is not given.
+/// be recorded is not given. `key` is the id of the key that a program showed.
 pub fn of(
   context: Context,
   request: Request,
   person: Person,
+  key: Option(String),
   next: fn() -> Response,
 ) -> Response {
   let #(scope, answer) = read_scope.take(next())
@@ -37,11 +39,15 @@ pub fn of(
     ["teams", team, ..] -> Some("team/" <> team)
     _ -> scope
   }
-  let facts = case scope {
-    Some("team/" <> _ as team) -> [#("team", team)]
-    Some(other) -> [#("scope", other)]
-    None -> []
-  }
+  let scope =
+    option.map(scope, fn(scope) {
+      case scope {
+        "team/" <> _ -> #("team", scope)
+        _ -> #("scope", scope)
+      }
+    })
+  let facts =
+    option.values([scope, option.map(key, fn(key) { #("key_id", key) })])
   keep(context, person, person, target(path), facts, answer)
 }
 
@@ -128,11 +134,24 @@ fn private_path(
   let given = answer.status >= 200 && answer.status < 300
   case wisp.path_segments(request) {
     ["api", "v1", ..path] if given ->
-      case private(request.method, path) {
+      case is_private(request) {
         True -> next(path)
         False -> answer
       }
     _ -> answer
+  }
+}
+
+/// Whether an answer to this request holds private data. A test names every
+/// route that reads and is not private, with the reason.
+pub fn is_private(request: Request) -> Bool {
+  case wisp.path_segments(request) {
+    // The other reports are numbers; this one has the titles of conversations.
+    ["api", "v1", "spend", "report"] ->
+      request.method == Get
+      && list.key_find(wisp.get_query(request), "by") == Ok("conversation")
+    ["api", "v1", ..path] -> private(request.method, path)
+    _ -> False
   }
 }
 
@@ -155,6 +174,11 @@ fn private(method: http.Method, path: List(String)) -> Bool {
     | Get, ["instructions"]
     | Get, ["wiki", "pages", ..]
     | Get, ["wiki", "sources"]
+    | Get, ["wiki", "sharing"]
+    | Get, ["wiki", "settings"]
+    | Get, ["notifications"]
+    | Get, ["keys", _, "notifications"]
+    | Get, ["sign-ins"]
     | Get, ["approvals"]
     | Get, ["triggers", ..]
     | Get, ["skill-proposals", ..]

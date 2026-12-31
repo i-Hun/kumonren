@@ -382,7 +382,7 @@ fn serve(
     Answer(run) -> {
       use caller <- api_caller.require_person(request, context)
       let person = api_caller.person(caller)
-      use <- read_record.of(context, request, person)
+      use <- read_record.of(context, request, person, None)
       run(request, context, person, values)
     }
     AboutCaller(run) ->
