@@ -65,7 +65,7 @@ exec 2>/dev/null
 # A server out of memory must not leave its core in the project.
 ulimit -c 0
 file=\"$1\" before=\"$2\" limit=\"$3\" server=\"$4\" language=\"$5\" pid= scratch=
-trap '[ -z \"$pid\" ] || { kill \"$pid\"; wait \"$pid\"; }; rm -rf -- \"$before\" $scratch' EXIT
+trap '[ -z \"$pid\" ] || { kill \"$pid\"; wait \"$pid\"; }; rm -rf -- \"$before\" ${scratch:+\"$scratch\"}' EXIT
 scratch=\"$(mktemp -d)\" || exit 0
 # `ready` is empty while a server still loads the project and says so.
 start=(\"$server\") options='{}' ready=yes
