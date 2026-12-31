@@ -37,4 +37,10 @@ Prices are microdollars: per minute of dictation, per million characters read al
 
 In Kubernetes, with `modelGateway.enabled`, add the same keys to the release Secret. The URL is `http://RELEASE-models:4000/v1`, with the name of your release, and each `_KEY` holds the same text as `KUMONREN_MODEL_KEY`.
 
-Restart the hub after a change: `./up.sh`, or a restart of its Deployment. See [voice providers](mattermost-calls.md#voice-providers) for calls.
+LiteLLM reads the models and the gateway its routes at their start. In Compose, after a change of the list or of the settings, and after an upgrade to a release with new routes, make all three again:
+
+```sh
+docker compose --project-directory deploy/compose up --detach --force-recreate litellm model-gateway hub
+```
+
+In Kubernetes, restart the `RELEASE-models` Deployment after a change of the list and the hub after a change of its Secret. An upgrade of the chart restarts the gateway itself. See [voice providers](mattermost-calls.md#voice-providers) for calls.

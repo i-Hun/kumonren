@@ -294,12 +294,19 @@ case "$(media "videos/$id")" in
   *) fail "no status of the video through the gateway" ;;
 esac
 [ "$(media "videos/$id/content")" = MOVIE ] || fail "no content of the video through the gateway"
-for path in videos models images/generations "videos/$id/remix" videos/video_1%2Fremix; do
-  status="$(media "$path" -S 2>&1 || true)"
+refused() { # path, further options of wget
+  status="$(media "$@" -S 2>&1 || true)"
   case "$status" in
     *' 404 '*) ;;
-    *) fail "the gateway passes GET $path: $status" ;;
+    *) fail "the gateway passes $*: $status" ;;
   esac
+}
+for path in videos models images/generations audio/speech audio/transcriptions \
+  "videos/$id/remix" videos/video_1%2Fremix; do
+  refused "$path"
+done
+for path in "videos/$id" "videos/$id/content"; do
+  refused "$path" --header "$json" --post-data '{}'
 done
 echo "ok: speech, images and video pass the gateway, and nothing beside them"
 
