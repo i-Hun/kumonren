@@ -4,6 +4,8 @@
 ////
 //// A launcher that cannot renew in time ends before another may take over, so
 //// two never work at once unless a machine stands still for longer than that.
+//// One that stops may still have work of its own to end, and leaves a note about
+//// it to the next one.
 
 import ffi
 import gleam/erlang/process.{type Subject}
@@ -28,7 +30,12 @@ const release_ms = 10_000
 
 /// The right to work, held by this launcher.
 pub opaque type Held {
-  Held(releases: Subject(Subject(Nil)))
+  Held(releases: Subject(Released), note: String)
+}
+
+/// Done, and how to get the note for the next holder.
+type Released {
+  Released(done: Subject(Nil), note: fn() -> String)
 }
 
 /// One launcher in the election.
@@ -64,7 +71,11 @@ pub fn retire(stand: Stand) -> Nil {
 /// a linked process renews it. `lost` is called when somebody else may have it:
 /// it has to end the launcher at once.
 pub fn win(stand: Stand, lost: fn() -> Nil) -> Held {
-  let #(seen, before) = wait(stand, None)
+  let #(seen, found) = wait(stand, None)
+  let #(before, note) = case found {
+    Some(found) -> #(found.holder, found.note)
+    None -> #("", "")
+  }
   let started = process.new_subject()
   process.spawn(fn() {
     let releases = process.new_subject()
@@ -78,19 +89,28 @@ pub fn win(stand: Stand, lost: fn() -> Nil) -> Held {
     False -> mark(stand, before, False)
   }
   mark(stand, stand.pod, True)
-  Held(releases)
+  Held(releases, note)
 }
 
-/// Hands the lease over, so that nobody waits for its end.
-pub fn release(held: Held) -> Nil {
+/// What the launcher before this one left on its stop, or nothing.
+pub fn note(held: Held) -> String {
+  held.note
+}
+
+/// Hands the lease over, so that nobody waits for its end. The note is asked for
+/// when the Service no longer leads here.
+pub fn release(held: Held, note: fn() -> String) -> Nil {
   let done = process.new_subject()
-  process.send(held.releases, done)
+  process.send(held.releases, Released(done, note))
   let _ = process.receive(done, release_ms)
   Nil
 }
 
-/// Gives the lease, and who held it before.
-fn wait(stand: Stand, unchanged: Option(#(Seen, Int))) -> #(Seen, String) {
+/// Gives the lease, and what it was before.
+fn wait(
+  stand: Stand,
+  unchanged: Option(#(Seen, Int)),
+) -> #(Seen, Option(Seen)) {
   let again = fn(unchanged) {
     process.sleep(stand.pace.every_ms)
     wait(stand, unchanged)
@@ -114,8 +134,8 @@ fn wait(stand: Stand, unchanged: Option(#(Seen, Int))) -> #(Seen, String) {
       case free {
         False -> again(next)
         True ->
-          case stand.cluster.write(found, stand.pod) {
-            Ok(seen) -> #(seen, holder)
+          case stand.cluster.write(found, stand.pod, "") {
+            Ok(seen) -> #(seen, found)
             Error(_) -> again(next)
           }
       }
@@ -137,7 +157,7 @@ type Event {
   /// Written by a request that began at this moment.
   Renewed(at: Int)
   Taken
-  Release(done: Subject(Nil))
+  Release(Released)
 }
 
 /// A renewal may hang, so another process than the one that renews counts the
@@ -145,7 +165,7 @@ type Event {
 fn watch(
   stand: Stand,
   seen: Seen,
-  releases: Subject(Subject(Nil)),
+  releases: Subject(Released),
   lost: fn() -> Nil,
 ) -> Nil {
   let news = process.new_subject()
@@ -155,11 +175,11 @@ fn watch(
     |> process.select(news)
     |> process.select_map(releases, Release)
   case last_event(events, stand.pace.give_up_ms, ffi.monotonic_ms()) {
-    Some(done) -> {
+    Some(Released(done:, note:)) -> {
       process.unlink(renewing)
       process.kill(renewing)
       mark(stand, stand.pod, False)
-      let_go(stand)
+      let_go(stand, note())
       process.send(done, Nil)
     }
     None -> lost()
@@ -171,11 +191,11 @@ fn last_event(
   events: process.Selector(Event),
   give_up_ms: Int,
   renewed: Int,
-) -> Option(Subject(Nil)) {
+) -> Option(Released) {
   let left = int.max(0, renewed + give_up_ms - ffi.monotonic_ms())
   case process.selector_receive(events, left) {
     Ok(Renewed(at:)) -> last_event(events, give_up_ms, at)
-    Ok(Release(done:)) -> Some(done)
+    Ok(Release(released)) -> Some(released)
     Ok(Taken) | Error(Nil) -> None
   }
 }
@@ -183,7 +203,7 @@ fn last_event(
 fn renew(stand: Stand, seen: Seen, news: Subject(Event)) -> Nil {
   process.sleep(stand.pace.every_ms)
   let began = ffi.monotonic_ms()
-  case stand.cluster.write(Some(seen), stand.pod) {
+  case stand.cluster.write(Some(seen), stand.pod, "") {
     Ok(seen) -> {
       process.send(news, Renewed(began))
       renew(stand, seen, news)
@@ -199,19 +219,19 @@ fn renew(stand: Stand, seen: Seen, news: Subject(Event)) -> Nil {
 }
 
 /// A renewal on its way makes the first try fail.
-fn let_go(stand: Stand) -> Nil {
+fn let_go(stand: Stand, note: String) -> Nil {
   case stand.cluster.read() {
     Ok(Some(found)) if found.holder == stand.pod ->
-      case stand.cluster.write(Some(found), "") {
+      case stand.cluster.write(Some(found), "", note) {
         Ok(_) -> Nil
-        Error(_) -> let_go_again(stand)
+        Error(_) -> let_go_again(stand, note)
       }
     Ok(_) -> Nil
-    Error(_) -> let_go_again(stand)
+    Error(_) -> let_go_again(stand, note)
   }
 }
 
-fn let_go_again(stand: Stand) -> Nil {
+fn let_go_again(stand: Stand, note: String) -> Nil {
   process.sleep(stand.pace.every_ms)
-  let_go(stand)
+  let_go(stand, note)
 }

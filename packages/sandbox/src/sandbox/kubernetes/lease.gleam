@@ -4,6 +4,7 @@
 import gleam/bool
 import gleam/dynamic/decode
 import gleam/json.{type Json}
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import sandbox/kubernetes/api.{type Answer, type Api}
@@ -11,9 +12,13 @@ import sandbox/kubernetes/api.{type Answer, type Api}
 /// Of the pod of the launcher that works.
 pub const label = "kumonren.dev/active"
 
-/// `version` changes with every write, `holder` is empty after a release.
+/// What a holder that stops tells the next one.
+const note_annotation = "kumonren.dev/note"
+
+/// `version` changes with every write, `holder` is empty after a release. The
+/// `note` comes with a release and is gone with the next write.
 pub type Seen {
-  Seen(version: String, holder: String)
+  Seen(version: String, holder: String, note: String)
 }
 
 /// Not done, or nobody knows. The next look tells.
@@ -26,9 +31,9 @@ pub type Cluster {
   Cluster(
     /// `None` when there is no lease yet.
     read: fn() -> Result(Option(Seen), Unclear),
-    /// Writes the holder over what was seen. An error too when somebody else
-    /// wrote meanwhile.
-    write: fn(Option(Seen), String) -> Result(Seen, Unclear),
+    /// Writes the holder and a note over what was seen. An error too when somebody
+    /// else wrote meanwhile.
+    write: fn(Option(Seen), String, String) -> Result(Seen, Unclear),
     /// Gives the label to a pod or takes it away. A pod that is gone has none.
     mark: fn(String, Bool) -> Result(Nil, Unclear),
   )
@@ -50,8 +55,8 @@ pub fn cluster(
         Ok(_) | Error(_) -> seen(answer, 200) |> result.map(Some)
       }
     },
-    write: fn(before, holder) {
-      let object = object(name, before, holder, seconds, now())
+    write: fn(before, holder, note) {
+      let object = object(name, before, holder, note, seconds, now())
       case before {
         None -> api.create_lease(api, object) |> seen(201)
         Some(_) -> api.replace_lease(api, name, object) |> seen(200)
@@ -78,6 +83,7 @@ pub fn object(
   name: String,
   before: Option(Seen),
   holder: String,
+  note: String,
   seconds: Int,
   now: String,
 ) -> Json {
@@ -85,10 +91,20 @@ pub fn object(
     Some(Seen(version:, ..)) -> [#("resourceVersion", json.string(version))]
     None -> []
   }
+  let annotations = case note {
+    "" -> []
+    _ -> [
+      #("annotations", json.object([#(note_annotation, json.string(note))])),
+    ]
+  }
+  let named = [
+    #("name", json.string(name)),
+    ..list.append(version, annotations)
+  ]
   json.object([
     #("apiVersion", json.string("coordination.k8s.io/v1")),
     #("kind", json.string("Lease")),
-    #("metadata", json.object([#("name", json.string(name)), ..version])),
+    #("metadata", json.object(named)),
     #(
       "spec",
       json.object([
@@ -115,7 +131,12 @@ fn seen(
       "",
       decode.string,
     ))
-    decode.success(Seen(version:, holder:))
+    use note <- decode.then(decode.optionally_at(
+      ["metadata", "annotations", note_annotation],
+      "",
+      decode.string,
+    ))
+    decode.success(Seen(version:, holder:, note:))
   }
   use answer <- result.try(answer |> result.replace_error(Unclear))
   use <- bool.guard(answer.status != status, Error(Unclear))

@@ -11,7 +11,7 @@ import sandbox_lease.{Pace}
 
 type Ask {
   Read(Subject(Option(Seen)))
-  Write(Option(Seen), String, Subject(Result(Seen, lease.Unclear)))
+  Write(Option(Seen), String, String, Subject(Result(Seen, lease.Unclear)))
   Mark(String, Bool, Subject(Nil))
   Marked(Subject(Dict(String, Bool)))
 }
@@ -31,14 +31,14 @@ fn started() -> Subject(Ask) {
           process.send(reply, state.seen)
           actor.continue(state)
         }
-        Write(before, holder, reply) if before == state.seen -> {
-          let seen = Seen(int.to_string(state.writes + 1), holder)
+        Write(before, holder, note, reply) if before == state.seen -> {
+          let seen = Seen(int.to_string(state.writes + 1), holder, note)
           process.send(reply, Ok(seen))
           actor.continue(
             State(..state, seen: Some(seen), writes: state.writes + 1),
           )
         }
-        Write(_, _, reply) -> {
+        Write(_, _, _, reply) -> {
           process.send(reply, Error(Unclear))
           actor.continue(state)
         }
@@ -61,9 +61,9 @@ fn started() -> Subject(Ask) {
 fn to(cluster: Subject(Ask), reached: fn() -> Bool) -> Cluster {
   Cluster(
     read: fn() { over(reached, fn() { process.call(cluster, 1000, Read) }) },
-    write: fn(before, holder) {
+    write: fn(before, holder, note) {
       over(reached, fn() {
-        process.call(cluster, 1000, Write(before, holder, _))
+        process.call(cluster, 1000, Write(before, holder, note, _))
       })
       |> result.flatten
     },
@@ -138,9 +138,11 @@ pub fn a_stop_hands_the_lease_over_at_once_test() -> Nil {
   let assert Ok(Won("a", held)) = process.receive(told, 1000)
   launcher(to(cluster, fn() { True }), "b", told)
   process.sleep(100)
-  sandbox_lease.release(held)
+  sandbox_lease.release(held, fn() { "from a" })
   // The lease would last longer.
-  let assert Ok(Won("b", _)) = process.receive(told, 200)
+  let assert Ok(Won("b", next)) = process.receive(told, 200)
+  assert sandbox_lease.note(held) == ""
+  assert sandbox_lease.note(next) == "from a"
   assert !active(cluster, "a")
   // A release is no loss.
   assert process.receive(told, 400) == Error(Nil)
@@ -153,7 +155,7 @@ pub fn a_launcher_that_lost_its_lease_unseen_ends_test() -> Nil {
   let assert Ok(Won("a", _)) = process.receive(told, 1000)
   let thief = fn() {
     let seen = process.call(cluster, 1000, Read)
-    process.call(cluster, 1000, Write(seen, "c", _))
+    process.call(cluster, 1000, Write(seen, "c", "", _))
   }
   let assert Ok(_) = thief()
   assert process.receive(told, 150) == Ok(Lost("a"))

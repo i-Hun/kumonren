@@ -5,6 +5,7 @@ import engine/personal_script as personal
 import engine/turn
 import gleam/erlang/process
 import gleam/list
+import gleam/option.{None}
 import gleam/string
 
 pub fn a_paid_reply_is_saved_without_starting_its_tool_test() -> Nil {
@@ -22,11 +23,14 @@ pub fn a_paid_reply_is_saved_without_starting_its_tool_test() -> Nil {
       }
     })
   let end =
-    fake_hub.run_until(
+    turn.run(
       hub.send,
       personal.claimed,
-      agent_loop.finish_batches,
-      fn() { process.named(gate) == Error(Nil) },
+      0,
+      steer_policy: agent_loop.finish_batches,
+      draining: fn() { process.named(gate) == Error(Nil) },
+      launcher_wait_ms: 0,
+      stops: None,
     )
   assert end == turn.Handoff
   let assert [release, recorded, model, ..] = list.reverse(hub.calls())
@@ -48,9 +52,15 @@ pub fn stop_wins_even_when_a_claim_arrives_after_shutdown_test() -> Nil {
     }
   }
   let claimed = hub_client.Turn(..personal.claimed, reports: ["a", "b"])
-  assert fake_hub.run_until(send, claimed, agent_loop.skip_batches, fn() {
-      True
-    })
+  assert turn.run(
+      send,
+      claimed,
+      0,
+      steer_policy: agent_loop.skip_batches,
+      draining: fn() { True },
+      launcher_wait_ms: 0,
+      stops: None,
+    )
     == turn.Stopped
   assert personal.received(calls) == ["release", "stopped"]
 }
@@ -84,9 +94,15 @@ pub fn handoff_waits_for_a_renewal_already_on_the_wire_test() -> Nil {
   }
   process.spawn(fn() {
     let end =
-      fake_hub.run_until(send, personal.claimed, agent_loop.skip_batches, fn() {
-        process.named(gate) == Error(Nil)
-      })
+      turn.run(
+        send,
+        personal.claimed,
+        0,
+        steer_policy: agent_loop.skip_batches,
+        draining: fn() { process.named(gate) == Error(Nil) },
+        launcher_wait_ms: 0,
+        stops: None,
+      )
     process.send(finished, end)
   })
   let assert Ok(answer) = process.receive(model, 1000)

@@ -1,3 +1,4 @@
+import gleam/bit_array
 import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/http.{type Method, Get, Patch, Post, Put}
@@ -29,7 +30,7 @@ fn expect(server: Server(a), method: Method, path: String) -> Exchange {
 pub fn a_lease_is_read_with_its_version_test() -> Nil {
   use server <- exercise(fn(cluster) { cluster.read() })
   expect(server, Get, leases <> "/l") |> api_server.answer(200, held)
-  assert api_server.finish(server) == Ok(Some(Seen("7", "a")))
+  assert api_server.finish(server) == Ok(Some(Seen("7", "a", "")))
 }
 
 pub fn no_lease_and_no_right_are_not_the_same_test() -> Nil {
@@ -44,13 +45,15 @@ pub fn no_lease_and_no_right_are_not_the_same_test() -> Nil {
 }
 
 pub fn the_first_write_makes_the_lease_test() -> Nil {
-  use server <- exercise(fn(cluster) { cluster.write(None, "a") })
+  use server <- exercise(fn(cluster) { cluster.write(None, "a", "") })
   expect(server, Post, leases) |> api_server.answer(201, held)
-  assert api_server.finish(server) == Ok(Seen("7", "a"))
+  assert api_server.finish(server) == Ok(Seen("7", "a", ""))
 }
 
 pub fn a_write_names_the_version_that_it_replaces_test() -> Nil {
-  use server <- exercise(fn(cluster) { cluster.write(Some(Seen("6", "")), "a") })
+  use server <- exercise(fn(cluster) {
+    cluster.write(Some(Seen("6", "", "")), "a", "")
+  })
   let exchange = expect(server, Put, leases <> "/l")
   let written = {
     use version <- decode.subfield(
@@ -65,6 +68,19 @@ pub fn a_write_names_the_version_that_it_replaces_test() -> Nil {
     == Ok(#("6", "a", "now"))
   api_server.answer(exchange, 409, "{}")
   assert api_server.finish(server) == Error(Unclear)
+}
+
+pub fn a_release_carries_its_note_test() -> Nil {
+  use server <- exercise(fn(cluster) {
+    cluster.write(Some(Seen("6", "a", "")), "", "read me")
+  })
+  let exchange = expect(server, Put, leases <> "/l")
+  // Kubernetes gives back what was written.
+  api_server.answer(exchange, 200, {
+    let assert Ok(written) = bit_array.to_string(exchange.request.body)
+    written
+  })
+  assert api_server.finish(server) == Ok(Seen("6", "", "read me"))
 }
 
 pub fn the_label_of_a_pod_that_is_gone_is_gone_test() -> Nil {

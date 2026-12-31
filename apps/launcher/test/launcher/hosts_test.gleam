@@ -227,3 +227,28 @@ pub fn a_sandbox_that_is_replaced_starts_although_it_does_not_fit_test() -> Nil 
     == Ok(Nil)
   assert hosts.current(book, "a-1") == Ok(Some([]))
 }
+
+/// The old launcher waits for its command, the new one is already the proxy.
+pub fn a_command_of_the_launcher_before_keeps_its_hosts_test() -> Nil {
+  let old = book()
+  let handed = process.new_subject()
+  assert hosts.running(old) == []
+  let _ =
+    operate(old, Some(["pypi.org"]), fn() {
+      process.send(handed, hosts.running(old))
+    })
+  assert hosts.running(old) == []
+  let assert Ok(handed) = process.receive(handed, 1000)
+  assert handed == [#("a-1", Some(["pypi.org"]))]
+
+  let next = hosts.new()
+  let assert Ok(_) = hosts.start_after(next, handed, 200)
+  assert hosts.current(next, "a-1") == Ok(Some(["pypi.org"]))
+  // It may still run, so a new command does not widen its list.
+  assert operate(next, None, fn() { Nil }) == Some(["pypi.org"])
+  // The next stop hands it over too.
+  assert hosts.running(next) == handed
+  process.sleep(300)
+  assert hosts.running(next) == []
+  assert operate(next, None, fn() { Nil }) == None
+}

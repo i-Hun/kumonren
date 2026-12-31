@@ -176,12 +176,12 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
   let report = fn(name, host) {
     report.refused(config.hub_url, config.token, name, host)
   }
-  use _ <- result.try(
-    replicas.stand(config, tally, listener, working)
+  use handed <- result.try(
+    replicas.stand(config, tally, listener, working, book)
     |> result.map_error(NotStanding),
   )
   supervisor.new(supervisor.OneForOne)
-  |> supervisor.add(hosts.supervised(book))
+  |> supervisor.add(hosts.supervised(book, handed, config.drain_seconds * 1000))
   |> supervisor.add(instances)
   |> supervisor.add(idle)
   |> supervisor.add(mist.supervised(http))

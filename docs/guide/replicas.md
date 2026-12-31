@@ -18,11 +18,20 @@ helm upgrade --install kumonren deploy/helm/kumonren --namespace "$NAMESPACE" \
 | Launcher | One works and holds a Lease, the others wait | Another works after about 15 seconds. The outcome of a command that ran is unknown, and the model is told so |
 | Sandbox proxy (`egress`) | Each serves any sandbox | Its open connections break |
 
+A launcher that cannot renew its Lease for 10 seconds ends itself, and its commands end with it. Nothing else keeps two from working at once, which has two consequences:
+
+- When the Kubernetes API is away for longer, the working launcher stops, and no other takes over until the API is back.
+- A node that stands still for more than about 15 seconds and then goes on may handle requests for a moment beside the new launcher.
+
 With `launcher.replicas` above one the Role of the launcher also lets it change pods of the namespace and one Lease. In a [restricted namespace](install.md#in-a-restricted-namespace) only the hub and engine have replicas, and `disruptionBudgets` stays off.
 
 ## Upgrade
 
-Back up, build and set the new images, then run the command above. New hubs start beside old ones. A stopping hub takes no new requests and waits up to `hub.drainSeconds` for open ones, so an upgrade may take minutes. The launcher does the same for its commands. Changing `launcher.hosts` or the proxy image stops all sandbox proxies for a moment.
+Back up, build and set the new images, then run the command above. New hubs start beside old ones. A stopping hub takes no new requests and waits up to `hub.drainSeconds` for open ones, so an upgrade may take minutes. The launcher waits for its commands too, up to `launcher.drainSeconds`. The next one works at once and takes over their lists of allowed hosts, so they can still open connections. An open connection through the old launcher lasts until that one ends. Changing `launcher.hosts` or the proxy image stops all sandbox proxies for a moment.
+
+Going from one launcher to several, stop the old one first, because it knows nothing of the Lease: `kubectl --namespace "$NAMESPACE" scale deployment/kumonren-launcher --replicas=0`, wait until its pod is gone, then upgrade.
+
+A new budget in the Secret counts from the moment when a hub with it leads, which is at the latest the end of the upgrade.
 
 The migrations run while the old hubs serve. Stop every hub first where [the upgrade notes](operator.md#upgrade) say so, and when you come from a release without this page.
 

@@ -6,6 +6,10 @@
 //// The book is in memory. After a restart a sandbox has no list until its next
 //// operation. It monitors whoever runs an operation, so one that is killed
 //// leaves the line and takes its list along.
+////
+//// A launcher that stops goes on with its commands while the next one is already
+//// the proxy, so it hands over their lists. The next one counts each as one more
+//// operation, for as long as such a command may still run.
 
 import exception
 import gleam/dict.{type Dict}
@@ -36,6 +40,7 @@ pub opaque type Message {
   Leave(sandbox: String, turn: Turn)
   Gone(process.Down)
   Current(sandbox: String, reply: Subject(Result(Allowed, NoList)))
+  Running(reply: Subject(List(#(String, Allowed))))
 }
 
 /// An operation is known by the subject on which it waits.
@@ -70,18 +75,40 @@ pub fn new_waiting(turn_ms: Int) -> Book {
   Book(process.new_name("sandbox_hosts"), turn_ms)
 }
 
-pub fn supervised(book: Book) -> ChildSpecification(Nil) {
-  supervision.worker(fn() { start(book) })
+/// `handed` holds what `running` told in the launcher before this one, and
+/// `keep_ms` how long its commands may still run.
+pub fn supervised(
+  book: Book,
+  handed: List(#(String, Allowed)),
+  keep_ms: Int,
+) -> ChildSpecification(Nil) {
+  supervision.worker(fn() { start_after(book, handed, keep_ms) })
   |> supervision.map_data(fn(_) { Nil })
 }
 
 pub fn start(book: Book) -> actor.StartResult(Nil) {
+  start_after(book, [], 0)
+}
+
+pub fn start_after(
+  book: Book,
+  handed: List(#(String, Allowed)),
+  keep_ms: Int,
+) -> actor.StartResult(Nil) {
   actor.new_with_initialiser(1000, fn(subject) {
     let selector =
       process.new_selector()
       |> process.select(subject)
       |> process.select_monitors(Gone)
-    actor.initialised(State(dict.new(), dict.new()))
+    let entries =
+      list.map(handed, fn(one) {
+        let #(sandbox, allowed) = one
+        let turn = process.new_subject()
+        process.send_after(subject, keep_ms, Leave(sandbox, turn))
+        let running = dict.from_list([#(turn, allowed)])
+        #(sandbox, Entry(running:, waiting: [], current: allowed))
+      })
+    actor.initialised(State(dict.from_list(entries), dict.new()))
     |> actor.selecting(selector)
     |> actor.returning(Nil)
     |> Ok
@@ -181,6 +208,15 @@ pub fn current(book: Book, name: String) -> Result(Allowed, NoList) {
   process.call(inbox(book), answer_ms, Current(name, _))
 }
 
+/// The sandboxes with an operation now, and what all of its operations allow.
+pub fn running(book: Book) -> List(#(String, Allowed)) {
+  case process.named(book.name) {
+    Ok(_) -> process.call(inbox(book), answer_ms, Running)
+    // The launcher stops before it has begun.
+    Error(Nil) -> []
+  }
+}
+
 fn answer(state: State, message: Message) -> State {
   case message {
     Enter(sandbox:, allowed:, turn:, caller:) -> {
@@ -234,6 +270,13 @@ fn answer(state: State, message: Message) -> State {
       process.send(reply, found)
       state
     }
+    Running(reply:) -> {
+      dict.filter(state.entries, fn(_, entry) { !dict.is_empty(entry.running) })
+      |> dict.map_values(fn(_, entry) { in_force(entry) })
+      |> dict.to_list
+      |> process.send(reply, _)
+      state
+    }
   }
 }
 
@@ -255,11 +298,15 @@ fn grant(entry: Entry) -> Entry {
   case entry.waiting {
     [] -> entry
     [turn, ..] -> {
-      let in_force = list.fold(dict.values(entry.running), None, sandbox.both)
+      let in_force = in_force(entry)
       process.send(turn, in_force)
       Entry(..entry, current: in_force)
     }
   }
+}
+
+fn in_force(entry: Entry) -> Allowed {
+  list.fold(dict.values(entry.running), None, sandbox.both)
 }
 
 fn entry(state: State, name: String) -> Entry {

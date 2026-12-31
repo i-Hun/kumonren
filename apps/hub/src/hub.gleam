@@ -320,9 +320,6 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
     |> result.map_error(TreeNotStarted),
   )
   use _ <- result.try(
-    budget_setting.write(database, config) |> result.map_error(BudgetNotSet),
-  )
-  use _ <- result.try(
     local_administrator.appoint(database, config)
     |> result.map_error(AdministratorNotNamed),
   )
@@ -336,9 +333,29 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
   process.spawn_unlinked(fn() {
     leader.campaign(
       lead: fn() { jobs.lead(config.direct_url) },
-      work: fn() { leader.start(context, config, retention) },
+      work: fn() { work(context, config, retention) },
       lost: fn() { ffi.halt(1) },
     )
   })
   Nil
+}
+
+/// Only the hub that leads writes the budget: another one that starts again with
+/// older settings during an upgrade must not write its own over it.
+fn work(
+  context: context.Context,
+  config: Config,
+  retention: retention_setting.Retention,
+) -> Result(Nil, StartFailure) {
+  {
+    use _ <- result.try(
+      budget_setting.write(context.database, config)
+      |> result.map_error(BudgetNotSet),
+    )
+    leader.start(context, config, retention) |> result.map_error(TreeNotStarted)
+  }
+  |> result.map_error(fn(failure) {
+    wisp.log_error("hub cannot lead: " <> start_failure_to_string(failure))
+    failure
+  })
 }

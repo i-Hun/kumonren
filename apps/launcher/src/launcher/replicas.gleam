@@ -13,6 +13,8 @@ import gleam/string
 import gleam/time/calendar
 import gleam/time/timestamp
 import launcher/config.{type Config}
+import launcher/handover
+import launcher/hosts
 import metrics.{type Tally}
 import sandbox_lease
 import wisp
@@ -42,13 +44,15 @@ pub fn counted(tally: Tally, answer: fn() -> value) -> value {
 }
 
 /// Returns when this launcher may work, and takes the name `working` for that.
-/// The caller has to live as long as the launcher.
+/// Gives the lists of hosts that the launcher before it has handed over. The
+/// caller has to live as long as the launcher.
 pub fn stand(
   config: Config,
   tally: Tally,
   listener: fn(supervisor.Builder) -> supervisor.Builder,
   working: process.Name(Nil),
-) -> Result(Nil, Failure) {
+  book: hosts.Book,
+) -> Result(List(#(String, hosts.Allowed)), Failure) {
   let listen = fn() {
     supervisor.new(supervisor.OneForOne)
     |> supervisor.add(metrics.supervised(tally))
@@ -57,7 +61,7 @@ pub fn stand(
     |> result.map_error(NotListening)
   }
   // On a stop: a command that runs keeps its connection, and new ones go to the
-  // next launcher.
+  // next launcher. So do those of its sandbox, which needs the list for them.
   let finish = fn(leave: fn() -> Nil) {
     ffi.on_sigterm(fn() {
       leave()
@@ -65,7 +69,7 @@ pub fn stand(
     })
     |> result.map_error(StopNotTrapped)
   }
-  use _ <- result.try(case config.election, config.driver {
+  use handed <- result.try(case config.election, config.driver {
     Some(config.Election(lease:, pod:)),
       config.Kubernetes(host:, port:, account:, namespace:, ..)
     -> {
@@ -88,7 +92,8 @@ pub fn stand(
           ffi.halt(1)
         })
       wisp.log_info("this launcher works now")
-      finish(fn() { sandbox_lease.release(held) })
+      finish(fn() { sandbox_lease.release(held, fn() { note(book) }) })
+      |> result.replace(handover.from_text(sandbox_lease.note(held)))
     }
     None, config.Kubernetes(..)
     | None, config.OpenShell(..)
@@ -97,10 +102,22 @@ pub fn stand(
     | Some(config.Election(..)), config.Ssh(..)
     -> {
       use _ <- result.try(listen())
-      finish(fn() { Nil })
+      finish(fn() { Nil }) |> result.replace([])
     }
   })
-  process.register(process.self(), working) |> result.replace_error(NameTaken)
+  process.register(process.self(), working)
+  |> result.replace(handed)
+  |> result.replace_error(NameTaken)
+}
+
+fn note(book: hosts.Book) -> String {
+  case handover.to_text(hosts.running(book)) {
+    Ok(text) -> text
+    Error(handover.TooLong) -> {
+      wisp.log_error("too many commands run: their sandboxes lose the network")
+      ""
+    }
+  }
 }
 
 /// RFC 3339 with the six digits that Kubernetes wants.
