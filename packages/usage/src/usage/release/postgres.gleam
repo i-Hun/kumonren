@@ -7,15 +7,15 @@ import gleam/result
 import pog
 import storage
 import usage/domain
-import usage/ports
 import usage/postgres as shared
 import usage/release/sql
+import usage/store
 
 /// The lock order is described at `reserve`.
 pub fn release(
   database: pog.Connection,
   request_id: String,
-) -> Result(domain.Step, ports.StoreError) {
+) -> Result(domain.Step, store.StoreError) {
   storage.transaction(
     database,
     on_failure: shared.store_error,
@@ -26,14 +26,14 @@ pub fn release(
 fn release_in(
   transaction: pog.Connection,
   request_id: String,
-) -> Result(domain.Step, ports.StoreError) {
+) -> Result(domain.Step, store.StoreError) {
   use returned <- result.try(
     shared.query(sql.lock_reservation(transaction, request_id)),
   )
   case returned.rows {
-    [] -> Error(ports.Refused(domain.UnknownRequest))
+    [] -> Error(store.Refused(domain.UnknownRequest))
     [row] -> decide(transaction, request_id, row)
-    _ -> Error(ports.StoreDefect(detail: "expected at most one reservation"))
+    _ -> Error(store.StoreDefect(detail: "expected at most one reservation"))
   }
 }
 
@@ -41,11 +41,11 @@ fn decide(
   transaction: pog.Connection,
   request_id: String,
   row: sql.LockReservationRow,
-) -> Result(domain.Step, ports.StoreError) {
+) -> Result(domain.Step, store.StoreError) {
   use state <- result.try(shared.state(row.state))
   use step <- result.try(
     domain.release(state)
-    |> result.map_error(fn(refusal) { ports.Refused(refusal) }),
+    |> result.map_error(fn(refusal) { store.Refused(refusal) }),
   )
   case step {
     domain.AlreadyDone -> Ok(domain.AlreadyDone)
@@ -57,7 +57,7 @@ fn apply(
   transaction: pog.Connection,
   request_id: String,
   row: sql.LockReservationRow,
-) -> Result(domain.Step, ports.StoreError) {
+) -> Result(domain.Step, store.StoreError) {
   use _ <- result.try(shared.record_late_audit(
     transaction,
     row.turn_id,

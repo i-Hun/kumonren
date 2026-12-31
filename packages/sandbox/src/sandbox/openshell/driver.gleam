@@ -99,6 +99,9 @@ pub fn driver(channel: Channel, settings: Settings) -> Driver {
     // A stopped one too: its last denials may be new.
     recorded: fn() { names(channel, fn(_) { True }, <<>>, []) },
     denials: fn(name, since) { denials(channel, name, since) },
+    diagnose: fn(name) {
+      state(channel, name) |> result.map(domain.Look(_, domain.NotRecorded))
+    },
     made: made(channel, _),
     wait: fn() { process.sleep(250) },
   )

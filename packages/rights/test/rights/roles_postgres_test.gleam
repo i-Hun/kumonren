@@ -15,25 +15,34 @@ import storage
 pub fn a_role_works_until_it_is_taken_away_test() -> Nil {
   use database <- database.with_db
   let store = rights.postgres(database)
-  let team = database.team_of_ann(store)
-  assert database.check(store, "bob", rights.Use, team) == Error(NotFound)
-  assert database.change(store, team, "bob", Some(Member), 0, "ann") == Ok(Done)
-  assert database.check(store, "bob", rights.Write, team) == Ok(Nil)
-  assert database.check(store, "bob", rights.Publish, team) == Error(Denied)
-  assert database.change(store, team, "bob", Some(Lead), 1, "ann") == Ok(Done)
-  assert database.check(store, "bob", rights.Publish, team) == Ok(Nil)
-  assert rights.scopes(store, person: "bob", action: rights.Publish)
-    == Ok(["personal/bob", team])
-  assert database.change(store, team, "bob", None, 2, "ann") == Ok(Done)
-  assert database.check(store, "bob", rights.Use, team) == Error(NotFound)
-  assert rights.scopes(store, person: "bob", action: rights.Use)
-    == Ok(["personal/bob", "company"])
+  let team =
+    database.initial_team(
+      store,
+      name: database.uuid(database),
+      administrator: "eve",
+      lead: "ann",
+    )
+  let member = "member-" <> database.uuid(database)
+  let personal = "personal/" <> member
+  assert database.check(store, member, rights.Use, team) == Error(NotFound)
+  assert database.change(store, team, member, Some(Member), 0, "ann")
+    == Ok(Done)
+  assert database.check(store, member, rights.Write, team) == Ok(Nil)
+  assert database.check(store, member, rights.Publish, team) == Error(Denied)
+  assert database.change(store, team, member, Some(Lead), 1, "ann") == Ok(Done)
+  assert database.check(store, member, rights.Publish, team) == Ok(Nil)
+  assert rights.scopes(store, person: member, action: rights.Publish)
+    == Ok([personal, team])
+  assert database.change(store, team, member, None, 2, "ann") == Ok(Done)
+  assert database.check(store, member, rights.Use, team) == Error(NotFound)
+  assert rights.scopes(store, person: member, action: rights.Use)
+    == Ok([personal, "company"])
   assert database.roles(store, team)
     == [
       #("ann", Some(Lead), "eve"),
-      #("bob", Some(Member), "ann"),
-      #("bob", Some(Lead), "ann"),
-      #("bob", None, "ann"),
+      #(member, Some(Member), "ann"),
+      #(member, Some(Lead), "ann"),
+      #(member, None, "ann"),
     ]
 }
 

@@ -12,6 +12,7 @@ import hub/context.{type Context, Context}
 import hub/first_administrator
 import hub/key_owner
 import people.{type Person}
+import people_background as away
 import pog
 import rights
 
@@ -167,13 +168,15 @@ pub fn provider(
 /// The hub of this company, as `context.build` connects one.
 pub fn hub_of(context: Context, provider: people.Provider) -> Context {
   let company = Some(provider)
-  let background = people.background(context.people, company)
   Context(
     ..context,
     company:,
-    is_active: key_owner.or_service(background.may_go_on, service: True),
+    is_active: key_owner.or_service(
+      away.may_go_on(context.people, company, _),
+      service: True,
+    ),
     may_start: key_owner.or_service(
-      background.may_start,
+      away.may_start(context.people, company, _),
       service: people.MayStart,
     ),
   )

@@ -18,57 +18,9 @@ pub type Next {
   Next(server: String, attempt: String, address: String, tried: List(String))
 }
 
-pub type Operations {
-  Operations(
-    /// The servers of these scopes that want a key of this person. Problems of
-    /// other servers go to the last argument.
-    list: fn(ports.Catalog, ports.Keys, List(String), String, fn(String) -> Nil) ->
-      Result(List(list_connections.Connection), storage.Failure),
-    /// Begins the sign-in of a person at the provider of one of the servers of
-    /// these scopes: server, person, and the address where the provider sends the
-    /// browser back. What the cookie of the browser keeps, and where it goes on.
-    begin: fn(ports.Catalog, List(String), String, String, String) ->
-      Result(Option(#(String, String)), storage.Failure),
-    /// The same for the next server after the sign-in to the hub: scopes, person,
-    /// the servers that had their turn, and the address up to the name of a server.
-    /// Problems of other servers go to the last argument.
-    next: fn(
-      ports.Catalog,
-      ports.Keys,
-      List(String),
-      String,
-      List(String),
-      String,
-      fn(String) -> Nil,
-    ) -> Result(Option(Next), storage.Failure),
-    /// Ends it: scopes, server, person and address as before, whether the person
-    /// chose this server, then what the browser brought back, which is the cookie,
-    /// `state` and `code`. A word for the screen:
-    /// `connected`, `attempt_refused`, `provider_refused` or `provider_silent`.
-    finish: fn(
-      ports.Catalog,
-      ports.Keys,
-      List(String),
-      String,
-      String,
-      String,
-      ports.Asked,
-      #(String, String, String),
-    ) -> Result(String, storage.Failure),
-    /// Whether this person, the last argument, had a key for this server.
-    disconnect: fn(pog.Connection, String, String) ->
-      Result(Bool, storage.Failure),
-    /// All keys of a person, in the transaction that shuts them out.
-    forget: fn(pog.Connection, String) -> Result(Nil, storage.Failure),
-    /// The keys of everybody, and how many there were.
-    forget_all: fn(pog.Connection) -> Result(Int, storage.Failure),
-  )
-}
-
-pub const operations =
-  Operations(list:, begin:, next:, finish:, disconnect:, forget:, forget_all:)
-
-fn list(
+/// The servers of these scopes that want a key of this person. Problems of
+/// other servers go to the last argument.
+pub fn list(
   store: ports.Catalog,
   keys: ports.Keys,
   scopes: List(String),
@@ -80,7 +32,9 @@ fn list(
   |> result.map_error(failure)
 }
 
-fn begin(
+/// Begin signing in to connect a person's key. Returns the cookie value and
+/// where the browser goes next.
+pub fn begin(
   store: ports.Catalog,
   scopes: List(String),
   server: String,
@@ -95,7 +49,9 @@ fn begin(
   |> result.map_error(failure)
 }
 
-fn next(
+/// The next server after signing in to the hub, skipping servers already tried.
+/// Problems of other servers go to the last argument.
+pub fn next(
   store: ports.Catalog,
   keys: ports.Keys,
   scopes: List(String),
@@ -115,7 +71,10 @@ fn next(
   |> result.map_error(failure)
 }
 
-fn finish(
+/// Finish the sign-in using the cookie, state and code returned by the browser.
+/// The outcome is `connected`, `attempt_refused`, `provider_refused` or
+/// `provider_silent`.
+pub fn finish(
   store: ports.Catalog,
   keys: ports.Keys,
   scopes: List(String),
@@ -150,7 +109,8 @@ fn finish(
   }
 }
 
-fn disconnect(
+/// Whether the person had a key for this server.
+pub fn disconnect(
   database: pog.Connection,
   server: String,
   person: String,
@@ -158,14 +118,14 @@ fn disconnect(
   postgres.disconnect(database, server, person) |> result.map_error(failure)
 }
 
-fn forget(
+pub fn forget(
   transaction: pog.Connection,
   person: String,
 ) -> Result(Nil, storage.Failure) {
   postgres.forget_person(transaction, person) |> result.map_error(failure)
 }
 
-fn forget_all(database: pog.Connection) -> Result(Int, storage.Failure) {
+pub fn forget_all(database: pog.Connection) -> Result(Int, storage.Failure) {
   postgres.forget_persons(database) |> result.map_error(failure)
 }
 

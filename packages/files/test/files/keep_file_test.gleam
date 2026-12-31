@@ -1,64 +1,26 @@
-//// Which files are taken and under what name, with a fake store.
+//// Which files are taken and under what name.
 
-import files/domain.{type NewFile}
-import files/keep_file/handler
-import files/ports.{type Store, Store}
+import files
+import files/domain
+import gleam/erlang/process
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import objects
+import pog
 
-/// A person who keeps so many bytes and not this file.
-fn keeping(used: Int) -> Store {
-  let has = fn(_) { Ok(False) }
-  let add = fn(_, _) { Ok(Nil) }
-  Store(has:, used: fn(_) { Ok(used) }, add:)
-}
-
-/// The test fails when the handler asks for anything.
-fn untouched() -> Store {
-  let has = fn(_) { panic as "has" }
-  let used = fn(_) { panic as "used" }
-  let add = fn(_, _) { panic as "add" }
-  Store(has:, used:, add:)
-}
-
-fn keep(
-  store: Store,
+fn new_file(
   turn_id: Option(String),
   name: String,
   content: BitArray,
-) -> Result(domain.File, handler.Refusal) {
-  keep_within(store, handler.Limited, turn_id, name, content)
+) -> Result(domain.File, domain.Invalid) {
+  domain.new_file(session_id: "s", person_id: "p", turn_id:, name:, content:)
+  |> result.map(fn(new) { new.file })
 }
 
-fn keep_within(
-  store: Store,
-  limit: handler.Limit,
-  turn_id: Option(String),
-  name: String,
-  content: BitArray,
-) -> Result(domain.File, handler.Refusal) {
-  let checked =
-    handler.check(
-      store,
-      limit,
-      session_id: "s",
-      person_id: "p",
-      turn_id:,
-      name:,
-      content:,
-    )
-  case checked {
-    Ok(handler.New(new)) -> handler.keep(store, limit, new, "object")
-    Ok(handler.There(file)) -> Ok(file)
-    Error(refusal) -> Error(refusal)
-  }
-}
-
-fn kept_name(name: String) -> Result(String, handler.Refusal) {
-  keep(keeping(0), None, name, <<"a":utf8>>)
-  |> result.map(fn(file) { file.name })
+fn kept_name(name: String) -> Result(String, domain.Invalid) {
+  new_file(None, name, <<"a":utf8>>) |> result.map(fn(file) { file.name })
 }
 
 pub fn a_name_is_the_last_part_of_a_path_on_one_line_test() -> Nil {
@@ -78,10 +40,23 @@ pub fn a_name_is_the_last_part_of_a_path_on_one_line_test() -> Nil {
   assert kept_name(given) == Ok(expected)
 }
 
-pub fn a_name_that_names_no_file_is_refused_before_the_store_test() -> Nil {
+pub fn a_name_that_names_no_file_is_refused_test() -> Nil {
   use name <- list.each(["", " ", ".", "..", "out/", "a/..", "\u{202E}", "\n"])
-  assert keep(untouched(), None, name, <<"a":utf8>>)
-    == Error(handler.Rejected(domain.InvalidName))
+  assert kept_name(name) == Error(domain.InvalidName)
+}
+
+pub fn invalid_files_are_refused_even_when_postgres_is_unavailable_test() -> Nil {
+  let database = pog.named_connection(process.new_name("no_files_pool"))
+  let bucket = objects.in_memory()
+  assert files.attach(
+      database,
+      bucket,
+      session_id: "s",
+      person_id: "p",
+      name: "..",
+      content: <<1>>,
+    )
+    == Error(files.InvalidName)
 }
 
 pub fn a_long_name_keeps_its_end_test() -> Nil {
@@ -94,63 +69,22 @@ pub fn a_long_name_keeps_its_end_test() -> Nil {
 
 pub fn the_size_has_two_ends_test() -> Nil {
   let largest = <<0:size({ domain.byte_limit * 8 })>>
-  let assert Ok(file) = keep(keeping(0), None, "a", largest)
+  let assert Ok(file) = new_file(None, "a", largest)
   assert file.bytes == domain.byte_limit
-  assert keep(untouched(), None, "a", <<largest:bits, 0>>)
-    == Error(handler.Rejected(domain.TooLarge))
-  assert keep(untouched(), None, "a", <<>>)
-    == Error(handler.Rejected(domain.Empty))
+  assert new_file(None, "a", <<largest:bits, 0>>) == Error(domain.TooLarge)
+  assert new_file(None, "a", <<>>) == Error(domain.Empty)
 }
 
-pub fn a_person_has_a_limited_room_test() -> Nil {
-  let almost = domain.person_limit - 3
-  let assert Ok(_) = keep(keeping(almost), None, "a", <<"abc":utf8>>)
-  assert keep(keeping(almost), None, "a", <<"abcd":utf8>>)
-    == Error(handler.NoRoom)
-}
-
-pub fn a_paid_file_needs_no_room_test() -> Nil {
-  let full = keeping(domain.person_limit)
-  let assert Ok(_) =
-    keep_within(full, handler.Paid, Some("t"), "a", <<"abc":utf8>>)
-  assert handler.has_room(full, "p", 1) == Ok(False)
-  assert handler.has_room(keeping(domain.person_limit - 1), "p", 1) == Ok(True)
-}
-
-/// Others of the person may have written between the two steps.
-pub fn the_second_step_looks_again_test() -> Nil {
-  let assert Ok(handler.New(new)) =
-    handler.check(
-      keeping(0),
-      handler.Limited,
-      session_id: "s",
-      person_id: "p",
-      turn_id: None,
-      name: "a",
-      content: <<"a":utf8>>,
-    )
-  assert handler.keep(
-      keeping(domain.person_limit),
-      handler.Limited,
-      new,
-      "object",
-    )
-    == Error(handler.NoRoom)
-  let there = Store(..untouched(), has: fn(_) { Ok(True) })
-  assert handler.keep(there, handler.Limited, new, "object") == Ok(new.file)
-}
-
-pub fn a_file_that_is_there_needs_no_room_test() -> Nil {
-  let full =
-    Store(..untouched(), has: fn(new: NewFile) { Ok(new.file.name == "a") })
-  let assert Ok(file) = keep(full, None, "a", <<"abc":utf8>>)
-  assert keep(full, None, "x/a", <<"abc":utf8>>) == Ok(file)
+pub fn the_last_bytes_fit_exactly_test() -> Nil {
+  let used = domain.person_limit - 3
+  assert domain.has_room(used, 3)
+  assert !domain.has_room(used, 4)
 }
 
 /// The id tells files apart by turn, name and content, and by nothing else.
 pub fn the_same_file_has_the_same_id_test() -> Nil {
   let id = fn(turn_id, name, content) {
-    let assert Ok(file) = keep(keeping(0), turn_id, name, content)
+    let assert Ok(file) = new_file(turn_id, name, content)
     file.id
   }
   let ids = [
@@ -161,18 +95,5 @@ pub fn the_same_file_has_the_same_id_test() -> Nil {
     id(Some("u"), "a", <<"1":utf8>>),
   ]
   assert list.unique(ids) == ids
-  assert id(Some("t"), "a", <<"1":utf8>>) == id(Some("t"), "a", <<"1":utf8>>)
-}
-
-pub fn a_failure_of_the_store_is_named_test() -> Nil {
-  use error <- list.each([
-    ports.StoreUnavailable,
-    ports.StoreDefect("no table"),
-  ])
-  use store <- list.each([
-    Store(..keeping(0), has: fn(_) { Error(error) }),
-    Store(..keeping(0), used: fn(_) { Error(error) }),
-    Store(..keeping(0), add: fn(_, _) { Error(error) }),
-  ])
-  assert keep(store, None, "a", <<"a":utf8>>) == Error(handler.NotStored(error))
+  assert id(Some("t"), "x/a", <<"1":utf8>>) == id(Some("t"), "a", <<"1":utf8>>)
 }

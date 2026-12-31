@@ -7,31 +7,35 @@ import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import gleam/string
 import sandbox/domain.{type Asked, type Name}
 
-/// What an operator says about nodes and images. `pull` is the pull policy of
-/// the image.
+/// What an operator says about nodes, images and the runtime. `pull` is the pull
+/// policy of the image. Without `runtime` the cluster takes its default one.
 pub type Placement {
   Placement(
     selector: Dict(String, String),
     tolerations: List(Dict(String, String)),
     secrets: List(String),
     pull: String,
+    runtime: Option(String),
   )
 }
 
-/// Any node, and an image that needs no secret.
+/// Any node, the runtime of the cluster and an image that needs no secret.
 pub fn defaults() -> Placement {
-  Placement(dict.new(), [], [], "IfNotPresent")
+  Placement(dict.new(), [], [], "IfNotPresent", None)
 }
 
 /// Why a text is no placement.
 pub type InvalidPlacement {
   UnreadablePlacement(json.DecodeError)
   UnknownPullPolicy(policy: String)
+  InvalidRuntimeClass(name: String)
 }
 
-/// Reads JSON with the field names of a pod. All four have to be there.
+/// Reads JSON with the field names of a pod. All have to be there but
+/// `runtimeClassName`, which may also be empty.
 pub fn placement(text: String) -> Result(Placement, InvalidPlacement) {
   let strings = decode.dict(decode.string, decode.string)
   let decoder = {
@@ -42,14 +46,42 @@ pub fn placement(text: String) -> Result(Placement, InvalidPlacement) {
       decode.list(decode.at(["name"], decode.string)),
     )
     use pull <- decode.field("imagePullPolicy", decode.string)
-    decode.success(Placement(selector, tolerations, secrets, pull))
+    use runtime <- decode.optional_field("runtimeClassName", "", decode.string)
+    let runtime = case runtime {
+      "" -> None
+      name -> Some(name)
+    }
+    decode.success(Placement(selector, tolerations, secrets, pull, runtime))
   }
   use settings <- result.try(
     json.parse(text, decoder) |> result.map_error(UnreadablePlacement),
   )
+  use _ <- result.try(case settings.runtime {
+    Some(name) -> class_name(name)
+    None -> Ok(Nil)
+  })
   case settings.pull {
     "Always" | "IfNotPresent" | "Never" -> Ok(settings)
     policy -> Error(UnknownPullPolicy(policy:))
+  }
+}
+
+/// The name of an object of the cluster.
+fn class_name(name: String) -> Result(Nil, InvalidPlacement) {
+  let edge = "abcdefghijklmnopqrstuvwxyz0123456789"
+  let inner = edge <> "-."
+  let characters = string.to_graphemes(name)
+  let at_edge = fn(found) {
+    result.is_ok(found) && string.contains(edge, result.unwrap(found, ""))
+  }
+  case
+    list.length(characters) <= 253
+    && list.all(characters, string.contains(inner, _))
+    && at_edge(list.first(characters))
+    && at_edge(list.last(characters))
+  {
+    True -> Ok(Nil)
+    False -> Error(InvalidRuntimeClass(name))
   }
 }
 
@@ -111,7 +143,11 @@ pub fn pod(settings: Settings, name: Name, asked: Asked) -> Json {
       Settings(..settings, cpus: size.cpus, memory_mb: size.memory_mb)
     None -> settings
   }
-  object("Pod", name, offers, [
+  let runtime =
+    option.map(settings.placement.runtime, fn(name) {
+      #("runtimeClassName", json.string(name))
+    })
+  [
     #("nodeSelector", labels(settings.placement.selector)),
     #("tolerations", json.array(settings.placement.tolerations, labels)),
     #(
@@ -157,7 +193,9 @@ pub fn pod(settings: Settings, name: Name, asked: Asked) -> Json {
         ]),
       ]),
     ),
-  ])
+  ]
+  |> list.append(option.values([runtime]), _)
+  |> object("Pod", name, offers, _)
 }
 
 fn main_container(settings: Settings) -> Json {

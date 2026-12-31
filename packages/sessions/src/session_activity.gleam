@@ -1,6 +1,5 @@
-//// Public entry for what a list of conversations shows of many sessions at
-//// once, and for what their person has seen. Whose the sessions are the caller
-//// knows: this checks no right.
+//// Conversation lists, titles, removal, and what their person has seen.
+//// The caller knows whose the sessions are: this checks no right.
 
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -8,11 +7,39 @@ import gleam/result
 import pog
 import sessions/activity/postgres
 import sessions/conversation_list/postgres as conversation_list
+import sessions/conversation_list/title as conversation_title
 import storage
 
-/// One conversation of `sessions.conversations`.
+/// One conversation in a list.
 pub type Listed =
   conversation_list.Entry
+
+/// The position after a page, checked when it comes from outside.
+pub const position = conversation_list.position
+
+/// The newest of these sessions after a position, at most so many.
+pub const page_of = conversation_list.page_of
+
+/// The same of every session but these.
+pub const page_except = conversation_list.page_except
+
+/// The newest of these sessions with a running turn, at most so many.
+pub const running_of = conversation_list.running_of
+
+/// The same of every session but these.
+pub const running_except = conversation_list.running_except
+
+/// One line of 1 to 200 characters, trimmed.
+pub const title = conversation_title.new
+
+pub const title_text = conversation_title.text
+
+/// Returns `False` if there is no such session. Joins the caller's transaction.
+pub const rename = conversation_list.rename
+
+/// Only hides: text stays and running turns go on. A new message brings the
+/// conversation back. Returns `False` if there is no such session.
+pub const remove = conversation_list.remove
 
 /// What a turn is now. `Waiting` has a deadline ahead and no engine works on
 /// it.

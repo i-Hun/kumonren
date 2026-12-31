@@ -129,11 +129,40 @@ pub fn send(
     Ok(#(channel, root)) -> #(channel, [#("root_id", json.string(root))])
     Error(Nil) -> #(channel_id, [])
   }
+  write(base, token, channel_id, message, [
+    #("file_ids", json.array(files, json.string)),
+    ..thread
+  ])
+}
+
+/// Writes a post with buttons below its text.
+pub fn send_actions(
+  base: String,
+  token: String,
+  channel_id: String,
+  message: String,
+  actions: List(json.Json),
+) -> Result(Nil, Failure) {
+  let below = json.object([#("actions", json.preprocessed_array(actions))])
+  write(base, token, channel_id, message, [
+    #(
+      "props",
+      json.object([#("attachments", json.preprocessed_array([below]))]),
+    ),
+  ])
+}
+
+fn write(
+  base: String,
+  token: String,
+  channel_id: String,
+  message: String,
+  more: List(#(String, json.Json)),
+) -> Result(Nil, Failure) {
   json.object([
     #("channel_id", json.string(channel_id)),
     #("message", json.string(message)),
-    #("file_ids", json.array(files, json.string)),
-    ..thread
+    ..more
   ])
   |> json.to_string
   |> bit_array.from_string

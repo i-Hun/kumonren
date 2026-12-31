@@ -1,11 +1,12 @@
 import { mountSuspended } from '@nuxt/test-utils/runtime'
-import { clearNuxtState } from '#imports'
+import { clearNuxtState, useRouter } from '#imports'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import SideMenu from '~/components/SideMenu.vue'
 import BackgroundPage from '~/pages/background.vue'
 import MattermostPage from '~/pages/mattermost.vue'
 import MembersPage from '~/pages/teams/[team]/members.vue'
+import TeamHome from '~/pages/teams/[team]/index.vue'
 import TeamsPage from '~/pages/teams/index.vue'
 import { hubStandIn, json, refused } from '../hubStandIn'
 
@@ -59,9 +60,34 @@ describe('the teams', () => {
   })
 })
 
+describe('who may not change the members of a team', () => {
+  const at = '/api/v1/teams/ops/members'
+  const roster = json({
+    may_change: false,
+    members: [{ id: 'p2', name: 'Bo', role: 'lead', seen: 4 }],
+    candidates: [],
+    history: [],
+  })
+
+  it('reaches the member list from the team and reads it only', async () => {
+    hub({
+      'GET /api/v1/teams/ops/profile': [refused('not_found', 404)],
+      [`GET ${at}`]: [roster, roster, roster, roster],
+    })
+    await mountSuspended(TeamHome, { route: '/teams/ops' })
+    await vi.waitFor(() => expect(useRouter().currentRoute.value.path).toBe('/teams/ops/members'))
+    const page = await mountSuspended(MembersPage, { route: '/teams/ops/members' })
+    await vi.waitFor(() => expect(page.text()).toContain('Lead'))
+    expect(page.find('[aria-label="Role of Bo"]').exists()).toBe(false)
+    expect(page.find('button[aria-label="Remove Bo"]').exists()).toBe(false)
+    expect(page.text()).not.toContain('Add a person')
+  })
+})
+
 describe('the members of a team', () => {
   const at = '/api/v1/teams/ops/members'
   const roster = json({
+    may_change: true,
     members: [{ id: 'p2', name: 'Bo', role: 'member', seen: 4 }],
     candidates: [{ id: 'p3', name: 'Cy', seen: 0 }],
     history: [{ at: '2026-12-24T08:00:00Z', by: 'Ann', member: 'Bo', role: 'member' }],
@@ -73,6 +99,7 @@ describe('the members of a team', () => {
     hub({
       [`GET ${at}`]: [
         json({
+          may_change: true,
           members: [{ id: 'p2', name, role: 'member', seen: 4 }],
           candidates: [],
           history: [],
@@ -112,6 +139,24 @@ describe('the members of a team', () => {
     expect(standIn.to('GET', at)).toHaveLength(2)
   })
 
+  it('are shown to an auditor without a way to change them', async () => {
+    hub({
+      [`GET ${at}`]: [
+        json({
+          may_change: false,
+          members: [{ id: 'p2', name: 'Bo', role: 'lead', seen: 4 }],
+          candidates: [{ id: 'p3', name: 'Cy', seen: 0 }],
+          history: [],
+        }),
+      ],
+    })
+    const page = await open()
+    await vi.waitFor(() => expect(page.text()).toContain('Lead'))
+    expect(page.text()).not.toContain('Remove')
+    expect(page.text()).not.toContain('Cy')
+    expect(page.findAllComponents({ name: 'USelect' })).toHaveLength(0)
+  })
+
   it('get another role, and a candidate is added', async () => {
     const standIn = hub({
       [`GET ${at}`]: [roster],
@@ -134,7 +179,12 @@ describe('the members of a team', () => {
 
   it('leave no choice of a person who can no longer be added', async () => {
     const candidates = (...ids: string[]) =>
-      json({ members: [], candidates: ids.map((id) => ({ id, name: id, seen: 0 })), history: [] })
+      json({
+        may_change: true,
+        members: [],
+        candidates: ids.map((id) => ({ id, name: id, seen: 0 })),
+        history: [],
+      })
     hub({
       [`GET ${at}`]: [candidates('p3', 'p4'), candidates('p4')],
       [`PUT ${at}/p3`]: [refused('person_not_active', 422)],
@@ -161,7 +211,7 @@ describe('the hosts of sandboxes', () => {
   const log = (hosts: string[] | null) => json({ hosts, may_change: true, runtime })
   const done = () => new Response(null, { status: 204 })
   const teams = json({ teams: ['ops'], may_create: true })
-  const roster = json({ members: [], candidates: [], history: [] })
+  const roster = json({ may_change: true, members: [], candidates: [], history: [] })
   const field = (page: VueWrapper) =>
     page.get('input[aria-label="Hosts, with commas between them"]')
 
@@ -247,7 +297,7 @@ describe('the link to Mattermost', () => {
           autonomy: 'full',
         }),
       ],
-      'GET /api/v1/mattermost': [json({ not_sent: notSent })],
+      'GET /api/v1/mattermost': [json({ not_sent: notSent, chats: [] })],
     })
     const page = await mountSuspended(MattermostPage)
     await vi.waitFor(() => expect(page.text()).toContain('within 24 hours of your last message'))

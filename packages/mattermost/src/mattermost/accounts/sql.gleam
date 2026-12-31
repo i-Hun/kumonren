@@ -43,15 +43,18 @@ pub fn add_link(
   db: pog.Connection,
   arg_1: String,
   arg_2: String,
+  arg_3: String,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- Link an account to a person.
-insert into mattermost.account (mattermost_user_id, person_id) values ($1, $2);
+insert into mattermost.account (surface, mattermost_user_id, person_id)
+values ($1, $2, $3);
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
   |> pog.parameter(pog.text(arg_2))
+  |> pog.parameter(pog.text(arg_3))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -87,48 +90,53 @@ pub type PersonOfRow {
   PersonOfRow(person_id: String)
 }
 
-/// The person behind a Mattermost account.
+/// The person behind an account of a chat.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub fn person_of(
   db: pog.Connection,
-  arg_1: String,
+  surface: String,
+  arg_2: String,
 ) -> Result(pog.Returned(PersonOfRow), pog.QueryError) {
   let decoder = {
     use person_id <- decode.field(0, decode.string)
     decode.success(PersonOfRow(person_id:))
   }
 
-  "-- The person behind a Mattermost account.
-select person_id from mattermost.account where mattermost_user_id = $1;
+  "-- The person behind an account of a chat.
+select person_id from mattermost.account
+where surface = $1 and mattermost_user_id = $2;
 "
   |> pog.query
-  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(surface))
+  |> pog.parameter(pog.text(arg_2))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
 
-/// The old link of this person and of this account.
+/// The old link of this person and of this account on this chat.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub fn remove_links(
   db: pog.Connection,
-  person_id: String,
+  surface: String,
   arg_2: String,
+  arg_3: String,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
-  "-- The old link of this person and of this account.
+  "-- The old link of this person and of this account on this chat.
 delete from mattermost.account
-where person_id = $1 or mattermost_user_id = $2;
+where surface = $1 and (person_id = $2 or mattermost_user_id = $3);
 "
   |> pog.query
-  |> pog.parameter(pog.text(person_id))
+  |> pog.parameter(pog.text(surface))
   |> pog.parameter(pog.text(arg_2))
+  |> pog.parameter(pog.text(arg_3))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

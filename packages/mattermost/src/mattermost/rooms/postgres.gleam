@@ -26,17 +26,20 @@ pub fn set_sharing(database: pog.Connection, on: Bool) -> Result(Nil, Failure) {
 
 pub fn see(
   database: pog.Connection,
+  surface: String,
   rooms: List(#(String, String, Bool)),
 ) -> Result(Nil, Failure) {
   use _ <- result.try(
     list.try_each(rooms, fn(room) {
-      shared.query(storage.write(database, sql.see(_, room.0, room.1, room.2)))
+      shared.query(
+        storage.write(database, sql.see(_, room.0, room.1, room.2, surface)),
+      )
     }),
   )
   let ids = list.map(rooms, fn(room) { room.0 })
   use tx <- storage.transaction(database, shared.failure)
   use _ <- result.try(shared.query(sql.lock_sharing(tx)))
-  use gone <- result.try(shared.query(sql.gone(tx, ids)))
+  use gone <- result.try(shared.query(sql.gone(tx, ids, surface)))
   case gone.rows {
     [] -> Ok(Nil)
     closed ->
@@ -57,13 +60,16 @@ pub fn leave(
   }
 }
 
-/// Id, name, private, allowed and team.
+/// Id, name, private, allowed, team and the chat.
 pub fn list(
   database: pog.Connection,
-) -> Result(List(#(String, String, Bool, Bool, Option(String))), Failure) {
+) -> Result(
+  List(#(String, String, Bool, Bool, Option(String), String)),
+  Failure,
+) {
   use found <- result.map(shared.query(sql.list_rooms(database)))
   use row <- list.map(found.rows)
-  #(row.room_id, row.name, row.private, row.allowed, row.team_id)
+  #(row.room_id, row.name, row.private, row.allowed, row.team_id, row.surface)
 }
 
 pub fn allow(

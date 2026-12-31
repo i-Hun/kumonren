@@ -7,7 +7,12 @@ import registry
 import skill_hub/change_state/sql
 import skill_hub/domain
 import skill_hub/postgres as shared
+import skill_hub/versions
 import storage
+
+pub const read = versions.read_numbered
+
+pub const change = versions.change_state
 
 /// A digest that has a card already keeps it.
 pub fn keep_card(

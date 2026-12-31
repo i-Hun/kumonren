@@ -41,6 +41,7 @@ pub fn list(
       record_id: row.record_id,
       owner: domain.Personal(person),
       origin: domain.written(row.author, row.turn_id),
+      agent: row.agent,
       text: row.text,
       created_at: row.created_at,
       updated_at: row.updated_at,

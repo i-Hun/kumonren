@@ -2,7 +2,7 @@
 
 import gleam/json
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option
 import gleam/string
 import hub/autonomy
 import hub/context.{type Context}
@@ -44,7 +44,7 @@ pub fn index(
           #("profile", json.string(model_profile.name(context.model_profile))),
           #("teams", json.array(teams, json.string)),
           #("autonomy", json.string(autonomy.text(context.autonomy))),
-          #("mattermost", json.bool(option.is_some(context.mattermost))),
+          #("mattermost", json.bool(context.chats != [])),
           #("company_sign_in", json.bool(option.is_some(context.company))),
           ..chat_name(context)
         ],
@@ -66,12 +66,14 @@ pub fn index(
   }
 }
 
-/// The name of the chat whose account a person can link, absent without a bot.
+/// The names of the chats whose accounts a person can link, absent without a bot.
 fn chat_name(context: Context) -> List(#(String, json.Json)) {
-  case context.mattermost {
-    Some(bot) -> [
-      #("chat", json.string(mattermost.surface_name(bot.api.surface))),
-    ]
-    None -> []
+  case context.chats {
+    [] -> []
+    chats -> {
+      let names =
+        list.map(chats, fn(bot) { mattermost.surface_name(bot.api.surface) })
+      [#("chat", json.string(string.join(names, ", ")))]
+    }
   }
 }

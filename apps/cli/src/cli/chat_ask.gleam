@@ -141,11 +141,13 @@ fn decided(at: At, turn: String, card: Card, decision: String) -> Asked {
 
 pub fn reply(at: At, turn: String, question: Question) -> Asked {
   chat_screen.say(at.screen, view.question_to_answer(question))
+  let full = chat_screen.fullscreen(at.screen)
   case line_for(at, turn, question.id, "Your answer: ") {
     Error(asked) -> asked
     Ok("") -> Again
     Ok("/help") | Ok("/list") | Ok("/new") | Ok("/new " <> _) -> command(at)
     Ok("/open " <> _) -> command(at)
+    Ok("/cards") | Ok("/chat") if full -> command(at)
     Ok(line) -> {
       let body =
         json.to_string(

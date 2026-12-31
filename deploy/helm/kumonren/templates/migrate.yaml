@@ -1,4 +1,6 @@
 {{- $mode := toString .Values.migrate.mode }}
+{{- $as := include "kumonren.vaultMigrateAs" . }}
+{{- $vault := include "kumonren.vaultWay" (list . $as) }}
 {{- if eq $mode "job" }}
 # Runs before the hub of the new version starts. If it fails, the install or
 # upgrade stops and the old hub keeps running, so a migration must suit both.
@@ -23,8 +25,18 @@ spec:
       automountServiceAccountToken: false
       {{- include "kumonren.pod" . | nindent 6 }}
       restartPolicy: Never
+      {{- if $vault }}
+      {{- include "kumonren.vaultAccount" (list . $as) | nindent 6 }}
+      initContainers:
+        {{- include "kumonren.databaseUrl" (list . $as) | nindent 8 }}
+      {{- end }}
       containers:
-        {{- include "kumonren.migrate" . | nindent 8 }}
+        {{- include "kumonren.migrate" (list . $as) | nindent 8 }}
+      {{- if $vault }}
+      volumes:
+        - {name: database-url, emptyDir: {medium: Memory}}
+        {{- include "kumonren.vaultVolumes" (list . $as) | nindent 8 }}
+      {{- end }}
 {{- else if ne $mode "initContainer" }}
 {{- fail (printf "migrate.mode must be job or initContainer, not %s" $mode) }}
 {{- end }}

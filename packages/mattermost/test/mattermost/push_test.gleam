@@ -9,7 +9,7 @@ import mattermost_rooms as rooms
 import pog
 
 pub fn slack_queues_only_new_allowed_mentions_test() -> Nil {
-  use store, db <- database.with_store
+  use _, db <- database.with_store
   let room = database.fresh()
   let closed = database.fresh()
   let id = database.fresh()
@@ -41,6 +41,7 @@ pub fn slack_queues_only_new_allowed_mentions_test() -> Nil {
   let assert [saved] = queued(db, room)
   assert saved.id == id && saved.root == "root" && saved.sender == sender
   assert saved.text == text && !saved.telegram
+  let store = mattermost.postgres(db, mattermost.on_slack)
   assert mattermost.handled(store, id, room, sender) == Ok(Nil)
   assert push.done(db, id) == Ok(Nil)
   assert push.slack(db, room, "root", id, sender, text, since) == Ok(Nil)

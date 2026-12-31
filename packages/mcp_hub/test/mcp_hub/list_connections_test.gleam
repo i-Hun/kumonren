@@ -18,7 +18,7 @@ fn seen_by(
       #("mail", catalog_support.mail),
       #("broken", "{}"),
     ])
-  mcp_hub.person_keys.list(store, keys, scopes, person, fn(_) { Nil })
+  mcp_hub.list_connections(store, keys, scopes, person, fn(_) { Nil })
 }
 
 pub fn a_person_sees_which_servers_want_their_key_test() -> Nil {
@@ -62,7 +62,7 @@ pub fn who_leaves_a_server_out_of_the_sign_in_test() -> Nil {
     let store = catalog_support.store_of(texts)
     let scopes = catalog_support.everything
     let assert Ok(seen) =
-      mcp_hub.person_keys.list(store, keys, scopes, "eve", fn(_) { Nil })
+      mcp_hub.list_connections(store, keys, scopes, "eve", fn(_) { Nil })
     assert list.length(seen) == 2
     list.filter(seen, fn(one) { one.at_sign_in })
     |> list.map(fn(one) { one.server })

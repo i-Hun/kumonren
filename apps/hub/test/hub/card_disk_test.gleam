@@ -15,7 +15,7 @@ import hub/team_board/settle
 import hub/team_board_support as board
 import hub/turn_sandbox
 import people
-import sessions
+import session_sandboxes
 import task_assignments
 import task_disks
 import task_personal
@@ -97,8 +97,7 @@ pub fn a_card_keeps_one_disk_across_its_turns_until_it_is_closed_test() -> Nil {
   assert !list.contains(reap(world), disk)
   // The disk is gone: a later message gets a sandbox of one turn.
   let #(last, claim) = talk(world, session)
-  assert turns.sandbox_name(claim)
-    == sessions.sandbox_operations.turn_name(last.id)
+  assert turns.sandbox_name(claim) == session_sandboxes.turn_name(last.id)
   board.complete(world, last, "Answered")
 }
 

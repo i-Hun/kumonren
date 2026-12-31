@@ -19,7 +19,8 @@ pod=$(kube get deploy "$release-launcher" -o json | jq -ce '
       terminationMessagePath:"/root/termination-log",
       securityContext:{readOnlyRootFilesystem:true,allowPrivilegeEscalation:false,capabilities:{drop:["ALL"]}},
       resources:{limits:{cpu:$env.SANDBOX_CPUS,memory:$mem,"ephemeral-storage":"2Gi"},requests:{cpu:"100m",memory:$mem}},
-      volumeMounts:[{name:"files",mountPath:"/sandbox"},{name:"temporary",mountPath:"/tmp"}]}]}}')
+      volumeMounts:[{name:"files",mountPath:"/sandbox"},{name:"temporary",mountPath:"/tmp"}]}]}}
+  | if ($p.runtimeClassName // "") == "" then . else .spec.runtimeClassName = $p.runtimeClassName end')
 dry <<<"$pod"
 # A different subject in the same namespace must be outside the binding.
 jq 'del(.metadata.labels)' <<<"$pod" | kube create --dry-run=server -f -
@@ -31,6 +32,13 @@ reject() {
   echo "ok: $policy denied $1"
 }
 reject 'del(.metadata.labels)' identity
+# No other runtime: neither the default one in place of the chosen class nor
+# another class. A class that schedules would be refused before the policy.
+class=$(jq -r '.spec.runtimeClassName // ""' <<<"$pod")
+[[ -z $class ]] || reject 'del(.spec.runtimeClassName)' runtime
+other=$(kubectl --context "$context" get runtimeclasses.node.k8s.io -o json | jq -r --arg mine "$class" \
+  '[.items[] | select(.scheduling == null and .metadata.name != $mine) | .metadata.name][0] // ""')
+[[ -z $other ]] || reject ".spec.runtimeClassName=\"$other\"" runtime
 reject '.metadata.labels.other="yes"' identity
 reject '.spec.automountServiceAccountToken=true' identity
 reject '.spec.serviceAccountName="'"$release"'-launcher"' identity

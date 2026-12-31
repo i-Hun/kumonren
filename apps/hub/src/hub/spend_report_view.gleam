@@ -1,6 +1,6 @@
 //// The report of spend as a person reads it, and who may read which. Everybody
-//// reads their own, a lead what counts for their team, an administrator all of
-//// it. Whose conversation is whose stays with its person.
+//// reads their own, a lead what counts for their team, an administrator and an
+//// auditor all of it. Whose conversation is whose stays with its person.
 
 import api_keys
 import audit
@@ -15,7 +15,7 @@ import hub/context.{type Context}
 import hub/record
 import people.{type Person}
 import rights
-import sessions
+import session_activity
 import spend_report
 import storage
 import turn_sessions
@@ -55,7 +55,7 @@ pub type Row {
 
 /// Why no report was given.
 pub type Failure {
-  /// Only for an administrator.
+  /// Only for an administrator and an auditor.
   Forbidden
   /// Not for this person, or there is no such team.
   UnknownTeam
@@ -76,11 +76,11 @@ pub type Sees {
 const read_action = "spend.read"
 
 pub fn sees(context: Context, person: Person) -> Result(Sees, rights.Refusal) {
-  use managed <- result.map(rights.management(
+  use review <- result.map(rights.review(
     rights.postgres(context.database),
     person: person.id,
   ))
-  Sees(company: managed.team_creation == rights.Permitted, teams: managed.teams)
+  Sees(company: review.company, teams: review.teams)
 }
 
 /// Reading what is not only one's own is recorded, a refused reading too.
@@ -264,12 +264,7 @@ fn conversations(
   )
   let ids = dict.values(of_turn) |> list.unique
   use titled <- result.map(
-    sessions.conversations.page_of(
-      context.database,
-      ids,
-      None,
-      list.length(ids),
-    )
+    session_activity.page_of(context.database, ids, None, list.length(ids))
     |> result.map_error(Database),
   )
   let titles =

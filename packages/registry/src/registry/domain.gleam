@@ -96,6 +96,22 @@ pub type Selector {
   Labelled(String)
 }
 
+/// `seen` is `None` for a new version, else the digest of the draft that was
+/// changed.
+pub type DraftWrite {
+  DraftWrite(version: Int, text: Text, seen: Option(String), person: String)
+}
+
+/// A step for the version that has exactly this text.
+pub type Change {
+  Change(version: Int, sha256: String, step: Step, person: String)
+}
+
+/// `seen` is the number of the last move that the person saw.
+pub type LabelMove {
+  LabelMove(label: String, version: Int, seen: Int, person: String)
+}
+
 /// A step that was written now, or was already written.
 pub type Outcome {
   Done
@@ -266,13 +282,26 @@ pub fn advance(
   use <- bool.guard(when: version.sha256 != sha256, return: Error(TextChanged))
   let #(from, to) = transition(step)
   use <- bool.guard(when: version.state == to, return: Ok(Repeated))
-  use <- bool.guard(
-    when: version.state != from,
-    return: Error(WrongState(version.state)),
-  )
+  use <- bool.guard(version.state != from, Error(WrongState(version.state)))
   case step {
     Submit -> free(versions, InReview, ReviewBusy) |> result.replace(Done)
     Publish | Reject -> Ok(Done)
+  }
+}
+
+/// A distribution may archive only the draft with its unchanged text.
+pub fn supersede(
+  versions: List(Version),
+  number: Int,
+  sha256: String,
+) -> Result(Nil, Refusal) {
+  case find(versions, number) {
+    Ok(Version(state: Draft, sha256: digest, ..)) if digest == sha256 -> Ok(Nil)
+    Ok(Version(state: Draft, ..)) -> Error(TextChanged)
+    Ok(Version(state: InReview, ..)) -> Error(WrongState(InReview))
+    Ok(Version(state: Published, ..)) -> Error(WrongState(Published))
+    Ok(Version(state: Rejected, ..)) -> Error(WrongState(Rejected))
+    Error(UnknownVersion(_)) -> Error(NotFound)
   }
 }
 

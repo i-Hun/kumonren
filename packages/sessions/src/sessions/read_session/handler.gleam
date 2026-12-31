@@ -1,8 +1,11 @@
 //// Slice: read a session with its messages and turns.
 
 import gleam/result
+import pog.{type Connection} as _
+import sessions/adapters.{type TurnStore}
 import sessions/domain
-import sessions/ports.{type StoreError, type TurnStore}
+import sessions/ports.{type StoreError}
+import sessions/read_session/postgres
 import sessions/refusal.{type Refusal}
 
 /// The session as it was asked for; `handle` checks the id.
@@ -19,21 +22,21 @@ pub fn handle(
   use request <- result.try(
     domain.read(command.session_id) |> result.map_error(refusal.Rejected),
   )
-  store.read(request) |> result.map_error(store_refusal)
+  postgres.read(store.database, request) |> result.map_error(store_refusal)
 }
 
 /// What one turn is now, by its id alone.
 pub fn turn(
-  read: fn(String) -> Result(domain.State, StoreError),
+  database: Connection,
   turn_id: String,
 ) -> Result(domain.State, Refusal) {
   use id <- result.try(
     domain.read_turn(turn_id) |> result.map_error(refusal.Rejected),
   )
-  read(id) |> result.map_error(store_refusal)
+  postgres.turn(database, id) |> result.map_error(store_refusal)
 }
 
-fn store_refusal(error: StoreError) -> Refusal {
+pub fn store_refusal(error: StoreError) -> Refusal {
   case error {
     ports.StoreUnavailable -> refusal.TryAgain
     ports.StoreDefect(detail:) -> refusal.StoreDefect(detail)

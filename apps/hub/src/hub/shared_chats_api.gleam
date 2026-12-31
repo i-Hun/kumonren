@@ -1,5 +1,6 @@
-//// Which channels of the chat a team shares with the bot. Only an
-//// administrator reads or changes it; a hub without such a chat has no such
+//// Which channels of the chats a team shares with the bot. Only an
+//// administrator changes it, and an auditor reads it too; a hub without such a
+//// chat has no such
 //// thing.
 
 import audit
@@ -10,6 +11,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/context.{type Context}
 import hub/mattermost/log
+import hub/person_answers
 import hub/record
 import hub/reply
 import hub/team_roles
@@ -25,14 +27,13 @@ pub fn show(
   person: Person,
   _values: List(String),
 ) -> Response {
-  use <- administered(context, person)
+  use <- permitted(context, person, person_answers.require_reviewer)
   let found = {
     use known <- result.try(refresh(context))
     use enabled <- result.try(rooms.is_sharing(context.database))
-    use found <- result.map(case known {
-      True -> rooms.list(context.database)
-      False -> Ok([])
-    })
+    use found <- result.map(rooms.list(context.database))
+    let found =
+      list.filter(found, fn(room) { list.contains(known, room.surface) })
     #(enabled, found)
   }
   case found |> log.failed("the shared channels") {
@@ -48,10 +49,24 @@ pub fn show(
   }
 }
 
-fn refresh(context: Context) -> Result(Bool, mattermost.Failure) {
-  case context.pushed_rooms {
-    None -> Ok(True)
-    Some(chat) -> rooms.refresh(context.database, chat)
+/// The chats whose channels are known now. Those of a chat that the hub had
+/// before are not among them.
+fn refresh(context: Context) -> Result(List(String), mattermost.Failure) {
+  use pushed <- result.map(
+    list.try_map(context.pushed_rooms, fn(chat) {
+      use known <- result.map(rooms.refresh(context.database, chat))
+      let surface = case chat {
+        rooms.Slack(..) -> mattermost.on_slack
+        rooms.Telegram -> mattermost.on_telegram
+      }
+      #(known, surface)
+    }),
+  )
+  let polled = #(context.rooms != None, mattermost.on_mattermost)
+  use #(known, surface) <- list.filter_map([polled, ..pushed])
+  case known {
+    True -> Ok(mattermost.conversation(surface))
+    False -> Error(Nil)
   }
 }
 
@@ -59,10 +74,17 @@ fn channel(room: rooms.Room) -> json.Json {
   json.object([
     #("id", json.string(room.id)),
     #("name", json.string(room.name)),
+    #("chat", json.string(chat_name(room.surface))),
     #("private", json.bool(room.private)),
     #("allowed", json.bool(room.allowed)),
     #("team", json.nullable(room.team, json.string)),
   ])
+}
+
+fn chat_name(word: String) -> String {
+  mattermost.surface_named(word)
+  |> option.map(mattermost.surface_name)
+  |> option.unwrap(word)
 }
 
 pub fn switch(
@@ -164,15 +186,22 @@ fn administered(
   person: Person,
   next: fn() -> Response,
 ) -> Response {
+  let require = fn(store, person) {
+    rights.require_administrator(store, person:)
+  }
+  permitted(context, person, require, next)
+}
+
+fn permitted(
+  context: Context,
+  person: Person,
+  require: fn(rights.Store, String) -> Result(Nil, rights.Refusal),
+  next: fn() -> Response,
+) -> Response {
   case context.rooms, context.pushed_rooms {
-    None, None -> wisp.response(404)
-    Some(_), _ | _, Some(_) ->
-      case
-        rights.require_administrator(
-          rights.postgres(context.database),
-          person: person.id,
-        )
-      {
+    None, [] -> wisp.response(404)
+    _, _ ->
+      case require(rights.postgres(context.database), person.id) {
         Ok(Nil) -> next()
         Error(rights.TryAgain) | Error(rights.Failed(..)) ->
           reply.problem("try_again", 503)

@@ -4,6 +4,7 @@ target = "erlang"
 licences = ["Apache-2.0"]
 
 [dependencies]
+agent_distribution = { path = "../../packages/agent_distribution" }
 autonomy = { path = "../../packages/autonomy" }
 airflow = { path = "../../packages/airflow" }
 agent_loop = { path = "../../packages/agent_loop" }
@@ -48,6 +49,8 @@ pog = ">= 4.1.0 and < 5.0.0"
 questions = { path = "../../packages/questions" }
 registry = { path = "../../packages/registry" }
 offers = { path = "../../packages/offers" }
+sandbox = { path = "../../packages/sandbox" }
+secret_store = { path = "../../packages/secret_store" }
 sessions = { path = "../../packages/sessions" }
 simplifile = ">= 2.7.0 and < 3.0.0"
 skill_hub = { path = "../../packages/skill_hub" }

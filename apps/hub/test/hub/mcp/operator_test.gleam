@@ -14,7 +14,9 @@ import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import hub/action_log_support
+import hub/agent_distribution
 import hub/company_people
+import hub/distribution_fixtures as fixture
 import hub/mcp/operator.{
   Change, ForgetKey, KeepKey, KeepKeyFromStore, ListServers, PublishServer,
   ReadServer, ResealKeys, SwitchServer,
@@ -22,7 +24,9 @@ import hub/mcp/operator.{
 import hub/mcp/settings
 import hub/support
 import mcp_hub
+import mcp_vault
 import mist
+import registry
 import simplifile
 
 const body =
@@ -66,7 +70,7 @@ pub fn a_server_is_published_keyed_and_switched_off_test() -> Nil {
   // Under a new secret the same key is sealed again, once.
   let changed = fn() {
     mcp_hub.vault(string.repeat("n", 32))
-    |> result.try(mcp_hub.rotation.accepting(_, string.repeat("s", 32)))
+    |> result.try(mcp_vault.accept_previous_secret(_, string.repeat("s", 32)))
     |> result.replace_error(settings.NoGoodSecret("KUMONREN_MCP_SECRET"))
   }
   let assert Ok(report) =
@@ -252,6 +256,50 @@ pub fn a_command_is_read_whole_test() -> Nil {
   assert operator.parse(["on", "ada", "company"])
     == Error(operator.UnknownCommand(["on", "ada", "company"]))
   assert operator.parse([]) == Error(operator.UnknownCommand([]))
+}
+
+pub fn managed_on_requires_the_reviewed_definition_from_distribution_preview_test() -> Nil {
+  use database <- support.with_database
+  let owner = company_people.someone(database, support.fresh("verify59_")).id
+  let scope = "personal/" <> owner
+  let name = support.fresh("verify59-notes")
+  let kit = fixture.Kit(..fixture.kit(), server: name)
+  let artifacts = fixture.files(kit)
+  let assert Ok(report) =
+    agent_distribution.run(
+      database,
+      fixture.source(fixture.first, artifacts),
+      agent_distribution.Preview(
+        owner,
+        fixture.url,
+        fixture.first,
+        fixture.digest(artifacts),
+      ),
+      fixture.now,
+    )
+  let assert Ok(#(_, approval)) = string.split_once(report, "approval: ")
+  let assert Ok(_) =
+    fixture.apply(database, owner, fixture.first, kit, string.trim(approval))
+
+  let attempt = fn(arguments) {
+    let assert Ok(command) = operator.parse(arguments)
+    operator.run(database, vault, no_authorities, no_airflow(), command)
+  }
+  let on = ["on", owner, scope, name]
+  let assert Error(refusal) = attempt(on)
+  assert string.contains(operator.failure_to_string(refusal), "reviewed")
+  let assert Ok(#(version, _)) =
+    registry.read_version(
+      registry.postgres(database),
+      scopes: [scope],
+      record: registry.Record(scope, registry.McpServer, name),
+      selector: registry.Labelled("current"),
+    )
+  assert string.contains(report, "definition sha256: " <> version.sha256)
+  assert !string.contains(report, "https://mcp.example.test/notes")
+  assert attempt(list.append(on, ["--reviewed", version.sha256]))
+    == Ok(name <> " is on.")
+  assert attempt(["off", owner, scope, name]) == Ok(name <> " is off.")
 }
 
 fn no_authorities() -> Result(ffi.Authorities, a) {

@@ -8,9 +8,13 @@ const props = defineProps<{
   teams: string[]
   busy: boolean
   change: (send: () => Promise<Outcome<unknown>>) => Promise<boolean>
+  /** Shows the server without a way to change it. */
+  readonly?: boolean
 }>()
 
 const api = useHub()
+/** Only an administrator may ask a server at its address. */
+const session = useSessionStore()
 const path = computed(() => ({ path: { name: props.server.name } }))
 const open = ref<'tools' | 'key' | null>(null)
 const text = computed(() => (props.server.text ? readText(props.server.text) : null))
@@ -123,43 +127,48 @@ function switchTo(on: boolean) {
           {{ users }} {{ keyState }}
         </p>
       </div>
-      <UButton
-        v-if="text"
-        :aria-label="t('admin.serverTools', { name: server.name })"
-        :aria-expanded="open === 'tools'"
-        color="neutral"
-        variant="outline"
-        @click="show('tools')"
-      >
-        {{ t('admin.toolsTeams') }}
-      </UButton>
-      <UButton
-        v-if="text"
-        :aria-label="t('admin.serverKey', { name: server.name })"
-        :aria-expanded="open === 'key'"
-        color="neutral"
-        variant="outline"
-        @click="show('key')"
-      >
-        {{ t('admin.key') }}
-      </UButton>
-      <UButton
-        :aria-label="
-          server.on
-            ? t('admin.disable', { name: server.name })
-            : t('admin.enable', { name: server.name })
-        "
-        color="neutral"
-        variant="outline"
-        :disabled="busy"
-        @click="switchTo(!server.on)"
-      >
-        {{ server.on ? t('admin.switchOff') : t('admin.switchOn') }}
-      </UButton>
+      <p v-if="readonly && text" class="font-mono text-xs wrap-anywhere">
+        {{ text.tools.map((tool) => tool.name).join(', ') }}
+      </p>
+      <template v-if="!readonly">
+        <UButton
+          v-if="text"
+          :aria-label="t('admin.serverTools', { name: server.name })"
+          :aria-expanded="open === 'tools'"
+          color="neutral"
+          variant="outline"
+          @click="show('tools')"
+        >
+          {{ t('admin.toolsTeams') }}
+        </UButton>
+        <UButton
+          v-if="text"
+          :aria-label="t('admin.serverKey', { name: server.name })"
+          :aria-expanded="open === 'key'"
+          color="neutral"
+          variant="outline"
+          @click="show('key')"
+        >
+          {{ t('admin.key') }}
+        </UButton>
+        <UButton
+          :aria-label="
+            server.on
+              ? t('admin.disable', { name: server.name })
+              : t('admin.enable', { name: server.name })
+          "
+          color="neutral"
+          variant="outline"
+          :disabled="busy"
+          @click="switchTo(!server.on)"
+        >
+          {{ server.on ? t('admin.switchOff') : t('admin.switchOn') }}
+        </UButton>
+      </template>
     </div>
 
     <template v-if="open === 'tools' && draft">
-      <div class="flex max-w-xl flex-wrap items-end gap-2">
+      <div v-if="session.administrator" class="flex max-w-xl flex-wrap items-end gap-2">
         <UFormField v-if="!personal" :label="t('admin.readHeader')">
           <UInput
             v-model="asked.header"

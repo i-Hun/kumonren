@@ -42,19 +42,46 @@ pub fn write(
   text text: String,
   seen seen: Int,
 ) -> Result(Nil, Refusal) {
-  write_handler.handle(
-    write_postgres.store(database),
-    write_handler.Command(person:, text:, seen:),
-  )
-  |> result.map_error(fn(refusal) {
-    case refusal {
-      write_handler.TooLong -> TooLong
-      write_handler.NotText -> NotText
-      write_handler.Changed -> Changed
-      write_handler.NotStored(write_handler.Unavailable) -> Unavailable
-      write_handler.NotStored(write_handler.Broken(detail)) -> Failed(detail)
-    }
-  })
+  write_handler.handle(database, write_handler.Command(person:, text:, seen:))
+  |> result.map_error(refusal)
+}
+
+/// Strict compare-and-set for a caller that keeps the exact managed version.
+/// Unlike a human restoring the same text, it never adopts a newer version.
+pub fn write_reviewed(
+  database: pog.Connection,
+  person person: String,
+  text text: String,
+  seen seen: Int,
+) -> Result(Int, Refusal) {
+  write_handler.reviewed(database, write_handler.Command(person:, text:, seen:))
+  |> result.map_error(refusal)
+}
+
+/// Zero when the person has never written instructions.
+pub fn current_number(
+  database: pog.Connection,
+  person person: String,
+) -> Result(Int, Refusal) {
+  write_postgres.newest(database, person)
+  |> result.map(fn(version) { version.number })
+  |> result.map_error(store_error)
+}
+
+fn refusal(refusal: write_handler.Refusal) -> Refusal {
+  case refusal {
+    write_handler.TooLong -> TooLong
+    write_handler.NotText -> NotText
+    write_handler.Changed -> Changed
+    write_handler.NotStored(error) -> store_error(error)
+  }
+}
+
+fn store_error(error: write_postgres.StoreError) -> Refusal {
+  case error {
+    write_postgres.Unavailable -> Unavailable
+    write_postgres.Broken(detail) -> Failed(detail)
+  }
 }
 
 /// Deletes every version of a person, when their content is erased.

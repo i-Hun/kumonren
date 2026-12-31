@@ -2,7 +2,6 @@
 //// UI, kept by their names of the environment. The only file that other
 //// packages import.
 
-import gleam/option.{type Option, None, Some}
 import gleam/result
 import installation/domain
 import installation/load/handler as load_handler
@@ -55,7 +54,8 @@ pub fn save(
   replaced replaced: List(String),
   values values: List(#(String, String)),
 ) -> Result(Int, Failure) {
-  save_with(database, seals, None, replaced, values)
+  save_handler.handle(database, seals, replaced, values)
+  |> result.map_error(save_failure)
 }
 
 /// Saves only against the revision observed before checking the new settings.
@@ -63,35 +63,27 @@ pub fn save_if_current(
   database: pog.Connection,
   seals: Seals,
   revision revision: Int,
+  replaced replaced: List(String),
   values values: List(#(String, String)),
 ) -> Result(Int, Failure) {
-  save_with(database, seals, Some(revision), [], values)
+  use rows <- result.try(
+    save_handler.prepare(seals, replaced, values)
+    |> result.map_error(save_failure),
+  )
+  save_postgres.write_if_current(database, revision, replaced, rows)
+  |> result.map_error(store_failure)
 }
 
-fn save_with(
-  database: pog.Connection,
-  seals: Seals,
-  expected: Option(Int),
-  replaced: List(String),
-  values: List(#(String, String)),
-) -> Result(Int, Failure) {
-  save_handler.handle(
-    save_postgres.store(database, expected),
-    seals,
-    replaced,
-    values,
-  )
-  |> result.map_error(fn(failure) {
-    case failure {
-      save_handler.NotAllowed(name) -> NotAllowed(name)
-      save_handler.NotSealed -> NotSealed
-      save_handler.NotStored(error) -> store_failure(error)
-    }
-  })
+fn save_failure(failure: save_handler.Failure) -> Failure {
+  case failure {
+    save_handler.NotAllowed(name) -> NotAllowed(name)
+    save_handler.NotSealed -> NotSealed
+    save_handler.NotStored(error) -> store_failure(error)
+  }
 }
 
 pub fn load(database: pog.Connection, seals: Seals) -> Result(Stored, Failure) {
-  load_handler.handle(load_postgres.reader(database), seals)
+  load_handler.handle(database, seals)
   |> result.map_error(fn(failure) {
     case failure {
       load_handler.NotOpened -> NotOpened

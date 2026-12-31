@@ -23,6 +23,7 @@ import launcher/router.{Context}
 import metrics
 import mist
 import sandbox
+import sandbox_diagnostics
 import wisp
 import wisp/wisp_mist
 
@@ -56,6 +57,8 @@ pub fn main() -> Nil {
 
 fn start(config: Config) -> Result(Nil, StartFailure) {
   use driver <- result.try(driver(config) |> result.map_error(NoDriver))
+  // Before the idle watch, so that its stops keep the instance too.
+  let #(driver, history, instances) = sandbox_diagnostics.remembering(driver)
   let #(driver, idle) =
     sandbox.stop_idle(
       driver,
@@ -106,6 +109,10 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
       stop: sandbox.stop(driver, _),
       remove: sandbox.remove(driver, _),
       state: sandbox.state(driver, _),
+      diagnose: fn(name) {
+        sandbox_diagnostics.read(driver, history, name:)
+        |> result.map(sandbox_diagnostics.to_json)
+      },
       run: fn(name, command, seconds, allowance, review) {
         use book, ceiling <- command_scope(name, allowance)
         use output <- result.try(sandbox.run(driver, name:, command:, seconds:))
@@ -157,6 +164,7 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
   supervisor.new(supervisor.OneForOne)
   |> supervisor.add(metrics.supervised(tally))
   |> supervisor.add(hosts.supervised(book))
+  |> supervisor.add(instances)
   |> supervisor.add(idle)
   |> supervisor.add(mist.supervised(http))
   |> supervisor.add(denials.supervised(sandbox.denials(driver, _), report))

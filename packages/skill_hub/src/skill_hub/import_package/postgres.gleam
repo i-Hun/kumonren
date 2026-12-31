@@ -11,17 +11,15 @@ import gleam/result
 import pog
 import registry
 import skill_hub/bundle
-import skill_hub/domain
 import skill_hub/import_package/sql
 import skill_hub/outside
-import skill_hub/ports
 import skill_hub/postgres as shared
 import storage
 
 /// A name that has a draft is left out: an import overwrites nobody's work.
 pub fn add(
   database: pog.Connection,
-  new: ports.NewImport,
+  new: outside.NewImport,
 ) -> Result(outside.Imported, registry.Refusal) {
   use transaction <- storage.transaction(database, shared.refusal)
   let store = registry.in_transaction(transaction)
@@ -92,10 +90,10 @@ fn next(
 
 fn add_package(
   transaction: pog.Connection,
-  new: ports.NewImport,
+  new: outside.NewImport,
   left_out: List(outside.LeftOut),
 ) -> Result(Nil, registry.Refusal) {
-  let ports.NewImport(id:, scope:, source:, package:, person:) = new
+  let outside.NewImport(id:, scope:, source:, package:, person:) = new
   let outside.Source(kind:, url:, commit:, path:, sha256:) = source
   let kind = case kind {
     outside.Git -> "git"
@@ -136,7 +134,7 @@ fn add_package(
 fn draft(
   transaction: pog.Connection,
   store: registry.Store,
-  new: ports.NewImport,
+  new: outside.NewImport,
   skill: outside.Packaged,
   version: Int,
 ) -> Result(Nil, registry.Refusal) {
@@ -151,7 +149,13 @@ fn draft(
       seen: None,
       person: new.person,
     )
-  use _ <- result.try(result.map_error(saved, raced))
+  use saved <- result.try(result.map_error(saved, raced))
+  // A simultaneous local save can make the first, identical version exist.
+  // It remains local; the import may only record the origin of its own write.
+  use Nil <- result.try(case saved {
+    registry.Done -> Ok(Nil)
+    registry.Repeated -> Error(registry.TryAgain)
+  })
   sql.add_skill(
     transaction,
     new.scope,
@@ -220,11 +224,12 @@ pub fn list_of(
 
 pub fn origin(
   database: pog.Connection,
-  key: domain.Key,
+  scope: String,
+  name: String,
   version: Int,
 ) -> Result(Option(#(outside.Source, String)), registry.Refusal) {
   use found <- result.map(
-    shared.query(sql.origin(database, key.scope, key.name, version)),
+    shared.query(sql.origin(database, scope, name, version)),
   )
   list.first(found.rows)
   |> option.from_result

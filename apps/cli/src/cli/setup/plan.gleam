@@ -41,22 +41,22 @@ pub fn connect(
   state: State,
 ) -> Result(world.Outcome, hub.Failure) {
   let say = world.terminal.say
-  case world.plan.directory, state.chat, wizard.chat {
+  case world.plan.directory, state.chats, wizard.chat {
     None, _, _ -> {
       say(
         "A ChatGPT plan cannot be added from here. See docs/guide/chatgpt-plan.md.",
       )
       Ok(world.Ended(exit.Refused))
     }
-    Some(_), chat, wanted if chat != "none" && wanted != Some(command.NoChat) -> {
+    Some(_), chats, wanted if chats != [] && wanted != Some(command.NoChat) -> {
       say(
         "A ChatGPT plan serves only you: first run `kumonren setup --chat none`.",
       )
       Ok(world.Ended(exit.Refused))
     }
-    Some(directory), chat, _ -> {
-      use Nil <- result.try(case chat {
-        "none" -> Ok(Nil)
+    Some(directory), chats, _ -> {
+      use Nil <- result.try(case chats {
+        [] -> Ok(Nil)
         _ -> {
           use said <- result.try(
             calls.save_chat(world.hub, [#("kind", "none")]),

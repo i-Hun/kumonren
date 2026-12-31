@@ -252,11 +252,34 @@ fn boundary(characters: List(String), index: Int) -> Bool {
 pub fn with_store(
   run: fn(mcp_hub.DocumentStore, pog.Connection) -> Nil,
 ) -> Nil {
+  use database <- with_database
+  run(mcp_hub.postgres(database), database)
+}
+
+pub fn with_database(run: fn(pog.Connection) -> Nil) -> Nil {
   let assert Ok(url) = envoy.get("DATABASE_URL")
   let assert Ok(config) = storage.pool(process.new_name("test_pool"), url, 10)
   let assert Ok(started) = pog.start(config)
-  run(mcp_hub.postgres(started.data), started.data)
+  run(started.data)
   // Pools that stay open would use up the connections of the server.
+  process.send_exit(started.pid)
+}
+
+/// No database call should be made with this handle.
+pub fn no_database() -> pog.Connection {
+  pog.named_connection(process.new_name("no_document_pool"))
+}
+
+/// An active pool with no connections returns a typed failure on checkout.
+pub fn with_unavailable_database(run: fn(pog.Connection) -> Nil) -> Nil {
+  let config =
+    pog.default_config(process.new_name("unavailable_pool"))
+    |> pog.port(0)
+    |> pog.pool_size(0)
+    |> pog.queue_target(10)
+    |> pog.queue_interval(20)
+  let assert Ok(started) = pog.start(config)
+  run(started.data)
   process.send_exit(started.pid)
 }
 

@@ -20,6 +20,8 @@ pub fn people_operation(of: Operation) -> Nil {
   case of.method, of.path {
     Get, "/api/v1/people" -> index(of)
     Put, "/api/v1/people/{id}/access" -> decide(of)
+    Put, "/api/v1/people/{id}/auditor" -> role(of, "auditor")
+    Put, "/api/v1/people/{id}/operator" -> role(of, "operator")
     _, path -> panic as { "no calls test for " <> path }
   }
 }
@@ -98,6 +100,48 @@ fn decide(of: Operation) -> Nil {
         json.object([#("admitted", json.string("yes"))]),
       ),
     ),
+    try(context, 200, request),
+    try(context, 200, request),
+  ])
+}
+
+fn role(of: Operation, field: String) -> Nil {
+  use context, admin, admin_id <- with_company
+  let #(_, bob, bob_id) = api_session_support.company(context, "Bob")
+  let put = fn(id) {
+    let path = string.replace(of.path, "{id}", id)
+    api_session_support.ask(admin, Put, path)
+    |> simulate.json_body(json.object([#(field, json.bool(True))]))
+  }
+  let keyed = fn(request: Request) {
+    api_session_support.with_key(request, admin.form_key)
+  }
+  let request = keyed(put(bob_id))
+  let by_bob =
+    api_session_support.with_cookie(put(bob_id), bob.cookie)
+    |> api_session_support.with_key(bob.form_key)
+  let try = fn(context, status, request) {
+    openapi_calls.expect(context, of, status, request)
+  }
+  let waiting = company_people.waiting(context.database, "Zoe").id
+  use away <- broken.database_away(context)
+  let unavailable = try(away, 503, request)
+  use defect <- broken.database_defect(context)
+  let defect = Context(..defect, people: context.people)
+  openapi_calls.covered(of, [
+    unavailable,
+    try(defect, 500, request),
+    try(context, 400, openapi_calls.raw(request, "{")),
+    try(context, 401, openapi_calls.without_token(request)),
+    try(context, 403, put(bob_id)),
+    try(context, 403, by_bob),
+    try(context, 404, keyed(put("nobody"))),
+    try(context, 409, keyed(put(admin_id))),
+    try(context, 409, keyed(put(people.local_user.id))),
+    try(context, 413, openapi_calls.raw(request, string.repeat(" ", 200_001))),
+    try(context, 415, simulate.string_body(request, "Hello")),
+    try(context, 422, simulate.json_body(request, json.object([]))),
+    try(context, 422, keyed(put(waiting))),
     try(context, 200, request),
     try(context, 200, request),
   ])

@@ -1,11 +1,14 @@
-//// What a person settles about their own account in the public API: the link to
-//// Mattermost and the permission to work while they are away. A hub without the
+//// What a person settles about their own account in the public API: the links to
+//// the chats and the permission to work while they are away. A hub without the
 //// feature has no such thing.
 
+import gleam/bool
 import gleam/dynamic/decode
 import gleam/http.{type Method, Delete, Get, Post, Put}
 import gleam/json
+import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/string
 import gleam/time/calendar
 import gleam/time/timestamp
@@ -15,6 +18,7 @@ import hub/reply
 import hub/shared_chats_api
 import mattermost
 import people.{type Person}
+import people_background as away
 import wisp.{type Request, type Response}
 
 /// The routes of the chat: the link of a person, and the shared channels.
@@ -46,30 +50,39 @@ pub fn link_code(
   person: Person,
   _values: List(String),
 ) -> Response {
-  use bot <- with_mattermost(context)
+  use bot, _ <- with_chats(context)
+  // The code is good on any of them.
   case account.code(context, bot, person) {
     Ok(code) -> reply.ok([#("code", json.string(code))], 200)
     Error(account.NotChanged) -> reply.problem("try_again", 503)
   }
 }
 
-/// What did not reach the account of the caller, and in which conversation it
-/// is. Only WhatsApp holds messages back: for the other chats there is nothing.
+/// The chats of the installation, what did not reach the account of the caller,
+/// and in which conversation it is. Only WhatsApp holds messages back.
 pub fn not_sent(
   _request: Request,
   context: Context,
   person: Person,
   _values: List(String),
 ) -> Response {
-  use bot <- with_mattermost(context)
+  use bot, others <- with_chats(context)
+  let chats =
+    json.array([bot, ..others], fn(bot) {
+      let surface = bot.api.surface
+      json.object([
+        #("chat", json.string(mattermost.conversation(surface))),
+        #("name", json.string(mattermost.surface_name(surface))),
+      ])
+    })
   case mattermost.whatsapp_not_sent(context.database, person.id) {
-    Ok(None) -> reply.ok([#("not_sent", json.null())], 200)
+    Ok(None) -> reply.ok([#("not_sent", json.null()), #("chats", chats)], 200)
     Ok(Some(held)) -> {
-      let chat = mattermost.conversation(bot.api.surface)
+      let chat = mattermost.conversation(mattermost.on_whatsapp)
       let conversation =
         context.conversations.find(person.id, chat) |> option.from_result
       let found = not_sent_json(held, conversation)
-      reply.ok([#("not_sent", found)], 200)
+      reply.ok([#("not_sent", found), #("chats", chats)], 200)
     }
     Error(_) -> reply.problem("try_again", 503)
   }
@@ -89,27 +102,35 @@ fn not_sent_json(
   ])
 }
 
-/// The bot does not know the caller after this.
+/// The bot of the chat `chat`, or of every chat without this parameter, does not
+/// know the caller after this.
 pub fn unlink(
-  _request: Request,
+  request: Request,
   context: Context,
   person: Person,
   _values: List(String),
 ) -> Response {
-  use bot <- with_mattermost(context)
-  case account.unlink(context, bot, person) {
+  use bot, others <- with_chats(context)
+  let named = list.key_find(wisp.get_query(request), "chat")
+  let bots =
+    list.filter([bot, ..others], fn(bot) {
+      let name = mattermost.conversation(bot.api.surface)
+      result.unwrap(named, name) == name
+    })
+  use <- bool.guard(bots == [], wisp.response(404))
+  case list.try_each(bots, account.unlink(context, _, person)) {
     Ok(Nil) -> wisp.response(204)
     Error(account.NotChanged) -> reply.problem("try_again", 503)
   }
 }
 
-fn with_mattermost(
+fn with_chats(
   context: Context,
-  next: fn(Mattermost) -> Response,
+  next: fn(Mattermost, List(Mattermost)) -> Response,
 ) -> Response {
-  case context.mattermost {
-    Some(bot) -> next(bot)
-    None -> wisp.response(404)
+  case context.chats {
+    [first, ..others] -> next(first, others)
+    [] -> wisp.response(404)
   }
 }
 
@@ -120,8 +141,8 @@ pub fn background(
   person: Person,
   _values: List(String),
 ) -> Response {
-  use background <- with_background(context, person)
-  case background.grant(person.id) {
+  use <- with_background(context, person)
+  case away.grant(context.people, person.id) {
     Ok(grant) -> {
       let name = case grant {
         people.Absent -> "absent"
@@ -142,14 +163,14 @@ pub fn put_background(
   person: Person,
   _values: List(String),
 ) -> Response {
-  use background <- with_background(context, person)
+  use <- with_background(context, person)
   use body <- wisp.require_json(request)
   case decode.run(body, decode.at(["allowed"], decode.bool)) {
     Error(_) -> reply.problem("invalid_body", 422)
     Ok(allowed) -> {
       let changed = case allowed {
-        True -> background.allow_grant(person.id)
-        False -> background.withdraw_grant(person.id)
+        True -> away.allow_grant(context.people, person.id)
+        False -> away.withdraw_grant(context.people, person.id)
       }
       case changed {
         Ok(Nil) -> wisp.response(204)
@@ -163,10 +184,10 @@ pub fn put_background(
 fn with_background(
   context: Context,
   person: Person,
-  next: fn(people.Background) -> Response,
+  next: fn() -> Response,
 ) -> Response {
   case context.company, person == people.local_user {
-    Some(_), False -> next(people.background(context.people, context.company))
+    Some(_), False -> next()
     _, _ -> wisp.response(404)
   }
 }

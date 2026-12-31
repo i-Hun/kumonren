@@ -19,6 +19,7 @@ import hub/support.{type Turn}
 import hub/turn_progress_test as journal
 import mist
 import questions
+import session_sandboxes
 import sessions
 import shellout
 import simplifile
@@ -100,7 +101,7 @@ pub fn stop_waits_for_the_last_launcher_admission_before_clearing_test() -> Nil 
   let turn = support.claimed(context, session)
   journal.write(context, turn, "script", journal.start("run_script", "{}"))
   let operation = string.lowercase(key(turn.id, "operation"))
-  assert sessions.sandbox_operations.admit(
+  assert session_sandboxes.admit(
       database,
       operation,
       name,
@@ -121,7 +122,7 @@ pub fn stop_waits_for_the_last_launcher_admission_before_clearing_test() -> Nil 
   }
   assert pass() == Ok(Nil)
   assert simplifile.is_directory(parked) == Ok(True)
-  assert sessions.sandbox_operations.finish(database, operation)
+  assert session_sandboxes.finish(database, operation)
     == Ok(sessions.operation_changed)
   assert pass() == Ok(Nil)
   assert simplifile.is_directory(parked) == Ok(False)

@@ -1,11 +1,4 @@
-//// What whoever runs the installation does from the command line: to its people
-//// (`people`, `administrator ID`, `disable ID`, `enable ID`, `team ...`) and,
-//// through `hub/spending`, to their limits and spend; `audit [AFTER_ID]`
-//// prints the action log. `erase ID` deletes the content of a person.
-//// `sandboxes` names the disks that a backup copies and
-//// `objects` its objects;
-//// `rights-now` and `restored` are those of `hub/restore`. The database password is
-//// the only right that is asked for.
+//// What an operator does from the command line, without the serving hub.
 
 import audit
 import gleam/dict
@@ -14,16 +7,20 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/action_log
+import hub/agent_distribution
+import hub/emergency
 import hub/erase
 import hub/first_administrator
 import hub/kept_objects
 import hub/maintenance
 import hub/mattermost/inbox
+import hub/mattermost/settings as mattermost_settings
 import hub/people_list
 import hub/platform_import/hermes
 import hub/platform_import/run as platform_import
 import hub/restore
 import hub/retention_setting
+import hub/setup/environment as setup_environment
 import hub/shut_out
 import hub/spend_limits
 import hub/spending
@@ -45,6 +42,8 @@ pub type Command {
   NameAdministrator(person_id: String)
   Disable(person_id: String)
   Enable(person_id: String)
+  /// Switches the emergency account.
+  Emergency(on: Bool)
   /// The content of this person goes for good.
   Erase(person_id: String)
   Spend(detail: SpendDetail)
@@ -74,9 +73,9 @@ pub type Command {
   Restored(rights_file: Option(String))
   /// Takes over another platform from a file, `hub/platform_import/run`.
   Import(file: String)
-  /// Takes over what an export of Hermes holds for one person,
-  /// `hub/platform_import/hermes`.
+  /// Takes over one person from Hermes, `hub/platform_import/hermes`.
   ImportHermes(person_id: String, file: String)
+  AgentDistribution(agent_distribution.Command)
   PinChange(person: String, task: String, file: String)
 }
 
@@ -97,6 +96,7 @@ pub type Failure {
   NotStored(storage.Failure)
   PersonRefused(people.Refusal)
   NotShutOut(shut_out.Failure)
+  NotSwitched(emergency.Failure)
   /// Some of it may be erased already.
   NotErased(erase.Failure)
   /// The person is unknown, waiting, disabled or has to sign in first.
@@ -115,6 +115,7 @@ pub type Failure {
   RunsNotRead(jobs.Failure)
   RestoreFailed(restore.Failure)
   ImportFailed(platform_import.Failure)
+  DistributionFailed(agent_distribution.Refusal)
   FileNotRead(path: String, reason: simplifile.FileError)
   ChangeNotPinned(task_changes.Failure)
 }
@@ -126,6 +127,8 @@ pub fn parse(arguments: List(String)) -> Result(Command, ParseError) {
     ["administrator", person_id] -> Ok(NameAdministrator(person_id:))
     ["disable", person_id] -> Ok(Disable(person_id:))
     ["enable", person_id] -> Ok(Enable(person_id:))
+    ["emergency", "on"] -> Ok(Emergency(on: True))
+    ["emergency", "off"] -> Ok(Emergency(on: False))
     ["erase", person_id] -> Ok(Erase(person_id:))
     ["spend"] -> Ok(Spend(detail: Totals))
     ["spend", "turns"] -> Ok(Spend(detail: EachTurn))
@@ -159,7 +162,10 @@ pub fn parse(arguments: List(String)) -> Result(Command, ParseError) {
     // A mistyped option is not the name of a file.
     ["restored", "-" <> _] -> Error(UnknownCommand(arguments))
     ["restored", file] -> Ok(Restored(Some(file)))
-    _ -> Error(UnknownCommand(arguments))
+    _ ->
+      agent_distribution.parse(arguments)
+      |> result.map(AgentDistribution)
+      |> result.replace_error(UnknownCommand(arguments))
   }
 }
 
@@ -194,15 +200,10 @@ pub fn run(
     Disable(person_id:) ->
       shut_out.disable(database, person_id) |> result.map_error(NotShutOut)
     Enable(person_id:) ->
-      people.enable(
-        people.postgres(database),
-        person_id:,
-        by: audit.Installation,
-      )
-      |> result.replace(
-        person_id <> " may sign in now. This gives no role back.",
-      )
-      |> result.map_error(PersonRefused)
+      shut_out.enable(database, person_id) |> result.map_error(PersonRefused)
+    Emergency(on:) ->
+      emergency.switch(database, on:, company: emergency.company_configured())
+      |> result.map_error(NotSwitched)
     Erase(person_id:) -> {
       let turns = sessions.postgres_turns(database)
       erase.person(database, turns, person_id, by: audit.Installation)
@@ -260,12 +261,16 @@ pub fn run(
         platform_import.Hub(
           agent: shared.agent,
           chat_overlap_ms: inbox.overlap_ms,
+          chats: mattermost_settings.named(setup_environment.in_effect(database)),
         ),
       )
       |> result.map_error(ImportFailed)
     ImportHermes(person_id:, file:) ->
       hermes.command(database, person_id, file)
       |> result.map_error(ImportFailed)
+    AgentDistribution(command) ->
+      agent_distribution.command(database, command)
+      |> result.map_error(DistributionFailed)
     PinChange(person, task, file) -> {
       use text <- result.try(
         simplifile.read(file) |> result.map_error(FileNotRead(file, _)),
@@ -335,9 +340,8 @@ fn refused(change: String) -> fn(rights.Refusal) -> Stopped {
   }
 }
 
-/// The person is checked last: the change holds the lock that `disable` needs to
-/// take roles away, so whoever is shut out meanwhile is seen here or loses the
-/// role afterwards.
+/// The person is checked last, under the lock that `disable` takes to remove
+/// roles: who is shut out meanwhile is seen here or loses the role afterwards.
 fn join_team(
   transaction: pog.Connection,
   admin_id: String,

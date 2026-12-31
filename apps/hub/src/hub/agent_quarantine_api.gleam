@@ -1,4 +1,5 @@
-//// Company administrators inspect, quarantine and release a written agent.
+//// Company administrators and operators inspect, quarantine and release a
+//// written agent. An auditor inspects it.
 
 import audit
 import gleam/dynamic/decode
@@ -8,6 +9,7 @@ import gleam/option.{None}
 import gleam/string
 import hub/agent_quarantine as quarantine
 import hub/context.{type Context}
+import hub/person_answers
 import hub/record
 import hub/reply
 import people.{type Person}
@@ -21,7 +23,12 @@ pub fn read(
   person: Person,
   _values: List(String),
 ) -> Response {
-  use <- administrator(context, person, "agent.quarantine.read")
+  use <- permitted(
+    context,
+    person,
+    "agent.quarantine.read",
+    person_answers.require_reviewer,
+  )
   let query = wisp.get_query(request)
   case list.key_find(query, "scope"), list.key_find(query, "name") {
     Ok(scope), Ok(name) -> {
@@ -38,7 +45,12 @@ pub fn stop(
   person: Person,
   _values: List(String),
 ) -> Response {
-  use <- administrator(context, person, "agent.quarantine")
+  use <- permitted(
+    context,
+    person,
+    "agent.quarantine",
+    person_answers.require_operator,
+  )
   change(request, context, person, True)
 }
 
@@ -48,18 +60,24 @@ pub fn release(
   person: Person,
   _values: List(String),
 ) -> Response {
-  use <- administrator(context, person, "agent.release")
+  use <- permitted(
+    context,
+    person,
+    "agent.release",
+    person_answers.require_operator,
+  )
   change(request, context, person, False)
 }
 
-fn administrator(
+fn permitted(
   context: Context,
   person: Person,
   action: String,
+  require: fn(rights.Store, String) -> Result(Nil, rights.Refusal),
   run: fn() -> Response,
 ) -> Response {
   let store = rights.postgres(context.database)
-  case rights.require_administrator(store, person: person.id) {
+  case require(store, person.id) {
     Ok(Nil) -> run()
     Error(rights.Denied) -> {
       record.keep(
@@ -75,14 +93,14 @@ fn administrator(
       reply.problem("forbidden", 403)
     }
     Error(rights.TryAgain) -> reply.problem("try_again", 503)
-    Error(rights.Failed(detail)) -> reply.defect("administrator: " <> detail)
+    Error(rights.Failed(detail)) -> reply.defect("operator: " <> detail)
     Error(rights.Invalid(..))
     | Error(rights.NotFound)
     | Error(rights.TeamExists)
     | Error(rights.RoleChanged)
     | Error(rights.LastAdministrator)
     | Error(rights.AdministratorExists) ->
-      reply.defect("unexpected administrator refusal")
+      reply.defect("unexpected operator refusal")
   }
 }
 

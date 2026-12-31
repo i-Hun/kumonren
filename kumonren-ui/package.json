@@ -25,6 +25,7 @@
     "postinstall": "nuxt prepare"
   },
   "dependencies": {
+    "@intlify/message-compiler": "11.6.0",
     "@nuxt/icon": "2.6.5",
     "@nuxt/ui": "4.13.3",
     "@nuxtjs/i18n": "10.8.0",
@@ -46,7 +47,6 @@
     "@fontsource/black-han-sans": "6.0.0",
     "@fontsource/ibm-plex-mono": "6.0.1",
     "@iconify-json/lucide": "1.2.169",
-    "@intlify/message-compiler": "11.6.0",
     "@nuxt/eslint": "1.17.0",
     "@nuxt/test-utils": "4.5.0",
     "@playwright/test": "1.65.2",

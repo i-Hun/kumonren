@@ -2,7 +2,9 @@
 
 import gleam/list
 import gleam/result
+import pog.{type Connection} as _
 import rights/domain
+import rights/list_managed/postgres
 import rights/ports
 
 /// The person who asks about themselves.
@@ -23,15 +25,15 @@ pub type Managed {
 
 /// An administrator gets every team, a lead only their own.
 pub fn handle(
-  store: ports.Store,
+  database: Connection,
   command: Command,
 ) -> Result(Managed, ports.StoreError) {
   let Command(person:) = command
   use _ <- result.try(
     domain.check_person(person, "person") |> result.map_error(ports.Refused),
   )
-  use held <- result.try(store.held(person))
-  use teams <- result.map(store.list_teams())
+  use held <- result.try(postgres.held(database, person))
+  use teams <- result.map(postgres.teams(database))
   Managed(
     team_creation: case domain.administers(held) {
       Ok(Nil) -> Permitted
@@ -39,6 +41,38 @@ pub fn handle(
     },
     teams: list.filter(teams, fn(team) {
       domain.manages(held, team, presence: domain.Exists) == Ok(Nil)
+    }),
+  )
+}
+
+/// How the company is managed, for whoever may read it.
+pub type Review {
+  Review(
+    company: Bool,
+    operates: Bool,
+    administers: Bool,
+    teams: List(domain.Scope),
+  )
+}
+
+/// An administrator, an operator and an auditor read every team, a lead only
+/// their own.
+pub fn review(
+  database: Connection,
+  command: Command,
+) -> Result(Review, ports.StoreError) {
+  let Command(person:) = command
+  use _ <- result.try(
+    domain.check_person(person, "person") |> result.map_error(ports.Refused),
+  )
+  use held <- result.try(postgres.held(database, person))
+  use teams <- result.map(postgres.teams(database))
+  Review(
+    company: domain.reviews(held),
+    operates: domain.operates(held) == Ok(Nil),
+    administers: domain.administers(held) == Ok(Nil),
+    teams: list.filter(teams, fn(team) {
+      domain.sees_roles(held, team, presence: domain.Exists) == Ok(Nil)
     }),
   )
 }

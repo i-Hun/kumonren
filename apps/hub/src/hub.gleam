@@ -1,13 +1,10 @@
 //// Composition root of the hub: reads settings, wires adapters, starts the tree.
 
 import argv
-import gleam/bit_array
-import gleam/crypto
 import gleam/erlang/process
-import gleam/int
 import gleam/io
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/otp/actor
 import gleam/otp/static_supervisor as supervisor
 import gleam/result
@@ -19,6 +16,7 @@ import hub/budget_setting
 import hub/company
 import hub/config.{type Config}
 import hub/context
+import hub/cookies
 import hub/event_server
 import hub/kept_objects
 import hub/local_administrator
@@ -37,12 +35,12 @@ import hub/operator_words
 import hub/public_stream
 import hub/replay
 import hub/replay/divergence
-import hub/replay/run
 import hub/reports
 import hub/retention_setting
 import hub/router
 import hub/sandbox_reaper
 import hub/serving_memory
+import hub/setting_lines
 import hub/setup/environment as setup_environment
 import hub/skill_curator
 import hub/split_parts
@@ -105,13 +103,13 @@ pub fn main() -> Nil {
     ["events"] -> serve(start_events)
     ["replay", turn_id] -> offline(turn_id)
     ["rebuild-memory-index"] -> {
+      use get <- with_settings
       use setting <- result.try(
-        config.command_setting(memory_setting.required)
-        |> result.map_error(MemoryEngineNotSet),
+        memory_setting.required(get) |> result.map_error(MemoryEngineNotSet),
       )
       use database <- result.try(one_connection())
       let others =
-        config.command_setting(memory_setting.others(_, setting))
+        memory_setting.others(get, setting)
         |> list.map(result.map(_, memory_setting.engine(_, database)))
       memory_indexer.rebuild(
         database,
@@ -125,15 +123,15 @@ pub fn main() -> Nil {
     ["server", ..arguments] ->
       case mcp_operator.parse(arguments) {
         Ok(command) -> {
+          use get <- with_settings
           use database <- result.try(one_connection())
           use servers <- result.try(
-            config.command_setting(airflow_setting.read)
-            |> result.map_error(AirflowNotSet),
+            airflow_setting.read(get) |> result.map_error(AirflowNotSet),
           )
           mcp_operator.run(
             database,
-            fn() { config.command_setting(mcp_settings.vault) },
-            fn() { config.command_setting(mcp_settings.authorities) },
+            fn() { mcp_settings.vault(get) },
+            fn() { mcp_settings.authorities(get) },
             mcp_operator.airflows(servers),
             command,
           )
@@ -142,11 +140,13 @@ pub fn main() -> Nil {
         }
         Error(_) -> Error(UnknownServerCommand)
       }
+    ["settings", ..names] ->
+      setting_lines.print(names) |> result.map_error(SettingMissing)
     ["bucket"] -> {
+      use get <- with_settings
       use database <- result.try(one_connection())
       use bucket <- result.try(
-        config.command_setting(objects_setting.read)
-        |> result.map_error(BucketNotSet),
+        objects_setting.read(get) |> result.map_error(BucketNotSet),
       )
       kept_objects.report(database, bucket)
       |> result.map(io.println)
@@ -203,6 +203,13 @@ fn start_failure_to_string(failure: StartFailure) -> String {
   }
 }
 
+/// For a command that needs more than the database.
+fn with_settings(
+  next: fn(fn(String) -> Option(String)) -> Result(Nil, Failure),
+) -> Result(Nil, Failure) {
+  config.settings() |> result.map_error(SettingMissing) |> result.try(next)
+}
+
 fn operate(command: operator.Command) -> Result(Nil, Failure) {
   use database <- result.try(one_connection())
   operator.run(database, command)
@@ -226,16 +233,9 @@ fn one_connection() -> Result(pog.Connection, Failure) {
 
 fn offline(turn_id: String) -> Result(Nil, Failure) {
   use database <- result.try(one_connection())
-  use outcome <- result.map(
-    replay.saved(database, turn_id) |> result.map_error(ReplayDiffers),
-  )
-  case outcome {
-    run.Finished -> io.println("Replay matched: finished")
-    run.Interrupted(position) ->
-      io.println(
-        "Replay matched: interrupted after event " <> int.to_string(position),
-      )
-  }
+  replay.saved(database, turn_id)
+  |> result.map(fn(outcome) { io.println(operator_words.replayed(outcome)) })
+  |> result.map_error(ReplayDiffers)
 }
 
 fn serve(
@@ -254,14 +254,6 @@ fn start_events(config: Config) -> Result(Nil, StartFailure) {
   use pool <- result.try(result.replace_error(pool, BadDatabaseUrl))
   event_server.start(config, pool, pog.named_connection(name))
   |> result.map_error(TreeNotStarted)
-}
-
-/// Signs the cookie of a begun sign-in: the same in every hub and after a restart.
-fn cookie_key(config: Config) -> String {
-  crypto.hmac(<<"kumonren.hub.cookies":utf8>>, crypto.Sha256, <<
-    config.access_token:utf8,
-  >>)
-  |> bit_array.base16_encode
 }
 
 fn start(config: Config) -> Result(Nil, StartFailure) {
@@ -298,7 +290,10 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
         None -> []
       }
       let wisp =
-        wisp_mist.handler(router.handle(_, context), cookie_key(config))
+        wisp_mist.handler(
+          router.handle(_, context),
+          cookies.signing_key(config.access_token),
+        )
       let http =
         public_stream.mist_handler(wisp, context)
         |> mist.new
@@ -325,7 +320,6 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
           None -> tree
         }
       }
-      let second_surface = poller.second_surface(context, config.mattermost)
       let traces = fn(tree) {
         case config.traces {
           Some(settings) ->
@@ -358,8 +352,8 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
         // Start the gateway before the HTTP server can report the hub ready.
         |> list.fold(gateway, _, supervisor.add)
         |> supervisor.add(mist.supervised(http))
-        |> second_surface
-        |> listener.add(config.mattermost, database)
+        |> poller.add(context, config.chats)
+        |> listener.add(config.chats, database)
         // Keep serving HTTP when the company provider or background jobs restart.
         |> company.add(config.company)
         |> turn_wakes.add(context, config.direct_url)

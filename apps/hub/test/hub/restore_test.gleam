@@ -154,7 +154,7 @@ pub fn a_restored_database_is_safe_to_run_test() -> Nil {
   assert support.states(context, waiting) == [sessions.Waiting]
 
   // A post of Mattermost whose answer was not delivered.
-  let chat = mattermost.postgres(database)
+  let chat = mattermost.postgres(database, mattermost.on_mattermost)
   let post = support.fresh("post")
   let assert Ok(Nil) = mattermost.accepted(chat, post, "c", "u", ann, busy, 1)
 

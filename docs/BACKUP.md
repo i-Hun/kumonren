@@ -46,7 +46,7 @@ Targets: lose at most 15 minutes, recover within 4 hours. Monitor the reported f
 
 **Compose.** Move the old `deploy/compose/.env` away, run `docker compose --profile web down --volumes`, and as root remove the containers of sandboxes and `/var/lib/kumonren-openshell`. Write the secrets that were not copied into a new `.env`; the restore names a missing one. It makes the other secrets itself.
 
-**Kubernetes.** Prepare the namespace, database, storage, admission policy, ConfigMaps and a Secret with **new** random values. Keep `KUMONREN_MCP_SECRET` if set, but no old tokens. Set `KUMONREN_VALUES` to your values file.
+**Kubernetes.** Prepare the namespace, database, storage, admission policy, ConfigMaps, [store accounts](guide/secrets.md#restore) and a Secret with **new** random values. Keep `KUMONREN_MCP_SECRET` if set, but no old tokens. Set `KUMONREN_VALUES` to your values file.
 
 ```sh
 deploy/backup/restore.sh /srv/kumonren-backups/20270115T101500Z \

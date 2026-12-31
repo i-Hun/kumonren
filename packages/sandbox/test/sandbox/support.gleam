@@ -43,6 +43,7 @@ pub fn world(state: State) -> World {
       at: fn(_) { Ok(None) },
       recorded: fn() { Ok([]) },
       denials: fn(_, _) { Ok([]) },
+      diagnose: fn(_) { Ok(domain.Look(look(), domain.NotRecorded)) },
       made: fn(_) { Ok(None) },
       wait: fn() {
         process.send(calls, "wait")
@@ -86,6 +87,7 @@ pub fn failing(error: DriverError) -> Driver {
     at: fn(_) { Error(error) },
     recorded: fn() { Error(error) },
     denials: fn(_, _) { Error(error) },
+    diagnose: fn(_) { Error(error) },
     made: fn(_) { Error(error) },
     wait: fn() { Nil },
   )

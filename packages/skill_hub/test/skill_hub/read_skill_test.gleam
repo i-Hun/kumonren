@@ -1,111 +1,120 @@
-//// Behaviour of the read slice with a fake store.
+//// A card for a different skill must not make raw published text usable.
 
-import gleam/dict
-import gleam/list
-import gleam/option.{type Option, None, Some}
+import gleam/option.{None}
+import pog
 import registry
 import skill_hub
-import skill_hub/domain
-import skill_hub/fake
-import skill_hub/ports
+import skill_hub/database
 
-fn read(store: skill_hub.Store) -> Result(skill_hub.Skill, skill_hub.Refusal) {
-  skill_hub.read_skill(
-    store,
-    scopes: ["team/finance"],
-    scope: "team/finance",
-    name: "month-report",
-    label: "production",
-  )
-}
-
-fn holding(card: Option(domain.Card)) -> skill_hub.Store {
-  ports.Store(
-    ..fake.unreachable(),
-    read_label: fn(key, label) {
-      assert key == fake.key
-      assert label == "production"
-      Ok(fake.stored(fake.files()))
-    },
-    find_cards: fn(digests) {
-      assert digests == ["abc"]
-      Ok(case card {
-        Some(card) -> dict.from_list([#("abc", card)])
-        None -> dict.new()
-      })
-    },
-  )
-}
-
-pub fn a_skill_comes_with_its_card_and_files_test() -> Nil {
-  assert read(holding(Some(fake.card)))
-    == Ok(skill_hub.Skill(
-      name: "month-report",
-      description: "Makes the report of a month from its tables.",
-      version: 2,
-      sha256: "abc",
-      files: [
-        skill_hub.File("SKILL.md", fake.instructions),
-        skill_hub.File("tables/rates.csv", "currency,rate\neur,1\n"),
-      ],
-      agent: False,
-    ))
-}
-
-pub fn a_text_without_its_card_is_not_given_out_test() -> Nil {
-  assert read(holding(None)) == Error(skill_hub.NeverChecked)
-  let other = domain.Card(..fake.card, name: "year-report")
-  assert read(holding(Some(other))) == Error(skill_hub.NeverChecked)
-}
-
-pub fn a_refusal_of_a_store_is_passed_on_test() -> Nil {
-  let refused = Error(skill_hub.Refused(fake.unused))
-  assert read(fake.unreachable()) == refused
-  let store =
-    ports.Store(..holding(None), find_cards: fn(_) { Error(fake.unused) })
-  assert read(store) == refused
-}
-
-/// Reads as another team, with these skills shared with it.
-fn read_as_other(
-  store: skill_hub.Store,
-  shared: List(#(String, String)),
-) -> Result(skill_hub.Skill, skill_hub.Refusal) {
-  let store =
-    ports.Store(
-      ..store,
-      list_shared: fn(scopes) {
-        assert scopes == ["team/sales"]
-        Ok(ports.Reach(shared:, archived: []))
-      },
-      read_label: fn(key: domain.Key, label) {
-        case key.scopes == ["team/finance"] {
-          True -> store.read_label(key, label)
-          False -> Error(registry.NotFound)
-        }
-      },
+pub fn a_card_belongs_to_the_name_it_was_checked_under_test() -> Nil {
+  use database <- database.with_db
+  let store = skill_hub.postgres(database)
+  let scope = database.fresh()
+  database.in_use(database, scope)
+  let name = "other-report"
+  publish_under_another_name(database, scope, name)
+  assert skill_hub.read_skill(
+      store,
+      scopes: [scope],
+      scope:,
+      name:,
+      label: "production",
     )
-  skill_hub.read_skill(
-    store,
-    scopes: ["team/sales"],
-    scope: "team/finance",
-    name: "month-report",
-    label: "production",
-  )
+    == Error(skill_hub.NeverChecked)
+  let assert Ok([listed]) =
+    skill_hub.find_skills(
+      store,
+      scopes: [scope],
+      label: "production",
+      words: "",
+    )
+  assert listed.name == "month-report"
 }
 
-pub fn a_shared_skill_is_read_like_an_own_one_test() -> Nil {
-  let store = holding(Some(fake.card))
-  assert read_as_other(store, [#("team/finance", "month-report")])
-    == read(store)
-}
+pub fn a_share_matches_both_the_scope_and_the_name_test() -> Nil {
+  use database <- database.with_db
+  let store = skill_hub.postgres(database)
+  let owner = database.fresh()
+  let other_owner = database.fresh()
+  let reader = database.fresh()
+  let other_name = "other-report"
+  database.in_use(database, owner)
+  database.in_use(database, other_owner)
+  publish_under_another_name(database, owner, other_name)
 
-pub fn a_skill_that_is_not_shared_is_absent_test() -> Nil {
-  use shared <- list.each([
-    [],
-    [#("team/finance", "year-report")],
-    [#("team/legal", "month-report")],
-  ])
-  assert read_as_other(holding(Some(fake.card)), shared)
+  assert skill_hub.change_access(
+      store,
+      scopes: [owner],
+      scope: owner,
+      name: "month-report",
+      with: reader,
+      grant: skill_hub.given,
+      seen: 0,
+      person: "ann",
+    )
+    == Ok(registry.Done)
+  let assert Ok(expected) = database.read(store, [owner], owner)
+  assert database.read(store, [reader], owner) == Ok(expected)
+  assert database.read(store, [reader], other_owner)
     == Error(skill_hub.Refused(registry.NotFound))
+  assert skill_hub.read_skill(
+      store,
+      scopes: [reader],
+      scope: owner,
+      name: other_name,
+      label: "production",
+    )
+    == Error(skill_hub.Refused(registry.NotFound))
+}
+
+/// The registry can publish the same text under a second name without checking it.
+fn publish_under_another_name(
+  database: pog.Connection,
+  scope: String,
+  name: String,
+) -> Nil {
+  let versions = registry.postgres(database)
+  let assert Ok(#(checked, body)) =
+    registry.read_version(
+      versions,
+      scopes: [scope],
+      record: database.record(scope),
+      selector: registry.Labelled("production"),
+    )
+  let record = registry.Record(scope:, kind: registry.Skill, name:)
+  let assert Ok(registry.Done) =
+    registry.save_draft(
+      versions,
+      scopes: [scope],
+      record:,
+      version: 1,
+      body:,
+      seen: None,
+      person: "ann",
+    )
+  let step = fn(step) {
+    assert registry.change_state(
+        versions,
+        scopes: [scope],
+        record:,
+        version: 1,
+        sha256: checked.sha256,
+        step:,
+        person: "ann",
+      )
+      == Ok(registry.Done)
+  }
+  step(registry.Submit)
+  step(registry.Publish)
+  let assert Ok(registry.Done) =
+    registry.move_label(
+      versions,
+      scopes: [scope],
+      record:,
+      label: "production",
+      version: 1,
+      seen: 0,
+      person: "ann",
+    )
+  Nil
 }

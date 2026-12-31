@@ -1,4 +1,5 @@
-//// A chat where the agent also answers. The step can be skipped.
+//// A chat where the agent also answers, beside those that are set. The step can
+//// be skipped.
 
 import cli/command.{type ChatKind, type Wizard}
 import cli/exit
@@ -19,12 +20,12 @@ pub fn run(
     Some(kind), _ -> connect(world, wizard, kind)
     None, False -> Ok(exit.Success)
     None, True -> {
-      world.terminal.say(case state.chat {
-        "none" -> "Connect a chat? mattermost, slack or telegram."
-        kind ->
-          "Chat: "
-          <> kind
-          <> ". Type mattermost, slack, telegram or none to change it."
+      world.terminal.say(case state.chats {
+        [] -> "Connect a chat? mattermost, slack or telegram."
+        kinds ->
+          "Chats: "
+          <> string.join(kinds, ", ")
+          <> ". Type mattermost, slack or telegram to add or change one, or none to turn all off."
       })
       case
         world.terminal.ask("Enter keeps it as it is: ")

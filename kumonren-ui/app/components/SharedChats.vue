@@ -13,14 +13,17 @@ const found = ref<{
   channels: {
     id: string
     name: string
+    chat: string
     private: boolean
     allowed: boolean
     team: string | null
   }[]
 }>()
+const several = computed(() => new Set(found.value?.channels.map(({ chat }) => chat)).size > 1)
 const teams = ref<string[]>([])
 const problem = shallowRef<Failure>()
 const busy = ref(false)
+const fixed = computed(() => busy.value || !session.administrator)
 
 /** A select has no empty value, so this stands for no team. No team has this name. */
 const noTeam = '-'
@@ -30,7 +33,7 @@ const choices = computed(() => [
 ])
 
 async function load() {
-  if (!session.administrator) return
+  if (!session.reviews) return
   const read = await outcome(api.GET('/api/v1/shared-chats'))
   if (!read.ok) {
     // A hub whose chat does not support sharing has nothing to show.
@@ -86,7 +89,7 @@ useWhenSignedIn(load)
     <ErrorNote v-if="problem" :text="problemText(problem)" />
     <UCheckbox
       :model-value="found.enabled"
-      :disabled="busy"
+      :disabled="fixed"
       :label="telegram ? t('admin.sharedTelegramEnable') : t('admin.sharedEnable')"
       @update:model-value="enable($event === true)"
     />
@@ -112,8 +115,8 @@ useWhenSignedIn(load)
         <UCheckbox
           class="min-w-48 wrap-anywhere"
           :model-value="channel.allowed"
-          :disabled="busy"
-          :label="channel.name"
+          :disabled="fixed"
+          :label="several ? `${channel.name} (${channel.chat})` : channel.name"
           :description="
             channel.private
               ? telegram
@@ -127,7 +130,7 @@ useWhenSignedIn(load)
           v-if="channel.allowed"
           :model-value="channel.team ?? noTeam"
           :items="choices"
-          :disabled="busy"
+          :disabled="fixed"
           :aria-label="
             telegram
               ? t('admin.sharedTelegramTeam', { group: channel.name })

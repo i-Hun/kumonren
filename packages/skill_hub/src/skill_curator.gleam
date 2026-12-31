@@ -10,20 +10,21 @@ import pog
 import registry
 import skill_curation.{type Change, type Overrides, type Rejection, type Report}
 import skill_hub
-import skill_hub/adapters
+import skill_hub/archive as archive_postgres
 import skill_hub/curator_run/postgres as run_postgres
 import skill_hub/curator_setting/postgres as setting_postgres
 import skill_hub/domain
 import skill_hub/merge_policy/postgres as merge_postgres
 import skill_hub/rebuild_guard
 import skill_hub/skill_state/postgres as state_postgres
+import skill_hub/store
 import storage
 
 pub type Run =
   run_postgres.Run
 
 pub type Archived =
-  state_postgres.Archived
+  archive_postgres.Archived
 
 pub type Use =
   state_postgres.Use
@@ -92,9 +93,10 @@ pub fn groups(
   rebuild_guard.decode_groups(answer, known)
 }
 
-/// The skill store inside the open transaction of the caller.
+/// The skill store inside the open transaction of the caller. Imports and
+/// proposal decisions own a transaction; call them with `skill_hub.postgres`.
 pub fn in_transaction(transaction: pog.Connection) -> skill_hub.Store {
-  adapters.in_transaction(transaction)
+  store.new(store.Within(transaction))
 }
 
 /// Archives or restores; whether the state changed. An archived skill is not
@@ -109,6 +111,9 @@ pub fn archive(
 ) -> Result(Bool, storage.Failure) {
   state_postgres.archive(database, scope, name, archived, run, by)
 }
+
+/// Hold the archive state against changes without waiting for a writer.
+pub const try_hold_archive = state_postgres.try_hold_archive
 
 /// The current archive revision and whether the skill is archived. A skill
 /// without any archive changes has revision zero and is not archived.
@@ -146,7 +151,7 @@ pub fn archived(
   database: pog.Connection,
   scopes: List(String),
 ) -> Result(List(Archived), storage.Failure) {
-  state_postgres.archived(database, scopes)
+  archive_postgres.list(database, scopes)
 }
 
 /// A turn read the skill.

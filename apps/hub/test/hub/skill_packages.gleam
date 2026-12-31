@@ -151,28 +151,59 @@ fn end(
 }
 
 pub fn tar_gz(items: List(Item)) -> BitArray {
-  let tar =
+  gzip(tar(items))
+}
+
+pub fn tar(items: List(Item)) -> BitArray {
+  let blocks =
     list.fold(items, <<>>, fn(tar, item) {
-      let size = bit_array.byte_size(item.content)
-      let kind = case item.link {
-        True -> "2"
-        False -> "0"
+      let #(kind, mode, link, body) = case
+        item.link,
+        string.ends_with(item.name, "/")
+      {
+        True, _ -> #("2", "0000777", "elsewhere", <<>>)
+        False, True -> #("5", "0000755", "", <<>>)
+        False, False -> #("0", "0000644", "", item.content)
       }
-      let header = <<
+      let size = bit_array.byte_size(body)
+      let before = <<
         padded(item.name, 100):bits,
-        0:size({ 24 * 8 }),
-        padded(int.to_base8(size), 12):bits,
-        0:size({ 20 * 8 }),
+        mode:utf8,
+        0,
+        "0000000":utf8,
+        0,
+        "0000000":utf8,
+        0,
+        octal(size, 11):utf8,
+        0,
+        "00000000000":utf8,
+        0,
+      >>
+      let after = <<
         kind:utf8,
-        0:size({ 100 * 8 }),
+        padded(link, 100):bits,
         "ustar":utf8,
         0,
-        0:size({ 249 * 8 }),
+        "00":utf8,
+        0:size({ 247 * 8 }),
       >>
+      let checksum = tar_sum(before, tar_sum(after, 8 * 32))
+      let header = <<before:bits, octal(checksum, 6):utf8, 0, 32, after:bits>>
       let fill = { 512 - size % 512 } % 512
-      <<tar:bits, header:bits, item.content:bits, 0:size({ fill * 8 })>>
+      <<tar:bits, header:bits, body:bits, 0:size({ fill * 8 })>>
     })
-  gzip(<<tar:bits, 0:size({ 1024 * 8 })>>)
+  <<blocks:bits, 0:size({ 1024 * 8 })>>
+}
+
+fn octal(number: Int, digits: Int) -> String {
+  string.pad_start(int.to_base8(number), digits, "0")
+}
+
+fn tar_sum(bytes: BitArray, sum: Int) -> Int {
+  case bytes {
+    <<byte, rest:bytes>> -> tar_sum(rest, sum + byte)
+    _ -> sum
+  }
 }
 
 fn padded(text: String, length: Int) -> BitArray {
@@ -181,7 +212,7 @@ fn padded(text: String, length: Int) -> BitArray {
 }
 
 /// Deflate in stored blocks, with the checksum that `zlib` verifies.
-fn gzip(bytes: BitArray) -> BitArray {
+pub fn gzip(bytes: BitArray) -> BitArray {
   <<
     0x1f,
     0x8b,

@@ -4,6 +4,7 @@
 import gleam/dynamic/decode
 import gleam/json.{type Json}
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/string
 import gleam/time/calendar
 import gleam/time/timestamp
@@ -15,15 +16,24 @@ import rights
 import storage
 import wisp.{type Request, type Response}
 
-/// The teams that the caller may manage.
+/// The teams whose people and roles the caller sees: those that they manage, and
+/// each one for an auditor.
 pub fn index(
   _request: Request,
   context: Context,
   person: Person,
   _values: List(String),
 ) -> Response {
-  case team_roles.management(context, person) {
-    Ok(rights.Management(teams:, team_creation:)) -> {
+  let seen = {
+    use management <- result.try(team_roles.management(context, person))
+    use review <- result.map(rights.review(
+      rights.postgres(context.database),
+      person: person.id,
+    ))
+    #(management, review.teams)
+  }
+  case seen {
+    Ok(#(rights.Management(team_creation:, ..), teams)) -> {
       let may_create = case team_creation {
         rights.Permitted -> True
         rights.NotPermitted -> False
@@ -104,6 +114,7 @@ fn show(roster: team_roles.Roster) -> Response {
   }
   reply.ok(
     [
+      #("may_change", json.bool(roster.may_change)),
       #("members", json.array(roster.members, member)),
       #("candidates", json.array(roster.candidates, candidate)),
       #("history", json.array(roster.history, change)),
@@ -116,6 +127,8 @@ fn role_json(role: Option(rights.Role)) -> Json {
   case role {
     Some(rights.Member) -> json.string("member")
     Some(rights.Lead) -> json.string("lead")
+    Some(rights.Auditor) -> json.string("auditor")
+    Some(rights.Operator) -> json.string("operator")
     None -> json.null()
   }
 }

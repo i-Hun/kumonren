@@ -35,6 +35,7 @@ import hub/openapi_memory_calls
 import hub/openapi_people_calls
 import hub/openapi_personal_calls
 import hub/openapi_question_calls
+import hub/openapi_sandbox_calls
 import hub/openapi_setup_calls
 import hub/openapi_sign_in_calls
 import hub/openapi_skill_calls
@@ -50,6 +51,7 @@ import hub/support
 type Area {
   Curator
   BrowserSession
+  DelegationSettings
   Quarantine
   Memories
   TeamBoard
@@ -79,6 +81,7 @@ fn area(path: String) -> Area {
     | "/api/v1/browser-session"
     | "/api/v1/me"
     | "/api/v1/me/language" -> BrowserSession
+    "/api/v1/autonomy/delegation" -> DelegationSettings
     "/api/v1/agent-quarantine" <> _ -> Quarantine
     "/api/v1/wiki/" <> _ -> Wiki
     "/api/v1/memories" <> _ | "/api/v1/teams/{team}/memories" <> _ -> Memories
@@ -113,6 +116,10 @@ fn area(path: String) -> Area {
 
 pub fn every_browser_session_operation_answers_as_described_test() -> Nil {
   walk(BrowserSession)
+}
+
+pub fn delegation_settings_answer_as_described_test() -> Nil {
+  walk(DelegationSettings)
 }
 
 pub fn every_quarantine_operation_answers_as_described_test() -> Nil {
@@ -203,6 +210,7 @@ fn walk(wanted: Area) -> Nil {
   use of <- list.each(operations)
   case wanted {
     BrowserSession -> openapi_browser_session_calls.session_operation(of)
+    DelegationSettings -> openapi_autonomy_calls.autonomy_operation(of)
     Quarantine -> openapi_agent_calls.quarantine(of)
     Memories -> openapi_memory_calls.memory_operation(of)
     TeamBoard | PersonalBoard ->
@@ -240,6 +248,8 @@ fn other_operation(of: Operation) -> Nil {
     _, "/api/v1/sandbox-hosts" | _, "/api/v1/teams/{team}/sandbox-hosts" ->
       openapi_host_calls.host_operation(of)
     Delete, "/api/v1/people/{id}/content" -> openapi_erase_calls.person(of)
+    Get, "/api/v1/sandbox" | Get, "/api/v1/people/{id}/sandbox" ->
+      openapi_sandbox_calls.sandbox_operation(of)
     _, "/api/v1/people" <> _ -> openapi_people_calls.people_operation(of)
     Delete, "/api/v1/sessions/{name}/content" ->
       openapi_personal_calls.own_erasure(of)

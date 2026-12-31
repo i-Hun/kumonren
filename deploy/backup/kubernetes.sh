@@ -88,7 +88,7 @@ reach_bucket() {
   fi
 }
 
-open_launcher() {
+open_launcher() { # [hub_alone], when the hub does not run
   local deployment secret_name
   deployment="$(kube get deployment "$KUMONREN_RELEASE-launcher" --ignore-not-found -o json)"
   # launcher.enabled is off.
@@ -96,6 +96,8 @@ open_launcher() {
   secret_name="$(jq -er '.spec.template.spec.containers[0].env[]
     | select(.name == "LAUNCHER_TOKEN").valueFrom.secretKeyRef.name' <<<"$deployment")"
   LAUNCHER_TOKEN="$(kube get secret "$secret_name" -o json | jq -er '.data.LAUNCHER_TOKEN | @base64d')"
+  # It stays in the secret store, and the hub has the same setting.
+  [[ $LAUNCHER_TOKEN != vault:* ]] || LAUNCHER_TOKEN="$("${1:-hub_command}" settings LAUNCHER_TOKEN)"
   tunnel "$KUMONREN_RELEASE-launcher" 4100 /readyz
   LAUNCHER_URL="$forwarded"
 }
@@ -121,15 +123,23 @@ open_database() {
   hub="$(kube get deployment "$KUMONREN_RELEASE-hub" -o json | jq -e '
     [.spec.template.spec.initContainers[]? | select(.name == "migrate")] as $migrate
     | select($migrate != [])
-    | .spec.template.spec |= (.containers = $migrate | del(.initContainers))')" ||
+    | .spec.template.spec |= (.containers = $migrate
+      | .initContainers |= map(select(.name == "database-url")))')" ||
     fail "no migrations in the release $KUMONREN_RELEASE, neither a Job nor in the pod of the hub"
   waiting_pod "$database_pod" "$hub"
 }
 
-# The index of the memory engine `postgres` is built again from the records.
+# The address of the database in its pod, which has it as a setting or in a file.
+# Without one the client would use its own defaults, so nothing runs then.
 # shellcheck disable=SC2016 # the pod knows the address
+address='url="${DATABASE_URL:-}"
+[ -n "$url" ] || url="$(cat "${DATABASE_URL_FILE:-}")" || exit 1
+[ -n "$url" ] || { echo "the address of the database is empty" >&2; exit 1; }
+'
+
+# The index of the memory engine `postgres` is built again from the records.
 dump_database() {
-  in_database_pod 'pg_dump -Fc --exclude-table-data=memory.vector "$DATABASE_URL"' </dev/null
+  in_database_pod "$address"'pg_dump -Fc --exclude-table-data=memory.vector "$url"' </dev/null
 }
 
 hub_command() {
@@ -166,14 +176,12 @@ start_database() {
   database_pod_of <<<"$job"
 }
 
-# shellcheck disable=SC2016 # the pod knows the address
 database_answer() {
-  kube exec "$database_pod" -- sh -c 'psql "$DATABASE_URL" -XAtc "$1"' sh "$1" </dev/null
+  kube exec "$database_pod" -- sh -c "$address"'psql "$url" -XAtc "$1"' sh "$1" </dev/null
 }
 
-# shellcheck disable=SC2016 # the pod knows the address
 load_database() {
-  in_database_pod 'pg_restore -d "$DATABASE_URL" --no-owner --no-acl --exit-on-error --single-transaction'
+  in_database_pod "$address"'pg_restore -d "$url" --no-owner --no-acl --exit-on-error --single-transaction'
 }
 
 # With migrate.mode job Helm migrates before it installs. With initContainer the pod
@@ -216,7 +224,7 @@ mark_restored() {
 
 restored_shell() { kube exec "$hub_pod" -- sh -c "$1" </dev/null; }
 restored_command() { hub_alone "$@"; }
-start_launcher() { open_launcher; }
+start_launcher() { open_launcher hub_alone; }
 
 start_rest() {
   # Only the elected hub becomes Ready. Keep an intentional zero, but leave

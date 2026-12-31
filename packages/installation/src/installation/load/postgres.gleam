@@ -2,30 +2,24 @@
 
 import gleam/list
 import gleam/result
-import installation/domain.{Row}
+import installation/domain.{type Row, Row}
 import installation/load/sql
-import installation/ports.{type Reader, type StoreError, Reader}
+import installation/ports.{type StoreError}
 import pog
 import storage
 
-pub fn reader(database: pog.Connection) -> Reader {
-  Reader(
-    revision: fn() {
-      use found <- result.try(
-        sql.revision(database) |> result.map_error(failed),
-      )
-      case found.rows {
-        [row] -> Ok(#(row.revision, row.applied))
-        _ -> Error(ports.Broken("installation.state has no row"))
-      }
-    },
-    rows: fn() {
-      use found <- result.map(
-        sql.settings(database) |> result.map_error(failed),
-      )
-      list.map(found.rows, fn(row) { Row(row.name, row.value, row.sealed) })
-    },
-  )
+/// The current and applied revisions, in that order.
+pub fn revision(database: pog.Connection) -> Result(#(Int, Int), StoreError) {
+  use found <- result.try(sql.revision(database) |> result.map_error(failed))
+  case found.rows {
+    [row] -> Ok(#(row.revision, row.applied))
+    _ -> Error(ports.Broken("installation.state has no row"))
+  }
+}
+
+pub fn rows(database: pog.Connection) -> Result(List(Row), StoreError) {
+  use found <- result.map(sql.settings(database) |> result.map_error(failed))
+  list.map(found.rows, fn(row) { Row(row.name, row.value, row.sealed) })
 }
 
 pub fn mark_applied(

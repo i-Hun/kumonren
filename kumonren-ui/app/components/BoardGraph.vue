@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { taskStatus } from '~/utils/board'
-import { t, language, numberText } from '~/utils/i18n'
+import { t, interfaceLocale, numberText } from '~/utils/i18n'
 import { useGraphLink } from '~/composables/useGraphLink'
 
 const props = defineProps<{ tasks: BoardCard[]; busy: boolean; personal: boolean }>()
@@ -138,7 +138,7 @@ watch(graph, ({ cards }) => {
       />
       <div
         ref="viewport"
-        v-memo="[graph, selected, source, busy, session.person?.id, language()]"
+        v-memo="[graph, selected, source, busy, session.person?.id, interfaceLocale()]"
         role="region"
         :aria-label="t('boards.dependencies')"
         tabindex="0"

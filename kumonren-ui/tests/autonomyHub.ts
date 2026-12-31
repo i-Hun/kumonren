@@ -48,6 +48,7 @@ export function start(routes: Parameters<typeof hubStandIn>[0]) {
   const hub = hubStandIn({
     'GET /api/v1/agents': [installation('full')],
     [`GET ${waiting}`]: [json({ cards: 0 })],
+    'GET /api/v1/autonomy/delegation': [json({ max_depth: 1 })],
     ...routes,
   })
   vi.stubGlobal('fetch', hub.fetch)

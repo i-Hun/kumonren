@@ -19,6 +19,8 @@ function person(name: string, changes: Partial<Person> = {}): Person {
     subject: `subject-of-${name.toLowerCase()}`,
     access: 'admitted',
     administrator: false,
+    operator: false,
+    auditor: false,
     first_seen_at: '2026-12-24T12:00:00Z',
     ...changes,
   }
@@ -27,7 +29,6 @@ function person(name: string, changes: Partial<Person> = {}): Person {
 const ann = person('Ann', { administrator: true })
 const ada = person('Ada', { access: 'waiting' })
 const bob = person('Bob')
-
 const signedIn = (administrator = true, id = 'ann') =>
   json({ person: { id, name: id }, form_key: 'key-1', administrator })
 const list = (...people: Person[]) => json({ people })

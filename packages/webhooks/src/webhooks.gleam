@@ -16,8 +16,8 @@ import pog
 import storage
 import webhooks/add_notice/postgres as add_postgres
 import webhooks/address/postgres as address_postgres
+import webhooks/deliver/decision
 import webhooks/deliver/handler as deliver_handler
-import webhooks/deliver/postgres as deliver_postgres
 import webhooks/domain
 import webhooks/drop_old/postgres as drop_postgres
 import webhooks/hosts
@@ -307,14 +307,13 @@ pub fn deliver(
     None -> jobs.give_up("a job without a notice")
     Some(#(key_id, number)) -> {
       let step =
-        deliver_postgres.store(database, key_id, number)
-        |> deliver_handler.handle(fn(message) {
+        deliver_handler.handle(database, key_id, number, fn(message) {
           request(settings, id, message) |> result.try(send)
         })
       case step {
-        deliver_handler.Finished -> jobs.done
-        deliver_handler.Later(reason:) -> jobs.retry(reason)
-        deliver_handler.GaveUp(reason:) -> jobs.give_up(reason)
+        decision.Finished -> jobs.done
+        decision.Later(reason:) -> jobs.retry(reason)
+        decision.GaveUp(reason:) -> jobs.give_up(reason)
       }
     }
   }

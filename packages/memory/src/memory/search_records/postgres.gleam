@@ -4,26 +4,54 @@
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import gleam/string
 import gleam/time/timestamp.{type Timestamp}
 import memory/domain
 import memory/ports
 import memory/postgres as shared
 import memory/search_records/sql
 import pog
+import rights
 
-/// What a search reads in this database.
-pub fn store(database: pog.Connection) -> ports.SearchStore {
-  ports.SearchStore(
-    scopes: fn(person, where) { shared.scopes(database, person, where) },
-    state: fn() { state(database) },
-    read: fn(person, where, ids) { read(database, person, where, ids) },
-    by_words: fn(person, where, text, newest, limit) {
-      by_words(database, person, where, text, newest, limit)
-    },
-  )
+/// The scopes whose records the person may read at this moment.
+pub fn scopes(
+  database: pog.Connection,
+  person: String,
+  where: domain.Where,
+) -> Result(List(String), ports.StoreError) {
+  case where {
+    domain.PersonalOnly ->
+      shared.require_person(database, person)
+      |> result.replace([domain.scope(domain.Personal(person))])
+    domain.InTeam(name:) ->
+      shared.require_member(database, person, name)
+      |> result.replace([domain.scope(domain.Team(name))])
+    domain.InAgent(name:) -> {
+      use Nil <- result.try(
+        domain.check_agent(name) |> result.map_error(ports.Refused),
+      )
+      shared.require_person(database, person)
+      |> result.replace(["agent/" <> person <> "/" <> name])
+    }
+    domain.Everywhere -> {
+      use _ <- result.try(shared.require_person(database, person))
+      use scopes <- result.map(
+        rights.scopes(
+          rights.in_transaction(database),
+          person:,
+          action: rights.Use,
+        )
+        |> result.map_error(shared.rights_error),
+      )
+      [
+        domain.scope(domain.Personal(person)),
+        ..list.filter(scopes, string.starts_with(_, "team/"))
+      ]
+    }
+  }
 }
 
-fn state(
+pub fn state(
   database: pog.Connection,
 ) -> Result(ports.IndexState, ports.StoreError) {
   use found <- result.try(shared.query(sql.read_state(database)))
@@ -35,17 +63,18 @@ fn state(
   }
 }
 
-fn read(
+/// Of these ids, the records that the person may see now, in any order.
+pub fn read(
   database: pog.Connection,
   person: String,
   where: domain.Where,
   ids: List(String),
 ) -> Result(List(domain.Record), ports.StoreError) {
-  use scopes <- result.try(shared.scopes(database, person, where))
+  use scopes <- result.try(scopes(database, person, where))
   use found <- result.try(shared.query(sql.read_found(database, ids, scopes)))
   list.try_map(found.rows, fn(row) {
     record(
-      #(row.record_id, row.person, row.team),
+      #(row.record_id, row.person, row.team, None),
       #(row.author, row.source_id, row.turn_id),
       row.text,
       #(row.created_at, row.updated_at),
@@ -53,7 +82,8 @@ fn read(
   })
 }
 
-fn by_words(
+/// The best matches the person may see now, then the newest if requested.
+pub fn by_words(
   database: pog.Connection,
   person: String,
   where: domain.Where,
@@ -61,13 +91,13 @@ fn by_words(
   newest: Bool,
   limit: Int,
 ) -> Result(List(domain.Record), ports.StoreError) {
-  use scopes <- result.try(shared.scopes(database, person, where))
+  use scopes <- result.try(scopes(database, person, where))
   use found <- result.try(
     shared.query(sql.read_by_words(database, scopes, text, newest, limit)),
   )
   list.try_map(found.rows, fn(row) {
     record(
-      #(row.record_id, row.person, row.team),
+      #(row.record_id, row.person, row.team, row.agent),
       #(row.author, row.source_id, row.turn_id),
       row.text,
       #(row.created_at, row.updated_at),
@@ -76,12 +106,12 @@ fn by_words(
 }
 
 fn record(
-  named: #(String, Option(String), Option(String)),
+  named: #(String, Option(String), Option(String), Option(String)),
   written: #(String, Option(String), Option(String)),
   text: String,
   dates: #(Timestamp, Timestamp),
 ) -> Result(domain.Record, ports.StoreError) {
-  let #(record_id, person, team) = named
+  let #(record_id, person, team, agent) = named
   let #(author, source_id, turn_id) = written
   use owner <- result.map(shared.owner(person, team))
   domain.Record(
@@ -91,6 +121,7 @@ fn record(
       Some(source_id) -> domain.Shared(author, source_id)
       None -> domain.written(author, turn_id)
     },
+    agent:,
     text:,
     created_at: dates.0,
     updated_at: dates.1,

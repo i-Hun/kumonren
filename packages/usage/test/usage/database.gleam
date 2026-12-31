@@ -12,6 +12,10 @@ import pog
 import storage
 import usage
 
+pub fn offline_store() -> usage.Store {
+  usage.postgres(pog.named_connection(process.new_name("offline_usage")))
+}
+
 pub fn with_db(run: fn(pog.Connection) -> Nil) -> Nil {
   let assert Ok(url) = envoy.get("DATABASE_URL")
   let assert Ok(config) = storage.pool(process.new_name("test_pool"), url, 4)

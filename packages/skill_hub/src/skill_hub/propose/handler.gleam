@@ -5,10 +5,12 @@ import gleam/bool
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
+import pog.{type Connection} as _
 import skill_hub/bundle
 import skill_hub/check
 import skill_hub/domain
-import skill_hub/ports
+import skill_hub/propose/postgres
+import skill_hub/store
 
 /// The person chooses `id`, so a repeat after a lost answer proposes nothing
 /// twice.
@@ -29,17 +31,18 @@ pub type Command {
 /// The check comes first, so the owner never gets a text that could hide
 /// something from them.
 pub fn handle(
-  store: ports.Store(refusal),
+  database: store.Database,
+  offered: domain.Offered,
   command: Command,
-) -> Result(domain.Outcome, domain.Refusal(refusal)) {
+) -> Result(domain.Outcome, store.Refusal) {
   let Command(skill:, using:, from:, id:, base:, files:, note:, person:) =
     command
   use _ <- result.try(checked(command))
-  use base_digest <- result.try(find_base(store, command))
+  use base_digest <- result.try(find_base(database, command))
   let body = bundle.encode(files)
   use _ <- result.try(domain.check_size(body))
   use _ <- result.try(
-    check.text(skill.name, body, store.offered)
+    check.text(skill.name, body, offered)
     |> result.map_error(domain.CheckFailed),
   )
   let sha256 = domain.digest(body)
@@ -49,10 +52,10 @@ pub fn handle(
     return: Error(domain.Invalid(field: "files")),
   )
   add(
-    store,
+    database.connection,
     skill.scopes,
     using,
-    ports.NewProposal(
+    postgres.NewProposal(
       id:,
       scope: skill.scope,
       name: skill.name,
@@ -81,56 +84,56 @@ fn checked(command: Command) -> Result(Nil, domain.Refusal(refusal)) {
 /// The digest of the version that the proposal changes. Only a version that was
 /// in use counts: the others are not for the eyes of this person.
 fn find_base(
-  store: ports.Store(refusal),
+  database: store.Database,
   command: Command,
-) -> Result(String, domain.Refusal(refusal)) {
+) -> Result(String, store.Refusal) {
   let Command(skill:, using:, base:, ..) = command
-  use usable <- result.try(is_usable(store, skill, using))
+  use usable <- result.try(is_usable(database.connection, skill, using))
   use <- bool.guard(when: !usable, return: Error(domain.NotFound))
   let owner = domain.Key(..skill, scopes: [skill.scope])
   use found <- result.try(
-    store.shown(owner, base) |> result.map_error(domain.Refused),
+    postgres.shown(database, owner, base) |> result.map_error(domain.Refused),
   )
   option.to_result(found, domain.NotFound)
 }
 
 fn is_usable(
-  store: ports.Store(refusal),
+  database: Connection,
   skill: domain.Key,
   using: List(String),
-) -> Result(Bool, domain.Refusal(refusal)) {
+) -> Result(Bool, store.Refusal) {
   use <- bool.guard(when: list.contains(using, skill.scope), return: Ok(True))
-  store.list_shared(using)
-  |> result.map(fn(reach: ports.Reach) {
+  postgres.list_shared(database, using)
+  |> result.map(fn(reach) {
     list.contains(reach.shared, #(skill.scope, skill.name))
   })
   |> result.map_error(domain.Refused)
 }
 
 fn add(
-  store: ports.Store(refusal),
+  database: Connection,
   scopes: List(String),
   using: List(String),
-  new: ports.NewProposal,
-) -> Result(domain.Outcome, domain.Refusal(refusal)) {
+  new: postgres.NewProposal,
+) -> Result(domain.Outcome, store.Refusal) {
   use written <- result.try(
-    store.add_proposal(new) |> result.map_error(domain.Refused),
+    postgres.add(database, new) |> result.map_error(domain.Refused),
   )
   case written {
-    ports.ProposalWritten -> Ok(domain.Done)
-    ports.IdTaken -> compare(store, scopes, using, new)
+    postgres.ProposalWritten -> Ok(domain.Done)
+    postgres.IdTaken -> compare(database, scopes, using, new)
   }
 }
 
 /// The proposal that has this id already: the same one, or another.
 fn compare(
-  store: ports.Store(refusal),
+  database: Connection,
   scopes: List(String),
   using: List(String),
-  new: ports.NewProposal,
-) -> Result(domain.Outcome, domain.Refusal(refusal)) {
+  new: postgres.NewProposal,
+) -> Result(domain.Outcome, store.Refusal) {
   use found <- result.try(
-    store.find_proposal(scopes, using, new.id)
+    postgres.find(database, scopes, using, new.id)
     |> result.map_error(domain.Refused),
   )
   case found {
@@ -143,7 +146,7 @@ fn compare(
   }
 }
 
-fn is_same(stored: domain.Proposal, new: ports.NewProposal) -> Bool {
+pub fn is_same(stored: domain.Proposal, new: postgres.NewProposal) -> Bool {
   stored.scope == new.scope
   && stored.name == new.name
   && stored.from == new.from

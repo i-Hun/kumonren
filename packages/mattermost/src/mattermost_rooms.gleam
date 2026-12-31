@@ -95,7 +95,8 @@ pub fn refresh(
         }),
       )
       case channels {
-        Some(channels) -> see(database, channels) |> result.replace(True)
+        Some(channels) ->
+          see(database, mattermost.on_slack, channels) |> result.replace(True)
         None -> Ok(False)
       }
     }
@@ -201,6 +202,8 @@ pub type Room {
     private: Bool,
     allowed: Bool,
     team: Option(String),
+    /// The word of its chat, as `mattermost.conversation` gives it.
+    surface: String,
   )
 }
 
@@ -222,21 +225,23 @@ pub fn set_sharing(database: pog.Connection, on: Bool) -> Result(Nil, Failure) {
   postgres.set_sharing(database, on)
 }
 
-/// All channels that the bot is in now.
+/// All channels of this chat that the bot is in now.
 pub fn see(
   database: pog.Connection,
+  surface: mattermost.Surface,
   rooms: List(Listed),
 ) -> Result(Nil, Failure) {
   postgres.see(
     database,
+    mattermost.conversation(surface),
     list.map(rooms, fn(room) { #(room.id, room.name, room.private) }),
   )
 }
 
 pub fn list(database: pog.Connection) -> Result(List(Room), Failure) {
   use rooms <- result.map(postgres.list(database))
-  use #(id, name, private, allowed, team) <- list.map(rooms)
-  Room(id:, name:, private:, allowed:, team:)
+  use #(id, name, private, allowed, team, surface) <- list.map(rooms)
+  Room(id:, name:, private:, allowed:, team:, surface:)
 }
 
 /// `False` for a channel that the bot is not in.

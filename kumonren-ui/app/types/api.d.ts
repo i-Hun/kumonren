@@ -11,7 +11,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The model, chat and voice services of a personal installation. Secrets are never returned. */
+        /** The model, chats and voice services of a personal installation. Secrets are never returned. */
         get: {
             parameters: {
                 query?: never;
@@ -44,12 +44,20 @@ export interface paths {
                                 turn_limit_micro: number;
                             };
                             key_set: boolean;
+                            /** @description The first of chats, for a client of the version with one chat; none without any. */
                             chat: {
                                 /** @enum {string} */
                                 kind: "none" | "mattermost" | "slack" | "telegram" | "other";
                                 url: string;
                                 token_set: boolean;
                             };
+                            /** @description The chats that are set. other: one that only the environment of the hub sets. */
+                            chats: {
+                                /** @enum {string} */
+                                kind: "mattermost" | "slack" | "telegram" | "other";
+                                url: string;
+                                token_set: boolean;
+                            }[];
                             media_urls: string[];
                             speech: components["schemas"]["MediaSetup"];
                             transcription: components["schemas"]["MediaSetup"];
@@ -349,7 +357,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Set the one chat of the hub, or none. An omitted Mattermost token stays only for an unchanged URL. */
+        /** Set one chat beside the others, turn it off, or with none turn all off. An omitted Mattermost token stays only for an unchanged URL. */
         put: {
             parameters: {
                 query?: never;
@@ -366,6 +374,10 @@ export interface paths {
                         token?: string;
                         app_token?: string;
                         bot_token?: string;
+                        /** @description Turn off the chat of this kind. */
+                        off?: boolean;
+                        /** @description Leave the other chats as they are. Without it the chat of this request takes the place of every other. */
+                        keep_others?: boolean;
                     };
                 };
             };
@@ -393,6 +405,18 @@ export interface paths {
                         "application/json": {
                             /** @enum {string} */
                             error: "not_available";
+                        };
+                    };
+                };
+                /** @description setup_changed: another installation save won meanwhile. This request did not save. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "setup_changed";
                         };
                     };
                 };
@@ -2150,7 +2174,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** The local user signs in with their token. Every sign-in sets a new session cookie and has a new form key. */
+        /** The local user signs in with their token, at a company only while the emergency account is on. Every sign-in sets a new session cookie and has a new form key. */
         post: {
             parameters: {
                 query?: never;
@@ -2285,6 +2309,10 @@ export interface paths {
                             form_key: string | null;
                             /** @description Whether they decide now who enters. */
                             administrator: boolean;
+                            /** @description Whether they run the technical side of the installation and name nobody. False for an administrator. */
+                            operator: boolean;
+                            /** @description Whether they read what an administrator reads, and change none of it. False for an administrator. */
+                            auditor: boolean;
                             /**
                              * @description The interface language the person chose, or null to use the browser preference.
                              * @enum {string|null}
@@ -2386,7 +2414,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Everybody who signed in or asked to, for an administrator. Whoever waits comes first, then by name. Where a company signs in the local user is left out. */
+        /** Everybody who signed in or asked to, for an administrator or an auditor. Whoever waits comes first, then by name. Where a company signs in the local user is left out. */
         get: {
             parameters: {
                 query?: never;
@@ -2534,6 +2562,210 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/people/{id}/auditor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** An administrator makes a person an auditor, who reads how the company is managed and changes nothing, or takes that role away. The other rights of the person stay as they are. A repeat changes nothing. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description The id of the person in the list. */
+                    id: components["parameters"]["PersonId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        auditor: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description The person as they are now. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PersonAccess"];
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description invalid_form_key, forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_form_key" | "forbidden";
+                        };
+                    };
+                };
+                /** @description unknown_person */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_person";
+                        };
+                    };
+                };
+                /** @description is_administrator: the person reads everything already. local_user: they get no role here. role_changed: somebody changed the role meanwhile. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "is_administrator" | "local_user" | "role_changed";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body. person_not_active: they wait, are shut out or have to sign in first. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "person_not_active";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/people/{id}/operator": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** An administrator makes a person an operator, who reads what an auditor reads, runs tool servers, the wiki switches of the installation and the quarantine of agents, and names nobody, or takes that role away. A person has at most one of the two roles. A repeat changes nothing. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description The id of the person in the list. */
+                    id: components["parameters"]["PersonId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        operator: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description The person as they are now. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PersonAccess"];
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description invalid_form_key, forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_form_key" | "forbidden";
+                        };
+                    };
+                };
+                /** @description unknown_person */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_person";
+                        };
+                    };
+                };
+                /** @description is_administrator: the person reads everything already. local_user: they get no role here. role_changed: somebody changed the role meanwhile. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "is_administrator" | "local_user" | "role_changed";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body. person_not_active: they wait, are shut out or have to sign in first. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "person_not_active";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/people/{id}/content": {
         parameters: {
             query?: never;
@@ -2624,7 +2856,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The action log, the newest first: all of it for an administrator, what is of their team for a lead. It holds codes and numbers, never a secret or a text of a person. Each reading is itself written into the log. Pages that follow next miss no entry and repeat none, whatever is written meanwhile. */
+        /** The action log, the newest first: all of it for an administrator or an auditor, what is of their team for a lead. It holds codes and numbers, never a secret or a text of a person. Each reading is itself written into the log. Pages that follow next miss no entry and repeat none, whatever is written meanwhile. */
         get: {
             parameters: {
                 query?: {
@@ -2861,7 +3093,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Who may allow the calls of which tool, and the people who can be named, for an administrator. */
+        /** Who may allow the calls of which tool, and the people who can be named, for an administrator or an auditor. */
         get: {
             parameters: {
                 query?: never;
@@ -3163,7 +3395,7 @@ export interface paths {
                             autonomy: "full" | "reversible" | "read";
                             /** @description A Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp account can be linked. */
                             mattermost: boolean;
-                            /** @description The name of the chat whose account can be linked; absent without a chat bot. */
+                            /** @description The names of the chats whose accounts can be linked, with a comma between them; absent without a chat bot. */
                             chat?: string;
                             /** @description People sign in with their company. */
                             company_sign_in: boolean;
@@ -3200,7 +3432,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read the current quarantine of a written agent. Company administrators only. */
+        /** Read the current quarantine of a written agent. Company administrators, operators and auditors only. */
         get: {
             parameters: {
                 query: {
@@ -3215,7 +3447,7 @@ export interface paths {
             responses: {
                 200: components["responses"]["AgentQuarantine"];
                 401: components["responses"]["Unauthorized"];
-                /** @description Only a company administrator may inspect quarantine. */
+                /** @description Only a company administrator, operator or auditor may inspect quarantine. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -3245,7 +3477,7 @@ export interface paths {
             };
         };
         put?: never;
-        /** Quarantine a written agent and request stops. Company administrators only. */
+        /** Quarantine a written agent and request stops. Company administrators and operators only. */
         post: {
             parameters: {
                 query?: never;
@@ -3290,7 +3522,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Release a written agent from quarantine. Company administrators only. */
+        /** Release a written agent from quarantine. Company administrators and operators only. */
         post: {
             parameters: {
                 query?: never;
@@ -6896,7 +7128,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The teams whose roles the person may change, and whether they may create one. */
+        /** The teams whose roles the person may change, every team for an auditor, and whether they may create one. */
         get: {
             parameters: {
                 query?: never;
@@ -7127,6 +7359,135 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sandbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How your own sandbox runs or ended, in fixed words, numbers and times. No output, command or message of anybody is in it. Each read is written in the action log. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description What the launcher tells. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SandboxDiagnostics"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description no_sandbox: this hub has no sandboxes. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_sandbox";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/people/{id}/sandbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** For an administrator: the same about the sandbox of a person. Each read and refusal is written in the action log. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The id of the person in the list. */
+                    id: components["parameters"]["PersonId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description What the launcher tells. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SandboxDiagnostics"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden";
+                        };
+                    };
+                };
+                /** @description unknown_person */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_person";
+                        };
+                    };
+                };
+                /** @description no_sandbox: this hub has no sandboxes. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_sandbox";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sandbox-hosts": {
         parameters: {
             query?: never;
@@ -7134,7 +7495,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The company host list and installation-wide sandbox activity, for an administrator. */
+        /** The company host list and installation-wide sandbox activity, for an administrator or an auditor. */
         get: {
             parameters: {
                 query?: never;
@@ -7503,7 +7864,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The members of a team, the people who can be added and the history of its roles, for whoever manages it. The reading is recorded before the answer. */
+        /** The members of a team, the people who can be added and the history of its roles, for whoever manages it and for an auditor. The reading is recorded before the answer. */
         get: {
             parameters: {
                 query?: never;
@@ -7523,6 +7884,8 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            /** @description False for an auditor who does not manage the team. */
+                            may_change: boolean;
                             members: {
                                 id: string;
                                 name: string;
@@ -7672,7 +8035,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A code that links the Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp account of whoever sends it to the bot within 10 minutes. 404 without a chat bot. */
+        /** A code that links the Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp account of whoever sends it to a bot within 10 minutes. It is good for one account on one of the chats. 404 without a chat bot. */
         post: {
             parameters: {
                 query?: never;
@@ -7719,7 +8082,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** What did not reach the WhatsApp account of the caller: it waits for them to write (reply_window), or WhatsApp refused it (refused:<code>). Null when everything arrived, and for the other chats. 404 without a chat bot. */
+        /** The chats whose accounts can be linked, and what did not reach the WhatsApp account of the caller: it waits for them to write (reply_window), or WhatsApp refused it (refused:<code>). Null when everything arrived. 404 without a chat bot. */
         get: {
             parameters: {
                 query?: never;
@@ -7736,6 +8099,11 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            chats: {
+                                /** @enum {string} */
+                                chat: "mattermost" | "slack" | "telegram" | "discord" | "teams" | "whatsapp";
+                                name: string;
+                            }[];
                             not_sent: {
                                 why: string;
                                 /** Format: date-time */
@@ -7759,10 +8127,12 @@ export interface paths {
         };
         put?: never;
         post?: never;
-        /** Unlink the Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp account. 404 without a chat bot. */
+        /** Unlink the accounts of the caller on all chats, or on the one that chat names. 404 without such a bot. */
         delete: {
             parameters: {
-                query?: never;
+                query?: {
+                    chat?: "mattermost" | "slack" | "telegram" | "discord" | "teams" | "whatsapp";
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -7802,8 +8172,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Read the shared-chat setting and discover channels or groups. Administrator only.
-         * @description Lists named Mattermost and Slack channels the bot has joined, or Telegram groups the bot has seen. If the Slack app lacks channel scopes, the list is empty and the setting remains available. A temporary failure, including channel discovery, returns 503.
+         * Read the shared-chat setting and discover channels or groups. Administrators and auditors only.
+         * @description Lists named Mattermost and Slack channels the bot has joined, or Telegram groups the bot has seen. If the Slack app lacks channel scopes, its channels are missing and the setting remains available. A temporary failure, including channel discovery, returns 503.
          */
         get: {
             parameters: {
@@ -7825,6 +8195,8 @@ export interface paths {
                             channels: {
                                 id: string;
                                 name: string;
+                                /** @description The name of its chat. */
+                                chat: string;
                                 private: boolean;
                                 allowed: boolean;
                                 team: string | null;
@@ -8168,6 +8540,118 @@ export interface paths {
                 503: components["responses"]["Unavailable"];
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/autonomy/delegation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the person's maximum delegation depth. Only their browser may read it. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The current limit. The original turn is depth zero; the default allows one level of helpers. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {integer} */
+                            max_depth: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description browser_only */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "browser_only";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        /** Set the person's maximum delegation depth, including for team work. Zero disables delegation. The new limit applies to new splits and claims of helpers already queued. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {integer} */
+                        max_depth: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+                    };
+                };
+            };
+            responses: {
+                /** @description Stored. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description browser_only or invalid_form_key */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "browser_only" | "invalid_form_key";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body: max_depth must be an integer from zero to eight. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -8873,7 +9357,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Compare completed tasks on one team board in two closed UTC calendar months. Team leads and administrators only. Reads are logged. */
+        /** Compare completed tasks on one team board in two closed UTC calendar months. Team leads, administrators and auditors only. Reads are logged. */
         get: {
             parameters: {
                 query: {
@@ -8968,7 +9452,7 @@ export interface paths {
                             settled_micro: number;
                             /** @description Held at the maximum for requests whose price is not known. */
                             held_micro: number;
-                            /** @description Whether the person is an administrator, who reads the spend of the company. */
+                            /** @description Whether the person is an administrator or an auditor, who read the spend of the company. */
                             company: boolean;
                             /** @description The teams whose spend the person reads. */
                             teams: string[];
@@ -9008,7 +9492,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The spend by model, day, month, conversation, person or team, in microdollars. Everybody reads their own, a lead what counts for their team, an administrator that of the company. Conversations are only one's own. A request counts for each team of its person. */
+        /** The spend by model, day, month, conversation, person or team, in microdollars. Everybody reads their own, a lead what counts for their team, an administrator and an auditor that of the company. Conversations are only one's own. A request counts for each team of its person. */
         get: {
             parameters: {
                 query?: {
@@ -9104,7 +9588,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The limits that the person may see: their own, those of the teams that they lead, and every one for an administrator. */
+        /** The limits that the person may see: their own, those of the teams that they lead, and every one for an administrator or an auditor. */
         get: {
             parameters: {
                 query?: never;
@@ -10630,7 +11114,10 @@ export interface paths {
             };
         };
         put?: never;
-        /** Set a personal model for a purpose or clear it with null. Set the card default through /board/model. */
+        /**
+         * Set a personal model for a purpose or clear it with null. Set the card default through /board/model.
+         * @description The advisor is off unless a model is explicitly set. It has no backup models.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -11327,7 +11814,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read team model settings and inherited choices. Only the team lead sees recent model requests; other members get an empty list. */
+        /**
+         * Read team model settings and inherited choices. Only the team lead sees recent model requests; other members get an empty list.
+         * @description The advisor is only available in personal model settings.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -11359,7 +11849,10 @@ export interface paths {
             };
         };
         put?: never;
-        /** Set a team model for a purpose or clear it with null. Only the team lead may change it. Set the card default through the team’s /board/model. */
+        /**
+         * Set a team model for a purpose or clear it with null. Only the team lead may change it. Set the card default through the team’s /board/model.
+         * @description The advisor is not a team purpose; attempting to set it returns invalid_purpose.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -12137,7 +12630,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The MCP servers of the company with their published texts, for an administrator. Servers that the operator published for a team or a person are not here. */
+        /** The MCP servers of the company with their published texts, for an administrator, an operator or an auditor. Servers that the operator published for a team or a person are not here. */
         get: {
             parameters: {
                 query?: never;
@@ -12177,7 +12670,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
-                /** @description forbidden: the caller is not an administrator. invalid_form_key: with the session cookie, a wrong form key. */
+                /** @description forbidden: the caller is not an administrator or an operator. invalid_form_key: with the session cookie, a wrong form key. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -12423,7 +12916,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
-                /** @description forbidden: the caller is not an administrator. invalid_form_key: with the session cookie, a wrong form key. */
+                /** @description forbidden: the caller is not an administrator or an operator. invalid_form_key: with the session cookie, a wrong form key. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -12516,7 +13009,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
-                /** @description forbidden: the caller is not an administrator. invalid_form_key: with the session cookie, a wrong form key. */
+                /** @description forbidden: the caller is not an administrator or an operator. invalid_form_key: with the session cookie, a wrong form key. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -12617,7 +13110,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
-                /** @description forbidden: the caller is not an administrator. invalid_form_key: with the session cookie, a wrong form key. */
+                /** @description forbidden: the caller is not an administrator or an operator. invalid_form_key: with the session cookie, a wrong form key. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -12696,7 +13189,7 @@ export interface paths {
                     content?: never;
                 };
                 401: components["responses"]["Unauthorized"];
-                /** @description forbidden: the caller is not an administrator. invalid_form_key: with the session cookie, a wrong form key. */
+                /** @description forbidden: the caller is not an administrator or an operator. invalid_form_key: with the session cookie, a wrong form key. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -12772,9 +13265,13 @@ export interface paths {
                                 /** @description Null when nothing is left to start. */
                                 next_at: string | null;
                                 paused: boolean;
+                                /** @description Whether the definition permits an explicit run. */
+                                can_run_now?: boolean;
                                 script: string | null;
                                 cron?: string;
                                 zone?: string;
+                                /** @description The displayed definition of a managed cron. Absent for other triggers. */
+                                definition_version?: number;
                                 event?: {
                                     /** @enum {string} */
                                     check: "standard" | "signed" | "token";
@@ -12989,6 +13486,8 @@ export interface paths {
                 content: {
                     "application/json": {
                         paused: boolean;
+                        /** @description To resume a managed cron, send the version of the definition you saw. */
+                        definition_version?: number;
                     };
                 };
             };
@@ -13015,9 +13514,21 @@ export interface paths {
                         };
                     };
                 };
+                /** @description trigger_definition_changed: the version was missing or no longer current; read the schedule before resuming it. never_starts: the plan gives no future time. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "trigger_definition_changed" | "never_starts";
+                        };
+                    };
+                };
                 413: components["responses"]["TooLarge"];
                 415: components["responses"]["UnsupportedType"];
-                /** @description invalid_body, never_starts */
+                /** @description invalid_body */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -13025,7 +13536,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "invalid_body" | "never_starts";
+                            error: "invalid_body";
                         };
                     };
                 };
@@ -13071,6 +13582,15 @@ export interface paths {
                                 planned_at: string;
                                 /** @enum {string} */
                                 state: "due" | "sent" | "refused";
+                                /** @description Present only for an explicit run. */
+                                id?: string;
+                                /** @description Present only for an explicit run. True while its turn can be stopped. */
+                                can_stop?: boolean;
+                                /**
+                                 * @description The state of the opening of an explicit run after admission.
+                                 * @enum {string}
+                                 */
+                                turn_state?: "queued" | "running" | "waiting" | "stopping" | "stopped" | "done" | "failed";
                                 conversation?: string;
                                 /** @description Why it was not sent: stopped, no_answer, person_disabled, not_allowed_while_away, person_not_allowed, not_in_team, no_sandbox, conversation_gone, message_cancelled or not_accepted. */
                                 note?: string;
@@ -13086,7 +13606,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
-                /** @description unknown_trigger */
+                /** @description unknown_trigger, unknown_team */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -13094,7 +13614,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "unknown_trigger";
+                            error: "unknown_trigger" | "unknown_team";
                         };
                     };
                 };
@@ -13103,7 +13623,152 @@ export interface paths {
             };
         };
         put?: never;
-        post?: never;
+        /** Start an explicit run of your saved time-based trigger without changing its future times. Event triggers, bounded conversation loops and paused triggers cannot start this way. The result stays in its conversation. */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description A repeat with the same key and text is accepted once. */
+                    "idempotency-key": components["parameters"]["IdempotencyKey"];
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description The id of a trigger. */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Accepted for scheduling. A retry with the same key returns the same run id. */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                /** @description unknown_trigger, unknown_team */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_trigger" | "unknown_team";
+                        };
+                    };
+                };
+                /** @description schedule_paused, event_payload_required, loop_run_not_allowed */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "schedule_paused" | "event_payload_required" | "loop_run_not_allowed";
+                        };
+                    };
+                };
+                /** @description invalid_idempotency_key */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_idempotency_key";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/triggers/{id}/runs/{run_id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop only the turn opened by this explicit run. Queued runs with no turn are not stoppable here. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description The id of a trigger. */
+                    id: string;
+                    /** @description The id of one explicit run of this trigger. */
+                    run_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Stop requested, or the turn is already stopped. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            state: "stopping" | "stopped";
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                /** @description unknown_trigger, unknown_team, unknown_run, unknown_session, unknown_turn */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_trigger" | "unknown_team" | "unknown_run" | "unknown_session" | "unknown_turn";
+                        };
+                    };
+                };
+                /** @description run_not_started, turn_finished */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "run_not_started" | "turn_finished";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -13117,7 +13782,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The keys of the person and those they manage, the newest first and without the revoked ones. Whoever manages a team manages its keys, an administrator those of everybody. A secret is not among them. */
+        /** The keys of the person and those they manage, the newest first and without the revoked ones. Whoever manages a team manages its keys, an administrator those of everybody. An auditor sees all. A secret is not among them. */
         get: {
             parameters: {
                 query?: never;
@@ -13142,6 +13807,8 @@ export interface paths {
                             makes_team_keys: boolean;
                             /** @description Keys of teams and of other people, which they may revoke. */
                             managed: components["schemas"]["Key"][];
+                            /** @description The other keys, which an auditor sees and may not change. */
+                            reviewed: components["schemas"]["Key"][];
                         };
                     };
                 };
@@ -14313,7 +14980,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Find the records that fit a question: one's own and those of every team of the person. */
+        /**
+         * Search memory records.
+         * @description With no team specified, word search and legacy semantic search cover your personal records and those of your teams. With hindsight-personal, the default covers only your personal records and falls back to local word search if the provider fails or its index is not ready. An explicit team searches only that team; with hindsight-personal this uses local word search.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -14329,13 +14999,13 @@ export interface paths {
                     "application/json": {
                         /** @description Not only whitespace, no null character. */
                         query: string;
-                        /** @description Name of a team of the person: only its records. */
+                        /** @description Name of a team you belong to. Omit for the installation's default search scope. */
                         team?: string;
                     };
                 };
             };
             responses: {
-                /** @description At most five records, the best first. Without a search engine: those that share a word with the question. With one, a record that was added or corrected a moment ago may be missing. */
+                /** @description At most five records, the best first. Local word search returns records that share a word with the question. With semantic search, a record that was added or corrected a moment ago may be missing. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -17798,9 +18468,9 @@ export interface components {
             text?: string;
         };
         /** @enum {string} */
-        ModelPurpose: "chat" | "card" | "subagent" | "specialist" | "review" | "judge" | "scheduled" | "compaction" | "extraction";
+        ModelPurpose: "chat" | "card" | "subagent" | "specialist" | "review" | "judge" | "scheduled" | "compaction" | "extraction" | "advisor";
         /** @enum {string} */
-        ModelSource: "chat" | "card" | "subagent" | "specialist" | "review" | "judge" | "scheduled" | "compaction" | "extraction" | "session" | "lead" | "operator" | "explicit" | "setting" | "none";
+        ModelSource: "chat" | "card" | "subagent" | "specialist" | "review" | "judge" | "scheduled" | "compaction" | "extraction" | "advisor" | "session" | "lead" | "operator" | "explicit" | "setting" | "none";
         ModelPurposeSetting: {
             /** @description Whether backup models can be set for this purpose. */
             chainable: boolean;
@@ -17816,8 +18486,7 @@ export interface components {
         ModelPurposeChange: {
             /** @description Replaces the ordered backups; omit to keep them. Only the purposes marked chainable take any. For card, model must be null and is not changed. */
             backups?: string[];
-            /** @enum {string} */
-            purpose: "chat" | "card" | "subagent" | "specialist" | "review" | "judge" | "scheduled" | "compaction" | "extraction";
+            purpose: components["schemas"]["ModelPurpose"];
             model: string | null;
         };
         ModelOperation: {
@@ -17977,6 +18646,39 @@ export interface components {
             /** @description The exact destination shown for this event. */
             host: string;
         };
+        SandboxDiagnostics: {
+            /** @enum {string} */
+            state: "absent" | "running" | "changing" | "stopped" | "broken";
+            /** @description False where what runs the sandboxes keeps no such evidence. */
+            recorded: boolean;
+            current: components["schemas"]["SandboxInstance"] | null;
+            previous: components["schemas"]["SandboxInstance"] | null;
+        };
+        SandboxInstance: {
+            /** @enum {string} */
+            phase: "Pending" | "Running" | "Succeeded" | "Failed" | "Unknown";
+            /** @enum {string|null} */
+            reason: "Completed" | "ContainerCannotRun" | "ContainerCreating" | "CrashLoopBackOff" | "CreateContainerConfigError" | "CreateContainerError" | "DeadlineExceeded" | "Error" | "ErrImagePull" | "Evicted" | "ImagePullBackOff" | "InvalidImageName" | "NodeLost" | "OOMKilled" | "OutOfcpu" | "OutOfmemory" | "PodInitializing" | "Preempting" | "RunContainerError" | "Shutdown" | "StartError" | "Terminated" | "UnexpectedAdmissionError" | "Other" | null;
+            /** @description Null where it is not known. */
+            restarts: number | null;
+            container: {
+                /** @enum {string} */
+                state: "unreported" | "waiting" | "running" | "ended";
+                /** @enum {string|null} */
+                reason?: "Completed" | "ContainerCannotRun" | "ContainerCreating" | "CrashLoopBackOff" | "CreateContainerConfigError" | "CreateContainerError" | "DeadlineExceeded" | "Error" | "ErrImagePull" | "Evicted" | "ImagePullBackOff" | "InvalidImageName" | "NodeLost" | "OOMKilled" | "OutOfcpu" | "OutOfmemory" | "PodInitializing" | "Preempting" | "RunContainerError" | "Shutdown" | "StartError" | "Terminated" | "UnexpectedAdmissionError" | "Other" | null;
+                started_at?: string | null;
+                end?: components["schemas"]["SandboxEnd"];
+            };
+            last_end: components["schemas"]["SandboxEnd"] | null;
+        };
+        SandboxEnd: {
+            /** @enum {string|null} */
+            reason: "Completed" | "ContainerCannotRun" | "ContainerCreating" | "CrashLoopBackOff" | "CreateContainerConfigError" | "CreateContainerError" | "DeadlineExceeded" | "Error" | "ErrImagePull" | "Evicted" | "ImagePullBackOff" | "InvalidImageName" | "NodeLost" | "OOMKilled" | "OutOfcpu" | "OutOfmemory" | "PodInitializing" | "Preempting" | "RunContainerError" | "Shutdown" | "StartError" | "Terminated" | "UnexpectedAdmissionError" | "Other" | null;
+            /** @description Null where it is not known. */
+            exit_code: number | null;
+            signal: number | null;
+            finished_at: string | null;
+        };
         SandboxRuntime: {
             /** @description Configured, not a health check. */
             launcher: boolean;
@@ -18016,6 +18718,10 @@ export interface components {
              */
             access: "waiting" | "admitted" | "shut_out";
             administrator: boolean;
+            /** @description Runs the technical side of the installation and names nobody. False for an administrator. */
+            operator: boolean;
+            /** @description Reads how the company is managed and changes nothing. False for an administrator. */
+            auditor: boolean;
             /** @description RFC 3339: the first sign-in, so also when they asked to come in. */
             first_seen_at: string;
         };
@@ -18573,10 +19279,12 @@ export interface components {
         Memory: {
             id: string;
             text: string;
+            /** @description The namespace person/<owner>/<name>, present only for named personal agent memories. */
+            agent?: string;
             origin: {
                 author: string;
                 /**
-                 * @description agent: the personal agent of the author wrote it for them.
+                 * @description agent: a personal agent of the author wrote it for them.
                  * @enum {string}
                  */
                 kind: "person" | "shared" | "agent";
@@ -18600,7 +19308,7 @@ export interface components {
             origin: {
                 author: string;
                 /**
-                 * @description agent: the personal agent of the author wrote it for them.
+                 * @description agent: the default personal agent of the author wrote it for them.
                  * @enum {string}
                  */
                 kind: "person" | "shared" | "agent";
@@ -19116,7 +19824,7 @@ export interface components {
                 };
             };
         };
-        /** @description Only a company administrator may change quarantine. Browser sessions also require the form key. */
+        /** @description Only a company administrator or operator may change quarantine. Browser sessions also require the form key. */
         QuarantineDenied: {
             headers: {
                 [name: string]: unknown;

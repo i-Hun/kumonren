@@ -156,7 +156,8 @@ pub fn a_change_a_deletion_and_the_end_are_read_test() -> Nil {
 }
 
 pub fn a_message_waits_until_it_is_handled_test() -> Nil {
-  use store, database <- database.with_store
+  use _, database <- database.with_store
+  let store = mattermost.postgres(database, mattermost.on_slack)
   let api = api(database)
   let channel = "D" <> database.fresh()
   let id = channel <> "-1_1"
@@ -180,7 +181,8 @@ pub fn a_message_waits_until_it_is_handled_test() -> Nil {
 }
 
 pub fn a_message_delivered_late_is_after_what_was_read_test() -> Nil {
-  use store, database <- database.with_store
+  use _, database <- database.with_store
+  let store = mattermost.postgres(database, mattermost.on_slack)
   let channel = "D" <> database.fresh()
   let far = 9_000_000_000_000
   let assert Ok(Nil) = mattermost.move_cursor(store, channel, far)

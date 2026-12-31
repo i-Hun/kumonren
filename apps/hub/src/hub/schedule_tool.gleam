@@ -1,8 +1,7 @@
 //// The tool `schedule` of a turn: the agent of a person lists, makes and
-//// removes their triggers that start at a time. A change waits for a yes where
-//// the level of the installation or the person asks, and in Limited mode where
-//// something from outside reached the conversation. Events are not made here:
-//// their secret would stay in the conversation.
+//// removes their triggers that start at a time. Creation always waits for a
+//// person's yes; removal follows the current autonomy settings. Events are
+//// not made here: their secret would stay in the conversation.
 
 import api_keys
 import audit
@@ -16,7 +15,7 @@ import gleam/time/timestamp
 import hub/access
 import hub/context.{type Context}
 import hub/gateway
-import hub/held_call.{type Allowed, type Call}
+import hub/held_call.{type Call}
 import hub/key_session
 import hub/memory_consent
 import hub/outside
@@ -210,7 +209,7 @@ fn create_checked(
     Error(triggers.NotStored(failure)) ->
       answer(context, Error(NotStored(failure)))
     Ok(Nil) ->
-      changed(context, person, call, fn(db) {
+      with_approval(context, call, fn(db) {
         let id = schedule_text.id(call.grant.turn_id, call.id)
         created(person, id, create(db, id))
       })
@@ -367,24 +366,21 @@ fn changed(
             }
           })
       }
-    Ok(unasked.AskFirst) -> {
-      use allowed <- held_call.run(
-        context,
-        call,
-        view: held_call.view(call.arguments),
-      )
-      once_allowed(context, call, allowed, change)
-    }
+    Ok(unasked.AskFirst) -> with_approval(context, call, change)
   }
 }
 
 /// The yes is used up first, as for `send`.
-fn once_allowed(
+fn with_approval(
   context: Context,
   call: Call,
-  allowed: Allowed,
   change: fn(pog.Connection) -> Result(Done, Failure),
 ) -> Response {
+  use allowed <- held_call.run(
+    context,
+    call,
+    view: held_call.view(call.arguments),
+  )
   case held_call.begin(context, call, allowed) {
     Error(failure) -> held_call.not_begun(context, call, failure)
     Ok(Nil) ->

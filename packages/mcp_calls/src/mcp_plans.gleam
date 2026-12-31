@@ -8,7 +8,7 @@ import mcp_calls/keep_plan/handler as keep_plan
 import mcp_calls/keep_plan/postgres
 import mcp_calls/plan
 import mcp_calls/plan_check
-import mcp_calls/ports
+import mcp_calls/store_error.{type StoreError}
 import pog
 
 /// A line of a list of calls. In a plan it may take values from the answers of
@@ -62,7 +62,7 @@ pub fn keep_plan(
   list_id list_id: String,
   lines lines: List(Line),
 ) -> Result(Nil, mcp_calls.Refusal) {
-  keep_plan.keep(postgres.steps(database), turn_id, list_id, lines)
+  keep_plan.keep(database, turn_id, list_id, lines)
   |> result.map_error(refusal)
 }
 
@@ -88,7 +88,7 @@ pub fn next_line(
   text text: String,
 ) -> Result(NextLine, mcp_calls.Refusal) {
   keep_plan.Place(turn_id:, list_id:, number:)
-  |> keep_plan.next(postgres.steps(database), _, text)
+  |> keep_plan.next(database, _, text)
   |> result.map(fn(next) {
     case next {
       keep_plan.Free -> Free
@@ -133,7 +133,7 @@ pub fn finish_line(
     NoAnswer(why:) -> plan.NoAnswer(why:)
   }
   keep_plan.Place(turn_id:, list_id:, number:)
-  |> keep_plan.finish(postgres.steps(database), _, text, look, answer)
+  |> keep_plan.finish(database, _, text, look, answer)
   |> result.map(fn(end) {
     case end {
       keep_plan.Done -> Done
@@ -172,7 +172,7 @@ pub fn next_look(
 
 /// How far a plan came, including the tool and its reason for stopping.
 pub type PlanEnd =
-  ports.PlanEnd
+  postgres.PlanEnd
 
 /// The original sentence saved with a turn and compared during replay.
 pub const end_to_string = keep_plan.end_to_string
@@ -182,12 +182,12 @@ pub fn plan_ends(
   database: pog.Connection,
   turn_id: String,
 ) -> Result(List(PlanEnd), mcp_calls.Refusal) {
-  postgres.steps(database).ends(turn_id) |> result.map_error(refusal)
+  postgres.ends(database, turn_id) |> result.map_error(refusal)
 }
 
-fn refusal(error: ports.StoreError) -> mcp_calls.Refusal {
+fn refusal(error: StoreError) -> mcp_calls.Refusal {
   case error {
-    ports.StoreUnavailable -> mcp_calls.TryAgain
-    ports.StoreDefect(detail:) -> mcp_calls.Broken(detail:)
+    store_error.StoreUnavailable -> mcp_calls.TryAgain
+    store_error.StoreDefect(detail:) -> mcp_calls.Broken(detail:)
   }
 }

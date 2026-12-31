@@ -5,11 +5,10 @@ import gleam/option.{type Option}
 import gleam/result
 import pog
 import storage
-import usage/adapters
 import usage/domain
 import usage/find_drift/postgres as find_drift_postgres
 import usage/mark_sent/handler as mark_sent_handler
-import usage/ports
+import usage/mark_sent/postgres as mark_sent_postgres
 import usage/read_account/postgres as read_account_postgres
 import usage/read_budget/postgres as read_budget_postgres
 import usage/read_limits/postgres as read_limits_postgres
@@ -24,8 +23,8 @@ import usage/reserve/handler as reserve_handler
 import usage/reserve/postgres as reserve_postgres
 import usage/set_budget/handler as set_budget_handler
 import usage/set_limit/handler as set_limit_handler
-import usage/set_limit/postgres as set_limit_postgres
 import usage/settle/handler as settle_handler
+import usage/store
 
 /// Why nothing was written or permitted.
 pub type Refusal {
@@ -55,9 +54,9 @@ pub type Outcome {
   Repeated
 }
 
-/// Its functions are for this module; other packages only pass it on.
+/// Database routes for this module; other packages only pass it on.
 pub type Store =
-  ports.Store
+  store.Store
 
 /// An account in a period; `reserved_micro` is held for unpriced requests.
 pub type Budget {
@@ -121,7 +120,7 @@ pub type Drift {
 }
 
 /// The budgets in the database of the hub; each step is its own transaction.
-pub const postgres = adapters.postgres
+pub const postgres = store.postgres
 
 /// Whether this request id was ever reserved, in any state.
 pub const has_reservation = reserve_postgres.has_reservation
@@ -132,23 +131,22 @@ pub type Sent =
   reserve_postgres.Sent
 
 /// For commands of the operator: their settlement is also in the action log.
-pub const by_operator = adapters.by_operator
+pub const by_operator = store.by_operator
 
 /// Share the reservation lock when changing how much a turn must leave free.
 pub const lock_turn = reserve_postgres.lock_turn
 
 pub type Headroom =
-  reserve_postgres.Headroom
+  store.Headroom
 
-/// Only admission joins the caller's transaction, and settlement needs no claim.
-/// The commit of `reserve` does not wait for the disk: add nothing that must.
-pub const admission_in = adapters.admission_in
+/// Only admission joins the caller's transaction; reserve may defer the disk wait.
+pub const admission_in = store.admission_in
+
+pub const admission_with_headroom_in = store.admission_with_headroom_in
 
 /// Sets a limit in the transaction of the caller, who writes the action log.
 pub fn limits_in(store: Store, transaction: pog.Connection) -> Store {
-  ports.Store(..store, set_limit: fn(account, period, limit_micro) {
-    set_limit_postgres.set_in(transaction, account, period, limit_micro)
-  })
+  store.limits_in(store, transaction)
 }
 
 /// The largest supported amount, in microdollars.
@@ -162,7 +160,7 @@ pub fn set_budget(
   limit_micro limit_micro: Int,
 ) -> Result(Nil, Refusal) {
   set_budget_handler.Command(account:, period:, limit_micro:)
-  |> set_budget_handler.handle(store, _)
+  |> set_budget_handler.handle(store.database(store), _)
   |> result.map_error(store_error_to_refusal)
 }
 
@@ -227,7 +225,8 @@ pub fn sent_age_ms(
   store: Store,
   request_id request_id: String,
 ) -> Result(Int, Refusal) {
-  store.sent_age_ms(request_id) |> result.map_error(store_error_to_refusal)
+  mark_sent_postgres.sent_age_ms(store.database(store), request_id)
+  |> result.map_error(store_error_to_refusal)
 }
 
 /// Replaces the held maximum by the real price. The same numbers again are
@@ -251,7 +250,7 @@ pub fn settle(
     cache_write_tokens:,
     cost_micro:,
   )
-  |> settle_handler.handle(store, _)
+  |> settle_handler.handle(store.pool(store), _)
   |> result.map(outcome)
   |> result.map_error(store_error_to_refusal)
 }
@@ -261,7 +260,8 @@ pub fn release(
   store: Store,
   request_id request_id: String,
 ) -> Result(Outcome, Refusal) {
-  release_handler.handle(store, release_handler.Command(request_id:))
+  release_handler.Command(request_id:)
+  |> release_handler.handle(store.database(store), _)
   |> result.map(outcome)
   |> result.map_error(store_error_to_refusal)
 }
@@ -373,11 +373,11 @@ fn outcome(step: domain.Step) -> Outcome {
   }
 }
 
-fn store_error_to_refusal(error: ports.StoreError) -> Refusal {
+fn store_error_to_refusal(error: store.StoreError) -> Refusal {
   case error {
-    ports.Refused(refusal) -> refused(refusal)
-    ports.StoreUnavailable -> TryAgain
-    ports.StoreDefect(detail:) -> Failed(detail:)
+    store.Refused(refusal) -> refused(refusal)
+    store.StoreUnavailable -> TryAgain
+    store.StoreDefect(detail:) -> Failed(detail:)
   }
 }
 

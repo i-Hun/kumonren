@@ -36,6 +36,7 @@ pub type Record {
     record_id: String,
     owner: Owner,
     origin: Origin,
+    agent: Option(String),
     text: String,
     created_at: Timestamp,
     updated_at: Timestamp,
@@ -63,7 +64,9 @@ pub type Refusal {
 pub type Where {
   /// Their own and those of every team that they belong to.
   Everywhere
+  PersonalOnly
   InTeam(name: String)
+  InAgent(name: String)
 }
 
 /// What became of one pass over the index.
@@ -146,6 +149,30 @@ pub fn scope(owner: Owner) -> String {
   case owner {
     Personal(person:) -> "person/" <> person
     Team(name:) -> "team/" <> name
+  }
+}
+
+/// A catalog name, not a path, version, or arbitrary scope.
+pub fn check_agent(name: String) -> Result(Nil, Refusal) {
+  let words = string.split(name, "-")
+  let characters = "abcdefghijklmnopqrstuvwxyz0123456789"
+  case
+    string.length(name) <= 64
+    && list.all(words, fn(word) {
+      word != ""
+      && list.all(string.to_graphemes(word), string.contains(characters, _))
+    })
+  {
+    True -> Ok(Nil)
+    False -> Error(Invalid("agent"))
+  }
+}
+
+/// Exactly one person, never a team or an empty tag.
+pub fn is_person_scope(scope: String) -> Bool {
+  case scope {
+    "person/" <> person -> person != "" && !string.contains(person, "/")
+    _ -> False
   }
 }
 

@@ -10,7 +10,7 @@ const problem = shallowRef<Failure>()
 const busy = ref(false)
 
 async function load() {
-  if (!session.administrator) return
+  if (!session.reviews) return
   const read = await outcome(api.GET('/api/v1/mcp-servers'))
   if (read.ok) found.value = read.data
   else problem.value = read
@@ -32,7 +32,7 @@ useWhenSignedIn(load)
 
 <template>
   <ScrollPage :title="t('admin.toolServers')">
-    <p v-if="!session.administrator">{{ t('admin.serversAdmin') }}</p>
+    <p v-if="!session.reviews">{{ t('admin.serversAdmin') }}</p>
     <template v-else>
       <section class="space-y-3">
         <p class="max-w-prose">
@@ -62,11 +62,14 @@ useWhenSignedIn(load)
               :teams="found.teams"
               :busy="busy"
               :change="change"
+              :readonly="!session.operates"
             />
           </ul>
         </PageSection>
 
+        <!-- A new server is read from its address, which only an administrator may ask for. -->
         <McpServerCreate
+          v-if="session.administrator"
           :teams="found.teams"
           :taken="found.servers.map((one) => one.name)"
           :busy="busy"

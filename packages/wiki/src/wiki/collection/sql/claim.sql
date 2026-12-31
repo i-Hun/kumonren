@@ -9,4 +9,6 @@ with candidate as (
 )
 update wiki.evidence e set lease = lease + 1, available_at = clock_timestamp() + interval '5 minutes'
 from candidate where e.id = candidate.id
-returning e.id, e.scope, e.source, e.body, e.lease, e.record_id, e.memory_revision;
+returning e.id, e.scope, e.source, e.body, e.lease, e.record_id, e.memory_revision,
+          e.session_id, e.source_at is not null as has_source_at,
+          coalesce(e.source_at, 'epoch'::timestamptz) at time zone 'UTC' as source_at;

@@ -5,17 +5,19 @@ import gleam/list
 import gleam/result
 import pog
 import tasks/domain
-import tasks/ports
+import tasks/failure
+import tasks/persistence
 import tasks/postgres as shared
+import tasks/reorder/request
 import tasks/reorder/sql
 
 /// Check the receipt after taking the board lock and before looking at the
 /// current column: a later move must not invalidate a retry.
 pub fn reorder(
   database: pog.Connection,
-  journal: shared.Journal,
-  request: ports.Reorder,
-) -> Result(domain.Step, ports.StoreError) {
+  journal: persistence.Journal,
+  request: request.Reorder,
+) -> Result(domain.Step, failure.Error) {
   use transaction <- shared.transaction(database)
   use _ <- result.try(shared.lock_board(transaction, request.board_id))
   use earlier <- result.try(
@@ -35,20 +37,25 @@ pub fn reorder(
         && row.side == request.side
       {
         True -> Ok(domain.AlreadyDone)
-        False -> Error(ports.Refused(domain.IdReused))
+        False -> Error(failure.Refused(domain.IdReused))
       }
-    _ ->
-      Error(ports.StoreDefect(detail: "expected at most one reorder request"))
+    _ -> Error(failure.Defect(detail: "expected at most one reorder request"))
   }
 }
 
 fn place(
   transaction: pog.Connection,
-  journal: shared.Journal,
-  request: ports.Reorder,
-) -> Result(domain.Step, ports.StoreError) {
-  let ports.Reorder(board_id:, task_id:, column:, anchor:, side:, request_key:) =
-    request
+  journal: persistence.Journal,
+  request: request.Reorder,
+) -> Result(domain.Step, failure.Error) {
+  let request.Reorder(
+    board_id:,
+    task_id:,
+    column:,
+    anchor:,
+    side:,
+    request_key:,
+  ) = request
   let statuses = case column {
     "todo" -> ["todo", "ready"]
     _ -> [column]
@@ -63,9 +70,9 @@ fn place(
         && list.contains(statuses, neighbor.status)
       {
         True -> Ok(Nil)
-        False -> Error(ports.Refused(domain.NotAllowed))
+        False -> Error(failure.Refused(domain.NotAllowed))
       }
-    _ -> Error(ports.Refused(domain.UnknownTask))
+    _ -> Error(failure.Refused(domain.UnknownTask))
   })
   let offset = case side == "before" {
     True -> -1

@@ -204,48 +204,57 @@ woke() { # WAKE, for the current session and trigger
   answered "$1" "$wake_by"
 }
 
-# Full is the default: the first turn finishes without an approval.
-schedule_stubs plan-full later-full 'Full schedule' '' 60
+approve_schedule() { # QUESTION WAKE
+  local turn valid found turn_id card deadline state finished_id
+  wait_turn waiting "$((schedule_start + card_wait))"
+  valid=$(jq -r --argjson args "$schedule_args" '
+    def present: type == "string" and length > 0;
+    try ((.turn_id | present) and .approval.tool == "schedule" and (.approval.id | present)
+      and (.approval.action_digest | test("^sha256:[0-9a-f]{64}$"))
+      and (.approval.arguments | fromjson) == $args) catch false
+  ' <<<"$turn")
+  [[ $valid == true ]] || fail 'invalid schedule approval' "$session: $turn"
+  found=$(schedules "$2")
+  [[ $found == '[]' ]] || fail 'schedule created before approval' "$session: $found"
+  turn_id=$(jq -er .turn_id <<<"$turn")
+  card="/turns/$turn_id/approvals/$(jq -er .approval.id <<<"$turn")"
+  hub_api "$card" -d "$(jq -c '{decision:"approve",action_digest:.approval.action_digest}' <<<"$turn")" >/dev/null
+  # The approved turn can still read as waiting until an engine takes it again.
+  deadline=$((SECONDS + resume_wait))
+  if ((deadline > plan_by)); then deadline=$plan_by; fi
+  while :; do
+    turn=$(latest)
+    state=$(jq -r .state <<<"$turn")
+    [[ $state == waiting ]] || break
+    ((SECONDS < deadline)) || fail 'approved schedule did not resume' "$session: $turn"
+    sleep 1
+  done
+  answered "$1" "$plan_by"
+  finished_id=$(jq -r .turn_id <<<"$turn")
+  [[ $finished_id == "$turn_id" ]] ||
+    fail 'approved schedule finished on a different turn' "$session: approved $turn_id, finished $finished_id"
+  scheduled "$2"
+  woke "$2"
+}
+
+card_wait=150 resume_wait=60
+# Reserve 40 seconds for the final card read, the pre-approval lookup and the
+# approval POST (curl limits of 10 + 15 + 10 seconds, plus polling overhead).
+plan_budget=$((card_wait + 40 + resume_wait))
+
+# Full is the default, but creating a schedule still requires approval.
+schedule_stubs plan-full later-full 'Full schedule' '' "$plan_budget"
 ask plan-full plan-full
-answered plan-full "$plan_by"
-scheduled later-full
-woke later-full
-echo 'ok: Full scheduled without approval and was woken by the trigger'
+approve_schedule plan-full later-full
+echo 'ok: Full scheduled after approval and was woken by the trigger'
 
 # A fresh conversation records Limited from the exact words of its user.
 limited_question='Use Limited mode and schedule a wake'
 mode_args=$(jq -nc --arg quote "$limited_question-$id" '{mode:"limited",quote:$quote}')
 stub "$limited_question" '' conversation_mode "$mode_args"
-card_wait=150 resume_wait=60
-# Reserve 40 seconds for the final card read, the pre-approval lookup and the
-# approval POST (curl limits of 10 + 15 + 10 seconds, plus polling overhead).
 schedule_stubs "$limited_question" later-limited 'Limited schedule' \
-  'recorded: it holds in this conversation' "$((card_wait + 40 + resume_wait))"
+  'recorded: it holds in this conversation' "$plan_budget"
 ask plan-limited "$limited_question" plan-limited
-wait_turn waiting "$((schedule_start + card_wait))"
-valid=$(jq -r --argjson args "$schedule_args" '
-  def present: type == "string" and length > 0;
-  try ((.turn_id | present) and .approval.tool == "schedule" and (.approval.id | present)
-    and (.approval.action_digest | test("^sha256:[0-9a-f]{64}$"))
-    and (.approval.arguments | fromjson) == $args) catch false
-' <<<"$turn")
-[[ $valid == true ]] || fail 'invalid schedule approval' "$session: $turn"
-found=$(schedules later-limited)
-[[ $found == '[]' ]] || fail 'schedule created before approval' "$session: $found"
-card="/turns/$(jq -er .turn_id <<<"$turn")/approvals/$(jq -er .approval.id <<<"$turn")"
-hub_api "$card" -d "$(jq -c '{decision:"approve",action_digest:.approval.action_digest}' <<<"$turn")" >/dev/null
-# The approved turn can still read as waiting until an engine takes it again.
-deadline=$((SECONDS + resume_wait))
-if ((deadline > plan_by)); then deadline=$plan_by; fi
-while :; do
-  turn=$(latest)
-  state=$(jq -r .state <<<"$turn")
-  [[ $state == waiting ]] || break
-  ((SECONDS < deadline)) || fail 'approved schedule did not resume' "$session: $turn"
-  sleep 1
-done
-answered "$limited_question" "$plan_by"
-scheduled later-limited
-woke later-limited
+approve_schedule "$limited_question" later-limited
 echo 'ok: Limited scheduled after approval and was woken by the trigger'
 )

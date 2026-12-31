@@ -14,6 +14,7 @@ import people/secret
 import people/test_database
 import people/test_database/sql
 import people/vault
+import people_background as away
 import pog
 
 /// Someone who signed in and gave a grant with the token `refresh-token`. The
@@ -30,8 +31,7 @@ fn granted(
   let assert Ok(people.SignedIn(person:, cookie:)) =
     test_database.sign_in(store, provider)
   let assert Ok(Nil) = test_database.give(store, provider, person.id)
-  let background = people.background(store, Some(provider))
-  Granted(id: person.id, cookie:, store:, provider:, background:, asked:)
+  Granted(id: person.id, cookie:, store:, provider:, asked:)
 }
 
 type Granted {
@@ -40,7 +40,6 @@ type Granted {
     cookie: String,
     store: people.Store,
     provider: people.Provider,
-    background: people.Background,
     asked: process.Subject(String),
   )
 }
@@ -75,16 +74,17 @@ pub fn many_callers_ask_once_and_with_the_last_token_test() -> Nil {
       yes("refresh-2")
     })
   test_database.age_word(database, ada.id, 5000.0)
-  let answers =
-    list.repeat(fn() { ada.background.may_go_on(ada.id) }, 6)
-    |> test_database.at_once
+  let go_on = fn() { away.may_go_on(ada.store, Some(ada.provider), ada.id) }
+  let answers = list.repeat(go_on, 6) |> test_database.at_once
   assert answers == list.repeat(Ok(True), 6)
   assert process.receive(ada.asked, 0) == Ok("refresh-token")
   assert process.receive(ada.asked, 0) == Error(Nil)
-  assert ada.background.may_start(ada.id) == Ok(people.MayStart)
+  assert away.may_start(ada.store, Some(ada.provider), ada.id)
+    == Ok(people.MayStart)
   assert process.receive(ada.asked, 0) == Error(Nil)
   test_database.age_word(database, ada.id, 300.0)
-  assert ada.background.may_start(ada.id) == Ok(people.MayStart)
+  assert away.may_start(ada.store, Some(ada.provider), ada.id)
+    == Ok(people.MayStart)
   assert process.receive(ada.asked, 0) == Ok("refresh-2")
 }
 
@@ -94,22 +94,28 @@ pub fn after_silence_nobody_asks_again_at_once_test() -> Nil {
   let bob = granted(database, fn() { yes("refresh-2") })
   test_database.age_word(database, ada.id, 5000.0)
   test_database.age_word(database, bob.id, 5000.0)
-  assert ada.background.may_start(ada.id) == Ok(people.NoAnswer("timeout"))
+  assert away.may_start(ada.store, Some(ada.provider), ada.id)
+    == Ok(people.NoAnswer("timeout"))
   assert process.receive(ada.asked, 0) == Ok("refresh-token")
   // Neither about her nor about anybody else.
-  let assert Ok(people.NoAnswer(_)) = ada.background.may_start(ada.id)
-  let assert Ok(people.NoAnswer(_)) = bob.background.may_start(bob.id)
-  assert ada.background.may_go_on(ada.id) == Ok(True)
+  let assert Ok(people.NoAnswer(_)) =
+    away.may_start(ada.store, Some(ada.provider), ada.id)
+  let assert Ok(people.NoAnswer(_)) =
+    away.may_start(bob.store, Some(bob.provider), bob.id)
+  assert away.may_go_on(ada.store, Some(ada.provider), ada.id) == Ok(True)
   assert process.receive(ada.asked, 0) == Error(Nil)
   assert process.receive(bob.asked, 0) == Error(Nil)
   // Others are asked about after ten seconds, she herself after a minute.
   test_database.age_question(database, ada.id, 11.0, 11.0)
-  assert bob.background.may_start(bob.id) == Ok(people.MayStart)
+  assert away.may_start(bob.store, Some(bob.provider), bob.id)
+    == Ok(people.MayStart)
   assert process.receive(bob.asked, 0) == Ok("refresh-token")
-  let assert Ok(people.NoAnswer(_)) = ada.background.may_start(ada.id)
+  let assert Ok(people.NoAnswer(_)) =
+    away.may_start(ada.store, Some(ada.provider), ada.id)
   assert process.receive(ada.asked, 0) == Error(Nil)
   test_database.age_question(database, ada.id, 50.0, 50.0)
-  let assert Ok(people.NoAnswer(_)) = ada.background.may_start(ada.id)
+  let assert Ok(people.NoAnswer(_)) =
+    away.may_start(ada.store, Some(ada.provider), ada.id)
   assert process.receive(ada.asked, 0) == Ok("refresh-token")
   let assert Ok(_) = sql.forget_silence(database)
   Nil
@@ -119,14 +125,15 @@ pub fn a_refusal_ends_the_grant_the_word_and_old_sessions_test() -> Nil {
   use database <- test_database.with_db
   let ada = granted(database, refusal)
   test_database.age_word(database, ada.id, 5000.0)
-  assert ada.background.may_go_on(ada.id) == Ok(False)
+  assert away.may_go_on(ada.store, Some(ada.provider), ada.id) == Ok(False)
   assert process.receive(ada.asked, 0) == Ok("refresh-token")
-  assert ada.background.grant(ada.id) == Ok(people.Absent)
+  assert away.grant(ada.store, ada.id) == Ok(people.Absent)
   assert people.is_active(ada.store, person_id: ada.id) == Ok(False)
   // The session was confirmed at the sign-in a moment ago and still has to ask.
   assert visit(ada, ada.cookie) == Error(people.NotSignedIn)
   assert process.receive(ada.asked, 0) == Ok("refresh-token")
-  assert ada.background.may_start(ada.id) == Error(people.NotSignedIn)
+  assert away.may_start(ada.store, Some(ada.provider), ada.id)
+    == Error(people.NotSignedIn)
   let who = audit.Person(ada.id)
   assert action_log.who(database, "person/" <> ada.id)
     == [
@@ -153,7 +160,9 @@ fn meanwhile(
     })
   test_database.age_word(database, ada.id, 5000.0)
   let done = process.new_subject()
-  process.spawn(fn() { process.send(done, ada.background.may_go_on(ada.id)) })
+  process.spawn(fn() {
+    process.send(done, away.may_go_on(ada.store, Some(ada.provider), ada.id))
+  })
   let assert Ok(go) = process.receive(begun, 5000)
   change(ada)
   process.send(go, Nil)
@@ -166,11 +175,13 @@ pub fn while_one_asks_another_caller_hears_neither_yes_nor_silence_test() -> Nil
   use database <- test_database.with_db
   let #(ada, outcome) =
     meanwhile(database, yes("refresh-2"), fn(ada) {
-      assert ada.background.may_start(ada.id) == Ok(people.AskAgain)
-      assert ada.background.may_go_on(ada.id) == Ok(True)
+      assert away.may_start(ada.store, Some(ada.provider), ada.id)
+        == Ok(people.AskAgain)
+      assert away.may_go_on(ada.store, Some(ada.provider), ada.id) == Ok(True)
     })
   assert outcome == Ok(True)
-  assert ada.background.may_start(ada.id) == Ok(people.MayStart)
+  assert away.may_start(ada.store, Some(ada.provider), ada.id)
+    == Ok(people.MayStart)
   assert process.receive(ada.asked, 0) == Ok("refresh-token")
   assert process.receive(ada.asked, 0) == Error(Nil)
 }
@@ -180,7 +191,8 @@ pub fn a_new_question_after_silence_is_no_silence_test() -> Nil {
   use database <- test_database.with_db
   let ada = granted(database, silence)
   test_database.age_word(database, ada.id, 5000.0)
-  let assert Ok(people.NoAnswer(_)) = ada.background.may_start(ada.id)
+  let assert Ok(people.NoAnswer(_)) =
+    away.may_start(ada.store, Some(ada.provider), ada.id)
   test_database.age_question(database, ada.id, 61.0, 61.0)
   let begun = process.new_subject()
   let done = process.new_subject()
@@ -191,13 +203,16 @@ pub fn a_new_question_after_silence_is_no_silence_test() -> Nil {
       let assert Ok(Nil) = process.receive(go, 5000)
       yes("refresh-2")
     })
-  let other = people.background(ada.store, Some(slow))
-  process.spawn(fn() { process.send(done, other.may_start(ada.id)) })
+  process.spawn(fn() {
+    process.send(done, away.may_start(ada.store, Some(slow), ada.id))
+  })
   let assert Ok(go) = process.receive(begun, 5000)
-  assert ada.background.may_start(ada.id) == Ok(people.AskAgain)
+  assert away.may_start(ada.store, Some(ada.provider), ada.id)
+    == Ok(people.AskAgain)
   process.send(go, Nil)
   assert process.receive(done, 5000) == Ok(Ok(people.MayStart))
-  assert ada.background.may_start(ada.id) == Ok(people.MayStart)
+  assert away.may_start(ada.store, Some(ada.provider), ada.id)
+    == Ok(people.MayStart)
 }
 
 /// The refusal is about the token that was replaced meanwhile.
@@ -209,7 +224,7 @@ pub fn a_late_refusal_does_not_touch_a_newer_grant_test() -> Nil {
     })
   assert outcome == Ok(True)
   assert people.is_active(ada.store, person_id: ada.id) == Ok(True)
-  assert ada.background.grant(ada.id) == Ok(people.Given)
+  assert away.grant(ada.store, ada.id) == Ok(people.Given)
   // Her open browser is not asked about either.
   let assert Ok(_) = visit(ada, ada.cookie)
   assert process.receive(ada.asked, 0) == Ok("refresh-token")
@@ -233,7 +248,7 @@ pub fn a_late_refusal_does_not_take_the_word_of_a_newer_sign_in_test() -> Nil {
     })
   assert outcome == Ok(True)
   assert people.is_active(ada.store, person_id: ada.id) == Ok(True)
-  assert ada.background.grant(ada.id) == Ok(people.Absent)
+  assert away.grant(ada.store, ada.id) == Ok(people.Absent)
   let resume = fn(cookie) { visit(ada, cookie) }
   let assert Ok(new) = process.receive(signed_in, 0)
   let assert Ok(_) = resume(new)
@@ -246,14 +261,15 @@ pub fn withdrawn_while_the_provider_is_asked_stays_withdrawn_test() -> Nil {
   use answer <- list.each([yes("refresh-2"), refusal(), silence()])
   let #(ada, _) =
     meanwhile(database, answer, fn(ada) {
-      assert ada.background.withdraw_grant(ada.id) == Ok(Nil)
+      assert away.withdraw_grant(ada.store, ada.id) == Ok(Nil)
     })
-  assert ada.background.grant(ada.id) == Ok(people.Withdrawn)
+  assert away.grant(ada.store, ada.id) == Ok(people.Withdrawn)
   let assert Ok(returned) = sql.read_grant_row(database, ada.id)
   let assert [row] = returned.rows
   assert row.sealed == None
   // And the answer did not count as a word.
-  assert ada.background.may_start(ada.id) == Error(people.NotSignedIn)
+  assert away.may_start(ada.store, Some(ada.provider), ada.id)
+    == Error(people.NotSignedIn)
   let assert Ok(_) = sql.forget_silence(database)
   Nil
 }
@@ -270,13 +286,15 @@ pub fn disabled_while_the_provider_is_asked_stays_disabled_test() -> Nil {
         == Ok(Nil)
     })
   assert outcome == Ok(False)
-  assert ada.background.may_start(ada.id) == Error(people.PersonDisabled)
-  assert ada.background.grant(ada.id) == Ok(people.Absent)
+  assert away.may_start(ada.store, Some(ada.provider), ada.id)
+    == Error(people.PersonDisabled)
+  assert away.grant(ada.store, ada.id) == Ok(people.Absent)
   assert people.enable(ada.store, person_id: ada.id, by: audit.Installation)
     == Ok(Nil)
   // Neither the word nor the grant came back with the answer.
   assert people.is_active(ada.store, person_id: ada.id) == Ok(False)
-  assert ada.background.may_start(ada.id) == Error(people.NotSignedIn)
+  assert away.may_start(ada.store, Some(ada.provider), ada.id)
+    == Error(people.NotSignedIn)
 }
 
 pub fn a_copy_of_the_grants_opens_nothing_test() -> Nil {
@@ -306,30 +324,31 @@ pub fn a_moved_grant_is_never_sent_test() -> Nil {
   let eve = granted(database, fn() { yes("refresh-2") })
   let assert Ok(_) = sql.move_grant(database, ada.id, eve.id)
   test_database.age_word(database, eve.id, 5000.0)
-  assert eve.background.may_start(eve.id) == Error(people.NotSignedIn)
+  assert away.may_start(eve.store, Some(eve.provider), eve.id)
+    == Error(people.NotSignedIn)
   assert process.receive(eve.asked, 0) == Error(Nil)
-  assert eve.background.grant(eve.id) == Ok(people.Absent)
+  assert away.grant(eve.store, eve.id) == Ok(people.Absent)
 }
 
 pub fn a_withdrawal_holds_until_the_person_allows_it_again_test() -> Nil {
   use database <- test_database.with_db
   let ada = granted(database, fn() { yes("refresh-2") })
-  assert ada.background.grant(ada.id) == Ok(people.Given)
-  assert ada.background.wants_grant(ada.id) == Ok(False)
-  assert ada.background.allow_grant(ada.id) == Ok(Nil)
-  assert ada.background.grant(ada.id) == Ok(people.Given)
-  assert ada.background.withdraw_grant(ada.id) == Ok(Nil)
-  assert ada.background.wants_grant(ada.id) == Ok(False)
+  assert away.grant(ada.store, ada.id) == Ok(people.Given)
+  assert away.wants_grant(ada.store, ada.id) == Ok(False)
+  assert away.allow_grant(ada.store, ada.id) == Ok(Nil)
+  assert away.grant(ada.store, ada.id) == Ok(people.Given)
+  assert away.withdraw_grant(ada.store, ada.id) == Ok(Nil)
+  assert away.wants_grant(ada.store, ada.id) == Ok(False)
   assert test_database.give(ada.store, ada.provider, ada.id)
     == Error(people.AttemptRefused)
-  assert ada.background.grant(ada.id) == Ok(people.Withdrawn)
+  assert away.grant(ada.store, ada.id) == Ok(people.Withdrawn)
   // Another sign-in changes nothing about it.
   let assert Ok(_) = test_database.sign_in(ada.store, ada.provider)
-  assert ada.background.wants_grant(ada.id) == Ok(False)
-  assert ada.background.allow_grant(ada.id) == Ok(Nil)
-  assert ada.background.wants_grant(ada.id) == Ok(True)
+  assert away.wants_grant(ada.store, ada.id) == Ok(False)
+  assert away.allow_grant(ada.store, ada.id) == Ok(Nil)
+  assert away.wants_grant(ada.store, ada.id) == Ok(True)
   assert test_database.give(ada.store, ada.provider, ada.id) == Ok(Nil)
-  assert ada.background.grant(ada.id) == Ok(people.Given)
+  assert away.grant(ada.store, ada.id) == Ok(people.Given)
   let names =
     action_log.about(database, "person/" <> ada.id)
     |> list.map(fn(action) { action.name })
@@ -350,11 +369,10 @@ pub fn a_withdrawal_needs_no_grant_test() -> Nil {
     })
   let assert Ok(people.SignedIn(person:, ..)) =
     test_database.sign_in(store, provider)
-  let background = people.background(store, Some(provider))
-  assert background.wants_grant(person.id) == Ok(True)
-  assert background.withdraw_grant(person.id) == Ok(Nil)
-  assert background.wants_grant(person.id) == Ok(False)
-  assert background.withdraw_grant("nobody") == Error(people.UnknownPerson)
+  assert away.wants_grant(store, person.id) == Ok(True)
+  assert away.withdraw_grant(store, person.id) == Ok(Nil)
+  assert away.wants_grant(store, person.id) == Ok(False)
+  assert away.withdraw_grant(store, "nobody") == Error(people.UnknownPerson)
 }
 
 /// A grant says also that the provider knows the person now.
@@ -363,7 +381,8 @@ pub fn a_new_grant_is_a_fresh_word_test() -> Nil {
   let ada = granted(database, fn() { yes("refresh-2") })
   test_database.age_word(database, ada.id, 5000.0)
   assert test_database.give(ada.store, ada.provider, ada.id) == Ok(Nil)
-  assert ada.background.may_start(ada.id) == Ok(people.MayStart)
+  assert away.may_start(ada.store, Some(ada.provider), ada.id)
+    == Ok(people.MayStart)
   assert process.receive(ada.asked, 0) == Error(Nil)
 }
 
@@ -371,20 +390,20 @@ pub fn what_ends_a_grant_and_what_does_not_test() -> Nil {
   use database <- test_database.with_db
   let ada = granted(database, refusal)
   let bob = granted(database, fn() { yes("refresh-2") })
-  assert bob.background.withdraw_grant(bob.id) == Ok(Nil)
+  assert away.withdraw_grant(bob.store, bob.id) == Ok(Nil)
   // Neither a sign-out nor a refused browser: the hub asks for itself.
   assert people.sign_out(ada.store, cookie: ada.cookie) == Ok(Nil)
   let assert Ok(other) = test_database.sign_in(ada.store, ada.provider)
   test_database.age(database, other.cookie, 1000.0, 0.0, 901.0)
   assert visit(ada, other.cookie) == Error(people.NotSignedIn)
-  assert ada.background.grant(ada.id) == Ok(people.Given)
+  assert away.grant(ada.store, ada.id) == Ok(people.Given)
   // Disabling deletes it, and a withdrawal stays known.
   assert people.disable(ada.store, person_id: ada.id, by: audit.Installation)
     == Ok(Nil)
   assert people.disable(bob.store, person_id: bob.id, by: audit.Installation)
     == Ok(Nil)
-  assert ada.background.grant(ada.id) == Ok(people.Absent)
-  assert bob.background.grant(bob.id) == Ok(people.Withdrawn)
+  assert away.grant(ada.store, ada.id) == Ok(people.Absent)
+  assert away.grant(bob.store, bob.id) == Ok(people.Withdrawn)
   assert test_database.give(ada.store, ada.provider, ada.id)
     == Error(people.PersonDisabled)
 }
@@ -393,9 +412,10 @@ pub fn a_restore_deletes_grants_and_keeps_withdrawals_test() -> Nil {
   use database <- test_database.with_db
   let ada = granted(database, fn() { yes("refresh-2") })
   let bob = granted(database, fn() { yes("refresh-2") })
-  assert bob.background.withdraw_grant(bob.id) == Ok(Nil)
+  assert away.withdraw_grant(bob.store, bob.id) == Ok(Nil)
   let assert Ok(_) = people.sign_everyone_out(database)
-  assert ada.background.grant(ada.id) == Ok(people.Absent)
-  assert ada.background.may_start(ada.id) == Error(people.NotSignedIn)
-  assert bob.background.grant(bob.id) == Ok(people.Withdrawn)
+  assert away.grant(ada.store, ada.id) == Ok(people.Absent)
+  assert away.may_start(ada.store, Some(ada.provider), ada.id)
+    == Error(people.NotSignedIn)
+  assert away.grant(bob.store, bob.id) == Ok(people.Withdrawn)
 }

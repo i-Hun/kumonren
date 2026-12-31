@@ -6,15 +6,15 @@ import gleam/result
 import pog
 import registry/domain
 import registry/list_newest/sql
-import registry/ports
 import registry/postgres as shared
+import registry/store_error
 
 /// One row for each record. An unknown state fails the whole list.
 pub fn list(
   database: pog.Connection,
   scopes: List(String),
   kind: domain.Kind,
-) -> Result(List(domain.Listed), ports.StoreError) {
+) -> Result(List(domain.Listed), store_error.StoreError) {
   use returned <- result.try(
     shared.query(sql.list_newest(database, domain.kind_to_text(kind), scopes)),
   )

@@ -295,7 +295,18 @@ pub fn ask_agent_recovers_one_answer_after_a_lost_reply_test() -> Nil {
     list.find(tools, fn(tool) { tool.0 == "ask_agent" })
   let fields = decode.dict(decode.string, decode.at(["type"], decode.string))
   assert json.parse(schema, decode.at(["properties"], fields))
-    == Ok(dict.from_list([#("agent", "string"), #("question", "string")]))
+    == Ok(
+      dict.from_list([
+        #("agent", "string"),
+        #("mode", "string"),
+        #("question", "string"),
+      ]),
+    )
+  assert json.parse(
+      schema,
+      decode.at(["properties", "mode", "enum"], decode.list(decode.string)),
+    )
+    == Ok(["advisor"])
   assert json.parse(schema, decode.at(["required"], decode.list(decode.string)))
     == Ok(["agent", "question"])
   assert json.parse(schema, decode.at(["additionalProperties"], decode.bool))

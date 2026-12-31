@@ -19,6 +19,7 @@ import hub/record
 import hub/reply
 import mcp_calls
 import mcp_hub
+import mcp_server_sign_in
 import people.{type Person}
 import wisp.{type Request, type Response}
 
@@ -52,7 +53,7 @@ pub fn draft(
   case decode.run(body, wanted) {
     Error(_) -> reply.problem("invalid_body", 422)
     Ok(#(url, name, header, value)) -> {
-      use mcp <- mcp_servers_api.changing(context, person)
+      use mcp <- mcp_servers_api.drafting(context, person)
       let header = string.lowercase(header)
       let key = case header, value {
         "", "" -> Ok([])
@@ -111,9 +112,7 @@ fn begin(
   why: String,
 ) -> Response {
   let #(name, url, redirect_uri) = server
-  case
-    mcp_hub.server_sign_in.begin(mcp.keys, name, url, person.id, redirect_uri)
-  {
+  case mcp_server_sign_in.begin(mcp.keys, name, url, person.id, redirect_uri) {
     Error(failure) ->
       not_read(why <> "; no sign-in could be set up: " <> failure.why)
     Ok(begun) -> {
@@ -146,7 +145,7 @@ pub fn came_back(
   let found = fn(name) { list.key_find(query, name) |> option.from_result }
   use kept <- option.then(read(request, context, kept_cookie))
   use state <- option.then(found("state"))
-  use answered <- option.map(mcp_hub.server_sign_in.returned(
+  use answered <- option.map(mcp_server_sign_in.returned(
     kept,
     server,
     person.id,
@@ -171,7 +170,7 @@ pub fn signed_in(
   person: Person,
   _values: List(String),
 ) -> Response {
-  use mcp <- mcp_servers_api.changing(context, person)
+  use mcp <- mcp_servers_api.drafting(context, person)
   let answer = case
     read(request, context, kept_cookie),
     read(request, context, code_cookie),
@@ -181,9 +180,7 @@ pub fn signed_in(
       Some(code),
       McpTools(callback: Some(callback), keys:, authorities:, ..)
     ->
-      case
-        mcp_hub.server_sign_in.finish(keys, kept, person.id, callback, code)
-      {
+      case mcp_server_sign_in.finish(keys, kept, person.id, callback, code) {
         Error(failure) -> not_read(failure.why)
         Ok(found) ->
           case

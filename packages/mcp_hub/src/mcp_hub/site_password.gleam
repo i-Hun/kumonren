@@ -8,25 +8,12 @@ pub type Failure {
   NotOpened
 }
 
-pub type Operations {
-  Operations(
-    /// Vault, person, origin and password.
-    seal: fn(Vault, String, String, String) -> Result(BitArray, Failure),
-    /// Vault, person, origin and what `seal` gave.
-    open: fn(Vault, String, String, BitArray) -> Result(String, Failure),
-    /// Whether the secret of now opens it.
-    is_current: fn(Vault, String, String, BitArray) -> Bool,
-  )
-}
-
-pub const operations = Operations(seal:, open:, is_current:)
-
 /// No server of the catalog is asked for this header.
 const server = "browser"
 
 const header = "password"
 
-fn seal(
+pub fn seal(
   vault: Vault,
   person: String,
   origin: String,
@@ -38,7 +25,7 @@ fn seal(
   }
 }
 
-fn open(
+pub fn open(
   vault: Vault,
   person: String,
   origin: String,
@@ -50,7 +37,7 @@ fn open(
   }
 }
 
-fn is_current(
+pub fn is_current(
   vault: Vault,
   person: String,
   origin: String,

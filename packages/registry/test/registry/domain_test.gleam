@@ -1,11 +1,22 @@
 //// Rules of the registry, without a database.
 
 import gleam/option.{type Option, None, Some}
+import gleam/time/timestamp
 import registry/domain.{
   Done, Draft, InReview, Keep, Place, Publish, Published, Reject, Rejected,
   Repeated, Replace, Start, Submit,
 }
-import registry/fake
+
+fn stored(number: Int, state: domain.State, body: String) -> domain.Version {
+  domain.Version(
+    number:,
+    state:,
+    sha256: digest(body),
+    author: "ann",
+    changed_by: "bob",
+    changed_at: timestamp.from_unix_seconds(0),
+  )
+}
 
 fn save(
   versions: List(domain.Version),
@@ -30,22 +41,22 @@ pub fn a_digest_is_sha256_in_hex_test() -> Nil {
 pub fn a_new_version_takes_the_next_number_test() -> Nil {
   assert save([], 1, "a", None) == Ok(Start)
   assert save([], 2, "a", None) == Error(domain.VersionNotNext(1))
-  let versions = [fake.stored(1, Published, "a"), fake.stored(2, Rejected, "b")]
+  let versions = [stored(1, Published, "a"), stored(2, Rejected, "b")]
   assert save(versions, 3, "c", None) == Ok(Start)
   assert save(versions, 5, "c", None) == Error(domain.VersionNotNext(3))
   // A version in review does not stop work on the next one.
-  assert save([fake.stored(1, InReview, "a")], 2, "b", None) == Ok(Start)
+  assert save([stored(1, InReview, "a")], 2, "b", None) == Ok(Start)
 }
 
 pub fn a_record_has_one_draft_test() -> Nil {
-  let versions = [fake.stored(1, Published, "a"), fake.stored(2, Draft, "b")]
+  let versions = [stored(1, Published, "a"), stored(2, Draft, "b")]
   assert save(versions, 3, "c", None) == Error(domain.DraftExists(2))
   assert save(versions, 2, "c", None) == Error(domain.DraftExists(2))
   assert save(versions, 2, "b", None) == Ok(Keep)
 }
 
 pub fn a_draft_changes_only_from_the_text_that_was_seen_test() -> Nil {
-  let versions = [fake.stored(1, Draft, "a")]
+  let versions = [stored(1, Draft, "a")]
   assert save(versions, 1, "b", Some(digest("a"))) == Ok(Replace)
   assert save(versions, 1, "c", Some(digest("b"))) == Error(domain.TextChanged)
   // The answer to the first save was lost.
@@ -55,7 +66,7 @@ pub fn a_draft_changes_only_from_the_text_that_was_seen_test() -> Nil {
 
 pub fn only_a_draft_can_be_saved_test() -> Nil {
   let try = fn(state) {
-    save([fake.stored(1, state, "a")], 1, "a", Some(digest("a")))
+    save([stored(1, state, "a")], 1, "a", Some(digest("a")))
   }
   assert try(InReview) == Error(domain.WrongState(InReview))
   assert try(Published) == Error(domain.WrongState(Published))
@@ -65,7 +76,7 @@ pub fn only_a_draft_can_be_saved_test() -> Nil {
 pub fn steps_go_only_forward_test() -> Nil {
   let try = fn(state, step) {
     domain.advance(
-      [fake.stored(1, state, "a")],
+      [stored(1, state, "a")],
       number: 1,
       sha256: digest("a"),
       step:,
@@ -86,7 +97,7 @@ pub fn steps_go_only_forward_test() -> Nil {
 }
 
 pub fn a_step_names_the_text_that_was_seen_test() -> Nil {
-  let versions = [fake.stored(1, InReview, "b")]
+  let versions = [stored(1, InReview, "b")]
   assert domain.advance(versions, number: 1, sha256: digest("a"), step: Publish)
     == Error(domain.TextChanged)
   assert domain.advance(versions, number: 2, sha256: digest("b"), step: Publish)
@@ -94,7 +105,7 @@ pub fn a_step_names_the_text_that_was_seen_test() -> Nil {
 }
 
 pub fn one_version_is_in_review_test() -> Nil {
-  let versions = [fake.stored(1, InReview, "a"), fake.stored(2, Draft, "b")]
+  let versions = [stored(1, InReview, "a"), stored(2, Draft, "b")]
   assert domain.advance(versions, number: 2, sha256: digest("b"), step: Submit)
     == Error(domain.ReviewBusy(1))
 }
@@ -105,11 +116,11 @@ fn move(
   seen: Int,
 ) -> Result(domain.Outcome, domain.Refusal) {
   let versions = [
-    fake.stored(1, Published, "a"),
-    fake.stored(2, Published, "b"),
-    fake.stored(3, Rejected, "c"),
-    fake.stored(4, InReview, "d"),
-    fake.stored(5, Draft, "e"),
+    stored(1, Published, "a"),
+    stored(2, Published, "b"),
+    stored(3, Rejected, "c"),
+    stored(4, InReview, "d"),
+    stored(5, Draft, "e"),
   ]
   domain.move(versions, place, version:, seen:, person: "ann")
 }

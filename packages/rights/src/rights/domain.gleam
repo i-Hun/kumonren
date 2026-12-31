@@ -20,6 +20,11 @@ pub type Role {
   Member
   /// In `Company` this is an administrator.
   Lead
+  /// Only in `Company`: reads what an administrator reads and changes nothing.
+  Auditor
+  /// Only in `Company`: reads what an auditor reads and runs the technical side
+  /// of the installation. Who may do what stays with an administrator.
+  Operator
 }
 
 /// The public file says what each one includes.
@@ -137,6 +142,8 @@ pub fn role_to_text(role: Role) -> String {
   case role {
     Member -> "member"
     Lead -> "lead"
+    Auditor -> "auditor"
+    Operator -> "operator"
   }
 }
 
@@ -150,6 +157,8 @@ pub fn role_from_text(text: String) -> Result(Role, UnknownRole) {
   case text {
     "member" -> Ok(Member)
     "lead" -> Ok(Lead)
+    "auditor" -> Ok(Auditor)
+    "operator" -> Ok(Operator)
     _ -> Error(UnknownRole(text))
   }
 }
@@ -178,6 +187,10 @@ fn may(standing: Standing, action: Action) -> Bool {
     Has(Lead), Use | Has(Lead), Write | Has(Lead), Publish -> True
     Has(Member), Use | Has(Member), Write -> True
     Has(Member), Publish -> False
+    // What everybody may, and no more: these roles are not about the records.
+    Has(Auditor), Use | Has(Operator), Use -> True
+    Has(Auditor), Write | Has(Auditor), Publish -> False
+    Has(Operator), Write | Has(Operator), Publish -> False
     Colleague, Use -> True
     Colleague, Write | Colleague, Publish -> False
     Outside, Use | Outside, Write | Outside, Publish -> False
@@ -235,17 +248,53 @@ pub fn manages(
     Team(_) ->
       case role_in(held, scope) {
         Some(Lead) -> Ok(Nil)
-        Some(Member) if administrator -> Ok(Nil)
-        Some(Member) -> Error(Denied)
+        Some(Member) | Some(Auditor) | Some(Operator) if administrator -> Ok(Nil)
+        Some(Member) | Some(Auditor) | Some(Operator) -> Error(Denied)
         None if administrator -> Ok(Nil)
         None -> Error(NotFound)
       }
     Company ->
       case role_in(held, scope) {
         Some(Lead) -> Ok(Nil)
-        Some(Member) | None -> Error(Denied)
+        Some(Member) | Some(Auditor) | Some(Operator) | None -> Error(Denied)
       }
   }
+}
+
+/// Who may see the roles in a scope: whoever may change them, and an auditor.
+pub fn sees_roles(
+  held: List(Held),
+  scope: Scope,
+  presence presence: Presence,
+) -> Result(Nil, Refusal) {
+  let shared = case scope {
+    Personal(_) -> False
+    Team(_) | Company -> True
+  }
+  use <- bool.guard(
+    when: shared && presence == Exists && reviews(held),
+    return: Ok(Nil),
+  )
+  manages(held, scope, presence:)
+}
+
+/// Reads how the company is managed: an administrator, an operator or an
+/// auditor.
+pub fn reviews(held: List(Held)) -> Bool {
+  operates_it(held) || role_in(held, Company) == Some(Auditor)
+}
+
+/// Runs the technical side of the installation: tool servers, what every agent
+/// is given to work with, and an agent that has to be stopped.
+pub fn operates(held: List(Held)) -> Result(Nil, Refusal) {
+  case operates_it(held) {
+    True -> Ok(Nil)
+    False -> Error(Denied)
+  }
+}
+
+fn operates_it(held: List(Held)) -> Bool {
+  is_administrator(held) || role_in(held, Company) == Some(Operator)
 }
 
 /// Creates teams, appoints administrators and decides who enters.
@@ -260,7 +309,8 @@ fn is_administrator(held: List(Held)) -> Bool {
   role_in(held, Company) == Some(Lead)
 }
 
-/// A company has administrators and no members: everyone belongs to it.
+/// A company has administrators, operators, auditors and no members: everyone
+/// belongs to it. A team has only leads and members.
 pub fn check_role(scope: Scope, role: Option(Role)) -> Result(Nil, Refusal) {
   case role {
     None | Some(Lead) -> Ok(Nil)
@@ -268,6 +318,11 @@ pub fn check_role(scope: Scope, role: Option(Role)) -> Result(Nil, Refusal) {
       case scope {
         Company -> Error(Invalid(field: "role"))
         Personal(_) | Team(_) -> Ok(Nil)
+      }
+    Some(Auditor) | Some(Operator) ->
+      case scope {
+        Company -> Ok(Nil)
+        Personal(_) | Team(_) -> Error(Invalid(field: "role"))
       }
   }
 }
@@ -305,93 +360,34 @@ pub fn keeps_administrator(
     Personal(_) | Team(_) -> Ok(Nil)
     Company ->
       case role {
-        Some(Lead) | Some(Member) -> Ok(Nil)
-        None if administrators == [member] -> Error(LastAdministrator)
-        None -> Ok(Nil)
+        Some(Lead) -> Ok(Nil)
+        Some(Member)
+          | Some(Auditor)
+          | Some(Operator)
+          | None
+          if administrators == [member]
+        -> Error(LastAdministrator)
+        Some(Member) | Some(Auditor) | Some(Operator) | None -> Ok(Nil)
       }
   }
+}
+
+/// Whether the installation appoints one only while there is none.
+pub type Place {
+  First
+  Beside
 }
 
 /// `Done` when this person has to be appointed.
 pub fn first_administrator(
   administrators: List(String),
   person: String,
+  place: Place,
 ) -> Result(Outcome, Refusal) {
   case administrators, list.contains(administrators, person) {
-    [], _ -> Ok(Done)
     _, True -> Ok(Repeated)
+    [], False -> Ok(Done)
+    _, False if place == Beside -> Ok(Done)
     _, False -> Error(AdministratorExists)
   }
-}
-
-/// What a company directory wants of the role of one person in one scope now.
-pub type Now {
-  Now(scope: Scope, role: Option(Role), changed_by: String, number: Int)
-}
-
-/// What a company directory says about the roles of a person.
-pub type Directory {
-  /// These roles, and no other that the directory gave before.
-  Wants(List(Held))
-  /// The person left the company: every role goes.
-  Gone
-}
-
-/// One change to write: the number that it gets in the log of its scope.
-pub type RoleWrite {
-  RoleWrite(scope: Scope, role: Option(Role), number: Int)
-}
-
-/// `by` is who the record names for the directory. Of two roles in one scope the
-/// higher one counts. A role that the directory did not give stays until it
-/// wants a higher one there: it does not lower a lead whom a person appointed. The last administrator stays in any case.
-pub fn follow(
-  now: List(Now),
-  directory: Directory,
-  member member: String,
-  administrators administrators: List(String),
-  by by: String,
-) -> List(RoleWrite) {
-  let wanted = case directory {
-    Wants(wanted) -> highest(wanted)
-    Gone -> []
-  }
-  let kept = fn(scope, role) {
-    keeps_administrator(administrators, scope, member, role) != Ok(Nil)
-  }
-  let given =
-    list.filter_map(wanted, fn(held) {
-      let #(scope, role) = held
-      let last = list.find(now, fn(now) { now.scope == scope })
-      case last {
-        Ok(Now(role: Some(current), ..)) if current == role -> Error(Nil)
-        Ok(Now(role: Some(Lead), changed_by:, ..)) if changed_by != by ->
-          Error(Nil)
-        Ok(Now(number:, ..)) -> Ok(RoleWrite(scope, Some(role), number + 1))
-        Error(Nil) -> Ok(RoleWrite(scope, Some(role), 1))
-      }
-    })
-  let taken =
-    list.filter_map(now, fn(now) {
-      let unwanted =
-        now.role != None
-        && !list.any(wanted, fn(held) { held.0 == now.scope })
-        && { directory == Gone || now.changed_by == by }
-      case unwanted && !kept(now.scope, None) {
-        True -> Ok(RoleWrite(now.scope, None, now.number + 1))
-        False -> Error(Nil)
-      }
-    })
-  list.append(given, taken)
-}
-
-fn highest(wanted: List(Held)) -> List(#(Scope, Role)) {
-  list.map(wanted, fn(held) { held.scope })
-  |> list.unique
-  |> list.map(fn(scope) {
-    case list.contains(wanted, Held(scope, Lead)) {
-      True -> #(scope, Lead)
-      False -> #(scope, Member)
-    }
-  })
 }

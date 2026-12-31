@@ -84,6 +84,31 @@ pub fn guarded_with_cap(
   unreturned: fn(String) -> Nil,
   check: fn(pog.Connection, ports.Reserve) -> Result(Decision, ports.MeterError),
 ) -> ports.Meter {
+  guarded_with_cap_and_headroom(
+    database,
+    lock,
+    shares,
+    claimed,
+    admitted,
+    refused,
+    unreturned,
+    check,
+    0,
+  )
+}
+
+/// Headroom is required in addition to the real hold; it is not reserved.
+pub fn guarded_with_cap_and_headroom(
+  database: pog.Connection,
+  lock: fn(pog.Connection) -> Result(Nil, ports.MeterError),
+  shares: fn(pog.Connection) -> Result(List(String), ports.MeterError),
+  claimed: Option(#(String, usage.Headroom)),
+  admitted: fn(pog.Connection) -> Result(Nil, ports.MeterError),
+  refused: fn(String) -> Nil,
+  unreturned: fn(String) -> Nil,
+  check: fn(pog.Connection, ports.Reserve) -> Result(Decision, ports.MeterError),
+  payer_headroom_micro: Int,
+) -> ports.Meter {
   let store = usage.postgres(database)
   ports.Meter(
     reserve: fn(request) {
@@ -96,7 +121,12 @@ pub fn guarded_with_cap(
           Allow(extra) -> {
             use shares <- result.try(shares(transaction))
             reserve(
-              usage.admission_in(store, transaction, claimed),
+              usage.admission_with_headroom_in(
+                store,
+                transaction,
+                claimed,
+                payer_headroom_micro,
+              ),
               request,
               list.append(extra, shares),
             )

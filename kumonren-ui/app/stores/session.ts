@@ -1,7 +1,8 @@
 import { defineStore } from 'pinia'
 import type { Person, SignInWay } from '~/types/chat'
 import { outcome, problemText, type Failure, type Outcome } from '~/utils/outcome'
-import { browserLanguage, t, type Language } from '~/utils/i18n'
+import { browserLanguage, setInterfaceLocale, t, type Language } from '~/utils/i18n'
+import { rememberPackChoice, useLanguagePack } from '~/composables/useLanguagePack'
 import { useChatStore } from '~/stores/chat'
 import { useConversationsStore } from '~/stores/conversations'
 
@@ -14,6 +15,13 @@ export const useSessionStore = defineStore('session', () => {
   const person = ref<Person | null>(null)
   /** Whether this person decides who enters. */
   const administrator = ref(false)
+  /** Whether this person reads what an administrator reads and changes none of it. */
+  const operator = ref(false)
+  const auditor = ref(false)
+  /** Who runs the technical side of the installation. */
+  const operates = computed(() => administrator.value || operator.value)
+  /** Who sees how the company is managed. The hub checks every request again. */
+  const reviews = computed(() => operates.value || auditor.value)
   /** Whether the hub writes down recordings. */
   const dictation = ref(false)
   /** Whether the hub reads a text aloud. */
@@ -23,16 +31,31 @@ export const useSessionStore = defineStore('session', () => {
   const versionAvailable = ref(false)
   const formKey = ref<string | null>(null)
   const way = ref<SignInWay | null>(null)
-  const { locale } = useNuxtApp().$i18n
   const preference = ref<Language | null>(null)
+  const browserDefault = ref(browserLanguage())
+  const pack = useLanguagePack()
+  const owner = computed(() =>
+    person.value ? `person:${person.value.id}` : status.value === 'out' ? 'visitor' : null,
+  )
+  const languageChoice = computed(() => {
+    const current = pack.value
+    return current && owner.value !== null && current.owners.has(owner.value)
+      ? current.locale
+      : (preference.value ?? '')
+  })
+  const effectiveLanguage = computed(() => languageChoice.value || browserDefault.value)
+  watch(effectiveLanguage, setInterfaceLocale, { immediate: true, flush: 'sync' })
   const savingLanguage = ref(false)
   const languageFailure = ref<Failure>()
   const failure = ref<Failure>()
   const problem = computed(() => {
     if (!failure.value) return null
-    return failure.value.status === 401 ? t('shell.badToken') : problemText(failure.value)
+    if (failure.value.status === 401) return t('shell.badToken')
+    if (failure.value.code === 'company_sign_in') return t('shell.emergencyOff')
+    return problemText(failure.value)
   })
   let revision = 0
+  let ownerEpoch = 0
   /**
    * Whose pages are open. They stay while this person signs in again, with what
    * was typed on them, and close for anybody else.
@@ -59,6 +82,8 @@ export const useSessionStore = defineStore('session', () => {
     person: Person
     form_key: string | null
     administrator: boolean
+    operator?: boolean
+    auditor?: boolean
     dictation?: boolean
     speech?: boolean
     setup_available?: boolean
@@ -66,11 +91,15 @@ export const useSessionStore = defineStore('session', () => {
     version_available?: boolean
     language?: Language | null
   }) {
+    // A profile refresh for the same signed-in person does not end their language save.
+    if (person.value?.id !== me.person.id) resetLanguageAction()
     // What somebody else has written here is not for this person.
     if (pagesOf.value !== null && pagesOf.value !== me.person.id) forget()
     pagesOf.value = me.person.id
     person.value = me.person
     administrator.value = me.administrator
+    operator.value = me.operator === true
+    auditor.value = me.auditor === true
     dictation.value = me.dictation === true
     speech.value = me.speech === true
     setupAvailable.value = me.setup_available === true
@@ -78,25 +107,38 @@ export const useSessionStore = defineStore('session', () => {
     versionAvailable.value = me.version_available === true
     formKey.value = me.form_key
     failure.value = undefined
-    applyLanguage(me.language ?? null)
+    applyLanguagePreference(me.language ?? null)
     status.value = 'in'
   }
 
-  function applyLanguage(choice: Language | null) {
+  function applyLanguagePreference(choice: Language | null) {
+    if (choice === null) browserDefault.value = browserLanguage()
     preference.value = choice
-    locale.value = choice ?? browserLanguage()
+  }
+
+  function resetLanguageAction() {
+    ownerEpoch++
     savingLanguage.value = false
     languageFailure.value = undefined
   }
 
-  async function chooseLanguage(choice: Language) {
-    if (status.value === 'out') {
-      // A signed-out visitor cannot change the next person's profile.
-      applyLanguage(choice)
+  async function chooseLanguage(choice: string) {
+    const scope = owner.value
+    if (scope === null || savingLanguage.value) return
+    if (pack.value?.locale === choice) {
+      rememberPackChoice(pack.value, scope, true)
+      languageFailure.value = undefined
       return
     }
-    if (!person.value || !formKey.value || savingLanguage.value) return
-    const owner = person.value
+    if (choice !== 'en' && choice !== 'ru') return
+    if (status.value === 'out') {
+      // A signed-out visitor cannot change the next person's profile.
+      if (pack.value) rememberPackChoice(pack.value, scope, false)
+      applyLanguagePreference(choice)
+      return
+    }
+    if (!person.value || !formKey.value) return
+    const requestEpoch = ownerEpoch
     savingLanguage.value = true
     languageFailure.value = undefined
     const answer = await outcome(
@@ -105,10 +147,12 @@ export const useSessionStore = defineStore('session', () => {
         body: { language: choice },
       }),
     )
-    if (person.value !== owner) return
+    if (requestEpoch !== ownerEpoch) return
     savingLanguage.value = false
-    if (answer.ok) applyLanguage(choice)
-    else if (answer.status === 401) await expired()
+    if (answer.ok) {
+      if (pack.value) rememberPackChoice(pack.value, scope, false)
+      applyLanguagePreference(choice)
+    } else if (answer.status === 401) await expired()
     else if (answer.code === 'invalid_form_key') await load()
     else languageFailure.value = answer
   }
@@ -121,9 +165,12 @@ export const useSessionStore = defineStore('session', () => {
   /** The session is over. The address stays, so the person comes back to it. */
   async function expired() {
     const request = ++revision
-    applyLanguage(null)
+    resetLanguageAction()
+    applyLanguagePreference(null)
     person.value = null
     administrator.value = false
+    operator.value = false
+    auditor.value = false
     setupAvailable.value = false
     teamSetupAvailable.value = false
     versionAvailable.value = false
@@ -164,6 +211,10 @@ export const useSessionStore = defineStore('session', () => {
     status,
     person,
     administrator,
+    operator,
+    auditor,
+    operates,
+    reviews,
     dictation,
     speech,
     setupAvailable,
@@ -173,7 +224,8 @@ export const useSessionStore = defineStore('session', () => {
     formKey,
     way,
     problem,
-    preference,
+    pack,
+    languageChoice,
     chooseLanguage,
     savingLanguage,
     languageFailure,

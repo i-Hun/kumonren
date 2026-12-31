@@ -35,6 +35,19 @@ pub fn read(instructions: String) -> Result(Card, List(Problem)) {
   card(fields, agent: False, others: option.values(list.map(fields, problem)))
 }
 
+/// Distribution skills carry only their name and description.
+pub fn read_basic(instructions: String) -> Result(Card, List(Problem)) {
+  use #(fields, _) <- result.try(split(instructions))
+  let others =
+    list.filter_map(fields, fn(field) {
+      case field.0 {
+        "name" | "description" -> Error(Nil)
+        key -> Ok(FieldUnknown(key))
+      }
+    })
+  card(fields, agent: False, others:)
+}
+
 /// The name alone, for a skill whose other fields are not right yet.
 pub fn name(instructions: String) -> Option(String) {
   case split(instructions) {
