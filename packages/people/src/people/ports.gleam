@@ -1,6 +1,7 @@
 //// The OpenID Connect provider seam and values exchanged with persistence.
 
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/time/timestamp.{type Timestamp}
 import people/attempt.{type Attempt}
 import people/domain.{type Admission, type Person, type Standing}
@@ -114,7 +115,7 @@ pub type ProviderError {
   Unanswered(detail: String)
 }
 
-/// The provider where the people of a company sign in.
+/// A provider where the people of a company sign in.
 pub type Provider {
   Provider(
     issuer: String,
@@ -129,7 +130,22 @@ pub type Provider {
     exchange: fn(String, Attempt) -> Result(Confirmed, ProviderError),
     /// The refresh token and the subject it must still belong to.
     refresh: fn(String, String) -> Result(Confirmed, ProviderError),
+    /// Another provider of the installation, by its issuer, while it is on.
+    elsewhere: fn(String) -> Result(Option(Provider), StoreError),
   )
+}
+
+/// The provider of people of this issuer, or the first one, which does not
+/// vouch for them, when nobody here does.
+pub fn vouching(
+  provider: Option(Provider),
+  issuer: String,
+) -> Result(Option(Provider), StoreError) {
+  case provider {
+    Some(first) if first.issuer != issuer ->
+      first.elsewhere(issuer) |> result.map(option.or(_, provider))
+    Some(_) | None -> Ok(provider)
+  }
 }
 
 /// Where people of this installation sign in now. Without a provider that is

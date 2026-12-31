@@ -10,6 +10,7 @@ import hub/sandbox_diagnostics_api
 import hub/setup/api as setup_api
 import hub/setup/status as setup_status
 import hub/setup/updates
+import hub/sign_in_settings_api
 import hub/sign_ins_api
 import hub/skill_curator_api
 import people.{type Person}
@@ -30,6 +31,7 @@ pub fn all() -> List(
     setup_api.operations(),
     setup_status.operations(),
     providers_api.operations(),
+    sign_in_settings_api.operations(),
     updates.operations(),
     sandbox_diagnostics_api.routes(),
   ])

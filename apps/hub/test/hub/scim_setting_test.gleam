@@ -1,3 +1,4 @@
+import directory_settings
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -75,9 +76,10 @@ pub fn a_second_key_is_a_secret_of_its_own_test() -> Nil {
   }
   let other = "directory-of-tomorrow-0123456789abcdef"
   let assert Ok(Some(found)) = with(other)
-  assert found.token == token && found.other == Some(other)
+  let digest = directory_settings.digest
+  assert found.keys == [digest(token), digest(other)]
   let assert Ok(Some(found)) = with("")
-  assert found.other == None
+  assert found.keys == [digest(token)]
   assert with("short") == Error(Invalid(name))
   assert with(token) == Error(Invalid(name))
   assert with("another secret of 32 characters!") == Error(Invalid(name))
@@ -94,8 +96,7 @@ pub fn groups_give_roles_test() -> Nil {
     ])
   assert found
     == Scim(
-      token:,
-      other: None,
+      keys: [directory_settings.digest(token)],
       issuer:,
       claim: "sub",
       groups: [
@@ -113,13 +114,15 @@ pub fn with_a_list_a_new_person_waits_whatever_the_admission_says_test() -> Nil 
     #("KUMONREN_SCIM_TOKEN", token),
     #("KUMONREN_SCIM_ALLOWED_GROUPS", "staff"),
   ]
-  let assert Ok(#(Some(found), _)) =
-    scim_setting.read(
-      fn(name) { list.key_find(values, name) |> option.from_result },
-      company(),
-      [],
-    )
-  assert found.door == people.ApprovedOnly(None)
+  let assert Ok(scim) = read(values)
+  let named = Some(people.AdministratorSubject("ada"))
+  assert scim_setting.door(people.Everybody(named), scim)
+    == people.ApprovedOnly(named)
+  let assert Ok(open) = read([#("KUMONREN_SCIM_TOKEN", token)])
+  list.each([open, None], fn(scim) {
+    assert scim_setting.door(people.Everybody(named), scim)
+      == people.Everybody(named)
+  })
 }
 
 pub fn a_list_of_groups_that_names_none_is_refused_test() -> Nil {

@@ -131,7 +131,7 @@ pub fn supervised(settings: Settings) -> ChildSpecification(Nil) {
 /// The provider whose settings `supervised` loads. Start that first, with the
 /// same `settings`.
 pub fn provider(settings: Settings) -> Provider {
-  observed_provider(settings, claim: "sub", seen: fn(_, _) { Ok(Nil) })
+  observed_provider(settings, seen: fn(_, _) { Ok(Nil) })
 }
 
 /// `seen` of `observed_provider` could not keep what it was told.
@@ -139,15 +139,15 @@ pub type Unrecorded {
   Unrecorded
 }
 
-/// `seen` records the claim and subject before the sign-in is written, and again
-/// at each later word of the provider. A missing claim is `None`; an error
-/// allows the person to try again.
+/// `seen` gets the claims by name and the subject before the sign-in is written,
+/// and again at each later word of the provider. A missing claim is `None`; an
+/// error allows the person to try again.
 pub fn observed_provider(
   settings: Settings,
-  claim claim: String,
-  seen seen: fn(Option(String), String) -> Result(Nil, Unrecorded),
+  seen seen: fn(fn(String) -> Option(String), String) -> Result(Nil, Unrecorded),
 ) -> Provider {
   provider.provider(
+    worker: provider.Supervised,
     issuer: settings.issuer,
     client_id: settings.client_id,
     client_secret: settings.client_secret,
@@ -156,7 +156,6 @@ pub fn observed_provider(
     params: settings.params,
     required_claim: settings.required_claim,
     grant_secret: settings.grant_secret,
-    claim:,
     seen:,
   )
 }

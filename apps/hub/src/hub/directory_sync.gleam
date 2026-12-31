@@ -12,8 +12,9 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
-import hub/company.{type Company, type Scim} as hub_company
+import hub/company.{type Company, type Scim}
 import hub/key_revocation
+import hub/stored_directory
 import mcp_hub
 import people
 import pog
@@ -158,23 +159,45 @@ pub fn release(
   |> result.map_error(Rights)
 }
 
-/// The provider of the company. With a claim of its own for the directory, each
-/// word of the provider about a person tells the copy who they are.
+/// The provider of the company. With a claim of its own for the directory or a
+/// list of groups, each word of the provider about a person tells the copy who
+/// they are. An administrator may change both at any time.
 pub fn provider(
   database: pog.Connection,
   company: Option(Company),
 ) -> Option(people.Provider) {
-  case company, hub_company.scim(company) {
-    Some(company), Some(scim) if scim.claim != "sub" || scim.allowed != [] ->
-      Some(
-        people.observed_provider(
-          company.settings,
-          claim: scim.claim,
-          seen: fn(lookup, subject) { seen(database, scim, lookup, subject) },
-        ),
-      )
-    _, _ -> hub_company.provider(company)
+  use company <- option.map(company)
+  use claims, subject <- people.observed_provider(company.settings)
+  let issuer = company.settings.issuer
+  case stored_directory.current(database, company.scim, Some(issuer)) {
+    Ok(Some(scim)) if scim.claim != "sub" || scim.allowed != [] ->
+      seen(database, scim, claims(scim.claim), subject)
+    Ok(_) -> Ok(Nil)
+    Error(failure) -> {
+      wisp.log_error("directory settings: " <> string.inspect(failure))
+      Error(people.Unrecorded)
+    }
   }
+}
+
+/// After a change of the settings: everybody whom the directory holds gets what
+/// they say now, and so does the administrator who changed them. The rest
+/// follows with the next word of the provider. Give the answer to `forget_keys`.
+pub fn follow_all(
+  transaction: pog.Connection,
+  scim: Scim,
+  by: people.Person,
+) -> Result(List(String), Stop) {
+  let copy = directory.postgres(transaction)
+  use users <- result.try(
+    directory.users(copy, directory.everything) |> result.map_error(Copy),
+  )
+  use shut <- result.try(list.try_map(users, follow(transaction, scim, _)))
+  use own <- result.map(case by.issuer == scim.issuer {
+    True -> recheck(transaction, scim, by.subject)
+    False -> Ok([])
+  })
+  list.append(own, list.flatten(shut))
 }
 
 /// The provider vouches for `subject`, whom the directory knows by `lookup`

@@ -17,16 +17,18 @@ pub fn handle(
   provider: Option(ports.Provider),
   secret: Secret,
 ) -> Result(Bool, ports.StoreError) {
-  use found <- result.map(session_store.read_session(
+  use found <- result.try(session_store.read_session(
     store,
     secret.digest(secret),
   ))
   case found {
-    None -> False
-    Some(session) ->
+    None -> Ok(False)
+    Some(session) -> {
+      use provider <- result.map(ports.vouching(provider, session.person.issuer))
       case domain.judge(session, ports.issuer(provider)) {
         domain.Good -> True
         domain.Unconfirmed(..) | domain.Over -> False
       }
+    }
   }
 }

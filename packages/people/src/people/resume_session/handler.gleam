@@ -46,6 +46,9 @@ fn resume(
     session_store.read_session(store, id) |> result.map_error(broken),
   )
   use session <- result.try(option.to_result(found, NotSignedIn))
+  use provider <- result.try(
+    ports.vouching(provider, session.person.issuer) |> result.map_error(broken),
+  )
   case domain.judge(session, ports.issuer(provider)), provider {
     domain.Good, _ -> {
       use _ <- result.map(case !unattended && session.idle >= seen_every {

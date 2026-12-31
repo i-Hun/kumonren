@@ -1,6 +1,4 @@
-//// The address at which a company directory keeps the hub up to date: SCIM 2.0
-//// under `/scim/v2`, with its own key. Without the key in the
-//// settings there is no such address.
+//// Where a company directory keeps the hub up to date: SCIM 2.0 under `/scim/v2`.
 
 import directory.{type Group, type User}
 import gleam/http.{Delete, Get, Patch, Post, Put}
@@ -17,6 +15,7 @@ import hub/record
 import hub/scim_reply
 import hub/scim_setting
 import hub/scim_wire
+import hub/sign_in_ways
 import pog
 import storage
 import wisp.{type Request, type Response}
@@ -41,11 +40,12 @@ pub fn handle(
   context: Context,
   path: List(String),
 ) -> Response {
-  case context.scim {
-    None -> wisp.not_found()
-    Some(scim) -> {
-      let token = scim_setting.token_for(scim, request)
-      use <- record.require_token(context, request, token, "scim")
+  case sign_in_ways.directory(context) {
+    Error(failure) -> refuse(Database(failure))
+    Ok(None) -> wisp.not_found()
+    Ok(Some(scim)) -> {
+      let opens = scim_setting.is_directory(scim, request)
+      use <- record.require(context, opens, "scim")
       case request.method, path {
         Get, ["ServiceProviderConfig"] ->
           answer(200, scim_reply.config_json(page_limit))

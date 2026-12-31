@@ -208,6 +208,8 @@ export const useSessionStore = defineStore('session', () => {
   }
 
   return {
+    /** A program in a terminal asks: whoever is signed in here has to choose too. */
+    choose: expired,
     status,
     person,
     administrator,
