@@ -77,34 +77,57 @@ pub type Send =
   fn(Call) -> Reply
 
 /// Every request names the turn and carries its token, so the hub can refuse
-/// it.
-pub fn http(sandbox: Sandbox, turn_id: String, token: String) -> Launcher {
-  over(send(_, turn_id, token), sandbox)
+/// it. `wait_ms` as in `waiting`.
+pub fn http(
+  sandbox: Sandbox,
+  turn_id: String,
+  token: String,
+  wait_ms: Int,
+) -> Launcher {
+  waiting(send(_, turn_id, token), sandbox, wait_ms)
 }
 
 /// The launcher over any way to send. Only `start` is repeated here.
 pub fn over(send: Send, sandbox: Sandbox) -> Launcher {
+  waiting(send, sandbox, 0)
+}
+
+/// As `over`, but looks so long for a launcher that nobody answers for: of
+/// several ones another takes the place of a dead one. With only one launcher
+/// each command would lose that time for nothing.
+pub fn waiting(send: Send, sandbox: Sandbox, wait_ms: Int) -> Launcher {
   let ask = fn(method, action, body, timeout_ms) {
     let url = sandbox.url <> "/v1/sandboxes/" <> sandbox.name <> action
     send(Call(method:, url:, key: sandbox.key, body:, timeout_ms:))
   }
+  let look = fn(method, action, body, timeout_ms) {
+    find(
+      fn() { ask(method, action, body, timeout_ms) },
+      ffi.monotonic_ms() + wait_ms,
+    )
+  }
   Launcher(
-    start: fn() { start(fn() { ask(Put, "", "", start_ms) }, start_attempts) },
+    start: fn() {
+      // One time to look for all attempts together.
+      let until = ffi.monotonic_ms() + wait_ms
+      let put = fn() { ask(Put, "", "", start_ms) }
+      start(fn() { find(put, until) }, start_attempts)
+    },
     run: fn(command, seconds) {
       let body = command_body(command, seconds, [])
-      ask(Post, "/commands", body, seconds * 1000 + spare_ms) |> outcome
+      look(Post, "/commands", body, seconds * 1000 + spare_ms) |> outcome
     },
     keyed: fn(call_id, command, seconds) {
       let body =
         command_body(command, seconds, [
           #("call_id", json.string(call_id)),
         ])
-      ask(Post, "/commands", body, seconds * 1000 + spare_ms) |> keyed_outcome
+      look(Post, "/commands", body, seconds * 1000 + spare_ms) |> keyed_outcome
     },
     resume_keyed: fn(call_id) {
       let body =
         json.object([#("call_id", json.string(call_id))]) |> json.to_string
-      ask(Post, "/keyed-resume", body, spare_ms) |> keyed_outcome
+      look(Post, "/keyed-resume", body, spare_ms) |> keyed_outcome
     },
     stop: fn() {
       case ask(Post, "/stop", "{}", stop_ms) {
@@ -149,6 +172,19 @@ fn keyed_outcome(
         agent_loop.sandbox_refused("launcher refused the keyed call"),
       ))
     _ -> result.map(outcome(reply), Some)
+  }
+}
+
+/// Without a connection nothing was sent, so even a command may be sent again.
+fn find(ask: fn() -> Reply, until: Int) -> Reply {
+  let reply = ask()
+  let absent = reply == Error(http_reply.Unanswered(ffi.HttpUnreachable))
+  case absent && ffi.monotonic_ms() < until {
+    True -> {
+      process.sleep(start_pause_ms)
+      find(ask, until)
+    }
+    False -> reply
   }
 }
 

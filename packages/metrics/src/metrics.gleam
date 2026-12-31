@@ -112,6 +112,19 @@ pub fn read(tally: Tally) -> Dict(String, Int) {
   process.call(process.named_subject(tally.name), answer_ms, Read)
 }
 
+const look_ms = 200
+
+/// Waits until the number under a name is zero, about `within_ms` at most.
+pub fn until_zero(tally: Tally, key: String, within_ms within_ms: Int) -> Nil {
+  case value(read(tally), key) > 0 && within_ms > 0 {
+    True -> {
+      process.sleep(look_ms)
+      until_zero(tally, key, within_ms: within_ms - look_ms)
+    }
+    False -> Nil
+  }
+}
+
 /// The number under a name, zero before the first change.
 pub fn value(values: Dict(String, Int), key: String) -> Int {
   dict.get(values, key) |> result.unwrap(0)

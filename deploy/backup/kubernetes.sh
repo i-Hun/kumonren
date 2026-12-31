@@ -227,14 +227,6 @@ restored_command() { hub_alone "$@"; }
 start_launcher() { open_launcher hub_alone; }
 
 start_rest() {
-  # Only the elected hub becomes Ready. Keep an intentional zero, but leave
-  # adding standbys to the operator after Helm has waited for the leader.
-  local version replicas
-  version="$(kube version -o json | jq -er .serverVersion.gitVersion)"
-  replicas="$(helm_cmd template "$KUMONREN_RELEASE" "$chart" --values "$KUMONREN_VALUES" \
-    --kube-version "$version" --show-only templates/hub.yaml |
-    kube create --dry-run=client --validate=false -o json -f - |
-    jq -ser 'map(select(.kind == "Deployment"))[0].spec.replicas | select(type == "number") | [., 1] | min')"
   helm_cmd upgrade "$KUMONREN_RELEASE" "$chart" --reset-values --values "$KUMONREN_VALUES" \
-    --set hub.replicas="$replicas" --wait --timeout 10m >/dev/null
+    --wait --timeout 10m >/dev/null
 }
