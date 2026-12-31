@@ -52,7 +52,7 @@ fn target(
             True, _ -> Error(NotATunnel(unreadable))
             False, Ok(443) -> Ok(#(string.lowercase(host), rest))
             False, Ok(_) -> Ok(#(string.lowercase(host) <> ":" <> port, rest))
-            False, Error(Nil) -> Error(NotATunnel(named(host)))
+            False, Error(NoPort) -> Error(NotATunnel(named(host)))
           }
         _ -> Error(NotATunnel(unreadable))
       }
@@ -73,12 +73,19 @@ fn target(
   }
 }
 
+type NoPort {
+  NoPort
+}
+
 /// A port written in the one way that the rules of hosts take.
-fn port_of(text: String) -> Result(Int, Nil) {
-  use number <- result.try(int.parse(text))
-  case number > 0 && number < 65_536 && int.to_string(number) == text {
-    True -> Ok(number)
-    False -> Error(Nil)
+fn port_of(text: String) -> Result(Int, NoPort) {
+  case int.parse(text) {
+    Ok(number) if number > 0 && number < 65_536 ->
+      case int.to_string(number) == text {
+        True -> Ok(number)
+        False -> Error(NoPort)
+      }
+    Ok(_) | Error(Nil) -> Error(NoPort)
   }
 }
 
