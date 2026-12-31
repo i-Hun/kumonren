@@ -1,0 +1,15 @@
+#!/bin/sh
+# Starts the client with the Erlang of its own package.
+set -eu
+KUMONREN_PROGRAM=$(readlink -f "$0")
+root=${KUMONREN_PROGRAM%/bin/*}
+ROOTDIR=$root/erlang
+BINDIR=$ROOTDIR/erts/bin
+EMU=beam
+PROGNAME=kumonren-cli
+export KUMONREN_PROGRAM ROOTDIR BINDIR EMU PROGNAME
+# A service has no locale. Text is UTF-8 there too.
+[ -n "${LC_ALL:-}${LC_CTYPE:-}${LANG:-}" ] || export LC_CTYPE=C.UTF-8
+# Without +Q Erlang sizes its port table by the limit of open files.
+exec "$BINDIR/erlexec" +Q 65536 -boot "$ROOTDIR/releases/no_dot_erlang" \
+  -pa "$root"/app/*/ebin -eval "cli@@main:run(cli)" -noshell -extra "$@"
