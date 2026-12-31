@@ -14,6 +14,7 @@ import gleam/time/timestamp
 import hub/agent_support
 import hub/context.{type Context, Context}
 import hub/delegation_support as turns
+import hub/erase
 import hub/keyed_get_support as fixture
 import hub/send_support
 import hub/support.{type Turn}
@@ -24,6 +25,7 @@ import hub/team_board/start
 import hub/trigger_loop
 import manual_schedules
 import people
+import pog
 import sessions
 import skill_hub
 import storage
@@ -152,6 +154,75 @@ pub fn a_part_that_its_owner_runs_again_keeps_its_agent_test() -> Nil {
     assert agent_keys.allow(hub.database, key) == Ok(True)
   })
   assert ask(hub, again) == 403
+}
+
+/// Erasing what the part wrote leaves its card, which can run again.
+pub fn a_part_whose_conversation_was_erased_keeps_its_agent_test() -> Nil {
+  use hub, _, first, _ <- fixture.personal
+  turns.finish(hub, first, "Done")
+  let agent = published(hub, "company")
+  let #(title, card) = stopped_part(hub, "company/" <> agent)
+  let assert Ok(Some(executor)) =
+    delegation.part_session(hub.database, card.task_id)
+  let assert Ok(Nil) =
+    erase.conversation(
+      hub.database,
+      hub.turns,
+      executor,
+      by: audit.Installation,
+    )
+  let assert Ok(_) = run_again(hub, card)
+  withheld_at_once(hub, turns.take(hub, title), agent)
+}
+
+/// The split made the card and could not give its conversation the agent.
+pub fn a_part_that_never_got_its_agent_gets_it_from_its_owner_test() -> Nil {
+  use hub, _, first, _ <- fixture.personal
+  turns.finish(hub, first, "Done")
+  let agent = published(hub, "company")
+  let lead = support.claimed(hub, support.fresh("chat"))
+  let title = support.fresh("Part")
+  let arguments =
+    turns.arguments([turns.part(title, "company/" <> agent)], 60)
+    |> string.replace("\"parts\":", "\"background\":true,\"parts\":")
+  refuse_choice(hub, agent)
+  let _ = turns.call(hub, lead, arguments)
+  allow_choice(hub, agent)
+  let card = delegation.task_id(lead.id, "split", 0)
+  let assert Ok(found) =
+    tasks.get(hub.tasks, "person/" <> people.local_user.id, card)
+  let assert Ok(_) = run_again(hub, found)
+  withheld_at_once(hub, turns.take(hub, title), agent)
+}
+
+fn withheld_at_once(hub: Context, turn: #(Turn, String), agent: String) -> Nil {
+  assert ask(hub, turn) == 200
+  let key = agent_keys.Withheld("health", "company", agent)
+  assert agent_keys.withhold(hub.database, key) == Ok(True)
+  use <- exception.defer(fn() {
+    assert agent_keys.allow(hub.database, key) == Ok(True)
+  })
+  assert ask(hub, turn) == 403
+}
+
+/// The choice of this agent fails in the database until `allow_choice`.
+fn refuse_choice(hub: Context, agent: String) -> Nil {
+  let refuse = "refuse_" <> string.replace(agent, "-", "_")
+  run(hub, "create function skill_hub." <> refuse <> "() returns trigger
+     language plpgsql as $$ begin raise exception 'refused'; end $$")
+  run(hub, "create trigger " <> refuse <> " before insert
+     on skill_hub.chosen_agent for each row when (new.name = '" <> agent <> "')
+     execute function skill_hub." <> refuse <> "()")
+}
+
+fn allow_choice(hub: Context, agent: String) -> Nil {
+  let refuse = "refuse_" <> string.replace(agent, "-", "_")
+  run(hub, "drop function skill_hub." <> refuse <> "() cascade")
+}
+
+fn run(hub: Context, statement: String) -> Nil {
+  let assert Ok(_) = pog.query(statement) |> pog.execute(on: hub.database)
+  Nil
 }
 
 pub fn a_part_whose_agent_is_retired_is_not_run_by_another_test() -> Nil {

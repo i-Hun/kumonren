@@ -3,9 +3,12 @@
 //// work of that agent, and what is withheld from it stays withheld.
 
 import delegation
+import gleam/bool
+import gleam/dict
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import hub/context.{type Context}
 import hub/skills.{type Address}
 import hub/team_board/shared.{type Board, type Problem}
 import hub/written_agent
@@ -44,9 +47,9 @@ fn choose(
   use found <- result.try(of_part(board, task_id))
   case found {
     None -> Ok(Nil)
-    // The split chose it for the conversation of its executor.
-    Some(#(executor, _)) if executor == conversation -> Ok(Nil)
-    Some(#(_, address)) -> {
+    Some(#(executor, address)) -> {
+      use chosen <- result.try(by_the_split(context, executor, conversation))
+      use <- bool.guard(chosen, Ok(Nil))
       let team = case board.owner {
         Some(_) -> None
         None -> Some("team/" <> board.team)
@@ -72,6 +75,19 @@ fn choose(
       }
     }
   }
+}
+
+/// The split chose the agent for the conversation of its executor, except when
+/// that step failed after the card was made.
+fn by_the_split(
+  context: Context,
+  executor: String,
+  conversation: String,
+) -> Result(Bool, written_agent.Stop) {
+  use <- bool.guard(executor != conversation, Ok(False))
+  skill_hub.chosen_agents(context.database, [conversation])
+  |> result.map(dict.has_key(_, conversation))
+  |> result.map_error(written_agent.refused)
 }
 
 /// The executor of a part card with a written agent, and that agent.
