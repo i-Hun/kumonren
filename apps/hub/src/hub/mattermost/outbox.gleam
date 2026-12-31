@@ -2,6 +2,7 @@
 
 import gleam/bool
 import gleam/list
+import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import hub/context.{type Mattermost}
@@ -37,7 +38,7 @@ pub fn result_text(
           |> log.failed("the parts of a result")
         },
         fn() {
-          mattermost_notice.part_refused(bot.store, message.post_id, next.0 - 1)
+          mattermost_notice.part_refused(bot.store, message.post_id, next.0)
           |> log.failed("the parts of a result")
         },
       ),
@@ -61,6 +62,10 @@ pub fn card(
   text: String,
   buttons: List(mattermost.Attachment),
 ) -> Result(Nil, log.Postponed) {
+  let shown = case message.card {
+    Some(card) -> card.approval_id
+    None -> ""
+  }
   use Nil <- result.try(
     send(
       bot,
@@ -68,11 +73,17 @@ pub fn card(
       text,
       buttons,
       fn() {
-        mattermost_notice.sending_card(bot.store, message.post_id, id, digest)
+        mattermost_notice.sending_card(
+          bot.store,
+          message.post_id,
+          shown,
+          id,
+          digest,
+        )
         |> log.failed("a card")
       },
       fn() {
-        mattermost_notice.card_refused(bot.store, message.post_id)
+        mattermost_notice.card_refused(bot.store, message.post_id, id)
         |> log.failed("a card")
       },
     ),
@@ -82,7 +93,8 @@ pub fn card(
 }
 
 /// Sends one message. A direct chat gets it again after any failure. A shared
-/// thread gets it at most once: `intend` is kept before the send, `withdraw`
+/// thread gets it at most once: `intend` is kept before the send, and stops it
+/// when another hub was first; `withdraw`
 /// drops it when the chat surely did not take the message, and without that
 /// certainty the message counts as sent.
 fn send(
@@ -90,14 +102,15 @@ fn send(
   message: Message,
   text: String,
   buttons: List(mattermost.Attachment),
-  intend: fn() -> Result(Nil, log.Postponed),
+  intend: fn() -> Result(Bool, log.Postponed),
   withdraw: fn() -> Result(Nil, log.Postponed),
 ) -> Result(Nil, log.Postponed) {
   let shared = in_shared_thread(bot.api.surface, message.channel_id)
-  use Nil <- result.try(case shared {
+  use won <- result.try(case shared {
     True -> intend()
-    False -> Ok(Nil)
+    False -> Ok(True)
   })
+  use <- bool.guard(!won, Error(log.Waiting))
   case bot.api.send(message.channel_id, text, buttons) {
     Ok(Nil) -> Ok(Nil)
     Error(failure) -> {

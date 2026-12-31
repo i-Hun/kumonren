@@ -263,6 +263,63 @@ pub fn a_direct_chat_gets_a_lost_card_again_test() -> Nil {
   assert pass(chat, ok) == [card]
 }
 
+/// The lease of the first hub runs out in its first send, and another one runs.
+fn two_hubs_send_each_part_once(surface: mattermost.Surface) -> Nil {
+  use chat <- in_thread(surface)
+  long(chat)
+  let other = context(chat, [], ok)
+  let slow =
+    context(chat, [], fn(text) {
+      case string.contains(text, string.repeat("a", 100)) {
+        True -> {
+          process.sleep(10)
+          poller.pass(other)
+        }
+        False -> Nil
+      }
+      Ok(Nil)
+    })
+  let assert [bot] = slow.chats
+  poller.pass_as(slow, bot, "slow", lease_ms: 1)
+  assert letters(mattermost_support.said(chat.hub, chat.person))
+    == ["a", "b", "c"]
+}
+
+pub fn slack_gets_each_part_once_from_two_hubs_test() -> Nil {
+  two_hubs_send_each_part_once(mattermost.on_slack)
+}
+
+pub fn telegram_gets_each_part_once_from_two_hubs_test() -> Nil {
+  two_hubs_send_each_part_once(mattermost.on_telegram)
+}
+
+/// What a hub that read the post before another one wrote to it may still do.
+pub fn a_late_hub_wins_no_intent_and_moves_nothing_back_test() -> Nil {
+  use chat <- in_thread(mattermost.on_mattermost)
+  let store = chat.hub.store
+  answered(chat, "the answer")
+  let assert Ok([message]) = mattermost.pending(store)
+  let post = message.post_id
+
+  assert mattermost_notice.sending_part(store, post, 1) == Ok(True)
+  assert mattermost_notice.sending_part(store, post, 1) == Ok(False)
+  let assert Ok(Nil) = mattermost.part_sent(store, post, 1)
+  assert mattermost_notice.sending_part(store, post, 2) == Ok(True)
+  let assert Ok(Nil) = mattermost_notice.part_refused(store, post, 1)
+  let assert Ok(Nil) = mattermost.part_sent(store, post, 0)
+  assert mattermost.sent_parts(store, post) == Ok(2)
+
+  assert mattermost_notice.sending_card(store, post, "", "one", "d") == Ok(True)
+  assert mattermost_notice.sending_card(store, post, "", "one", "d")
+    == Ok(False)
+  assert mattermost_notice.sending_card(store, post, "one", "two", "d")
+    == Ok(True)
+  let assert Ok(Nil) = mattermost.card_sent(store, post, "one", "d")
+  let assert Ok(Nil) = mattermost_notice.card_refused(store, post, "one")
+  assert mattermost_notice.sending_card(store, post, "one", "three", "d")
+    == Ok(False)
+}
+
 /// A thread of a direct message of Slack is `D...:<ts>`, and stays direct.
 pub fn a_thread_of_a_slack_direct_message_gets_a_lost_reply_again_test() -> Nil {
   use chat <- direct(mattermost.on_slack)

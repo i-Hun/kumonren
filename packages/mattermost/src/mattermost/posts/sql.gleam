@@ -174,22 +174,25 @@ select exists (
 pub fn card_refused(
   db: pog.Connection,
   post_id: String,
-  arg_2: String,
+  surface: String,
+  arg_3: String,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- The chat did not take the card.
 update mattermost.post set sending_card = null, sending_digest = null
-where post_id = $1 and surface = $2;
+where post_id = $1 and surface = $2 and sending_card = $3;
 "
   |> pog.query
   |> pog.parameter(pog.text(post_id))
-  |> pog.parameter(pog.text(arg_2))
+  |> pog.parameter(pog.text(surface))
+  |> pog.parameter(pog.text(arg_3))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
 
-/// The card that the person got last.
+/// The card that the person got last. A thread keeps its intent, so a late hub
+/// puts no older card back.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -198,21 +201,21 @@ pub fn card_sent(
   db: pog.Connection,
   post_id: String,
   arg_2: String,
-  arg_3: String,
-  arg_4: String,
+  action_digest: String,
+  surface: String,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
-  "-- The card that the person got last.
-update mattermost.post set approval_id = $2, action_digest = $3,
-  sending_card = null, sending_digest = null
-where post_id = $1 and surface = $4;
+  "-- The card that the person got last. A thread keeps its intent, so a late hub
+-- puts no older card back.
+update mattermost.post set approval_id = $2, action_digest = $3
+where post_id = $1 and surface = $4 and coalesce(sending_card, $2) = $2;
 "
   |> pog.query
   |> pog.parameter(pog.text(post_id))
   |> pog.parameter(pog.text(arg_2))
-  |> pog.parameter(pog.text(arg_3))
-  |> pog.parameter(pog.text(arg_4))
+  |> pog.parameter(pog.text(action_digest))
+  |> pog.parameter(pog.text(surface))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -443,7 +446,8 @@ do update set cursor_ms = greatest(mattermost.channel.cursor_ms, excluded.cursor
   |> pog.execute(db)
 }
 
-/// The chat did not take a message: only those before it went.
+/// The chat did not take message `$2`: only those before it went. Nothing
+/// changes once a later one is under way.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -452,18 +456,20 @@ pub fn part_refused(
   db: pog.Connection,
   post_id: String,
   arg_2: Int,
-  arg_3: String,
+  surface: String,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
-  "-- The chat did not take a message: only those before it went.
-update mattermost.post set sent_parts = $2, sending_part = 0
-where post_id = $1 and surface = $3;
+  "-- The chat did not take message `$2`: only those before it went. Nothing
+-- changes once a later one is under way.
+update mattermost.post
+set sent_parts = greatest(sent_parts, $2 - 1), sending_part = 0
+where post_id = $1 and surface = $3 and sending_part = $2;
 "
   |> pog.query
   |> pog.parameter(pog.text(post_id))
   |> pog.parameter(pog.int(arg_2))
-  |> pog.parameter(pog.text(arg_3))
+  |> pog.parameter(pog.text(surface))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -476,17 +482,18 @@ where post_id = $1 and surface = $3;
 pub fn part_sent(
   db: pog.Connection,
   post_id: String,
-  sent_parts: Int,
+  arg_2: Int,
   arg_3: String,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- The chat took this many messages of the result.
-update mattermost.post set sent_parts = $2 where post_id = $1 and surface = $3;
+update mattermost.post set sent_parts = greatest(sent_parts, $2)
+where post_id = $1 and surface = $3;
 "
   |> pog.query
   |> pog.parameter(pog.text(post_id))
-  |> pog.parameter(pog.int(sent_parts))
+  |> pog.parameter(pog.int(arg_2))
   |> pog.parameter(pog.text(arg_3))
   |> pog.returning(decoder)
   |> pog.execute(db)
@@ -603,7 +610,18 @@ select greatest(
   |> pog.execute(db)
 }
 
-/// A card is about to go into a thread.
+/// A row you get from running the `sending_card` query
+/// defined in `./src/mattermost/posts/sql/sending_card.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type SendingCardRow {
+  SendingCardRow(post_id: String)
+}
+
+/// A card is about to go into a thread. No row unless `$2` is still the card
+/// that was read with the post.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -612,25 +630,44 @@ pub fn sending_card(
   db: pog.Connection,
   post_id: String,
   arg_2: String,
+  arg_3: String,
   sending_digest: String,
-  arg_4: String,
-) -> Result(pog.Returned(Nil), pog.QueryError) {
-  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+  surface: String,
+) -> Result(pog.Returned(SendingCardRow), pog.QueryError) {
+  let decoder = {
+    use post_id <- decode.field(0, decode.string)
+    decode.success(SendingCardRow(post_id:))
+  }
 
-  "-- A card is about to go into a thread.
-update mattermost.post set sending_card = $2, sending_digest = $3
-where post_id = $1 and surface = $4;
+  "-- A card is about to go into a thread. No row unless `$2` is still the card
+-- that was read with the post.
+update mattermost.post set sending_card = $3, sending_digest = $4
+where post_id = $1 and surface = $5
+  and coalesce(sending_card, approval_id, '') = $2
+returning post_id;
 "
   |> pog.query
   |> pog.parameter(pog.text(post_id))
   |> pog.parameter(pog.text(arg_2))
+  |> pog.parameter(pog.text(arg_3))
   |> pog.parameter(pog.text(sending_digest))
-  |> pog.parameter(pog.text(arg_4))
+  |> pog.parameter(pog.text(surface))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
 
-/// A message of the result is about to go into a thread.
+/// A row you get from running the `sending_part` query
+/// defined in `./src/mattermost/posts/sql/sending_part.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type SendingPartRow {
+  SendingPartRow(post_id: String)
+}
+
+/// A message of the result is about to go into a thread. No row while another
+/// hub has it.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -639,17 +676,23 @@ pub fn sending_part(
   db: pog.Connection,
   post_id: String,
   sending_part: Int,
-  arg_3: String,
-) -> Result(pog.Returned(Nil), pog.QueryError) {
-  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+  surface: String,
+) -> Result(pog.Returned(SendingPartRow), pog.QueryError) {
+  let decoder = {
+    use post_id <- decode.field(0, decode.string)
+    decode.success(SendingPartRow(post_id:))
+  }
 
-  "-- A message of the result is about to go into a thread.
-update mattermost.post set sending_part = $2 where post_id = $1 and surface = $3;
+  "-- A message of the result is about to go into a thread. No row while another
+-- hub has it.
+update mattermost.post set sending_part = $2
+where post_id = $1 and surface = $3 and greatest(sent_parts, sending_part) < $2
+returning post_id;
 "
   |> pog.query
   |> pog.parameter(pog.text(post_id))
   |> pog.parameter(pog.int(sending_part))
-  |> pog.parameter(pog.text(arg_3))
+  |> pog.parameter(pog.text(surface))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

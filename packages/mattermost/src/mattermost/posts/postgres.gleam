@@ -199,13 +199,32 @@ pub fn part_sent(
   |> result.replace(Nil)
 }
 
+/// `False` while another hub has the message, or after it went.
 pub fn sending_part(
+  store: Store,
+  post_id: String,
+  part: Int,
+) -> Result(Bool, Failure) {
+  use returned <- result.map(
+    shared.query(
+      storage.write(store.database, sql.sending_part(
+        _,
+        post_id,
+        part,
+        store.surface,
+      )),
+    ),
+  )
+  !list.is_empty(returned.rows)
+}
+
+pub fn part_refused(
   store: Store,
   post_id: String,
   part: Int,
 ) -> Result(Nil, Failure) {
   shared.query(
-    storage.write(store.database, sql.sending_part(
+    storage.write(store.database, sql.part_refused(
       _,
       post_id,
       part,
@@ -215,43 +234,41 @@ pub fn sending_part(
   |> result.replace(Nil)
 }
 
-pub fn part_refused(
-  store: Store,
-  post_id: String,
-  gone: Int,
-) -> Result(Nil, Failure) {
-  shared.query(
-    storage.write(store.database, sql.part_refused(
-      _,
-      post_id,
-      gone,
-      store.surface,
-    )),
-  )
-  |> result.replace(Nil)
-}
-
+/// `False` when the post no longer has the card `shown`, empty for none.
 pub fn sending_card(
   store: Store,
   post_id: String,
+  shown: String,
   approval_id: String,
   action_digest: String,
-) -> Result(Nil, Failure) {
-  shared.query(
-    storage.write(store.database, sql.sending_card(
-      _,
-      post_id,
-      approval_id,
-      action_digest,
-      store.surface,
-    )),
+) -> Result(Bool, Failure) {
+  use returned <- result.map(
+    shared.query(
+      storage.write(store.database, sql.sending_card(
+        _,
+        post_id,
+        shown,
+        approval_id,
+        action_digest,
+        store.surface,
+      )),
+    ),
   )
-  |> result.replace(Nil)
+  !list.is_empty(returned.rows)
 }
 
-pub fn card_refused(store: Store, post_id: String) -> Result(Nil, Failure) {
+pub fn card_refused(
+  store: Store,
+  post_id: String,
+  approval_id: String,
+) -> Result(Nil, Failure) {
   shared.query(
-    storage.write(store.database, sql.card_refused(_, post_id, store.surface)),
+    storage.write(store.database, sql.card_refused(
+      _,
+      post_id,
+      store.surface,
+      approval_id,
+    )),
   )
   |> result.replace(Nil)
 }
