@@ -217,3 +217,14 @@ pub fn an_issuer_with_https_may_not_name_an_address_without_test() -> Nil {
   let unanswered = send("http://idp.example.com", "http://127.0.0.1:1/keys")
   assert unanswered != refused && result.is_error(unanswered)
 }
+
+pub fn an_https_issuer_sends_no_browser_to_an_address_without_test() -> Nil {
+  let to = fn(issuer, address) {
+    oidc_options.browser_address(issuer, <<address:utf8>>, fn(why) { why })
+  }
+  let secure = "https://idp.example.com/authorize"
+  let plain = "http://idp.example.com/authorize"
+  assert to("https://idp.example.com", secure) == Ok(secure)
+  assert to("https://idp.example.com", plain) == Error("insecure_endpoint")
+  assert to("http://idp.example.com", plain) == Ok(plain)
+}
