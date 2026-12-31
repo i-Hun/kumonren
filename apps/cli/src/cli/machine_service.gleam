@@ -13,7 +13,7 @@ import gleam/bool
 import gleam/erlang/process
 import gleam/io
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import shellout
@@ -137,40 +137,60 @@ fn install(url: String, directory: String) -> exit.Code {
       }
       use <- bool.lazy_guard(!safe, refused)
       use credential <- machine.redirected
-      let text = service(program, directory)
-      case write(directory, url, credential, services, text) {
-        Error(why) ->
+      let file = services <> "/" <> unit
+      let before = working(directory, file)
+      let setup =
+        Setup(url <> "\n", credential <> "\n", service(program, directory))
+      case write(directory, file, setup) {
+        Error(why) -> {
+          let _ = option.map(before, write(directory, file, _))
           machine.stop(
             "Cannot write the files of the service: "
               <> simplifile.describe_error(why),
             exit.Refused,
           )
-        Ok(Nil) -> start(directory)
+        }
+        Ok(Nil) -> start(directory, file, before)
       }
     }
   }
 }
 
+/// What an install writes, file by file.
+type Setup {
+  Setup(hub: String, credential: String, service: String)
+}
+
+/// The setup that a failed install brings back. A failed or removed one is not
+/// enabled.
+fn working(directory: String, file: String) -> Option(Setup) {
+  let read = fn(path) { simplifile.read(path) |> option.from_result }
+  use hub <- option.then(read(directory <> "/hub"))
+  use credential <- option.then(read(directory <> "/credential"))
+  use service <- option.then(read(file))
+  systemctl(["is-enabled", unit])
+  |> option.from_result
+  |> option.map(fn(_) { Setup(hub, credential, service) })
+}
+
 /// A policy that is there already stays.
 fn write(
   directory: String,
-  url: String,
-  credential: String,
-  services: String,
-  text: String,
+  file: String,
+  setup: Setup,
 ) -> Result(Nil, simplifile.FileError) {
-  use Nil <- result.try(config.keep(directory <> "/hub", url <> "\n"))
+  use Nil <- result.try(config.keep(directory <> "/hub", setup.hub))
   use Nil <- result.try(simplifile.set_permissions_octal(directory, 0o700))
   use Nil <- result.try(config.keep(
     directory <> "/credential",
-    credential <> "\n",
+    setup.credential,
   ))
   use there <- result.try(simplifile.is_file(own_policy(directory)))
   use Nil <- result.try(case there {
     True -> Ok(Nil)
     False -> config.keep(own_policy(directory), machine_policy.first)
   })
-  config.keep(services <> "/" <> unit, text)
+  config.keep(file, setup.service)
 }
 
 /// Inside double quotes these characters mean something to systemd.
@@ -198,7 +218,7 @@ WantedBy=default.target
 "
 }
 
-fn start(directory: String) -> exit.Code {
+fn start(directory: String, file: String, before: Option(Setup)) -> exit.Code {
   let started = {
     use _ <- result.try(systemctl(["daemon-reload"]))
     use _ <- result.try(systemctl(["enable", unit]))
@@ -221,10 +241,9 @@ To keep it running while you are signed out: loginctl enable-linger")
       exit.Success
     }
     Error(#(_, why)) -> {
-      let now = case systemctl(["disable", "--now", unit]) {
-        Ok(_) -> "It is switched off. Its files stay in " <> directory <> "."
-        Error(_) ->
-          "It may still be on: systemctl --user disable --now " <> unit
+      let now = case option.map(before, restore(directory, file, _)) {
+        Some(Ok(_)) -> "The previous setup is back and started again."
+        Some(Error(_)) | None -> switch_off(directory)
       }
       machine.stop(
         "The service does not reach the hub. "
@@ -237,6 +256,27 @@ To keep it running while you are signed out: loginctl enable-linger")
         exit.Refused,
       )
     }
+  }
+}
+
+fn restore(
+  directory: String,
+  file: String,
+  setup: Setup,
+) -> Result(String, #(Int, String)) {
+  use _ <- result.try(systemctl(["stop", unit]))
+  use Nil <- result.try(
+    write(directory, file, setup)
+    |> result.map_error(fn(why) { #(1, simplifile.describe_error(why)) }),
+  )
+  use _ <- result.try(systemctl(["daemon-reload"]))
+  systemctl(["start", unit])
+}
+
+fn switch_off(directory: String) -> String {
+  case systemctl(["disable", "--now", unit]) {
+    Ok(_) -> "It is switched off. Its files stay in " <> directory <> "."
+    Error(_) -> "It may still be on: systemctl --user disable --now " <> unit
   }
 }
 

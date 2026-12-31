@@ -242,6 +242,58 @@ pub fn a_service_that_fails_late_is_switched_off_test() -> Nil {
   )
 }
 
+pub fn a_failed_install_brings_the_working_service_back_test() -> Nil {
+  use root <- workspace_test.project
+  let own = root <> "/.config/kumonren/machine"
+  let unit = root <> "/.config/systemd/user/kumonren-machine.service"
+  assert installs(root, ": > \"$files/connected\"", ":", "").0 == 0
+  // What an older client left. The new credential is the refused one.
+  let old = "machine_" <> string.repeat("b", 64) <> "\n"
+  let assert Ok(Nil) = fs.write(own <> "/credential", old)
+  let assert Ok(Nil) = fs.write(own <> "/hub", "https://old.example\n")
+  let assert Ok(Nil) = fs.append(unit, "# old\n")
+  let assert Ok(service) = fs.read(unit)
+  let assert Ok(Nil) = fs.delete(root <> "/calls")
+  let start = "cat \"$files/credential\" >> \"$HOME/started\""
+  let #(status, said) = installs(root, start, "false", "")
+  assert status == 1
+  assert string.contains(said, "previous")
+  assert !string.contains(said, "switched off")
+  assert fs.read(own <> "/credential") == Ok(old)
+  assert fs.read(own <> "/hub") == Ok("https://old.example\n")
+  assert fs.read(unit) == Ok(service)
+  assert fs.read(root <> "/started") == Ok(secret <> "\n" <> old)
+  let assert Ok(calls) = fs.read(root <> "/calls")
+  assert !string.contains(calls, "disable")
+  assert string.ends_with(
+    calls,
+    "\n--user stop kumonren-machine.service\n--user daemon-reload\n--user start kumonren-machine.service\n",
+  )
+}
+
+pub fn files_that_cannot_be_written_leave_the_working_ones_test() -> Nil {
+  use root <- workspace_test.project
+  let own = root <> "/.config/kumonren/machine"
+  let run = fn() { installs(root, ": > \"$files/connected\"", ":", "").0 }
+  assert run() == 0
+  let assert Ok(Nil) = fs.write(own <> "/credential", "old\n")
+  // Nothing can write a file where a directory is.
+  let assert Ok(Nil) = fs.delete(own <> "/policy")
+  let assert Ok(Nil) = fs.create_directory(own <> "/policy")
+  assert run() == 1
+  assert fs.read(own <> "/credential") == Ok("old\n")
+}
+
+pub fn a_service_that_was_off_stays_off_test() -> Nil {
+  use root <- workspace_test.project
+  // The first try leaves its files, which never worked.
+  let run = fn() { installs(root, ":", "false ;;\n  is-enabled) false", "") }
+  assert run().0 == 1
+  let #(status, said) = run()
+  assert status == 1
+  assert string.contains(said, "switched off")
+}
+
 pub fn a_relative_setting_gives_the_service_a_whole_path_test() -> Nil {
   use root <- workspace_test.project
   let assert Ok(here) = fs.current_directory()
