@@ -245,6 +245,64 @@ all="$(planned_calls '')"
   fail "an output limit reached the plan"
 echo "ok: the plan is asked with the token of the file, as a stream with instructions and no system messages"
 
+# Speech, images and video take the same way.
+for name in hear speak draw film; do
+  cat >> "$files/model-list.yaml" <<END
+  - model_name: $name
+    litellm_params: {model: openai/stub-$name, api_base: "http://provider:8080/v1", api_key: media-key}
+END
+done
+reload
+answers() { # method, path, response of the stand-in
+  admin -X POST http://127.0.0.1:8080/__admin/mappings -d '{"priority":1,
+    "request":{"method":"'"$1"'","urlPath":"'"$2"'"},"response":'"$3"'}'
+}
+answers POST /v1/audio/transcriptions '{"status":200,"jsonBody":{"text":"Heard."}}'
+answers POST /v1/audio/speech '{"status":200,"headers":{"content-type":"audio/mpeg"},"body":"SOUND"}'
+answers POST /v1/images/generations '{"status":200,"jsonBody":{"created":1,"data":[{"b64_json":"UElDVFVSRQ=="}]}}'
+video='"id":"video_1","object":"video","created_at":1,"model":"stub-film","seconds":"4","size":"720x1280"'
+answers POST /v1/videos '{"status":200,"jsonBody":{'"$video"',"status":"queued"}}'
+answers GET /v1/videos/video_1 '{"status":200,"jsonBody":{'"$video"',"status":"completed"}}'
+answers GET /v1/videos/video_1/content '{"status":200,"headers":{"content-type":"video/mp4"},"body":"MOVIE"}'
+media() { # path, further options of wget
+  path="$1"
+  shift
+  docker compose exec -T hub wget -q -O - --header "authorization: Bearer $KUMONREN_MODEL_KEY" "$@" \
+    "http://model-gateway:4000/v1/$path"
+}
+json='content-type: application/json'
+form="$(printf -- '--part\r\nContent-Disposition: form-data; name="model"\r\n\r\nhear\r\n--part\r\nContent-Disposition: form-data; name="file"; filename="a.wav"\r\nContent-Type: audio/wav\r\n\r\nRECORDING\r\n--part--\r\n')"
+case "$(media audio/transcriptions --header 'content-type: multipart/form-data; boundary=part' --post-data "$form")" in
+  *Heard.*) ;;
+  *) fail "no transcription through the gateway" ;;
+esac
+[ "$(docker compose exec -T provider curl -fsS -X POST http://127.0.0.1:8080/__admin/requests/count \
+  -d '{"method":"POST","urlPath":"/v1/audio/transcriptions","bodyPatterns":[{"contains":"RECORDING"}]}' |
+  sed -n 's/.*"count"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p')" -eq 1 ] ||
+  fail "the recording did not reach the provider"
+[ "$(media audio/speech --header "$json" --post-data '{"model":"speak","input":"Hi","voice":"alloy"}')" = SOUND ] ||
+  fail "no speech through the gateway"
+case "$(media images/generations --header "$json" --post-data '{"model":"draw","prompt":"A cat"}')" in
+  *UElDVFVSRQ==*) ;;
+  *) fail "no image through the gateway" ;;
+esac
+created="$(media videos --header "$json" --post-data '{"model":"film","prompt":"A cat"}')"
+id="$(printf '%s' "$created" | sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\(video_[^"]*\)".*/\1/p')"
+[ -n "$id" ] || fail "no video was created through the gateway: $created"
+case "$(media "videos/$id")" in
+  *completed*) ;;
+  *) fail "no status of the video through the gateway" ;;
+esac
+[ "$(media "videos/$id/content")" = MOVIE ] || fail "no content of the video through the gateway"
+for path in videos models images/generations "videos/$id/remix" videos/video_1%2Fremix; do
+  status="$(media "$path" -S 2>&1 || true)"
+  case "$status" in
+    *' 404 '*) ;;
+    *) fail "the gateway passes GET $path: $status" ;;
+  esac
+done
+echo "ok: speech, images and video pass the gateway, and nothing beside them"
+
 # The hub reaches nothing of LiteLLM but the completions, and only through the gateway.
 status="$(docker compose exec -T hub wget -q -S -O /dev/null --header "authorization: Bearer $KUMONREN_MODEL_KEY" \
   http://model-gateway:4000/v1/models 2>&1 || true)"
