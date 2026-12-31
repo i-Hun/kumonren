@@ -22,14 +22,15 @@ umask
 # Where `set -e` is off, as in the middle of the && chain of manage.sh.
 REFUSED = """
 . "$1"
-chmod() { return 1; }
+eval "$2() { return 1; }"
 add_secrets && echo added
-cat .env
+test ! -e .env || cat .env
 """
 
 
-def run(script, work):
-    return subprocess.run(["sh", "-eu", "-c", script, "sh", ROOT / "deploy/compose/secrets.sh"],
+def run(script, work, *arguments):
+    command = ["sh", "-eu", "-c", script, "sh", ROOT / "deploy/compose/secrets.sh"]
+    return subprocess.run(command + list(arguments),
                           cwd=work, capture_output=True, text=True, timeout=60)
 
 
@@ -42,9 +43,11 @@ class ComposeSecretsTest(unittest.TestCase):
             self.assertEqual(done.stdout.split(), ["-rw-------", "-rw-------", "0000"])
 
     def test_no_secret_goes_into_a_file_that_was_not_closed(self):
-        with tempfile.TemporaryDirectory() as work:
-            done = run(REFUSED, work)
-            self.assertEqual(done.stdout, "", done.stderr)
+        for refused in ("touch", "chmod"):
+            with self.subTest(refused), tempfile.TemporaryDirectory() as work:
+                done = run(REFUSED, work, refused)
+                self.assertEqual(done.stdout, "", done.stderr)
+                self.assertEqual(done.returncode, 0, done.stderr)
 
 
 if __name__ == "__main__":
