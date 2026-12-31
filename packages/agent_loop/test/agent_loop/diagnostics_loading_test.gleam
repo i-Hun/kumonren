@@ -92,7 +92,8 @@ const names =
   "names() {
   jq -nc --arg names \"${names:-}\" 'def at($line): {start: {line: $line, character: 0}};
     [{range: at(0), severity: 1, code: \"E0425\", message: \"no such value\"} | select($names != \"\")]
-    + [{range: at(1), severity: 1, code: \"E0308\", message: \"expected i32\"}]'
+    + [{range: at(1), severity: 1, code: \"E0308\", message: \"expected i32\"},
+      {range: at(2), severity: 1, code: \"E0559\", message: \"no such field\"}]'
 }
 "
 
@@ -195,8 +196,14 @@ touch pom.xml go/go.mod go/web/package.json rust/Cargo.toml rust/web/Cargo.toml 
 /// same, so only the other errors are told.
 pub fn an_unknown_rust_name_is_told_when_the_project_is_loaded_test() -> Nil {
   use #(health, errors) <- list.each([
-    #("ok", "line 1, column 1: no such value\nline 2, column 1: expected i32"),
-    #("warning", "line 2, column 1: expected i32"),
+    #(
+      "ok",
+      "line 1, column 1: no such value\nline 2, column 1: expected i32\nline 3, column 1: no such field",
+    ),
+    #(
+      "warning",
+      "line 2, column 1: expected i32\nline 3, column 1: no such field",
+    ),
   ])
   use directory <- real_shell.in_directory
   let body =

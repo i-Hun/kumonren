@@ -245,7 +245,7 @@ printf '%s\\n%s\\n' \"$old\" \"$found\" | jq -rs --arg partial \"$partial\" '
   reduce .[0][] as $seen (.[1];
     (map(key) | index([$seen | key])) as $at | if $at == null then . else del(.[$at]) end)
   | map(select($partial == \"\" or (.code
-    | IN(\"E0282\", \"E0425\", \"E0432\", \"E0559\", \"E0599\", \"E0618\", \"unresolved-macro-call\") | not)))
+    | IN(\"E0282\", \"E0425\", \"E0432\", \"E0599\", \"E0618\", \"unresolved-macro-call\") | not)))
   | .[:20][]
   | \"line \\(.line), column \\(.column): \\(.message | gsub(\"\\\\s+\"; \" \"))\"'
 "
