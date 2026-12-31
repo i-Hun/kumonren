@@ -24,9 +24,11 @@ RUN set -eu; \
     echo "$sum  /tmp/gleam.tar.gz" | sha256sum -c -; \
     tar -xzf /tmp/gleam.tar.gz -C /usr/local/bin gleam
 
-# Splits the checkout: /dependencies gets what decides the packages from Hex, /src keeps our code.
+# Splits the checkout: /dependencies gets what decides the packages from Hex and the patched
+# ones in vendor/, /src keeps our code.
 FROM tools AS checkout
 COPY packages /src/packages
+COPY vendor /src/vendor
 ARG APP
 COPY apps/${APP} /src/apps/${APP}
 WORKDIR /src
@@ -35,6 +37,7 @@ RUN set -eu; \
     if [ -d "apps/$APP/build" ]; then mv "apps/$APP/build" "/dependencies/apps/$APP/build"; fi; \
     find apps packages \( -name gleam.toml -o -name manifest.toml \) >/tmp/manifests; \
     tar -cf - -T /tmp/manifests | tar -xf - -C /dependencies; \
+    cp -R vendor /dependencies/vendor; \
     while read -r manifest; do mkdir -p "/dependencies/${manifest%/*}/src"; done </tmp/manifests
 
 FROM tools AS build
