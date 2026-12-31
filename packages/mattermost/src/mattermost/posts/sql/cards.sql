@@ -10,7 +10,8 @@ select
   approval_id,
   action_digest
 from mattermost.post
-where mattermost_user_id = $1
+where surface = $4
+  and mattermost_user_id = $1
   and split_part(channel_id, ':', 1) = split_part($2, ':', 1)
   and approval_id is not null
   and sequence is not null

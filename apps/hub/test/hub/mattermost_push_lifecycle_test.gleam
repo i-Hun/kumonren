@@ -15,12 +15,13 @@ import mattermost
 import mattermost_rooms as rooms
 
 pub fn a_running_slack_poller_forgets_channels_the_bot_left_test() -> Nil {
-  use shared <- chat.shared
+  use shared <- chat.shared_on(mattermost.on_slack)
   use stand <- slack_stand_in.run
   let shared = allow(shared, slack_id(shared))
   let context = slack(shared, stand)
   let assert Ok(Some(_)) = rooms.open(context.database, shared.room.id)
-  let assert Ok(worker) = poller.start(context, 2000)
+  let assert [bot] = context.chats
+  let assert Ok(worker) = poller.start(context, bot, 2000)
   let gone = wait_until_absent(shared, 120)
   let released = wait_for_pass(shared.hub.store, 60)
   process.unlink(worker.pid)
@@ -30,7 +31,7 @@ pub fn a_running_slack_poller_forgets_channels_the_bot_left_test() -> Nil {
 }
 
 pub fn slack_forgets_a_mention_only_when_its_thread_is_permanently_gone_test() -> Nil {
-  use shared <- chat.shared
+  use shared <- chat.shared_on(mattermost.on_slack)
   let time = int.to_string(pushed.future())
   let missing = time <> ".000001"
   let retry = time <> ".000002"
@@ -65,7 +66,7 @@ pub fn slack_forgets_a_mention_only_when_its_thread_is_permanently_gone_test() -
 }
 
 pub fn slack_changes_replace_or_drop_only_waiting_mentions_test() -> Nil {
-  use shared <- chat.shared
+  use shared <- chat.shared_on(mattermost.on_slack)
   let shared = allow(shared, slack_id(shared))
   let ts = int.to_string(pushed.future()) <> ".000001"
   slack_frame(shared, [
@@ -104,7 +105,7 @@ pub fn slack_changes_replace_or_drop_only_waiting_mentions_test() -> Nil {
 }
 
 pub fn telegram_departure_purges_the_permission_mentions_and_context_test() -> Nil {
-  use shared <- chat.shared
+  use shared <- chat.shared_on(mattermost.on_telegram)
   use stand <- telegram_stand_in.run
   let id = telegram_id(shared)
   membership(stand, id, 1, "member")
@@ -132,7 +133,7 @@ pub fn telegram_departure_purges_the_permission_mentions_and_context_test() -> N
 }
 
 pub fn telegram_edit_updates_history_and_the_waiting_mention_without_opening_another_test() -> Nil {
-  use shared <- chat.shared
+  use shared <- chat.shared_on(mattermost.on_telegram)
   use stand <- telegram_stand_in.run
   let id = telegram_id(shared)
   membership(stand, id, 1, "member")
@@ -162,10 +163,14 @@ pub fn telegram_edit_updates_history_and_the_waiting_mention_without_opening_ano
 fn allow(shared: Shared, id: String) -> Shared {
   let database = shared.hub.database
   let assert Ok(current) = rooms.list(database)
-  case list.any(current, fn(room) { room.id == id }) {
+  let current = list.filter(current, fn(room) { room.surface == "slack" })
+  // Telegram has told of its group already.
+  case
+    list.any(current, fn(room) { room.id == id }) || string.starts_with(id, "-")
+  {
     True -> Nil
     False -> {
-      assert rooms.see(database, [
+      assert rooms.see(database, mattermost.on_slack, [
           rooms.Listed(id, "Shared", False),
           ..list.map(current, fn(room) {
             rooms.Listed(room.id, room.name, room.private)
@@ -196,8 +201,10 @@ fn slack(shared: Shared, stand: slack_stand_in.Stand) -> Context {
     mattermost.slack_at(shared.hub.database, api:, files: stand.url, token:)
   Context(
     ..shared.hub.context,
-    mattermost: Some(Mattermost(shared.hub.store, bot)),
-    pushed_rooms: Some(rooms.Slack(api, token)),
+    chats: [
+      Mattermost(mattermost.postgres(shared.hub.database, bot.surface), bot),
+    ],
+    pushed_rooms: [rooms.Slack(api, token)],
   )
 }
 

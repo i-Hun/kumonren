@@ -215,7 +215,7 @@ fn after_sign_in(
 ) -> Response {
   use address <- connect_run.begin(request, context)
   let done = fn() { lead(request, address) }
-  use <- bool.lazy_guard(option.is_none(context.mattermost), done)
+  use <- bool.lazy_guard(context.chats == [], done)
   ask_for_grant(request, context, person, silent: True)
   |> option.lazy_unwrap(done)
 }

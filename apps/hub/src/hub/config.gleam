@@ -77,7 +77,7 @@ pub type Config {
     send_url: Option(String),
     approval_seconds: Int,
     autonomy: Autonomy,
-    mattermost: Option(mattermost_settings.Settings),
+    chats: List(mattermost_settings.Settings),
     mcp: Option(mcp_settings.Settings),
     skill_hosts: List(#(String, skill_source.Forge)),
     airflow: airflow.Servers,
@@ -220,7 +220,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
   use first <- result.try(
     model_setting.read(get, secrets) |> result.map_error(problem),
   )
-  use mattermost <- result.try(
+  use chats <- result.try(
     mattermost_settings.read(get)
     |> result.map_error(fn(error) { Invalid(error.name) }),
   )
@@ -320,7 +320,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     send_url:,
     approval_seconds:,
     autonomy:,
-    mattermost:,
+    chats:,
     mcp:,
     airflow:,
     webhooks:,

@@ -9,11 +9,13 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import mattermost
 
-/// One chat for an installation.
+/// One chat. An installation may have one of each kind.
 pub type Settings {
-  /// The address without a trailing slash, and the token of the bot.
-  Mattermost(url: String, token: String)
+  /// The address without a trailing slash, the token of the bot and where the
+  /// server posts the press of a button: without that address no buttons.
+  Mattermost(url: String, token: String, presses: Option(String))
   /// The token of the app, which opens the websocket, and that of the bot.
   Slack(app_token: String, bot_token: String)
   /// The token that BotFather gave the bot.
@@ -40,13 +42,17 @@ pub type SettingsError {
   NotAnAddress(name: String)
   /// A token of another kind: the two of Slack look alike.
   NotSuchToken(name: String)
-  /// A second chat is set beside the first.
-  SecondChat(name: String)
 }
 
 const url_name = "KUMONREN_MATTERMOST_URL"
 
 const token_name = "KUMONREN_MATTERMOST_TOKEN"
+
+/// The address of the hub, which company sign-in needs too.
+const public_name = "KUMONREN_PUBLIC_URL"
+
+/// After it, where Mattermost posts the press of a button.
+const presses_path = "/webhooks/mattermost"
 
 const app_token_name = "KUMONREN_SLACK_APP_TOKEN"
 
@@ -72,18 +78,40 @@ const verify_name = "KUMONREN_WHATSAPP_VERIFY_TOKEN"
 
 const template_name = "KUMONREN_WHATSAPP_TEMPLATE"
 
-/// All settings of one chat or none; an empty value counts as not set, because
+/// The chats that have a token here, whole or not.
+pub fn named(get: fn(String) -> Option(String)) -> List(mattermost.Surface) {
+  [
+    #(mattermost.on_mattermost, token_name),
+    #(mattermost.on_slack, bot_token_name),
+    #(mattermost.on_telegram, telegram_name),
+    #(mattermost.on_discord, discord_name),
+    #(mattermost.on_teams, teams_app_name),
+    #(mattermost.on_whatsapp, whatsapp_token_name),
+  ]
+  |> list.filter_map(fn(chat) {
+    case get(chat.1) {
+      Some("") | None -> Error(Nil)
+      Some(_) -> Ok(chat.0)
+    }
+  })
+}
+
+/// All settings of a chat or none of them; an empty value counts as not set, because
 /// Compose passes those.
 pub fn read(
   get: fn(String) -> Option(String),
-) -> Result(Option(Settings), SettingsError) {
+) -> Result(List(Settings), SettingsError) {
   let get = fn(name) {
     case get(name) {
       Some("") | None -> None
       Some(value) -> Some(value)
     }
   }
-  use mattermost <- result.try(read_mattermost(get(url_name), get(token_name)))
+  use mattermost <- result.try(read_mattermost(
+    get(url_name),
+    get(token_name),
+    get(public_name),
+  ))
   use slack <- result.try(read_slack(get(app_token_name), get(bot_token_name)))
   use telegram <- result.try(read_telegram(get(telegram_name)))
   use discord <- result.try(read_discord(get(discord_name)))
@@ -92,21 +120,8 @@ pub fn read(
     get(teams_password_name),
     get(teams_tenant_name),
   ))
-  use whatsapp <- result.try(read_whatsapp(get))
-  let found =
-    option.values([
-      option.map(mattermost, fn(chat) { #(url_name, chat) }),
-      option.map(slack, fn(chat) { #(app_token_name, chat) }),
-      option.map(telegram, fn(chat) { #(telegram_name, chat) }),
-      option.map(discord, fn(chat) { #(discord_name, chat) }),
-      option.map(teams, fn(chat) { #(teams_app_name, chat) }),
-      option.map(whatsapp, fn(chat) { #(whatsapp_token_name, chat) }),
-    ])
-  case found {
-    [] -> Ok(None)
-    [#(_, chat)] -> Ok(Some(chat))
-    [_, #(name, _), ..] -> Error(SecondChat(name))
-  }
+  use whatsapp <- result.map(read_whatsapp(get))
+  option.values([mattermost, slack, telegram, discord, teams, whatsapp])
 }
 
 /// The four that the bot needs, all or none, and approved `name:language` pairs.
@@ -150,6 +165,7 @@ fn read_whatsapp(
 fn read_mattermost(
   url: Option(String),
   token: Option(String),
+  public: Option(String),
 ) -> Result(Option(Settings), SettingsError) {
   case url, token {
     None, None -> Ok(None)
@@ -157,7 +173,9 @@ fn read_mattermost(
     Some(_), None -> Error(NotSet(token_name))
     Some(url), Some(token) -> {
       use <- bool.guard(!is_address(url), Error(NotAnAddress(url_name)))
-      Ok(Some(Mattermost(without_slash(url), token)))
+      let presses =
+        option.map(public, fn(hub) { without_slash(hub) <> presses_path })
+      Ok(Some(Mattermost(without_slash(url), token, presses)))
     }
   }
 }

@@ -3,7 +3,7 @@
 import gleam/dict
 import gleam/http
 import gleam/list
-import gleam/option.{type Option, None, Some}
+import gleam/option.{None, Some}
 import gleam/string
 import hub/api_session_support as session
 import hub/config
@@ -14,17 +14,22 @@ import mattermost
 
 fn read(
   values: List(#(String, String)),
-) -> Result(Option(settings.Settings), settings.SettingsError) {
+) -> Result(List(settings.Settings), settings.SettingsError) {
   settings.read(support.reader(dict.from_list(values)))
 }
 
 pub fn the_two_settings_come_together_or_not_at_all_test() -> Nil {
   let url = #("KUMONREN_MATTERMOST_URL", "https://chat.example/")
   let token = #("KUMONREN_MATTERMOST_TOKEN", "bot-token")
-  assert read([]) == Ok(None)
-  assert read([#(url.0, ""), #(token.0, "")]) == Ok(None)
+  assert read([]) == Ok([])
+  assert read([#(url.0, ""), #(token.0, "")]) == Ok([])
   assert read([url, token])
-    == Ok(Some(settings.Mattermost("https://chat.example", "bot-token")))
+    == Ok([settings.Mattermost("https://chat.example", "bot-token", None)])
+  // Its server can post a press only where the hub is.
+  let hub = #("KUMONREN_PUBLIC_URL", "https://hub.example/")
+  let assert Ok([settings.Mattermost(presses: Some(address), ..)]) =
+    read([url, token, hub])
+  assert address == "https://hub.example/webhooks/mattermost"
   assert read([url]) == Error(settings.NotSet("KUMONREN_MATTERMOST_TOKEN"))
   assert read([token]) == Error(settings.NotSet("KUMONREN_MATTERMOST_URL"))
   list.each(
@@ -42,6 +47,19 @@ pub fn the_two_settings_come_together_or_not_at_all_test() -> Nil {
       support.reader(dict.from_list([token, ..support.settings()])),
     )
     == Error(config.Invalid("KUMONREN_MATTERMOST_URL"))
+}
+
+pub fn several_chats_work_in_one_installation_test() -> Nil {
+  let slack = [
+    #("KUMONREN_SLACK_APP_TOKEN", "xapp-1"),
+    #("KUMONREN_SLACK_BOT_TOKEN", "xoxb-1"),
+  ]
+  let telegram = #("KUMONREN_TELEGRAM_TOKEN", "1:a")
+  assert read([telegram, ..slack])
+    == Ok([settings.Slack("xapp-1", "xoxb-1"), settings.Telegram("1:a")])
+  // One that is wrong stops the hub, whatever the other is.
+  assert read([#(telegram.0, "x"), ..slack])
+    == Error(settings.NotSuchToken(telegram.0))
 }
 
 pub fn without_mattermost_there_is_no_link_test() -> Nil {

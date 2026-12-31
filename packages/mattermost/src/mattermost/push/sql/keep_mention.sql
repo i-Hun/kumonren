@@ -4,6 +4,10 @@ insert into mattermost.pushed_mention (
   body, written_ms, telegram
 )
 select $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
-where not exists (select 1 from mattermost.post where post_id = $1)
+where not exists (
+    select 1 from mattermost.post
+    where post_id = $1
+      and surface = case when $10 then 'telegram' else 'slack' end
+  )
   and $9 >= (extract(epoch from statement_timestamp()) * 1000)::bigint - 86400000
 on conflict (request_id) do nothing;

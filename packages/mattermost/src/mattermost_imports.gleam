@@ -20,15 +20,17 @@ pub type Outcome {
   PersonHasAnother
 }
 
-/// Links the account of the chat to the person, unless either of them has
+/// Links the account of this chat to the person, unless either of them has
 /// another link or an import made this one before. The caller checks that the
 /// person may work.
 pub fn link(
   database: pog.Connection,
+  surface surface: mattermost.Surface,
   account account: String,
   person person: String,
 ) -> Result(Outcome, mattermost.Failure) {
-  use outcome <- result.map(postgres.link(database, account, person))
+  let surface = mattermost.conversation(surface)
+  use outcome <- result.map(postgres.link(database, surface, account, person))
   case outcome {
     handler.Linked -> Linked
     handler.AlreadyLinked -> AlreadyLinked

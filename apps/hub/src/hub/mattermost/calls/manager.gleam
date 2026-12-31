@@ -30,7 +30,7 @@ pub fn configured(
   chat: Option(Settings),
 ) -> Option(Config) {
   case chat {
-    Some(settings.Mattermost(url:, token:)) -> {
+    Some(settings.Mattermost(url:, token:, ..)) -> {
       use path <- option.then(get("KUMONREN_MATTERMOST_CALLS_WORKER"))
       case string.starts_with(path, "/") && !string.contains(path, "\u{0000}") {
         True -> Some(Config(path, Server(url, token)))

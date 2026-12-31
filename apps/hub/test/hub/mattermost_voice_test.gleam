@@ -70,7 +70,7 @@ fn pass(
       },
     )
   let bot = Mattermost(store: hub.store, api:)
-  poller.pass(Context(..hub.context, mattermost: Some(bot)))
+  poller.pass(Context(..hub.context, chats: [bot]))
   mattermost_support.drain(seen)
 }
 

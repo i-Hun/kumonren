@@ -2,9 +2,10 @@
 
 import gleam/int
 import gleam/list
+import gleam/option.{type Option}
 import gleam/string
 
-/// The chat of the installation.
+/// A chat of the installation.
 pub type Surface {
   Mattermost
   Slack
@@ -36,6 +37,13 @@ pub fn conversation(surface: Surface) -> String {
     Teams -> "teams"
     WhatsApp -> "whatsapp"
   }
+}
+
+/// The chat with this word, as `conversation` gives it, or none.
+pub fn named(word: String) -> Option(Surface) {
+  [Mattermost, Slack, Telegram, Discord, Teams, WhatsApp]
+  |> list.find(fn(surface) { conversation(surface) == word })
+  |> option.from_result
 }
 
 /// A warning in bold.

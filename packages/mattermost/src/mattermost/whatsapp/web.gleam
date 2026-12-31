@@ -67,6 +67,42 @@ pub fn send_text(cloud: Cloud, to: To, body: String) -> Result(Nil, Failure) {
   message(cloud, to, "text", text)
 }
 
+/// Buttons, each a label and what a press sends. A text beside them could have
+/// only 1024 characters, so the text goes before them.
+pub fn send_buttons(
+  cloud: Cloud,
+  to: To,
+  buttons: List(#(String, String)),
+) -> Result(Nil, Failure) {
+  let labels = list.map(buttons, fn(button) { button.0 })
+  let shown =
+    json.array(buttons, fn(button) {
+      json.object([
+        #("type", json.string("reply")),
+        #(
+          "reply",
+          json.object([
+            #("id", json.string(button.1)),
+            #("title", json.string(button.0)),
+          ]),
+        ),
+      ])
+    })
+  message(
+    cloud,
+    to,
+    "interactive",
+    json.object([
+      #("type", json.string("button")),
+      #(
+        "body",
+        json.object([#("text", json.string(string.join(labels, " / ")))]),
+      ),
+      #("action", json.object([#("buttons", shown)])),
+    ]),
+  )
+}
+
 pub fn send_template(
   cloud: Cloud,
   to: To,

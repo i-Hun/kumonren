@@ -1,4 +1,4 @@
--- Messages whose result was not delivered yet, the oldest first.
+-- Messages of a chat whose result was not delivered yet, the oldest first.
 select
   post_id,
   channel_id,
@@ -9,5 +9,5 @@ select
   approval_id,
   action_digest
 from mattermost.post
-where done_at is null and sequence is not null
+where surface = $1 and done_at is null and sequence is not null
 order by created_at, post_id;

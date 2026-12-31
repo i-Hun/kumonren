@@ -70,7 +70,7 @@ pub fn approved_whatsapp_templates_can_be_configured_in_both_languages_test() ->
         _ -> option.None
       }
     })
-  let assert Ok(Some(settings.WhatsApp(templates:, ..))) = configured
+  let assert Ok([settings.WhatsApp(templates:, ..)]) = configured
   let language = fn(account) {
     case account {
       "a" -> people.Russian

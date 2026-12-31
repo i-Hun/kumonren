@@ -96,3 +96,16 @@ pub fn units(text: String) -> Int {
     }
   })
 }
+
+/// Each message of a text with the buttons below it: the last one has them.
+pub fn with_buttons(
+  messages: List(message),
+  buttons: List(button),
+) -> List(#(message, List(button))) {
+  let last = list.length(messages) - 1
+  use message, index <- list.index_map(messages)
+  case index == last {
+    True -> #(message, buttons)
+    False -> #(message, [])
+  }
+}

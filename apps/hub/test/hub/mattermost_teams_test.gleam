@@ -6,7 +6,7 @@ import gleam/erlang/process
 import gleam/http
 import gleam/json.{type Json}
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{Some}
 import gleam/string
 import gleam/uri
 import hub/company_people
@@ -55,7 +55,7 @@ fn with_teams(run: fn(Teams) -> Nil) -> Nil {
   let context =
     Context(
       ..hub.context,
-      mattermost: Some(Mattermost(hub.store, api)),
+      chats: [Mattermost(mattermost.postgres(hub.database, api.surface), api)],
       teams: Some(teams_bot.intake_at(hub.database, hosts, bot)),
     )
   run(Teams(
@@ -306,9 +306,11 @@ pub fn a_confirmation_is_answered_and_stop_ends_what_runs_test() -> Nil {
     == send_support.waiting
   let assert #(200, _) = send_support.wait(teams.context, turn)
   let assert [card] = pass(teams)
-  let assert Ok(#(_, rest)) = string.split_once(card, "`approve ")
-  let assert Ok(#(code, _)) = string.split_once(rest, "`")
-  write(teams, support.fresh("id"), "approve " <> code)
+  assert string.contains(card, "application/vnd.microsoft.card.hero")
+  // Teams sends the text of a pressed button as a message of the person.
+  let assert Ok(#(_, rest)) = string.split_once(card, "\"text\":\"approve ")
+  let assert Ok(#(value, _)) = string.split_once(rest, "\"")
+  write(teams, support.fresh("id"), "approve " <> value)
   let assert [approved] = pass(teams)
   assert string.contains(approved, "Approved.")
   write(teams, support.fresh("id"), "stop")
@@ -408,7 +410,7 @@ pub fn a_message_with_a_file_is_refused_test() -> Nil {
   assert call(teams, signed(teams), body) == 200
   assert pass(teams) == []
   let _ = mattermost_support.claim(teams.hub, text)
-  let assert Some(Mattermost(api:, ..)) = teams.context.mattermost
+  let assert [Mattermost(api:, ..)] = teams.context.chats
   let assert Error(_) = api.upload("teams-x", "a.csv", <<"1;2":utf8>>)
   Nil
 }
@@ -472,7 +474,7 @@ pub fn keys_and_tokens_are_kept_for_a_while_test() -> Nil {
   assert string.contains(token, "scope=https%3A%2F%2Fapi.botframework.com")
 }
 
-pub fn teams_takes_the_place_of_another_chat_test() -> Nil {
+pub fn the_three_settings_come_together_test() -> Nil {
   let read = fn(values) {
     settings.read(support.reader(dict.from_list(values)))
   }
@@ -480,20 +482,14 @@ pub fn teams_takes_the_place_of_another_chat_test() -> Nil {
   let password = #("KUMONREN_TEAMS_APP_PASSWORD", "secret")
   let tenant = #("KUMONREN_TEAMS_TENANT_ID", teams_stand_in.tenant)
   assert read([id, password, tenant])
-    == Ok(
-      Some(settings.Teams(
-        teams_stand_in.app_id,
-        "secret",
-        teams_stand_in.tenant,
-      )),
-    )
-  assert read([#(id.0, ""), #(password.0, ""), #(tenant.0, "")]) == Ok(None)
+    == Ok([
+      settings.Teams(teams_stand_in.app_id, "secret", teams_stand_in.tenant),
+    ])
+  assert read([#(id.0, ""), #(password.0, ""), #(tenant.0, "")]) == Ok([])
   assert read([id, password]) == Error(settings.NotSet(tenant.0))
   assert read([id, tenant]) == Error(settings.NotSet(password.0))
   assert read([password, tenant]) == Error(settings.NotSet(id.0))
   // The ids go into the address of every call for a token.
   assert read([id, password, #(tenant.0, "../x")])
     == Error(settings.NotSuchToken(tenant.0))
-  assert read([id, password, tenant, #("KUMONREN_TELEGRAM_TOKEN", "1:a")])
-    == Error(settings.SecondChat(id.0))
 }

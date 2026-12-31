@@ -302,9 +302,9 @@ pub fn no_model_answers_for_a_person_who_waits_test() -> Nil {
 pub fn the_grant_is_asked_for_only_after_the_appointment_test() -> Nil {
   use database <- support.with_database
   let api = fn(context: Context) {
-    let store = mattermost.postgres(database)
+    let store = mattermost.postgres(database, mattermost.on_mattermost)
     let http = mattermost.http("https://chat.example", "token")
-    Context(..context, mattermost: Some(Mattermost(store, http)))
+    Context(..context, chats: [Mattermost(store, http)])
   }
   let subject = api_session_support.fresh_subject()
   let door =

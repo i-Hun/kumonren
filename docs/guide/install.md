@@ -143,7 +143,7 @@ mcp:
 EOF
 ```
 
-Install the [admission policy](../../deploy/dev.example.yaml) of the sandboxes first, then the chart, then check the policy:
+Install the [admission policy](../../deploy/dev.example.yaml) of the sandboxes first, then the chart, then check the policy. For gVisor or Kata set `launcher.sandbox.runtimeClassName`:
 
 ```sh run=kubernetes
 helm template kumonren deploy/admission --namespace "$NAMESPACE" \

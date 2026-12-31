@@ -4,7 +4,7 @@ import gleam/dict
 import gleam/dynamic/decode.{type Decoder}
 import gleam/json.{type Json}
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/string
 import sandbox/domain
 import sandbox/kubernetes/manifest.{Settings}
@@ -182,4 +182,42 @@ pub fn a_named_image_and_size_replace_those_of_the_installation_test() -> Nil {
   }
   assert look(object, ["spec", "containers"], decode.list(limits))
     == [#("registry/data@sha256:1", "4", "8192Mi")]
+}
+
+fn runtime(placement: manifest.Placement) -> Option(String) {
+  let settings = Settings(..settings(), placement:)
+  let decoder =
+    decode.optionally_at(
+      ["spec", "runtimeClassName"],
+      None,
+      decode.optional(decode.string),
+    )
+  let pod = manifest.pod(settings, name(), domain.Asked(None, None))
+  let assert Ok(found) = json.parse(json.to_string(pod), decoder)
+  found
+}
+
+fn placed(runtime: String) -> String {
+  "{\"nodeSelector\":{},\"tolerations\":[],\"imagePullSecrets\":[],"
+  <> "\"imagePullPolicy\":\"Never\""
+  <> runtime
+  <> "}"
+}
+
+/// Only the class that the operator names, and the default of the cluster
+/// without one.
+pub fn a_sandbox_runs_under_the_runtime_class_of_the_operator_test() -> Nil {
+  assert runtime(manifest.defaults()) == None
+  use without <- list.each(["", ",\"runtimeClassName\":\"\""])
+  let assert Ok(none) = manifest.placement(placed(without))
+  assert runtime(none) == None
+  let assert Ok(named) =
+    manifest.placement(placed(",\"runtimeClassName\":\"gvisor\""))
+  assert runtime(named) == Some("gvisor")
+}
+
+pub fn a_text_that_names_no_runtime_class_is_refused_test() -> Nil {
+  use name <- list.each(["Gvisor", "a b", "-kata", "kata-", "a/b"])
+  assert manifest.placement(placed(",\"runtimeClassName\":\"" <> name <> "\""))
+    == Error(manifest.InvalidRuntimeClass(name))
 }

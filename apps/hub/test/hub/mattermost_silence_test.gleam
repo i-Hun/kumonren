@@ -132,7 +132,7 @@ pub fn a_message_that_waited_too_long_is_turned_away_test() -> Nil {
         process.send(hub.sent, Sent(to, text))
         Ok(Nil)
       })
-    let assert Some(bot) = hub.mattermost
+    let assert [bot] = hub.chats
     hold.decide(
       hub,
       bot,

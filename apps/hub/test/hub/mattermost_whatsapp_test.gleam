@@ -54,7 +54,7 @@ fn with_whatsapp(
   let context =
     Context(
       ..hub.context,
-      mattermost: Some(Mattermost(hub.store, api)),
+      chats: [Mattermost(mattermost.postgres(hub.database, api.surface), api)],
       whatsapp: Some(settings.Webhook(
         whatsapp_stand_in.phone_id,
         secret,
@@ -230,9 +230,14 @@ pub fn a_confirmation_is_answered_the_answer_comes_and_stop_works_test() -> Nil 
   assert send_support.send(whatsapp.context, turn, "c1", send_support.arguments)
     == send_support.waiting
   let assert #(200, _) = send_support.wait(whatsapp.context, turn)
-  let assert [card] = pass(whatsapp)
+  let assert [card, buttons] = pass(whatsapp)
   let assert Ok(#(_, rest)) = string.split_once(card, "approve ")
-  write(whatsapp, "approve " <> string.slice(rest, 0, 13))
+  let code = string.slice(rest, 0, 13)
+  // The button sends the same word with more to it.
+  let assert Ok(#(_, rest)) = string.split_once(buttons, "\"id\":\"approve ")
+  let assert Ok(#(value, _)) = string.split_once(rest, "\"")
+  assert string.starts_with(value, code <> ".")
+  write(whatsapp, "approve " <> value)
   let assert [approved] = pass(whatsapp)
   assert string.contains(approved, "Approved.")
   write(whatsapp, "stop")
@@ -330,7 +335,7 @@ pub fn a_message_that_whatsapp_did_not_deliver_is_shown_test() -> Nil {
 pub fn files_go_both_ways_test() -> Nil {
   use whatsapp <- with_whatsapp(None)
   let _ = linked(whatsapp)
-  let assert Some(Mattermost(api:, ..)) = whatsapp.context.mattermost
+  let assert [Mattermost(api:, ..)] = whatsapp.context.chats
   assert api.file("100") == Ok(Some(<<whatsapp_stand_in.file_content:utf8>>))
   assert api.file("200") == Error(mattermost.over_limit)
   let assert Error(_) = api.file("300")
@@ -355,9 +360,9 @@ pub fn whatsapp_needs_its_four_settings_and_takes_the_place_of_a_chat_test() -> 
     #("KUMONREN_WHATSAPP_VERIFY_TOKEN", "v"),
   ]
   let webhook = settings.Webhook("1555", "s", "v")
-  assert read(own) == Ok(Some(settings.WhatsApp("EAAG-x_1", webhook, [])))
+  assert read(own) == Ok([settings.WhatsApp("EAAG-x_1", webhook, [])])
   assert read([#("KUMONREN_WHATSAPP_TEMPLATE", "waiting:en_US"), ..own])
-    == Ok(Some(settings.WhatsApp("EAAG-x_1", webhook, [#("waiting", "en_US")])))
+    == Ok([settings.WhatsApp("EAAG-x_1", webhook, [#("waiting", "en_US")])])
   list.each(own, fn(one) {
     let without = list.filter(own, fn(other) { other != one })
     assert read(without) == Error(settings.NotSet(one.0))
@@ -365,6 +370,4 @@ pub fn whatsapp_needs_its_four_settings_and_takes_the_place_of_a_chat_test() -> 
   // The id goes into the address of every call.
   assert read(list.key_set(own, "KUMONREN_WHATSAPP_PHONE_ID", "1/2"))
     == Error(settings.NotSuchToken("KUMONREN_WHATSAPP_PHONE_ID"))
-  assert read([#("KUMONREN_TELEGRAM_TOKEN", "1:a"), ..own])
-    == Error(settings.SecondChat("KUMONREN_WHATSAPP_TOKEN"))
 }
