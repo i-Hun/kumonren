@@ -119,6 +119,70 @@ where lookup = $1;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `find_by_subject` query
+/// defined in `./src/directory/sql/find_by_subject.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type FindBySubjectRow {
+  FindBySubjectRow(
+    id: String,
+    user_name: String,
+    external_id: String,
+    subject: String,
+    name: String,
+    active: Bool,
+    shut: Bool,
+  )
+}
+
+/// Who of those that the directory has now signs in as this subject.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn find_by_subject(
+  db: pog.Connection,
+  subject: String,
+) -> Result(pog.Returned(FindBySubjectRow), pog.QueryError) {
+  let decoder = {
+    use id <- decode.field(0, decode.string)
+    use user_name <- decode.field(1, decode.string)
+    use external_id <- decode.field(2, decode.string)
+    use subject <- decode.field(3, decode.string)
+    use name <- decode.field(4, decode.string)
+    use active <- decode.field(5, decode.bool)
+    use shut <- decode.field(6, decode.bool)
+    decode.success(FindBySubjectRow(
+      id:,
+      user_name:,
+      external_id:,
+      subject:,
+      name:,
+      active:,
+      shut:,
+    ))
+  }
+
+  "-- Who of those that the directory has now signs in as this subject.
+select
+  id,
+  user_name,
+  coalesce(external_id, '') as external_id,
+  coalesce(subject, '') as subject,
+  name,
+  active,
+  shut
+from directory.entry
+where subject = $1 and not removed;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(subject))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `find_groups` query
 /// defined in `./src/directory/sql/find_groups.sql`.
 ///

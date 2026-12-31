@@ -297,6 +297,39 @@ pub fn set_account(
   |> result.replace(ports.AccountChanged)
 }
 
+pub fn person_id(
+  scope: database.Scope,
+  issuer: String,
+  subject: String,
+) -> Result(Option(String), StoreError) {
+  use returned <- result.map(
+    sql.find_person_id(database.connection(scope), issuer, subject)
+    |> database.query,
+  )
+  list.first(returned.rows)
+  |> option.from_result
+  |> option.map(fn(row) { row.id })
+}
+
+/// Back to waiting. A repeat writes nothing.
+pub fn set_aside(
+  scope: database.Scope,
+  person_id: String,
+  by: domain.Actor,
+) -> Result(ports.AccountChange, StoreError) {
+  use transaction <- database.together(scope)
+  use changed <- result.try(
+    sql.set_aside(transaction, person_id) |> database.found,
+  )
+  use <- bool.lazy_guard(!changed, fn() {
+    sql.read_person(transaction, person_id)
+    |> database.changed(yes: ports.AccountUnchanged, no: ports.NoSuchPerson)
+  })
+  let name = "person.set_aside"
+  database.record(transaction, actor.to_audit(by), name, person_id, audit.Done)
+  |> result.replace(ports.AccountChanged)
+}
+
 pub fn read_person(
   scope: database.Scope,
   id: String,

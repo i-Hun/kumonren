@@ -725,6 +725,43 @@ returning id, name, admitted_at is not null as admitted;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `set_aside` query
+/// defined in `./src/people/store/sql/set_aside.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type SetAsideRow {
+  SetAsideRow(id: String)
+}
+
+/// Back to waiting: sessions, grants and keys stay, and are refused while they wait.
+/// No row when they wait already, are shut out or unknown.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn set_aside(
+  db: pog.Connection,
+  id: String,
+) -> Result(pog.Returned(SetAsideRow), pog.QueryError) {
+  let decoder = {
+    use id <- decode.field(0, decode.string)
+    decode.success(SetAsideRow(id:))
+  }
+
+  "-- Back to waiting: sessions, grants and keys stay, and are refused while they wait.
+-- No row when they wait already, are shut out or unknown.
+update people.person set admitted_at = null
+where id = $1 and admitted_at is not null and disabled_at is null
+returning id;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `set_disabled` query
 /// defined in `./src/people/store/sql/set_disabled.sql`.
 ///
