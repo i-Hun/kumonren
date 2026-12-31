@@ -1,6 +1,8 @@
 # Upgrade a Compose team install
 
-A [team install](team-setup.md) runs under its own project name with its own files. The commands of [the operator guide](operator.md#upgrade) select another project and find nothing to stop, so use these after backup and `git pull`, with your project name and output directory:
+A [team install](team-setup.md) runs under its own project name with its own files. The commands of [the operator guide](operator.md#upgrade) select another project and find nothing to stop, so use these after backup and `git pull`, with your project name and output directory.
+
+`team-up.sh` starts the version that `KUMONREN_VERSION` in `compose.env` names, and neither `git pull` nor a new release bundle changes it. Set it there to the new tag first. Then have those images on the machine: preload the ones that `team-up.sh --images my-team "$HOME/kumonren-team"` lists, or add `--pull` to the last command below.
 
 ```sh
 team() {
