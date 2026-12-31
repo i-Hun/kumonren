@@ -16,6 +16,7 @@ import hub/mattermost/attachments
 import hub/mattermost/cards
 import hub/mattermost/joined
 import hub/mattermost/log
+import hub/mattermost/note_card
 import hub/mattermost/notes
 import hub/mattermost/outbox
 import hub/mattermost/recipient
@@ -211,7 +212,7 @@ fn turn_state(
   }
   let finish = fn(language, text) {
     let text = title <> text
-    finish(context, bot, message, run, turn.turn_id, language, text, still_mine)
+    finish(context, bot, message, run, turn, language, text, still_mine)
   }
   case turn.state {
     sessions.Done(answer:, private_draft:) -> {
@@ -293,7 +294,7 @@ fn finish(
   bot: Mattermost,
   message: Message,
   run: Option(run_delivery.Run),
-  turn_id: String,
+  turn: sessions.Turn,
   language: Language,
   text: String,
   still_mine: fn() -> Bool,
@@ -306,8 +307,16 @@ fn finish(
         Some(run) -> run_delivery.record(context, run, triggers.Delivered)
         None -> Ok(Nil)
       }
+      use Nil <- result.try(note_card.show(
+        context,
+        bot,
+        message,
+        turn,
+        language,
+        still_mine,
+      ))
       use _ <- result.map(done(bot, message))
-      attachments.send(context, bot, message, turn_id, language, fn() {
+      attachments.send(context, bot, message, turn.turn_id, language, fn() {
         still_theirs(context, bot, message, run) == Ok(True)
       })
     }

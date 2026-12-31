@@ -50,11 +50,30 @@ pub fn poll(
       keep(database, one.news, floor_ms:) |> result.map_error(NotKept),
     )
     use username <- result.map(case one.news {
-      update.Shared(chat, Some(message))
+      update.Shared(chat, Some(message), files)
         if message.post.written_ms >= floor_ms
-      -> shared(database, api, token, chat.id, message, username, edited: False)
+      ->
+        shared(
+          database,
+          api,
+          token,
+          chat.id,
+          message,
+          files,
+          username,
+          edited: False,
+        )
       update.SharedEdit(chat, message) if message.post.written_ms >= floor_ms ->
-        shared(database, api, token, chat.id, message, username, edited: True)
+        shared(
+          database,
+          api,
+          token,
+          chat.id,
+          message,
+          [],
+          username,
+          edited: True,
+        )
       update.Shared(..)
       | update.SharedEdit(..)
       | update.Posted(..)
@@ -78,6 +97,7 @@ fn shared(
   token: String,
   room: String,
   message: group.Message,
+  files: List(update.File),
   username: Option(String),
   edited edited: Bool,
 ) -> Result(Option(String), NotPolled) {
@@ -85,8 +105,10 @@ fn shared(
     push.is_open(database, room) |> result.map_error(NotKept),
   )
   case open {
-    False -> Ok(username)
-    True -> {
+    None -> Ok(username)
+    // Without the files a caption is not read at all.
+    Some(False) if message.captioned -> Ok(username)
+    Some(_) -> {
       use username <- result.try(case username, group.needs_username(message) {
         None, True ->
           web.username(api, token)
@@ -100,7 +122,11 @@ fn shared(
         True -> push.edit_telegram(database, room, main)
         False -> {
           let parent = option.map(message.embedded, post(_, "", None))
-          push.telegram(database, room, message.topic, main, parent)
+          let files =
+            list.map(files, fn(file) {
+              delivered.Attached(file.id, file.name, file.bytes)
+            })
+          push.telegram(database, room, message.topic, main, parent, files)
         }
       }
       |> result.map_error(NotKept)
@@ -150,7 +176,7 @@ pub fn keep(
       |> delivered.keep(database, surface.Telegram, _, settle_ms: 0)
     update.Edited(post_id:, message:) ->
       delivered.edit(database, surface.Telegram, post_id, message)
-    update.Shared(chat, _) ->
+    update.Shared(chat, ..) ->
       push.see_group(database, chat.id, chat.title, chat.private)
     update.Left(room) -> push.leave_group(database, room)
     update.SharedEdit(..) | update.Nothing -> Ok(Nil)
