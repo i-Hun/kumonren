@@ -241,7 +241,7 @@ fn upload(
   bot: Mattermost,
   message: Message,
   file: files.File,
-) -> Result(mattermost.Upload, NotUploaded) {
+) -> Result(mattermost.Attachment, NotUploaded) {
   let missing = NotUploaded(name: file.name)
   use found <- result.try(
     files.read(

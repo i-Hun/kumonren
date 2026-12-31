@@ -17,6 +17,7 @@ pub fn text(
   token: String,
   chat: String,
   message: String,
+  buttons: List(#(String, String)),
 ) -> Result(Nil, Failure) {
   case string.split(chat, ":") {
     [room, topic, parent, root, written] -> {
@@ -28,6 +29,7 @@ pub fn text(
         token,
         web.Reply(room, topic, parent),
         message,
+        buttons,
         Some(fn(sent: web.Sent, text) {
           push.telegram_reply(
             database,
@@ -56,8 +58,9 @@ pub fn text(
         token,
         web.Reply(room, topic, parent),
         message,
+        buttons,
         None,
       )
-    _ -> web.send_message(api, token, web.Direct(chat), message, None)
+    _ -> web.send_message(api, token, web.Direct(chat), message, buttons, None)
   }
 }

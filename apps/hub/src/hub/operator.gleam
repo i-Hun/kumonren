@@ -1,5 +1,4 @@
-//// What an installation operator can do from the command line without
-//// starting the serving hub. These commands use the operator's database access.
+//// What an operator does from the command line, without the serving hub.
 
 import audit
 import gleam/dict
@@ -15,11 +14,13 @@ import hub/first_administrator
 import hub/kept_objects
 import hub/maintenance
 import hub/mattermost/inbox
+import hub/mattermost/settings as mattermost_settings
 import hub/people_list
 import hub/platform_import/hermes
 import hub/platform_import/run as platform_import
 import hub/restore
 import hub/retention_setting
+import hub/setup/environment as setup_environment
 import hub/shut_out
 import hub/spend_limits
 import hub/spending
@@ -72,8 +73,7 @@ pub type Command {
   Restored(rights_file: Option(String))
   /// Takes over another platform from a file, `hub/platform_import/run`.
   Import(file: String)
-  /// Takes over what an export of Hermes holds for one person,
-  /// `hub/platform_import/hermes`.
+  /// Takes over one person from Hermes, `hub/platform_import/hermes`.
   ImportHermes(person_id: String, file: String)
   AgentDistribution(agent_distribution.Command)
   PinChange(person: String, task: String, file: String)
@@ -261,6 +261,7 @@ pub fn run(
         platform_import.Hub(
           agent: shared.agent,
           chat_overlap_ms: inbox.overlap_ms,
+          chats: mattermost_settings.named(setup_environment.in_effect(database)),
         ),
       )
       |> result.map_error(ImportFailed)
@@ -339,9 +340,8 @@ fn refused(change: String) -> fn(rights.Refusal) -> Stopped {
   }
 }
 
-/// The person is checked last: the change holds the lock that `disable` needs to
-/// take roles away, so whoever is shut out meanwhile is seen here or loses the
-/// role afterwards.
+/// The person is checked last, under the lock that `disable` takes to remove
+/// roles: who is shut out meanwhile is seen here or loses the role afterwards.
 fn join_team(
   transaction: pog.Connection,
   admin_id: String,

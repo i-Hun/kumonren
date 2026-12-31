@@ -9,6 +9,7 @@ import gleam/result
 import mattermost/delivered
 import mattermost/ports.{type Failure}
 import mattermost/rest
+import mattermost/surface
 import mattermost/teams/activity.{type Activity}
 import mattermost/teams/postgres as addresses
 import mattermost/teams/token.{type Token}
@@ -129,11 +130,12 @@ fn keep(
         })
       let kept =
         delivered.Kept(post_id:, channel_id:, user_id:, message:, files:)
-      delivered.keep(database, kept, settle_ms: 0)
+      delivered.keep(database, surface.Teams, kept, settle_ms: 0)
     }
     activity.Edited(post_id:, message:) ->
-      delivered.edit(database, post_id, message)
-    activity.Deleted(post_id:) -> delivered.drop(database, post_id)
+      delivered.edit(database, surface.Teams, post_id, message)
+    activity.Deleted(post_id:) ->
+      delivered.drop(database, surface.Teams, post_id)
     activity.Nothing -> Ok(Nil)
   }
 }

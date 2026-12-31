@@ -9,6 +9,7 @@ import mattermost/delivered
 import mattermost/ports.{type Failure}
 import mattermost/push
 import mattermost/rest
+import mattermost/surface
 import mattermost/telegram/group
 import mattermost/telegram/update
 import mattermost/telegram/web
@@ -60,6 +61,11 @@ pub fn poll(
       | update.Edited(..)
       | update.Left(_)
       | update.Nothing -> Ok(username)
+      update.Pressed(press:, ..) -> {
+        // Only the clock on the button waits for it.
+        let _ = web.answer_press(api, token, press)
+        Ok(username)
+      }
     })
     #(int.max(next, one.id + 1), username)
   })
@@ -134,13 +140,16 @@ pub fn keep(
         })
       let kept =
         delivered.Kept(post_id:, channel_id:, user_id:, message:, files:)
-      delivered.keep(database, kept, settle_ms: case parts {
+      delivered.keep(database, surface.Telegram, kept, settle_ms: case parts {
         True -> settle_ms
         False -> 0
       })
     }
+    update.Pressed(post_id:, channel_id:, user_id:, message:, ..) ->
+      delivered.Kept(post_id:, channel_id:, user_id:, message:, files: [])
+      |> delivered.keep(database, surface.Telegram, _, settle_ms: 0)
     update.Edited(post_id:, message:) ->
-      delivered.edit(database, post_id, message)
+      delivered.edit(database, surface.Telegram, post_id, message)
     update.Shared(chat, _) ->
       push.see_group(database, chat.id, chat.title, chat.private)
     update.Left(room) -> push.leave_group(database, room)

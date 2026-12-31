@@ -5,6 +5,7 @@ import gleam/string
 import mattermost
 import mattermost/database
 import mattermost/delivered
+import mattermost/surface
 import mattermost/telegram/group as shared
 import mattermost/telegram/receive
 import mattermost/telegram/text.{Entity, Message}
@@ -186,14 +187,18 @@ pub fn parts_become_one_message_that_is_read_when_it_is_whole_test() -> Nil {
   use _store, database <- database.with_store
   let channel = database.fresh()
   let first = part(channel, "g1", "two files", "a")
-  let assert Ok(Nil) = delivered.keep(database, first, settle_ms: 300)
+  let assert Ok(Nil) =
+    delivered.keep(database, surface.Telegram, first, settle_ms: 300)
   // What follows waits behind it.
   let after = delivered.Kept(channel <> "-2", channel, "1", "then", [])
-  let assert Ok(Nil) = delivered.keep(database, after, settle_ms: 0)
+  let assert Ok(Nil) =
+    delivered.keep(database, surface.Telegram, after, settle_ms: 0)
   let second = part(channel, "g1", "", "b")
-  let assert Ok(Nil) = delivered.keep(database, second, settle_ms: 300)
+  let assert Ok(Nil) =
+    delivered.keep(database, surface.Telegram, second, settle_ms: 300)
   // Delivered again.
-  let assert Ok(Nil) = delivered.keep(database, first, settle_ms: 300)
+  let assert Ok(Nil) =
+    delivered.keep(database, surface.Telegram, first, settle_ms: 300)
   assert waiting(database, channel) == []
   let assert Ok(channels) = api(database).channels()
   assert !list.any(channels, fn(one) { one.id == channel })

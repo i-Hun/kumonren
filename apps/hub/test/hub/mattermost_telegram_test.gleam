@@ -35,7 +35,9 @@ fn with_telegram(run: fn(Telegram) -> Nil) -> Nil {
       token: telegram_stand_in.token,
     )
   let context =
-    Context(..hub.context, mattermost: Some(Mattermost(hub.store, api)))
+    Context(..hub.context, chats: [
+      Mattermost(mattermost.postgres(hub.database, api.surface), api),
+    ])
   run(Telegram(hub:, stand:, context:, chat: unique()))
 }
 
@@ -112,6 +114,43 @@ fn write(telegram: Telegram, number: Int, text: String) -> Nil {
     telegram,
     message(telegram, "message", number, [#("text", json.string(text))]),
   )
+}
+
+/// Presses a button that sends this value.
+fn press(telegram: Telegram, value: String) -> Nil {
+  let id = unique()
+  let account = #("id", json.int(telegram.chat))
+  let query = [
+    #("id", json.string("77")),
+    #("from", json.object([account])),
+    #(
+      "message",
+      json.object([
+        #("chat", json.object([account, #("type", json.string("private"))])),
+      ]),
+    ),
+    #("data", json.string(value)),
+  ]
+  process.send(
+    telegram.stand.updates,
+    Written(
+      id,
+      json.object([
+        #("update_id", json.int(id)),
+        #("callback_query", json.object(query)),
+      ]),
+    ),
+  )
+  let assert Ok(Called("getUpdates", asked)) = {
+    let _ = drained(telegram)
+    let _ = poll(telegram, id)
+    process.receive(telegram.stand.seen, 0)
+  }
+  assert string.contains(asked, "callback_query")
+}
+
+fn drained(telegram: Telegram) -> List(String) {
+  called(telegram, "")
 }
 
 /// The bodies of what the bot posted in this chat since the last look.
@@ -200,9 +239,14 @@ pub fn a_confirmation_is_answered_and_stop_ends_what_runs_test() -> Nil {
     == send_support.waiting
   let assert #(200, _) = send_support.wait(telegram.context, turn)
   let assert [card] = pass(telegram)
-  let assert Ok(#(_, rest)) = string.split_once(card, "approve ")
-  let code = string.slice(rest, 0, 13)
-  write(telegram, 4, "/approve " <> code)
+  let assert Ok(#(_, rest)) =
+    string.split_once(card, "\"callback_data\":\"approve ")
+  let assert Ok(#(value, _)) = string.split_once(rest, "\"")
+  press(telegram, "approve " <> value)
+  // Telegram is told, or the button shows a clock.
+  let assert Ok(Called("answerCallbackQuery", body)) =
+    process.receive(telegram.stand.seen, 0)
+  assert body == "{\"callback_query_id\":\"77\"}"
   let assert [approved] = pass(telegram)
   assert string.contains(approved, "Approved.")
   write(telegram, 5, "stop")
@@ -263,7 +307,7 @@ pub fn a_message_changed_while_it_waits_starts_as_it_reads_now_test() -> Nil {
 
 pub fn files_go_both_ways_test() -> Nil {
   use telegram <- with_telegram
-  let assert Some(Mattermost(api:, ..)) = telegram.context.mattermost
+  let assert [Mattermost(api:, ..)] = telegram.context.chats
   assert api.file("F1") == Ok(Some(<<telegram_stand_in.file_content:utf8>>))
   assert api.file("big") == Ok(None)
   // An address that leaves the folder of the files is not asked.
@@ -330,21 +374,9 @@ pub fn telegram_takes_the_place_of_another_chat_test() -> Nil {
     settings.read(support.reader(dict.from_list(values)))
   }
   let own = #("KUMONREN_TELEGRAM_TOKEN", "123:AbC_d-e")
-  assert read([own]) == Ok(Some(settings.Telegram("123:AbC_d-e")))
-  assert read([#(own.0, "")]) == Ok(None)
+  assert read([own]) == Ok([settings.Telegram("123:AbC_d-e")])
+  assert read([#(own.0, "")]) == Ok([])
   // The token goes into the address of every call.
   use wrong <- list.each(["123", "abc:def", "123:a/b", "123:a?b", "1:2:3"])
   assert read([#(own.0, wrong)]) == Error(settings.NotSuchToken(own.0))
-  assert read([
-      own,
-      #("KUMONREN_MATTERMOST_URL", "https://chat.example"),
-      #("KUMONREN_MATTERMOST_TOKEN", "t"),
-    ])
-    == Error(settings.SecondChat(own.0))
-  assert read([
-      own,
-      #("KUMONREN_SLACK_APP_TOKEN", "xapp-1"),
-      #("KUMONREN_SLACK_BOT_TOKEN", "xoxb-1"),
-    ])
-    == Error(settings.SecondChat(own.0))
 }

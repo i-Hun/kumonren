@@ -50,10 +50,9 @@ fn with_company(codes: Subject(String), run: fn(Context) -> Nil) -> Nil {
   let context = company_people.hub_of(support.hub(database, None), provider)
   let api = mattermost.http("https://chat.example", "token")
   run(
-    Context(
-      ..context,
-      mattermost: Some(Mattermost(mattermost.postgres(database), api)),
-    ),
+    Context(..context, chats: [
+      Mattermost(mattermost.postgres(database, api.surface), api),
+    ]),
   )
 }
 
@@ -167,7 +166,7 @@ pub fn a_person_who_chose_it_may_be_asked_by_the_provider_test() -> Nil {
 
 pub fn no_grant_is_asked_for_without_a_surface_that_needs_it_test() -> Nil {
   use context <- with_company(process.new_subject())
-  let context = Context(..context, mattermost: None)
+  let context = Context(..context, chats: [])
   let response = signed_in(context)
   assert location(response) == "/app/"
   assert grant(context, cookie(response, session_cookie)) == people.Absent
@@ -229,7 +228,7 @@ pub fn an_attempt_for_a_grant_is_no_sign_in_test() -> Nil {
 
 pub fn an_attempt_to_sign_in_brings_no_grant_test() -> Nil {
   use context <- with_company(process.new_subject())
-  let context = Context(..context, mattermost: None)
+  let context = Context(..context, chats: [])
   let session = cookie(signed_in(context), session_cookie)
   let #(attempt, state) =
     get(context, "/login/company", [session])

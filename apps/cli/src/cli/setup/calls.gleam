@@ -17,7 +17,8 @@ pub type State {
     live: Bool,
     url: String,
     model: String,
-    chat: String,
+    /// The kinds of the chats that are set.
+    chats: List(String),
   )
 }
 
@@ -65,9 +66,10 @@ pub fn save_chat(
   hub: Hub,
   fields: List(#(String, String)),
 ) -> Result(Said(Int), hub.Failure) {
+  let given = list.map(fields, fn(field) { #(field.0, json.string(field.1)) })
+  // The wizard adds or changes a chat; `none` turns them all off all the same.
   let body =
-    fields
-    |> list.map(fn(field) { #(field.0, json.string(field.1)) })
+    [#("keep_others", json.bool(True)), ..given]
     |> json.object
     |> json.to_string
   asked(hub, api.SaveChat, body, stored())
@@ -155,14 +157,28 @@ fn model_body(candidate: Candidate) -> String {
   )
 }
 
-fn state() -> Decoder(State) {
+/// The settings as this hub tells them, and as a hub with one chat did.
+pub fn state() -> Decoder(State) {
   use connected <- decode.field("connected", decode.bool)
   use revision <- decode.field("revision", decode.int)
   use live <- decode.field("live", decode.bool)
   use url <- decode.subfield(["model", "url"], decode.string)
   use model <- decode.subfield(["model", "model"], decode.string)
-  use chat <- decode.subfield(["chat", "kind"], decode.string)
-  decode.success(State(connected:, revision:, live:, url:, model:, chat:))
+  use chats <- decode.then(chats())
+  decode.success(State(connected:, revision:, live:, url:, model:, chats:))
+}
+
+fn chats() -> Decoder(List(String)) {
+  let listed =
+    decode.at(["chats"], decode.list(decode.at(["kind"], decode.string)))
+  let one = {
+    use kind <- decode.subfield(["chat", "kind"], decode.string)
+    decode.success(case kind {
+      "none" -> []
+      _ -> [kind]
+    })
+  }
+  decode.one_of(listed, or: [one])
 }
 
 fn checked() -> Decoder(Said(Nil)) {

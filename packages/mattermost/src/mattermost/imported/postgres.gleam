@@ -12,12 +12,13 @@ import storage
 /// The link and the note that it was imported, or neither.
 pub fn link(
   database: pog.Connection,
+  surface: String,
   account: String,
   person: String,
 ) -> Result(Outcome, Failure) {
   use transaction <- storage.transaction(database, on_failure: shared.failure)
   use returned <- result.try(
-    shared.query(sql.links_of(transaction, account, person)),
+    shared.query(sql.links_of(transaction, account, person, surface)),
   )
   case returned.rows {
     [row] -> {
@@ -30,9 +31,9 @@ pub fn link(
       case handler.decide(account:, person:, found:) {
         handler.Linked -> {
           use _ <- result.try(
-            shared.query(sql.insert_link(transaction, account, person)),
+            shared.query(sql.insert_link(transaction, surface, account, person)),
           )
-          shared.query(sql.remember_link(transaction, account, person))
+          shared.query(sql.remember_link(transaction, surface, account, person))
           |> result.replace(handler.Linked)
         }
         handler.AlreadyLinked -> Ok(handler.AlreadyLinked)

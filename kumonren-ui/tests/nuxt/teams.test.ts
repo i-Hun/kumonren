@@ -297,7 +297,7 @@ describe('the link to Mattermost', () => {
           autonomy: 'full',
         }),
       ],
-      'GET /api/v1/mattermost': [json({ not_sent: notSent })],
+      'GET /api/v1/mattermost': [json({ not_sent: notSent, chats: [] })],
     })
     const page = await mountSuspended(MattermostPage)
     await vi.waitFor(() => expect(page.text()).toContain('within 24 hours of your last message'))

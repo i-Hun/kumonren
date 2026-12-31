@@ -28,6 +28,7 @@ const setup = {
   media_urls: ['https://api.openai.com/v1'],
   speech: { url: '', model: '', voice: '', price: 0, key_set: false },
   transcription: { url: '', model: '', voice: '', price: 0, key_set: false },
+  chats: [{ kind: 'mattermost', url: 'https://chat.example', token_set: true }],
 }
 
 it('switches a speech provider without showing or reusing the previous key', async () => {

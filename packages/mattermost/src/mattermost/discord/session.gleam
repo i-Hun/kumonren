@@ -94,7 +94,7 @@ pub fn hear(
       use _ <- result.map(
         receive.keep(database, news, floor_ms:) |> result.map_error(NotKept),
       )
-      dispatched(heard, hosts, sequence, news)
+      dispatched(heard, hosts, token, sequence, news)
     }
     protocol.Other -> Ok(heard)
   }
@@ -107,6 +107,7 @@ pub fn beat(session: Session) -> String {
 fn dispatched(
   heard: Heard,
   hosts: web.Hosts,
+  token: String,
   sequence: Int,
   news: protocol.News,
 ) -> Heard {
@@ -127,5 +128,10 @@ fn dispatched(
     | protocol.Edited(..)
     | protocol.Deleted(..)
     | protocol.Nothing -> heard
+    protocol.Pressed(post_id:, token: press, ..) -> {
+      // The press is kept. Without this Discord only shows that it failed.
+      let _ = web.answer_press(hosts, token, post_id, press)
+      heard
+    }
   }
 }

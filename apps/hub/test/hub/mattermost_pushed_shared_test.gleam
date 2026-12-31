@@ -73,7 +73,7 @@ fn seen(stand: Stand) -> List(#(String, String, String)) {
 }
 
 pub fn slack_shared_thread_checks_each_sender_and_survives_repeated_delivery_test() -> Nil {
-  use shared <- chat.shared
+  use shared <- chat.shared_on(mattermost.on_slack)
   let room =
     mattermost.Channel(
       ..shared.room,
@@ -144,8 +144,10 @@ pub fn slack_shared_thread_checks_each_sender_and_survives_repeated_delivery_tes
   let context =
     Context(
       ..shared.hub.context,
-      mattermost: Some(Mattermost(shared.hub.store, api)),
-      pushed_rooms: Some(rooms.Slack(api_url, token)),
+      chats: [
+        Mattermost(mattermost.postgres(shared.hub.database, api.surface), api),
+      ],
+      pushed_rooms: [rooms.Slack(api_url, token)],
     )
   let assert Ok(Nil) = rooms.set_sharing(db, False)
   let list = pushed.listed(shared, context)

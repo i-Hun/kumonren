@@ -11,6 +11,7 @@ import gleam/result
 import gleam/string
 import mattermost/delivered
 import mattermost/ports.{type Failure}
+import mattermost/surface
 import mattermost/whatsapp/chats
 import mattermost/whatsapp/update
 import pog
@@ -59,7 +60,7 @@ fn keep(
       let files =
         list.map(files, fn(file) { delivered.Attached(file.id, file.name, 0) })
       let kept = delivered.Kept(post_id, account, account, message, files)
-      delivered.keep(database, kept, settle_ms: 0)
+      delivered.keep(database, surface.WhatsApp, kept, settle_ms: 0)
     }
     update.Tapped(account:, phone:, written_ms:) ->
       chats.heard(database, account, phone, written_ms)

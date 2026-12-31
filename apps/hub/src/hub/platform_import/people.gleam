@@ -3,6 +3,7 @@
 
 import gleam/dict
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/platform_import/file
@@ -95,6 +96,7 @@ pub fn chat_links(
   transaction: pog.Connection,
   file: file.File,
   known: People,
+  chats: List(mattermost.Surface),
 ) -> Result(Part, Stopped) {
   use entries <- result.map(
     list.try_map(file.chat_links, fn(link) {
@@ -104,21 +106,39 @@ pub fn chat_links(
         Ok(Known(shut_out: True, ..)) ->
           Ok(entry(LeftOut("its person is shut out")))
         Ok(Known(id:, ..)) ->
-          case
-            mattermost_imports.link(
-              transaction,
-              account: link.account,
-              person: id,
-            )
-          {
-            Ok(outcome) -> Ok(entry(linked(outcome)))
-            Error(failure) ->
-              Error(Stopped("chat links: " <> string.inspect(failure)))
+          case chat_of(link.chat, chats) {
+            None -> Ok(entry(LeftOut(no_one_chat)))
+            Some(chat) ->
+              mattermost_imports.link(
+                transaction,
+                surface: chat,
+                account: link.account,
+                person: id,
+              )
+              |> result.map(fn(outcome) { entry(linked(outcome)) })
+              |> result.map_error(fn(failure) {
+                Stopped("chat links: " <> string.inspect(failure))
+              })
           }
       }
     }),
   )
   Part(entries, [])
+}
+
+const no_one_chat =
+  "it names no chat, and this installation has not exactly one: add \"chat\""
+
+/// The chat that the entry names, or else the only one of the installation.
+fn chat_of(
+  named: Option(mattermost.Surface),
+  chats: List(mattermost.Surface),
+) -> Option(mattermost.Surface) {
+  case named, chats {
+    Some(chat), _ -> Some(chat)
+    None, [only] -> Some(only)
+    None, _ -> None
+  }
 }
 
 fn linked(outcome: mattermost_imports.Outcome) -> report.Fate {
@@ -137,25 +157,37 @@ fn linked(outcome: mattermost_imports.Outcome) -> report.Fate {
 pub fn handled_posts(
   transaction: pog.Connection,
   file: file.File,
+  chats: List(mattermost.Surface),
 ) -> Result(Part, Stopped) {
-  let store = mattermost.postgres(transaction)
-  let stopped = fn(failure) {
-    Stopped("handled posts: " <> string.inspect(failure))
-  }
   use entries <- result.map(
     list.try_map(file.handled_posts, fn(post) {
       let entry = part.entry(report.HandledPosts, post.post, _)
-      use before <- result.try(
-        mattermost.is_handled(store, post.post) |> result.map_error(stopped),
-      )
-      case before {
-        True -> Ok(entry(Present))
-        False ->
-          mattermost.handled(store, post.post, post.channel, post.account)
-          |> result.replace(entry(Moved))
-          |> result.map_error(stopped)
+      case chat_of(post.chat, chats) {
+        None -> Ok(entry(LeftOut(no_one_chat)))
+        Some(chat) ->
+          handled_post(mattermost.postgres(transaction, chat), post)
+          |> result.map(entry)
       }
     }),
   )
   Part(entries, [])
+}
+
+fn handled_post(
+  store: mattermost.Store,
+  post: file.HandledPost,
+) -> Result(report.Fate, Stopped) {
+  let stopped = fn(failure) {
+    Stopped("handled posts: " <> string.inspect(failure))
+  }
+  use before <- result.try(
+    mattermost.is_handled(store, post.post) |> result.map_error(stopped),
+  )
+  case before {
+    True -> Ok(Present)
+    False ->
+      mattermost.handled(store, post.post, post.channel, post.account)
+      |> result.replace(Moved)
+      |> result.map_error(stopped)
+  }
 }

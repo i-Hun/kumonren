@@ -238,7 +238,7 @@ fn send(
             session_id,
             message,
             receipt,
-            context.mattermost != None,
+            context.chats,
           )
         },
       )

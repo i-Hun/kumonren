@@ -16,6 +16,7 @@ import hub/platform_import/file
 import hub/platform_import/part.{type Part, type Stopped, Part}
 import hub/platform_import/people
 import hub/platform_import/report.{type Report, LeftOut}
+import mattermost
 import mattermost_imports
 import pog
 import simplifile
@@ -28,6 +29,8 @@ pub type Hub {
     agent: String,
     /// How far the bot of the chat looks back behind a cursor.
     chat_overlap_ms: Int,
+    /// The chats that are set, for an entry that names none.
+    chats: List(mattermost.Surface),
   )
 }
 
@@ -133,8 +136,17 @@ fn all(
     }),
   )
   use #(known, people_part) <- result.try(people.people_of(transaction, file))
-  use links <- result.try(people.chat_links(transaction, file, known))
-  use posts <- result.try(people.handled_posts(transaction, file))
+  use links <- result.try(people.chat_links(
+    transaction,
+    file,
+    known,
+    setting.hub.chats,
+  ))
+  use posts <- result.try(people.handled_posts(
+    transaction,
+    file,
+    setting.hub.chats,
+  ))
   use conversations <- result.try(conversations.run(
     transaction,
     file,
