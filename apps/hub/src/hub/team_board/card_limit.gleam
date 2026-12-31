@@ -1,7 +1,7 @@
-//// What the limits of the team and of a card do to the card itself: a person
-//// accepts the result, as at the same level of the installation. It is looked at
-//// when the result is there, so a limit set while the card was queued or ran
-//// counts, and one that was taken away does not.
+//// What the limits of the team, of a card and of the cards that led to it do to
+//// the card itself: a person accepts the result. It is looked at when the result
+//// is there, so a limit set while the card was queued or ran counts, and one
+//// that was taken away does not.
 
 import autonomy_ceiling
 import gleam/bool
@@ -12,25 +12,59 @@ import gleam/result
 import hub/autonomy
 import hub/card_policy
 import hub/ceiling
+import hub/context.{Context}
 import hub/team_board/shared.{type Board, type Problem}
 import person_autonomy.{type Level, AskMe, Unlimited}
+import pog
+import storage
 import task_acceptance
 import task_assignments
 import tasks
 
-fn limits(board: Board) -> Result(autonomy_ceiling.Limits, Problem) {
-  autonomy_ceiling.of_board(board.context.database, shared.id(board))
-  |> result.map_error(fn(failure) { shared.Refused(tasks.failure(failure)) })
+/// Each of these cards at the limit that holds for the calls of its run.
+fn levels(
+  board: Board,
+  cards: List(String),
+) -> Result(fn(String) -> Level, tasks.Refusal) {
+  ceiling.of_results(board.context.database, shared.id(board), cards)
+  |> result.replace_error(tasks.TryAgain)
 }
 
-/// Whether the team or the card itself has a limit.
-pub fn needs_person(board: Board, task: tasks.Task) -> Result(Bool, Problem) {
-  use limits <- result.map(limits(board))
-  autonomy_ceiling.on(limits, [task.task_id]) != Unlimited
+/// The end of a card and the limits it is decided by are one transaction: a
+/// limit that is being set waits for it, or it for the limit.
+pub fn held(
+  board: Board,
+  end: fn(Board) -> Result(done, tasks.Refusal),
+) -> Result(done, tasks.Refusal) {
+  use tx <- storage.transaction(board.context.database, tasks.failure)
+  use Nil <- result.try(
+    autonomy_ceiling.hold(tx, shared.id(board))
+    |> result.map_error(tasks.failure),
+  )
+  end(within(board, tx))
+}
+
+/// The same board inside this transaction.
+pub fn within(board: Board, tx: pog.Connection) -> Board {
+  let store = task_acceptance.within(board.store, tx)
+  let context = Context(..board.context, database: tx)
+  shared.Board(..board, context:, store:)
+}
+
+/// Whether a limit holds for the card.
+pub fn needs_person(
+  board: Board,
+  task: tasks.Task,
+) -> Result(Bool, tasks.Refusal) {
+  use level <- result.map(levels(board, [task.task_id]))
+  level(task.task_id) != Unlimited
 }
 
 /// The card of the agent as it ends: under a limit a person accepts it.
-pub fn ending(board: Board, task: tasks.Task) -> Result(tasks.Task, Problem) {
+pub fn ending(
+  board: Board,
+  task: tasks.Task,
+) -> Result(tasks.Task, tasks.Refusal) {
   use <- bool.guard(!open(task), Ok(task))
   use needs <- result.try(needs_person(board, task))
   use <- bool.guard(!needs, Ok(task))
@@ -39,7 +73,6 @@ pub fn ending(board: Board, task: tasks.Task) -> Result(tasks.Task, Problem) {
     shared.id(board),
     task.task_id,
   )
-  |> shared.refusable
   |> result.replace(accepted_by_person(task))
 }
 
@@ -48,9 +81,12 @@ pub fn shown(
   board: Board,
   found: List(tasks.Task),
 ) -> Result(List(tasks.Task), Problem) {
-  use limits <- result.map(limits(board))
+  let ids =
+    list.filter(found, open) |> list.map(fn(task: tasks.Task) { task.task_id })
+  use <- bool.guard(ids == [], Ok(found))
+  use level <- result.map(levels(board, ids) |> shared.refusable)
   use task <- list.map(found)
-  case open(task) && autonomy_ceiling.on(limits, [task.task_id]) != Unlimited {
+  case open(task) && level(task.task_id) != Unlimited {
     True -> accepted_by_person(task)
     False -> task
   }
@@ -77,7 +113,9 @@ pub fn fields(board: Board, task_id: String) -> Result(Json, Problem) {
   let db = context.database
   let id = shared.id(board)
   let unread = shared.Refused(tasks.TryAgain)
-  use limits <- result.try(limits(board))
+  use limits <- result.try(
+    autonomy_ceiling.of_board(db, id) |> result.replace_error(unread),
+  )
   use resolved <- result.map(case board.owner {
     Some(owner) ->
       card_policy.of(context, db, owner, task_id)

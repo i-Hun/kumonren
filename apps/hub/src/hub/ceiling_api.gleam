@@ -197,7 +197,15 @@ fn change(
       tx,
       audit.Action(
         ..record.action(audit.Person(person.id), None, name, target, audit.Done),
-        facts: dict.from_list([#("from", word(before)), #("to", word(level))]),
+        facts: dict.from_list([
+          #("from", word(before)),
+          #("to", word(level)),
+          ..case task {
+            // The target of the team is its board.
+            None -> []
+            Some(_) -> [#("board", audit.Code(board))]
+          }
+        ]),
       ),
     )
   }

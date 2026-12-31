@@ -21,6 +21,8 @@ import hub/team_board/settle
 import hub/team_board_support.{type World, World} as board
 import person_autonomy.{type Level, ReadOnly, ReversibleOnly, Unlimited}
 import storage
+import task_assignments
+import tasks
 import wisp/simulate
 
 fn with_world(run: fn(World) -> Nil) -> Nil {
@@ -264,6 +266,31 @@ pub fn only_a_lead_changes_the_limit_of_a_team_test() -> Nil {
   assert list.all(changes, fn(one) {
     one.action.actor == audit.Person(people.lead_id)
   })
+}
+
+/// Whoever reads the log of the team sees also the limits of its cards.
+pub fn a_limit_of_a_card_is_in_the_log_of_its_board_test() -> Nil {
+  use people <- with_people
+  let People(context:, team:, member:, ..) = people
+  let id = support.fresh("card")
+  let board = "team/" <> team
+  let assert Ok(_) =
+    tasks.create(
+      tasks.postgres(context.database),
+      board_id: board,
+      task_id: id,
+      title: "Card",
+      body: "Body",
+      acceptance: task_assignments.no_review,
+      parents: [],
+      assignee: None,
+    )
+  let before = log.mark(context.database)
+  let path = "/api/v1/teams/" <> team <> "/board/" <> id <> "/autonomy"
+  assert put(context, member, path, json.string("read")) == #(204, "")
+  let assert [entry] =
+    log.targeting(log.after(context.database, before), "task/" <> id)
+  assert dict.get(entry.action.facts, "board") == Ok(audit.Code(board))
 }
 
 /// A program or an agent with the token of a person is not their browser.

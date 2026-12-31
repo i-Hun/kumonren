@@ -14,7 +14,7 @@ Under either limit, a person also accepts the result of a card.
 
 The strictest one: of the company, the team, the card, and on a personal board the [person's settings](person.md#approvals). None of them can widen another. Tools with a named approver wait for that person at every level.
 
-A card that an agent makes while it works on a limited personal card has the same limit. An agent under a limit cannot change a card that runs with more autonomy; it asks the person.
+A card that an agent makes while it works on a limited personal card has the same limit, also as a part of a project. So does a part of its work that it splits off, on a team board too. A person accepts the results of these cards as well. An agent under a limit cannot change a card that runs with more autonomy; it asks the person.
 
 The card shows each limit, the one that holds and what its agent asks about. In the API this is the `autonomy` field of the card.
 
@@ -37,4 +37,4 @@ It holds at once, after a restart too:
 - A question that was already asked still waits for its answer.
 - A card that ends under the limit waits for a person, even if it was made before. If the limit is removed first, the card ends as it would have without it.
 
-The action log records who changed a limit, from what to what, and for each call that went without a question the level that let it. A [restore](../BACKUP.md) keeps the stricter of the limits in the backup and in the rights file.
+The action log records who changed a limit, from what to what. It also records the level that let an agent go on without a question when it called a connected tool, sent a message, saved a memory, changed a schedule or ran a command on a person's computer. A [restore](../BACKUP.md) keeps the stricter of the limits in the backup and in the rights file.

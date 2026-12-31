@@ -4,7 +4,9 @@
 //// holds for the next call of work that is queued or running.
 
 import autonomy_ceiling.{type Limits}
+import delegation
 import gleam/bool
+import gleam/dict
 import gleam/list
 import gleam/option
 import gleam/result
@@ -18,6 +20,7 @@ import person_autonomy.{type Level}
 import pog
 import rights
 import storage
+import task_stuck
 import task_threads
 import wisp.{type Response}
 
@@ -59,12 +62,12 @@ pub fn of_session(
   db: pog.Connection,
   session_id: String,
 ) -> Result(Context, Unread) {
-  use #(board, root) <- result.try(place(db, session_id))
+  use board <- result.try(board_of(db, session_id))
   use limits <- limited(context, db, board)
-  use chain <- result.try(
-    conversation_rule.chain(db, board, root) |> result.replace_error(Unread),
-  )
-  along(context, db, board, limits, chain)
+  use found <- result.try(leads(db, [session_id]))
+  let sessions = [session_id, ..led(found, session_id)]
+  use cards <- result.map(cards_above(db, board, sessions))
+  narrowed(context, autonomy_ceiling.on(limits, list.flat_map(sessions, cards)))
 }
 
 /// As `of_session`, and no limit of the board changes before the transaction
@@ -74,7 +77,7 @@ pub fn held(
   transaction: pog.Connection,
   session_id: String,
 ) -> Result(Context, Unread) {
-  use #(board, _) <- result.try(place(transaction, session_id))
+  use board <- result.try(board_of(transaction, session_id))
   use Nil <- result.try(
     autonomy_ceiling.hold(transaction, board) |> result.replace_error(Unread),
   )
@@ -89,7 +92,11 @@ pub fn of_chain(
   chain: List(String),
 ) -> Result(Context, Unread) {
   use limits <- limited(context, db, board)
-  along(context, db, board, limits, chain)
+  use tasks <- result.map(
+    list.try_map(chain, task_threads.task_of(db, board, _))
+    |> result.replace_error(Unread),
+  )
+  narrowed(context, autonomy_ceiling.on(limits, option.values(tasks)))
 }
 
 /// For work on all of these cards of the board, whoever does it.
@@ -100,14 +107,99 @@ pub fn of_cards(
   tasks: List(String),
 ) -> Result(Context, Unread) {
   use limits <- limited(context, db, board)
-  Ok(narrowed(context, autonomy_ceiling.on(limits, tasks)))
+  use level <- result.map(levels(db, board, limits, tasks))
+  narrowed(
+    context,
+    list.fold(tasks, limits.board, fn(strictest, task) {
+      person_autonomy.strictest(strictest, level(task))
+    }),
+  )
 }
 
-/// The board of the conversation and the one that counts for it.
-fn place(
+/// The limit that holds for each of these cards: of the board, of the card and
+/// of the cards whose runs led to it. The level of the installation is not in
+/// it.
+pub fn of_results(
   db: pog.Connection,
-  session_id: String,
-) -> Result(#(String, String), Unread) {
+  board: String,
+  tasks: List(String),
+) -> Result(fn(String) -> Level, Unread) {
+  use limits <- result.try(
+    autonomy_ceiling.of_board(db, board) |> result.replace_error(Unread),
+  )
+  levels(db, board, limits, tasks)
+}
+
+fn levels(
+  db: pog.Connection,
+  board: String,
+  limits: Limits,
+  tasks: List(String),
+) -> Result(fn(String) -> Level, Unread) {
+  use <- bool.guard(
+    dict.is_empty(limits.tasks) || tasks == [],
+    Ok(fn(_) { limits.board }),
+  )
+  use origins <- result.try(
+    task_stuck.origins(db, board, tasks) |> result.replace_error(Unread),
+  )
+  use found <- result.try(leads(db, tasks))
+  // A card comes from a conversation or is a part that one split off.
+  let sessions = fn(task) {
+    case dict.get(origins, task) {
+      Ok(origin) -> [origin, ..led(found, task)]
+      Error(Nil) -> led(found, task)
+    }
+  }
+  use cards <- result.map(cards_above(db, board, list.flat_map(tasks, sessions)))
+  fn(task) {
+    autonomy_ceiling.on(limits, [task, ..list.flat_map(sessions(task), cards)])
+  }
+}
+
+type Leads =
+  dict.Dict(String, List(String))
+
+fn leads(db: pog.Connection, parts: List(String)) -> Result(Leads, Unread) {
+  delegation.leads(db, parts) |> result.replace_error(Unread)
+}
+
+fn led(found: Leads, part: String) -> List(String) {
+  dict.get(found, part) |> result.unwrap([])
+}
+
+/// The cards that led to each of these conversations: the one it works on, the
+/// one whose run made that card, and so on.
+fn cards_above(
+  db: pog.Connection,
+  board: String,
+  sessions: List(String),
+) -> Result(fn(String) -> List(String), Unread) {
+  use chains <- result.try(
+    conversation_rule.chains(db, board, list.unique(sessions))
+    |> result.replace_error(Unread),
+  )
+  use cards <- result.map(
+    dict.values(chains)
+    |> list.flatten
+    |> list.unique
+    |> list.try_map(fn(session) {
+      use task <- result.map(
+        task_threads.task_of(db, board, session) |> result.replace_error(Unread),
+      )
+      #(session, option.map(task, list.wrap) |> option.unwrap([]))
+    })
+    |> result.map(dict.from_list),
+  )
+  fn(session) {
+    dict.get(chains, session)
+    |> result.unwrap([])
+    |> list.flat_map(led(cards, _))
+  }
+}
+
+/// The board that counts for the conversation.
+fn board_of(db: pog.Connection, session_id: String) -> Result(String, Unread) {
   use root <- result.try(
     paying_session.of(db, session_id) |> result.replace_error(Unread),
   )
@@ -115,7 +207,7 @@ fn place(
     claimed_meter.session_right(rights.in_transaction(db), root)
     |> result.replace_error(Unread),
   )
-  #(option.unwrap(right.team, "person/" <> right.person), root)
+  option.unwrap(right.team, "person/" <> right.person)
 }
 
 fn limited(
@@ -129,20 +221,6 @@ fn limited(
   )
   use <- bool.guard(autonomy_ceiling.none(limits), Ok(context))
   next(limits)
-}
-
-fn along(
-  context: Context,
-  db: pog.Connection,
-  board: String,
-  limits: Limits,
-  chain: List(String),
-) -> Result(Context, Unread) {
-  use tasks <- result.map(
-    list.try_map(chain, task_threads.task_of(db, board, _))
-    |> result.replace_error(Unread),
-  )
-  narrowed(context, autonomy_ceiling.on(limits, option.values(tasks)))
 }
 
 /// Never wider than before.

@@ -145,25 +145,27 @@ fn approved(
   text: String,
   review: Review,
 ) -> Result(Nil, Problem) {
-  use person <- result.try(card_limit.needs_person(board, task))
-  case person {
-    True ->
-      task_acceptance.leave_to_person(
-        board.context.database,
-        shared.id(board),
-        task,
-      )
-    False ->
-      task_assignments.accept_review(
-        board.store,
-        shared.id(board),
-        task,
-        text,
-        review,
-      )
-      |> result.replace(Nil)
-  }
-  |> shared.refusable
+  shared.refusable({
+    use board <- card_limit.held(board)
+    use person <- result.try(card_limit.needs_person(board, task))
+    case person {
+      True ->
+        task_acceptance.leave_to_person(
+          board.context.database,
+          shared.id(board),
+          task,
+        )
+      False ->
+        task_assignments.accept_review(
+          board.store,
+          shared.id(board),
+          task,
+          text,
+          review,
+        )
+        |> result.replace(Nil)
+    }
+  })
 }
 
 fn submission(

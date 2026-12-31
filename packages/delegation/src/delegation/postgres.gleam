@@ -2,6 +2,7 @@
 //// squirrel from the files in `sql/`.
 
 import delegation/sql
+import gleam/dict.{type Dict}
 import gleam/list
 import gleam/option.{type Option}
 import gleam/result
@@ -91,6 +92,26 @@ pub fn part_session(
   list.first(found.rows)
   |> result.map(fn(row) { row.session_id })
   |> option.from_result
+}
+
+pub fn parts_of(
+  database: pog.Connection,
+  session_ids: List(String),
+) -> Result(List(#(String, String)), storage.Failure) {
+  sql.parts_of_leads(database, session_ids)
+  |> result.map(fn(found) {
+    list.map(found.rows, fn(row) { #(row.task_id, row.session_id) })
+  })
+  |> result.map_error(storage.failure)
+}
+
+pub fn leads(
+  database: pog.Connection,
+  parts: List(String),
+) -> Result(Dict(String, List(String)), storage.Failure) {
+  use found <- result.map(query(sql.leads(database, parts)))
+  list.group(found.rows, fn(row) { row.name })
+  |> dict.map_values(fn(_, rows) { list.map(rows, fn(row) { row.session_id }) })
 }
 
 fn query(

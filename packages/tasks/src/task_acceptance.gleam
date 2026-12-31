@@ -4,8 +4,15 @@
 import gleam/result
 import pog
 import tasks
+import tasks/persistence
 import tasks/person_accepts/sql
 import tasks/postgres as shared
+
+/// The same store inside the transaction of the caller, which reads the limits
+/// and ends the card.
+pub fn within(store: tasks.Store, transaction: pog.Connection) -> tasks.Store {
+  persistence.Database(..store, connection: transaction)
+}
 
 /// A person accepts the result of this card of the agent once it is there.
 pub fn require_person(

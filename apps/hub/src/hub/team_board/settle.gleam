@@ -207,7 +207,6 @@ pub fn finish(
   run: Run,
   stored: String,
 ) -> Result(Nil, Problem) {
-  use task <- result.try(card_limit.ending(board, task))
   let stored = answer_note.present(stored)
   let required = shared.requires_evidence(board, task)
   let text = case required || board.owner != None {
@@ -217,14 +216,16 @@ pub fn finish(
   let text = clip(text, result_limit)
   let board_id = shared.id(board)
   let task_id = task.task_id
-  let missing =
-    required
-    && {
-      task.acceptance != task_assignments.needs_review
-      || string.contains(text, "\u{0000}")
-      || !evidence.present(text)
-    }
   attempt_end.end_attempt(board, task, attempt, fn(claim_no) {
+    use board <- card_limit.held(board)
+    use task <- result.try(card_limit.ending(board, task))
+    let missing =
+      required
+      && {
+        task.acceptance != task_assignments.needs_review
+        || string.contains(text, "\u{0000}")
+        || !evidence.present(text)
+      }
     case missing {
       True ->
         tasks.block(

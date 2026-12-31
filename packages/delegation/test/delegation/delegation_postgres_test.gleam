@@ -1,10 +1,12 @@
 import delegation
 import delegation/legacy/sql
 import envoy
+import gleam/dict
 import gleam/erlang/process
 import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/string
 import pog
 import storage
 
@@ -88,6 +90,29 @@ pub fn only_an_explicit_successor_reopens_a_closed_group_test() -> Nil {
   let assert Ok([again]) = delegation.background(db, turn)
   assert again.deadline == split.deadline
   assert delegation.close_seen(db, turn, "first", again.generation) == Ok(Nil)
+}
+
+pub fn the_leads_of_a_part_go_up_to_the_first_conversation_test() -> Nil {
+  use db <- with_db
+  let turn = fresh("lead")
+  let split = added(db, turn)
+  let assert [part, _] = split.parts
+  let below = fresh("below")
+  let assert Ok(nested) =
+    delegation.add(
+      db,
+      delegation.New(..new(below, 600), lead_session_id: part.session_id),
+      parts(below, "first", 1),
+    )
+  assert delegation.close(db, turn, "first") == Ok(Nil)
+  let assert [last] = nested.parts
+  let assert Ok(found) =
+    delegation.leads(db, [part.task_id, last.session_id, "nobody"])
+  assert dict.size(found) == 2
+  assert dict.get(found, part.task_id) == Ok(["lead-" <> turn])
+  let assert Ok(above) = dict.get(found, last.session_id)
+  assert list.sort(above, string.compare)
+    == list.sort([part.session_id, "lead-" <> turn], string.compare)
 }
 
 pub fn a_consultation_keeps_its_first_question_and_deadline_test() -> Nil {
