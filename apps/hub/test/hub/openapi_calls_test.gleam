@@ -39,6 +39,7 @@ import hub/openapi_question_calls
 import hub/openapi_sandbox_calls
 import hub/openapi_setup_calls
 import hub/openapi_sign_in_calls
+import hub/openapi_sign_in_settings_calls
 import hub/openapi_skill_calls
 import hub/openapi_skill_sharing_calls
 import hub/openapi_speech_calls
@@ -320,6 +321,10 @@ fn other_operation(of: Operation) -> Nil {
       openapi_mcp_server_calls.server_operation(of)
     _, "/api/v1/model-providers" <> _ ->
       openapi_provider_calls.provider_operation(of)
+    _, "/api/v1/sign-in-settings"
+    | _, "/api/v1/sign-in-providers" <> _
+    | _, "/api/v1/directory-" <> _
+    -> openapi_sign_in_settings_calls.settings_operation(of)
     _, path -> panic as { "no calls test for " <> path }
   }
 }

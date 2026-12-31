@@ -9,10 +9,19 @@ const token = ref('')
 const asking = ref(false)
 /** The address of the emergency account: the guide names it, no page leads there. */
 const emergency = computed(() => route.value.query.signin === 'emergency')
-const company = computed(() => (session.way?.kind === 'company' ? session.way.path : undefined))
+/** A program in a terminal sent the person here to choose a provider. */
+const terminal = computed(() => route.value.query.signin === 'terminal')
+const company = computed(() => {
+  const way = session.way
+  if (way?.kind !== 'company') return undefined
+  // Without a name the hub would send the browser here again.
+  return terminal.value ? `${way.terminal_path}?provider=` : way.path
+})
+const others = computed(() => (session.way?.kind === 'company' ? (session.way.others ?? []) : []))
 
 function rememberPage() {
-  if (!failure.value && route.value.path !== '/accounts') keepReturnAddress(route.value.fullPath)
+  if (!failure.value && !terminal.value && route.value.path !== '/accounts')
+    keepReturnAddress(route.value.fullPath)
 }
 
 async function signIn() {
@@ -27,6 +36,7 @@ async function signIn() {
     <BrandMark large />
     <h1 class="text-3xl font-bold text-highlighted">{{ t('shell.signInTitle') }}</h1>
     <ErrorNote v-if="failure" :text="failure" />
+    <p v-if="terminal">{{ t('shell.terminalChoice') }}</p>
     <UButton
       v-if="company"
       :to="company"
@@ -36,6 +46,19 @@ async function signIn() {
       @click="rememberPage"
     >
       {{ t('shell.company') }}
+    </UButton>
+    <UButton
+      v-for="other in others"
+      :key="other.path"
+      :to="terminal ? other.terminal_path : other.path"
+      external
+      size="xl"
+      color="neutral"
+      variant="outline"
+      class="justify-center wrap-anywhere"
+      @click="rememberPage"
+    >
+      {{ other.label }}
     </UButton>
     <form v-if="!company || emergency" class="grid gap-4" @submit.prevent="signIn">
       <p v-if="company">{{ t('shell.emergencyHint') }}</p>

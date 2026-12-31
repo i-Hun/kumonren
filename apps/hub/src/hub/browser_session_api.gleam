@@ -5,6 +5,7 @@ import gleam/bool
 import gleam/crypto
 import gleam/dynamic/decode
 import gleam/json.{type Json}
+import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import hub/api_caller.{type Caller}
@@ -17,24 +18,41 @@ import hub/reply
 import hub/setup/api as setup_api
 import hub/setup/status as setup_status
 import hub/setup/updates
-import hub/sign_in
+import hub/sign_in_ways
 import people.{type Person}
 import rights
+import sign_in_providers.{type Stored}
 import wisp.{type Request, type Response}
 
 const target = "api"
 
 /// How a person signs in at this installation. It needs no sign-in.
 pub fn ways(_request: Request, context: Context) -> Response {
-  let fields = case context.company {
-    None -> [#("kind", json.string("token"))]
-    Some(_) -> [
-      #("kind", json.string("company")),
-      #("path", json.string(sign_in.app_path)),
-      #("terminal_path", json.string(sign_in.terminal_path)),
-    ]
+  case context.company {
+    None -> reply.ok([#("kind", json.string("token"))], 200)
+    Some(first) -> {
+      use others <- on_success(context, sign_in_ways.others(context, first))
+      let fields = [
+        #("kind", json.string("company")),
+        #("path", json.string(sign_in_ways.app_path)),
+        #("terminal_path", json.string(sign_in_ways.terminal_path)),
+      ]
+      let others = case others {
+        [] -> []
+        [_, ..] -> [#("others", json.array(others, other_way))]
+      }
+      reply.ok(list.append(fields, others), 200)
+    }
   }
-  reply.ok(fields, 200)
+}
+
+/// Another provider, with the text of its button.
+fn other_way(stored: Stored) -> Json {
+  json.object([
+    #("label", json.string(stored.label)),
+    #("path", json.string(sign_in_ways.app_path_of(stored.name))),
+    #("terminal_path", json.string(sign_in_ways.terminal_path_of(stored.name))),
+  ])
 }
 
 /// The local user signs in with their token, at the hub of a company only while

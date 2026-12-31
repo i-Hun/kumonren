@@ -3,6 +3,7 @@
 
 import api_keys
 import audit
+import directory_settings
 import gleam/dynamic/decode
 import gleam/http.{type Method, Delete, Get, Patch, Post, Put}
 import gleam/http/request.{Request}
@@ -36,9 +37,8 @@ fn with_directory(run: fn(Context, String, String) -> Nil) -> Nil {
   let admins = support.fresh("Admins")
   let scim =
     Scim(
-      token:,
+      keys: [directory_settings.digest(token)],
       issuer: "https://login.example",
-      other: option.None,
       claim: "sub",
       groups: [
         #(
@@ -184,9 +184,9 @@ pub fn the_directory_changes_its_key_without_a_refusal_test() -> Nil {
   use context, _, _ <- with_directory
   let assert Some(before) = context.scim
   let next = "directory-of-tomorrow-0123456789abcdef"
-  let both = Scim(..before, other: Some(next))
-  let swapped = Scim(..before, token: next, other: Some(token))
-  let after = Scim(..before, token: next)
+  let digest = directory_settings.digest
+  let both = Scim(..before, keys: [digest(token), digest(next)])
+  let after = Scim(..before, keys: [digest(next)])
   let ask = fn(scim, key) {
     let request =
       simulate.request(Get, "/scim/v2/Users")
@@ -195,12 +195,10 @@ pub fn the_directory_changes_its_key_without_a_refusal_test() -> Nil {
     api_session_support.answer(context, request).status
   }
   assert ask(before, next) == 401
-  list.each([both, swapped], fn(scim) {
-    assert ask(scim, token) == 200
-    assert ask(scim, next) == 200
-    assert ask(scim, support.access_token) == 401
-    assert ask(scim, "") == 401
-  })
+  assert ask(both, token) == 200
+  assert ask(both, next) == 200
+  assert ask(both, support.access_token) == 401
+  assert ask(both, "") == 401
   assert ask(after, next) == 200
   assert ask(after, token) == 401
 }

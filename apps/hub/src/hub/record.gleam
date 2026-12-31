@@ -70,7 +70,17 @@ pub fn require_token(
   target: String,
   next: fn() -> Response,
 ) -> Response {
-  case reply.has_token(request, token) {
+  require(context, reply.has_token(request, token), target, next)
+}
+
+/// Whoever came without a key that opens `target` is refused.
+pub fn require(
+  context: Context,
+  opens: Bool,
+  target: String,
+  next: fn() -> Response,
+) -> Response {
+  case opens {
     True -> next()
     False -> {
       refused(context, "token.refused", target)

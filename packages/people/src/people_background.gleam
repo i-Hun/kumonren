@@ -75,7 +75,13 @@ pub fn grant_url(
   provider.grant_url(attempt, silent) |> result.map_error(provider_refused)
 }
 
+/// Writes a grant in the supplied store.
+pub type KeepGrant =
+  fn(people.Store) -> Result(Nil, people.Refusal)
+
 /// The person, their attempt, and the state and code their browser brought back.
+/// `keeping` runs after the provider has answered and decides whether the grant
+/// is still written.
 pub fn keep_grant(
   store: people.Store,
   provider: Option(people.Provider),
@@ -83,14 +89,19 @@ pub fn keep_grant(
   attempt: people.Attempt,
   state: String,
   code: String,
+  keeping keeping: fn(KeepGrant) -> Result(Nil, people.Refusal),
 ) -> Result(Nil, people.Refusal) {
   use provider <- result.try(required_provider(provider))
-  keep_grant.handle(
-    store,
-    provider,
-    keep_grant.Command(person_id:, attempt:, state:, code:),
+  use prepared <- result.try(
+    keep_grant.prepare(
+      store,
+      provider,
+      keep_grant.Command(person_id:, attempt:, state:, code:),
+    )
+    |> result.map_error(keeping_refused),
   )
-  |> result.map_error(keeping_refused)
+  use store <- keeping
+  keep_grant.keep(store, prepared) |> result.map_error(keeping_refused)
 }
 
 /// Deletes the grant, and no sign-in asks for another one.

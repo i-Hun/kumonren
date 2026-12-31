@@ -61,6 +61,7 @@ const open = [
   #("setup/status", "settings"),
   #("shared-chats", "settings"),
   #("sign-in", "ways to sign in"),
+  #("sign-in-settings", "settings"),
   #("skill-curator/archive", "list of skills"),
   #("skill-curator/scopes", "settings"),
   #("skill-curator/settings", "settings"),

@@ -135,11 +135,12 @@ fn boards_at(
   answer
 }
 
+const nowhere = "postgres://nobody@127.0.0.1:1/none"
+
 /// It refuses soon: a real pool lets a caller wait for seconds, and these calls
 /// are many. `packages/storage` tests that wait.
 fn away_pool() -> actor.Started(pog.Connection) {
-  let url = "postgres://nobody@127.0.0.1:1/none"
-  let assert Ok(config) = storage.pool(process.new_name("broken"), url, 1)
+  let assert Ok(config) = storage.pool(process.new_name("broken"), nowhere, 1)
   let assert Ok(started) =
     config
     |> pog.queue_target(50)
@@ -165,7 +166,8 @@ fn without_tables() -> String {
 /// only the read of the stream meets the defect. The hub asks for the owner
 /// between the two, so the pool behind the journal is replaced there.
 pub fn journal_defect(context: Context, run: fn(Context) -> a) -> a {
-  let #(database, lose_tables, stop) = losing_tables("journal")
+  let #(database, lose_tables, stop) =
+    losing_tables("journal", without_tables())
   let right = fn(session_id) {
     lose_tables()
     context.conversations.right(session_id)
@@ -182,8 +184,24 @@ pub fn database_defect_later(
   context: Context,
   run: fn(Context, fn() -> Nil) -> a,
 ) -> a {
-  let #(database, lose_tables, stop) = losing_tables("later")
-  let answer = run(Context(..context, database:), lose_tables)
+  lost_later(context, without_tables(), run)
+}
+
+/// The database of the hub, which is not there once `run` calls the function.
+pub fn database_away_later(
+  context: Context,
+  run: fn(Context, fn() -> Nil) -> a,
+) -> a {
+  lost_later(context, nowhere, run)
+}
+
+fn lost_later(
+  context: Context,
+  url: String,
+  run: fn(Context, fn() -> Nil) -> a,
+) -> a {
+  let #(database, lose, stop) = losing_tables("later", url)
+  let answer = run(Context(..context, database:), lose)
   stop()
   answer
 }
@@ -191,6 +209,7 @@ pub fn database_defect_later(
 /// A pool of its own, a function that takes its tables away and one that ends it.
 fn losing_tables(
   prefix: String,
+  next: String,
 ) -> #(pog.Connection, fn() -> Nil, fn() -> Nil) {
   let assert Ok(url) = envoy.get("DATABASE_URL")
   let name = process.new_name(prefix)
@@ -198,7 +217,7 @@ fn losing_tables(
   process.unlink(pool.pid)
   let lose_tables = fn() {
     process.kill(pool.pid)
-    replace(name, without_tables(), 100)
+    replace(name, next, 100)
   }
   let stop = fn() {
     case process.named(name) {

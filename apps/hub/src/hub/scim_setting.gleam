@@ -1,6 +1,7 @@
 //// The settings of the copy of a company directory (SCIM).
 //// `hub/config` reads the environment and calls this with its reader.
 
+import directory_settings
 import gleam/bool
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -42,11 +43,9 @@ pub fn read(
   use secrets <- result.try(company.secrets(company, secrets))
   use scim <- result.map(directory(get, company, secrets))
   case company, scim {
-    Some(company), Some(scim) -> #(
-      Some(
-        company.Company(..company, door: door(company, scim), scim: Some(scim)),
-      ),
-      [scim.token, ..list.append(option.values([scim.other]), secrets)],
+    Some(company), Some(#(scim, tokens)) -> #(
+      Some(company.Company(..company, scim: Some(scim))),
+      list.append(tokens, secrets),
     )
     _, _ -> #(company, secrets)
   }
@@ -54,22 +53,20 @@ pub fn read(
 
 /// With a list of groups, somebody who signs in waits until the directory names
 /// them in one of those, whatever the admission says.
-fn door(company: Company, scim: Scim) -> people.Door {
-  case company.door {
-    people.Everybody(first_administrator:) ->
-      case scim.allowed {
-        [] -> company.door
-        [_, ..] -> people.ApprovedOnly(first_administrator:)
-      }
-    people.ApprovedOnly(..) -> company.door
+pub fn door(door: people.Door, scim: Option(Scim)) -> people.Door {
+  case option.map(scim, fn(scim) { scim.allowed }) {
+    None | Some([]) -> door
+    Some([_, ..]) ->
+      people.ApprovedOnly(first_administrator: door.first_administrator)
   }
 }
 
+/// The directory and its keys, as they are written.
 fn directory(
   get: fn(String) -> Option(String),
   company: Option(Company),
   secrets: List(String),
-) -> Result(Option(Scim), Problem) {
+) -> Result(Option(#(Scim, List(String))), Problem) {
   let get = fn(name) {
     case get(name) {
       Some("") | None -> None
@@ -105,29 +102,21 @@ fn directory(
         groups(get(groups_name) |> option.unwrap(""))
         |> result.replace_error(Invalid(groups_name)),
       )
-      Some(Scim(
-        token:,
-        other:,
-        issuer: company.settings.issuer,
-        claim:,
-        groups:,
-        allowed:,
-      ))
+      let tokens = [token, ..option.values([other])]
+      let keys = list.map(tokens, directory_settings.digest)
+      let issuer = company.settings.issuer
+      Some(#(Scim(keys:, issuer:, claim:, groups:, allowed:), tokens))
     }
   }
 }
 
-/// The key that a request has to show. While the directory changes from one key
-/// to the other it is either of the two.
-pub fn token_for(scim: Scim, request: Request) -> String {
-  case scim.other {
-    Some(other) ->
-      case reply.has_token(request, other) {
-        True -> other
-        False -> scim.token
-      }
-    None -> scim.token
-  }
+/// Whether the request comes with a key of the directory. Digests are compared,
+/// so the time tells nothing about a key.
+pub fn is_directory(scim: Scim, request: Request) -> Bool {
+  reply.bearer(request)
+  |> option.map(directory_settings.digest)
+  |> option.map(list.contains(scim.keys, _))
+  |> option.unwrap(False)
 }
 
 /// A list that names no group would shut out everybody or let everybody in:
@@ -148,7 +137,7 @@ fn allowed(setting: Option(String)) -> Result(List(String), Problem) {
 }
 
 /// A part of the setting that gives no role.
-type Unreadable {
+pub type Unreadable {
   Unreadable
 }
 
@@ -159,8 +148,20 @@ fn groups(text: String) -> Result(List(#(String, rights.Grant)), Unreadable) {
   |> list.try_map(group)
 }
 
+/// `name=scope:role`, as `group` reads it.
+pub fn group_text(group: #(String, rights.Grant)) -> String {
+  let #(name, rights.Grant(scope:, role:)) = group
+  let role = case role {
+    rights.Member -> "member"
+    rights.Lead -> "lead"
+    rights.Auditor -> "auditor"
+    rights.Operator -> "operator"
+  }
+  name <> "=" <> scope <> ":" <> role
+}
+
 /// The name of a group may hold `=`, so the last one divides.
-fn group(entry: String) -> Result(#(String, rights.Grant), Unreadable) {
+pub fn group(entry: String) -> Result(#(String, rights.Grant), Unreadable) {
   case list.reverse(string.split(entry, "=")) {
     [given, first, ..rest] -> {
       let name =
