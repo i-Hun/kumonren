@@ -23,6 +23,7 @@ pub const usage =
   <> " | limit person ID MICRO|none [day|month]"
   <> " | limit team NAME MICRO|none [day|month]"
   <> " | server ..."
+  <> " | keyed ..."
   <> " | settle REQUEST_ID MODEL INPUT_TOKENS OUTPUT_TOKENS COST_MICRO | audit [AFTER_ID]"
   <> " | sandboxes | objects | bucket | maintenance | rights-now | restored RIGHTS_FILE | restored --without-rights"
   <> " | rebuild-memory-index | import FILE | import-hermes PERSON_ID FILE"
