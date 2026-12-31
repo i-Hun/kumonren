@@ -55,6 +55,12 @@ expect_absent KUMONREN_TOKEN
 expect_absent /var/run/docker.sock
 [ ! -e "$KUMONREN_HOME/.env" ]
 [ -f "$work/release/team.yaml" ] && [ -f "$work/release/team-config.sh" ] && [ -x "$work/release/team-up.sh" ]
+# Whatever a Compose file of the release mounts from beside it is in the release.
+for file in "$work/release"/*.yaml; do
+  while read -r mounted; do
+    [ -e "$work/release/$mounted" ] || { printf 'missing %s of %s\n' "$mounted" "${file##*/}" >&2; exit 1; }
+  done < <(sed -nE 's#^[[:space:]]*- \./([^:]+):.*#\1#p' "$file")
+done
 
 # `script` gives stdin and stdout a PTY as in an installed terminal.
 export WRAPPER="$work/release/kumonren"
