@@ -106,7 +106,8 @@ fn handle(
     Ok(Nil) -> Ok(Nil)
     Error(log.StepFailed(retry: True, ..) as failure)
     | Error(log.NoAnswer as failure)
-    | Error(log.Waiting as failure) -> Error(failure)
+    | Error(log.Waiting as failure)
+    | Error(log.Elsewhere as failure) -> Error(failure)
   })
   rooms.handled(context.database, post.id) |> log.failed("a shared mention")
 }

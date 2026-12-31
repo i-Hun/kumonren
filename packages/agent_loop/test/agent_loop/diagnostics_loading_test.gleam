@@ -91,7 +91,7 @@ serve
 /// Takes no file before it is ready, and pushes what it finds: of another file,
 /// of the text before, and at last what it was asked for.
 const jdtls =
-  "case \" $* \" in *' --stdio '*) exit 2 ;; *' -data /tmp/'*) ;; *) exit 2 ;; esac
+  "case \" $* \" in *' --stdio '*) exit 2 ;; *' -data /'*'/workspace '*) ;; *) exit 2 ;; esac
 publish() { tell textDocument/publishDiagnostics \"{\\\"uri\\\":\\\"$1\\\",\\\"diagnostics\\\":$2}\"; }
 stale='[{\"range\":{\"start\":{\"line\":0,\"character\":0}},\"severity\":1,\"code\":\"9\",\"message\":\"stale\"}]'
 on_message() {
