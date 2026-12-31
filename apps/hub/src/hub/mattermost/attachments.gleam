@@ -180,7 +180,9 @@ pub fn send(
   language: Language,
   allowed: fn() -> Bool,
 ) -> Nil {
-  let missing = post_files(context, bot, message, turn_id, allowed)
+  // The answer is there already: a list that cannot be read is no files.
+  let given = of_turn(context, message, turn_id) |> result.unwrap([])
+  let missing = post_files(context, bot, message, given, allowed)
   let _ = case missing {
     [] -> Ok(Nil)
     _ -> {
@@ -208,19 +210,25 @@ pub fn send(
   Nil
 }
 
+/// The files that the agent handed over in the turn.
+pub fn of_turn(
+  context: Context,
+  message: Message,
+  turn_id: String,
+) -> Result(List(files.File), log.Postponed) {
+  files.list(context.database, session_id: message.session_id)
+  |> log.failed("the files of a session")
+  |> result.map(list.filter(_, fn(file) { file.turn_id == Some(turn_id) }))
+}
+
 /// `send` without the note: the names of the files that did not get there.
 pub fn post_files(
   context: Context,
   bot: Mattermost,
   message: Message,
-  turn_id: String,
+  given: List(files.File),
   allowed: fn() -> Bool,
 ) -> List(String) {
-  let given =
-    files.list(context.database, session_id: message.session_id)
-    |> log.failed("the files of a session")
-    |> result.unwrap([])
-    |> list.filter(fn(file) { file.turn_id == Some(turn_id) })
   list.sized_chunk(given, mattermost.post_files)
   |> list.flat_map(fn(chunk) {
     let #(ids, missing) =
