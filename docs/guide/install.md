@@ -6,7 +6,7 @@ Install from your checkout. CI runs the `run=` blocks with [guide.py](../../scri
 git clone https://github.com/i-Hun/kumonren && cd kumonren
 ```
 
-A first install answers from a stand-in model. To use a real one, see [Models](operator.md#models).
+A first install answers from a stand-in model. To use a real one, see [Models](operator.md#models) and [media](media-models.md).
 
 ## On one computer
 

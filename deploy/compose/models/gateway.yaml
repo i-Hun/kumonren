@@ -8,6 +8,27 @@ binds:
           - matches:
               - path:
                   exact: /v1/chat/completions
+              # Speech, images and video: these operations and no other.
+              - path:
+                  exact: /v1/audio/transcriptions
+                method: POST
+              - path:
+                  exact: /v1/audio/speech
+                method: POST
+              - path:
+                  exact: /v1/images/generations
+                method: POST
+              - path:
+                  exact: /v1/videos
+                method: POST
+              # A video of LiteLLM has an id of base64. No encoded slash, or
+              # other paths below /v1/videos could be named.
+              - path:
+                  regex: /v1/videos/video_(?:[A-Za-z0-9_=+-]|%2[Bb]|%3[Dd])+
+                method: GET
+              - path:
+                  regex: /v1/videos/video_(?:[A-Za-z0-9_=+-]|%2[Bb]|%3[Dd])+/content
+                method: GET
             policies:
               apiKey:
                 mode: strict
