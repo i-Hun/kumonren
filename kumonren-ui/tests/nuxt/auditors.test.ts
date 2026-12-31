@@ -13,6 +13,7 @@ const person = (id: string, name: string, administrator = false) => ({
   subject: `subject-of-${id}`,
   access: 'admitted',
   administrator,
+  operator: false,
   auditor: false,
   first_seen_at: '2026-12-24T12:00:00Z',
 })
@@ -44,7 +45,7 @@ const named = (page: VueWrapper, name: string) => page.find(`button[aria-label="
 enableAutoUnmount(afterEach)
 afterEach(() => {
   useSessionStore().$patch({ status: 'unknown', person: null, pagesOf: null })
-  useSessionStore().$patch({ administrator: false, auditor: false })
+  useSessionStore().$patch({ administrator: false, operator: false, auditor: false })
   vi.unstubAllGlobals()
 })
 

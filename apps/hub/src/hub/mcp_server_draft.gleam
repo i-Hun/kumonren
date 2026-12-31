@@ -53,7 +53,7 @@ pub fn draft(
   case decode.run(body, wanted) {
     Error(_) -> reply.problem("invalid_body", 422)
     Ok(#(url, name, header, value)) -> {
-      use mcp <- mcp_servers_api.changing(context, person)
+      use mcp <- mcp_servers_api.drafting(context, person)
       let header = string.lowercase(header)
       let key = case header, value {
         "", "" -> Ok([])
@@ -170,7 +170,7 @@ pub fn signed_in(
   person: Person,
   _values: List(String),
 ) -> Response {
-  use mcp <- mcp_servers_api.changing(context, person)
+  use mcp <- mcp_servers_api.drafting(context, person)
   let answer = case
     read(request, context, kept_cookie),
     read(request, context, code_cookie),

@@ -38,7 +38,7 @@ Keycloak, Entra ID, Okta, Google, GitLab, Dex and AD or SAML bridges work.
 
 ## People and teams
 
-Manage `/app/people` and `/app/teams`, or:
+Manage `/app/people` ([roles](emergency.md#operators-and-auditors)), `/app/teams`, or:
 
 ```sh
 hub people                          # ids, names, state

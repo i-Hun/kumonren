@@ -22,6 +22,9 @@ pub type Role {
   Lead
   /// Only in `Company`: reads what an administrator reads and changes nothing.
   Auditor
+  /// Only in `Company`: reads what an auditor reads and runs the technical side
+  /// of the installation. Who may do what stays with an administrator.
+  Operator
 }
 
 /// The public file says what each one includes.
@@ -140,6 +143,7 @@ pub fn role_to_text(role: Role) -> String {
     Member -> "member"
     Lead -> "lead"
     Auditor -> "auditor"
+    Operator -> "operator"
   }
 }
 
@@ -154,6 +158,7 @@ pub fn role_from_text(text: String) -> Result(Role, UnknownRole) {
     "member" -> Ok(Member)
     "lead" -> Ok(Lead)
     "auditor" -> Ok(Auditor)
+    "operator" -> Ok(Operator)
     _ -> Error(UnknownRole(text))
   }
 }
@@ -182,9 +187,10 @@ fn may(standing: Standing, action: Action) -> Bool {
     Has(Lead), Use | Has(Lead), Write | Has(Lead), Publish -> True
     Has(Member), Use | Has(Member), Write -> True
     Has(Member), Publish -> False
-    // What everybody may, and no more: the role is for reading the management.
-    Has(Auditor), Use -> True
+    // What everybody may, and no more: these roles are not about the records.
+    Has(Auditor), Use | Has(Operator), Use -> True
     Has(Auditor), Write | Has(Auditor), Publish -> False
+    Has(Operator), Write | Has(Operator), Publish -> False
     Colleague, Use -> True
     Colleague, Write | Colleague, Publish -> False
     Outside, Use | Outside, Write | Outside, Publish -> False
@@ -242,15 +248,15 @@ pub fn manages(
     Team(_) ->
       case role_in(held, scope) {
         Some(Lead) -> Ok(Nil)
-        Some(Member) | Some(Auditor) if administrator -> Ok(Nil)
-        Some(Member) | Some(Auditor) -> Error(Denied)
+        Some(Member) | Some(Auditor) | Some(Operator) if administrator -> Ok(Nil)
+        Some(Member) | Some(Auditor) | Some(Operator) -> Error(Denied)
         None if administrator -> Ok(Nil)
         None -> Error(NotFound)
       }
     Company ->
       case role_in(held, scope) {
         Some(Lead) -> Ok(Nil)
-        Some(Member) | Some(Auditor) | None -> Error(Denied)
+        Some(Member) | Some(Auditor) | Some(Operator) | None -> Error(Denied)
       }
   }
 }
@@ -272,9 +278,23 @@ pub fn sees_roles(
   manages(held, scope, presence:)
 }
 
-/// Reads how the company is managed: an administrator or an auditor.
+/// Reads how the company is managed: an administrator, an operator or an
+/// auditor.
 pub fn reviews(held: List(Held)) -> Bool {
-  is_administrator(held) || role_in(held, Company) == Some(Auditor)
+  operates_it(held) || role_in(held, Company) == Some(Auditor)
+}
+
+/// Runs the technical side of the installation: tool servers, what every agent
+/// is given to work with, and an agent that has to be stopped.
+pub fn operates(held: List(Held)) -> Result(Nil, Refusal) {
+  case operates_it(held) {
+    True -> Ok(Nil)
+    False -> Error(Denied)
+  }
+}
+
+fn operates_it(held: List(Held)) -> Bool {
+  is_administrator(held) || role_in(held, Company) == Some(Operator)
 }
 
 /// Creates teams, appoints administrators and decides who enters.
@@ -289,8 +309,8 @@ fn is_administrator(held: List(Held)) -> Bool {
   role_in(held, Company) == Some(Lead)
 }
 
-/// A company has administrators, auditors and no members: everyone belongs to
-/// it. A team has no auditors.
+/// A company has administrators, operators, auditors and no members: everyone
+/// belongs to it. A team has only leads and members.
 pub fn check_role(scope: Scope, role: Option(Role)) -> Result(Nil, Refusal) {
   case role {
     None | Some(Lead) -> Ok(Nil)
@@ -299,7 +319,7 @@ pub fn check_role(scope: Scope, role: Option(Role)) -> Result(Nil, Refusal) {
         Company -> Error(Invalid(field: "role"))
         Personal(_) | Team(_) -> Ok(Nil)
       }
-    Some(Auditor) ->
+    Some(Auditor) | Some(Operator) ->
       case scope {
         Company -> Ok(Nil)
         Personal(_) | Team(_) -> Error(Invalid(field: "role"))
@@ -341,9 +361,13 @@ pub fn keeps_administrator(
     Company ->
       case role {
         Some(Lead) -> Ok(Nil)
-        Some(Member) | Some(Auditor) | None if administrators == [member] ->
-          Error(LastAdministrator)
-        Some(Member) | Some(Auditor) | None -> Ok(Nil)
+        Some(Member)
+          | Some(Auditor)
+          | Some(Operator)
+          | None
+          if administrators == [member]
+        -> Error(LastAdministrator)
+        Some(Member) | Some(Auditor) | Some(Operator) | None -> Ok(Nil)
       }
   }
 }

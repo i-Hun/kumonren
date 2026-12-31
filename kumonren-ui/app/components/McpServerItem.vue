@@ -13,6 +13,8 @@ const props = defineProps<{
 }>()
 
 const api = useHub()
+/** Only an administrator may ask a server at its address. */
+const session = useSessionStore()
 const path = computed(() => ({ path: { name: props.server.name } }))
 const open = ref<'tools' | 'key' | null>(null)
 const text = computed(() => (props.server.text ? readText(props.server.text) : null))
@@ -166,7 +168,7 @@ function switchTo(on: boolean) {
     </div>
 
     <template v-if="open === 'tools' && draft">
-      <div class="flex max-w-xl flex-wrap items-end gap-2">
+      <div v-if="session.administrator" class="flex max-w-xl flex-wrap items-end gap-2">
         <UFormField v-if="!personal" :label="t('admin.readHeader')">
           <UInput
             v-model="asked.header"

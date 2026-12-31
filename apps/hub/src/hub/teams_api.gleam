@@ -128,6 +128,7 @@ fn role_json(role: Option(rights.Role)) -> Json {
     Some(rights.Member) -> json.string("member")
     Some(rights.Lead) -> json.string("lead")
     Some(rights.Auditor) -> json.string("auditor")
+    Some(rights.Operator) -> json.string("operator")
     None -> json.null()
   }
 }

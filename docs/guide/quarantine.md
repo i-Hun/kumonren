@@ -1,10 +1,10 @@
 # Quarantine a faulty agent
 
-A company administrator can stop one written agent without deleting it. Use its registry scope and name, not a version, team name alone, card assignee or conversation name. Publishing another version, moving a label or retiring does not lift quarantine. The same name in another scope is a different agent.
+A company administrator or operator can stop one written agent without deleting it. Use its registry scope and name, not a version, team name alone, card assignee or conversation name. Publishing another version, moving a label or retiring does not lift quarantine. The same name in another scope is a different agent.
 
 ## Stop and check
 
-Use the [public API](../openapi.json) as a signed-in administrator. Browser writes require the session's `x-form-key`. A local bearer token works only if the local user is an administrator. Program keys cannot operate quarantine.
+Use the [public API](../openapi.json) as a signed-in administrator or operator. Browser writes require the session's `x-form-key`. A local bearer token works only if the local user is an administrator. Program keys cannot operate quarantine.
 
 1. Read `GET /api/v1/agent-quarantine?scope=team%2Fsales&name=reports`. The first revision is `0`. A missing or unpublished agent returns `404`.
 2. Send `POST /api/v1/agent-quarantine` with `Content-Type: application/json` and the current revision:
