@@ -133,7 +133,10 @@ const personalPages = computed<MenuPage[]>(() =>
         ]
       : []),
     ...(session.administrator
-      ? [{ label: t('providers.title'), icon: 'i-lucide-cloud', to: '/providers', exact: true }]
+      ? [
+          { label: t('signIn.title'), icon: 'i-lucide-log-in', to: '/sign-in', exact: true },
+          { label: t('providers.title'), icon: 'i-lucide-cloud', to: '/providers', exact: true },
+        ]
       : []),
     ...(others.value || session.reviews
       ? [

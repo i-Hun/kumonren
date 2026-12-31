@@ -33,6 +33,7 @@ import hub/reports
 import hub/setup/service as setup_service
 import hub/skill_source
 import hub/split_delivery
+import hub/stored_providers
 import hub/turn_events/watcher
 import hub/turn_signals
 import hub/web_ui
@@ -139,11 +140,12 @@ pub type Context {
   Context(
     access_token: String,
     people: people.Store,
-    /// The provider of the company, or none for one local user.
+    /// The provider of the environment, which knows the others, or none for one
+    /// local user.
     company: Option(people.Provider),
-    /// Whom the company lets in without an approval.
+    /// Whom the provider of the environment lets in without an approval.
     door: people.Door,
-    /// Without it the company directory has no address here.
+    /// From the environment. `hub/stored_directory` says what holds now.
     scim: Option(company.Scim),
     /// Segments of the address where the provider sends the browser back.
     callback_path: List(String),
@@ -260,7 +262,9 @@ pub fn build(
     None -> tasks.postgres_recorded(database, _)
   }
   let store = people.postgres(database)
-  let oidc = directory_sync.provider(database, config.company)
+  let oidc =
+    directory_sync.provider(database, config.company)
+    |> option.map(stored_providers.beside(_, database, config.setting))
   let operator = config.model
   let available = model_setting.names(operator, config.additional_models)
   let accept = model_intake.accepting(database, operator, available)

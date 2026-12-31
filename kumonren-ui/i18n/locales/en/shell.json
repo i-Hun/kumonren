@@ -16,6 +16,7 @@
     "company": "Sign in with your company account",
     "token": "Local access token",
     "signIn": "Sign in",
+    "terminalChoice": "The program in the terminal asks you to sign in. Choose your account.",
     "start_again": "This sign-in is no longer valid. Please start again.",
     "refused": "Your company did not let you in.",
     "disabled": "An administrator has closed your access.",

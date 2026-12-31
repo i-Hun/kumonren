@@ -6,6 +6,8 @@ import type { components } from '~/types/api'
 // `waits` is true while any change runs.
 const props = defineProps<{
   person: components['schemas']['PersonAccess']
+  /** Where they sign in, when people come from several providers. */
+  issuer?: string
   running?: 'in' | 'out' | 'operator' | 'auditor'
   waits: boolean
   /** For an auditor: the person without a way to change anything. */
@@ -45,6 +47,7 @@ const askedOn = computed(() =>
         </span>
       </div>
       <p class="text-sm wrap-anywhere text-muted">{{ person.subject }}</p>
+      <p v-if="issuer" class="text-sm wrap-anywhere text-muted">{{ issuer }}</p>
       <p v-if="waiting" class="text-sm text-muted">
         {{ t('admin.askedOn') }} <time :datetime="person.first_seen_at">{{ askedOn }}</time>
       </p>

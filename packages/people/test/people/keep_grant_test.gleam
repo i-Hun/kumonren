@@ -28,14 +28,17 @@ pub fn an_attempt_is_spent_once_and_keeps_the_token_sealed_test() -> Nil {
     })
   let attempt = people.new_attempt()
   let state = people.attempt_state(attempt)
-  let keep = away.keep_grant(
-    store,
-    Some(provider),
-    person.id,
-    attempt,
-    _,
-    "code",
-  )
+  let keep = fn(state) {
+    use keep <- away.keep_grant(
+      store,
+      Some(provider),
+      person.id,
+      attempt,
+      state,
+      "code",
+    )
+    keep(store)
+  }
   assert keep("") == Error(people.AttemptRefused)
   assert process.receive(exchanged, 0) == Error(Nil)
   assert keep(state) == Ok(Nil)
