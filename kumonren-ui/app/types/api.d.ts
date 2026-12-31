@@ -1759,6 +1759,8 @@ export interface paths {
                         "application/json": {
                             machines: {
                                 id: string;
+                                /** @description What the person called it. Empty if nothing. */
+                                name: string;
                             }[];
                         };
                     };
@@ -1781,7 +1783,10 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": {
+                        /** @description What to call it in the list. It may be left out. */
+                        name?: string;
+                    };
                 };
             };
             responses: {
@@ -1875,7 +1880,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Select an own machine for an existing private conversation with the personal agent. Each command still requires local approval. */
+        /** Select an own machine for an existing private conversation with the personal agent. The settings of the person and the policy of the machine decide whether a command waits for approval. */
         put: {
             parameters: {
                 query?: never;

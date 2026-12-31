@@ -5,25 +5,51 @@ import cli/api
 import cli/exit
 import cli/hub
 import cli/machine_command
+import cli/machine_policy
 import ffi
 import gleam/dynamic/decode
 import gleam/erlang/process.{type Subject}
 import gleam/io
 import gleam/json
 import gleam/option.{None, Some}
+import gleam/result
 import gleam/string
 import gleam/uri
 import input
 
 type Machine {
-  Machine(
-    url: String,
-    headers: List(#(String, String)),
-    answers: Subject(machine_command.Reply),
+  Machine(url: String, headers: List(#(String, String)), desk: Desk)
+}
+
+pub type Closed {
+  Closed
+}
+
+/// Where the person decides: the terminal of `machine`, or `machine review`
+/// beside the service.
+pub type Desk {
+  Desk(
+    ask: fn(String, machine_command.Deadline) -> machine_command.Reply,
+    /// Shows a command that starts without a question.
+    show: fn(String) -> Result(Nil, Closed),
+    /// Waits this many milliseconds. False once the desk is closed.
+    open: fn(Int) -> Bool,
+    /// The policy files, the one that decides first.
+    policies: List(String),
   )
 }
 
-pub fn run(url: String) -> exit.Code {
+pub fn run(url: String, policies: List(String)) -> exit.Code {
+  use url <- origin(url)
+  use credential <- redirected
+  case open_terminal() {
+    Ok(answers) -> serve(url, credential, terminal(answers, policies))
+    Error(code) -> code
+  }
+}
+
+/// Goes on with the address of a hub that a credential may be sent to.
+pub fn origin(url: String, next: fn(String) -> exit.Code) -> exit.Code {
   case uri.parse(url) {
     Ok(
       uri.Uri(
@@ -37,23 +63,31 @@ pub fn run(url: String) -> exit.Code {
       ) as origin,
     )
       if host != "" && { path == "" || path == "/" }
-    -> start(uri.to_string(uri.Uri(..origin, path: "")))
+    -> next(uri.to_string(uri.Uri(..origin, path: "")))
     _ -> stop("Expected a hub origin: https://HOST[:PORT]", exit.Usage)
   }
 }
 
-fn start(url: String) -> exit.Code {
+/// Goes on with the credential from standard input, which is no terminal.
+pub fn redirected(next: fn(String) -> exit.Code) -> exit.Code {
   let secret = case ffi.redirected_input() {
     True -> input.input(prompt: "")
     False -> Error(Nil)
   }
   case secret {
-    Ok("machine_" <> token as value) ->
-      case lower_hex(token, 64) {
-        True -> connect(url, hub.headers(hub.Bearer(value)))
+    Ok(value) ->
+      case credential(value) {
+        True -> next(value)
         False -> missing()
       }
-    _ -> missing()
+    Error(Nil) -> missing()
+  }
+}
+
+fn credential(value: String) -> Bool {
+  case value {
+    "machine_" <> token -> lower_hex(token, 64)
+    _ -> False
   }
 }
 
@@ -74,11 +108,26 @@ fn hex_digits(bytes: BitArray) -> Bool {
   }
 }
 
-fn connect(url: String, headers: List(#(String, String))) -> exit.Code {
-  case open_terminal() {
-    Ok(answers) -> poll(Machine(url, headers, answers))
-    Error(code) -> code
-  }
+/// Polls until an error, a refused credential or a closed desk.
+pub fn serve(url: String, credential: String, desk: Desk) -> exit.Code {
+  poll(Machine(url, hub.headers(hub.Bearer(credential)), desk))
+}
+
+fn terminal(
+  answers: Subject(machine_command.Reply),
+  policies: List(String),
+) -> Desk {
+  Desk(
+    ask: fn(prompt, deadline) { ask(answers, prompt, deadline) },
+    show: fn(text) { ffi.write_terminal(text) |> result.replace_error(Closed) },
+    open: fn(milliseconds) {
+      case process.receive(answers, milliseconds) {
+        Ok(machine_command.NoAnswer) -> False
+        Ok(machine_command.Answer(_)) | Error(Nil) -> True
+      }
+    },
+    policies:,
+  )
 }
 
 pub fn open_terminal() -> Result(Subject(machine_command.Reply), exit.Code) {
@@ -150,22 +199,14 @@ fn poll(machine: Machine) -> exit.Code {
   let deadline = machine_command.deadline(110_000)
   case post(machine, api.MachineClaim, "{}") {
     Ok(#(204, _, _)) ->
-      case process.receive(machine.answers, 1000) {
-        Ok(machine_command.NoAnswer) -> disconnected()
-        Ok(machine_command.Answer(_)) | Error(Nil) -> poll(machine)
+      case machine.desk.open(1000) {
+        True -> poll(machine)
+        False -> disconnected()
       }
     Ok(#(200, _, bytes)) ->
       case proposal(bytes) {
         Ok(#(id, command, confirm)) -> {
-          let answer = case confirm {
-            True ->
-              machine_command.respond(command, deadline, ask(
-                machine.answers,
-                _,
-                deadline,
-              ))
-            False -> machine_command.run(command, deadline, ffi.write_terminal)
-          }
+          let answer = decide(machine.desk, command, confirm, deadline)
           case complete(id, answer, post(machine, api.MachineComplete, _)) {
             Ok(Nil) -> poll(machine)
             Error(code) -> code
@@ -174,6 +215,19 @@ fn poll(machine: Machine) -> exit.Code {
         Error(_) -> stop("Invalid machine proposal.", exit.Refused)
       }
     other -> failed(other)
+  }
+}
+
+/// Both the hub and the policy of this machine have to leave out the question.
+pub fn decide(
+  desk: Desk,
+  command: String,
+  confirm: Bool,
+  deadline: machine_command.Deadline,
+) -> machine_command.Outcome {
+  case confirm || machine_policy.asks(desk.policies, command) {
+    True -> machine_command.respond(command, deadline, desk.ask(_, deadline))
+    False -> machine_command.run(command, deadline, desk.show)
   }
 }
 
@@ -261,14 +315,14 @@ fn failed(reply: Result(ffi.HttpReply, ffi.HttpFailure)) -> exit.Code {
   }
 }
 
-fn disconnected() -> exit.Code {
+pub fn disconnected() -> exit.Code {
   stop(
     "Machine stopped. Check the terminal and any running commands.",
     exit.Refused,
   )
 }
 
-fn stop(message: String, code: exit.Code) -> exit.Code {
+pub fn stop(message: String, code: exit.Code) -> exit.Code {
   io.println_error(message)
   code
 }

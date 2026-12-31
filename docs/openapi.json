@@ -1517,7 +1517,7 @@
       "get": {
         "summary": "List the person's registered machines without their credentials.",
         "responses": {
-          "200": {"description": "Current registrations.", "content": {"application/json": {"schema": {"type": "object", "required": ["machines"], "properties": {"machines": {"type": "array", "items": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}}, "additionalProperties": false}}}, "additionalProperties": false}}}},
+          "200": {"description": "Current registrations.", "content": {"application/json": {"schema": {"type": "object", "required": ["machines"], "properties": {"machines": {"type": "array", "items": {"type": "object", "required": ["id", "name"], "properties": {"id": {"type": "string"}, "name": {"type": "string", "description": "What the person called it. Empty if nothing."}}, "additionalProperties": false}}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "503": {"$ref": "#/components/responses/Unavailable"}
         }
@@ -1525,7 +1525,7 @@
       "post": {
         "summary": "Register a machine for the signed-in person. Each request creates a new registration. The bearer credential is shown only once. Registration does not select a conversation.",
         "parameters": [{"$ref": "#/components/parameters/FormKey"}],
-        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false}}}},
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "properties": {"name": {"type": "string", "maxLength": 100, "description": "What to call it in the list. It may be left out."}}, "additionalProperties": false}}}},
         "responses": {
           "201": {"description": "Registered. Keep the credential secret.", "content": {"application/json": {"schema": {"type": "object", "required": ["id", "credential"], "properties": {"id": {"type": "string"}, "credential": {"type": "string"}}, "additionalProperties": false}}}},
           "400": {"$ref": "#/components/responses/BadRequest"},
@@ -1553,7 +1553,7 @@
     },
     "/api/v1/sessions/{name}/machine": {
       "put": {
-        "summary": "Select an own machine for an existing private conversation with the personal agent. Each command still requires local approval.",
+        "summary": "Select an own machine for an existing private conversation with the personal agent. The settings of the person and the policy of the machine decide whether a command waits for approval.",
         "parameters": [{"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/FormKey"}],
         "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string", "description": "Registration id. An empty string clears the selection."}}, "additionalProperties": false}}}},
         "responses": {

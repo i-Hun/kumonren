@@ -28,6 +28,11 @@ fn registration() -> Request {
   |> simulate.json_body(json.object([]))
 }
 
+fn named(name: String) -> Request {
+  request(Post, root, support.access_token)
+  |> simulate.json_body(json.object([#("name", json.string(name))]))
+}
+
 fn selection(name: String, id: String) -> Request {
   request(Put, "/api/v1/sessions/" <> name <> "/machine", support.access_token)
   |> simulate.json_body(json.object([#("id", json.string(id))]))
@@ -113,14 +118,21 @@ pub fn machine_operation(of: Operation) -> Nil {
       assert support.send(context, revoke(other)).0 == 204
       openapi_calls.covered(of, [
         registered,
+        try(422, named(string.repeat("x", 101))),
+        try(422, named("a\u{0000}b")),
         ..failures(of, context, registration())
       ])
     }
     Get, "/api/v1/machines" -> {
+      let assert #(201, laptop) =
+        support.send(context, named(" Laptop of Ann "))
       let request = openapi_calls.get(root)
       let shown = try(200, request)
       assert string.contains(shown.1, id)
+      assert string.contains(shown.1, "\"name\":\"Laptop of Ann\"")
       assert !string.contains(shown.1, credential)
+      let named_id = support.text_of(laptop, "id")
+      assert support.send(context, revoke(named_id)).0 == 204
       openapi_calls.covered(of, [shown, ..failures(of, context, request)])
     }
     Delete, "/api/v1/machines/{id}" -> {
