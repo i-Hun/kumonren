@@ -4,6 +4,7 @@
 import agent_loop
 import engine/http_reply
 import engine/hub_client.{type Call}
+import engine/launcher
 import engine/turn
 import ffi
 import gleam/dict.{type Dict}
@@ -24,14 +25,31 @@ pub type Hub {
 
 /// Run with the default steering policy and no delay between model retries.
 pub fn run(send: hub_client.Send, claimed: hub_client.Turn) -> turn.End {
-  turn.run(
+  run_until(send, claimed, agent_loop.skip_batches, fn() { False })
+}
+
+/// As `run`, with its own steering policy and drain.
+pub fn run_until(
+  send: hub_client.Send,
+  claimed: hub_client.Turn,
+  policy: agent_loop.SteerPolicy,
+  draining: fn() -> Bool,
+) -> turn.End {
+  turn.run_with(
     send,
+    broken_launcher,
     claimed,
-    0,
-    steer_policy: agent_loop.skip_batches,
-    draining: fn() { False },
-    stops: None,
+    model_pause_ms: 0,
+    stop_limit_ms: 30_000,
+    steer_policy: policy,
+    draining: draining,
   )
+}
+
+/// Every request to it breaks off. Unlike a launcher that nothing answers for,
+/// it is not looked for again.
+fn broken_launcher(sandbox: hub_client.Sandbox) -> launcher.Launcher {
+  launcher.over(fn(_) { Error(http_reply.Unanswered(ffi.HttpBroken)) }, sandbox)
 }
 
 type State {
