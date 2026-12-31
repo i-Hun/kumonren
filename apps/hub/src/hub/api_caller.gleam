@@ -256,7 +256,18 @@ pub fn still_admitted(
     TokenHolder -> Ok(True)
     Program(key:, ..) ->
       case api_keys.find(context.database, key_id: key.id) {
-        Ok(found) -> Ok(found == Some(#(key, api_keys.Works)))
+        Ok(found) -> {
+          use <- bool.guard(found != Some(#(key, api_keys.Works)), Ok(False))
+          case key.owner {
+            api_keys.Team(_) -> Ok(True)
+            // Somebody who waits keeps their keys, which open nothing.
+            api_keys.Person(id:) ->
+              context.is_active(id)
+              |> result.map_error(fn(refusal) {
+                SessionNotChecked(string.inspect(refusal))
+              })
+          }
+        }
         Error(trouble) -> {
           key_session.log(trouble)
           Error(KeyNotChecked(trouble))
