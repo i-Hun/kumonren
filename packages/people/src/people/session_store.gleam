@@ -228,7 +228,10 @@ pub fn refuse(scope: database.Scope, id: String) -> Result(Nil, StoreError) {
 /// Deletes the session, with its person locked first as in `confirm`: otherwise
 /// a confirmation could still vouch for the person through a session that is
 /// being deleted.
-fn delete(transaction: pog.Connection, id: String) {
+fn delete(
+  transaction: pog.Connection,
+  id: String,
+) -> Result(pog.Returned(sql.EndSessionRow), StoreError) {
   use _ <- result.try(sql.lock_person_of(transaction, id) |> database.done)
   sql.end_session(transaction, id) |> database.query
 }
