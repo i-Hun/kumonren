@@ -17,7 +17,7 @@ pub fn restoring_without_rights_also_forgets_the_selected_machine_test() -> Nil 
   let name = support.fresh("chat")
   let assert #(202, _) = support.message(context, name, name)
   let assert Ok(session) = access.existing_conversation(context, owner, name)
-  let assert Ok(#(id, secret)) = session_machines.register(database, owner)
+  let assert Ok(#(id, secret)) = session_machines.register(database, owner, "")
   let assert Ok(Nil) = session_machines.select(database, owner, session, id)
   let poll = fn() {
     let request = support.post("/api/v1/machine/claim", secret, "k", [])

@@ -24,8 +24,8 @@ pub fn disable_ends_pending_delivery_and_outstanding_completion_test() -> Nil {
     browser.message(ada, "chat", text) |> browser.with_key(ada.form_key)
   assert support.send(context, question).0 == 202
   let assert Ok(session) = context.conversations.find(owner, "chat")
-  let assert Ok(#(id, secret)) = machines.register(db, owner)
-  let assert Ok(#(_, other)) = machines.register(db, support.fresh("other"))
+  let assert Ok(#(id, secret)) = machines.register(db, owner, "")
+  let assert Ok(#(_, other)) = machines.register(db, support.fresh("other"), "")
   let assert Ok(Nil) = machines.select(db, owner, session, id)
   let #(_, body) = support.claim_until(context, text, 10)
   let turn = support.text_of(body, "turn_id")

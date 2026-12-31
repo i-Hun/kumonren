@@ -175,6 +175,23 @@ pub fn lost_workers_stop_polling_without_reporting_a_completion_test() -> Nil {
   assert string.contains(body, "\"result\":\"known\"")
 }
 
+/// After Stop the hub wants no answer any more. Only 401 is about the credential.
+pub fn a_stale_delivery_is_no_refused_credential_test() -> Nil {
+  let complete = fn(status) {
+    machine.complete("id", local.Known("known", True), fn(_) {
+      Ok(#(status, [], <<>>))
+    })
+  }
+  assert complete(409) == Ok(Nil)
+  assert complete(401) == Error(exit.NotSignedIn)
+  assert complete(503) == Error(exit.Refused)
+  let closed =
+    machine.complete("id", local.Known("known", False), fn(_) {
+      Ok(#(409, [], <<>>))
+    })
+  assert closed == Error(exit.Refused)
+}
+
 // Run the same reader as `machine` in a real controlling terminal. Standard
 // input is /dev/null, as it would be at EOF after reading the credential.
 pub fn in_terminal() -> Nil {

@@ -2,11 +2,15 @@
 
 pub const text =
   "A client of a Kumonren hub for a terminal and for scripts. `kumonren` below is
-`gleam run --` in apps/cli, or the image of deploy/app.Dockerfile with APP=cli.
+`gleam run --` in apps/cli, the installed `kumonren-cli`, or the image of
+deploy/app.Dockerfile with APP=cli.
 
   kumonren login URL [--key]           sign in: in the browser, or with a token or key
   kumonren logout
-  kumonren machine HTTPS_URL < FILE    poll with a dedicated machine credential
+  kumonren machine HTTPS_URL < FILE    run commands of the agent on this machine
+  kumonren machine install HTTPS_URL < FILE    the same, as a background service
+  kumonren machine review              answer the questions of that service
+  kumonren machine uninstall
   kumonren snapshot PROJECT            save a local tree and print its ID
   kumonren rollback PROJECT ID         restore it and keep the displaced tree
   kumonren chat [CONVERSATION]         line by line; latest, or new with --model
@@ -48,6 +52,7 @@ type its fresh eight-digit hex code and press Enter. At the next prompt, type
 yes and press Enter to run it once as /bin/sh -c in this directory.
 This is NOT a sandbox. Output and exit status return to the hub and model.
 An interruption cannot undo a command. Check the machine before asking again.
+A policy file on the machine can ask about more: see docs/guide/machines.md.
 
 PROJECT is an absolute local path. Stop other writers. Snapshot includes ignored
 files except root .git. Only project sends use KUMONREN_SEND_HOOK, an optional

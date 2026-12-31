@@ -3,6 +3,7 @@
 
 import api_keys
 import gleam/dict.{type Dict}
+import gleam/dynamic.{type Dynamic}
 import gleam/dynamic/decode
 import gleam/json
 import gleam/option.{None, Some}
@@ -27,7 +28,8 @@ pub fn register(
   person: Person,
   _values: List(String),
 ) -> Response {
-  use _ <- fields(request, 0)
+  use json <- wisp.require_json(request)
+  use name <- given_name(json)
   let registration = {
     use tx <- storage.transaction(context.database, fn(_) {
       session_machines.Unavailable
@@ -44,7 +46,7 @@ pub fn register(
       |> result.replace_error(session_machines.Unavailable),
     )
     case allowed {
-      True -> session_machines.register(tx, person.id)
+      True -> session_machines.register(tx, person.id, name)
       False -> Error(session_machines.Denied)
     }
   }
@@ -68,9 +70,14 @@ pub fn index(
   _values: List(String),
 ) -> Response {
   case session_machines.list(context.database, person.id) {
-    Ok(ids) -> {
+    Ok(registered) -> {
       let machines =
-        json.array(ids, fn(id) { json.object([#("id", json.string(id))]) })
+        json.array(registered, fn(machine) {
+          json.object([
+            #("id", json.string(machine.id)),
+            #("name", json.string(machine.name)),
+          ])
+        })
       reply.ok([#("machines", machines)], 200)
     }
     Error(reason) -> failed(reason, unknown_machine)
@@ -170,6 +177,16 @@ pub fn complete(request: Request, context: Context) -> Response {
   }
 }
 
+/// What the person calls the machine. It may be left out.
+fn given_name(json: Dynamic, next: fn(String) -> Response) -> Response {
+  let body = decode.run(json, decode.dict(decode.string, decode.string))
+  case body |> result.map(dict.to_list) {
+    Ok([]) -> next("")
+    Ok([#("name", name)]) -> next(name)
+    Ok(_) | Error(_) -> invalid_body()
+  }
+}
+
 /// No session cookie, fallback to a person or program, or credential in JSON.
 /// The store checks the bearer under the same lock as the operation.
 fn machine(request: Request, next: fn(String) -> Response) -> Response {
@@ -215,6 +232,7 @@ fn failed(
 ) -> Response {
   case reason {
     session_machines.Denied -> denied()
+    session_machines.Stale -> reply.problem("stale_delivery", 409)
     session_machines.Invalid -> invalid_body()
     session_machines.Unavailable -> reply.problem("try_again", 503)
   }
