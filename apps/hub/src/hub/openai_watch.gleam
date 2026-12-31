@@ -127,6 +127,8 @@ fn look(
 ) -> #(Progress, List(String), Option(End)) {
   case parts(context, asked, progress, turn.turn_id) {
     NotToBeRead -> #(progress, [], Some(Lost))
+    // The answer would go out without the parts that are still to be read.
+    Behind(progress, texts) -> #(progress, texts, None)
     Read(progress, texts) ->
       case turn.state {
         sessions.Done(answer:, ..) -> {
@@ -147,6 +149,8 @@ fn look(
 
 type Parts {
   Read(progress: Progress, texts: List(String))
+  /// More is stored than this look read, or nothing can be read just now.
+  Behind(progress: Progress, texts: List(String))
   NotToBeRead
 }
 
@@ -167,13 +171,16 @@ fn parts(
     )
   case next {
     stream.Stop -> NotToBeRead
-    stream.Retry -> Read(progress, [])
+    stream.Retry -> Behind(progress, [])
     stream.Send(page:, texts:) -> {
       let #(progress, found) =
         list.fold(page.events, #(progress, []), fn(done, recorded) {
           part(done.0, done.1, recorded, texts)
         })
-      Read(progress, list.reverse(found))
+      case page.next {
+        audit.ReadOn(..) -> Behind(progress, list.reverse(found))
+        audit.Wait(..) | audit.Ended -> Read(progress, list.reverse(found))
+      }
     }
   }
 }
