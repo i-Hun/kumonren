@@ -22,6 +22,7 @@ pub const claimed =
     script: None,
     own_instructions: "",
     delegation: None,
+    worktree: None,
     vision: hub_client.TextOnly,
     agent: None,
     profile: model_profile.Guided,

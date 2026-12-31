@@ -182,7 +182,7 @@ pub fn request(
 }
 
 /// Printable ASCII without spaces: anything else could add a header.
-fn is_token(text: String) -> Bool {
+pub fn is_token(text: String) -> Bool {
   text != ""
   && list.all(string.to_utf_codepoints(text), fn(codepoint) {
     let code = string.utf_codepoint_to_int(codepoint)

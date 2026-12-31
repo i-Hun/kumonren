@@ -428,6 +428,11 @@ pub fn the_settings_of_mcp_servers_come_together_test() -> Nil {
     assert with(rest) == Error(Missing(setting.0))
   })
   assert mcp.callback == None
+  // The secret alone seals the keys of model providers, and is checked as well.
+  let alone = fn(value) { with([#("KUMONREN_MCP_SECRET", value)]) }
+  let assert Ok(only) = alone(string.repeat("m", 32))
+  assert only.mcp == None
+  assert alone("short") == Error(Invalid("KUMONREN_MCP_SECRET"))
   let public = [#("KUMONREN_PUBLIC_URL", "http://localhost:4000"), ..settings]
   let assert Ok(config.Config(mcp: Some(mcp), ..)) = with(public)
   assert mcp.callback == Some("http://localhost:4000/connections/callback/")

@@ -16,12 +16,12 @@ import gleam/otp/supervision
 import gleam/result
 import gleam/string
 import hub/context.{type Context}
-import hub/guard
 import hub/launcher_setting.{type Launcher}
 import hub/message_intake
 import hub/record
 import hub/run_delivery
 import hub/trigger_loop
+import hub/web_providers
 import storage
 import trigger_wakes.{type Wake}
 import wisp
@@ -98,7 +98,7 @@ pub fn supervised(
       actor.initialised(tick) |> Ok
     })
     |> actor.on_message(fn(tick, _) {
-      guard.run("wakes not checked", fn() { pass(context, look) })
+      web_providers.pass(context, "wakes not checked", pass(_, look))
       process.send_after(tick, every_ms, Nil)
       actor.continue(tick)
     })

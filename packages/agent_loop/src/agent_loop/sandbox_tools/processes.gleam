@@ -88,7 +88,7 @@ const supervisor =
 echo $$ > \"$dir/pid\"
 result=exit
 trap 'result=exit_after_term' TERM
-bash -c \"$(cat \"$dir/command\")\" </dev/null 2>&1 | {
+bash -c \"$3$(cat \"$dir/command\")\" </dev/null 2>&1 | {
   trap '' TERM
   exec 4>\"$dir/out\"
   while :; do
@@ -112,7 +112,7 @@ code=\"${PIPESTATUS[0]}\"
 echo \"$code\" > \"$dir/$result\""
 
 /// Arguments: the command, the running limit, the size of a segment and the
-/// supervisor. Prints the number of the new process.
+/// supervisor, and the cwd prefix for the job. Prints the new process number.
 const begin =
   "mkdir -p \"$root\" || exit 1
 count=0
@@ -128,7 +128,7 @@ id=$((${last:-0} + 1))
 dir=\"$root/$id\"
 mkdir \"$dir\" || exit 1
 printf %s \"$1\" > \"$dir/command\" && boot > \"$dir/boot\" && : > \"$dir/out\" || exit 1
-setsid bash -c \"$4\" job \"$dir\" \"$3\" </dev/null >/dev/null 2>&1 &
+setsid bash -c \"$4\" job \"$dir\" \"$3\" \"$5\" </dev/null >/dev/null 2>&1 &
 for _ in {1..200}; do
   [ -s \"$dir/pid\" ] && break
   sleep 0.01

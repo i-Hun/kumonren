@@ -24,6 +24,7 @@ import hub/mattermost/teams_bot
 import hub/media
 import hub/memory_setting
 import hub/message_intake
+import hub/model_intake
 import hub/model_meter
 import hub/model_profile.{type ModelProfile}
 import hub/model_setting
@@ -42,6 +43,7 @@ import mattermost_rooms
 import mcp_calls
 import mcp_hub
 import memory
+import model_providers
 import models
 import objects
 import people
@@ -180,6 +182,9 @@ pub type Context {
     /// Without an adapter no model call reserves or sends anything.
     provider: Option(models.Provider),
     additional_models: List(model_setting.Model),
+    /// Those that an administrator keeps; `hub/web_providers` adds their models.
+    kept_providers: fn() ->
+      Result(List(model_providers.Stored), storage.Failure),
     model: String,
     /// Sent to the engine with a claim. No token holds it.
     model_profile: ModelProfile,
@@ -258,20 +263,7 @@ pub fn build(
   let oidc = directory_sync.provider(database, config.company)
   let operator = config.model
   let available = model_setting.names(operator, config.additional_models)
-  let default_choice =
-    message_intake.Choice(message_intake.Operator, None, None)
-  let accept = fn(id, key, text, sandbox, choice) {
-    message_intake.accept(
-      database,
-      operator,
-      available,
-      id,
-      key,
-      text,
-      sandbox,
-      choice,
-    )
-  }
+  let accept = model_intake.accepting(database, operator, available)
   Context(
     access_token: config.access_token,
     people: store,
@@ -291,7 +283,7 @@ pub fn build(
     keyed_get: config.keyed_get,
     review_vault: option.map(config.mcp, fn(settings) { settings.vault }),
     accept_message: fn(id, key, text, sandbox) {
-      accept(id, key, text, sandbox, default_choice)
+      accept(id, key, text, sandbox, model_intake.unchosen)
     },
     accept_with_choice: accept,
     turns:,
@@ -310,6 +302,7 @@ pub fn build(
     answers: models.postgres(database),
     provider:,
     additional_models: config.additional_models,
+    kept_providers: fn() { model_providers.all(database) },
     model: config.model,
     model_profile: config.model_profile,
     route: config.route,

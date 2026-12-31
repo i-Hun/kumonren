@@ -69,6 +69,7 @@ pub fn start(
   box: Mailbox,
   initial: Run,
   script: String,
+  prefix: String,
 ) -> Result(Nil, Problem) {
   use _ <- result.try(ask(
     Mailbox(..box, run: initial),
@@ -80,7 +81,7 @@ pub fn start(
   use _ <- result.try(put(box, "script.py", script))
   query(box, launch, [
     encode(opening),
-    script_runner.supervisor,
+    script_runner.supervisor(prefix),
     int.to_string(seconds),
     int.to_string(output_bytes),
   ])

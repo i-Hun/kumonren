@@ -132,6 +132,9 @@ const personalPages = computed<MenuPage[]>(() =>
           { label: t('shell.servers'), icon: 'i-lucide-server', to: '/mcp-servers', exact: true },
         ]
       : []),
+    ...(session.administrator
+      ? [{ label: t('providers.title'), icon: 'i-lucide-cloud', to: '/providers', exact: true }]
+      : []),
     ...(others.value || session.reviews
       ? [
           {

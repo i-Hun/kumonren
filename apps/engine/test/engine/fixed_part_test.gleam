@@ -4,6 +4,7 @@ import engine/hub_client
 import engine/launcher
 import engine/personal
 import engine/personal_script
+import engine/worktree_scope
 import gleam/string
 
 /// The tools of the hub for the agent with a sandbox.
@@ -42,6 +43,7 @@ pub fn the_fixed_part_of_a_turn_stays_small_test() -> Nil {
       turn,
       silent,
       commands.start(open: 0),
+      worktree_scope.Home,
     )
   assert string.code_unit_size(agent_loop.tools_json(agent.tools)) <= 30_000
   assert string.code_unit_size(agent_loop.messages_json(agent.opening)) <= 6000

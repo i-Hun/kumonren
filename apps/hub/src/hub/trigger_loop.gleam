@@ -18,11 +18,11 @@ import hub/access
 import hub/access_record
 import hub/context.{type Context}
 import hub/conversation_repeat
-import hub/guard
 import hub/message_intake
 import hub/record
 import hub/run_delivery
 import hub/trigger_message
+import hub/web_providers
 import people
 import rights
 import sessions
@@ -71,7 +71,9 @@ pub fn start(
         let #(now, _) =
           timestamp.system_time()
           |> timestamp.to_unix_seconds_and_nanoseconds
-        guard.run("triggers not run", fn() { deliver(context, now) })
+        web_providers.pass(context, "triggers not run", fn(context) {
+          deliver(context, now)
+        })
         process.send_after(ticks, period_ms, Poll)
         // A slow verdict must not delay ordinary deliveries.
         case checking {
@@ -79,7 +81,8 @@ pub fn start(
           False -> {
             let _ =
               process.spawn_unlinked(fn() {
-                guard.run("loop outcomes not checked", fn() {
+                let failed = "loop outcomes not checked"
+                web_providers.pass(context, failed, fn(context) {
                   conversation_repeat.pass(context, now)
                 })
                 process.send(ticks, LoopsFinished)

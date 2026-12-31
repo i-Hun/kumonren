@@ -56,7 +56,13 @@ fn append_to(messages: List(String), hints: Bool, prefix: Int) -> String {
       show: None,
     )
   let assert Ok(body) =
-    body.encode(request, input.content(checked), effort: "", plan: False)
+    body.encode(
+      request,
+      input.content(checked),
+      effort: "",
+      plan: False,
+      more: [],
+    )
   body
 }
 

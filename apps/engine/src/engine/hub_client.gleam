@@ -6,6 +6,7 @@ import engine/delegation
 import engine/http_reply.{type Reply}
 import engine/hub_repeat
 import engine/model_profile
+import engine/worktree_claim
 import ffi
 import gleam/bit_array
 import gleam/dynamic/decode.{type Decoder}
@@ -62,22 +63,19 @@ pub type Turn {
     check: Option(Check),
     /// The command of a trigger that runs before the model.
     script: Option(Check),
-    /// How the person wants their agent to work, empty for none.
     own_instructions: String,
+    worktree: Option(worktree_claim.Worktree),
   )
 }
 
-/// A command to run in the sandbox after the model has answered.
 pub type Check {
   Check(command: String, timeout_seconds: Int)
 }
 
-/// What the check command gave, outside the model.
 pub type Checked {
   Checked(exit_code: Int, output: String)
 }
 
-/// Whether the model of the hub takes images.
 pub type Vision {
   SeesImages
   TextOnly
@@ -210,6 +208,7 @@ fn turn_decoder() -> Decoder(Turn) {
     decode.optional(check_decoder()),
   )
   use own <- decode.optional_field("own_instructions", "", decode.string)
+  use worktree <- worktree_claim.from_claim
   decode.success(Turn(
     id:,
     token:,
@@ -226,6 +225,7 @@ fn turn_decoder() -> Decoder(Turn) {
     check:,
     script:,
     own_instructions: own,
+    worktree:,
   ))
 }
 

@@ -7,6 +7,7 @@ import engine/hub_client
 import engine/launcher
 import engine/personal
 import engine/personal_script
+import engine/worktree_scope
 import gleam/bool
 import gleam/dynamic/decode
 import gleam/erlang/process
@@ -257,7 +258,8 @@ fn run(
       question: event,
     )
   let door = commands.start(open: 0)
-  let agent = personal.assignment(send, turn, sandbox.launcher, door)
+  let agent =
+    personal.assignment(send, turn, sandbox.launcher, door, worktree_scope.Home)
   let report =
     agent.execute(agent_loop.tool_call("call", "task_change", arguments))
   commands.end(door)

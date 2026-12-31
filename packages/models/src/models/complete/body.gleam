@@ -22,12 +22,13 @@ pub type MissingImage {
 
 /// A stream is asked for when somebody watches the text. `plan` is a model paid
 /// by the plan of a person: it takes no `system` message, only their
-/// text as `instructions`, and answers with a stream alone.
+/// text as `instructions`, and answers with a stream alone. `more` is of the gateway.
 pub fn encode(
   wanted: ports.Request,
   asked: input.Input,
   effort effort: String,
   plan plan: Bool,
+  more more: List(#(String, Json)),
 ) -> Result(String, MissingImage) {
   // A plan takes no cache markers.
   let marked = case wanted.cache_hints && !plan {
@@ -75,7 +76,7 @@ pub fn encode(
   // a turn then start with the same bytes up to what the second one adds.
   let history = [#("messages", json.preprocessed_array(messages))]
   json.object(
-    list.flatten([fields, thinking, tools, instructions, history, stream]),
+    list.flatten([fields, more, thinking, tools, instructions, history, stream]),
   )
   |> json.to_string
 }
