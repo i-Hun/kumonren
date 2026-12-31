@@ -20,6 +20,9 @@ spec:
     spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 30
+      {{- if gt (int .Values.engine.replicas) 1 }}
+      {{- include "kumonren.spread" (list . "engine") | nindent 6 }}
+      {{- end }}
       {{- include "kumonren.pod" . | nindent 6 }}
       {{- if $vault }}
       {{- include "kumonren.vaultAccount" (list . "engine") | nindent 6 }}

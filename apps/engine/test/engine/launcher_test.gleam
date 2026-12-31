@@ -3,9 +3,11 @@
 import agent_loop
 import engine/commands
 import engine/fake_hub
+import engine/http_reply
 import engine/hub_client
 import engine/launcher.{type Call, Call, Get, Post, Put}
 import engine/sandbox as driver
+import ffi
 import gleam/bit_array
 import gleam/bytes_tree
 import gleam/erlang/process
@@ -130,6 +132,15 @@ pub fn a_start_is_repeated_while_the_outcome_is_unknown_test() -> Nil {
       timeout_ms: 90_000,
     )
   assert received(calls) == list.map(replies, fn(_) { start })
+}
+
+/// Nothing was sent, so not even a command can run twice.
+pub fn a_command_waits_for_the_launcher_that_takes_over_test() -> Nil {
+  let absent = Error(http_reply.Unanswered(ffi.HttpUnreachable))
+  let refusal = Ok(#(409, "{\"error\":\"not_running\"}"))
+  let #(launcher, calls) = replying([absent, absent, refusal])
+  assert launcher.run("ls", 5) == Error(agent_loop.sandbox_not_running)
+  assert list.length(received(calls)) == 3
 }
 
 pub fn a_stop_and_the_state_after_it_test() -> Nil {

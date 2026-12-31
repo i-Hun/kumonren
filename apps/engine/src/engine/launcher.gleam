@@ -57,6 +57,10 @@ const start_attempts = 3
 
 const start_pause_ms = 1000
 
+/// How long to look for a launcher that nobody answers for. Another one takes the
+/// place of a dead one within that time.
+const absent_ms = 30_000
+
 /// Short, because a person waits for the stop. Both requests may be repeated.
 const stop_ms = 5000
 
@@ -82,29 +86,36 @@ pub fn http(sandbox: Sandbox, turn_id: String, token: String) -> Launcher {
   over(send(_, turn_id, token), sandbox)
 }
 
-/// The launcher over any way to send. Only `start` is repeated here.
+/// The launcher over any way to send. Only `start` is repeated here, and what
+/// found no launcher at all.
 pub fn over(send: Send, sandbox: Sandbox) -> Launcher {
   let ask = fn(method, action, body, timeout_ms) {
     let url = sandbox.url <> "/v1/sandboxes/" <> sandbox.name <> action
     send(Call(method:, url:, key: sandbox.key, body:, timeout_ms:))
   }
+  let find = fn(method, action, body, timeout_ms) {
+    find(
+      fn() { ask(method, action, body, timeout_ms) },
+      ffi.monotonic_ms() + absent_ms,
+    )
+  }
   Launcher(
-    start: fn() { start(fn() { ask(Put, "", "", start_ms) }, start_attempts) },
+    start: fn() { start(fn() { find(Put, "", "", start_ms) }, start_attempts) },
     run: fn(command, seconds) {
       let body = command_body(command, seconds, [])
-      ask(Post, "/commands", body, seconds * 1000 + spare_ms) |> outcome
+      find(Post, "/commands", body, seconds * 1000 + spare_ms) |> outcome
     },
     keyed: fn(call_id, command, seconds) {
       let body =
         command_body(command, seconds, [
           #("call_id", json.string(call_id)),
         ])
-      ask(Post, "/commands", body, seconds * 1000 + spare_ms) |> keyed_outcome
+      find(Post, "/commands", body, seconds * 1000 + spare_ms) |> keyed_outcome
     },
     resume_keyed: fn(call_id) {
       let body =
         json.object([#("call_id", json.string(call_id))]) |> json.to_string
-      ask(Post, "/keyed-resume", body, spare_ms) |> keyed_outcome
+      find(Post, "/keyed-resume", body, spare_ms) |> keyed_outcome
     },
     stop: fn() {
       case ask(Post, "/stop", "{}", stop_ms) {
@@ -149,6 +160,22 @@ fn keyed_outcome(
         agent_loop.sandbox_refused("launcher refused the keyed call"),
       ))
     _ -> result.map(outcome(reply), Some)
+  }
+}
+
+/// Without a connection nothing was sent, so even a command may be sent again.
+fn find(ask: fn() -> Reply, until: Int) -> Reply {
+  let reply = ask()
+  case reply {
+    Error(http_reply.Unanswered(ffi.HttpUnreachable)) ->
+      case ffi.monotonic_ms() < until {
+        True -> {
+          process.sleep(start_pause_ms)
+          find(ask, until)
+        }
+        False -> reply
+      }
+    Ok(_) | Error(_) -> reply
   }
 }
 

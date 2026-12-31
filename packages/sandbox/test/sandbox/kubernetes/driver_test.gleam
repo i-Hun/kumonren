@@ -1,26 +1,19 @@
-//// The Kubernetes driver against a local HTTPS API. Each request waits for
-//// the test to inspect it before the server can send the next answer.
+//// The Kubernetes driver against the API of `api_server`.
 
-import exception
-import gleam/bytes_tree
 import gleam/dynamic/decode
-import gleam/erlang/process.{type Pid, type Subject}
+import gleam/erlang/process
 import gleam/http.{type Method, Delete, Get, Post}
-import gleam/http/request.{type Request}
-import gleam/http/response
+import gleam/http/request
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
-import mist
 import sandbox/domain
-import sandbox/kubernetes/api
+import sandbox/kubernetes/api_server.{type Exchange, type Server, answer, finish}
 import sandbox/kubernetes/driver
 import sandbox/kubernetes/manifest
 import sandbox/ports
-import shellout
-import simplifile
 
 const pod_path = "pods/sandbox-a-1"
 
@@ -204,14 +197,6 @@ pub fn silent_server_times_out_after_receiving_the_request_test() -> Nil {
     == Error(ports.Unavailable("Kubernetes: no answer in time"))
 }
 
-type Exchange {
-  Exchange(request: Request(BitArray), reply: Subject(api.Answer))
-}
-
-type Server(a) {
-  Server(pid: Pid, seen: Subject(Exchange), result: Subject(a))
-}
-
 fn expect(server: Server(a), method: Method, path: String) -> Exchange {
   let assert Ok(exchange) = process.receive(server.seen, within: 4000)
   let sent = exchange.request
@@ -259,103 +244,16 @@ fn failure(
   answer(exchange, code, json.to_string(status))
 }
 
-fn answer(exchange: Exchange, status: Int, body: String) -> Nil {
-  process.send(exchange.reply, api.Answer(status, body))
-}
-
-fn finish(server: Server(a)) -> a {
-  let assert Ok(result) = process.receive(server.result, within: 4000)
-  assert process.receive(server.seen, within: 0) == Error(Nil)
-  result
-}
-
 fn exercise(
   run: fn(ports.Driver, domain.Name) -> a,
   check: fn(Server(a)) -> Nil,
 ) -> Nil {
-  let assert Ok(path) =
-    shellout.command(
-      run: "mktemp",
-      with: ["-d", "build/kube.XXXXXXXX"],
-      in: ".",
-      opt: [],
-    )
-  let directory = string.trim(path)
-  use <- exception.defer(fn() {
-    let assert Ok(Nil) = simplifile.delete(directory)
-    Nil
-  })
-  credentials(directory)
-  let seen = process.new_subject()
-  let port = process.new_subject()
-  let assert Ok(server) =
-    mist.new(fn(received) {
-      let assert Ok(read) = mist.read_body(received, 100_000)
-      let reply = process.call(seen, 12_000, Exchange(read, _))
-      response.new(reply.status)
-      |> response.set_header("content-type", "application/json")
-      |> response.set_body(mist.Bytes(bytes_tree.from_string(reply.body)))
-    })
-    |> mist.bind("127.0.0.1")
-    |> mist.port(0)
-    |> mist.with_tls(directory <> "/server.crt", directory <> "/server.key")
-    |> mist.after_start(fn(number, _, _) { process.send(port, number) })
-    |> mist.start
-  let stopped =
-    process.new_selector()
-    |> process.select_specific_monitor(process.monitor(server.pid), fn(_) {
-      Nil
-    })
-  use <- exception.defer(fn() {
-    process.send_exit(server.pid)
-    let assert Ok(Nil) = process.selector_receive(stopped, within: 5000)
-    Nil
-  })
-  let assert Ok(number) = process.receive(port, within: 5000)
-  let api = api.Api("127.0.0.1", number, directory, "workloads")
   let settings =
     manifest.Settings(manifest.defaults(), "sandbox:1", 1024, 2, 3, None)
   let assert Ok(name) = domain.name("a-1")
-  let result = process.new_subject()
   let proxy = driver.Proxy("127.0.0.1", 4750)
-  process.spawn(fn() {
-    process.send(result, run(driver.driver(api, settings, proxy), name))
-  })
-  check(Server(server.pid, seen, result))
-}
-
-fn credentials(directory: String) -> Nil {
-  let certificate = fn(options) {
-    let assert Ok(_) =
-      shellout.command(
-        run: "openssl",
-        with: [
-          "req",
-          "-x509",
-          "-newkey",
-          "ec",
-          "-pkeyopt",
-          "ec_paramgen_curve:prime256v1",
-          "-nodes",
-          "-days",
-          "1",
-          ..options
-        ],
-        in: directory,
-        opt: [],
-      )
-    Nil
-  }
-  certificate([
-    "-subj", "/CN=Test CA", "-addext", "basicConstraints=critical,CA:TRUE",
-    "-keyout", "ca.key", "-out", "ca.crt",
-  ])
-  certificate([
-    "-CA", "ca.crt", "-CAkey", "ca.key", "-subj", "/CN=localhost", "-addext",
-    "subjectAltName=IP:127.0.0.1,DNS:localhost", "-addext",
-    "basicConstraints=critical,CA:FALSE", "-keyout", "server.key", "-out",
-    "server.crt",
-  ])
-  let assert Ok(Nil) = simplifile.write(directory <> "/token", "test-token\n")
-  Nil
+  api_server.exercise(
+    fn(api) { run(driver.driver(api, settings, proxy), name) },
+    check,
+  )
 }

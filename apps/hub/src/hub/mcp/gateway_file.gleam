@@ -2,7 +2,9 @@
 //// gateway reads the file again when it changes.
 
 import ffi
+import gleam/bit_array
 import gleam/bool
+import gleam/crypto
 import gleam/erlang/process.{type Subject}
 import gleam/int
 import gleam/list
@@ -154,7 +156,9 @@ fn keep(path: String, content: String) -> Result(Nil, PassError) {
 
 /// The gateway sees the old file or the new one, never a half.
 fn replace(path: String, content: String) -> Result(Nil, PassError) {
-  let next = path <> ".next"
+  // The two hubs of Compose share the directory, and each writes a file of its own.
+  let own = crypto.strong_random_bytes(4) |> bit_array.base16_encode
+  let next = path <> "." <> own <> ".next"
   {
     use _ <- result.try(simplifile.write(to: next, contents: content))
     simplifile.rename(at: next, to: path)

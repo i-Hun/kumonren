@@ -3,6 +3,7 @@
 //// it offers little and takes no image, limit or path from a caller, and of the
 //// network only a list that narrows the one of the operator. What a sandbox was
 //// refused goes into its own log and into the action log of the hub.
+//// Of several launchers one works, see `launcher/replicas`.
 
 import gleam/erlang/process
 import gleam/option.{None, Some}
@@ -18,6 +19,7 @@ import launcher/hosts
 import launcher/observe
 import launcher/operation
 import launcher/refusals
+import launcher/replicas
 import launcher/report
 import launcher/router.{Context}
 import metrics
@@ -32,6 +34,7 @@ type StartFailure {
   InvalidConfig(config.ConfigError)
   NoDriver(sandbox.OpenShellFailure)
   NotSupervised(actor.StartError)
+  NotStanding(replicas.Failure)
 }
 
 fn start_failure_to_string(failure: StartFailure) -> String {
@@ -39,6 +42,7 @@ fn start_failure_to_string(failure: StartFailure) -> String {
     InvalidConfig(error) -> config.describe(error)
     NoDriver(failure) -> sandbox.openshell_failure_to_string(failure)
     NotSupervised(error) -> string.inspect(error)
+    NotStanding(failure) -> replicas.failure_to_string(failure)
   }
 }
 
@@ -66,6 +70,8 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
       report: log_idle,
     )
   let tally = metrics.tally()
+  // Taken by the one launcher that works. One that waits is ready to take over.
+  let working = process.new_name("launcher_working")
   let book = hosts.new()
   let ceiling = case config.driver {
     config.OpenShell(hosts:, ..) | config.Kubernetes(hosts:, ..) -> hosts
@@ -147,29 +153,40 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
               observe.families(sandbox.awake(driver), metrics.read(tally))
             },
             // The same question as `/readyz` of the API.
-            ready: fn() { result.is_ok(context.ready()) },
+            ready: fn() {
+              process.named(working) == Error(Nil)
+              || result.is_ok(context.ready())
+            },
           ),
         )
       None -> tree
     }
   }
   let http =
-    wisp_mist.handler(router.handle(_, context), wisp.random_string(64))
+    wisp_mist.handler(
+      fn(request) {
+        use <- replicas.counted(tally)
+        router.handle(request, context)
+      },
+      wisp.random_string(64),
+    )
     |> mist.new
     |> mist.bind(config.bind)
     |> mist.port(config.port)
   let report = fn(name, host) {
     report.refused(config.hub_url, config.token, name, host)
   }
+  use _ <- result.try(
+    replicas.stand(config, tally, listener, working)
+    |> result.map_error(NotStanding),
+  )
   supervisor.new(supervisor.OneForOne)
-  |> supervisor.add(metrics.supervised(tally))
   |> supervisor.add(hosts.supervised(book))
   |> supervisor.add(instances)
   |> supervisor.add(idle)
   |> supervisor.add(mist.supervised(http))
   |> supervisor.add(denials.supervised(sandbox.denials(driver, _), report))
   |> with_gate(config, driver, book, report)
-  |> listener
   |> supervisor.start
   |> result.replace(Nil)
   |> result.map_error(NotSupervised)

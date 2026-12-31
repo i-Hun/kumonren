@@ -1,0 +1,28 @@
+{{- /* The maintenance of nodes takes one pod of a component at a time. A budget for
+a single pod would only hold it up. */ -}}
+{{- if .Values.disruptionBudgets }}
+{{- $counts := dict "hub" .Values.hub.replicas "engine" .Values.engine.replicas }}
+{{- if .Values.launcher.enabled }}
+{{- $counts = merge $counts (dict "launcher" .Values.launcher.replicas "egress" .Values.egress.replicas) }}
+{{- end }}
+{{- if (.Values.modelGateway).enabled }}
+{{- $counts = merge $counts (dict "models" .Values.modelGateway.replicas) }}
+{{- end }}
+{{- range $component, $count := $counts }}
+{{- if gt (int $count) 1 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $.Release.Name }}-{{ $component }}
+  labels:
+    {{- include "kumonren.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $component }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include (printf "kumonren.%s" $component) $ | nindent 6 }}
+{{- end }}
+{{- end }}
+{{- end }}

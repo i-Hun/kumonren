@@ -79,6 +79,19 @@ imagePullSecrets:
 {{- end }}
 {{- end }}
 
+{{- /* Several pods of a component go to different nodes where there are some:
+(list . "hub"). */ -}}
+{{- define "kumonren.spread" -}}
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels:
+        {{- include (printf "kumonren.%s" (index . 1)) (index . 0) | nindent 8 }}
+    matchLabelKeys: [pod-template-hash]
+{{- end }}
+
 {{- define "kumonren.container" -}}
 imagePullPolicy: {{ .Values.images.pullPolicy }}
 securityContext:
