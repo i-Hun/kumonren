@@ -14211,7 +14211,7 @@ export interface paths {
                                  * @enum {string}
                                  */
                                 delivery?: "waiting" | "delivered" | "quiet" | "failed";
-                                /** @description Why it is not there: not_sent, waits_for_you, no_chat, chat_not_linked, message_cancelled, taken_back or joined_a_working_turn. */
+                                /** @description Why it is not there: not_sent, waits_for_you, no_chat, chat_not_linked, message_cancelled, taken_back, joined_a_working_turn, thread_joined_a_working_turn or files_unconfirmed. */
                                 delivery_note?: string;
                             }[];
                         };

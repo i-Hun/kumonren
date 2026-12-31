@@ -522,6 +522,8 @@
     "turnFailed": "The turn of the agent failed.",
     "turnStopped": "The agent was stopped.",
     "filesNotSent": "Some files did not get to the thread.",
+    "filesUnconfirmed": "The text was posted to the thread, but its files are not confirmed. Check the thread; the files stay in the conversation.",
+    "threadJoined": "Nothing was posted to the thread: the request joined work that was already running in the conversation.",
     "cardPost": "Post result to thread",
     "cardThread": "Thread",
     "cardFiles": "Files to post",

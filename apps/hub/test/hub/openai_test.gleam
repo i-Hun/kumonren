@@ -4,18 +4,21 @@ import gleam/dynamic/decode
 import gleam/erlang/process.{type Subject}
 import gleam/json
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/string
 import hub/answer_note
+import hub/api_caller
 import hub/context.{type Context, Context}
 import hub/key_support
 import hub/live.{End, Say}
 import hub/model_setting
 import hub/model_setting_test
+import hub/openai_watch as watch
 import hub/openai_wire.{Message} as wire
 import hub/support.{type Turn, Turn}
 import models
 import people
+import pog
 import session_queue
 import sessions
 import shellout
@@ -403,5 +406,35 @@ pub fn a_request_is_read_test() -> Nil {
     Error(wire.NotAsked(why)) -> string.contains(why, "`user`")
     Ok(_) -> False
   }
+  Nil
+}
+
+pub fn an_answer_is_given_only_once_its_parts_were_read_test() -> Nil {
+  let requests = process.new_subject()
+  use database <- support.with_database
+  let context = live.personal(database, live.provider(requests))
+  let server = live.serve(context)
+  let conversation = support.fresh("s")
+  let text = "Count the doors " <> conversation
+
+  let answers =
+    ask(
+      server,
+      support.access_token,
+      ["x-kumonren-conversation: " <> conversation],
+      request(text, []),
+    )
+  finish(server, claimed(context, text, 500), "Two.")
+  let _ = answer(answers)
+  let assert Ok([first, ..]) =
+    sessions.read_session(context.turns, session_id: conversation)
+  let asked = watch.Asked(api_caller.TokenHolder, conversation, first.sequence)
+  // The journal cannot be read just now: nothing is told, and nothing ends.
+  let pool = process.new_name("no_database")
+  let assert Ok(_) = pog.default_config(pool) |> pog.port(1) |> pog.start
+  let unread = Context(..context, database: pog.named_connection(pool))
+  let assert #(_, [], None) = watch.step(unread, asked, watch.start)
+  let assert #(_, ["Two."], Some(watch.Answered)) =
+    watch.step(context, asked, watch.start)
   Nil
 }
