@@ -137,7 +137,36 @@ pub type Draft {
     /// does not end with 0.
     script: Option(String),
     report: Report,
+    /// The thread destination of a team where each run is posted, instead of
+    /// the chat of the person.
+    destination: Option(String),
   )
+}
+
+/// A draft whose result goes to the person, not to a thread.
+pub fn draft(
+  team: Option(String),
+  name: String,
+  prompt: String,
+  conversation: Option(String),
+  plan: Plan,
+  script: Option(String),
+  report: Report,
+) -> Draft {
+  Draft(
+    team:,
+    name:,
+    prompt:,
+    conversation:,
+    plan:,
+    script:,
+    report:,
+    destination: None,
+  )
+}
+
+pub fn posting(draft: Draft, destination: Option(String)) -> Draft {
+  Draft(..draft, destination:)
 }
 
 /// The next start: its instant, and the time on the wall clock that it is for.
@@ -164,6 +193,7 @@ pub type Invalid {
   InvalidScript
   InvalidFilter
   InvalidLoop
+  InvalidDestination
 }
 
 /// The code of what is wrong with a draft.
@@ -178,6 +208,7 @@ pub fn invalid_code(invalid: Invalid) -> String {
     InvalidScript -> "invalid_script"
     InvalidFilter -> "invalid_filter"
     InvalidLoop -> "invalid_loop"
+    InvalidDestination -> "invalid_destination"
   }
 }
 
@@ -225,6 +256,15 @@ pub fn checked(draft: Draft) -> Result(Draft, Invalid) {
       || string.length(script) > script_limit
       || string.contains(script, "\u{0}"),
     Error(InvalidScript),
+  )
+  // A run that is posted to others begins its own conversation: it must hear
+  // nothing that was said before.
+  use <- bool.guard(
+    draft.destination != None
+      && {
+      draft.team == None || draft.report == Kept || draft.conversation != None
+    },
+    Error(InvalidDestination),
   )
   case draft.plan {
     Cron(expression:, ..) ->

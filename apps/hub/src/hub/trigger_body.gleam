@@ -25,6 +25,8 @@ pub type Body {
     event: Option(Event),
     /// `kept`, `chat` or `chat_if_news`.
     report: String,
+    /// The id of a thread destination of the team.
+    destination: Option(String),
   )
 }
 
@@ -46,6 +48,7 @@ pub fn decoder() -> Decoder(Body) {
     decode.optional(event_decoder()),
   )
   use report <- decode.optional_field("report", "kept", decode.string)
+  use destination <- optional("destination")
   decode.success(Body(
     name:,
     prompt:,
@@ -57,6 +60,7 @@ pub fn decoder() -> Decoder(Body) {
     zone:,
     event:,
     report:,
+    destination:,
   ))
 }
 
@@ -107,6 +111,7 @@ pub fn view(trigger: triggers.Trigger) -> Json {
     #("can_run_now", json.bool(manual_schedules.available(trigger))),
     #("script", json.nullable(trigger.script, json.string)),
     #("report", json.string(triggers.report_name(trigger.report))),
+    #("destination", json.nullable(trigger.destination, json.string)),
     ..list.append(plan, fields)
   ])
 }

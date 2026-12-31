@@ -32,12 +32,18 @@ pub type Waiting {
     script: Option(String),
     report: domain.Report,
     loop_session_id: Option(String),
+    destination: Option(String),
   )
 }
 
 /// What the delivery of a run needs from its trigger.
 pub type Reported {
-  Reported(name: String, report: domain.Report, team: Option(String))
+  Reported(
+    name: String,
+    report: domain.Report,
+    team: Option(String),
+    destination: Option(String),
+  )
 }
 
 pub type Manual {
@@ -92,6 +98,7 @@ pub fn waiting(
     script: given(row.script),
     report: domain.report_named(row.report) |> result.unwrap(domain.Kept),
     loop_session_id: given(row.loop_session_id),
+    destination: given(row.destination),
   )
 }
 
@@ -215,6 +222,7 @@ pub fn reported(
         name: row.name,
         report: domain.report_named(row.report) |> result.unwrap(domain.Kept),
         team: given(row.team),
+        destination: given(row.destination),
       ))
   }
 }

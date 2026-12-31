@@ -235,6 +235,7 @@ pub type ListDueRow {
     event: String,
     script: String,
     report: String,
+    destination: String,
     loop_session_id: String,
   )
 }
@@ -262,7 +263,8 @@ pub fn list_due(
     use event <- decode.field(11, decode.string)
     use script <- decode.field(12, decode.string)
     use report <- decode.field(13, decode.string)
-    use loop_session_id <- decode.field(14, decode.string)
+    use destination <- decode.field(14, decode.string)
+    use loop_session_id <- decode.field(15, decode.string)
     decode.success(ListDueRow(
       trigger_id:,
       slot:,
@@ -278,6 +280,7 @@ pub fn list_due(
       event:,
       script:,
       report:,
+      destination:,
       loop_session_id:,
     ))
   }
@@ -319,7 +322,10 @@ select
   coalesce(t.conversation, '') as conversation,
   coalesce(l.event, '') as event,
   coalesce(t.script, '') as script,
-  case when l.slot < 0 then 'kept' else t.report end as report,
+  -- A run started by hand stays in its conversation, unless the schedule is
+  -- for a thread: that was asked for.
+  case when l.slot < 0 and t.destination is null then 'kept' else t.report end as report,
+  coalesce(t.destination, '') as destination,
   coalesce(c.session_id, '') as loop_session_id
 from looked l
 join triggers.trigger t on t.id = l.trigger_id
@@ -337,7 +343,7 @@ left join triggers.conversation_loop c on c.trigger_id = l.trigger_id;
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type ReportOfRow {
-  ReportOfRow(name: String, report: String, team: String)
+  ReportOfRow(name: String, report: String, team: String, destination: String)
 }
 
 /// What the delivery of a run needs from its trigger. An empty team stands for
@@ -354,12 +360,14 @@ pub fn report_of(
     use name <- decode.field(0, decode.string)
     use report <- decode.field(1, decode.string)
     use team <- decode.field(2, decode.string)
-    decode.success(ReportOfRow(name:, report:, team:))
+    use destination <- decode.field(3, decode.string)
+    decode.success(ReportOfRow(name:, report:, team:, destination:))
   }
 
   "-- What the delivery of a run needs from its trigger. An empty team stands for
 -- none.
-select name, report, coalesce(team, '') as team
+select name, report, coalesce(team, '') as team,
+  coalesce(destination, '') as destination
 from triggers.trigger
 where id = $1;
 "
