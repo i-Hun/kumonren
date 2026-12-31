@@ -172,6 +172,7 @@ fn planned(
       domain.Cron(expression, zone),
       None,
       domain.Kept,
+      None,
     )
   creating.planned(clock.calendar(database), draft, now:)
   |> result.map_error(fn(refusal) {

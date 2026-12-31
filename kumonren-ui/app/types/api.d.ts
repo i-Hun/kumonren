@@ -8164,6 +8164,194 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/thread-destinations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The threads where the output of teams may be posted; none until an administrator adds one. Administrators and auditors read all; with team, a member reads those of the team. */
+        get: {
+            parameters: {
+                query?: {
+                    team?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The destinations. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            destinations: {
+                                id: string;
+                                chat: string;
+                                channel: string;
+                                channel_name: string;
+                                thread: string;
+                                team: string;
+                            }[];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description denied */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "denied";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        /** Allow a thread of a Mattermost or Slack channel that the bot is in as a destination of a team. Administrator only. It does not let anybody mention the bot there. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description A channel id of GET /api/v1/shared-chats. */
+                        channel: string;
+                        /** @description The id of the first message of the thread: up to 64 characters, no whitespace or colon. */
+                        thread: string;
+                        team: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description The id; that of the existing one on a repeat. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                        };
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description denied: the caller may not. invalid_form_key: with the session cookie, a wrong form key. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "denied" | "invalid_form_key";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body, invalid_destination: no such channel, thread id or team; unsupported_chat */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "invalid_destination" | "unsupported_chat";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/thread-destinations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a destination. Output that waits for it is not sent. Administrator only. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Removed. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description denied: the caller may not. invalid_form_key: with the session cookie, a wrong form key. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "denied" | "invalid_form_key";
+                        };
+                    };
+                };
+                /** @description No such destination. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shared-chats": {
         parameters: {
             query?: never;
@@ -10996,6 +11184,114 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{team}/board/{task}/thread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post the result of the latest attempt of a card of a team, and the chosen files of the card, to a thread destination of the team. One attempt, nothing is queued. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
+                    team: components["parameters"]["Team"];
+                    task: components["parameters"]["TaskId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        destination: string;
+                        /** @description Ids of files of this card. */
+                        files: string[];
+                    };
+                };
+            };
+            responses: {
+                /** @description Posted. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            posted: boolean;
+                        };
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                /** @description unknown_session: not a member; unknown_task; unknown_file */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_session" | "unknown_task" | "unknown_file";
+                        };
+                    };
+                };
+                /** @description destination_denied, no_result, no_chat */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "destination_denied" | "no_result" | "no_chat";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body, invalid_task_id */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "invalid_task_id";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                /** @description chat_failed: the chat did not take all of it */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "chat_failed";
+                        };
+                    };
+                };
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{team}/board/{task}/proposal": {
         parameters: {
             query?: never;
@@ -13268,6 +13564,8 @@ export interface paths {
                                 /** @description Whether the definition permits an explicit run. */
                                 can_run_now?: boolean;
                                 script: string | null;
+                                /** @description The thread destination that each run is posted to. */
+                                destination: string | null;
                                 cron?: string;
                                 zone?: string;
                                 /** @description The displayed definition of a managed cron. Absent for other triggers. */
@@ -13331,6 +13629,8 @@ export interface paths {
                         cron?: string | null;
                         /** @description The IANA zone of the clock of cron, such as Europe/Berlin. */
                         zone?: string | null;
+                        /** @description A thread destination of the team, from GET /api/v1/thread-destinations. Needs team, report chat or chat_if_news and no conversation; the result goes there and not to the chat of the person. */
+                        destination?: string | null;
                         /**
                          * @description kept, the default: the result stays in its conversation. chat: it also goes to the chat of the person. chat_if_news: it goes there unless the agent answers that there is nothing to report.
                          * @enum {string}
@@ -13368,7 +13668,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description too_many_triggers, no_sandbox, events_off; for a report to the chat, no_chat or chat_not_linked */
+                /** @description too_many_triggers, no_sandbox, events_off; for a report to the chat, no_chat or chat_not_linked; destination_denied */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -13376,13 +13676,13 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "too_many_triggers" | "no_sandbox" | "events_off" | "no_chat" | "chat_not_linked";
+                            error: "too_many_triggers" | "no_sandbox" | "events_off" | "no_chat" | "chat_not_linked" | "destination_denied";
                         };
                     };
                 };
                 413: components["responses"]["TooLarge"];
                 415: components["responses"]["UnsupportedType"];
-                /** @description invalid_body, invalid_name, invalid_prompt, invalid_time, invalid_expression, unknown_zone, never_starts, invalid_event, invalid_header, invalid_script, invalid_filter, invalid_report */
+                /** @description invalid_body, invalid_name, invalid_prompt, invalid_time, invalid_expression, unknown_zone, never_starts, invalid_event, invalid_header, invalid_script, invalid_filter, invalid_report, invalid_destination */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -13390,7 +13690,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "invalid_body" | "invalid_name" | "invalid_prompt" | "invalid_time" | "invalid_expression" | "unknown_zone" | "never_starts" | "invalid_event" | "invalid_header" | "invalid_script" | "invalid_filter" | "invalid_report";
+                            error: "invalid_body" | "invalid_name" | "invalid_prompt" | "invalid_time" | "invalid_expression" | "unknown_zone" | "never_starts" | "invalid_event" | "invalid_header" | "invalid_script" | "invalid_filter" | "invalid_report" | "invalid_destination";
                         };
                     };
                 };

@@ -158,6 +158,11 @@
     "unknown_checkpoint": "This checkpoint is gone.",
     "no_git": "The sandbox has no git, so it keeps no checkpoints.",
     "checkpoint_failed": "The sandbox could not work with the checkpoint.",
-    "too_large": "The files are too many or too large for a checkpoint."
+    "too_large": "The files are too many or too large for a checkpoint.",
+    "destination_denied": "This thread is not allowed for the team.",
+    "invalid_destination": "Check the channel, the thread id and the team. A schedule with a thread needs a team, a new conversation and a posted result.",
+    "unsupported_chat": "Only Mattermost and Slack threads are supported.",
+    "no_result": "The card has no result yet.",
+    "chat_failed": "The chat did not take the whole post. Look at the thread before you try again."
   }
 }

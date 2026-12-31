@@ -1,5 +1,6 @@
 //// What goes out to the chat for a message of a person.
 
+import gleam/bool
 import gleam/list
 import gleam/result
 import hub/context.{type Mattermost}
@@ -13,6 +14,18 @@ pub fn result_text(
   message: Message,
   text: String,
 ) -> Result(Nil, log.Postponed) {
+  result_text_while(bot, message, text, fn() { Ok(True) })
+  |> result.replace(Nil)
+}
+
+/// `result_text` that asks `allowed` before each message. `False`: it said no,
+/// and the rest was not sent.
+pub fn result_text_while(
+  bot: Mattermost,
+  message: Message,
+  text: String,
+  allowed: fn() -> Result(Bool, log.Postponed),
+) -> Result(Bool, log.Postponed) {
   use gone <- result.try(
     mattermost.sent_parts(bot.store, message.post_id)
     |> log.failed("the parts of a result"),
@@ -22,13 +35,19 @@ pub fn result_text(
   parts
   |> list.index_map(fn(part, index) { #(index + 1, part) })
   |> list.drop(gone)
-  |> list.try_each(fn(next) {
+  |> list.try_fold(True, fn(going, next) {
+    use may <- result.try(case going {
+      True -> allowed()
+      False -> Ok(False)
+    })
+    use <- bool.guard(!may, Ok(False))
     use Nil <- result.try(send(bot, message, next.1, []))
     case next.0 < count {
-      False -> Ok(Nil)
+      False -> Ok(True)
       True ->
         mattermost.part_sent(bot.store, message.post_id, next.0)
         |> log.failed("the parts of a result")
+        |> result.replace(True)
     }
   })
 }

@@ -12,10 +12,12 @@ import gleam/result
 import gleam/string
 import gleam/time/calendar
 import gleam/time/timestamp
+import hub/card_thread_api
 import hub/context.{type Context, type Mattermost}
 import hub/mattermost/account
 import hub/reply
 import hub/shared_chats_api
+import hub/thread_destinations_api
 import mattermost
 import people.{type Person}
 import people_background as away
@@ -33,6 +35,15 @@ pub fn chat_operations() -> List(
     #(Post, ["mattermost", "code"], link_code),
     #(Get, ["mattermost"], not_sent),
     #(Delete, ["mattermost"], unlink),
+    #(Get, ["thread-destinations"], thread_destinations_api.index),
+    #(Post, ["thread-destinations"], thread_destinations_api.create),
+    #(Delete, ["thread-destinations", "{id}"], thread_destinations_api.remove),
+    // Only the board of a team has a thread to post a card to.
+    #(
+      Post,
+      ["teams", "{team}", "board", "{task}", "thread"],
+      card_thread_api.post,
+    ),
     #(Get, ["shared-chats"], shared_chats_api.show),
     #(Put, ["shared-chats"], shared_chats_api.switch),
     #(
