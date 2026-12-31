@@ -119,7 +119,7 @@ fn terminal(
 ) -> Desk {
   Desk(
     ask: fn(prompt, deadline) { ask(answers, prompt, deadline) },
-    show: fn(text) { ffi.write_terminal(text) |> result.replace_error(Closed) },
+    show: write,
     open: fn(milliseconds) {
       case process.receive(answers, milliseconds) {
         Ok(machine_command.NoAnswer) -> False
@@ -176,21 +176,33 @@ pub fn ask(
   prompt: String,
   deadline: machine_command.Deadline,
 ) -> machine_command.Reply {
-  case process.receive(answers, 0) {
-    Ok(machine_command.NoAnswer) -> machine_command.NoAnswer
-    Ok(machine_command.Answer(_)) -> ask(answers, prompt, deadline)
-    Error(Nil) ->
-      case ffi.write_terminal(prompt) {
-        Error(_) -> machine_command.NoAnswer
-        Ok(Nil) -> {
-          let selector = process.new_selector() |> process.select(answers)
-          case machine_command.wait(selector, deadline) {
-            Ok(reply) -> reply
-            Error(machine_command.Expired) -> machine_command.NoAnswer
-          }
-        }
+  case prompted(answers, prompt, write) {
+    Error(Closed) -> machine_command.NoAnswer
+    Ok(Nil) -> {
+      let selector = process.new_selector() |> process.select(answers)
+      case machine_command.wait(selector, deadline) {
+        Ok(reply) -> reply
+        Error(machine_command.Expired) -> machine_command.NoAnswer
       }
+    }
   }
+}
+
+/// Shows the prompt. What the person typed before it does not answer it.
+pub fn prompted(
+  answers: Subject(machine_command.Reply),
+  prompt: String,
+  show: fn(String) -> Result(Nil, Closed),
+) -> Result(Nil, Closed) {
+  case process.receive(answers, 0) {
+    Ok(machine_command.NoAnswer) -> Error(Closed)
+    Ok(machine_command.Answer(_)) -> prompted(answers, prompt, show)
+    Error(Nil) -> show(prompt)
+  }
+}
+
+pub fn write(text: String) -> Result(Nil, Closed) {
+  ffi.write_terminal(text) |> result.replace_error(Closed)
 }
 
 fn poll(machine: Machine) -> exit.Code {
@@ -247,13 +259,18 @@ pub fn complete(
       let body =
         json.object([#("id", json.string(id)), #("result", json.string(text))])
         |> json.to_string
-      case send(body) {
-        Ok(#(204, _, _)) ->
-          case keep_polling {
-            True -> Ok(Nil)
-            False -> Error(disconnected())
-          }
+      let sent = case send(body) {
+        Ok(#(204, _, _)) -> Ok(Nil)
+        // After Stop, for example. The credential is still good.
+        Ok(#(409, _, _)) -> {
+          io.println_error("The hub no longer waits for this result.")
+          Ok(Nil)
+        }
         other -> Error(failed(other))
+      }
+      case sent {
+        Ok(Nil) if !keep_polling -> Error(disconnected())
+        _ -> sent
       }
     }
   }

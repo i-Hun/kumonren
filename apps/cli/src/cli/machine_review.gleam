@@ -70,7 +70,7 @@ pub fn run(directory: String) -> exit.Code {
   case machine.open_terminal() {
     Ok(answers) -> {
       io.println("Waiting for commands. Stop with Ctrl-C.")
-      review(directory, answers)
+      review(directory, answers, machine.write)
     }
     Error(code) -> code
   }
@@ -79,42 +79,63 @@ pub fn run(directory: String) -> exit.Code {
 pub fn review(
   directory: String,
   answers: Subject(machine_command.Reply),
+  show: fn(String) -> Result(Nil, machine.Closed),
 ) -> exit.Code {
   case questions(directory) {
     [] ->
       case process.receive(answers, pause) {
         Ok(machine_command.NoAnswer) -> machine.disconnected()
-        Ok(machine_command.Answer(_)) | Error(Nil) -> review(directory, answers)
+        Ok(machine_command.Answer(_)) | Error(Nil) ->
+          review(directory, answers, show)
       }
     [name, ..] -> {
       let path = directory <> "/" <> name
-      let deadline = machine_command.deadline(110_000)
       let reply = case simplifile.read(path <> ".question") {
-        Ok(prompt) -> machine.ask(answers, view.clean(prompt), deadline)
-        Error(_) -> machine_command.Answer(<<>>)
+        Ok(prompt) ->
+          case machine.prompted(answers, view.clean(prompt), show) {
+            Ok(Nil) -> typed(answers, path <> ".question")
+            Error(machine.Closed) -> Ok(machine_command.NoAnswer)
+          }
+        Error(_) -> Error(Withdrawn)
       }
-      let waits = simplifile.is_file(path <> ".question") == Ok(True)
       case reply {
-        machine_command.Answer(line) if waits ->
+        Ok(machine_command.Answer(line)) ->
           case put(path <> ".answer", line) {
             Ok(Nil) -> {
-              gone(path <> ".question", deadline)
-              review(directory, answers)
+              gone(path <> ".question", machine_command.deadline(110_000))
+              review(directory, answers, show)
             }
             Error(_) ->
               machine.stop("Cannot write to " <> directory, exit.Refused)
           }
-        machine_command.Answer(_) -> {
-          io.println("Too late: the service no longer waits for this command.")
-          review(directory, answers)
+        Ok(machine_command.NoAnswer) -> machine.disconnected()
+        Error(Withdrawn) -> {
+          io.println(
+            "\nToo late: the service no longer waits for this command.",
+          )
+          review(directory, answers, show)
         }
-        machine_command.NoAnswer ->
-          case machine_command.over(deadline) {
-            True -> review(directory, answers)
-            False -> machine.disconnected()
-          }
       }
     }
+  }
+}
+
+type Withdrawn {
+  Withdrawn
+}
+
+/// What the person types, as long as the service waits for it.
+fn typed(
+  answers: Subject(machine_command.Reply),
+  question: String,
+) -> Result(machine_command.Reply, Withdrawn) {
+  let reply = process.receive(answers, pause)
+  let waits = simplifile.is_file(question) == Ok(True)
+  case reply {
+    Ok(machine_command.NoAnswer) -> Ok(machine_command.NoAnswer)
+    Ok(machine_command.Answer(line)) if waits -> Ok(machine_command.Answer(line))
+    Error(Nil) if waits -> typed(answers, question)
+    Ok(machine_command.Answer(_)) | Error(Nil) -> Error(Withdrawn)
   }
 }
 

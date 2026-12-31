@@ -182,7 +182,7 @@ pub fn machine_operation(of: Operation) -> Nil {
         try(422, send("bad\u{0000}result")),
         try(422, send(string.repeat("é", 8001))),
         try(204, send("exit 0\n" <> string.repeat("x", 15_993))),
-        try(401, request),
+        try(409, request),
         ..failures
       ])
     }

@@ -60,11 +60,10 @@ pub fn a_call_is_bound_once_even_across_selection_changes_and_connection_loss_te
     support.at_once(list.repeat(fn() { machines.claim(db, secret) }, 5))
   assert list.count(claims, fn(c) { c == Ok(Some(delivery(first, "a"))) }) == 1
   assert list.count(claims, fn(c) { c == Ok(None) }) == 4
-  assert machines.complete(db, second, first, "forged")
-    == Error(machines.Denied)
+  assert machines.complete(db, second, first, "forged") == Error(machines.Stale)
   assert machines.complete(db, secret, first, "exit 0") == Ok(Nil)
   assert machines.complete(db, secret, first, "replace")
-    == Error(machines.Denied)
+    == Error(machines.Stale)
   assert machines.poll(db, first) == Ok(Some("exit 0"))
   let assert Ok(unclaimed) = offer("b")
   let assert Ok(_) = forced.expire_machine(db, unclaimed)
@@ -74,7 +73,7 @@ pub fn a_call_is_bound_once_even_across_selection_changes_and_connection_loss_te
   assert machines.claim(db, secret) == Ok(Some(delivery(lost, "c")))
   let assert Ok(_) = forced.expire_machine(db, lost)
   assert machines.poll(db, lost) == Error(machines.Denied)
-  assert machines.complete(db, secret, lost, "late") == Error(machines.Denied)
+  assert machines.complete(db, secret, lost, "late") == Error(machines.Stale)
   assert machines.claim(db, secret) == Ok(None)
   let assert Ok(_) = offer("d")
   assert machines.select(db, owner, session, other) == Ok(Nil)
@@ -85,6 +84,26 @@ pub fn a_call_is_bound_once_even_across_selection_changes_and_connection_loss_te
   let assert Ok(_) = offer("e")
   let assert Ok(_) = sessions.release_claim(db, turn, 1)
   assert machines.claim(db, secret) == Ok(None)
+}
+
+/// The credential is as good as before: the connector has to go on.
+pub fn a_stop_makes_the_answer_stale_and_not_the_credential_test() -> Nil {
+  use turns, messages, db <- support.with_turns
+  support.drain(turns, 0)
+  let session = support.fresh("chat")
+  let turn = support.claimed_turn(turns, messages, session, "hello")
+  let owner = support.fresh("owner")
+  let assert Ok(#(id, secret)) = machines.register(db, owner, "")
+  let assert Ok(Nil) = machines.select(db, owner, session, id)
+  let assert Ok(first) = machines.offer(db, owner, session, turn, 1, "c", "pwd")
+  let assert Ok(Some(_)) = machines.claim(db, secret)
+  let assert Ok(_) =
+    sessions.stop_turn(turns, session_id: session, turn_id: turn)
+  assert machines.complete(db, secret, first, "exit 0") == Error(machines.Stale)
+  assert machines.claim(db, secret) == Ok(None)
+  assert machines.revoke(db, owner, id) == Ok(Nil)
+  assert machines.complete(db, secret, first, "exit 0")
+    == Error(machines.Denied)
 }
 
 pub fn a_revoke_that_holds_the_registration_beats_a_concurrent_claim_test() -> Nil {

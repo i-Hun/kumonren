@@ -17,6 +17,9 @@ import storage
 
 pub type Failure {
   Denied
+  /// The credential is good, but the hub waits for no answer to this delivery:
+  /// the turn was stopped, the claim ended or the answer is there.
+  Stale
   Invalid
   Unavailable
 }
@@ -284,8 +287,13 @@ pub fn complete(
   use tx, machine <- with_machine(db, credential)
   use found <- result.try(pending(tx, machine, id))
   case found {
-    None -> Error(Denied)
-    Some(_) -> changed(sql.finish_command(tx, id, machine, answer))
+    None -> Error(Stale)
+    Some(_) ->
+      case sql.finish_command(tx, id, machine, answer) {
+        Ok(pog.Returned(count: 1, ..)) -> Ok(Nil)
+        Ok(_) -> Error(Stale)
+        Error(_) -> Error(Unavailable)
+      }
   }
 }
 

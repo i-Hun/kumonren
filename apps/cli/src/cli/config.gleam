@@ -27,9 +27,16 @@ pub fn team_ca_file() -> Option(String) {
   envoy.get("KUMONREN_CA_FILE") |> option.from_result
 }
 
-/// Where the client keeps its files.
+/// Where the client keeps its files, from the root on: a service starts elsewhere.
 pub fn client_directory() -> Result(String, Missing) {
-  path() |> result.map(directory)
+  use path <- result.try(path())
+  case directory(path) {
+    "/" <> _ as whole -> Ok(whole)
+    relative ->
+      simplifile.current_directory()
+      |> result.map(fn(here) { here <> "/" <> relative })
+      |> result.map_error(NotKept(path, _))
+  }
 }
 
 /// Why there is no hub to talk to.

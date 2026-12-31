@@ -6,6 +6,7 @@ import cli/machine
 import cli/machine_action.{
   type Action, Install, Review, Serve, Terminal, Uninstall,
 }
+import cli/machine_command
 import cli/machine_policy
 import cli/machine_review
 import gleam/bool
@@ -77,22 +78,7 @@ fn serve(directory: String) -> exit.Code {
     Ok(url), Ok(credential), Ok(Nil) -> {
       use url <- machine.origin(url)
       io.println("Polling " <> url)
-      machine.serve(
-        url,
-        credential,
-        machine.Desk(
-          ask: fn(prompt, deadline) {
-            io.println("A command waits: run `machine review`.")
-            machine_review.ask(questions(directory), prompt, deadline)
-          },
-          show: fn(text) { Ok(io.println(text)) },
-          open: fn(milliseconds) {
-            process.sleep(milliseconds)
-            True
-          },
-          policies: policies(directory),
-        ),
-      )
+      machine.serve(url, credential, desk(directory))
     }
     _, _, _ ->
       machine.stop(
@@ -100,6 +86,36 @@ fn serve(directory: String) -> exit.Code {
         exit.Usage,
       )
   }
+}
+
+/// The hub took the credential before any of these is called. `install` waits
+/// for the mark of that.
+pub fn desk(directory: String) -> machine.Desk {
+  let mark = fn() {
+    let _ = simplifile.create_file(connected(directory))
+    Nil
+  }
+  machine.Desk(
+    ask: fn(prompt, deadline) {
+      mark()
+      io.println("A command waits: run `machine review`.")
+      machine_review.ask(questions(directory), prompt, deadline)
+    },
+    show: fn(text) {
+      mark()
+      Ok(io.println(text))
+    },
+    open: fn(milliseconds) {
+      mark()
+      process.sleep(milliseconds)
+      True
+    },
+    policies: policies(directory),
+  )
+}
+
+pub fn connected(directory: String) -> String {
+  directory <> "/connected"
 }
 
 fn install(url: String, directory: String) -> exit.Code {
@@ -186,10 +202,14 @@ fn start(directory: String) -> exit.Code {
   let started = {
     use _ <- result.try(systemctl(["daemon-reload"]))
     use _ <- result.try(systemctl(["enable", unit]))
-    use _ <- result.try(systemctl(["restart", unit]))
-    // The first request tells whether the hub takes the credential.
-    process.sleep(2000)
-    systemctl(["is-active", unit])
+    use _ <- result.try(systemctl(["stop", unit]))
+    use Nil <- result.try(
+      deleted([connected(directory)])
+      |> result.replace_error(#(1, "Cannot write to " <> directory <> ".")),
+    )
+    use _ <- result.try(systemctl(["start", unit]))
+    // The start of Erlang and one request, which may take 10 seconds.
+    answered(directory, machine_command.deadline(20_000))
   }
   case started {
     Ok(_) -> {
@@ -200,39 +220,63 @@ Its log:                journalctl --user -u " <> unit <> "
 To keep it running while you are signed out: loginctl enable-linger")
       exit.Success
     }
-    Error(#(_, why)) ->
+    Error(#(_, why)) -> {
+      let now = case systemctl(["disable", "--now", unit]) {
+        Ok(_) -> "It is switched off. Its files stay in " <> directory <> "."
+        Error(_) ->
+          "It may still be on: systemctl --user disable --now " <> unit
+      }
       machine.stop(
-        "The service does not run. "
+        "The service does not reach the hub. "
           <> string.trim(why)
           <> "\nSee journalctl --user -u "
-          <> unit,
+          <> unit
+          <> "\n"
+          <> now
+          <> "\nThen run `machine install` again.",
         exit.Refused,
       )
+    }
+  }
+}
+
+/// Until the hub took the credential. The service ends at the first refusal.
+fn answered(
+  directory: String,
+  deadline: machine_command.Deadline,
+) -> Result(Nil, #(Int, String)) {
+  case simplifile.is_file(connected(directory)) {
+    Ok(True) -> Ok(Nil)
+    Ok(False) | Error(_) -> {
+      use <- bool.guard(
+        machine_command.over(deadline),
+        Error(#(1, "The hub does not answer.")),
+      )
+      use _ <- result.try(systemctl(["is-active", unit]))
+      process.sleep(500)
+      answered(directory, deadline)
+    }
   }
 }
 
 /// Leaves the policy, which the person wrote.
 fn uninstall(directory: String) -> exit.Code {
   let stopped = systemctl(["disable", "--now", unit])
-  let deleted = {
+  let removed = {
     use services <- result.try(
-      config.services_directory() |> result.replace_error(Nil),
+      config.services_directory() |> result.replace_error(simplifile.Enoent),
     )
     [
       services <> "/" <> unit,
       directory <> "/credential",
       directory <> "/hub",
+      connected(directory),
       questions(directory),
     ]
-    |> list.try_each(fn(path) {
-      case simplifile.delete(path) {
-        Ok(Nil) | Error(simplifile.Enoent) -> Ok(Nil)
-        Error(_) -> Error(Nil)
-      }
-    })
+    |> deleted
   }
   let _ = systemctl(["daemon-reload"])
-  case stopped, deleted {
+  case stopped, removed {
     Ok(_), Ok(Nil) -> {
       io.println("Removed. Revoke the machine in the hub too, under Machines.")
       exit.Success
@@ -242,8 +286,16 @@ fn uninstall(directory: String) -> exit.Code {
         "Cannot stop the service. " <> string.trim(why),
         exit.Refused,
       )
-    Ok(_), Error(Nil) ->
+    Ok(_), Error(_) ->
       machine.stop("Cannot delete every file in " <> directory, exit.Refused)
+  }
+}
+
+fn deleted(paths: List(String)) -> Result(Nil, simplifile.FileError) {
+  use path <- list.try_each(paths)
+  case simplifile.delete(path) {
+    Error(simplifile.Enoent) -> Ok(Nil)
+    other -> other
   }
 }
 

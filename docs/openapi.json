@@ -1589,13 +1589,14 @@
     },
     "/api/v1/machine/complete": {
       "post": {
-        "summary": "Answer once within 120 seconds of delivery. Stop on any error; never retry the command or the report.",
+        "summary": "Answer once within 120 seconds of delivery. After 409 poll again; stop on any other error. Never retry the command or the report.",
         "security": [{"machine": []}],
         "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["id", "result"], "properties": {"id": {"type": "string", "minLength": 1, "description": "Delivery id from claim."}, "result": {"type": "string", "minLength": 1, "maxLength": 16000, "description": "Exit status and combined output or an explicit refusal. Nonblank, at most 16000 UTF-8 bytes, no NUL."}}, "additionalProperties": false}}}},
         "responses": {
           "204": {"description": "Result accepted."},
           "400": {"$ref": "#/components/responses/BadRequest"},
           "401": {"$ref": "#/components/responses/MachineDenied"},
+          "409": {"description": "stale_delivery: the credential is valid, but the delivery takes no answer any more. The turn was stopped, the delivery expired or it already has an answer.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["stale_delivery"]}}, "additionalProperties": false}}}},
           "413": {"$ref": "#/components/responses/TooLarge"},
           "415": {"$ref": "#/components/responses/UnsupportedType"},
           "422": {"$ref": "#/components/responses/InvalidMachineBody"},
@@ -6669,7 +6670,7 @@
       "InvalidHostReport": {"description": "Invalid event or exact host name.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body"]}}, "additionalProperties": false}}}},
       "InvalidFormKey": {"description": "invalid_form_key", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_form_key"]}}, "additionalProperties": false}}}},
       "InvalidMachineBody": {"description": "The machine request has invalid fields or values.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body"]}}, "additionalProperties": false}}}},
-      "MachineDenied": {"description": "No valid machine credential or the delivery no longer accepts an answer.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unauthorized"]}}, "additionalProperties": false}}}},
+      "MachineDenied": {"description": "No valid machine credential.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unauthorized"]}}, "additionalProperties": false}}}},
       "TooLarge": {"description": "The body is over 200000 bytes.", "content": {"text/plain": {"schema": {"type": "string", "enum": ["Content too large"]}}}},
       "UnsupportedType": {"description": "Content-Type is not application/json.", "content": {"text/plain": {"schema": {"type": "string", "enum": ["Unsupported media type"]}}}},
       "Failure": {"description": "A defect. The detail is only in the log of the hub.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["internal"]}}, "additionalProperties": false}}, "text/plain": {"schema": {"type": "string", "enum": ["Internal server error"]}}}},

@@ -232,6 +232,7 @@ fn failed(
 ) -> Response {
   case reason {
     session_machines.Denied -> denied()
+    session_machines.Stale -> reply.problem("stale_delivery", 409)
     session_machines.Invalid -> invalid_body()
     session_machines.Unavailable -> reply.problem("try_again", 503)
   }

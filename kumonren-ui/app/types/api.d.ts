@@ -2018,7 +2018,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Answer once within 120 seconds of delivery. Stop on any error; never retry the command or the report. */
+        /** Answer once within 120 seconds of delivery. After 409 poll again; stop on any other error. Never retry the command or the report. */
         post: {
             parameters: {
                 query?: never;
@@ -2046,6 +2046,18 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["MachineDenied"];
+                /** @description stale_delivery: the credential is valid, but the delivery takes no answer any more. The turn was stopped, the delivery expired or it already has an answer. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "stale_delivery";
+                        };
+                    };
+                };
                 413: components["responses"]["TooLarge"];
                 415: components["responses"]["UnsupportedType"];
                 422: components["responses"]["InvalidMachineBody"];
@@ -20753,7 +20765,7 @@ export interface components {
                 };
             };
         };
-        /** @description No valid machine credential or the delivery no longer accepts an answer. */
+        /** @description No valid machine credential. */
         MachineDenied: {
             headers: {
                 [name: string]: unknown;

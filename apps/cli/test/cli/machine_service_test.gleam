@@ -95,8 +95,45 @@ pub fn review_ends_with_its_terminal_test() -> Nil {
   use root <- workspace_test.project
   let answers = process.new_subject()
   process.send(answers, local.NoAnswer)
-  let assert exit.Refused = machine_review.review(root <> "/none", answers)
+  let show = fn(_) { Ok(Nil) }
+  let assert exit.Refused =
+    machine_review.review(root <> "/none", answers, show)
   Nil
+}
+
+pub fn an_expired_question_makes_room_for_the_next_one_test() -> Nil {
+  use root <- workspace_test.project
+  let answers = process.new_subject()
+  let shown = process.new_subject()
+  let ask = fn(name) {
+    fs.write(root <> "/" <> name <> ".question", name <> "?")
+  }
+  assert ask("first") == Ok(Nil)
+  let person =
+    process.spawn_unlinked(fn() {
+      let own = process.new_subject()
+      process.send(answers, own)
+      machine_review.review(root, own, fn(text) {
+        Ok(process.send(shown, text))
+      })
+    })
+  let assert Ok(_) = process.receive(answers, 1000)
+  assert process.receive(shown, 1000) == Ok("first?")
+  // The service gave up on it. Nobody typed anything.
+  let assert Ok(Nil) = fs.delete(root <> "/first.question")
+  assert ask("second") == Ok(Nil)
+  assert process.receive(shown, 3000) == Ok("second?")
+  process.kill(person)
+}
+
+pub fn the_service_tells_when_the_hub_took_its_credential_test() -> Nil {
+  use root <- workspace_test.project
+  let desk = machine_service.desk(root)
+  let there = fn() { fs.is_file(machine_service.connected(root)) }
+  assert there() == Ok(False)
+  assert desk.open(0)
+  assert there() == Ok(True)
+  assert desk.open(0)
 }
 
 pub fn nobody_at_review_means_no_test() -> Nil {
@@ -109,36 +146,57 @@ pub fn nobody_at_review_means_no_test() -> Nil {
 }
 
 /// Runs in a VM of its own, whose environment and standard input are ours.
-pub fn install() -> Nil {
-  let code = machine_service.run(machine_action.Install("https://hub.example/"))
-  let assert exit.Success = code
-  Nil
+pub fn install() -> Int {
+  machine_service.run(machine_action.Install("https://hub.example/"))
+  |> exit.number
 }
 
-pub fn one_command_installs_a_service_that_keeps_the_secret_private_test() -> Nil {
-  use root <- workspace_test.project
-  let secret = "machine_" <> string.repeat("a", 64)
+/// Installs under this home with a systemctl whose `start` and `is-active` do
+/// what these lines say. They find the files of the connector in $files.
+fn installs(
+  root: String,
+  start: String,
+  is_active: String,
+  settings: String,
+) -> #(Int, String) {
   let assert Ok(Nil) = fs.create_directory_all(root <> "/bin")
   let stub = root <> "/bin/systemctl"
-  let assert Ok(Nil) =
-    fs.write(stub, "#!/bin/sh\necho \"$@\" >> \"$HOME/calls\"\n")
+  let assert Ok(Nil) = fs.write(stub, "#!/bin/sh
+echo \"$@\" >> \"$HOME/calls\"
+files=$(sed -n 's/^ExecStart=.* machine serve \"\\(.*\\)\"$/\\1/p' \"$HOME/.config/systemd/user/kumonren-machine.service\")
+case $2 in
+  start) " <> start <> " ;;
+  is-active) " <> is_active <> " ;;
+esac
+")
   let assert Ok(Nil) = fs.set_permissions_octal(stub, 0o700)
   let assert Ok(Nil) = fs.write(root <> "/secret", secret <> "\n")
-  let run = fn() {
+  let assert Ok(#(status, said)) =
     ffi.run_executable(
       "/bin/sh",
       [
         "-c",
-        "unset XDG_CONFIG_HOME KUMONREN_CONFIG; export HOME=\"$1\" PATH=\"$1/bin:$PATH\" KUMONREN_PROGRAM=/opt/k/kumonren-cli; exec erl +S 1:1 -pa build/dev/erlang/*/ebin -noshell -eval 'cli@machine_service_test:install(), halt().' < \"$1/secret\"",
+        "unset XDG_CONFIG_HOME KUMONREN_CONFIG; export HOME=\"$1\" PATH=\"$1/bin:$PATH\" KUMONREN_PROGRAM=/opt/k/kumonren-cli "
+          <> settings
+          <> "; exec erl +S 1:1 -pa build/dev/erlang/*/ebin -noshell -eval 'halt(cli@machine_service_test:install()).' < \"$1/secret\" 2>&1",
         "install",
         root,
       ],
       <<>>,
       bit_array.append,
     )
-  }
-  let assert Ok(#(0, said)) = run()
   let assert Ok(said) = bit_array.to_string(said)
+  #(status, said)
+}
+
+const secret =
+  "machine_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+pub fn one_command_installs_a_service_that_keeps_the_secret_private_test() -> Nil {
+  use root <- workspace_test.project
+  let run = fn() { installs(root, ": > \"$files/connected\"", ":", "") }
+  let #(status, said) = run()
+  assert status == 0
   assert !string.contains(said, secret)
   let own = root <> "/.config/kumonren/machine"
   let private = fn(path, mode) {
@@ -162,12 +220,38 @@ pub fn one_command_installs_a_service_that_keeps_the_secret_private_test() -> Ni
   assert !string.contains(unit, secret)
   assert fs.read(root <> "/calls")
     == Ok(
-      "--user daemon-reload\n--user enable kumonren-machine.service\n--user restart kumonren-machine.service\n--user is-active kumonren-machine.service\n",
+      "--user daemon-reload\n--user enable kumonren-machine.service\n--user stop kumonren-machine.service\n--user start kumonren-machine.service\n",
     )
   // Again, as after a new registration: the policy of the person stays.
   let assert Ok(Nil) = fs.write(own <> "/policy", "ls\n")
-  let assert Ok(#(0, _)) = run()
+  assert run().0 == 0
   assert fs.read(own <> "/policy") == Ok("ls\n")
+}
+
+pub fn a_service_that_fails_late_is_switched_off_test() -> Nil {
+  use root <- workspace_test.project
+  // A slow hub refuses the credential three seconds after the start.
+  let start = "(sleep 3; : > \"$HOME/dead\") > /dev/null 2>&1 &"
+  let #(status, said) = installs(root, start, "[ ! -e \"$HOME/dead\" ]", "")
+  assert status == 1
+  assert string.contains(said, "switched off")
+  let assert Ok(calls) = fs.read(root <> "/calls")
+  assert string.ends_with(
+    calls,
+    "\n--user disable --now kumonren-machine.service\n",
+  )
+}
+
+pub fn a_relative_setting_gives_the_service_a_whole_path_test() -> Nil {
+  use root <- workspace_test.project
+  let assert Ok(here) = fs.current_directory()
+  let assert Ok(#("", relative)) = string.split_once(root, here <> "/")
+  let settings = "KUMONREN_CONFIG=" <> relative <> "/own/client.json"
+  let #(status, _) = installs(root, ": > \"$files/connected\"", ":", settings)
+  assert status == 0
+  let assert Ok(unit) =
+    fs.read(root <> "/.config/systemd/user/kumonren-machine.service")
+  assert string.contains(unit, "serve \"" <> root <> "/own/machine\"\n")
 }
 
 pub fn only_the_package_installs_a_service_test() -> Nil {
