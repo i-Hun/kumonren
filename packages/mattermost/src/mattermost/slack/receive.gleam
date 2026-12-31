@@ -32,16 +32,15 @@ pub fn receive(
   )
   let kept = case news {
     event.Posted(post_id:, channel_id:, user_id:, message:, files:) -> {
-      let files =
-        list.map(files, fn(file) {
-          delivered.Attached(file.id, file.name, file.bytes)
-        })
+      let files = list.map(files, attached)
       delivered.Kept(post_id:, channel_id:, user_id:, message:, files:)
       |> delivered.keep(database, surface.Slack, _, settle_ms: 0)
     }
-    event.Shared(room:, root:, id:, sender:, text:, written_ms:) ->
+    event.Shared(room:, root:, id:, sender:, text:, written_ms:, files:) ->
       case string.contains(text, "<@") {
-        True -> push.slack(database, room, root, id, sender, text, written_ms)
+        True ->
+          list.map(files, attached)
+          |> push.slack(database, room, root, id, sender, text, written_ms, _)
         False -> Ok(Nil)
       }
     event.Edited(post_id:, message:) ->
@@ -58,4 +57,8 @@ pub fn receive(
       json.object([#("envelope_id", json.string(id))]) |> json.to_string
     })
   Heard(reply:, closing: news == event.Closing)
+}
+
+fn attached(file: event.Attached) -> delivered.Attached {
+  delivered.Attached(file.id, file.name, file.bytes)
 }

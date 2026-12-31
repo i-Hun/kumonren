@@ -11,10 +11,13 @@ import hub/context.{type Context, type Mattermost}
 import hub/mattermost/log
 import hub/mattermost/message
 import hub/mattermost/recipient.{type Recipient}
+import hub/mattermost/shared_approval
+import hub/mattermost/shared_files
 import hub/mattermost/shared_stop
 import hub/message_intake
 import hub/record
 import mattermost
+import mattermost_cards as cards
 import mattermost_rooms as rooms
 import people
 import session_activity
@@ -29,7 +32,10 @@ pub type Mention {
     written_ms: Int,
     request: String,
     human: fn() -> Result(Bool, log.Postponed),
-    input: fn() -> Result(String, log.Postponed),
+    /// The files of the mention post itself, never of another one.
+    files: fn() -> Result(List(mattermost.File), mattermost.ApiFailure),
+    /// Takes the lines of those files.
+    input: fn(List(String)) -> Result(String, log.Postponed),
   )
 }
 
@@ -58,7 +64,7 @@ pub fn handle_with(
   )
   case open {
     Some(open) if mention.written_ms >= open.since_ms ->
-      linked(context, bot, mention, command)
+      linked(context, bot, mention, open, command)
     Some(_) | None -> Ok(Nil)
   }
 }
@@ -67,6 +73,7 @@ fn linked(
   context: Context,
   bot: Mattermost,
   mention: Mention,
+  open: rooms.Open,
   command: fn(Mention, Recipient) -> option.Option(fn() -> Nil),
 ) -> Result(Nil, log.Postponed) {
   use human <- result.try(mention.human())
@@ -90,14 +97,7 @@ fn linked(
       let person = recipient.of(context.database, person)
       use allowed <- result.try(may_start(context, person.id))
       case allowed {
-        True ->
-          case command(mention, person) {
-            None -> asked(context, bot, mention, person)
-            Some(run) -> {
-              use _ <- result.map(mark(bot, mention))
-              run()
-            }
-          }
+        True -> started(context, bot, mention, person, open, command)
         False ->
           turn_away(
             context,
@@ -109,6 +109,54 @@ fn linked(
       }
     }
   }
+}
+
+/// An answer to a waiting card needs no turn.
+fn started(
+  context: Context,
+  bot: Mattermost,
+  mention: Mention,
+  person: Recipient,
+  open: rooms.Open,
+  command: fn(Mention, Recipient) -> option.Option(fn() -> Nil),
+) -> Result(Nil, log.Postponed) {
+  use answered <- result.try(shared_approval.answer(
+    context,
+    bot.api.surface,
+    mention.room,
+    mention.root,
+    mention.request,
+    mention.written_ms,
+    person,
+    open.approval,
+  ))
+  case answered {
+    Some(answered) -> answer(context, bot, mention, answered)
+    None ->
+      case command(mention, person) {
+        None -> asked(context, bot, mention, person, open.files)
+        Some(run) -> {
+          use _ <- result.map(mark(bot, mention))
+          run()
+        }
+      }
+  }
+}
+
+/// Marked, then the card forgotten, then the reply: never done twice.
+fn answer(
+  context: Context,
+  bot: Mattermost,
+  mention: Mention,
+  answered: shared_approval.Answered,
+) -> Result(Nil, log.Postponed) {
+  use Nil <- result.try(mark(bot, mention))
+  use Nil <- result.map(case answered.forget {
+    None -> Ok(Nil)
+    Some(session_id) ->
+      cards.drop(context.database, session_id) |> log.failed("a card")
+  })
+  reply_once(bot, mention, answered.reply)
 }
 
 /// Whether a linked person may start now, without disclosing the reason.
@@ -142,6 +190,7 @@ fn asked(
   bot: Mattermost,
   mention: Mention,
   person: Recipient,
+  takes_files: Bool,
 ) -> Result(Nil, log.Postponed) {
   case mattermost.command(mention.request) {
     mattermost.Stop -> {
@@ -153,7 +202,7 @@ fn asked(
       ))
       settle(bot, mention, said)
     }
-    mattermost.Message -> accept(context, bot, mention, person)
+    mattermost.Message -> accept(context, bot, mention, person, takes_files)
     mattermost.Link(_)
     | mattermost.Approve(_)
     | mattermost.Deny(_)
@@ -176,6 +225,7 @@ fn accept(
   bot: Mattermost,
   mention: Mention,
   person: Recipient,
+  takes_files: Bool,
 ) -> Result(Nil, log.Postponed) {
   use session_id <- result.try(open_thread(
     context,
@@ -190,22 +240,30 @@ fn accept(
     |> log.failed("an earlier message"),
   )
   use outcome <- result.try(case earlier {
-    Some(sequence) -> Ok(Ok(sequence))
+    Some(sequence) -> Ok(Accepted(sequence))
     None -> {
-      use text <- result.try(mention.input())
-      let choice =
-        message_intake.Choice(message_intake.SharedThread, None, None)
-      case
-        context.accept_with_choice(session_id, key, text, person.id, choice)
-      {
-        Ok(receipt) -> Ok(Ok(receipt.sequence))
-        Error(reason) ->
-          message.shared_refusal(person.language, reason) |> result.map(Error)
+      use read <- result.try(case takes_files {
+        False -> Ok(shared_files.Read([]))
+        True ->
+          shared_files.read(
+            context,
+            bot,
+            person,
+            mention.files,
+            mention.written_ms,
+          )
+      })
+      case read {
+        shared_files.Refused(reason) -> Ok(Turned(reason))
+        shared_files.Read(lines) -> {
+          use text <- result.try(mention.input(lines))
+          submit(context, session_id, key, text, person)
+        }
       }
     }
   })
   case outcome {
-    Ok(sequence) ->
+    Accepted(sequence) ->
       mattermost.accepted(
         bot.store,
         mention.id,
@@ -216,7 +274,29 @@ fn accept(
         sequence,
       )
       |> log.failed("a message")
-    Error(reply) -> settle(bot, mention, reply)
+    Turned(reply) -> settle(bot, mention, reply)
+  }
+}
+
+/// What became of the request: the sequence of the message, or the words that
+/// refuse it.
+type Submitted {
+  Accepted(sequence: Int)
+  Turned(reply: String)
+}
+
+fn submit(
+  context: Context,
+  session_id: String,
+  key: String,
+  text: String,
+  person: Recipient,
+) -> Result(Submitted, log.Postponed) {
+  let choice = message_intake.Choice(message_intake.SharedThread, None, None)
+  case context.accept_with_choice(session_id, key, text, person.id, choice) {
+    Ok(receipt) -> Ok(Accepted(receipt.sequence))
+    Error(reason) ->
+      message.shared_refusal(person.language, reason) |> result.map(Turned)
   }
 }
 
@@ -271,10 +351,13 @@ fn settle(
   mention: Mention,
   reply: String,
 ) -> Result(Nil, log.Postponed) {
-  let address = mention.address
   use Nil <- result.map(mark(bot, mention))
+  reply_once(bot, mention, reply)
+}
+
+fn reply_once(bot: Mattermost, mention: Mention, reply: String) -> Nil {
   let _ =
-    bot.api.send(address, reply, [])
+    bot.api.send(mention.address, reply, [])
     |> result.map_error(mattermost.api_failure_to_string)
     |> log.failed("a reply")
   Nil
