@@ -1,10 +1,14 @@
 //// A key withheld from an agent stays withheld in what the agent left for
 //// later, on PostgreSQL. Such work runs as the agent of its conversation.
 
+import agent_fence
 import agent_keys
+import audit
+import delegation
 import exception
 import gleam/json
 import gleam/list
+import gleam/option.{Some}
 import gleam/string
 import gleam/time/timestamp
 import hub/agent_support
@@ -14,10 +18,16 @@ import hub/keyed_get_support as fixture
 import hub/send_support
 import hub/support.{type Turn}
 import hub/team_board/personal
+import hub/team_board/settle
+import hub/team_board/shared
+import hub/team_board/start
 import hub/trigger_loop
 import manual_schedules
 import people
+import sessions
 import skill_hub
+import storage
+import tasks
 import triggers
 
 fn send(
@@ -63,9 +73,10 @@ fn ask(hub: Context, taken: #(Turn, String)) -> Int {
   reply.0
 }
 
-/// A schedule or a card of a written agent would run as the agent of the
+/// A schedule or a wake-up of a written agent would run as the agent of the
 /// person and keep a key that was withheld from the written one. Before one of
-/// these tools is given to written agents, its work has to keep its maker.
+/// these tools is given to written agents, its work has to keep its maker, as
+/// the card of a part does.
 pub fn a_written_agent_leaves_no_work_for_later_test() -> Nil {
   use hub, _, first, _ <- fixture.personal
   turns.finish(hub, first, "Done")
@@ -85,6 +96,84 @@ pub fn a_written_agent_leaves_no_work_for_later_test() -> Nil {
   assert send(hub, turn, "schedule", schedule("Later")) == denied
   assert support.call(hub, turn, turn.token, "tasks", "card", card("Later"))
     == denied
+}
+
+/// The split gives a part to the written agent `scope/name`, whose turn is
+/// stopped. Gives the card as its owner finds it.
+fn stopped_part(hub: Context, address: String) -> #(String, tasks.Task) {
+  let person = people.local_user.id
+  let lead = support.claimed(hub, support.fresh("chat"))
+  let title = support.fresh("Part")
+  let arguments =
+    turns.arguments([turns.part(title, address)], 60)
+    |> string.replace("\"parts\":", "\"background\":true,\"parts\":")
+  let assert #(200, _) = turns.call(hub, lead, arguments)
+  let #(part, _) = turns.take(hub, title)
+  let card = delegation.task_id(lead.id, "split", 0)
+  let assert Ok(Some(executor)) =
+    delegation.executor(hub.database, card, lead.id)
+  let assert Ok(_) = sessions.stop_turn(hub.turns, executor, part.id)
+  let assert Ok(_) = sessions.confirm_stop(hub.turns, part.id, 1)
+  settle.pass(hub)
+  let assert Ok(found) = tasks.get(hub.tasks, "person/" <> person, card)
+  #(title, found)
+}
+
+fn run_again(
+  hub: Context,
+  card: tasks.Task,
+) -> Result(tasks.Outcome, shared.Problem) {
+  let person = people.local_user.id
+  let mine = shared.personal(hub, person, audit.Person(person))
+  start.run(mine, person, card, card.claim_no)
+}
+
+fn published(hub: Context, scope: String) -> String {
+  let agent = support.fresh("a")
+  let tools = string.join(skill_hub.hub_tools, ", ")
+  let fields = "tools: [" <> tools <> "]\n"
+  agent_support.publish(hub.database, scope, agent, 1, fields, "Do it.")
+  agent
+}
+
+/// The owner of the card runs the part again, outside the split and in another
+/// conversation.
+pub fn a_part_that_its_owner_runs_again_keeps_its_agent_test() -> Nil {
+  use hub, _, first, _ <- fixture.personal
+  turns.finish(hub, first, "Done")
+  let agent = published(hub, "company")
+  let #(title, card) = stopped_part(hub, "company/" <> agent)
+  let assert Ok(_) = run_again(hub, card)
+  let again = turns.take(hub, title)
+  assert ask(hub, again) == 200
+  let key = agent_keys.Withheld("health", "company", agent)
+  assert agent_keys.withhold(hub.database, key) == Ok(True)
+  use <- exception.defer(fn() {
+    assert agent_keys.allow(hub.database, key) == Ok(True)
+  })
+  assert ask(hub, again) == 403
+}
+
+pub fn a_part_whose_agent_is_retired_is_not_run_by_another_test() -> Nil {
+  use hub, _, first, _ <- fixture.personal
+  turns.finish(hub, first, "Done")
+  let agent = published(hub, "company")
+  let #(_, card) = stopped_part(hub, "company/" <> agent)
+  let assert Ok(Nil) = {
+    use tx <- storage.transaction(hub.database, fn(failure) { failure })
+    agent_fence.record_retirement(
+      tx,
+      "company",
+      agent,
+      1,
+      retired: True,
+      actor: people.local_user.id,
+    )
+  }
+  assert run_again(hub, card) == Error(shared.Refused(tasks.NotAllowed))
+  let assert Ok(after) =
+    tasks.get(hub.tasks, "person/" <> people.local_user.id, card.task_id)
+  assert after.status == tasks.Ready
 }
 
 pub fn a_key_taken_from_the_agent_of_a_person_is_gone_from_its_later_work_test() -> Nil {

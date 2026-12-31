@@ -1,0 +1,102 @@
+//// A run of a part card in a conversation of its own, as when its owner starts
+//// it again, takes the written agent of the part: the text of the card is the
+//// work of that agent, and what is withheld from it stays withheld.
+
+import delegation
+import gleam/list
+import gleam/option.{type Option, None, Some}
+import gleam/result
+import hub/skills.{type Address}
+import hub/team_board/shared.{type Board, type Problem}
+import hub/written_agent
+import skill_hub
+import tasks
+
+/// Gives the conversation of this run the agent before anything is sent there.
+/// Without the agent there is no run: the claim ends and the card is as it was.
+pub fn keep(
+  board: Board,
+  person_id: String,
+  task_id: String,
+  revision: Int,
+  conversation: String,
+) -> Result(Nil, Problem) {
+  case choose(board, person_id, task_id, conversation) {
+    Ok(Nil) -> Ok(Nil)
+    Error(written_agent.Unknown) -> Error(shared.Refused(tasks.TryAgain))
+    Error(written_agent.NotThere) -> {
+      use _ <- result.try(
+        tasks.release(board.store, shared.id(board), task_id, revision)
+        |> shared.refusable,
+      )
+      Error(shared.Refused(tasks.NotAllowed))
+    }
+  }
+}
+
+fn choose(
+  board: Board,
+  person_id: String,
+  task_id: String,
+  conversation: String,
+) -> Result(Nil, written_agent.Stop) {
+  let context = board.context
+  use found <- result.try(of_part(board, task_id))
+  case found {
+    None -> Ok(Nil)
+    // The split chose it for the conversation of its executor.
+    Some(#(executor, _)) if executor == conversation -> Ok(Nil)
+    Some(#(_, address)) -> {
+      let team = case board.owner {
+        Some(_) -> None
+        None -> Some("team/" <> board.team)
+      }
+      let wanted = address.scope <> "/" <> address.name
+      use agent <- result.try(written_agent.may_choose(
+        context,
+        person_id,
+        team,
+        wanted,
+      ))
+      case
+        skill_hub.choose_agent(
+          context.database,
+          conversation:,
+          scope: agent.scope,
+          name: agent.name,
+        )
+      {
+        Ok(True) -> Ok(Nil)
+        Ok(False) -> Error(written_agent.NotThere)
+        Error(refusal) -> Error(written_agent.refused(refusal))
+      }
+    }
+  }
+}
+
+/// The executor of a part card with a written agent, and that agent.
+fn of_part(
+  board: Board,
+  task_id: String,
+) -> Result(Option(#(String, Address)), written_agent.Stop) {
+  let db = board.context.database
+  let unread = fn(_) { written_agent.Unknown }
+  use executor <- result.try(
+    delegation.part_session(db, task_id) |> result.map_error(unread),
+  )
+  case executor {
+    None -> Ok(None)
+    Some(session_id) -> {
+      use split <- result.map(
+        delegation.of_part(db, session_id) |> result.map_error(unread),
+      )
+      use split <- option.then(split)
+      use part <- option.then(
+        list.find(split.parts, fn(part) { part.task_id == task_id })
+        |> option.from_result,
+      )
+      written_agent.executor_address(part.agent, split.lead_agent)
+      |> option.map(fn(address) { #(session_id, address) })
+    }
+  }
+}

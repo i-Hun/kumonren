@@ -20,6 +20,7 @@ import hub/message_intake
 import hub/task_delivery
 import hub/task_evidence as evidence
 import hub/team_board/card_message
+import hub/team_board/part_agent
 import hub/team_board/quarantine
 import hub/team_board/review_policy
 import hub/team_board/shared.{type Board, type Problem}
@@ -253,6 +254,11 @@ fn open(
     None -> False
   }
   use <- bool.lazy_guard(used, refuse)
+  use _ <- result.try(case shared.opening(before) {
+    Some(_) -> Ok(Nil)
+    None ->
+      part_agent.keep(board, person_id, task.task_id, revision, session_id)
+  })
   // A repeat sends the message of the first call, whatever files came since.
   use text <- result.try(case shared.opening(before) {
     Some(first) -> Ok(first.text)
