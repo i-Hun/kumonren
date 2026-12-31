@@ -8,11 +8,17 @@ here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$1"
 out=$(cd "$1" && pwd)
 
+# Compiled modules name their source. Build a copy, so that it is not your home.
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
+case $(cd "$stage" && pwd -P)/ in
+  "$(cd "$HOME" && pwd -P)"/*)
+    rmdir "$stage"
+    stage=$(TMPDIR=/tmp mktemp -d)
+    ;;
+esac
 root=$stage/kumonren-cli
 mkdir -p "$root/bin" "$root/erlang/lib" "$root/erlang/releases"
-# Compiled modules name their source. Build a copy, so that it is not your home.
 mkdir "$stage/source"
 tar -C "$here/../.." --exclude=build --exclude=node_modules -cf - apps/cli packages |
   tar -C "$stage/source" -xf -
