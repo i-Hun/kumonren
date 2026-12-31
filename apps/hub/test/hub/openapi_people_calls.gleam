@@ -20,7 +20,8 @@ pub fn people_operation(of: Operation) -> Nil {
   case of.method, of.path {
     Get, "/api/v1/people" -> index(of)
     Put, "/api/v1/people/{id}/access" -> decide(of)
-    Put, "/api/v1/people/{id}/auditor" -> auditor(of)
+    Put, "/api/v1/people/{id}/auditor" -> role(of, "auditor")
+    Put, "/api/v1/people/{id}/operator" -> role(of, "operator")
     _, path -> panic as { "no calls test for " <> path }
   }
 }
@@ -104,13 +105,13 @@ fn decide(of: Operation) -> Nil {
   ])
 }
 
-fn auditor(of: Operation) -> Nil {
+fn role(of: Operation, field: String) -> Nil {
   use context, admin, admin_id <- with_company
   let #(_, bob, bob_id) = api_session_support.company(context, "Bob")
   let put = fn(id) {
     let path = string.replace(of.path, "{id}", id)
     api_session_support.ask(admin, Put, path)
-    |> simulate.json_body(json.object([#("auditor", json.bool(True))]))
+    |> simulate.json_body(json.object([#(field, json.bool(True))]))
   }
   let keyed = fn(request: Request) {
     api_session_support.with_key(request, admin.form_key)

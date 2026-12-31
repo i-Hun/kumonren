@@ -6,12 +6,17 @@ import type { components } from '~/types/api'
 // `waits` is true while any change runs.
 const props = defineProps<{
   person: components['schemas']['PersonAccess']
-  running?: 'in' | 'out' | 'auditor'
+  running?: 'in' | 'out' | 'operator' | 'auditor'
   waits: boolean
   /** For an auditor: the person without a way to change anything. */
   readonly?: boolean
 }>()
-const emit = defineEmits<{ letIn: []; shutOut: []; auditor: [on: boolean] }>()
+const emit = defineEmits<{
+  letIn: []
+  shutOut: []
+  operator: [on: boolean]
+  auditor: [on: boolean]
+}>()
 
 const waiting = computed(() => props.person.access === 'waiting')
 const letIn = computed(() => (waiting.value ? t('admin.admit') : t('admin.readmit')))
@@ -30,6 +35,7 @@ const askedOn = computed(() =>
         }}</strong>
         <!-- Plain words: a badge looks like the button "Shut out" beside it. -->
         <span v-if="person.administrator" class="text-sm">{{ t('admin.adminRole') }}</span>
+        <span v-if="person.operator" class="text-sm">{{ t('admin.operatorRole') }}</span>
         <span v-if="person.auditor" class="text-sm">{{ t('admin.auditorRole') }}</span>
         <span
           v-if="person.access === 'shut_out'"
@@ -44,6 +50,21 @@ const askedOn = computed(() =>
       </p>
     </div>
     <div v-if="!readonly" class="flex shrink-0 flex-wrap gap-2">
+      <UButton
+        v-if="person.access === 'admitted' && !person.administrator"
+        color="neutral"
+        variant="outline"
+        :aria-label="
+          person.operator
+            ? t('admin.dropOperatorName', { name: person.name })
+            : t('admin.makeOperatorName', { name: person.name })
+        "
+        :loading="running === 'operator'"
+        :disabled="waits"
+        @click="emit('operator', !person.operator)"
+      >
+        {{ person.operator ? t('admin.dropOperator') : t('admin.makeOperator') }}
+      </UButton>
       <UButton
         v-if="person.access === 'admitted' && !person.administrator"
         color="neutral"

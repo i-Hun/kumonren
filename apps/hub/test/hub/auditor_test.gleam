@@ -100,10 +100,13 @@ pub fn an_auditor_reads_what_an_administrator_reads_test() -> Nil {
 
   let #(status, body) = audits(it, True)
   assert status == 200
-  assert string.contains(body, "\"administrator\":false,\"auditor\":true")
+  assert string.contains(
+    body,
+    "\"administrator\":false,\"operator\":false,\"auditor\":true",
+  )
   assert string.contains(
     read(it.bob, "me").1,
-    "\"administrator\":false,\"auditor\":true",
+    "\"administrator\":false,\"operator\":false,\"auditor\":true",
   )
   list.each(reviewed(it.team), fn(path) {
     let #(status, body) = read(it.bob, path)

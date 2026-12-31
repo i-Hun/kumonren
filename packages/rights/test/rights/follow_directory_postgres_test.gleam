@@ -5,14 +5,22 @@ import audit
 import gleam/list
 import gleam/option.{Some}
 import pog
-import rights.{Gone, Grant, Lead, Member, Wants}
+import rights.{Auditor, Gone, Grant, Lead, Member, Operator, Wants}
 import rights/action_log
 import rights/database
 
 fn follow(connection: pog.Connection, directory: rights.Directory) -> Nil {
+  follow_as(connection, "bob", directory)
+}
+
+fn follow_as(
+  connection: pog.Connection,
+  member: String,
+  directory: rights.Directory,
+) -> Nil {
   let assert Ok(Ok(Nil)) =
     pog.transaction(connection, fn(transaction) {
-      Ok(rights.follow_directory_in(transaction, member: "bob", directory:))
+      Ok(rights.follow_directory_in(transaction, member:, directory:))
     })
   Nil
 }
@@ -61,4 +69,27 @@ pub fn only_teams_and_administrators_can_be_given_test() -> Nil {
   assert !rights.can_be_given(Grant("company", Member))
   assert !rights.can_be_given(Grant("personal/bob", Lead))
   assert !rights.can_be_given(Grant("team/A B", Lead))
+}
+
+/// Else the directory would take the role away with its own group. An
+/// administrator takes it away first when the directory is to give another.
+pub fn a_company_role_that_an_administrator_gave_outlives_the_groups_test() -> Nil {
+  use connection <- database.with_db
+  let store = rights.postgres(connection)
+  let _ = database.team_of_ann(store)
+  let person = database.fresh()
+  let assert Ok(rights.Done) =
+    database.change(store, "company", person, Some(Auditor), 0, "eve")
+  list.each(
+    [
+      Wants([Grant("company", Operator)]),
+      Wants([Grant("company", Lead)]),
+      Wants([]),
+    ],
+    fn(directory) {
+      follow_as(connection, person, directory)
+      assert database.roles(store, "company")
+        |> list.contains(#(person, Some(Auditor), "eve"))
+    },
+  )
 }

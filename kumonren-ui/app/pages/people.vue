@@ -4,7 +4,7 @@ import type { components } from '~/types/api'
 import type { Failure, Outcome } from '~/utils/outcome'
 
 type Person = components['schemas']['PersonAccess']
-type Change = 'in' | 'out' | 'auditor'
+type Change = 'in' | 'out' | 'operator' | 'auditor'
 
 const onlyAdministrators = computed(() => t('admin.peopleAdmin'))
 
@@ -42,8 +42,9 @@ const consequence = computed(() =>
   asked.value?.id === session.person?.id ? t('admin.selfDenied') : t('admin.otherDenied'),
 )
 
-/** Reads the list. Only an administrator and an auditor may, so nobody else asks. A
- * problem that is already shown stays: it is about what the person did. */
+/** Reads the list. Only an administrator, an operator and an auditor may, so
+ * nobody else asks. A problem that is already shown stays: it is about what the
+ * person did. */
 async function load() {
   if (!session.reviews) return
   const read = await outcome(api.GET('/api/v1/people'))
@@ -107,6 +108,21 @@ function change(person: Person, admitted: boolean) {
         }),
       ),
     ({ name }) => (admitted ? t('admin.canSignIn', { name }) : t('admin.isDenied', { name })),
+  )
+}
+
+function makeOperator(person: Person, operator: boolean) {
+  return send(
+    person,
+    'operator',
+    () =>
+      outcome(
+        api.PUT('/api/v1/people/{id}/operator', {
+          params: { path: { id: person.id } },
+          body: { operator },
+        }),
+      ),
+    ({ name }) => (operator ? t('admin.isOperator', { name }) : t('admin.isNoOperator', { name })),
   )
 }
 
@@ -215,6 +231,7 @@ useWhenSignedIn(open)
             :readonly="!decides"
             @let-in="change(person, true)"
             @shut-out="ask(person)"
+            @operator="makeOperator(person, $event)"
             @auditor="makeAuditor(person, $event)"
           />
         </ul>
@@ -230,6 +247,7 @@ useWhenSignedIn(open)
             :readonly="!decides"
             @let-in="change(person, true)"
             @shut-out="ask(person)"
+            @operator="makeOperator(person, $event)"
             @auditor="makeAuditor(person, $event)"
           />
         </ul>

@@ -62,11 +62,12 @@ useWhenSignedIn(load)
               :teams="found.teams"
               :busy="busy"
               :change="change"
-              :readonly="!session.administrator"
+              :readonly="!session.operates"
             />
           </ul>
         </PageSection>
 
+        <!-- A new server is read from its address, which only an administrator may ask for. -->
         <McpServerCreate
           v-if="session.administrator"
           :teams="found.teams"

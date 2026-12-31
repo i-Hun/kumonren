@@ -79,6 +79,19 @@ pub fn require_reviewer(
   }
 }
 
+/// `Ok(Nil)` for whoever runs the technical side of the installation, an
+/// administrator or an operator, and `Denied` for everybody else.
+pub fn require_operator(
+  store: rights.Store,
+  person_id: String,
+) -> Result(Nil, rights.Refusal) {
+  use review <- result.try(rights.review(store, person: person_id))
+  case review.operates {
+    True -> Ok(Nil)
+    False -> Error(rights.Denied)
+  }
+}
+
 /// A database that is away is no defect.
 pub fn log_rights(refusal: rights.Refusal) -> Nil {
   case refusal {
