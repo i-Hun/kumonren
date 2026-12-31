@@ -278,3 +278,19 @@ esac
 placed ',"api_key":"own-key"' > /dev/null
 [ "$(asked)" -ge 1 ] || fail "a request with its own key did not go to its address"
 echo "ok: an address is taken only with a key of its own"
+
+# Nor does a request name its provider or a part of a host.
+for fields in '"model":"kumonren/openai/m","custom_llm_provider":"anthropic"' \
+  '"model":"kumonren/bedrock/m","aws_region_name":"host.example#"' \
+  '"model":"kumonren/openai/m","account_id":"other"' \
+  '"model":"kumonren/mistral/m"'; do
+  answer="$(docker compose exec -T hub wget -q -S -O /dev/null --header "authorization: Bearer $KUMONREN_MODEL_KEY" \
+    --header 'content-type: application/json' \
+    --post-data "{$fields,\"messages\":[{\"role\":\"user\",\"content\":\"x\"}]}" \
+    http://model-gateway:4000/v1/chat/completions 2>&1 || true)"
+  case "$answer" in
+    *' 400 '*) ;;
+    *) fail "a request is taken with $fields: $answer" ;;
+  esac
+done
+echo "ok: a request does not choose its provider or host"
