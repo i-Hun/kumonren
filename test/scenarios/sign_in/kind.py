@@ -170,35 +170,28 @@ class Cluster(Stack):
         return [address["targetRef"]["uid"] for subset in service.get("subsets", [])
                 for address in subset.get("addresses", [])]
 
-    def elected(self, count, candidates=None):
-        """Only the leader listens. During turnover replacements wait in migrate."""
+    def serving(self, count):
+        """Every hub serves, and the Service leads to each of them."""
         def converged():
-            nonlocal running, leader
+            nonlocal pods
             pods = self.hubs()
             if len(pods) != count or any(p["metadata"].get("deletionTimestamp") for p in pods):
                 return False
-            running = [p for p in pods if "running" in
-                       state(p, "containerStatuses", "hub").get("state", {})]
-            if candidates is None:
-                if len(running) != count:
-                    return False
-            elif identities(running) != candidates:
+            if any("running" not in state(p, "containerStatuses", "hub").get("state", {})
+                   for p in pods):
                 return False
-            for pod in running:
+            for pod in pods:
                 migrate = state(pod, "initContainerStatuses", "migrate")
                 same(migrate["restartCount"], 0, "restarts of a migrate container")
                 same(migrate["state"]["terminated"]["exitCode"], 0, "migration exit")
                 same(state(pod, "containerStatuses", "hub")["restartCount"], 0, "hub restarts")
-            ready = [p for p in running if state(p, "containerStatuses", "hub")["ready"]]
-            check(len(ready) <= 1, "more than one hub serves")
-            if not ready:
+            if not all(state(p, "containerStatuses", "hub")["ready"] for p in pods):
                 return False
-            leader = ready[0]
-            return self.endpoints() == [leader["metadata"]["uid"]]
+            return set(self.endpoints()) == identities(pods)
 
-        running = leader = None
-        self.until(converged, "one ready hub behind the Service and running standbys", seconds=300)
-        return running, leader
+        pods = []
+        self.until(converged, f"{count} ready hubs behind the Service", seconds=300)
+        return pods
 
     def logs(self, pod, container):
         return self.kubectl("logs", pod["metadata"]["name"], "-c", container)
@@ -300,7 +293,7 @@ def one_of_several_hubs_migrates(cluster):
             check("running" not in state(pod, "containerStatuses", "hub").get("state", {}),
                   "a hub runs before the migrations")
 
-    pods, _ = cluster.elected(3)
+    pods = cluster.serving(3)
     same(identities(pods), identities(waiting), "pods that ran the migrations")
     cluster.kubectl("rollout", "status", "deployment/kumonren-engine", "--timeout=300s")
     printed = [line for pod in pods for line in cluster.logs(pod, "migrate").splitlines()]
@@ -312,51 +305,38 @@ def one_of_several_hubs_migrates(cluster):
     return pods
 
 
-def each_leader(cluster, pods):
-    """Test each original pod. New pods cannot win while their migrations are blocked."""
-    # Service forwarding can pick a standby. Exercise the actual Service
-    # from the engine, then forward the browser to its sole ready endpoint.
+def each_hub(cluster, pods):
+    """The browser through each hub, wherever the Service would send it."""
+    # Exercise the actual Service from the engine, then forward the browser to one hub.
     probe = cluster.kubectl_command(
         "exec", "deployment/kumonren-engine", "--", "wget", "-q", "-T", "5",
         "-O", "/dev/null", "http://kumonren-hub:4000/healthz")
-    originals = identities(pods)
-    remaining = originals.copy()
-    with hold_migrations(cluster):
-        while remaining:
-            _, leader = cluster.elected(len(pods), remaining)
-            name = leader["metadata"]["name"]
-            cluster.until(lambda: subprocess.run(probe).returncode == 0,
-                          "the hub Service from the engine")
-            tunnel = cluster.tunnel(f"pod/{name}", HUB_PORT, 4000, f"{HUB}/healthz")
-            try:
-                yield leader
-            finally:
-                cluster.stop(tunnel)
-            remaining.remove(leader["metadata"]["uid"])
-            if remaining:
-                cluster.kubectl("delete", "pod", name, "--timeout=120s")
-    restored, _ = cluster.elected(len(pods))
-    for pod in restored:
-        if pod["metadata"]["uid"] not in originals:
-            same(cluster.logs(pod, "migrate"), "", "migrations on replacement")
+    cluster.until(lambda: subprocess.run(probe).returncode == 0, "the hub Service from the engine")
+    for pod in pods:
+        tunnel = cluster.tunnel(f"pod/{pod['metadata']['name']}", HUB_PORT, 4000, f"{HUB}/healthz")
+        try:
+            yield pod
+        finally:
+            cluster.stop(tunnel)
 
 
 def an_unknown_authority_is_refused(cluster, pods):
     """The control: without the authority the same hub gets nothing from Keycloak."""
     counts = set()
-    for leader in each_leader(cluster, pods):
+    for hub in each_hub(cluster, pods):
         # Only the reason in the log tells this from a hub that has not asked yet.
-        cluster.until(lambda: "UnknownCa" in cluster.logs(leader, "hub"),
-                      "refused certificate in the log of the leader")
+        cluster.until(lambda: "UnknownCa" in cluster.logs(hub, "hub"),
+                      "refused certificate in the log of the hub")
         Browser(cluster).open(f"{HUB}/login/company").sign_in_failure(
             "no_answer", "a hub without the authority of Keycloak")
-        counts.add(cluster.authorities(leader))
+        counts.add(cluster.authorities(hub))
     [before] = counts
     print("ok: without its authority no hub trusts Keycloak")
     return before
 
 
 def a_broken_authority_blocks_replacement_hubs(cluster):
+    old = identities(cluster.serving(3))
     cluster.run(cluster.helm_command(
         "upgrade", "kumonren", CHART, "--reuse-values", "--set=hub.extraCertificates=broken"))
     reason = "hub.extraCertificates: Erlang cannot read ca.crt"
@@ -371,10 +351,9 @@ def a_broken_authority_blocks_replacement_hubs(cluster):
         return False
 
     cluster.until(refused, "refused certificate in the log of a new pod")
-    check(not any(state(p, "containerStatuses", "hub").get("ready") for p in cluster.hubs()),
-          "an old hub still serves after a replacement started")
-    same(cluster.endpoints(), [], "ready Service endpoints with broken authority")
-    print("ok: the old hubs stopped and the replacements refused the broken certificate")
+    # With several hubs a new one comes before an old one goes.
+    same(set(cluster.endpoints()), old, "ready Service endpoints with broken authority")
+    print("ok: the old hubs went on serving and a replacement refused the broken certificate")
 
 
 def a_given_authority_is_trusted(cluster, before):
@@ -382,7 +361,7 @@ def a_given_authority_is_trusted(cluster, before):
         "upgrade", "kumonren", CHART, "--reuse-values", "--set=hub.extraCertificates=authorities",
         "--set=hub.replicas=2"))
 
-    pods, _ = cluster.elected(2)
+    pods = cluster.serving(2)
     for pod in pods:
         same([one["name"] for one in pod["spec"]["initContainers"]],
              ["certificates", "migrate"], "init containers of the new hub")
@@ -391,7 +370,7 @@ def a_given_authority_is_trusted(cluster, before):
     print("ok: the hub has one authority more, and the migrations had nothing to do")
 
     cluster.tunnel("service/keycloak", KEYCLOAK_PORT, KEYCLOAK_PORT, f"{KEYCLOAK}/realms/acme")
-    for _ in each_leader(cluster, pods):
+    for _ in each_hub(cluster, pods):
         ada = Browser(cluster)
         cluster.until(ada.ready, "settings of Keycloak in the hub")
         ada.sign_in("ada", PASSWORDS["ada"])
