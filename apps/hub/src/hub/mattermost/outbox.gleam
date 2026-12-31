@@ -7,8 +7,27 @@ import gleam/result
 import gleam/string
 import hub/context.{type Mattermost}
 import hub/mattermost/log
+import hub/mattermost/recipient
 import mattermost.{type Message}
 import mattermost_notice
+import people.{type Language}
+
+/// Model text goes into code blocks, as the web shows it as plain text: an
+/// image or a link in it must not make anybody's client call an address.
+pub fn answered(
+  surface: mattermost.Surface,
+  language: Language,
+  text: String,
+  private_draft: String,
+) -> String {
+  let draft = case private_draft {
+    "" -> ""
+    _ ->
+      recipient.say(language, "\nPrivate draft:\n", "\nЛичный черновик:\n")
+      <> mattermost.code_block(surface, private_draft)
+  }
+  mattermost.code_block(surface, text) <> draft
+}
 
 /// A long result goes as several messages. A later pass goes on with the first
 /// one that did not go. Into a shared thread none of them goes twice.
@@ -16,6 +35,7 @@ pub fn result_text(
   bot: Mattermost,
   message: Message,
   text: String,
+  still_mine: fn() -> Bool,
 ) -> Result(Nil, log.Postponed) {
   use gone <- result.try(
     mattermost.sent_parts(bot.store, message.post_id)
@@ -33,6 +53,7 @@ pub fn result_text(
         message,
         next.1,
         [],
+        still_mine,
         fn() {
           mattermost_notice.sending_part(bot.store, message.post_id, next.0)
           |> log.failed("the parts of a result")
@@ -61,6 +82,7 @@ pub fn card(
   digest: String,
   text: String,
   buttons: List(mattermost.Attachment),
+  still_mine: fn() -> Bool,
 ) -> Result(Nil, log.Postponed) {
   let shown = case message.card {
     Some(card) -> card.approval_id
@@ -72,6 +94,7 @@ pub fn card(
       message,
       text,
       buttons,
+      still_mine,
       fn() {
         mattermost_notice.sending_card(
           bot.store,
@@ -93,24 +116,28 @@ pub fn card(
 }
 
 /// Sends one message. A direct chat gets it again after any failure. A shared
-/// thread gets it at most once: `intend` is kept before the send, and stops it
-/// when another hub was first; `withdraw`
-/// drops it when the chat surely did not take the message, and without that
-/// certainty the message counts as sent.
+/// thread gets it at most once: the lease of the pass is renewed and `intend`
+/// is kept before the send, and either stops it when another hub has the
+/// message; `withdraw` drops the intent when the chat surely did not take the
+/// message, and without that certainty the message counts as sent.
 fn send(
   bot: Mattermost,
   message: Message,
   text: String,
   buttons: List(mattermost.Attachment),
+  still_mine: fn() -> Bool,
   intend: fn() -> Result(Bool, log.Postponed),
   withdraw: fn() -> Result(Nil, log.Postponed),
 ) -> Result(Nil, log.Postponed) {
   let shared = in_shared_thread(bot.api.surface, message.channel_id)
   use won <- result.try(case shared {
-    True -> intend()
+    True -> {
+      use <- bool.guard(!still_mine(), Ok(False))
+      intend()
+    }
     False -> Ok(True)
   })
-  use <- bool.guard(!won, Error(log.Waiting))
+  use <- bool.guard(!won, Error(log.Elsewhere))
   case bot.api.send(message.channel_id, text, buttons) {
     Ok(Nil) -> Ok(Nil)
     Error(failure) -> {

@@ -293,6 +293,29 @@ pub fn telegram_gets_each_part_once_from_two_hubs_test() -> Nil {
   two_hubs_send_each_part_once(mattermost.on_telegram)
 }
 
+/// The parts of one message outlast the lease, though each of them does not.
+pub fn a_part_refused_after_the_first_lease_is_sent_again_test() -> Nil {
+  use chat <- in_thread(mattermost.on_telegram)
+  long(chat)
+  let other = context(chat, [], ok)
+  let slow =
+    context(chat, [], fn(text) {
+      process.sleep(1200)
+      case string.contains(text, string.repeat("b", 100)) {
+        True -> {
+          poller.pass(other)
+          Error(mattermost.refused(429))
+        }
+        False -> Ok(Nil)
+      }
+    })
+  let assert [bot] = slow.chats
+  poller.pass_as(slow, bot, "slow", lease_ms: 2000)
+  let refused = mattermost_support.said(chat.hub, chat.person)
+  assert letters(refused) == ["a", "b"]
+  assert letters(pass(chat, ok)) == ["b", "c"]
+}
+
 /// What a hub that read the post before another one wrote to it may still do.
 pub fn a_late_hub_wins_no_intent_and_moves_nothing_back_test() -> Nil {
   use chat <- in_thread(mattermost.on_mattermost)
