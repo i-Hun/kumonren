@@ -162,7 +162,9 @@ export async function stand(use: (pin: string) => Promise<void>) {
     }
     compose('up', '--detach', '--wait', '--no-build', '--pull', 'never', 'hub')
     const command = ['exec', '-T', 'hub', '/app/entrypoint.sh', 'run']
-    compose(...command, 'administrator', 'local')
+    // With a company sign-in the token of the operator administers only while
+    // emergency access is on.
+    compose(...command, 'emergency', 'on')
     compose(...command, 'server', 'publish', 'local', 'company', 'calendar', '/calendar.json')
     // The discovery document and keys must already be available to the hub.
     const ca = readFileSync(`${directory}/ca.crt`)

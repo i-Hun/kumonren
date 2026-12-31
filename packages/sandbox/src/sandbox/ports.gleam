@@ -5,8 +5,8 @@
 
 import gleam/option.{type Option}
 import sandbox/domain.{
-  type Allowed, type Asked, type Command, type Denial, type Made, type Name,
-  type Output, type State,
+  type Allowed, type Asked, type Command, type Denial, type Look, type Made,
+  type Name, type Output, type State,
 }
 
 /// Why the driver did not do a step, or why nobody knows.
@@ -52,6 +52,9 @@ pub type Driver {
     recorded: fn() -> Result(List(Name), DriverError),
     /// The refused connections of one sandbox since a time, in their order.
     denials: fn(Name, Int) -> Result(List(Denial), DriverError),
+    /// The state and how the instance runs or ended, in safe words, as one
+    /// look saw them. It changes nothing.
+    diagnose: fn(Name) -> Result(Look, DriverError),
     /// What the sandbox was made with, `None` when the next start makes it anew.
     made: fn(Name) -> Result(Option(Made), DriverError),
     /// Passes a moment between two looks at the state.

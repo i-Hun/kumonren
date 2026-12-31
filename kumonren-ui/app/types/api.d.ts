@@ -7359,6 +7359,135 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sandbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How your own sandbox runs or ended, in fixed words, numbers and times. No output, command or message of anybody is in it. Each read is written in the action log. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description What the launcher tells. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SandboxDiagnostics"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description no_sandbox: this hub has no sandboxes. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_sandbox";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/people/{id}/sandbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** For an administrator: the same about the sandbox of a person. Each read and refusal is written in the action log. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The id of the person in the list. */
+                    id: components["parameters"]["PersonId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description What the launcher tells. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SandboxDiagnostics"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden";
+                        };
+                    };
+                };
+                /** @description unknown_person */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_person";
+                        };
+                    };
+                };
+                /** @description no_sandbox: this hub has no sandboxes. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_sandbox";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sandbox-hosts": {
         parameters: {
             query?: never;
@@ -18933,6 +19062,39 @@ export interface components {
             event: number;
             /** @description The exact destination shown for this event. */
             host: string;
+        };
+        SandboxDiagnostics: {
+            /** @enum {string} */
+            state: "absent" | "running" | "changing" | "stopped" | "broken";
+            /** @description False where what runs the sandboxes keeps no such evidence. */
+            recorded: boolean;
+            current: components["schemas"]["SandboxInstance"] | null;
+            previous: components["schemas"]["SandboxInstance"] | null;
+        };
+        SandboxInstance: {
+            /** @enum {string} */
+            phase: "Pending" | "Running" | "Succeeded" | "Failed" | "Unknown";
+            /** @enum {string|null} */
+            reason: "Completed" | "ContainerCannotRun" | "ContainerCreating" | "CrashLoopBackOff" | "CreateContainerConfigError" | "CreateContainerError" | "DeadlineExceeded" | "Error" | "ErrImagePull" | "Evicted" | "ImagePullBackOff" | "InvalidImageName" | "NodeLost" | "OOMKilled" | "OutOfcpu" | "OutOfmemory" | "PodInitializing" | "Preempting" | "RunContainerError" | "Shutdown" | "StartError" | "Terminated" | "UnexpectedAdmissionError" | "Other" | null;
+            /** @description Null where it is not known. */
+            restarts: number | null;
+            container: {
+                /** @enum {string} */
+                state: "unreported" | "waiting" | "running" | "ended";
+                /** @enum {string|null} */
+                reason?: "Completed" | "ContainerCannotRun" | "ContainerCreating" | "CrashLoopBackOff" | "CreateContainerConfigError" | "CreateContainerError" | "DeadlineExceeded" | "Error" | "ErrImagePull" | "Evicted" | "ImagePullBackOff" | "InvalidImageName" | "NodeLost" | "OOMKilled" | "OutOfcpu" | "OutOfmemory" | "PodInitializing" | "Preempting" | "RunContainerError" | "Shutdown" | "StartError" | "Terminated" | "UnexpectedAdmissionError" | "Other" | null;
+                started_at?: string | null;
+                end?: components["schemas"]["SandboxEnd"];
+            };
+            last_end: components["schemas"]["SandboxEnd"] | null;
+        };
+        SandboxEnd: {
+            /** @enum {string|null} */
+            reason: "Completed" | "ContainerCannotRun" | "ContainerCreating" | "CrashLoopBackOff" | "CreateContainerConfigError" | "CreateContainerError" | "DeadlineExceeded" | "Error" | "ErrImagePull" | "Evicted" | "ImagePullBackOff" | "InvalidImageName" | "NodeLost" | "OOMKilled" | "OutOfcpu" | "OutOfmemory" | "PodInitializing" | "Preempting" | "RunContainerError" | "Shutdown" | "StartError" | "Terminated" | "UnexpectedAdmissionError" | "Other" | null;
+            /** @description Null where it is not known. */
+            exit_code: number | null;
+            signal: number | null;
+            finished_at: string | null;
         };
         SandboxRuntime: {
             /** @description Configured, not a health check. */

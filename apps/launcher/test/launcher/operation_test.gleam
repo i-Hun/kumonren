@@ -38,6 +38,7 @@ fn context(events: Subject(Event), admit: Int, finish: Int) -> Context {
     },
     resume: fn(_, _, _) { panic as "unexpected resume" },
     look: fn(_, _, _) { driver(events, "look", output) },
+    diagnose: fn(_) { panic as "unexpected diagnose" },
     ready: fn() { driver(events, "state", Nil) },
   )
 }

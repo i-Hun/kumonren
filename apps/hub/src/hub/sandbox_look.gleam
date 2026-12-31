@@ -28,6 +28,17 @@ pub fn headers(box: Box) -> List(#(String, String)) {
   [#("authorization", "Bearer " <> box.token), #("connection", "close")]
 }
 
+/// How the sandbox runs or ended, read with `report`.
+pub fn diagnostics(box: Box, report: decode.Decoder(a)) -> Result(a, Failure) {
+  ffi.http_request(
+    ffi.HttpGet,
+    url: address(box, "/diagnostics"),
+    headers: headers(box),
+    timeout_ms: 10_000,
+  )
+  |> parse(report)
+}
+
 pub fn state(box: Box) -> Result(String, Failure) {
   let response =
     ffi.http_request(

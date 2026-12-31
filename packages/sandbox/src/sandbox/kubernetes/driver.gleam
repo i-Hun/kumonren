@@ -62,6 +62,7 @@ pub fn driver(api: Api, settings: Settings, proxy: Proxy) -> Driver {
     at: at(api, _),
     recorded: fn() { Ok([]) },
     denials: fn(_, _) { Ok([]) },
+    diagnose: diagnose(api, _),
     made: made(api, _),
     wait: fn() { process.sleep(250) },
   )
@@ -73,6 +74,23 @@ fn state(api: Api, name: Name) -> Result(State, DriverError) {
   use pod <- result.try(find(api, pods, name, status.read_pod))
   use claim <- result.map(find(api, claims, name, status.read_claim))
   status.state(pod, claim)
+}
+
+/// One read of the pod gives both, so they speak of the same instance.
+fn diagnose(api: Api, name: Name) -> Result(domain.Look, DriverError) {
+  let both = fn(body) {
+    use pod <- result.try(status.read_pod(body))
+    use seen <- result.map(status.read_instance(body))
+    #(pod, seen)
+  }
+  use found <- result.try(find(api, pods, name, both))
+  use claim <- result.map(find(api, claims, name, status.read_claim))
+  let evidence = case found {
+    None -> domain.NoInstance
+    Some(#(_, #(uid, instance))) -> domain.Seen(uid, instance)
+  }
+  let pod = option.map(found, fn(found) { found.0 })
+  domain.Look(status.state(pod, claim), evidence)
 }
 
 /// Without a pod the next start makes one, on the disk that there is. A pod

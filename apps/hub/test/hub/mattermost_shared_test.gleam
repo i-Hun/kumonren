@@ -258,16 +258,20 @@ pub fn an_answer_is_not_delivered_to_a_channel_that_was_closed_test() -> Nil {
   assert chat.sent(shared) == []
 }
 
-/// Every route of a turn token beside those that let a turn think and end.
+/// Every route of a turn token beside those that let a turn think, read its
+/// own journal and end.
 pub fn a_shared_turn_is_refused_every_other_route_and_tool_test() -> Nil {
   use shared <- chat.shared
   let #(_, turn, body) = asked(shared, chat.person(shared, True))
   assert chat.tools(body) == ["create_card"]
   assert string.contains(body, "\"sandbox\":null")
+  // The engine reads this to take the turn over; a new turn has no entries.
+  let #(status, journal) = call(shared, turn, "history", [])
+  assert #(status, journal) == #(200, "{\"entries\":[]}")
   list.each(
     [
-      "tool-calls", "history", "list-results", "images", "files", "tasks",
-      "task-change", "skills", "wait",
+      "tool-calls", "list-results", "images", "files", "tasks", "task-change",
+      "skills", "wait",
     ],
     fn(action) {
       let #(status, reply) = call(shared, turn, action, [])

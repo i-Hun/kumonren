@@ -158,6 +158,7 @@ watch(
 <template>
   <PageFrame :title="title">
     <template #action>
+      <SandboxDiagnostics v-if="address.team === null && chat.conversation" />
       <SandboxCheckpoints
         v-if="address.team === null && chat.conversation"
         :conversation="address.name"
