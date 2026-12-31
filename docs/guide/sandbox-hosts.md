@@ -17,6 +17,8 @@ A host that fits both `*.example.com` and `private:wiki.example.com` follows the
 
 On Kubernetes a private host also needs its address in `egress.privateRanges`, such as `10.20.0.5/32`. Only ranges within `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16` are taken. The private hosts then get a proxy of their own, the pod `<release>-egress-private`: any of them may reach all of the ranges, so keep these small. The other hosts never reach a private address.
 
+The `hosts` of a [written agent](quarantine.md) are these rules without `private:`. They narrow the list and never add to it; a private host stays private.
+
 What a sandbox sends over HTTPS is not opened: a rule is a host and a port. Methods and paths are for [keyed requests](keyed-requests.md), which the hub sends itself and which go to port 443 only.
 
 ## See what a rule matches before you save it
