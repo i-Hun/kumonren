@@ -1,7 +1,8 @@
 //// Results and cards of the messages that came from Mattermost, and of the runs
 //// of triggers that report to the chat. They go only to the original
 //// chat, while its account still belongs to the sender and a shared thread
-//// is still open. What was not posted is posted at a later pass.
+//// is still open. What was not posted is posted at a later pass; into a shared
+//// thread, only what surely was not posted.
 
 import approvals
 import gleam/bool
@@ -390,7 +391,5 @@ fn show(
   use <- bool.guard(shown == Some(id), Ok(Nil))
   let person = recipient.of(context.database, message.person_id)
   let #(text, buttons) = render(person)
-  use _ <- result.try(outbox.send(bot, message, text, buttons))
-  mattermost.card_sent(bot.store, message.post_id, id, digest)
-  |> log.failed("a card")
+  outbox.card(bot, message, id, digest, text, buttons)
 }

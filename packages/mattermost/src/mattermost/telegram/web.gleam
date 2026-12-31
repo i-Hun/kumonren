@@ -79,8 +79,22 @@ pub fn send_message(
   keep: Option(fn(Sent, String) -> Result(Nil, Failure)),
 ) -> Result(Nil, Failure) {
   use fields <- result.try(destination(recipient))
-  let messages = parts.with_buttons(text.messages(message), buttons)
-  use #(part, buttons) <- list.try_each(messages)
+  let messages =
+    parts.with_buttons(text.messages(message), buttons)
+    |> list.index_map(fn(one, index) { #(index, one) })
+  use #(index, #(part, buttons)) <- list.try_each(messages)
+  send_one(api, token, fields, part, buttons, keep)
+  |> rest.of_request(index)
+}
+
+fn send_one(
+  api: String,
+  token: String,
+  fields: List(#(String, json.Json)),
+  part: text.Message,
+  buttons: List(#(String, String)),
+  keep: Option(fn(Sent, String) -> Result(Nil, Failure)),
+) -> Result(Nil, Failure) {
   let fields = list.append(keyboard(buttons), fields)
   let entities =
     json.array(part.entities, fn(entity) {

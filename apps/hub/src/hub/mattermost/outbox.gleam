@@ -1,13 +1,16 @@
 //// What goes out to the chat for a message of a person.
 
+import gleam/bool
 import gleam/list
 import gleam/result
+import gleam/string
 import hub/context.{type Mattermost}
 import hub/mattermost/log
 import mattermost.{type Message}
+import mattermost_notice
 
 /// A long result goes as several messages. A later pass goes on with the first
-/// one that did not go, so the person gets none of them twice.
+/// one that did not go. Into a shared thread none of them goes twice.
 pub fn result_text(
   bot: Mattermost,
   message: Message,
@@ -23,7 +26,22 @@ pub fn result_text(
   |> list.index_map(fn(part, index) { #(index + 1, part) })
   |> list.drop(gone)
   |> list.try_each(fn(next) {
-    use Nil <- result.try(send(bot, message, next.1, []))
+    use Nil <- result.try(
+      send(
+        bot,
+        message,
+        next.1,
+        [],
+        fn() {
+          mattermost_notice.sending_part(bot.store, message.post_id, next.0)
+          |> log.failed("the parts of a result")
+        },
+        fn() {
+          mattermost_notice.part_refused(bot.store, message.post_id, next.0 - 1)
+          |> log.failed("the parts of a result")
+        },
+      ),
+    )
     case next.0 < count {
       False -> Ok(Nil)
       True ->
@@ -33,18 +51,83 @@ pub fn result_text(
   })
 }
 
-pub fn send(
+/// Posts the card of the question `id`, and records it as the one that the
+/// person got last.
+pub fn card(
+  bot: Mattermost,
+  message: Message,
+  id: String,
+  digest: String,
+  text: String,
+  buttons: List(mattermost.Attachment),
+) -> Result(Nil, log.Postponed) {
+  use Nil <- result.try(
+    send(
+      bot,
+      message,
+      text,
+      buttons,
+      fn() {
+        mattermost_notice.sending_card(bot.store, message.post_id, id, digest)
+        |> log.failed("a card")
+      },
+      fn() {
+        mattermost_notice.card_refused(bot.store, message.post_id)
+        |> log.failed("a card")
+      },
+    ),
+  )
+  mattermost.card_sent(bot.store, message.post_id, id, digest)
+  |> log.failed("a card")
+}
+
+/// Sends one message. A direct chat gets it again after any failure. A shared
+/// thread gets it at most once: `intend` is kept before the send, `withdraw`
+/// drops it when the chat surely did not take the message, and without that
+/// certainty the message counts as sent.
+fn send(
   bot: Mattermost,
   message: Message,
   text: String,
   buttons: List(mattermost.Attachment),
+  intend: fn() -> Result(Nil, log.Postponed),
+  withdraw: fn() -> Result(Nil, log.Postponed),
 ) -> Result(Nil, log.Postponed) {
+  let shared = in_shared_thread(bot.api.surface, message.channel_id)
+  use Nil <- result.try(case shared {
+    True -> intend()
+    False -> Ok(Nil)
+  })
   case bot.api.send(message.channel_id, text, buttons) {
-    // It goes out when the account writes, so there is nothing to log.
-    Error(failure) if failure == mattermost.outside_window -> Error(log.Waiting)
-    sent ->
-      sent
-      |> result.map_error(mattermost.api_failure_to_string)
-      |> log.failed("a result")
+    Ok(Nil) -> Ok(Nil)
+    Error(failure) -> {
+      let not_taken = mattermost_notice.surely_not_sent(failure)
+      use Nil <- result.try(case shared && not_taken {
+        True -> withdraw()
+        False -> Ok(Nil)
+      })
+      // It goes out when the account writes, so there is nothing to log.
+      use <- bool.guard(
+        failure == mattermost.outside_window,
+        Error(log.Waiting),
+      )
+      let logged =
+        Error(mattermost.api_failure_to_string(failure))
+        |> log.failed("a result")
+      case shared && !not_taken {
+        True -> Ok(Nil)
+        False -> logged
+      }
+    }
+  }
+}
+
+/// The address of a thread is `<room>:<root>...`. A direct message of Slack,
+/// `D...`, has threads too.
+fn in_shared_thread(surface: mattermost.Surface, address: String) -> Bool {
+  case string.split_once(address, ":") {
+    Error(Nil) -> False
+    Ok(#(room, _)) ->
+      surface != mattermost.on_slack || !string.starts_with(room, "D")
   }
 }

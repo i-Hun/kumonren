@@ -137,15 +137,11 @@ pub fn chat_of(
   }
 }
 
-/// `card_sent` writes both columns at once.
-fn card(
-  approval_id: Option(String),
-  action_digest: Option(String),
-) -> Option(Card) {
-  case approval_id, action_digest {
-    Some(approval_id), Some(action_digest) ->
-      Some(Card(approval_id:, action_digest:))
-    _, _ -> None
+/// The id is empty while no card was shown.
+fn card(approval_id: String, action_digest: String) -> Option(Card) {
+  case approval_id {
+    "" -> None
+    _ -> Some(Card(approval_id:, action_digest:))
   }
 }
 
@@ -199,6 +195,63 @@ pub fn part_sent(
       count,
       store.surface,
     )),
+  )
+  |> result.replace(Nil)
+}
+
+pub fn sending_part(
+  store: Store,
+  post_id: String,
+  part: Int,
+) -> Result(Nil, Failure) {
+  shared.query(
+    storage.write(store.database, sql.sending_part(
+      _,
+      post_id,
+      part,
+      store.surface,
+    )),
+  )
+  |> result.replace(Nil)
+}
+
+pub fn part_refused(
+  store: Store,
+  post_id: String,
+  gone: Int,
+) -> Result(Nil, Failure) {
+  shared.query(
+    storage.write(store.database, sql.part_refused(
+      _,
+      post_id,
+      gone,
+      store.surface,
+    )),
+  )
+  |> result.replace(Nil)
+}
+
+pub fn sending_card(
+  store: Store,
+  post_id: String,
+  approval_id: String,
+  action_digest: String,
+) -> Result(Nil, Failure) {
+  shared.query(
+    storage.write(store.database, sql.sending_card(
+      _,
+      post_id,
+      approval_id,
+      action_digest,
+      store.surface,
+    )),
+  )
+  |> result.replace(Nil)
+}
+
+pub fn card_refused(store: Store, post_id: String) -> Result(Nil, Failure) {
+  shared.query(
+    storage.write(store.database, sql.card_refused(_, post_id, store.surface)),
   )
   |> result.replace(Nil)
 }

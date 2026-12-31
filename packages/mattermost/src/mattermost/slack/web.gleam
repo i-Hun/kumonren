@@ -120,8 +120,11 @@ pub fn send(
   case files {
     [] ->
       parts.with_buttons(text.parts(message), buttons)
-      |> list.try_each(fn(one) {
+      |> list.index_map(fn(one, index) { #(index, one) })
+      |> list.try_each(fn(next) {
+        let #(index, one) = next
         post_message(hosts, token, channel, thread, one.0, one.1)
+        |> rest.of_request(index)
       })
     _ -> share(hosts, token, channel, thread, files, message)
   }
