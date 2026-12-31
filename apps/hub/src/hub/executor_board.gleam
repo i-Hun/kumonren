@@ -7,7 +7,7 @@ import gleam/bool
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
-import hub/context.{type Context}
+import hub/context.{type Context, Context}
 import hub/split_scope
 import hub/split_start
 import hub/task_delivery
@@ -34,7 +34,10 @@ pub fn complete(
     Some(_) -> tasks.postgres_telling(tx, audit.Engine, tell: report.card)
     None -> tasks.postgres_recorded(tx, audit.Engine)
   }
-  let board = shared.Board(..board, store:)
+  // What the end of a card reads and writes beside the store, such as the
+  // limits of the team, belongs to the same transaction.
+  let context = Context(..context, database: tx)
+  let board = shared.Board(..board, context:, store:)
   use card <- result.try(shared.get(board, part.task_id))
   use <- bool.guard(card.status == tasks.Done, Ok(Nil))
   let stale = shared.Refused(tasks.StaleClaim)
