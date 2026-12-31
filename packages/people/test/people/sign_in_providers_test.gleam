@@ -10,6 +10,7 @@ import people/test_database
 import people_background as away
 import pog
 import sign_in_providers
+import storage
 
 fn stored(name: String) -> sign_in_providers.Stored {
   sign_in_providers.stored(
@@ -148,6 +149,56 @@ pub fn signing_out_a_provider_leaves_the_others_test() -> Nil {
   assert people.is_active(store, one.person.id) == Ok(True)
   assert people.is_active(store, two.person.id) == Ok(False)
   assert away.grant(store, two.person.id) == Ok(people.Absent)
+}
+
+/// While the provider answers, somebody turns it off, and that transaction is
+/// still open when the answer is written. It vouches for nobody.
+pub fn a_late_answer_vouches_for_nobody_who_was_signed_out_test() -> Nil {
+  use database <- test_database.with_db
+  let store = people.postgres(database)
+  let issuer = "https://" <> unique() <> ".example"
+  let #(_, other) = both(test_database.fresh(), issuer, fn() { True })
+  let done = process.new_subject()
+  let closing =
+    ports.Provider(..other, refresh: fn(_, subject) {
+      let signed_out = process.new_subject()
+      process.spawn(fn() {
+        let closed =
+          storage.transaction(database, string.inspect, fn(transaction) {
+            let assert Ok(Nil) = sign_in_providers.sign_out(transaction, issuer)
+            process.send(signed_out, Nil)
+            process.sleep(300)
+            Ok(Nil)
+          })
+        process.send(done, closed)
+      })
+      let assert Ok(Nil) = process.receive(signed_out, within: 5000)
+      Ok(test_database.word(subject))
+    })
+  let late = fn(ask: fn(people.SignedIn) -> Nil) {
+    let assert Ok(signed) = test_database.sign_in(store, other)
+    let id = signed.person.id
+    let assert Ok(Nil) = test_database.give(store, other, id)
+    test_database.age(database, signed.cookie, 1000.0, 0.0, 1000.0)
+    test_database.age_word(database, id, 1000.0)
+    ask(signed)
+    assert process.receive(done, within: 5000) == Ok(Ok(Nil))
+    assert people.is_active(store, id) == Ok(False)
+    assert away.grant(store, id) == Ok(people.Absent)
+  }
+  late(fn(signed) {
+    assert away.may_go_on(store, Some(closing), signed.person.id) == Ok(False)
+  })
+  late(fn(signed) {
+    let resumed =
+      people.resume_session(
+        store,
+        Some(closing),
+        cookie: signed.cookie,
+        unattended: False,
+      )
+    assert resumed == Error(people.NotSignedIn)
+  })
 }
 
 pub fn two_people_do_not_overwrite_each_other_test() -> Nil {

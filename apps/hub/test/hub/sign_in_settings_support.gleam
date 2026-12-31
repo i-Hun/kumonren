@@ -113,7 +113,7 @@ pub fn with_partner(
       fresh_seconds: 300,
       grant_secret: "a secret of the tests",
       sign_in_url: fn(attempt) { Ok(page <> people.attempt_state(attempt)) },
-      grant_url: fn(_, _) { Error(people.TryAgain("no grants")) },
+      grant_url: fn(attempt, _) { Ok(page <> people.attempt_state(attempt)) },
       // Only a code of this provider is worth something here.
       exchange: fn(code, _) {
         let word =
@@ -125,6 +125,7 @@ pub fn with_partner(
             let assert Ok(_) =
               pog.query("update people.sign_in_provider set enabled = false")
               |> pog.execute(database)
+            let assert Ok(Nil) = sign_in_providers.sign_out(database, issuer)
             Ok(word)
           }
           _ -> Error(people.ProviderRefused("a code of somebody else"))
@@ -180,9 +181,20 @@ pub fn send(
 
 /// The browser leaves for the second provider. Gives its cookie and the state.
 pub fn leaves(world: World) -> #(String, String) {
-  let begun =
-    simulate.request(Get, "/login/company?to=app&provider=" <> world.name)
-    |> router.handle(world.context)
+  simulate.request(Get, "/login/company?to=app&provider=" <> world.name)
+  |> router.handle(world.context)
+  |> left
+}
+
+/// The same for a background grant, from the browser with this session.
+pub fn leaves_for_grant(world: World, session: String) -> #(String, String) {
+  simulate.request(Get, "/login/background")
+  |> simulate.header("cookie", session)
+  |> router.handle(world.context)
+  |> left
+}
+
+fn left(begun: Response) -> #(String, String) {
   let assert Ok(address) = response.get_header(begun, "location")
   let assert Ok(#("", state)) = string.split_once(address, page) as address
   #(log.cookie(begun), state)

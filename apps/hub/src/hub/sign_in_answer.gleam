@@ -23,6 +23,9 @@ pub type Stop {
   NoCompany
   /// Somebody else added, changed or removed it meanwhile.
   Changed
+  /// Another provider has this name or issuer.
+  NameTaken
+  IssuerTaken
   Unknown
   Invalid(field: String)
   KeyClosed
@@ -86,6 +89,8 @@ pub fn either(answer: Result(Response, Stop)) -> Response {
     Error(NoCompany) -> reply.problem("no_company_sign_in", 409)
     Error(Changed) | Error(Directory(directory_change.Changed)) ->
       reply.problem("sign_in_settings_changed", 409)
+    Error(NameTaken) -> reply.problem("sign_in_name_taken", 409)
+    Error(IssuerTaken) -> reply.problem("sign_in_issuer_taken", 409)
     Error(Unknown) -> reply.problem("unknown_sign_in_setting", 404)
     Error(Invalid(field:)) -> invalid(field)
     Error(Directory(directory_change.Invalid(field:))) -> invalid(field)

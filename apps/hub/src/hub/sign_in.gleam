@@ -346,6 +346,7 @@ fn finish_grant(
       attempt,
       state,
       code,
+      keeping: sign_in_ways.keep_grant(context, first, visit.person.issuer, _),
     )
   }
   let _ = result.map_error(kept, log_grant)

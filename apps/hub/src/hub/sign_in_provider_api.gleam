@@ -13,7 +13,8 @@ import hub/context.{type Context}
 import hub/directory_change
 import hub/reply
 import hub/sign_in_answer.{
-  type Stop, Changed, Directory, Invalid, KeyClosed, Store, Unknown,
+  type Stop, Changed, Directory, Invalid, IssuerTaken, KeyClosed, NameTaken,
+  Store, Unknown,
 }
 import hub/stored_providers
 import people.{type Person}
@@ -104,7 +105,11 @@ pub fn save(
       sign_in_providers.save(transaction, ready, revision:)
       |> result.map_error(Store),
     )
-    use saved <- result.try(option.to_result(saved, Changed))
+    use saved <- result.try(case saved, revision {
+      Some(saved), _ -> Ok(saved)
+      None, Some(_) -> Error(Changed)
+      None, None -> Error(taken_by(transaction, name))
+    })
     use Nil <- result.try(case ready.enabled {
       True -> Ok(Nil)
       False -> sign_out(transaction, first, person, ready)
@@ -118,6 +123,18 @@ pub fn save(
     |> result.replace(reply.ok([#("revision", json.int(saved))], 200))
     |> result.map_error(Store)
   })
+}
+
+/// Why a provider could not be added.
+fn taken_by(transaction: pog.Connection, name: String) -> Stop {
+  case sign_in_providers.all(transaction) {
+    Ok(all) ->
+      case list.any(all, fn(one) { one.name == name }) {
+        True -> NameTaken
+        False -> IssuerTaken
+      }
+    Error(failure) -> Store(failure)
+  }
 }
 
 /// Checked like the provider of the environment. A stored secret stays with its

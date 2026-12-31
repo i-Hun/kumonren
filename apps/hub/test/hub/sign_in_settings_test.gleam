@@ -17,6 +17,7 @@ import hub/router
 import hub/setup/service
 import hub/sign_in_settings_support.{type World, World} as fixture
 import people
+import people_background as away
 import pog
 import rights
 import sign_in_providers
@@ -176,6 +177,31 @@ pub fn nobody_comes_in_while_the_provider_is_turned_off_test() -> Nil {
   assert fixture.partner_id(world) == None
 }
 
+/// The code of a grant is with the provider while an administrator turns it off:
+/// nothing vouches for the person afterwards.
+pub fn no_grant_is_kept_while_the_provider_is_turned_off_test() -> Nil {
+  use world <- fixture.world
+  let _ = revision(save(world, [#("admits_everybody", json.bool(True))]))
+  let store = world.context.people
+  let assert Some(session) =
+    api_session_support.session_of(fixture.signs_in(world))
+  let assert Some(id) = fixture.partner_id(world)
+  let asks = fn(code) {
+    let #(cookie, state) = fixture.leaves_for_grant(world, session)
+    let cookies = session <> "; " <> cookie
+    fixture.comes_back(world, cookies, state, "&code=" <> code)
+  }
+  let _ = asks("partner")
+  assert away.grant(store, id) == Ok(people.Given)
+  let assert Ok(Nil) = away.withdraw_grant(store, id)
+  let assert Ok(Nil) = away.allow_grant(store, id)
+
+  let _ = asks("late")
+  assert away.grant(store, id) == Ok(people.Absent)
+  assert people.is_active(store, person_id: id) == Ok(False)
+  assert away.may_go_on(store, world.context.company, id) == Ok(False)
+}
+
 /// Whoever comes in here would cut the branch they sit on.
 pub fn an_administrator_does_not_turn_off_their_own_way_in_test() -> Nil {
   use world <- fixture.world
@@ -246,7 +272,16 @@ pub fn a_stored_secret_stays_with_its_issuer_test() -> Nil {
   let _ = revision(save(world, [first]))
   assert save(world, [first]).0 == 409
   assert save(world, [kept, first]).0 == 409
-  assert save(world, []).0 == 409
+}
+
+pub fn a_taken_name_or_issuer_is_named_test() -> Nil {
+  use world <- fixture.world
+  let _ = revision(save(world, []))
+  let elsewhere = #("issuer", json.string("https://elsewhere.example"))
+  assert save(world, [elsewhere])
+    == #(409, "{\"error\":\"sign_in_name_taken\"}")
+  assert save(World(..world, name: world.name <> "-2"), [])
+    == #(409, "{\"error\":\"sign_in_issuer_taken\"}")
 }
 
 pub fn only_an_administrator_and_never_the_secret_test() -> Nil {

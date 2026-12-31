@@ -14000,7 +14000,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description sign_in_settings_changed: somebody else was first, or the name or the issuer is taken. key_closed: the hub cannot keep or open a client secret. shuts_you_out: the caller signs in there. no_company_sign_in */
+                /** @description sign_in_settings_changed: somebody else was first. sign_in_name_taken, sign_in_issuer_taken: another provider has it. key_closed: the hub cannot keep or open a client secret. shuts_you_out: the caller signs in there. no_company_sign_in */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -14008,7 +14008,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "sign_in_settings_changed" | "key_closed" | "shuts_you_out" | "no_company_sign_in";
+                            error: "sign_in_settings_changed" | "sign_in_name_taken" | "sign_in_issuer_taken" | "key_closed" | "shuts_you_out" | "no_company_sign_in";
                         };
                     };
                 };

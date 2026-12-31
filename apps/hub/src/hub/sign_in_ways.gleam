@@ -14,6 +14,7 @@ import hub/scim_setting
 import hub/stored_directory
 import hub/stored_providers
 import people
+import people_background
 import pog
 import sign_in_providers.{type Stored}
 import storage
@@ -100,7 +101,28 @@ pub fn open(
   use <- bool.lazy_guard(way.name == "", fn() {
     first_administrator.at_sign_in(database, store, named, start)
   })
-  let issuer = sign_in_providers.issuer(way.provider)
+  use store <- while_on(database, sign_in_providers.issuer(way.provider))
+  start(store, False)
+}
+
+/// The same for the background grant of somebody of this issuer.
+pub fn keep_grant(
+  context: Context,
+  first: people.Provider,
+  issuer: String,
+  keep: people_background.KeepGrant,
+) -> Result(Nil, people.Refusal) {
+  use <- bool.lazy_guard(issuer == sign_in_providers.issuer(first), fn() {
+    keep(context.people)
+  })
+  while_on(context.database, issuer, keep)
+}
+
+fn while_on(
+  database: pog.Connection,
+  issuer: String,
+  work: fn(people.Store) -> Result(value, people.Refusal),
+) -> Result(value, people.Refusal) {
   // The answer is no error of the transaction: who has to wait is written.
   result.flatten({
     use transaction <- storage.transaction(database, on_failure: refused)
@@ -108,7 +130,7 @@ pub fn open(
       sign_in_providers.hold(transaction, issuer) |> result.map_error(refused),
     )
     case on {
-      True -> start(people.in_transaction(transaction), False)
+      True -> work(people.in_transaction(transaction))
       False -> Error(people.ProviderRefused("the provider was turned off"))
     }
   })
