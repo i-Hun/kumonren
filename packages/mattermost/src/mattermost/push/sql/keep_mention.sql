@@ -1,9 +1,9 @@
 -- Only a mention that has not been handled can enter the inbox.
 insert into mattermost.pushed_mention (
   request_id, room_id, root_id, topic_id, reply_id, parent_id, sender_id,
-  body, written_ms, telegram
+  body, written_ms, telegram, files
 )
-select $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
+select $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11
 where not exists (
     select 1 from mattermost.post
     where post_id = $1
