@@ -538,6 +538,34 @@ pub fn extra() -> Int { use entry: Card <- with_card() entry.number }
         self.write("packages/a/src/a/x.gleam", long)
         self.assertIn("longer than 400", " ".join(Checker(self.root).run()))
 
+    def test_only_the_listed_vendored_copy_is_accepted(self):
+        hub, patched = "apps/hub/gleam.toml", 'pgo = { path = "../../vendor/pgo" }'
+        dependency = 'name = "hub"\n[dependencies]\n{}\n'
+        self.write(hub, dependency.format(patched))
+        self.write("vendor/pgo/gleam.toml", 'name = "pgo"\n')
+        self.write("vendor/pgo/src/pgo_pool.erl", "")
+        self.write("vendor/pgo/README.md", "patched")
+        self.assertEqual(Checker(self.root).run(), [])
+
+        for other in (
+            'pgo = { path = "../../vendor/other" }',
+            'other = { path = "../../vendor/pgo" }',
+            'other = { path = "../../vendor/other" }',
+            'pgo = { path = "../../vendor/pgo", git = "https://x" }',
+        ):
+            with self.subTest(other):
+                self.write(hub, dependency.format(other))
+                found = Checker(self.root).run()
+                self.assertTrue(any(line.startswith(hub) and "from Hex" in line for line in found), found)
+        self.write(hub, dependency.format(patched))
+
+        for name in ("vendor/pgo/src/extra.erl", "vendor/other/src/x.erl", "vendor/other/gleam.toml"):
+            with self.subTest(name):
+                self.write(name, "")
+                found = Checker(self.root).run()
+                self.assertTrue(any(line.startswith(name + ":") for line in found), found)
+                (self.root / name).unlink()
+
     def test_allowed_sql_is_green(self):
         for sql in GOOD_SQL:
             with self.subTest(sql):

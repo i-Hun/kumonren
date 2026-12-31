@@ -427,7 +427,8 @@ class Checker:
             for dependency, source in config.get(table, {}).items():
                 # Any Hex package is fine: manifest.toml pins its version and checksum.
                 local = isinstance(source, dict)
-                if local and (dependency not in self.packages or set(source) != {"path"}):
+                patched = {"path": self.rules["vendored"].get(dependency)}
+                if local and source != patched and (dependency not in self.packages or set(source) != {"path"}):
                     self.report(toml, 1, f"{dependency}: take it from Hex or from packages/*")
 
     def source(self, name: str, home: Path, path: Path) -> dict[Import, bool]:

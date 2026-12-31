@@ -44,6 +44,8 @@ objects = { path = "../../packages/objects" }
 mattermost = { path = "../../packages/mattermost" }
 mist = ">= 6.0.3 and < 7.0.0"
 people = { path = "../../packages/people" }
+# Patched, see vendor/pgo/README.md.
+pgo = { path = "../../vendor/pgo" }
 rights = { path = "../../packages/rights" }
 pog = ">= 4.1.0 and < 5.0.0"
 questions = { path = "../../packages/questions" }
