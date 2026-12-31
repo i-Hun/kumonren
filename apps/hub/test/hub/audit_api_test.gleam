@@ -21,6 +21,7 @@ import hub/context.{type Context}
 import hub/launcher_setting
 import hub/openapi.{type Value, Text}
 import hub/support
+import people
 import wisp/simulate
 
 const forbidden = #(403, "{\"error\":\"forbidden\"}")
@@ -224,6 +225,13 @@ pub fn a_lead_reads_only_what_is_of_their_team_test() -> Nil {
       assert !list.contains(seen, target) as target
     },
   )
+  // The entry of a stream names only its turn.
+  let assert Ok(reader) = people.find_person(context.people, member.id)
+  list.each([in_team, own, elsewhere], fn(id) {
+    let assert Ok(Some(_)) = support.may_open_stream(context, reader, id)
+  })
+  let streams = entries(context, lead, "?action=turn.read&team=" <> team)
+  assert targets(streams) == ["turn/" <> in_team]
 }
 
 pub fn a_lead_reads_what_was_done_to_the_keys_of_the_team_test() -> Nil {

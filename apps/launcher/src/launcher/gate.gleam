@@ -4,7 +4,7 @@
 //// nothing but `CONNECT host:443` and sends Smokescreen a request of its own, so
 //// no header of a sandbox gets there. It relays nothing of a caller before
 //// Smokescreen agreed, and closes a tunnel once its host leaves the list.
-//// Every refusal is told with the sandbox.
+//// Every refusal is told with the sandbox, and every tunnel that was opened.
 
 import exception
 import gleam/bit_array
@@ -40,6 +40,8 @@ pub type Rules {
     may: fn(String, String) -> Bool,
     /// Hears the sandbox and the host, or why its request was not read.
     refused: fn(String, String) -> Nil,
+    /// Hears the sandbox and the host of a tunnel that was opened.
+    passed: fn(String, String) -> Nil,
   )
 }
 
@@ -257,6 +259,7 @@ fn open(
   case behind.greet(upstream.host, upstream.port, host) {
     Error(behind.NoTunnel) -> refuse(connection, "502 Bad Gateway")
     Ok(#(socket, behind.Agreed(answer))) -> {
+      rules.passed(sandbox, host)
       let tunnel = State(..state, stage: Tunnel(socket, sandbox, host))
       let sent =
         result.is_ok(glisten.send(connection, bytes_tree.from_bit_array(answer)))

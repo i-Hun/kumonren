@@ -191,10 +191,10 @@ pub fn narrow(ceiling: List(Host), allowed: Allowed) -> List(Host) {
   }
 }
 
-/// A connection that the proxy of a sandbox refused.
-pub type Denial {
+/// A connection that the proxy of a sandbox let through or refused.
+pub type Decision {
   /// `at` counts nanoseconds from 1970.
-  Denial(at: Int, text: String)
+  Decision(at: Int, text: String, refused: Bool)
 }
 
 /// The command as the model wrote it.

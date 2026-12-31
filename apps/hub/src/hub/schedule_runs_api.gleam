@@ -12,6 +12,7 @@ import hub/access
 import hub/context.{type Context}
 import hub/key_answers
 import hub/person_answers
+import hub/read_scope
 import hub/record
 import hub/reply
 import hub/team_scope
@@ -52,7 +53,10 @@ fn with_schedule(
     Ok(Some(schedule)) ->
       case schedule.team {
         None -> run()
-        Some(team) -> team_scope.require(context, person, team, fn(_) { run() })
+        Some(team) -> {
+          use scope <- team_scope.require(context, person, team)
+          run() |> read_scope.of(scope)
+        }
       }
     Ok(None) -> reply.problem("unknown_trigger", 404)
     Error(failure) -> key_answers.not_stored(failure)

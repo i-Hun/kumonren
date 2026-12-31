@@ -19,6 +19,7 @@ import hub/key_opening
 import hub/key_owner
 import hub/key_session
 import hub/person_answers
+import hub/read_record
 import hub/record
 import hub/reply
 import people.{type Person}
@@ -41,7 +42,11 @@ pub fn converse(
     TokenHolder | Browser(..) -> {
       let person = api_caller.person(caller)
       use acting <- as_lead(context, person, agent, values)
-      let answer = serve(request, context, acting, agent, values)
+      let reader = read_record.Reader(person:, acting:, key: None)
+      let answer = {
+        use <- recorded_read(request, context, reader, agent, values)
+        serve(request, context, acting, agent, values)
+      }
       case reach == conversation_api.PersonOnly && answer.status == 200 {
         True -> answered(context, person, acting, values)
         False -> Nil
@@ -49,7 +54,12 @@ pub fn converse(
       answer
     }
     Program(person:, key:) -> {
-      let serve = serve(request, context, person, agent, _)
+      let serve = fn(values) {
+        let reader =
+          read_record.Reader(person:, acting: person, key: Some(key.id))
+        use <- recorded_read(request, context, reader, agent, values)
+        serve(request, context, person, agent, values)
+      }
       // The agent of another team, or none of a team, does not exist for it.
       use <- bool.lazy_guard(agent != agent_of(key), fn() {
         reply.refuse(sessions.UnknownSession)
@@ -75,6 +85,25 @@ pub fn converse(
           |> api_caller.answer
       }
     }
+  }
+}
+
+fn recorded_read(
+  request: Request,
+  context: Context,
+  reader: read_record.Reader,
+  agent: Agent,
+  values: List(String),
+  next: fn() -> Response,
+) -> Response {
+  let team = case agent {
+    conversation_api.Personal -> None
+    conversation_api.Team(name:) -> Some(name)
+  }
+  case values {
+    [name, ..] ->
+      read_record.conversation(context, request, reader, team, name, next)
+    [] -> next()
   }
 }
 
