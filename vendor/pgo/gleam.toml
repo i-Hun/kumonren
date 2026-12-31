@@ -1,0 +1,13 @@
+name = "pgo"
+version = "0.20.0"
+target = "erlang"
+licences = ["Apache-2.0"]
+
+# The requirements of rebar.config of pgo 0.20.0.
+[dependencies]
+backoff = ">= 1.1.6 and < 1.2.0"
+opentelemetry_api = ">= 1.5.0 and < 2.0.0"
+pg_types = ">= 0.6.0 and < 0.7.0"
+
+[erlang]
+application_start_module = "pgo_app"
