@@ -14,6 +14,7 @@ import hub/approval_target as target
 import hub/ask_agent
 import hub/autonomy
 import hub/browser_tool
+import hub/ceiling
 import hub/chat_message_tool
 import hub/context.{type Context}
 import hub/control_executor
@@ -107,6 +108,7 @@ pub fn handle(request: Request, context: Context, turn_id: String) -> Response {
         }
       })
       let call = Call(grant:, id: call_id, tool: name, arguments:)
+      use context <- ceiling.within(context, grant.session_id)
       let browses = !whole && browser_tool.serves(name)
       use <- check_caller(context, call)
       use <- turn_access.require_open_split(context, grant)

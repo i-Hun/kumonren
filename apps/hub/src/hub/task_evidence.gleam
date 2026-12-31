@@ -142,7 +142,10 @@ fn attachment(url: String) -> Bool {
         Some(number) -> number > 0 && number <= 65_535
       }
       let host = string.lowercase(host)
-      valid_port && egress.names(host) == Ok([host]) && supported_labels(host)
+      valid_port
+      && egress.names(host) == Ok([host])
+      && !string.contains(host, "*")
+      && supported_labels(host)
     }
     _, _ -> False
   }

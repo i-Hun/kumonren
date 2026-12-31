@@ -29,7 +29,7 @@ Link a project to publish, confirm or revoke facts. Facts must match the entire 
 
 ## Approvals
 
-In **Autonomy**, **Limited** asks before sending messages on your behalf or making irreversible changes. **Full** (default) asks only about critical actions, such as file deletion, website sign-in or commands on your computer. **Yolo** does not ask by default. The [company limit](operator.md#autonomy) and named approvers still apply. Personal settings do not affect team agents.
+In **Autonomy**, **Limited** asks before sending messages on your behalf or making irreversible changes. **Full** (default) asks only about critical actions, such as file deletion, website sign-in or commands on your computer. **Yolo** does not ask by default. [All limits](agent-limits.md) and named approvers still apply. Personal settings do not affect team agents.
 
 The card shows exactly what would be done: **Approve** it once or **Deny** it. A list or plan of calls is approved as a whole. Some tools need a named approver: see **Approvals**.
 

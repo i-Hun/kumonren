@@ -7,6 +7,7 @@ import gleam/bool
 import gleam/dict
 import gleam/option.{Some}
 import gleam/result
+import hub/autonomy
 import hub/context.{type Context}
 import hub/held_call.{type Call, Call}
 import hub/outside
@@ -48,6 +49,7 @@ pub type NotRecorded {
 
 /// `record` for a call of a turn.
 pub fn record_call(
+  context: Context,
   transaction: pog.Connection,
   governed: Governed,
   aspect: Aspect,
@@ -58,6 +60,7 @@ pub fn record_call(
   let Call(grant:, id:, tool:, ..) = call
   let turn_id = grant.turn_id
   record(
+    context,
     transaction,
     governed,
     aspect,
@@ -70,8 +73,10 @@ pub fn record_call(
 }
 
 /// In the transaction of the action, before it leaves the hub. `outside`:
-/// whether something from outside had reached the conversation.
+/// whether something from outside had reached the conversation. `context`: at
+/// the level of the conversation, which the settings of a person carry too.
 pub fn record(
+  context: Context,
   transaction: pog.Connection,
   governed: Governed,
   aspect: Aspect,
@@ -85,6 +90,10 @@ pub fn record(
     person_calls.decided_in(transaction, governed, aspect)
     |> result.replace_error(NotRecorded),
   )
+  let level = case governed {
+    person_calls.ByLevel -> autonomy.ceiling(context.autonomy)
+    person_calls.ByPerson(resolved:, ..) -> person_autonomy.held_to(resolved)
+  }
   audit.record_action(
     transaction,
     audit.Action(
@@ -96,6 +105,7 @@ pub fn record(
       facts: dict.from_list([
         #("turn_id", audit.Code(turn_id)),
         #("tool", audit.Code(tool)),
+        #("autonomy", audit.Code(person_autonomy.level_word(level))),
         #("aspect", audit.Code(person_autonomy.aspect_id(aspect))),
         #(
           "outside",

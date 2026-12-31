@@ -341,11 +341,7 @@ fn failed(failure: storage.Failure) -> Response {
 
 /// The ceiling of the installation for the choices of a person.
 pub fn level(context: Context) -> Level {
-  case context.autonomy {
-    autonomy.Full -> person_autonomy.Unlimited
-    autonomy.Reversible -> person_autonomy.ReversibleOnly
-    autonomy.Read -> person_autonomy.ReadOnly
-  }
+  autonomy.ceiling(context.autonomy)
 }
 
 fn value_word(value: Value) -> String {

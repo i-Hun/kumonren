@@ -11,9 +11,10 @@ import gleam/option.{type Option, None}
 import gleam/result
 import protobuf.{type Fields} as wire
 import sandbox/domain.{
-  type Allowed, type Asked, type Command, type Decision, type Host, type Made,
-  type Name, type Output, type State,
+  type Asked, type Command, type Decision, type Made, type Name, type Output,
+  type State,
 }
+import sandbox/host_rules.{type Allowed, type Host}
 import sandbox/openshell/journal
 import sandbox/openshell/listing
 import sandbox/openshell/offers
@@ -184,7 +185,7 @@ fn create(
   ]
   let specification = [
     wire.bytes(6, wire.message(template)),
-    wire.bytes(7, policy.policy(domain.narrow(settings.hosts, allowed))),
+    wire.bytes(7, policy.policy(host_rules.narrow(settings.hosts, allowed))),
     wire.texts(12, ["sleep", "infinity"]),
   ]
   let short = listing.called(name)
@@ -231,7 +232,7 @@ fn refresh(
   let message = [
     about(10),
     wire.text(1, listing.called(name)),
-    wire.bytes(2, policy.policy(domain.narrow(settings.hosts, allowed))),
+    wire.bytes(2, policy.policy(host_rules.narrow(settings.hosts, allowed))),
   ]
   case send(channel, "UpdateConfig", message) {
     // Another caller changed it at the same time.

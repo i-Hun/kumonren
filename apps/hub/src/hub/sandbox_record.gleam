@@ -122,9 +122,10 @@ fn network(
   )
 }
 
-/// Equality rejects normalization, extra commas and multiple names.
+/// One host, with its port if it has one. Equality rejects normalization, extra
+/// commas and multiple names; a wildcard stands for many.
 pub fn exact_host(host: String) -> Bool {
-  egress.names(host) == Ok([host])
+  egress.names(host) == Ok([host]) && !string.contains(host, "*")
 }
 
 /// The action log takes 128 characters. Keep only names and fixed gate codes.

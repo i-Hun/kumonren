@@ -93,7 +93,7 @@ hub server list
 
 ### Autonomy
 
-[Personal settings](person.md#approvals) default to **Full**. Agents without them, like team agents, do not ask by default.
+[Personal settings](person.md#approvals) default to **Full**. Other agents ask only under a [team or card limit](agent-limits.md).
 
 Set the company limit with `KUMONREN_AUTONOMY` (`hub.autonomy` in Helm): `reversible` requires approval for irreversible actions, messages sent on someone's behalf, and commands on their computer; `read` also covers reversible changes. Named approvers still apply. Consider tighter limits for agents that read strangers' messages.
 
@@ -109,7 +109,7 @@ Set the company limit with `KUMONREN_AUTONOMY` (`hub.autonomy` in Helm): `revers
 
 ## Commands and files of agents
 
-Allow sandbox hosts with `SANDBOX_HOSTS` (`.env`) or `launcher.hosts` (chart). [Keyed requests](keyed-requests.md) require a grant. Check refusals:
+Allow [sandbox hosts](sandbox-hosts.md) with `SANDBOX_HOSTS` (`.env`) or `launcher.hosts` (chart). [Keyed requests](keyed-requests.md) require a grant. Check refusals:
 
 ```sh
 docker compose --project-directory deploy/compose logs launcher    # one computer

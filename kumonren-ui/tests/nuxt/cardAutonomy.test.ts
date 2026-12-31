@@ -2,6 +2,7 @@ import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { RouterView } from 'vue-router'
+import LimitSelect from '~/components/LimitSelect.vue'
 import TaskHistory from '~/components/TaskHistory.vue'
 import { useSessionStore } from '~/stores/session'
 import { hubStandIn, json } from '../hubStandIn'
@@ -29,13 +30,17 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-async function open(rule: { mode: string; quote: string | null } | null) {
+async function open(
+  rule: { mode: string; quote: string | null } | null,
+  autonomy: Record<string, unknown> | undefined = undefined,
+  status = 'done',
+) {
   const hub = hubStandIn({
     'GET /api/v1/me': [json({ person: { id: 'p1', name: 'Ann' }, form_key: 'key-1' })],
     'GET /api/v1/board/model': [json({ model: null, models: ['Swift'], can_edit: true })],
     'GET /api/v1/board/t1': [
       json({
-        task: card,
+        task: { ...card, status },
         attempts: [],
         comments: [],
         plan: { mode: 'classic', criterion: null, cycles: null, budget_micro: null },
@@ -46,14 +51,17 @@ async function open(rule: { mode: string; quote: string | null } | null) {
         history: [],
         delegation: null,
         rule,
+        autonomy,
       }),
     ],
+    'PUT /api/v1/board/t1/autonomy': [() => new Response(null, { status: 204 })],
   })
   vi.stubGlobal('fetch', hub.fetch)
   await useSessionStore().load()
   page = await mountSuspended(RouterView, { route: '/board/t1' })
   await flushPromises()
   await vi.waitFor(() => expect(page.text()).toContain('By Friday.'))
+  return hub
 }
 
 describe('the autonomy rule of a personal card', () => {
@@ -75,6 +83,43 @@ describe('the autonomy rule of a personal card', () => {
     await open(null)
 
     expect(page.text()).not.toContain('Autonomy for this card')
+  })
+})
+
+describe('the limit of a card', () => {
+  const limits = {
+    installation: 'full',
+    team: 'reversible',
+    card: null,
+    effective: 'reversible',
+    asks: ['final', 'send'],
+  }
+
+  it('shows the limits that meet and what the agent asks about', async () => {
+    await open(null, limits, 'ready')
+
+    expect(page.text()).toContain('Your team: Ask before what cannot be undone')
+    expect(page.text()).toContain('What holds: Ask before what cannot be undone')
+    expect(page.text()).not.toContain('Your company:')
+    expect(page.text()).toMatch(/The agent asks about: .+, .+\./)
+  })
+
+  it('sends the chosen limit and none of the card as null', async () => {
+    const hub = await open(null, { ...limits, card: 'read', effective: 'read' }, 'ready')
+    const select = page.getComponent(LimitSelect)
+
+    await select.props('save')('reversible')
+    await select.props('save')(null)
+
+    const sent = hub.to('PUT', '/api/v1/board/t1/autonomy')
+    expect(sent.map((call) => call.body)).toEqual([{ level: 'reversible' }, { level: null }])
+  })
+
+  it('offers no change of a card that has ended', async () => {
+    await open(null, limits)
+
+    expect(page.find('[aria-label="Limit for this card"]').exists()).toBe(false)
+    expect(page.text()).toContain('Limit for this card:No limit')
   })
 })
 

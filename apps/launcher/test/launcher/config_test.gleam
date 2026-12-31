@@ -112,6 +112,7 @@ pub fn kubernetes_defaults_test() -> Nil {
       proxy_port: 4750,
       upstream_host: "egress",
       upstream_port: 4750,
+      private_upstream_host: None,
       hosts: [],
     )
 }
@@ -124,6 +125,7 @@ pub fn kubernetes_settings_test() -> Nil {
       #("SANDBOX_DISK_GB", "5"),
       #("SANDBOX_STORAGE_CLASS", "fast"),
       #("SANDBOX_PROXY_PORT", "4751"),
+      #("SANDBOX_PRIVATE_UPSTREAM_HOST", "egress-private"),
     ])
   assert config.driver
     == Kubernetes(
@@ -138,6 +140,7 @@ pub fn kubernetes_settings_test() -> Nil {
       proxy_port: 4751,
       upstream_host: "egress",
       upstream_port: 4750,
+      private_upstream_host: Some("egress-private"),
       hosts: [],
     )
 }

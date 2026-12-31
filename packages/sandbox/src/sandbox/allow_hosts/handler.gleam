@@ -3,7 +3,8 @@
 //// runs with a list that was never given.
 
 import gleam/result
-import sandbox/domain.{type Allowed, type Name}
+import sandbox/domain.{type Name}
+import sandbox/host_rules.{type Allowed}
 import sandbox/ports.{type Driver, type DriverError}
 
 pub type Refusal {

@@ -17,8 +17,8 @@ pub const company = "company"
 pub type InvalidHost =
   sandbox.InvalidHost
 
-/// Reads names of hosts with commas between them, such as those of a form. No
-/// address and no wildcard.
+/// Reads hosts with commas between them, such as those of a form: `name`,
+/// `name:port` and `*.name`. No address, and none that is private.
 pub fn names(text: String) -> Result(List(String), InvalidHost) {
   sandbox.host_names(text)
 }

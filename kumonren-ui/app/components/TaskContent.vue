@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CardLimit from '~/components/CardLimit.vue'
 import { modeName } from '~/utils/autonomy'
 import { noticeText } from '~/utils/notice'
 import { taskStatus } from '~/utils/board'
@@ -124,6 +125,13 @@ onBeforeUnmount(() => ++asked)
           {{ detail.check?.criteria ?? task.body }}
         </p>
         <TaskPriority :board="board" :task="task" @answered="answered" />
+        <CardLimit
+          v-if="detail.autonomy && task.assignee === 'agent'"
+          :board="board"
+          :task="task"
+          :limits="detail.autonomy"
+          @answered="answered"
+        />
         <TaskEdit
           :board="board"
           :task="task"

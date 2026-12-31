@@ -232,6 +232,7 @@ fn with_gate(
       proxy_port:,
       upstream_host:,
       upstream_port:,
+      private_upstream_host:,
       hosts: ceiling,
       ..,
     ) -> {
@@ -257,7 +258,15 @@ fn with_gate(
           refused: fn(name, what) { reports.add(queue, name, what) },
           passed: fn(name, host) { reports.add(passed, name, host) },
         )
-      let upstream = gate.Upstream(upstream_host, upstream_port)
+      let upstream =
+        gate.behind(
+          ceiling,
+          public: gate.Upstream(upstream_host, upstream_port),
+          private: option.map(private_upstream_host, gate.Upstream(
+            _,
+            upstream_port,
+          )),
+        )
       tree
       |> supervisor.add(reports.supervised(
         queue,
