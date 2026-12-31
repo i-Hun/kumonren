@@ -274,3 +274,27 @@ pub fn every_aspect_has_one_id_test() -> Nil {
   })
   assert person_autonomy.aspect("other") == Error(person_autonomy.UnknownAspect)
 }
+
+pub fn the_strictest_limit_holds_in_any_order_test() -> Nil {
+  let levels = [
+    person_autonomy.Unlimited,
+    person_autonomy.ReversibleOnly,
+    person_autonomy.ReadOnly,
+  ]
+  let settings =
+    person_autonomy.Settings(person_autonomy.Yolo, dict.new(), dict.new())
+  use #(one, index) <- list.each(list.index_map(levels, fn(a, i) { #(a, i) }))
+  assert person_autonomy.level(person_autonomy.level_word(one)) == Ok(one)
+  assert person_autonomy.held_to(person_autonomy.resolve(
+      one,
+      settings,
+      option.None,
+    ))
+    == one
+  use #(other, place) <- list.each(list.index_map(levels, fn(a, i) { #(a, i) }))
+  let expected = case place > index {
+    True -> other
+    False -> one
+  }
+  assert person_autonomy.strictest(one, other) == expected
+}

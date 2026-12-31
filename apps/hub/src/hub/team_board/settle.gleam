@@ -17,6 +17,7 @@ import hub/card_model
 import hub/context.{type Context}
 import hub/task_evidence as evidence
 import hub/team_board/attempt_end
+import hub/team_board/card_limit
 import hub/team_board/cycles
 import hub/team_board/part_run
 import hub/team_board/personal
@@ -206,6 +207,7 @@ pub fn finish(
   run: Run,
   stored: String,
 ) -> Result(Nil, Problem) {
+  use task <- result.try(card_limit.ending(board, task))
   let stored = answer_note.present(stored)
   let required = shared.requires_evidence(board, task)
   let text = case required || board.owner != None {

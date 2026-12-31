@@ -3886,10 +3886,30 @@
         "summary": "A personal card with its discussion, attempts, results and latest agent run.",
         "parameters": [{"$ref": "#/components/parameters/TaskId"}],
         "responses": {
-          "200": {"description": "The task.", "content": {"application/json": {"schema": {"type": "object", "required": ["task", "attempts", "run", "check", "plan", "cycles", "cost_micro", "stop_reason", "comments", "can_edit", "delegation", "history", "rule"], "properties": {"rule": {"oneOf": [{"type": "object", "required": ["mode", "quote"], "properties": {"mode": {"type": "string", "enum": ["ask", "limited", "full", "yolo"]}, "quote": {"type": ["string", "null"], "description": "The words of the person that asked for it."}}, "additionalProperties": false}, {"type": "null"}], "description": "The autonomy of the conversation that holds for the card; null where it follows the settings of the person."}, "delegation": {"oneOf": [{"$ref": "#/components/schemas/Delegation"}, {"type": "null"}], "description": "The lead and the executors of split work."}, "check": {"oneOf": [{"$ref": "#/components/schemas/CardCheck"}, {"type": "null"}], "description": "Null for a card that is not for the agent."}, "plan": {"$ref": "#/components/schemas/Plan"}, "cycles": {"type": "array", "items": {"$ref": "#/components/schemas/Cycle"}}, "cost_micro": {"type": "integer", "description": "Microdollars of the turns and judges of all cycles, settled and held."}, "stop_reason": {"type": ["string", "null"], "description": "Why the hub stopped a goal; starts with \"goal:\"."}, "task": {"$ref": "#/components/schemas/BoardTaskWithBody"}, "attempts": {"type": "array", "items": {"$ref": "#/components/schemas/Attempt"}}, "run": {"oneOf": [{"type": "object", "required": ["conversation", "turn_id", "state", "started_by"], "properties": {"conversation": {"type": "string"}, "turn_id": {"type": "string"}, "state": {"type": "string", "enum": ["running", "waiting", "stopping", "stopped", "done", "failed"]}, "started_by": {"type": "string"}}, "additionalProperties": false}, {"type": "null"}]}, "comments": {"type": "array", "items": {"$ref": "#/components/schemas/TaskComment"}}, "can_edit": {"type": "boolean", "description": "The member can edit the title and body before the first start."}, "history": {"type": "array", "description": "Status, assignment and priority changes and attempts, oldest first: at most the newest 200. No card text.", "items": {"$ref": "#/components/schemas/CardChange"}}}, "additionalProperties": false}}}},
+          "200": {"description": "The task.", "content": {"application/json": {"schema": {"type": "object", "required": ["task", "attempts", "run", "check", "plan", "cycles", "cost_micro", "stop_reason", "comments", "can_edit", "delegation", "history", "autonomy", "rule"], "properties": {"autonomy": {"$ref": "#/components/schemas/CardLimits"}, "rule": {"oneOf": [{"type": "object", "required": ["mode", "quote"], "properties": {"mode": {"type": "string", "enum": ["ask", "limited", "full", "yolo"]}, "quote": {"type": ["string", "null"], "description": "The words of the person that asked for it."}}, "additionalProperties": false}, {"type": "null"}], "description": "The autonomy of the conversation that holds for the card; null where it follows the settings of the person."}, "delegation": {"oneOf": [{"$ref": "#/components/schemas/Delegation"}, {"type": "null"}], "description": "The lead and the executors of split work."}, "check": {"oneOf": [{"$ref": "#/components/schemas/CardCheck"}, {"type": "null"}], "description": "Null for a card that is not for the agent."}, "plan": {"$ref": "#/components/schemas/Plan"}, "cycles": {"type": "array", "items": {"$ref": "#/components/schemas/Cycle"}}, "cost_micro": {"type": "integer", "description": "Microdollars of the turns and judges of all cycles, settled and held."}, "stop_reason": {"type": ["string", "null"], "description": "Why the hub stopped a goal; starts with \"goal:\"."}, "task": {"$ref": "#/components/schemas/BoardTaskWithBody"}, "attempts": {"type": "array", "items": {"$ref": "#/components/schemas/Attempt"}}, "run": {"oneOf": [{"type": "object", "required": ["conversation", "turn_id", "state", "started_by"], "properties": {"conversation": {"type": "string"}, "turn_id": {"type": "string"}, "state": {"type": "string", "enum": ["running", "waiting", "stopping", "stopped", "done", "failed"]}, "started_by": {"type": "string"}}, "additionalProperties": false}, {"type": "null"}]}, "comments": {"type": "array", "items": {"$ref": "#/components/schemas/TaskComment"}}, "can_edit": {"type": "boolean", "description": "The member can edit the title and body before the first start."}, "history": {"type": "array", "description": "Status, assignment and priority changes and attempts, oldest first: at most the newest 200. No card text.", "items": {"$ref": "#/components/schemas/CardChange"}}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "404": {"description": "unknown_task", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_task"]}}, "additionalProperties": false}}}},
           "422": {"description": "invalid_task_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_task_id"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/board/{task}/autonomy": {
+      "put": {
+        "summary": "Set the limit of a personal card, in the browser of its owner. It holds at once, and for the cards that its run makes.",
+        "security": [{"session": []}, {"localSession": []}],
+        "parameters": [{"$ref": "#/components/parameters/TaskId"}, {"$ref": "#/components/parameters/FormKey"}],
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["level"], "properties": {"level": {"type": ["string", "null"], "enum": ["reversible", "read", null], "description": "Null takes the limit away."}}}}}},
+        "responses": {
+          "204": {"description": "Stored."},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"description": "browser_only, invalid_form_key", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["browser_only", "invalid_form_key"]}}, "additionalProperties": false}}}},
+          "404": {"description": "unknown_task", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_task"]}}, "additionalProperties": false}}}},
+          "413": {"$ref": "#/components/responses/TooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedType"},
+          "422": {"description": "invalid_body, invalid_task_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "invalid_task_id"]}}, "additionalProperties": false}}}},
           "500": {"$ref": "#/components/responses/Failure"},
           "503": {"$ref": "#/components/responses/Unavailable"}
         }
@@ -4428,12 +4448,63 @@
         }
       }
     },
+    "/api/v1/teams/{team}/autonomy": {
+      "get": {
+        "summary": "The limit of a team on what its agents do without a person, below the one of the installation.",
+        "parameters": [{"$ref": "#/components/parameters/Team"}],
+        "responses": {
+          "200": {"description": "The limits. The strictest holds.", "content": {"application/json": {"schema": {"type": "object", "required": ["installation", "team", "effective", "may_edit"], "properties": {"installation": {"type": "string", "enum": ["full", "reversible", "read"]}, "team": {"type": ["string", "null"], "enum": ["reversible", "read", null], "description": "Null for no limit of the team."}, "effective": {"type": "string", "enum": ["full", "reversible", "read"]}, "may_edit": {"type": "boolean", "description": "The caller leads the team."}}, "additionalProperties": false}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "unknown_session", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "put": {
+        "summary": "Set the limit of a team, as its lead in a browser. It holds at once, also for work that is queued or running.",
+        "security": [{"session": []}, {"localSession": []}],
+        "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/FormKey"}],
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["level"], "properties": {"level": {"type": ["string", "null"], "enum": ["reversible", "read", null], "description": "Null takes the limit away."}}}}}},
+        "responses": {
+          "204": {"description": "Stored."},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"description": "browser_only, forbidden, invalid_form_key", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["browser_only", "forbidden", "invalid_form_key"]}}, "additionalProperties": false}}}},
+          "404": {"description": "unknown_session", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session"]}}, "additionalProperties": false}}}},
+          "413": {"$ref": "#/components/responses/TooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedType"},
+          "422": {"description": "invalid_body", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/teams/{team}/board/{task}/autonomy": {
+      "put": {
+        "summary": "Set the limit of a card of a team, in the browser of a member. It never widens the one of the team.",
+        "security": [{"session": []}, {"localSession": []}],
+        "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/TaskId"}, {"$ref": "#/components/parameters/FormKey"}],
+        "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["level"], "properties": {"level": {"type": ["string", "null"], "enum": ["reversible", "read", null], "description": "Null takes the limit away."}}}}}},
+        "responses": {
+          "204": {"description": "Stored."},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"description": "browser_only, invalid_form_key", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["browser_only", "invalid_form_key"]}}, "additionalProperties": false}}}},
+          "404": {"description": "unknown_session, unknown_task", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session", "unknown_task"]}}, "additionalProperties": false}}}},
+          "413": {"$ref": "#/components/responses/TooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedType"},
+          "422": {"description": "invalid_body, invalid_task_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "invalid_task_id"]}}, "additionalProperties": false}}}},
+          "500": {"$ref": "#/components/responses/Failure"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/v1/teams/{team}/board/{task}": {
       "get": {
         "summary": "A task with its attempts, the latest run of the agent, its plan and the cycles of its goal.",
         "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/TaskId"}],
         "responses": {
-          "200": {"description": "The task.", "content": {"application/json": {"schema": {"type": "object", "required": ["task", "attempts", "run", "check", "plan", "cycles", "cost_micro", "stop_reason", "comments", "can_edit", "delegation", "history"], "properties": {"delegation": {"oneOf": [{"$ref": "#/components/schemas/Delegation"}, {"type": "null"}], "description": "The lead and the executors of split work."}, "check": {"oneOf": [{"$ref": "#/components/schemas/CardCheck"}, {"type": "null"}], "description": "Null for a card that is not for the agent."}, "plan": {"$ref": "#/components/schemas/Plan"}, "cycles": {"type": "array", "items": {"$ref": "#/components/schemas/Cycle"}}, "cost_micro": {"type": "integer", "description": "Microdollars of the turns and judges of all cycles, settled and held."}, "stop_reason": {"type": ["string", "null"], "description": "Why the hub stopped a goal; starts with \"goal:\"."}, "task": {"$ref": "#/components/schemas/BoardTaskWithBody"}, "attempts": {"type": "array", "items": {"$ref": "#/components/schemas/Attempt"}}, "run": {"oneOf": [{"type": "object", "required": ["conversation", "turn_id", "state", "started_by"], "properties": {"conversation": {"type": "string"}, "turn_id": {"type": "string"}, "state": {"type": "string", "enum": ["running", "waiting", "stopping", "stopped", "done", "failed"]}, "started_by": {"type": "string"}}, "additionalProperties": false}, {"type": "null"}]}, "comments": {"type": "array", "items": {"$ref": "#/components/schemas/TaskComment"}}, "can_edit": {"type": "boolean", "description": "The member can edit the title and body before the first start."}, "history": {"type": "array", "description": "Status, assignment and priority changes and attempts, oldest first: at most the newest 200. No card text.", "items": {"$ref": "#/components/schemas/CardChange"}}}, "additionalProperties": false}}}},
+          "200": {"description": "The task.", "content": {"application/json": {"schema": {"type": "object", "required": ["task", "attempts", "run", "check", "plan", "cycles", "cost_micro", "stop_reason", "comments", "can_edit", "delegation", "history", "autonomy"], "properties": {"autonomy": {"$ref": "#/components/schemas/CardLimits"}, "delegation": {"oneOf": [{"$ref": "#/components/schemas/Delegation"}, {"type": "null"}], "description": "The lead and the executors of split work."}, "check": {"oneOf": [{"$ref": "#/components/schemas/CardCheck"}, {"type": "null"}], "description": "Null for a card that is not for the agent."}, "plan": {"$ref": "#/components/schemas/Plan"}, "cycles": {"type": "array", "items": {"$ref": "#/components/schemas/Cycle"}}, "cost_micro": {"type": "integer", "description": "Microdollars of the turns and judges of all cycles, settled and held."}, "stop_reason": {"type": ["string", "null"], "description": "Why the hub stopped a goal; starts with \"goal:\"."}, "task": {"$ref": "#/components/schemas/BoardTaskWithBody"}, "attempts": {"type": "array", "items": {"$ref": "#/components/schemas/Attempt"}}, "run": {"oneOf": [{"type": "object", "required": ["conversation", "turn_id", "state", "started_by"], "properties": {"conversation": {"type": "string"}, "turn_id": {"type": "string"}, "state": {"type": "string", "enum": ["running", "waiting", "stopping", "stopped", "done", "failed"]}, "started_by": {"type": "string"}}, "additionalProperties": false}, {"type": "null"}]}, "comments": {"type": "array", "items": {"$ref": "#/components/schemas/TaskComment"}}, "can_edit": {"type": "boolean", "description": "The member can edit the title and body before the first start."}, "history": {"type": "array", "description": "Status, assignment and priority changes and attempts, oldest first: at most the newest 200. No card text.", "items": {"$ref": "#/components/schemas/CardChange"}}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "404": {"description": "unknown_session, unknown_task", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["unknown_session", "unknown_task"]}}, "additionalProperties": false}}}},
           "422": {"description": "invalid_task_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_task_id"]}}, "additionalProperties": false}}}},
@@ -7057,6 +7128,7 @@
           {"type": "object", "required": ["by"], "properties": {"by": {"type": "string", "enum": ["person"]}, "evidence": {"type": "boolean", "description": "Only on the board of a team: a result without evidence blocks the card."}}, "additionalProperties": false, "description": "A person accepts the result, at every autonomy level."}
         ]
       },
+      "CardLimits": {"type": "object", "description": "The limits that meet in a card. The strictest holds.", "required": ["installation", "team", "card", "effective", "asks"], "properties": {"installation": {"type": "string", "enum": ["full", "reversible", "read"]}, "team": {"type": ["string", "null"], "enum": ["reversible", "read", null], "description": "Null for no limit, and on a personal board."}, "card": {"type": ["string", "null"], "enum": ["reversible", "read", null], "description": "Null for no limit of this card."}, "effective": {"type": "string", "enum": ["full", "reversible", "read"], "description": "Also under the limit of a card whose run made this one."}, "asks": {"type": "array", "items": {"type": "string", "enum": ["stuck", "ask", "idea", "plan", "grow", "model", "drop", "review", "undo", "final", "send", "machine", "chat", "message", "sched", "mem", "skill"]}, "description": "The aspects of autonomy that a run of the card asks about, with the settings of the person on a personal board."}}, "additionalProperties": false},
       "CardCheck": {"type": "object", "required": ["by", "missing", "evidence", "criteria", "policy"], "description": "Who checks the result of the card, in order. Empty: nobody.", "properties": {"by": {"type": "array", "items": {"type": "string", "enum": ["automatic", "verifier", "reviewer", "person"]}}, "missing": {"type": "array", "items": {"type": "string", "enum": ["result", "evidence", "artifact", "change", "automatic", "verifier", "reviewer", "person"]}, "description": "What has to come before the card is done, in order."}, "evidence": {"type": "boolean"}, "criteria": {"type": "string", "description": "The body without a marker."}, "policy": {"oneOf": [{"type": "object", "required": ["verifier", "reviewer", "checks", "max_attempts", "deadline", "budget_micro", "artifact", "change"], "properties": {"verifier": {"type": ["string", "null"]}, "reviewer": {"type": ["string", "null"]}, "checks": {"type": "array", "items": {"type": "string"}, "description": "What the agent has to say PASS about."}, "max_attempts": {"type": "integer"}, "deadline": {"type": "integer", "description": "Unix seconds."}, "budget_micro": {"type": "integer"}, "artifact": {"type": ["string", "null"], "description": "A file that a personal card has to deliver."}, "change": {"type": ["string", "null"], "description": "owner/name#number@head"}}, "additionalProperties": false}, {"type": "null"}], "description": "The settings of the agents that check."}}, "additionalProperties": false},
       "TaskEdit": {"type": "object", "required": ["title", "body"], "properties": {"title": {"type": "string"}, "body": {"type": "string"}}, "additionalProperties": false},
       "OutcomeMonth": {

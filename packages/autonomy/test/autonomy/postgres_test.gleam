@@ -1,6 +1,7 @@
 //// The module through its public file on a real PostgreSQL with every
 //// migration applied.
 
+import autonomy_ceiling
 import autonomy_store.{InvalidTool, Locked, QuoteTooLong, TooManyTools}
 import envoy
 import gleam/dict
@@ -11,8 +12,8 @@ import gleam/option.{type Option, None, Some}
 import gleam/string
 import person_autonomy.{
   type Settings, AgentDecides, AskAboutAll, AskMe, Chosen, Conversation, Final,
-  Full, Grow, Limited, Machine, ReversibleOnly, Review, Settings, Stuck,
-  Unlimited, Yolo,
+  Full, Grow, Limited, Machine, ReadOnly, ReversibleOnly, Review, Settings,
+  Stuck, Unlimited, Yolo,
 }
 import pog
 import storage
@@ -342,4 +343,50 @@ pub fn of_two_rules_at_once_only_the_last_free_one_is_kept_test() -> Nil {
       [string.inspect(Ok(Nil)), string.inspect(Error(TooManyTools))],
       string.compare,
     )
+}
+
+pub fn limits_of_a_board_and_its_cards_are_stored_test() -> Nil {
+  use database <- with_db
+  let board = "team/" <> fresh("limits")
+  let set = fn(task, level) {
+    use tx <- storage.transaction(database, fn(failure) { failure })
+    autonomy_ceiling.set(tx, board:, task:, level:)
+  }
+  let read = fn() {
+    let assert Ok(limits) = autonomy_ceiling.of_board(database, board)
+    limits
+  }
+  assert autonomy_ceiling.none(read())
+  assert set(None, ReversibleOnly) == Ok(Unlimited)
+  assert set(Some("a"), ReadOnly) == Ok(Unlimited)
+  assert autonomy_ceiling.on(read(), []) == ReversibleOnly
+  assert autonomy_ceiling.on(read(), ["a", "b"]) == ReadOnly
+  assert autonomy_ceiling.on(read(), ["b"]) == ReversibleOnly
+  assert set(Some("a"), Unlimited) == Ok(ReadOnly)
+  assert set(None, Unlimited) == Ok(ReversibleOnly)
+  assert autonomy_ceiling.none(read())
+}
+
+/// A decision that reads the limits keeps them until it is written.
+pub fn a_change_waits_for_a_decision_in_flight_test() -> Nil {
+  use database <- with_db
+  let board = "team/" <> fresh("held")
+  let changed = process.new_subject()
+  let assert Ok(Nil) = {
+    use tx <- storage.transaction(database, fn(failure) { failure })
+    let assert Ok(Nil) = autonomy_ceiling.hold(tx, board)
+    process.spawn(fn() {
+      let assert Ok(_) = {
+        use other <- storage.transaction(database, fn(failure) { failure })
+        autonomy_ceiling.set(other, board:, task: None, level: ReadOnly)
+      }
+      process.send(changed, Nil)
+    })
+    assert process.receive(changed, 300) == Error(Nil)
+    let assert Ok(limits) = autonomy_ceiling.of_board(tx, board)
+    assert autonomy_ceiling.none(limits)
+    Ok(Nil)
+  }
+  assert process.receive(changed, 5000) == Ok(Nil)
+  Nil
 }

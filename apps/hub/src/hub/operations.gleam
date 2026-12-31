@@ -4,6 +4,7 @@ import gleam/http.{type Method}
 import gleam/list
 import hub/account_api
 import hub/autonomy_waiting
+import hub/ceiling_api
 import hub/context.{type Context}
 import hub/providers_api
 import hub/sandbox_diagnostics_api
@@ -25,6 +26,7 @@ pub fn all() -> List(
   list.flatten([
     account_api.chat_operations(),
     autonomy_waiting.and_settings(),
+    ceiling_api.operations(),
     skill_curator_api.operations(),
     sign_ins_api.operations(),
     setup_api.operations(),

@@ -1,3 +1,4 @@
+import { computed } from 'vue'
 import { numberText, t } from './i18n'
 import type { paths } from '~/types/api'
 
@@ -21,3 +22,20 @@ export function modeWithChanges(mode: NonNullable<ConversationMode>, changes: nu
   if (changes === 0) return name
   return t('autonomy.modeChanges', { mode: name, n: numberText(changes) }, changes)
 }
+
+/** What a team or a card narrows the work of the agent to. */
+export type Limit = NonNullable<
+  paths['/api/v1/teams/{team}/autonomy']['get']['responses'][200]['content']['application/json']['team']
+>
+
+export function limitName(limit: Limit | 'full' | null): string {
+  if (limit === 'reversible') return t('autonomy.limitReversible')
+  if (limit === 'read') return t('autonomy.limitRead')
+  return t('autonomy.limitNone')
+}
+
+export const limitItems = computed(() => [
+  { value: 'none' as const, label: limitName(null) },
+  { value: 'reversible' as const, label: limitName('reversible') },
+  { value: 'read' as const, label: limitName('read') },
+])

@@ -1,0 +1,40 @@
+# Limit the agents of a team or a card
+
+By default an agent does its work without asking, within the [company level](operator.md#autonomy) and the rights of its person. A team and a card can narrow this. No limit is set until somebody sets one.
+
+| Limit | What waits for a person |
+|---|---|
+| **No limit** | What the company level and the person's own settings ask about |
+| **Ask before what cannot be undone** | Irreversible actions, messages sent on someone's behalf, new schedules and commands on their computer |
+| **Ask before every change** | Reversible changes too |
+
+Under either limit, a person also accepts the result of a card.
+
+## Which limit holds
+
+The strictest one: of the company, the team, the card, and on a personal board the [person's settings](person.md#approvals). None of them can widen another. Tools with a named approver wait for that person at every level.
+
+A card that an agent makes while it works on a limited personal card has the same limit. An agent under a limit cannot change a card that runs with more autonomy; it asks the person.
+
+The card shows each limit, the one that holds and what its agent asks about. In the API this is the `autonomy` field of the card.
+
+## Set a limit
+
+- **Team:** open the team's page. A team lead changes the limit; members see it. It covers all work of agents in the team, not only cards.
+- **Card:** open the card. Its owner, or any member on a team board, changes its limit.
+
+Limits change only in a person's browser. A request with an API key or an agent's token is refused. `PUT` accepts `{"level": "reversible"}`, `"read"` or `null` for no limit:
+
+- `/api/v1/teams/{team}/autonomy`
+- `/api/v1/teams/{team}/board/{task}/autonomy`
+- `/api/v1/board/{task}/autonomy`
+
+## When a limit changes
+
+It holds at once, after a restart too:
+
+- The next call of a running or queued card follows it. A call that was already sent stays sent.
+- A question that was already asked still waits for its answer.
+- A card that ends under the limit waits for a person, even if it was made before. If the limit is removed first, the card ends as it would have without it.
+
+The action log records who changed a limit, from what to what, and for each call that went without a question the level that let it. A [restore](../BACKUP.md) keeps the stricter of the limits in the backup and in the rights file.

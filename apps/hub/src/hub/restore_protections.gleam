@@ -14,6 +14,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/set.{type Set}
 import gleam/string
+import hub/restore_limits
 import people
 import person_autonomy.{
   type Aspect, type Mode, type Value, AgentDecides, AskMe, Limited, Unlimited,
@@ -23,7 +24,11 @@ import registry
 import storage
 
 pub opaque type Marks {
-  Marks(retired: Dict(#(String, String), Int), autonomy: Dict(String, Policy))
+  Marks(
+    retired: Dict(#(String, String), Int),
+    autonomy: Dict(String, Policy),
+    limits: restore_limits.Limits,
+  )
 }
 
 type Policy {
@@ -40,7 +45,7 @@ pub type InvalidMark {
 }
 
 pub fn empty() -> Marks {
-  Marks(dict.new(), dict.new())
+  Marks(dict.new(), dict.new(), dict.new())
 }
 
 pub fn lines(
@@ -51,6 +56,7 @@ pub fn lines(
   use retired <- result.try(agent_fence.current_retirements(db))
   let erased = erased_people(erased, set.new())
   let persons = present(people, erased)
+  use limits <- result.try(restore_limits.lines(db, erased))
   use saved <- result.map(autonomy_store.settings_for_people(db, persons))
   let policies =
     list.map(persons, fn(person) {
@@ -63,7 +69,7 @@ pub fn lines(
         False -> Ok(["retired", mark.0, mark.1, int.to_string(mark.2)])
       }
     })
-  list.append(retired, policies)
+  list.flatten([retired, policies, limits])
 }
 
 fn settings_of(
@@ -152,6 +158,10 @@ pub fn read(marks: Marks, fields: List(String)) -> Result(Marks, InvalidMark) {
       use policy <- result.map(read_policy(text))
       Marks(..marks, autonomy: dict.insert(marks.autonomy, person, policy))
     }
+    ["autonomy-limit", ..limit] ->
+      restore_limits.read(marks.limits, limit)
+      |> result.map(fn(limits) { Marks(..marks, limits:) })
+      |> result.replace_error(InvalidMark)
     _ -> Error(InvalidMark)
   }
 }
@@ -214,6 +224,10 @@ pub fn reconcile(
       use <- bool.guard(erased_agent(scope, erased), Ok(Nil))
       retire(tx, scope, name, revision, actor) |> result.map_error(Store)
     }),
+  )
+  use Nil <- result.try(
+    restore_limits.reconcile(tx, marks.limits, erased)
+    |> result.map_error(Store),
   )
   let found =
     list.filter_map(present(people, erased), fn(person) {

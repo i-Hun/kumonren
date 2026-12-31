@@ -54,6 +54,7 @@ type Area {
   Curator
   BrowserSession
   DelegationSettings
+  Limits
   Quarantine
   Memories
   TeamBoard
@@ -84,6 +85,9 @@ fn area(path: String) -> Area {
     | "/api/v1/me"
     | "/api/v1/me/language" -> BrowserSession
     "/api/v1/autonomy/delegation" -> DelegationSettings
+    "/api/v1/teams/{team}/autonomy"
+    | "/api/v1/board/{task}/autonomy"
+    | "/api/v1/teams/{team}/board/{task}/autonomy" -> Limits
     "/api/v1/agent-quarantine" <> _ -> Quarantine
     "/api/v1/wiki/" <> _ -> Wiki
     "/api/v1/memories" <> _ | "/api/v1/teams/{team}/memories" <> _ -> Memories
@@ -122,6 +126,10 @@ pub fn every_browser_session_operation_answers_as_described_test() -> Nil {
 
 pub fn delegation_settings_answer_as_described_test() -> Nil {
   walk(DelegationSettings)
+}
+
+pub fn every_limit_operation_answers_as_described_test() -> Nil {
+  walk(Limits)
 }
 
 pub fn every_quarantine_operation_answers_as_described_test() -> Nil {
@@ -213,6 +221,7 @@ fn walk(wanted: Area) -> Nil {
   case wanted {
     BrowserSession -> openapi_browser_session_calls.session_operation(of)
     DelegationSettings -> openapi_autonomy_calls.autonomy_operation(of)
+    Limits -> openapi_autonomy_calls.limit_operation(of)
     Quarantine -> openapi_agent_calls.quarantine(of)
     Memories -> openapi_memory_calls.memory_operation(of)
     TeamBoard | PersonalBoard ->
