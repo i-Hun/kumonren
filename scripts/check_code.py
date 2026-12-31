@@ -327,6 +327,8 @@ class Checker:
             self.postgres_boundaries(name, home / "src", sources[home])
             self.dependencies(name, home)
             self.slices(name, home)
+        for path in self.rules["vendored"].values():
+            self.vendored_dependencies(self.root / path.removeprefix("../../") / "gleam.toml")
         for path in sorted((self.root / "migrations").glob("*.sql")):
             match = re.fullmatch(r"\d{4}_([a-z_]+?)(?:__[a-z0-9_]+)?\.sql", path.name)
             if not match or match[1] not in self.packages:
@@ -430,6 +432,16 @@ class Checker:
                 patched = {"path": self.rules["vendored"].get(dependency)}
                 if local and source != patched and (dependency not in self.packages or set(source) != {"path"}):
                     self.report(toml, 1, f"{dependency}: take it from Hex or from packages/*")
+
+    def vendored_dependencies(self, toml: Path) -> None:
+        """A patched copy takes everything from Hex."""
+        if not toml.exists():
+            return
+        config = tomllib.loads(toml.read_text())
+        for table in ("dependencies", "dev_dependencies"):
+            for dependency, source in config.get(table, {}).items():
+                if isinstance(source, dict):
+                    self.report(toml, 1, f"{dependency}: take it from Hex")
 
     def source(self, name: str, home: Path, path: Path) -> dict[Import, bool]:
         raw = path.read_text()

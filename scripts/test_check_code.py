@@ -559,6 +559,19 @@ pub fn extra() -> Int { use entry: Card <- with_card() entry.number }
                 self.assertTrue(any(line.startswith(hub) and "from Hex" in line for line in found), found)
         self.write(hub, dependency.format(patched))
 
+        copy = "vendor/pgo/gleam.toml"
+        for table, added in (
+            ("dependencies", 'x = { path = "../../packages/a" }'),
+            ("dependencies", 'x = { git = "https://x", ref = "1" }'),
+            ("dev_dependencies", 'x = { path = "../other" }'),
+        ):
+            with self.subTest(added):
+                self.write(copy, f'name = "pgo"\n[{table}]\n{added}\n')
+                found = Checker(self.root).run()
+                self.assertEqual(found, [f"{copy}:1: x: take it from Hex"])
+        self.write(copy, 'name = "pgo"\n[dependencies]\nbackoff = "1"\n')
+        self.assertEqual(Checker(self.root).run(), [])
+
         for name in ("vendor/pgo/src/extra.erl", "vendor/other/src/x.erl", "vendor/other/gleam.toml"):
             with self.subTest(name):
                 self.write(name, "")
