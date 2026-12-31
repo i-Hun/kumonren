@@ -1,5 +1,5 @@
 import protobuf as wire
-import sandbox/domain.{Denial}
+import sandbox/domain.{Decision}
 import sandbox/openshell/journal
 
 const refused =
@@ -14,29 +14,32 @@ fn line(level: String, text: String) -> BitArray {
   ])
 }
 
-fn denials(
+fn decisions(
   lines: List(BitArray),
-) -> Result(List(domain.Denial), wire.Malformed) {
+) -> Result(List(domain.Decision), wire.Malformed) {
   let answer = case lines {
     [] -> []
     [first] -> [wire.bytes(1, first)]
     [first, second, ..] -> [wire.bytes(1, first), wire.bytes(1, second)]
   }
   let assert Ok(fields) = wire.read(wire.message(answer))
-  journal.denials(fields)
+  journal.decisions(fields)
 }
 
 pub fn time_is_seconds_and_nanoseconds_test() -> Nil {
   assert journal.time(5_000_000_007) == <<0x08, 5, 0x10, 7>>
 }
 
-pub fn only_refused_connections_are_told_test() -> Nil {
-  let expected = Denial(at: 5_000_000_007, text: refused)
-  assert denials([]) == Ok([])
-  assert denials([line("OCSF", refused), line("OCSF", refused)])
+pub fn connections_let_through_and_refused_are_told_test() -> Nil {
+  let expected = Decision(at: 5_000_000_007, text: refused, refused: True)
+  assert decisions([]) == Ok([])
+  assert decisions([line("OCSF", refused), line("OCSF", refused)])
     == Ok([expected, expected])
-  let none = fn(level, text) { denials([line(level, text)]) == Ok([]) }
-  assert none("OCSF", "NET:OPEN [INFO] ALLOWED /usr/bin/curl(64) -> a.org:443")
+  let allowed = "NET:OPEN [INFO] ALLOWED /usr/bin/curl(64) -> a.org:443"
+  assert decisions([line("OCSF", allowed)])
+    == Ok([Decision(5_000_000_007, allowed, False)])
+  let none = fn(level, text) { decisions([line(level, text)]) == Ok([]) }
+  assert none("OCSF", "NET:CLOSE [INFO] /usr/bin/curl(64) -> a.org:443")
   assert none("OCSF", "PROC:LAUNCH [INFO] echo NET:OPEN [MED] DENIED")
   // An ordinary line may repeat what a program of the agent wrote.
   assert none("INFO", refused)
@@ -44,16 +47,18 @@ pub fn only_refused_connections_are_told_test() -> Nil {
 
 pub fn a_request_can_be_refused_too_test() -> Nil {
   let text = "HTTP:GET [MED] DENIED GET http://a.org/ [policy:- engine:opa]"
-  assert denials([line("OCSF", text)]) == Ok([Denial(5_000_000_007, text)])
+  assert decisions([line("OCSF", text)])
+    == Ok([Decision(5_000_000_007, text, True)])
 }
 
 pub fn a_denial_stays_one_line_test() -> Nil {
   let text = "NET:OPEN [MED] DENIED a\nsandbox b denied"
-  assert denials([line("OCSF", text)])
-    == Ok([Denial(5_000_000_007, "NET:OPEN [MED] DENIED a sandbox b denied")])
+  let one_line = "NET:OPEN [MED] DENIED a sandbox b denied"
+  assert decisions([line("OCSF", text)])
+    == Ok([Decision(5_000_000_007, one_line, True)])
 }
 
 pub fn unreadable_answer_is_an_error_test() -> Nil {
-  assert denials([<<0x12, 0x07, 0x74>>])
+  assert decisions([<<0x12, 0x07, 0x74>>])
     == Error(wire.FieldCut(field: 2, bytes: 7))
 }

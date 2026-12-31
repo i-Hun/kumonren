@@ -1,5 +1,5 @@
-//// Tells the hub what a sandbox was refused, for its action log. The names of
-//// hosts are all that goes there, never a command.
+//// Tells the hub what was decided about a connection of a sandbox, for its
+//// action log. The names of hosts are all that goes there, never a command.
 
 import ffi
 import gleam/bit_array
@@ -19,6 +19,25 @@ pub fn refused(
   sandbox: String,
   host: String,
 ) -> Result(Nil, Failure) {
+  send(hub_url, token, "denied", sandbox, host)
+}
+
+pub fn passed(
+  hub_url: String,
+  token: String,
+  sandbox: String,
+  host: String,
+) -> Result(Nil, Failure) {
+  send(hub_url, token, "allowed", sandbox, host)
+}
+
+fn send(
+  hub_url: String,
+  token: String,
+  decision: String,
+  sandbox: String,
+  host: String,
+) -> Result(Nil, Failure) {
   let body =
     json.object([
       #("sandbox", json.string(sandbox)),
@@ -26,7 +45,7 @@ pub fn refused(
     ])
   let reply =
     ffi.http_post(
-      url: hub_url <> "/internal/v1/sandbox-operations/denied",
+      url: hub_url <> "/internal/v1/sandbox-operations/" <> decision,
       headers: [
         #("authorization", "Bearer " <> token),
         #("connection", "close"),

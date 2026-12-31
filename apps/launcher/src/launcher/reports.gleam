@@ -1,5 +1,5 @@
-//// What the gate refused, on its way to the action log of the hub. A report is
-//// made again until the hub takes it. Repeats of one sandbox and host within a
+//// What was decided about the connections of sandboxes, on its way to the
+//// action log of the hub. A report is made again until the hub takes it. Repeats of one sandbox and host within a
 //// window are one report, so that a loop in a sandbox writes a bounded number
 //// of rows. The queue is bounded and in memory.
 
@@ -10,21 +10,49 @@ import gleam/otp/actor
 import gleam/otp/supervision.{type ChildSpecification}
 import gleam/time/timestamp
 import launcher/report
-import wisp
 
-/// `capacity` bounds what waits and what was told within the window.
+/// `capacity` bounds what waits and what was told within the window, and
+/// `per_sandbox` keeps one sandbox from filling it for the others. `decision`
+/// is the word of the log of the launcher.
 pub type Settings {
-  Settings(window_ms: Int, retry_ms: Int, capacity: Int)
+  Settings(
+    decision: String,
+    window_ms: Int,
+    retry_ms: Int,
+    capacity: Int,
+    per_sandbox: Int,
+  )
 }
 
-pub const settings = Settings(window_ms: 10_000, retry_ms: 2000, capacity: 256)
+pub const refused =
+  Settings(
+    decision: "denied",
+    window_ms: 10_000,
+    retry_ms: 2000,
+    capacity: 256,
+    per_sandbox: 32,
+  )
 
-/// So that one sandbox cannot fill the queue of the others.
-const per_sandbox = 32
+/// A connection that is let through is told once an hour: one entry says that
+/// this sandbox reached this host.
+pub const passed =
+  Settings(
+    decision: "reached",
+    window_ms: 3_600_000,
+    retry_ms: 2000,
+    capacity: 4096,
+    per_sandbox: 256,
+  )
 
 /// Sandbox and host.
 pub type Report =
   fn(String, String) -> Result(Nil, report.Failure)
+
+/// Where a line goes: one that tells a connection, and one that says that some
+/// are missing.
+pub type Write {
+  Write(connection: fn(String) -> Nil, warning: fn(String) -> Nil)
+}
 
 pub opaque type Queue {
   Queue(name: process.Name(Message))
@@ -52,18 +80,23 @@ type State {
 }
 
 pub fn new() -> Queue {
-  Queue(process.new_name("sandbox_refusals"))
+  Queue(process.new_name("sandbox_reports"))
 }
 
-pub fn supervised(queue: Queue, report: Report) -> ChildSpecification(Nil) {
-  supervision.worker(fn() { start(queue, settings, report, wisp.log_warning) })
+pub fn supervised(
+  queue: Queue,
+  settings: Settings,
+  report: Report,
+  write: Write,
+) -> ChildSpecification(Nil) {
+  supervision.worker(fn() { start(queue, settings, report, write) })
 }
 
 pub fn start(
   queue: Queue,
   settings: Settings,
   report: Report,
-  write: fn(String) -> Nil,
+  write: Write,
 ) -> actor.StartResult(Nil) {
   actor.new_with_initialiser(1000, fn(self) {
     actor.initialised(State(self, dict.new(), [], False, False))
@@ -88,7 +121,7 @@ fn answer(
   message: Message,
   settings: Settings,
   report: Report,
-  write: fn(String) -> Nil,
+  write: Write,
 ) -> State {
   case message {
     Add(key) -> take(state, key, settings, report, write)
@@ -112,7 +145,7 @@ fn take(
   key: Key,
   settings: Settings,
   report: Report,
-  write: fn(String) -> Nil,
+  write: Write,
 ) -> State {
   let now = now_ms()
   let taken =
@@ -121,18 +154,25 @@ fn take(
     })
   let state = State(..state, taken:)
   let own = list.count(dict.keys(taken), fn(other) { other.0 == key.0 })
-  let room = dict.size(taken) < settings.capacity && own < per_sandbox
+  let room = dict.size(taken) < settings.capacity && own < settings.per_sandbox
   case dict.has_key(taken, key), room {
     True, _ -> state
     False, False -> {
       case state.full {
         True -> Nil
-        False -> write("queue of refusals is full: the action log misses some")
+        False ->
+          write.warning(
+            "queue of "
+            <> settings.decision
+            <> " connections is full: the action log misses some",
+          )
       }
       State(..state, full: True)
     }
     False, True -> {
-      write("sandbox " <> key.0 <> " denied: " <> key.1)
+      write.connection(
+        "sandbox " <> key.0 <> " " <> settings.decision <> ": " <> key.1,
+      )
       let state =
         State(
           ..state,

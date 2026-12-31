@@ -9,6 +9,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/time/calendar
 import gleam/time/timestamp.{type Timestamp}
+import hub/read_scope
 import hub/reply
 import hub/skills.{type Address, type Stop, Address, MergeChanged, Rights, Skill}
 import registry
@@ -28,7 +29,8 @@ pub fn addressed(
   next: fn(Address, List(String)) -> Response,
 ) -> Response {
   case values, query(request, "scope") {
-    [name, ..rest], Some(scope) -> next(Address(scope, name), rest)
+    [name, ..rest], Some(scope) ->
+      next(Address(scope, name), rest) |> read_scope.of(scope)
     [_, ..], None -> reply.problem("missing_scope", 422)
     [], _ -> wisp.not_found()
   }
