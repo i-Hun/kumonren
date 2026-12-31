@@ -291,14 +291,14 @@ fn copied(result: Result(value, directory.Refusal)) -> Result(value, Stop) {
   result.map_error(result, fn(refusal) { Sync(directory_sync.Copy(refusal)) })
 }
 
-/// The change to the copy and what follows from it are one transaction, and
-/// one change runs at a time.
+/// The change to the copy and what follows from it are one transaction, one at
+/// a time. A large group takes longer than an ordinary transaction may.
 fn change(
   context: Context,
   work: fn(pog.Connection, directory.Store) -> Result(Done, Stop),
 ) -> Response {
   let done = {
-    use transaction <- storage.transaction(
+    use transaction <- storage.long_transaction(
       context.database,
       on_failure: Database,
     )

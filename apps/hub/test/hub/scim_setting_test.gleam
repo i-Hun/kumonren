@@ -107,6 +107,20 @@ pub fn groups_give_roles_test() -> Nil {
     )
 }
 
+pub fn with_a_list_a_new_person_waits_whatever_the_admission_says_test() -> Nil {
+  let values = [
+    #("KUMONREN_SCIM_TOKEN", token),
+    #("KUMONREN_SCIM_ALLOWED_GROUPS", "staff"),
+  ]
+  let assert Ok(#(Some(found), _)) =
+    scim_setting.read(
+      fn(name) { list.key_find(values, name) |> option.from_result },
+      company(),
+      [],
+    )
+  assert found.door == people.ApprovedOnly(None)
+}
+
 pub fn a_list_of_groups_that_names_none_is_refused_test() -> Nil {
   let name = "KUMONREN_SCIM_ALLOWED_GROUPS"
   let with = fn(list) { read([#("KUMONREN_SCIM_TOKEN", token), #(name, list)]) }

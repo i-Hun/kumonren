@@ -181,8 +181,8 @@ pub fn snapshot(
   read(tx)
 }
 
-/// A transaction that may take longer than five seconds, for a command that an
-/// operator runs. `db` is a pool, and `work` may use every function that takes
+/// A transaction that may take longer than five seconds, for a command of an
+/// operator or a change of the company directory. `db` is a pool, and `work` may use every function that takes
 /// a connection: their transactions become parts of this one.
 pub fn long_transaction(
   database: pog.Connection,

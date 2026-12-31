@@ -10,6 +10,7 @@ import hub/company.{
   type Company, type Problem, type Scim, Invalid, Missing, Scim,
 }
 import hub/reply
+import people
 import rights
 import wisp.{type Request}
 
@@ -42,10 +43,25 @@ pub fn read(
   use scim <- result.map(directory(get, company, secrets))
   case company, scim {
     Some(company), Some(scim) -> #(
-      Some(company.Company(..company, scim: Some(scim))),
+      Some(
+        company.Company(..company, door: door(company, scim), scim: Some(scim)),
+      ),
       [scim.token, ..list.append(option.values([scim.other]), secrets)],
     )
     _, _ -> #(company, secrets)
+  }
+}
+
+/// With a list of groups, somebody who signs in waits until the directory names
+/// them in one of those, whatever the admission says.
+fn door(company: Company, scim: Scim) -> people.Door {
+  case company.door {
+    people.Everybody(first_administrator:) ->
+      case scim.allowed {
+        [] -> company.door
+        [_, ..] -> people.ApprovedOnly(first_administrator:)
+      }
+    people.ApprovedOnly(..) -> company.door
   }
 }
 

@@ -284,29 +284,98 @@ pub fn a_role_goes_with_the_group_and_a_role_given_by_hand_stays_test() -> Nil {
   assert holds(context.database, id, "team/" <> by_hand)
 }
 
-pub fn with_a_list_of_groups_only_their_members_are_let_in_test() -> Nil {
-  use context, _, _ <- with_directory
-  let staff = support.fresh("Staff")
+/// As `hub/scim_setting` makes a company with a list: a new person waits.
+fn listed(context: Context, group_name: String) -> Context {
   let assert Some(scim) = context.scim
-  let context =
-    Context(
-      ..context,
-      scim: Some(Scim(..scim, allowed: [string.lowercase(staff)])),
-    )
-  let subject = api_session_support.fresh_subject()
-  let user = add(context, subject)
-  turned_away(context, subject)
+  let scim = Scim(..scim, allowed: [string.lowercase(group_name)])
+  Context(..context, scim: Some(scim), door: people.ApprovedOnly(option.None))
+}
 
-  let group_id = group(context, staff, [user])
-  let #(cookie, _) = enter(context, subject)
+fn waits(context: Context, subject: String) -> Nil {
+  let entered = api_session_support.through_provider(context, subject, "Grace")
+  assert api_session_support.session_of(entered) == option.None
+}
 
+fn leave(context: Context, group_id: String, user: String) -> Nil {
   let remove =
     "{\"Operations\":[{\"op\":\"remove\",\"path\":\"members[value eq \\\""
     <> user
     <> "\\\"]\"}]}"
   assert send(context, Patch, "Groups/" <> group_id, remove).0 == 200
+}
+
+pub fn with_a_list_of_groups_only_their_members_are_let_in_test() -> Nil {
+  use context, _, _ <- with_directory
+  let staff = support.fresh("Staff")
+  let other = support.fresh("Other")
+  let context = listed(context, staff)
+  let subject = api_session_support.fresh_subject()
+  let user = add(context, subject)
+  let _ = group(context, other, [user])
+  waits(context, subject)
+
+  let group_id = group(context, staff, [user])
+  let #(cookie, id) = enter(context, subject)
+  let key = key_support.key(context, id)
+
+  leave(context, group_id, user)
   assert me(context, cookie).0 == 401
-  turned_away(context, subject)
+  assert context.is_active(id) == Ok(False)
+  waits(context, subject)
+
+  // Nothing of theirs went, so joining again gives it all back.
+  let back =
+    "{\"Operations\":[{\"op\":\"add\",\"path\":\"members\",\"value\":[{\"value\":\""
+    <> user
+    <> "\"}]}]}"
+  assert send(context, Patch, "Groups/" <> group_id, back).0 == 200
+  assert enter(context, subject).1 == id
+  assert context.is_active(id) == Ok(True)
+  assert key_state(context, key.id) != api_keys.Revoked
+
+  assert send(context, Delete, "Groups/" <> group_id, "").0 == 204
+  assert context.is_active(id) == Ok(False)
+}
+
+pub fn a_person_who_comes_before_their_group_keeps_what_is_theirs_test() -> Nil {
+  use context, _, _ <- with_directory
+  let subject = api_session_support.fresh_subject()
+  let #(_, id) = enter(context, subject)
+  let key = key_support.key(context, id)
+  let assert Ok(#(_, bearer)) = session_machines.register(context.database, id)
+  use admin <- company_people.with_administrator(context.database)
+  let by_hand = company_people.team_of(context.database, admin, id)
+
+  let staff = support.fresh("Staff")
+  let context = listed(context, staff)
+  let user = add(context, subject)
+  assert context.is_active(id) == Ok(False)
+  assert holds(context.database, id, "team/" <> by_hand)
+
+  let _ = group(context, staff, [user])
+  assert enter(context, subject).1 == id
+  assert key_state(context, key.id) != api_keys.Revoked
+  assert session_machines.claim(context.database, bearer)
+    != Error(session_machines.Denied)
+}
+
+pub fn the_provider_word_brings_the_list_up_to_date_test() -> Nil {
+  use context, _, _ <- with_directory
+  let held = api_session_support.fresh_subject()
+  let unknown = api_session_support.fresh_subject()
+  let _ = add(context, held)
+  let #(first, _) = enter(context, held)
+  let #(second, _) = enter(context, unknown)
+
+  // The list is set afterwards, and the directory changes nothing.
+  let context = listed(context, support.fresh("Staff"))
+  let assert Some(scim) = context.scim
+  let assert Ok(Nil) =
+    directory_sync.seen(context.database, scim, Some(held), held)
+  let assert Ok(Nil) =
+    directory_sync.seen(context.database, scim, option.None, unknown)
+  assert me(context, first).0 == 401
+  assert me(context, second).0 == 401
 }
 
 pub fn what_an_administrator_decided_stands_test() -> Nil {
@@ -417,7 +486,7 @@ pub fn who_is_removed_before_the_first_sign_in_stays_out_test() -> Nil {
   assert send(context, Delete, "Users/" <> user, "").0 == 204
   let subject = api_session_support.fresh_subject()
   let assert Ok(Nil) =
-    directory_sync.seen(context.database, scim, object, subject)
+    directory_sync.seen(context.database, scim, Some(object), subject)
   turned_away(context, subject)
 }
 
@@ -432,9 +501,9 @@ pub fn with_a_claim_of_its_own_the_sign_in_names_the_person_test() -> Nil {
   let subject = api_session_support.fresh_subject()
 
   let assert Ok(Nil) =
-    directory_sync.seen(context.database, scim, object, subject)
+    directory_sync.seen(context.database, scim, Some(object), subject)
   let assert Ok(Nil) =
-    directory_sync.seen(context.database, scim, "unknown", "x")
+    directory_sync.seen(context.database, scim, Some("unknown"), "x")
   let #(cookie, id) = enter(context, subject)
   assert holds(context.database, id, team_of(context, engineers))
 
@@ -454,13 +523,13 @@ pub fn a_claim_that_passes_to_another_person_takes_the_roles_along_test() -> Nil
   let _ = group(context, engineers, [user])
   let first = api_session_support.fresh_subject()
   let assert Ok(Nil) =
-    directory_sync.seen(context.database, scim, address, first)
+    directory_sync.seen(context.database, scim, Some(address), first)
   let #(_, before) = enter(context, first)
   assert holds(context.database, before, team_of(context, engineers))
 
   let next = api_session_support.fresh_subject()
   let assert Ok(Nil) =
-    directory_sync.seen(context.database, scim, address, next)
+    directory_sync.seen(context.database, scim, Some(address), next)
   let #(_, after) = enter(context, next)
   assert holds(context.database, after, team_of(context, engineers))
   assert !holds(context.database, before, team_of(context, engineers))
