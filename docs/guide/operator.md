@@ -20,7 +20,7 @@ Settings: [values.yaml](../../deploy/helm/kumonren/values.yaml). Secrets: also [
 
 ## Sign-in
 
-Without company sign-in, `KUMONREN_TOKEN` grants access as the local user. For it, register a confidential OIDC client with redirect URI `https://HOST/auth/callback`, apply these settings, and sign in first as the designated administrator.
+Without company sign-in, `KUMONREN_TOKEN` grants access as the local user. For company sign-in, register a confidential OIDC client with redirect URI `https://HOST/auth/callback`, apply these settings, and sign in first as the designated administrator.
 
 | `.env` | Chart | |
 |---|---|---|
