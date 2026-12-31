@@ -332,8 +332,17 @@ pub fn older_rights_files_do_not_claim_to_compare_protections_test() -> Nil {
   Nil
 }
 
-/// Without this an installation with an auditor could not be restored.
+/// Without this an installation with an auditor or an operator could not be
+/// restored.
 pub fn an_auditor_is_kept_through_a_restore_test() -> Nil {
+  kept_through_a_restore(rights.Auditor, "auditor")
+}
+
+pub fn an_operator_is_kept_through_a_restore_test() -> Nil {
+  kept_through_a_restore(rights.Operator, "operator")
+}
+
+fn kept_through_a_restore(role: rights.Role, word: String) -> Nil {
   use database <- support.with_database
   use admin <- company_people.with_administrator(database)
   let ann = company_people.someone(database, "Ann").id
@@ -342,17 +351,71 @@ pub fn an_auditor_is_kept_through_a_restore_test() -> Nil {
       rights.postgres(database),
       scope: "company",
       member: ann,
-      role: Some(rights.Auditor),
+      role: Some(role),
       seen: 0,
       person: admin,
     )
   let assert Ok(before) = operator.run(database, RightsNow)
-  assert string.contains(before, "role\tcompany\t" <> ann <> "\tauditor")
+  assert string.contains(before, "role\tcompany\t" <> ann <> "\t" <> word)
   let file = "build/" <> support.fresh("rights") <> ".tsv"
   let assert Ok(Nil) = simplifile.write(file, before)
   let assert Ok(report) = operator.run(database, Restored(Some(file)))
   assert string.contains(report, "rights: 0 roles withdrawn or lowered")
   let assert Ok(Nil) = simplifile.delete(file)
   let assert Ok(held) = rights.current_roles(database)
-  assert list.contains(held, #("company", ann, "auditor"))
+  assert list.contains(held, #("company", ann, word))
+}
+
+/// A team has no operators and no auditors, the company no members.
+pub fn a_file_with_a_role_that_its_scope_cannot_have_is_refused_whole_test() -> Nil {
+  list.each(
+    [
+      "team/sales\tann\tauditor", "team/sales\tann\toperator",
+      "company\tann\tmember", "personal/ann\tann\tlead", "sales\tann\tlead",
+    ],
+    fn(role) {
+      let line = "role\t" <> role
+      assert rights_file.parse("kumonren-rights\t1\n" <> line <> "\nend\t1\n")
+        == Error(rights_file.UnknownLine(line))
+    },
+  )
+}
+
+pub fn a_refused_file_leaves_the_roles_as_they_were_test() -> Nil {
+  use database <- support.with_database
+  use admin <- company_people.with_administrator(database)
+  let store = rights.postgres(database)
+  let #(ann, bob) = #(
+    company_people.someone(database, "Ann").id,
+    company_people.someone(database, "Bob").id,
+  )
+  let give = fn(member, role) {
+    let assert Ok(_) =
+      rights.change_role(
+        store,
+        scope: "company",
+        member:,
+        role: Some(role),
+        seen: 0,
+        person: admin,
+      )
+  }
+  let _ = give(ann, rights.Operator)
+  let assert Ok(exported) = operator.run(database, RightsNow)
+  // A restore of the file without this would take it away again.
+  let _ = give(bob, rights.Auditor)
+  let refused =
+    string.replace(
+      exported,
+      "role\tcompany\t" <> ann <> "\toperator",
+      "role\tteam/sales\t" <> ann <> "\toperator",
+    )
+  assert refused != exported
+  let file = "build/" <> support.fresh("refused") <> ".tsv"
+  let assert Ok(Nil) = simplifile.write(file, refused)
+  let assert Ok(before) = rights.current_roles(database)
+  let assert Error(_) = operator.run(database, Restored(Some(file)))
+  assert rights.current_roles(database) == Ok(before)
+  let assert Ok(Nil) = simplifile.delete(file)
+  Nil
 }

@@ -39,7 +39,7 @@ const session = useSessionStore()
     <template v-if="imported.mcp_servers.length">
       <p>
         {{ t('library.mcpHelp') }}
-        <ULink v-if="session.administrator" to="/mcp-servers">{{ t('library.toolServers') }}</ULink>
+        <ULink v-if="session.operates" to="/mcp-servers">{{ t('library.toolServers') }}</ULink>
         <template v-else>{{ t('library.toolServers') }}</template>.
       </p>
       <ul :aria-label="t('library.mcpServers')" class="space-y-1">

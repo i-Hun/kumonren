@@ -106,7 +106,7 @@ test.describe('the tool servers', () => {
     await page.getByRole('link', { name: 'Continue as Sam' }).click()
     await expect(page).toHaveURL('/app/mcp-servers')
     await expect(page.getByRole('main')).toContainText(
-      'Only an administrator manages tool servers.',
+      'Only an administrator or an operator manages tool servers.',
     )
     await expect(page.getByRole('link', { name: 'Tool servers' })).toHaveCount(0)
     await expect(page.getByRole('main')).not.toContainText('calendar')

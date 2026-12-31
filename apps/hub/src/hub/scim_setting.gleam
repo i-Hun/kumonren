@@ -21,8 +21,8 @@ const other_name = "KUMONREN_SCIM_TOKEN_OTHER"
 
 const claim_name = "KUMONREN_SCIM_CLAIM"
 
-/// `name=team/x:member`, `name=company:lead` or `name=company:auditor`, with a
-/// `;` between two.
+/// `name=team/x:member`, `name=company:lead`, `name=company:operator` or
+/// `name=company:auditor`, with a `;` between two.
 const groups_name = "KUMONREN_SCIM_GROUPS"
 
 /// Names of groups with a `;` between two. Without it the directory admits
@@ -172,6 +172,7 @@ fn group(entry: String) -> Result(#(String, rights.Grant), Unreadable) {
         [scope, "member"] -> Ok(rights.Grant(scope, rights.Member))
         [scope, "lead"] -> Ok(rights.Grant(scope, rights.Lead))
         [scope, "auditor"] -> Ok(rights.Grant(scope, rights.Auditor))
+        [scope, "operator"] -> Ok(rights.Grant(scope, rights.Operator))
         _ -> Error(Unreadable)
       })
       use <- bool.guard(

@@ -33,9 +33,13 @@ The hub has to run and reach its database. If it does not start, correct the set
 
 If the only administrator is gone, no emergency account is needed: `hub administrator PERSON_ID` names the next one once `hub disable` has shut out the last.
 
-## Auditors
+## Operators and auditors
 
-An administrator names an auditor on `/app/people`, or a group of the company directory does. An auditor reads how the company is managed and changes nothing; conversations, memory and boards stay closed, as for an administrator. An older hub does not know the role: it refuses every request of a person who has it, so take it away before you go back to an older version. Taking it away does not make the earlier records readable: the older hub still cannot list role changes that name `auditor`.
+An administrator names either on `/app/people`, or a group of the company directory does (`company:operator`, `company:auditor` in `KUMONREN_SCIM_GROUPS`). A person has one of the two. A role in the company that an administrator gave stays whatever the groups say: take it away first.
+
+An **auditor** reads how the company is managed and changes nothing. An **operator** reads the same and also manages tool servers (a new one is read from its address by an administrator), the wiki switches of the installation and the [quarantine](quarantine.md) of agents. People, roles, teams, rules, limits, outbound hosts and erasure stay with administrators. For both, conversations, memory and boards stay closed, as for an administrator.
+
+An older hub does not know these roles and refuses every request of a person who has one, so take them away before you go back to an older version. Taking them away does not make the earlier records readable: the older hub still cannot list role changes that name `auditor` or `operator`.
 
 ## Check
 
