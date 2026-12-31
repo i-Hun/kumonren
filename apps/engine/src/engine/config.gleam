@@ -21,6 +21,9 @@ pub type Config {
     /// Whether the remaining tool batches end before a correction is applied.
     steer_policy: agent_loop.SteerPolicy,
     concurrency: Int,
+    /// How long a command waits for another launcher when none answers. Zero
+    /// for an installation with one launcher.
+    launcher_wait_seconds: Int,
     /// Where probes and the operator ask, or nowhere.
     metrics_port: Option(Int),
     bind: String,
@@ -74,6 +77,16 @@ pub fn read(get: fn(String) -> Option(String)) -> Result(Config, ConfigError) {
       }
   }
   use concurrency <- result.try(workers)
+  let wait = "KUMONREN_LAUNCHER_WAIT_SECONDS"
+  let seconds = case get(wait) {
+    None -> Ok(0)
+    Some(value) ->
+      case int.parse(value) {
+        Ok(n) if n >= 0 && n <= 300 -> Ok(n)
+        _ -> Error(Invalid(wait))
+      }
+  }
+  use launcher_wait_seconds <- result.try(seconds)
   use metrics_port <- result.map(
     get("KUMONREN_METRICS_PORT")
     |> metrics.port
@@ -85,6 +98,7 @@ pub fn read(get: fn(String) -> Option(String)) -> Result(Config, ConfigError) {
     engine_token:,
     steer_policy:,
     concurrency:,
+    launcher_wait_seconds:,
     metrics_port:,
     bind:,
   )

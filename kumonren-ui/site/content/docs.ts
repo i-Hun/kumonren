@@ -51,6 +51,7 @@ const publicFiles = [
   'docs/guide/plugins.md',
   'docs/guide/quarantine.md',
   'docs/guide/release.md',
+  'docs/guide/replicas.md',
   'docs/guide/result-check.md',
   'docs/guide/skill-curator.md',
   'docs/guide/ssh-sandbox.md',

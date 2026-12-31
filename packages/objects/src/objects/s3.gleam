@@ -5,6 +5,7 @@
 import ffi
 import gleam/bit_array
 import gleam/bool
+import gleam/erlang/process
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -39,6 +40,10 @@ pub opaque type Settings {
 
 /// Always one name, so a crash leaves one small object at most.
 const check_name = "kumonren-check"
+
+/// Hubs that start together use the same object, and one may delete it before
+/// another has read it.
+const check_attempts = 5
 
 /// The field that no server could take.
 pub type Invalid {
@@ -142,15 +147,21 @@ pub fn bucket(settings: Settings) -> Bucket {
     get: fn(name) { get(settings, name) },
     delete: fn(name) { delete(settings, name) },
     list: fn(after) { list(settings, after) },
-    check: fn() { check(Settings(..settings, timeout_ms: check_timeout_ms)) },
+    check: fn() {
+      check(Settings(..settings, timeout_ms: check_timeout_ms), check_attempts)
+    },
     earlier: None,
   )
 }
 
-fn check(settings: Settings) -> Result(Nil, Failure) {
+fn check(settings: Settings, attempts: Int) -> Result(Nil, Failure) {
   use _ <- result.try(put(settings, check_name, <<"check":utf8>>))
   use probe <- result.try(get(settings, check_name))
   case probe {
+    None if attempts > 1 -> {
+      process.sleep(50 + int.random(200))
+      check(settings, attempts - 1)
+    }
     None -> Error(ports.Defect("S3: the startup probe is missing"))
     Some(_) -> {
       use _ <- result.try(delete(settings, check_name))

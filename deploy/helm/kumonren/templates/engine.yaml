@@ -20,6 +20,9 @@ spec:
     spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 30
+      {{- if gt (int .Values.engine.replicas) 1 }}
+      {{- include "kumonren.spread" (list . "engine") | nindent 6 }}
+      {{- end }}
       {{- include "kumonren.pod" . | nindent 6 }}
       {{- if $vault }}
       {{- include "kumonren.vaultAccount" (list . "engine") | nindent 6 }}
@@ -36,6 +39,10 @@ spec:
               value: {{ .Values.engine.concurrency | quote }}
             - name: KUMONREN_ENGINE_STEER_POLICY
               value: {{ .Values.engine.steerPolicy | quote }}
+            {{- if and .Values.launcher.enabled (gt (int .Values.launcher.replicas) 1) }}
+            # The time in which another launcher takes over.
+            - {name: KUMONREN_LAUNCHER_WAIT_SECONDS, value: "30"}
+            {{- end }}
             - name: KUMONREN_ENGINE_TOKEN
               valueFrom:
                 secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMONREN_ENGINE_TOKEN}
