@@ -20,7 +20,7 @@ In the hub, open **Machines**, give the machine a name and register it. Copy the
 kumonren-cli machine install https://hub.example < credential && rm credential
 ```
 
-The command waits until the hub takes the credential. If that fails, it says why and brings back the previous service or switches it off. The service keeps a private copy of the credential in `~/.config/kumonren/machine`, or beside `KUMONREN_CONFIG`. It starts with your session. `loginctl enable-linger` keeps it running while you are signed out. Follow it with `journalctl --user -u kumonren-machine`, which shows commands that ran without a question. `kumonren-cli machine uninstall` removes the service and the credential, and keeps the policy.
+The command waits until the hub takes the credential. If that fails, it says why and restores the previous service or switches it off. The service keeps a private copy of the credential in `~/.config/kumonren/machine`, or beside `KUMONREN_CONFIG`. It starts with your session. `loginctl enable-linger` keeps it running while you are signed out. Follow it with `journalctl --user -u kumonren-machine`, which shows every command that ran without a question. `kumonren-cli machine uninstall` removes the service and the credential, and keeps the policy.
 
 [Choose the machine](#register-and-select) for a conversation. The service cannot ask by itself, so keep this open in a terminal of the same account to answer it:
 

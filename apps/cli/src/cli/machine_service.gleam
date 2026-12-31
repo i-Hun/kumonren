@@ -9,6 +9,7 @@ import cli/machine_action.{
 import cli/machine_command
 import cli/machine_policy
 import cli/machine_review
+import cli/machine_setup
 import gleam/bool
 import gleam/erlang/process
 import gleam/io
@@ -16,10 +17,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
-import shellout
 import simplifile
-
-const unit = "kumonren-machine.service"
 
 pub fn run(action: Action) -> exit.Code {
   case action {
@@ -55,11 +53,7 @@ fn homeless() -> exit.Code {
 }
 
 fn policies(directory: String) -> List(String) {
-  [machine_policy.shared, own_policy(directory)]
-}
-
-fn own_policy(directory: String) -> String {
-  directory <> "/policy"
+  [machine_policy.shared, machine_setup.own_policy(directory)]
 }
 
 fn questions(directory: String) -> String {
@@ -92,7 +86,7 @@ fn serve(directory: String) -> exit.Code {
 /// for the mark of that.
 pub fn desk(directory: String) -> machine.Desk {
   let mark = fn() {
-    let _ = simplifile.create_file(connected(directory))
+    let _ = simplifile.create_file(machine_setup.connected(directory))
     Nil
   }
   machine.Desk(
@@ -114,10 +108,6 @@ pub fn desk(directory: String) -> machine.Desk {
   )
 }
 
-pub fn connected(directory: String) -> String {
-  directory <> "/connected"
-}
-
 fn install(url: String, directory: String) -> exit.Code {
   use url <- machine.origin(url)
   case config.program(), config.services_directory() {
@@ -137,60 +127,35 @@ fn install(url: String, directory: String) -> exit.Code {
       }
       use <- bool.lazy_guard(!safe, refused)
       use credential <- machine.redirected
-      let file = services <> "/" <> unit
-      let before = working(directory, file)
+      let file = services <> "/" <> machine_setup.unit
       let setup =
-        Setup(url <> "\n", credential <> "\n", service(program, directory))
-      case write(directory, file, setup) {
-        Error(why) -> {
-          let _ = option.map(before, write(directory, file, _))
+        machine_setup.Setup(
+          url <> "\n",
+          credential <> "\n",
+          service(program, directory),
+        )
+      case machine_setup.working(directory, file) {
+        Error(#(_, why)) ->
           machine.stop(
-            "Cannot write the files of the service: "
-              <> simplifile.describe_error(why),
+            "Cannot ask systemd about the service, so nothing is changed. "
+              <> string.trim(why)
+              <> "\nSign in as this user directly, not with su or sudo.",
             exit.Refused,
           )
-        }
-        Ok(Nil) -> start(directory, file, before)
+        Ok(before) ->
+          case machine_setup.write(directory, file, setup) {
+            Error(why) ->
+              machine.stop(
+                "Cannot write the files of the service: "
+                  <> simplifile.describe_error(why)
+                  <> machine_setup.kept(directory, file, before),
+                exit.Refused,
+              )
+            Ok(Nil) -> start(directory, file, before)
+          }
       }
     }
   }
-}
-
-/// What an install writes, file by file.
-type Setup {
-  Setup(hub: String, credential: String, service: String)
-}
-
-/// The setup that a failed install brings back. A failed or removed one is not
-/// enabled.
-fn working(directory: String, file: String) -> Option(Setup) {
-  let read = fn(path) { simplifile.read(path) |> option.from_result }
-  use hub <- option.then(read(directory <> "/hub"))
-  use credential <- option.then(read(directory <> "/credential"))
-  use service <- option.then(read(file))
-  systemctl(["is-enabled", unit])
-  |> option.from_result
-  |> option.map(fn(_) { Setup(hub, credential, service) })
-}
-
-/// A policy that is there already stays.
-fn write(
-  directory: String,
-  file: String,
-  setup: Setup,
-) -> Result(Nil, simplifile.FileError) {
-  use Nil <- result.try(config.keep(directory <> "/hub", setup.hub))
-  use Nil <- result.try(simplifile.set_permissions_octal(directory, 0o700))
-  use Nil <- result.try(config.keep(
-    directory <> "/credential",
-    setup.credential,
-  ))
-  use there <- result.try(simplifile.is_file(own_policy(directory)))
-  use Nil <- result.try(case there {
-    True -> Ok(Nil)
-    False -> config.keep(own_policy(directory), machine_policy.first)
-  })
-  config.keep(file, setup.service)
 }
 
 /// Inside double quotes these characters mean something to systemd.
@@ -218,38 +183,48 @@ WantedBy=default.target
 "
 }
 
-fn start(directory: String, file: String, before: Option(Setup)) -> exit.Code {
+fn start(
+  directory: String,
+  file: String,
+  before: Option(machine_setup.Previous),
+) -> exit.Code {
   let started = {
-    use _ <- result.try(systemctl(["daemon-reload"]))
-    use _ <- result.try(systemctl(["enable", unit]))
-    use _ <- result.try(systemctl(["stop", unit]))
+    use _ <- result.try(machine_setup.systemctl(["daemon-reload"]))
+    use _ <- result.try(machine_setup.systemctl(["enable", machine_setup.unit]))
+    use _ <- result.try(machine_setup.systemctl(["stop", machine_setup.unit]))
     use Nil <- result.try(
-      deleted([connected(directory)])
+      machine_setup.deleted([machine_setup.connected(directory)])
       |> result.replace_error(#(1, "Cannot write to " <> directory <> ".")),
     )
-    use _ <- result.try(systemctl(["start", unit]))
+    use _ <- result.try(machine_setup.systemctl(["start", machine_setup.unit]))
     // The start of Erlang and one request, which may take 10 seconds.
-    answered(directory, machine_command.deadline(20_000))
+    machine_setup.answered(directory, machine_command.deadline(20_000))
   }
   case started {
     Ok(_) -> {
       io.println("The connector runs in the background.
-Policy of this machine: " <> own_policy(directory) <> "
+Policy of this machine: " <> machine_setup.own_policy(directory) <> "
 Answer its questions:   kumonren-cli machine review
-Its log:                journalctl --user -u " <> unit <> "
+Its log:                journalctl --user -u " <> machine_setup.unit <> "
 To keep it running while you are signed out: loginctl enable-linger")
       exit.Success
     }
     Error(#(_, why)) -> {
-      let now = case option.map(before, restore(directory, file, _)) {
-        Some(Ok(_)) -> "The previous setup is back and started again."
-        Some(Error(_)) | None -> switch_off(directory)
+      let now = case before {
+        Some(previous) -> machine_setup.restore(directory, file, previous)
+        None -> {
+          let off = machine_setup.switch_off()
+          case machine_setup.deleted([directory <> "/credential"]) {
+            Ok(Nil) -> off <> " Its credential is deleted."
+            Error(_) -> off <> " Its files stay in " <> directory <> "."
+          }
+        }
       }
       machine.stop(
         "The service does not reach the hub. "
           <> string.trim(why)
           <> "\nSee journalctl --user -u "
-          <> unit
+          <> machine_setup.unit
           <> "\n"
           <> now
           <> "\nThen run `machine install` again.",
@@ -259,63 +234,24 @@ To keep it running while you are signed out: loginctl enable-linger")
   }
 }
 
-fn restore(
-  directory: String,
-  file: String,
-  setup: Setup,
-) -> Result(String, #(Int, String)) {
-  use _ <- result.try(systemctl(["stop", unit]))
-  use Nil <- result.try(
-    write(directory, file, setup)
-    |> result.map_error(fn(why) { #(1, simplifile.describe_error(why)) }),
-  )
-  use _ <- result.try(systemctl(["daemon-reload"]))
-  systemctl(["start", unit])
-}
-
-fn switch_off(directory: String) -> String {
-  case systemctl(["disable", "--now", unit]) {
-    Ok(_) -> "It is switched off. Its files stay in " <> directory <> "."
-    Error(_) -> "It may still be on: systemctl --user disable --now " <> unit
-  }
-}
-
-/// Until the hub took the credential. The service ends at the first refusal.
-fn answered(
-  directory: String,
-  deadline: machine_command.Deadline,
-) -> Result(Nil, #(Int, String)) {
-  case simplifile.is_file(connected(directory)) {
-    Ok(True) -> Ok(Nil)
-    Ok(False) | Error(_) -> {
-      use <- bool.guard(
-        machine_command.over(deadline),
-        Error(#(1, "The hub does not answer.")),
-      )
-      use _ <- result.try(systemctl(["is-active", unit]))
-      process.sleep(500)
-      answered(directory, deadline)
-    }
-  }
-}
-
 /// Leaves the policy, which the person wrote.
 fn uninstall(directory: String) -> exit.Code {
-  let stopped = systemctl(["disable", "--now", unit])
+  let stopped =
+    machine_setup.systemctl(["disable", "--now", machine_setup.unit])
   let removed = {
     use services <- result.try(
       config.services_directory() |> result.replace_error(simplifile.Enoent),
     )
     [
-      services <> "/" <> unit,
+      services <> "/" <> machine_setup.unit,
       directory <> "/credential",
       directory <> "/hub",
-      connected(directory),
+      machine_setup.connected(directory),
       questions(directory),
     ]
-    |> deleted
+    |> machine_setup.deleted
   }
-  let _ = systemctl(["daemon-reload"])
+  let _ = machine_setup.systemctl(["daemon-reload"])
   case stopped, removed {
     Ok(_), Ok(Nil) -> {
       io.println("Removed. Revoke the machine in the hub too, under Machines.")
@@ -329,16 +265,4 @@ fn uninstall(directory: String) -> exit.Code {
     Ok(_), Error(_) ->
       machine.stop("Cannot delete every file in " <> directory, exit.Refused)
   }
-}
-
-fn deleted(paths: List(String)) -> Result(Nil, simplifile.FileError) {
-  use path <- list.try_each(paths)
-  case simplifile.delete(path) {
-    Error(simplifile.Enoent) -> Ok(Nil)
-    other -> other
-  }
-}
-
-fn systemctl(arguments: List(String)) -> Result(String, #(Int, String)) {
-  shellout.command("systemctl", ["--user", ..arguments], ".", [])
 }

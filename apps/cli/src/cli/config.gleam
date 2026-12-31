@@ -2,6 +2,8 @@
 
 import cli/hub.{type Hub, Hub}
 import envoy
+import gleam/bit_array
+import gleam/crypto
 import gleam/dynamic/decode
 import gleam/json
 import gleam/option.{type Option}
@@ -92,12 +94,21 @@ pub fn save(hub: Hub) -> Result(String, Missing) {
   }
 }
 
-/// Writes a file that only the person may read, from its first byte on.
+/// Writes a file that only the person may read, from its first byte on. A
+/// failure leaves the old file whole.
 pub fn keep(path: String, text: String) -> Result(Nil, simplifile.FileError) {
   use Nil <- result.try(simplifile.create_directory_all(directory(path)))
-  use Nil <- result.try(simplifile.write(path, ""))
-  use Nil <- result.try(simplifile.set_permissions_octal(path, 0o600))
-  simplifile.write(path, text)
+  let new =
+    path <> "." <> bit_array.base16_encode(crypto.strong_random_bytes(8))
+  let written = {
+    use Nil <- result.try(simplifile.write(new, ""))
+    use Nil <- result.try(simplifile.set_permissions_octal(new, 0o600))
+    use Nil <- result.try(simplifile.write(new, text))
+    simplifile.rename(new, path)
+  }
+  use why <- result.try_recover(written)
+  let _ = simplifile.delete(new)
+  Error(why)
 }
 
 /// Where systemd looks for the services of the person.
