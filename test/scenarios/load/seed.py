@@ -33,11 +33,11 @@ insert into rights.scope (scope, created_by)
 select 'team/t-' || t, 'installation' from generate_series(1, {profile.teams}) t
 union all select 'team/{TEAM}', 'installation';
 
+-- The local user has no role: the hub of a company takes away what they held.
 insert into rights.role_change (scope, person, change, role, changed_by)
 select 'team/t-' || ((n - 1) / {profile.team_size} + 1), md5('person-' || n), 1,
   case when n % {profile.team_size} = 1 then 'lead' else 'member' end, 'installation'
 from generate_series(1, {profile.teams * profile.team_size}) n
-union all select 'team/{TEAM}', 'local', 1, 'lead', 'installation'
 union all select 'company', md5('person-{ADMINISTRATOR}'), 1, 'lead', 'installation';
 
 create temp table old_session on commit drop as
