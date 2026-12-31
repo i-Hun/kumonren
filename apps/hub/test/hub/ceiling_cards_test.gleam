@@ -1,6 +1,7 @@
 //// How the cards end that a limited card led to: a person accepts them, as
 //// their calls wait for one.
 
+import audit
 import autonomy_ceiling
 import delegation
 import gleam/erlang/process
@@ -17,10 +18,13 @@ import hub/stuck_support.{type Owner, Owner} as board
 import hub/support.{type Turn}
 import hub/team_board/personal
 import hub/team_board/settle
+import hub/team_board/shared
+import hub/team_board/start
 import hub/team_board/stuck_state
 import hub/team_board_support.{World} as team
 import person_autonomy.{type Level, ReversibleOnly, Unlimited, Yolo}
 import pog
+import sessions
 import storage
 import tasks
 
@@ -150,6 +154,36 @@ pub fn a_person_accepts_a_part_that_a_limited_run_split_off_test() -> Nil {
     "\"card\":null,\"effective\":\"reversible\"",
   )
   settle.pass(context)
+  assert waits_for_its_person(owner, part)
+}
+
+/// The owner runs a stopped part again, in a conversation that split nothing.
+pub fn a_part_that_runs_again_keeps_the_limit_of_its_lead_test() -> Nil {
+  use owner, id, turn <- with_run
+  let context = receiving(owner.context)
+  let owner = Owner(..owner, context:)
+  limited(owner, id, ReversibleOnly)
+  let title = support.fresh("Part")
+  let arguments =
+    turns.arguments([turns.part(title, "")], 60)
+    |> string.replace("\"parts\":", "\"background\":true,\"parts\":")
+  let assert #(200, _) = turns.call(context, turn, arguments)
+  let #(first, _) = turns.take(context, title)
+  let part = delegation.task_id(turn.id, "split", 0)
+  let assert Ok(Some(session)) =
+    delegation.executor(context.database, part, turn.id)
+  let assert Ok(_) = sessions.stop_turn(context.turns, session, first.id)
+  let assert Ok(_) = sessions.confirm_stop(context.turns, first.id, 1)
+  settle.pass(context)
+  let found = board.card(owner, part)
+  let mine = shared.personal(context, owner.id, audit.Person(owner.id))
+  let assert Ok(_) = start.run(mine, owner.id, found, found.claim_no)
+  let #(again, _) = turns.take(context, title)
+  assert send_support.send(context, again, "c1", send_support.arguments)
+    == send_support.waiting
+  let made = next(owner, again)
+  settle.pass(context)
+  assert waits_for_its_person(owner, made)
   assert waits_for_its_person(owner, part)
 }
 

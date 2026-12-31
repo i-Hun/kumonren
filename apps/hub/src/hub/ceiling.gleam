@@ -10,6 +10,7 @@ import gleam/dict
 import gleam/list
 import gleam/option
 import gleam/result
+import gleam/set
 import hub/autonomy
 import hub/claimed_meter
 import hub/context.{type Context, Context, McpTools}
@@ -63,11 +64,7 @@ pub fn of_session(
   session_id: String,
 ) -> Result(Context, Unread) {
   use board <- result.try(board_of(db, session_id))
-  use limits <- limited(context, db, board)
-  use found <- result.try(leads(db, [session_id]))
-  let sessions = [session_id, ..led(found, session_id)]
-  use cards <- result.map(cards_above(db, board, sessions))
-  narrowed(context, autonomy_ceiling.on(limits, list.flat_map(sessions, cards)))
+  of_chain(context, db, board, [session_id])
 }
 
 /// As `of_session`, and no limit of the board changes before the transaction
@@ -92,11 +89,10 @@ pub fn of_chain(
   chain: List(String),
 ) -> Result(Context, Unread) {
   use limits <- limited(context, db, board)
-  use tasks <- result.map(
-    list.try_map(chain, task_threads.task_of(db, board, _))
-    |> result.replace_error(Unread),
-  )
-  narrowed(context, autonomy_ceiling.on(limits, option.values(tasks)))
+  use found <- result.try(leads(db, chain))
+  let sessions = list.append(chain, list.flat_map(chain, led(found, _)))
+  use above <- result.map(behind(db, board, sessions))
+  narrowed(context, autonomy_ceiling.on(limits, above(sessions)))
 }
 
 /// For work on all of these cards of the board, whoever does it.
@@ -151,10 +147,8 @@ fn levels(
       Error(Nil) -> led(found, task)
     }
   }
-  use cards <- result.map(cards_above(db, board, list.flat_map(tasks, sessions)))
-  fn(task) {
-    autonomy_ceiling.on(limits, [task, ..list.flat_map(sessions(task), cards)])
-  }
+  use above <- result.map(behind(db, board, list.flat_map(tasks, sessions)))
+  fn(task) { autonomy_ceiling.on(limits, [task, ..above(sessions(task))]) }
 }
 
 type Leads =
@@ -166,6 +160,65 @@ fn leads(db: pog.Connection, parts: List(String)) -> Result(Leads, Unread) {
 
 fn led(found: Leads, part: String) -> List(String) {
   dict.get(found, part) |> result.unwrap([])
+}
+
+/// The cards behind these conversations: what `cards_above` finds, and behind
+/// each card that is a part the conversations that led to it, and so on. A part
+/// that is run again works in a conversation that nobody split off.
+fn behind(
+  db: pog.Connection,
+  board: String,
+  sessions: List(String),
+) -> Result(fn(List(String)) -> List(String), Unread) {
+  use steps <- result.map(explored(db, board, sessions, dict.new()))
+  fn(from) { reached(steps, from, set.new()) }
+}
+
+/// For each conversation: the cards above it, each with the conversations that
+/// led to that card as a part.
+type Steps =
+  dict.Dict(String, List(#(String, List(String))))
+
+fn explored(
+  db: pog.Connection,
+  board: String,
+  sessions: List(String),
+  steps: Steps,
+) -> Result(Steps, Unread) {
+  let fresh =
+    list.unique(sessions) |> list.filter(fn(s) { !dict.has_key(steps, s) })
+  use <- bool.guard(fresh == [], Ok(steps))
+  use cards <- result.try(cards_above(db, board, fresh))
+  let all = list.unique(list.flat_map(fresh, cards))
+  use found <- result.try(leads(db, all))
+  let steps =
+    list.fold(fresh, steps, fn(steps, session) {
+      let above =
+        list.map(cards(session), fn(card) { #(card, led(found, card)) })
+      dict.insert(steps, session, above)
+    })
+  explored(db, board, list.flat_map(all, led(found, _)), steps)
+}
+
+fn reached(
+  steps: Steps,
+  sessions: List(String),
+  seen: set.Set(String),
+) -> List(String) {
+  case sessions {
+    [] -> []
+    [session, ..rest] -> {
+      use <- bool.lazy_guard(set.contains(seen, session), fn() {
+        reached(steps, rest, seen)
+      })
+      let above = dict.get(steps, session) |> result.unwrap([])
+      let next = list.flat_map(above, fn(step) { step.1 })
+      list.append(
+        list.map(above, fn(step) { step.0 }),
+        reached(steps, list.append(next, rest), set.insert(seen, session)),
+      )
+    }
+  }
 }
 
 /// The cards that led to each of these conversations: the one it works on, the
