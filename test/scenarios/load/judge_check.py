@@ -1,6 +1,7 @@
 """The rules of judge.py and the report of proof.py by cases made by hand, each with a broken
 one."""
 
+import inspect
 import json
 from collections import Counter
 
@@ -55,6 +56,16 @@ def check_judge():
     check_stops()
     check_old_source()
     check_endings()
+    check_applied()
+
+
+def check_applied():
+    """A rule that the report does not ask for judges nothing."""
+    report, within = inspect.getsource(proof.report), inspect.getsource(Judge)
+    rules = [name for name in vars(Judge) if not name.startswith("_") and name != "broken"]
+    same([name for name in rules
+          if f"judge.{name}(" not in report and f"self.{name}(" not in within],
+         [], "rules not applied")
 
 
 def check_endings():
