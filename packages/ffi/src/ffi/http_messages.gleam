@@ -60,10 +60,13 @@ pub fn request_headers(headers: Headers) -> List(#(Charlist, Charlist)) {
   #(charlist.from_string(header.0), charlist.from_string(header.1))
 }
 
-/// One attempt: no redirect is followed and nothing is sent again.
+/// One attempt: no redirect is followed and nothing is sent again. A connect
+/// gives up first, so that it is told apart from a request without a reply.
 pub fn request_options(timeout_ms: Int) -> List(#(Atom, Dynamic)) {
   named([
     #("timeout", dynamic.int(timeout_ms)),
+    // A third: IPv6 and IPv4 are tried one after the other.
+    #("connect_timeout", dynamic.int(int.clamp(timeout_ms / 3, 1, 10_000))),
     #("autoredirect", dynamic.bool(False)),
     #("autoretry", dynamic.int(0)),
   ])

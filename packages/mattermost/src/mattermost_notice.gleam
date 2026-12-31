@@ -1,9 +1,22 @@
 //// A public file of the mattermost module beside `mattermost`, which is full:
-//// what a failed send says about a message that goes out only once.
+//// what goes out only once, and what a failed send says about it.
 
 import ffi
 import mattermost.{type ApiFailure}
+import mattermost/posts/postgres as posts
 import mattermost/rest
+
+/// Kept before a send into a shared thread, and dropped if the chat refused it.
+pub const sending_part = posts.sending_part
+
+pub const part_refused = posts.part_refused
+
+pub const sending_card = posts.sending_card
+
+pub const card_refused = posts.card_refused
+
+/// There is no reply to the call.
+pub const no_reply = rest.NoReply
 
 /// Whether the chat may have the message all the same: the post left and no
 /// usable reply came back.
@@ -13,7 +26,9 @@ pub fn may_have_gone(failure: ApiFailure) -> Bool {
     | rest.NoReply(ffi.HttpBroken)
     | rest.ReplyTooLong(bytes: _)
     | rest.UnexpectedReply(_)
-    | rest.UnexpectedFiles(count: _) -> True
+    | rest.UnexpectedFiles(count: _)
+    | rest.Unkept
+    | rest.CutShort(_) -> True
     // An id is refused before anything is posted.
     rest.UnexpectedId(id: _)
     | rest.NoReply(ffi.HttpTls)
@@ -45,6 +60,8 @@ pub fn surely_not_sent(failure: ApiFailure) -> Bool {
     | rest.UnexpectedId(id: _)
     | rest.UnexpectedAddress
     | rest.Unstored
+    | rest.Unkept
+    | rest.CutShort(_)
     | rest.NoFiles
     | rest.OutsideWindow
     | rest.OverLimit -> !may_have_gone(failure)
