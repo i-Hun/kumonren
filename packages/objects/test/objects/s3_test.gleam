@@ -237,7 +237,10 @@ pub fn the_old_port_distinguishes_absence_from_an_alias_and_a_denied_read_test()
 }
 
 pub fn startup_needs_a_readable_probe_and_does_not_list_to_check_it_test() -> Nil {
-  use failure <- list.each([#(403, denied), #(404, missing)])
+  use #(failure, looks) <- list.each([
+    #(#(403, denied), 1),
+    #(#(404, missing), 5),
+  ])
   use url, got <- s3_fixture.serving(fn(method, _) {
     case method {
       Put | Delete -> #(200, "")
@@ -246,11 +249,34 @@ pub fn startup_needs_a_readable_probe_and_does_not_list_to_check_it_test() -> Ni
   })
   let assert Error(_) = objects.check(migration(url))
   let expected = "/kumonren/current/kumonren-check"
-  let assert Ok(#(Put, path, _, _)) = process.receive(got, 0)
-  assert path == expected
-  let assert Ok(#(Get, path, _, _)) = process.receive(got, 0)
-  assert path == expected
+  list.each(list.repeat(Nil, looks), fn(_) {
+    let assert Ok(#(Put, path, _, _)) = process.receive(got, 0)
+    assert path == expected
+    let assert Ok(#(Get, path, _, _)) = process.receive(got, 0)
+    assert path == expected
+  })
   assert process.receive(got, 0) == Error(Nil)
+}
+
+/// Its probe may be gone because another hub has just checked the bucket too.
+pub fn two_hubs_may_check_the_bucket_at_once_test() -> Nil {
+  let taken = process.new_name("objects_probe_taken")
+  use url, _ <- s3_fixture.serving(fn(method, path) {
+    case method, path {
+      Get, "/kumonren/kumonren-check" ->
+        case
+          process.register(
+            process.spawn_unlinked(fn() { process.sleep(5000) }),
+            taken,
+          )
+        {
+          Ok(Nil) -> #(404, missing)
+          Error(Nil) -> #(200, "check")
+        }
+      _, _ -> #(200, page("", ""))
+    }
+  })
+  assert objects.check(bucket(url)) == Ok(Nil)
 }
 
 pub fn root_listing_walks_past_a_full_foreign_page_using_the_server_token_test() -> Nil {

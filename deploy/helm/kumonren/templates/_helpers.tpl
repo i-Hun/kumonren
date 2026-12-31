@@ -49,6 +49,15 @@ address and none that a cloud gives its metadata, such as 100.100.100.200. */ -}
 {{- end -}}
 {{- end }}
 
+{{- /* The two proxies of the launcher, for what takes a component by its name. */ -}}
+{{- define "kumonren.egress" -}}
+{{- include "kumonren.component" (list . "egress") }}
+{{- end }}
+
+{{- define "kumonren.egress-private" -}}
+{{- include "kumonren.component" (list . "egress-private") }}
+{{- end }}
+
 {{- /* The labels of a component: (list . "web-search"). */ -}}
 {{- define "kumonren.component" -}}
 app.kubernetes.io/name: kumonren
@@ -91,6 +100,19 @@ imagePullSecrets:
   - name: {{ . | quote }}
   {{- end }}
 {{- end }}
+{{- end }}
+
+{{- /* Several pods of a component go to different nodes where there are some:
+(list . "hub"). */ -}}
+{{- define "kumonren.spread" -}}
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels:
+        {{- include (printf "kumonren.%s" (index . 1)) (index . 0) | nindent 8 }}
+    matchLabelKeys: [pod-template-hash]
 {{- end }}
 
 {{- define "kumonren.container" -}}

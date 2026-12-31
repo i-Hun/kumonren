@@ -43,6 +43,7 @@ fn start_until(
       "secret",
       agent_loop.skip_batches,
       count,
+      0,
       option.None,
       "127.0.0.1",
     )
@@ -300,6 +301,7 @@ pub fn the_death_of_the_line_does_not_end_the_engine_test() -> Nil {
       "secret",
       agent_loop.skip_batches,
       8,
+      0,
       option.None,
       "127.0.0.1",
     )

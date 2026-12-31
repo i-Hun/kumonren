@@ -34,6 +34,7 @@ pub fn only_the_lock_holder_can_advance_and_old_jobs_are_refused_test() -> Nil {
               payload: "one",
               attempts: 1,
             )
+          check_serving_hub(transaction)
           let assert Ok(_) =
             pog.query("set local application_name = 'kumonren:0'")
             |> pog.execute(transaction)
@@ -51,6 +52,36 @@ pub fn only_the_lock_holder_can_advance_and_old_jobs_are_refused_test() -> Nil {
       unlock(session)
     })
   process.send_exit(pool.pid)
+}
+
+/// A hub that only serves requests adds jobs and leaves the rest to the leader.
+fn check_serving_hub(transaction: pog.Connection) -> Nil {
+  let assert Ok(_) =
+    pog.query("set local application_name = 'nonode@nohost'")
+    |> pog.execute(transaction)
+  assert jobs.enqueue(
+      transaction,
+      queue: "leadership",
+      key: "served",
+      payload: "three",
+      attempts: 1,
+    )
+    == Ok(jobs.Enqueued)
+  let refused = fn(statement) {
+    let assert Error(error) = pog.query(statement) |> pog.execute(transaction)
+    storage.failure(error) == storage.Unavailable
+  }
+  let savepoint = fn(statement) {
+    let assert Ok(_) = pog.query(statement) |> pog.execute(transaction)
+    Nil
+  }
+  savepoint("savepoint served")
+  assert refused(
+    "update jobs.oban_jobs set state = 'executing' where queue = 'leadership'",
+  )
+  savepoint("rollback to savepoint served")
+  assert refused("delete from jobs.oban_jobs where queue = 'leadership'")
+  savepoint("rollback to savepoint served")
 }
 
 fn unlock(session: pog.Connection) -> Nil {

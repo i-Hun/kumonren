@@ -1,4 +1,5 @@
 # Apply last, after site values. Only the hub, its Service and the engine.
+disruptionBudgets: false
 migrate:
   mode: initContainer
 launcher:

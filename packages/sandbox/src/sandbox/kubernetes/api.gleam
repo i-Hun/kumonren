@@ -57,37 +57,73 @@ const connect_ms = 3000
 
 const answer_ms = 7000
 
+const json_type = "application/json"
+
 /// Proxies on the way close a connection that is silent for long.
 const ping_ms = 15_000
 
 /// One object, or a list with a label in the query of `path`.
 pub fn get(api: Api, path: String) -> Result(Answer, Failure) {
-  call(api, http.Get, path, <<>>)
+  call(api, http.Get, address(api, path), json_type, <<>>)
 }
 
 /// A 409 is an `Answer` too: the object is there already.
 pub fn create(api: Api, path: String, object: Json) -> Result(Answer, Failure) {
-  call(api, http.Post, path, bit_array.from_string(json.to_string(object)))
+  call(api, http.Post, address(api, path), json_type, bytes(object))
+}
+
+/// Changes the fields that `object` names. A null takes one away.
+pub fn change(api: Api, path: String, object: Json) -> Result(Answer, Failure) {
+  let kind = "application/merge-patch+json"
+  call(api, http.Patch, address(api, path), kind, bytes(object))
+}
+
+pub fn read_lease(api: Api, name: String) -> Result(Answer, Failure) {
+  call(api, http.Get, leases(api) <> "/" <> name, json_type, <<>>)
+}
+
+/// A 409 means that another one was faster.
+pub fn create_lease(api: Api, object: Json) -> Result(Answer, Failure) {
+  call(api, http.Post, leases(api), json_type, bytes(object))
+}
+
+/// A 409 means that somebody changed the version that `object` names.
+pub fn replace_lease(
+  api: Api,
+  name: String,
+  object: Json,
+) -> Result(Answer, Failure) {
+  let path = leases(api) <> "/" <> name
+  call(api, http.Put, path, json_type, bytes(object))
+}
+
+fn leases(api: Api) -> String {
+  "/apis/coordination.k8s.io/v1/namespaces/" <> api.namespace <> "/leases"
+}
+
+fn bytes(object: Json) -> BitArray {
+  bit_array.from_string(json.to_string(object))
 }
 
 /// Kubernetes only begins the deletion: the object may still be there for a
 /// while.
 pub fn delete(api: Api, path: String) -> Result(Answer, Failure) {
-  call(api, http.Delete, path, <<>>)
+  call(api, http.Delete, address(api, path), json_type, <<>>)
 }
 
 fn call(
   api: Api,
   method: Method,
-  path: String,
+  address: String,
+  kind: String,
   body: BitArray,
 ) -> Result(Answer, Failure) {
   use connection, _, headers <- connected(api)
   {
     use timeout <- result.try(connection.milliseconds(answer_ms))
     use answer <- result.try(
-      client.new(method, address(api, path))
-      |> client.with_headers([#("content-type", "application/json"), ..headers])
+      client.new(method, address)
+      |> client.with_headers([#("content-type", kind), ..headers])
       |> client.with_body(body)
       |> client.with_timeout(timeout)
       |> client.send(connection:),

@@ -1,0 +1,24 @@
+# Two of each part of Kumonren, for upgrades without downtime and the loss of one pod or
+# node. Add your values file after it. A start for about a thousand people:
+# measure your own load with test/scenarios/load/capacity.py.
+#
+# PostgreSQL and S3 are yours: with one server each they stay a single point of
+# failure. See docs/guide/replicas.md.
+hub:
+  replicas: 2
+  resources:
+    requests: {cpu: "1", memory: 512Mi}
+    limits: {memory: 2Gi}
+engine:
+  # Turns at once: replicas times concurrency.
+  replicas: 4
+  concurrency: 16
+  resources:
+    requests: {cpu: 250m, memory: 256Mi}
+    limits: {memory: 512Mi}
+launcher:
+  replicas: 2
+egress:
+  replicas: 2
+modelGateway:
+  replicas: 2

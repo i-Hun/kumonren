@@ -67,7 +67,7 @@ metadata:
     {{- include "kumonren.labels" . | nindent 4 }}
     app.kubernetes.io/component: {{ $proxy.component }}
 spec:
-  replicas: 1
+  replicas: {{ .Values.egress.replicas }}
   # A host that was taken off the list must not stay open in an old pod.
   strategy: {type: Recreate}
   selector:
@@ -82,6 +82,9 @@ spec:
         kumonren.dev/hosts: {{ list $proxy.names $proxy.ranges | toJson | sha256sum }}
     spec:
       automountServiceAccountToken: false
+      {{- if gt (int .Values.egress.replicas) 1 }}
+      {{- include "kumonren.spread" (list . $proxy.component) | nindent 6 }}
+      {{- end }}
       # Open connections would hold it for hours.
       terminationGracePeriodSeconds: 5
       {{- include "kumonren.pod" . | nindent 6 }}
