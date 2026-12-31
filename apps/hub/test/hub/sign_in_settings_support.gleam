@@ -86,6 +86,10 @@ pub fn world(run: fn(World) -> Nil) -> Nil {
     )
   use <- exception.defer(fn() {
     let assert Ok(_) = sign_in_providers.remove(database, name)
+    let assert Ok(_) =
+      pog.query("delete from directory.settings") |> pog.execute(database)
+    let assert Ok(_) =
+      pog.query("delete from directory.access_key") |> pog.execute(database)
     let _ =
       rights.remove_person(
         rights.postgres(database),

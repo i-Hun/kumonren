@@ -3,7 +3,6 @@
 
 import audit
 import directory_settings
-import exception
 import gleam/dynamic/decode
 import gleam/http.{Delete, Get, Post, Put}
 import gleam/json.{type Json}
@@ -19,23 +18,10 @@ import hub/router
 import hub/sign_in_settings_support.{type World, World} as fixture
 import hub/support
 import people
-import pog
 import rights
 import wisp/simulate
 
 const path = "directory-settings"
-
-fn world(run: fn(World) -> Nil) -> Nil {
-  use world <- fixture.world
-  use <- exception.defer(fn() {
-    let assert Ok(_) =
-      pog.query("delete from directory.settings") |> pog.execute(world.database)
-    let assert Ok(_) =
-      pog.query("delete from directory.access_key")
-      |> pog.execute(world.database)
-  })
-  run(world)
-}
 
 fn settings(groups: List(String), allowed: List(String)) -> Json {
   json.object([
@@ -124,7 +110,7 @@ fn add_group(world: World, key: String, name: String, user: String) -> Nil {
 }
 
 pub fn the_directory_works_with_keys_of_the_web_test() -> Nil {
-  use world <- world
+  use world <- fixture.world
   assert directory(world, "", "Users", "").0 == 404
   assert !shown(world, "on", decode.bool)
   let before = log.mark(world.database)
@@ -156,7 +142,7 @@ pub fn the_directory_works_with_keys_of_the_web_test() -> Nil {
 }
 
 pub fn a_key_of_the_environment_keeps_working_test() -> Nil {
-  use world <- world
+  use world <- fixture.world
   let scim =
     Scim(
       keys: [directory_settings.digest("of-the-environment")],
@@ -183,7 +169,7 @@ pub fn a_key_of_the_environment_keeps_working_test() -> Nil {
 }
 
 pub fn a_change_holds_at_once_for_the_directory_test() -> Nil {
-  use world <- world
+  use world <- fixture.world
   let #(_, key) = new_key(world)
   let subject = api_session_support.fresh_subject()
   let group = support.fresh("staff")
@@ -232,7 +218,7 @@ pub fn a_change_holds_at_once_for_the_directory_test() -> Nil {
 /// A mistyped name would shut out everybody and the one who typed it. The
 /// emergency account may do it, and it still works when nobody else does.
 pub fn a_mistyped_list_does_not_lock_the_door_for_good_test() -> Nil {
-  use world <- world
+  use world <- fixture.world
   let #(_, key) = new_key(world)
   let _ = add_user(world, key, world.subject)
   let mistyped = settings([], ["stafff"])
@@ -260,7 +246,7 @@ pub fn a_mistyped_list_does_not_lock_the_door_for_good_test() -> Nil {
 /// Nobody but the people of the directory is set aside by a list, and new ones
 /// of another provider wait for an administrator.
 pub fn a_list_leaves_the_people_of_another_provider_to_administrators_test() -> Nil {
-  use world <- world
+  use world <- fixture.world
   let #(_, key) = new_key(world)
   let own = add_user(world, key, world.subject)
   let admins = support.fresh("admins")
@@ -293,7 +279,7 @@ pub fn a_list_leaves_the_people_of_another_provider_to_administrators_test() -> 
 }
 
 pub fn settings_that_say_nothing_clear_are_refused_test() -> Nil {
-  use world <- world
+  use world <- fixture.world
   let refused = fn(settings, field) {
     assert save(world, world.admin, settings, None)
       == #(422, "{\"error\":\"invalid\",\"field\":\"" <> field <> "\"}")

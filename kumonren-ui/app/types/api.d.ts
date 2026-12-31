@@ -19976,6 +19976,8 @@ export interface components {
             name: string;
             /** @description Who they are at the provider. */
             subject: string;
+            /** @description The provider. The same subject at another one is somebody else. */
+            issuer?: string;
             /**
              * @description waiting: they asked to come in, and no administrator has answered.
              * @enum {string}

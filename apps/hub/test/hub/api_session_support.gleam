@@ -97,7 +97,12 @@ pub fn through_provider(
   subject: String,
   name: String,
 ) -> Response {
-  let context = Context(..context, company: Some(provider(subject, name)))
+  through(context, provider(subject, name))
+}
+
+/// The same through this provider.
+pub fn through(context: Context, provider: people.Provider) -> Response {
+  let context = Context(..context, company: Some(provider))
   let begun = router.handle(simulate.request(Get, "/login/company"), context)
   let assert Ok(address) = response.get_header(begun, "location")
   let assert Ok(#("", state)) =

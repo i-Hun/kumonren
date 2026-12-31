@@ -2,6 +2,7 @@ import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from '~/app.vue'
+import PeoplePage from '~/pages/people.vue'
 import SignInPage from '~/pages/sign-in.vue'
 import { useSessionStore } from '~/stores/session'
 import type { SignInSettings } from '~/utils/signInSettings'
@@ -199,5 +200,38 @@ describe('the choice of a provider', () => {
     await vi.waitFor(() => expect(app.text()).toContain('Choose your account'))
     expect(hub.to('GET', '/api/v1/me')).toHaveLength(0)
     app.unmount()
+  })
+})
+
+describe('the people of several providers', () => {
+  const person = (id: string, issuer: string) => ({
+    id,
+    issuer,
+    name: 'Ada',
+    subject: 'ada',
+    access: 'waiting',
+    administrator: false,
+    operator: false,
+    auditor: false,
+    first_seen_at: '2026-12-31T10:00:00Z',
+  })
+
+  it.each([
+    ['https://login.example', 0],
+    ['https://partner.example', 1],
+  ])('are told apart by their provider (%s)', async (issuer, shown) => {
+    const people = [person('one', 'https://login.example'), person('two', issuer)]
+    const hub = hubStandIn({
+      'GET /api/v1/me': [
+        json({ person: { id: 'p1', name: 'Ann' }, form_key: 'key-1', administrator: true }),
+      ],
+      'GET /api/v1/people': [json({ people })],
+    })
+    vi.stubGlobal('fetch', hub.fetch)
+    await useSessionStore().load()
+    const page = await mountSuspended(PeoplePage)
+    await vi.waitFor(() => expect(page.text()).toContain('Ada'))
+    expect(page.text().split('https://login.example').length - 1).toBe(shown)
+    expect(page.text().split('https://partner.example').length - 1).toBe(shown)
   })
 })

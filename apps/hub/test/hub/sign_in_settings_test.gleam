@@ -70,6 +70,10 @@ pub fn people_of_two_providers_work_side_by_side_test() -> Nil {
   api_session_support.sign_in_failed(fixture.signs_in(world), "waiting")
   let assert Some(id) = fixture.partner_id(world)
   assert id != world.admin_id
+  // Whoever decides about them sees where they come from.
+  let assert #(200, listed) =
+    fixture.send(world, world.admin, Get, "people", None)
+  assert string.contains(listed, "\"issuer\":\"" <> world.issuer <> "\"")
   admit(world)
   let assert Some(session) =
     api_session_support.session_of(fixture.signs_in(world))
