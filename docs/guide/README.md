@@ -8,6 +8,7 @@ These guides describe the code in this checkout. Published releases may behave d
 - [Run it](operator.md): sign-in, people, models, tools, limits, backup, upgrade and troubleshooting.
 - [Emergency account](emergency.md): get in when company sign-in does not work.
 - [Secrets in Vault or OpenBao](secrets.md): keep the keys of the installation in your secret store.
+- [Model providers](model-providers.md): add them in the web, with a key or a role of a cloud account.
 - [Your ChatGPT plan](chatgpt-plan.md): use it instead of an API key, on your own computer.
 - [Files a command can touch](sandbox-files.md): how the sandboxes of Docker and Kubernetes differ.
 - [Keyed requests](keyed-requests.md): let a command call an API with a token that the sandbox never holds.

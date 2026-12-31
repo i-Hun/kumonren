@@ -66,7 +66,7 @@ Replace the Compose stand-in with an OpenAI-compatible model endpoint:
 | `KUMONREN_MODEL_IMAGE_TOKENS` | set it if the model takes images |
 | `KUMONREN_REASONING_EFFORT` | how hard it thinks, such as `low`; optional |
 
-[Compose model gateways](../../deploy/compose/models.yaml) and Helm `modelGateway` support other formats and key pools. Entries sharing `model_name` rotate, skipping exhausted keys. See also [ChatGPT plans](chatgpt-plan.md) and [Helm model settings](../../deploy/helm/kumonren/values.yaml) for multiple models, caching and timeouts.
+[Compose model gateways](../../deploy/compose/models.yaml) and Helm `modelGateway` support other formats and key pools. Entries sharing `model_name` rotate, skipping exhausted keys. [ChatGPT plans](chatgpt-plan.md), [web providers](model-providers.md) and [Helm model settings](../../deploy/helm/kumonren/values.yaml) cover multiple models, caching and timeouts.
 Images and video: `KUMONREN_IMAGE_GENERATION_*`, `KUMONREN_VIDEO_GENERATION_*`, `KUMONREN_VIDEO_ANALYSIS_*`. Dictation, read-aloud and Calls: [voice providers](mattermost-calls.md#voice-providers).
 
 [Trace export to a Collector or Langfuse](trace-export.md).

@@ -1,0 +1,64 @@
+# Model providers in the web
+
+An administrator opens **Model providers**, adds the provider, names its models with their prices, presses **Test** and saves. People can choose the model at once, as `<provider>/<model>`. The models of the [configuration](operator.md) stay as they are. With more than one model, a new conversation or a direct message to a bot must name one, unless an administrator sets the "chat" purpose.
+
+## What the installation needs
+
+| For | Needs |
+|---|---|
+| OpenAI or a server with its format, with a key | nothing more |
+| Anthropic, Gemini, Bedrock, Azure, Vertex | the model gateway: [models.yaml](../../deploy/compose/models.yaml) in Compose, `modelGateway` in Helm |
+| any key | `KUMONREN_MCP_SECRET`, which seals it. Compose has it; in Helm put it into the Secret |
+
+After an upgrade restart the model gateway, because it reads its files only at the start.
+
+## Sign in with a cloud account
+
+No key is stored. LiteLLM signs in with the identity that it runs with, so give that identity the right to call the models.
+
+**Kubernetes.** Make a ServiceAccount in the namespace of the release, connect it to the cloud account and name it:
+
+```yaml
+modelGateway:
+  enabled: true
+  serviceAccount: kumonren-models
+  # Azure only
+  podLabels:
+    azure.workload.identity/use: "true"
+```
+
+| Cloud | The ServiceAccount | The right |
+|---|---|---|
+| AWS | annotation `eks.amazonaws.com/role-arn`, or an association of EKS Pod Identity | `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` |
+| Azure | annotation `azure.workload.identity/client-id` | the role Cognitive Services OpenAI User on the resource |
+| Google | annotation `iam.gke.io/gcp-service-account`, or a grant to the ServiceAccount itself | the role Vertex AI User on the project |
+
+**One computer in a cloud.** The machine's own role or identity is used. On AWS a container needs a hop limit of 2 for the metadata service.
+
+**Keys in the gateway win over a role.** With `AZURE_API_KEY`, `AZURE_OPENAI_API_KEY`, `AWS_BEARER_TOKEN_BEDROCK` or `AWS_ACCESS_KEY_ID` with `AWS_SECRET_ACCESS_KEY` in the environment of the model gateway, LiteLLM uses that key for a provider that was added with a role, also to take on a role of another account. Do not set them there if roles should sign in.
+
+**A role in another AWS account.** Enter its ARN in the form. Its trust policy has to allow the identity of the gateway to call `sts:AssumeRole`.
+
+## What to enter
+
+- **Model** is the name that the provider uses: for Bedrock the model or inference profile ID, for Azure the name of the deployment.
+- **Prices** are what your contract says. Spend and limits are counted with them.
+- **Tokens of an image**: without it the model gets no images.
+- **Prompt cache**: for Claude models mark it and enter both cache prices.
+
+## When it does not work
+
+| The page says | Do |
+|---|---|
+| The provider refused the key | check the key, or the rights of the role |
+| Only the model gateway can reach this provider | turn on the model gateway |
+| The hub has no secret that opens the key | restore the `KUMONREN_MCP_SECRET` of that time, or enter the key again |
+| the answer names another model | enter the exact name, with its date. The model gateway spares you this |
+
+## Who can reach the gateway
+
+Where the model gateway runs, whoever holds its key can name a provider and an address of their own, and the gateway then signs in with its own identity or keys and sends them there. Treat that key like the keys of the providers.
+
+## Logs
+
+The log of LiteLLM has the words of the provider. After a change of `KUMONREN_MCP_SECRET` run `server reseal`: it seals these keys again too.

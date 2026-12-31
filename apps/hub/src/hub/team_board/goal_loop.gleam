@@ -13,11 +13,11 @@ import gleam/otp/supervision
 import gleam/result
 import gleam/string
 import hub/context.{type Context}
-import hub/guard
 import hub/team_board/due
 import hub/team_board/goal_cycle
 import hub/team_board/goal_verdict.{type Run, Run}
 import hub/team_board/shared.{type Problem, Agent, Person}
+import hub/web_providers
 import sessions
 import task_assignments
 import task_goals
@@ -39,7 +39,7 @@ pub fn start(
     actor.initialised(tick) |> Ok
   })
   |> actor.on_message(fn(tick, _) {
-    guard.run("goals not run", fn() { pass(context) })
+    web_providers.pass(context, "goals not run", pass)
     process.send_after(tick, period_ms, Nil)
     actor.continue(tick)
   })
