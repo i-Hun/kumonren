@@ -59,7 +59,7 @@ pub fn driver(transport: Transport, root root: String) -> Driver {
     refresh: fn(_, _) { Ok(ports.HostsInForce) },
     at: fn(_) { Ok(None) },
     recorded: fn() { Ok([]) },
-    denials: fn(_, _) { Ok([]) },
+    decisions: fn(_, _) { Ok([]) },
     diagnose: fn(name) {
       seen(name) |> result.map(domain.Look(_, domain.NotRecorded))
     },

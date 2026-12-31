@@ -19,6 +19,7 @@ These guides describe the code in this checkout. Published releases may behave d
 - [Commands on a host over SSH](ssh-sandbox.md): keep the sandboxes on one machine of your own.
 - [Move from another platform](import.md): people, conversations, tasks and skills from a file, or an export of Hermes.
 - [Install a personal agent from Git](agent-distribution.md): review a pinned commit, then install or update its managed entries for one person.
+- [The action log](action-log.md): what it holds, which reads and which connections it records.
 - [Use it](person.md): chat, approvals, files, skills, memory and boards.
 - [Ask an advisor](advisor.md): opt in to a second opinion during a personal chat turn.
 - [Who checks the result](result-check.md): choose how your agent's card is checked.

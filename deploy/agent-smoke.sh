@@ -395,6 +395,10 @@ echo 'ok: the team reached the host of its list, and the personal agent did not'
 logged "$mark" "sandbox\.network  sandbox/local  denied  host=${outside//./\\.}" ||
   fail 'the refusal is not in the action log'
 echo 'ok: the refusal is in the action log'
+# The team reached the host: once an hour, so the entry may be an older one.
+logged 0 "sandbox\.connect  sandbox/.*  allowed  host=${outside//./\\.}" ||
+  fail 'the connection that passed is not in the action log'
+echo 'ok: the connection that passed is in the action log'
 
 set_hosts /sandbox-hosts "$outside"
 set_hosts /teams/smoke/sandbox-hosts

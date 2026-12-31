@@ -12,6 +12,7 @@ import gleam/string
 import hub/context.{type Context}
 import hub/erase
 import hub/memory_view
+import hub/read_scope
 import hub/reply
 import hub/turn_access
 import memory
@@ -155,33 +156,39 @@ pub fn search(
     decode.success(#(query, where))
   }
   case decode.run(body, question) {
-    Ok(#(query, where)) ->
-      case context.memory_engine {
-        Some(engine) ->
-          memory.search(
-            context.database,
-            engine,
-            person: person.id,
-            where:,
-            query:,
-            limit: found_limit,
-          )
-        None ->
-          memory.search_words(
-            context.database,
-            person: person.id,
-            where:,
-            query:,
-            newest: False,
-            limit: found_limit,
-          )
+    Ok(#(query, where)) -> {
+      let answer =
+        case context.memory_engine {
+          Some(engine) ->
+            memory.search(
+              context.database,
+              engine,
+              person: person.id,
+              where:,
+              query:,
+              limit: found_limit,
+            )
+          None ->
+            memory.search_words(
+              context.database,
+              person: person.id,
+              where:,
+              query:,
+              newest: False,
+              limit: found_limit,
+            )
+        }
+        |> shown(
+          context,
+          person,
+          missing: "unknown_team",
+          view: memory_view.found,
+        )
+      case where {
+        memory.InTeam(team) -> read_scope.of(answer, "team/" <> team)
+        memory.Everywhere | memory.InAgent(_) -> answer
       }
-      |> shown(
-        context,
-        person,
-        missing: "unknown_team",
-        view: memory_view.found,
-      )
+    }
     Error(_) -> reply.problem("invalid_body", 422)
   }
 }

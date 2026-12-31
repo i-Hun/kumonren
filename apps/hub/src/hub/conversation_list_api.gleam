@@ -22,6 +22,7 @@ import gleam/time/timestamp
 import hub/context.{type Context, type Owned}
 import hub/conversation_activity
 import hub/person_answers
+import hub/read_scope
 import hub/record
 import hub/reply
 import hub/team_scope
@@ -81,7 +82,9 @@ pub fn index(
     Ok(after), Ok(team) -> {
       use scope <- team_scope.require(context, person, team)
       let found = rights.sessions_of_team(context.database, person.id, scope)
-      page_of_owned(context, found, after) |> answer(context)
+      page_of_owned(context, found, after)
+      |> answer(context)
+      |> read_scope.of(scope)
     }
   }
 }
