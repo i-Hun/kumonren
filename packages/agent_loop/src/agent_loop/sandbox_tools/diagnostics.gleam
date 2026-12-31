@@ -72,8 +72,10 @@ start=(\"$server\") options='{}' ready=yes
 case \"$server\" in
   gopls) markers='go.mod go.work' options='{\"pullDiagnostics\": true}' ;;
   # Without `cargo check`: it reads the disk, which has only the new text.
+  # Unknown names are among the experimental errors.
   rust-analyzer) markers='Cargo.toml rust-project.json' ready=
-    options='{\"checkOnSave\": false, \"cachePriming\": {\"enable\": false}}' ;;
+    options='{\"checkOnSave\": false, \"cachePriming\": {\"enable\": false},
+      \"diagnostics\": {\"experimental\": {\"enable\": true}}}' ;;
   # Without builds, which would write classes into the project.
   jdtls) markers='pom.xml build.gradle build.gradle.kts settings.gradle settings.gradle.kts' ready=
     start+=(--jvm-arg=-Xms128M --jvm-arg=-Xmx768M -data \"$scratch/workspace\")
@@ -118,13 +120,14 @@ SECONDS=0
 send() { printf 'Content-Length: %d\\r\\n\\r\\n%s' \"${#1}\" \"$1\" >&\"$in\"; }
 # Keeps what a server tells on its own: whether it has loaded the project, and
 # the errors that the Java server pushed last.
-loading= pushed=
+loading= pushed= health=ok partial=
 news() {
   local target
   case \"$message\" in
     *'\"experimental/serverStatus\"'*)
       jq -e '.params.health == \"error\" and .params.quiescent' <<<\"$message\" >/dev/null && exit 0
       ready=\"$(jq -r '.params | select(.quiescent) | \"yes\"' <<<\"$message\")\"
+      health=\"$(jq -r .params.health <<<\"$message\")\"
       [ -n \"$ready\" ] || loading=yes ;;
     *'\"language/status\"'*)
       ready=\"$ready$(jq -r '.params | select(.type == \"ServiceReady\") | \"yes\"' <<<\"$message\")\" ;;
@@ -200,6 +203,7 @@ check() {
       ask textDocument/diagnostic \"$(jq -nc --arg uri \"$document\" '{textDocument: {uri: $uri}}')\"
       [ -n \"$loading\" ] || break
     done
+    [ \"$health\" = ok ] || partial=yes
     found=\"$(jq -ce \".result.items | arrays | $listed\" <<<\"$message\")\" || exit 0
     return
   fi
@@ -234,11 +238,14 @@ else
   open \"$file\"
 fi
 check
-# Errors are matched by code and message: an edit moves lines.
-printf '%s\\n%s\\n' \"$old\" \"$found\" | jq -rs '
+# Errors are matched by code and message: an edit moves lines. Rust that is
+# loaded in part, as without the sources of `std`, does not know good names.
+printf '%s\\n%s\\n' \"$old\" \"$found\" | jq -rs --arg partial \"$partial\" '
   def key: [.code, .message];
   reduce .[0][] as $seen (.[1];
     (map(key) | index([$seen | key])) as $at | if $at == null then . else del(.[$at]) end)
+  | map(select($partial == \"\" or (.code
+    | IN(\"E0282\", \"E0425\", \"E0432\", \"E0559\", \"E0599\", \"E0618\", \"unresolved-macro-call\") | not)))
   | .[:20][]
   | \"line \\(.line), column \\(.column): \\(.message | gsub(\"\\\\s+\"; \" \"))\"'
 "
