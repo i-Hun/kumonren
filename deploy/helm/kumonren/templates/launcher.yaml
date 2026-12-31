@@ -93,7 +93,7 @@ spec:
             {{- include "kumonren.offered" . | nindent 12 }}
             {{- with .Values.launcher.sandbox }}
             - name: SANDBOX_PLACEMENT
-              value: {{ pick . "nodeSelector" "tolerations" "imagePullSecrets" "imagePullPolicy" | mustToJson | quote }}
+              value: {{ pick . "nodeSelector" "tolerations" "imagePullSecrets" "imagePullPolicy" "runtimeClassName" | mustToJson | quote }}
             - {name: SANDBOX_MEMORY_MB, value: {{ .memoryMb | quote }}}
             - {name: SANDBOX_CPUS, value: {{ .cpus | quote }}}
             - {name: SANDBOX_DISK_GB, value: {{ .diskGb | quote }}}

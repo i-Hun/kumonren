@@ -472,5 +472,10 @@ launcher:
     tolerations: []
     imagePullSecrets: []
     imagePullPolicy: IfNotPresent
+    # A RuntimeClass of the cluster, such as one for gVisor or Kata. The admission
+    # policy allows only this one. Empty: the default runtime. A sandbox that runs
+    # keeps its runtime until it stops. If the class schedules, list its node
+    # selector and tolerations in the two settings above as well.
+    runtimeClassName: ""
     # Empty: the default class of the cluster.
     storageClass: ""
