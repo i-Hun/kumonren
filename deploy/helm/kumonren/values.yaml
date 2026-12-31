@@ -432,8 +432,8 @@ egress:
   # hosts then get a proxy of their own, the pod <release>-egress-private. Each
   # of them may reach all of the ranges, so keep them small.
   privateRanges: []
-  # Any of them serves any sandbox. A change of launcher.hosts stops all of them
-  # first, so that none keeps an old list.
+  # Any of them serves any sandbox. A change of what their list holds stops all of
+  # that proxy first, so that none keeps an old list.
   replicas: 1
   resources:
     requests: {cpu: 50m, memory: 64Mi}

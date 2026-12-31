@@ -349,6 +349,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: helm lint --strict deploy/helm/kumonren
+      - run: deploy/helm/test-egress.sh
+      - run: deploy/helm/test-team-setup.sh
       - uses: ./.github/actions/restore-packages
         with:
           project: apps/hub
