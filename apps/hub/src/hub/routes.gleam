@@ -85,6 +85,7 @@ pub fn find(path: List(String)) -> Option(Route) {
       || step == "withdraw"
       || step == "finish"
       || step == "denied"
+      || step == "allowed"
       || step == "keyed-get"
       || step == "keyed-target"
       || step == "keyed-resume"

@@ -246,6 +246,22 @@ pub fn an_unknown_name_stops_the_check_of_the_agent_file_test() -> Nil {
   Nil
 }
 
+pub fn a_connection_that_passed_is_in_the_action_log_test() -> Nil {
+  use context, name <- personal
+  let start = action_log_support.mark(context.database)
+  let fields = [#("sandbox", name), #("host", "mirror.example.com")]
+  assert send(context, support.engine_token, "allowed", fields).0 == 401
+  assert send(context, launcher, "allowed", fields) == #(204, "")
+  let assert [entry] =
+    action_log_support.after(context.database, start)
+    |> action_log_support.targeting("sandbox/" <> name)
+  // A name of its own: the report of the runtime reads the refusals by theirs.
+  assert #(entry.action.name, entry.action.outcome)
+    == #("sandbox.connect", audit.Allowed)
+  assert dict.get(entry.action.facts, "host")
+    == Ok(audit.Code("mirror.example.com"))
+}
+
 pub fn a_refused_connection_is_in_the_action_log_test() -> Nil {
   use context, name <- personal
   let start = action_log_support.mark(context.database)

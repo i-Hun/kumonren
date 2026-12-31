@@ -41,7 +41,10 @@ pub fn handle(request: Request, context: Context, path: String) -> Response {
             "admit", 5, Ok(id) -> admit(context, fields, id)
             "withdraw", 5, Ok(id) -> withdraw(context, fields, id)
             "finish", 1, Ok(id) -> finish(context, id)
-            "denied", 2, _ -> denied(context, fields)
+            "denied", 2, _ ->
+              network(context, fields, sandbox_record.denied_host)
+            "allowed", 2, _ ->
+              network(context, fields, sandbox_record.allowed_host)
             "keyed-get", size, Ok(id) if size >= 8 && size <= 10 ->
               keyed_operation.start(context, fields, id)
             "keyed-target", 5, Ok(id) ->
@@ -223,11 +226,16 @@ fn require_allowance(
   }
 }
 
-/// A refusal of the proxy. The launcher sends it again until it is written.
-fn denied(context: Context, fields: dict.Dict(String, String)) -> Response {
+/// What the proxy decided about a connection. The launcher sends it again until
+/// it is written.
+fn network(
+  context: Context,
+  fields: dict.Dict(String, String),
+  entry: fn(String, String) -> audit.Action,
+) -> Response {
   case dict.get(fields, "sandbox"), dict.get(fields, "host") {
     Ok(sandbox), Ok(host) ->
-      case context.record(sandbox_record.denied_host(sandbox, host)) {
+      case context.record(entry(sandbox, host)) {
         Ok(Nil) -> wisp.response(204)
         Error(storage.Unavailable) -> reply.problem("try_again", 503)
         Error(storage.Constraint(_)) | Error(storage.Defect(_)) ->

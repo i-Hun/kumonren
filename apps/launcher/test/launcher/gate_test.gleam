@@ -28,6 +28,7 @@ type Seen {
   Seen(
     got: Subject(String),
     refused: Subject(#(String, String)),
+    passed: Subject(#(String, String)),
     handlers: Subject(Pid),
     book: hosts.Book,
   )
@@ -79,6 +80,7 @@ fn start(does: Behind, limits: gate.Limits) -> #(Int, Seen) {
     Seen(
       got: process.new_subject(),
       refused: process.new_subject(),
+      passed: process.new_subject(),
       handlers: process.new_subject(),
       book:,
     )
@@ -97,6 +99,7 @@ fn start(does: Behind, limits: gate.Limits) -> #(Int, Seen) {
         }
       },
       refused: fn(name, what) { process.send(seen.refused, #(name, what)) },
+      passed: fn(name, host) { process.send(seen.passed, #(name, host)) },
     )
   let upstream = gate.Upstream("127.0.0.1", behind(does, seen.got))
   #(listen(rules, upstream, limits, 10), seen)
@@ -193,6 +196,8 @@ pub fn only_an_allowed_host_gets_through_with_a_request_of_the_gate_test() -> Ni
       <> "\r\n\r\n",
     )
   assert process.receive(seen.refused, 100) == Error(Nil)
+  assert process.receive(seen.passed, 1000)
+    == Ok(#("a-1", "mirror.example.com"))
 }
 
 pub fn every_refusal_of_the_gate_is_told_with_the_sandbox_test() -> Nil {
@@ -237,6 +242,7 @@ pub fn a_refusal_of_the_proxy_behind_is_passed_on_and_told_test() -> Nil {
   assert refusal(seen) == Told("a-1", "mirror.example.com")
   let assert Ok(_) = process.receive(seen.got, 1000)
   assert process.receive(seen.got, 100) == Error(Nil)
+  assert process.receive(seen.passed, 0) == Error(Nil)
 }
 
 pub fn tunnels_closed_by_the_proxy_behind_leave_no_process_test() -> Nil {

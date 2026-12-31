@@ -9,6 +9,8 @@ import gleam/result
 import gleam/time/calendar
 import gleam/time/timestamp
 import hub/context.{type Context}
+import hub/read_scope
+import hub/reply
 import hub/skill_replies
 import hub/skills.{Address}
 import hub/skills_api
@@ -42,13 +44,15 @@ pub fn read(
   values: List(String),
 ) -> Response {
   use id <- named(values)
-  let found = {
-    use #(proposal, files) <- result.map(skills.proposal(context, person.id, id))
-    list.append(fields(proposal), [
-      #("files", json.array(files, skill_replies.file_json)),
-    ])
+  case skills.proposal(context, person.id, id) {
+    Error(stop) -> skill_replies.answer_about(unknown, Error(stop))
+    Ok(#(proposal, files)) ->
+      list.append(fields(proposal), [
+        #("files", json.array(files, skill_replies.file_json)),
+      ])
+      |> reply.ok(200)
+      |> read_scope.of(proposal.scope)
   }
-  skill_replies.answer_about(unknown, found)
 }
 
 /// The files are checked first. A text that is no skill reaches nobody.

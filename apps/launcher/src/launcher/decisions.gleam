@@ -1,7 +1,8 @@
-//// Copies the connections that sandboxes were refused into the log of the
-//// launcher and tells the hub. OpenShell keeps them in memory only, for as long
-//// as it runs. After a restart of the launcher both repeat what OpenShell still
-//// knows, as they do after a report that the hub did not take.
+//// Copies what OpenShell decided about the connections of sandboxes to the hub,
+//// and the refused ones into the log of the launcher too. OpenShell keeps them
+//// in memory only, for as long as it runs. After a restart of the launcher both
+//// repeat what OpenShell still knows, as they do after a report that the hub
+//// did not take.
 
 import gleam/erlang/process.{type Subject}
 import gleam/list
@@ -11,26 +12,32 @@ import gleam/string
 import gleam/time/calendar
 import gleam/time/timestamp
 import launcher/report
-import sandbox.{type Denial, type Refusal, type Seen}
+import sandbox.{type Decision, type Refusal, type Seen}
 import wisp
 
 const every_ms = 5000
 
-/// `sandbox.denials` over the driver of the launcher. Tests pass a fake.
+/// `sandbox.decisions` over the driver of the launcher. Tests pass a fake.
 pub type Read =
-  fn(Seen) -> Result(#(List(Denial), Seen), Refusal)
+  fn(Seen) -> Result(#(List(Decision), Seen), Refusal)
 
-/// Sandbox and host.
+/// Sandbox and host of a refused connection.
 pub type Report =
   fn(String, String) -> Result(Nil, report.Failure)
+
+/// Where a sandbox and a host of a connection that was let through go. It
+/// never waits.
+pub type Passed =
+  fn(String, String) -> Nil
 
 /// Looks every five seconds and writes warnings to the log.
 pub fn supervised(
   read: Read,
   report: Report,
+  passed: Passed,
 ) -> supervision.ChildSpecification(Nil) {
   supervision.worker(fn() {
-    start(read, wisp.log_warning, report, period_ms: every_ms)
+    start(read, wisp.log_warning, report, passed, period_ms: every_ms)
   })
 }
 
@@ -40,6 +47,7 @@ pub fn start(
   read: Read,
   write: fn(String) -> Nil,
   report: Report,
+  passed: Passed,
   period_ms period_ms: Int,
 ) -> actor.StartResult(Nil) {
   actor.new_with_initialiser(1000, fn(tick: Subject(Nil)) {
@@ -48,7 +56,7 @@ pub fn start(
   })
   |> actor.on_message(fn(state, _) {
     let #(tick, seen) = state
-    let seen = pass(read, write, report, seen)
+    let seen = pass(read, write, report, passed, seen)
     process.send_after(tick, period_ms, Nil)
     actor.continue(#(tick, seen))
   })
@@ -60,14 +68,23 @@ fn pass(
   read: Read,
   write: fn(String) -> Nil,
   report: Report,
+  passed: Passed,
   seen: Seen,
 ) -> Seen {
   case read(seen) {
-    Ok(#(denials, next)) -> {
+    Ok(#(decisions, next)) -> {
       let told =
-        list.try_each(denials, fn(denial) {
-          write(line(denial))
-          report(denial.sandbox, host(denial.text))
+        list.try_each(decisions, fn(decision) {
+          case decision.refused {
+            False -> {
+              passed(decision.sandbox, host(decision.text))
+              Ok(Nil)
+            }
+            True -> {
+              write(line(decision))
+              report(decision.sandbox, host(decision.text))
+            }
+          }
         })
       case told {
         Ok(Nil) -> next
@@ -75,13 +92,13 @@ fn pass(
       }
     }
     Error(refusal) -> {
-      write("denials of sandboxes not read: " <> string.inspect(refusal))
+      write("decisions of sandboxes not read: " <> string.inspect(refusal))
       seen
     }
   }
 }
 
-fn line(denial: Denial) -> String {
+fn line(denial: Decision) -> String {
   let at =
     timestamp.from_unix_seconds_and_nanoseconds(0, denial.at)
     |> timestamp.to_rfc3339(calendar.utc_offset)
