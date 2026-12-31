@@ -23,7 +23,7 @@ fn newer(
   quarantined: List(#(String, String)),
   withdrawn: List(#(String, String)),
 ) -> rights_file.Newer {
-  Newer([], [], [], [], quarantined, withdrawn, None)
+  Newer([], [], [], [], quarantined, withdrawn, [], None)
 }
 
 pub fn a_restored_database_hears_of_quarantines_and_withdrawals_again_test() -> Nil {
@@ -51,7 +51,7 @@ pub fn a_restored_database_hears_of_quarantines_and_withdrawals_again_test() -> 
     use transaction <- storage.transaction(database, fn(failure) { failure })
     rights_file.redo(transaction, later, "installation")
   }
-  assert done == #(1, 1)
+  assert done == #(1, 1, 0)
   assert agent_fence.blocked(database, "company", name) == Ok(True)
   let assert Ok(found) =
     wiki.read(
@@ -67,7 +67,7 @@ pub fn a_restored_database_hears_of_quarantines_and_withdrawals_again_test() -> 
     use transaction <- storage.transaction(database, fn(failure) { failure })
     rights_file.redo(transaction, later, "installation")
   }
-  assert again == #(0, 0)
+  assert again == #(0, 0, 0)
 
   // And the file of this installation now says both.
   let assert Ok(lines) = rights_file.marks(database)

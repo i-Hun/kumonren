@@ -1,6 +1,7 @@
 //// Personal content outside conversations and memory, in the same transaction.
 
 import agent_distribution
+import agent_keys
 import autonomy_store
 import browser
 import gleam/list
@@ -45,6 +46,7 @@ pub fn erase(
     person_id,
   ))
   let scope = "personal/" <> person_id
+  use Nil <- result.try(agent_keys.erase_scope(transaction, scope))
   use versions <- result.try(registry.erase_scope(transaction, scope:))
   use proposed <- result.try(skill_erasure.scope(transaction, scope:))
   let digests = list.append(versions, proposed)
