@@ -15,7 +15,6 @@ import gleam/otp/static_supervisor as supervisor
 import gleam/otp/supervision
 import hub/config
 import hub/context.{type Context, type Mattermost}
-import hub/guard
 import hub/mattermost/approver_notice
 import hub/mattermost/calls/manager as calls
 import hub/mattermost/delivery
@@ -24,6 +23,7 @@ import hub/mattermost/log
 import hub/mattermost/pushed_inbox
 import hub/mattermost/settings.{type Settings}
 import hub/mattermost/shared_inbox
+import hub/web_providers
 import mattermost
 import mattermost_rooms as rooms
 
@@ -95,7 +95,7 @@ fn start_with(
   |> actor.on_message(fn(state, _) {
     let #(tick, until_refresh, manager) = state
     let refresh = until_refresh <= 0
-    guard.run("mattermost pass failed", fn() {
+    web_providers.pass(context, "mattermost pass failed", fn(context) {
       read_and_deliver(context, bot, holder, lease_ms, refresh, manager)
     })
     process.send_after(tick, period_ms, Nil)

@@ -1,0 +1,192 @@
+import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { flushPromises, type VueWrapper } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import ProvidersPage from '~/pages/providers.vue'
+import { useChatStore } from '~/stores/chat'
+import { useSessionStore } from '~/stores/session'
+import { providerChange, providerForm, type ModelProvider } from '~/utils/modelProviders'
+import { hubStandIn, json, refused } from '../hubStandIn'
+
+const model = {
+  name: 'claude-x',
+  shown_as: 'work/claude-x',
+  context_tokens: 200000,
+  max_output_tokens: 8000,
+  input_price: 3000000,
+  output_price: 15000000,
+  cached_input_price: 300000,
+  cache_write_price: 3750000,
+  image_tokens: null,
+  timeout_seconds: 180,
+  turn_limit_micro: 2000000,
+  turn_request_limit: 40,
+  profile: 'free' as const,
+  prompt_cache: 'cache_control' as const,
+  reasoning_effort: '',
+}
+const work: ModelProvider = {
+  name: 'work',
+  kind: 'anthropic',
+  address: '',
+  region: '',
+  project: '',
+  role: null,
+  models: [model],
+  revision: 3,
+  state: 'ready',
+  field: null,
+}
+const found = { gateway: true, vault: true, configured: ['local'], providers: [work] }
+
+type Answer = () => Response
+
+async function open(more: Record<string, Answer[]> = {}, administrator = true) {
+  const hub = hubStandIn({
+    'GET /api/v1/me': [
+      json({ person: { id: 'p1', name: 'Ann' }, form_key: 'key-1', administrator }),
+    ],
+    'GET /api/v1/agents': [json({ model: 'local', models: ['local'], teams: [] })],
+    'GET /api/v1/model-providers': [json(found)],
+    ...more,
+  })
+  vi.stubGlobal('fetch', hub.fetch)
+  await useSessionStore().load()
+  const page = await mountSuspended(ProvidersPage)
+  await flushPromises()
+  return { hub, page }
+}
+
+async function press(page: VueWrapper, label: string) {
+  const named = page.find(`button[aria-label="${label}"]`)
+  const button = named.exists()
+    ? named
+    : page.findAll('button').find((one) => one.text() === label)!
+  await button.trigger('click')
+  await flushPromises()
+}
+
+const path = '/api/v1/model-providers/work'
+
+describe('the page of model providers', () => {
+  afterEach(() => {
+    useChatStore().forget()
+    vi.unstubAllGlobals()
+  })
+
+  it('shows somebody without the role nothing and asks for nothing', async () => {
+    const { hub, page } = await open({}, false)
+    expect(page.text()).toContain('Only an administrator')
+    expect(hub.to('GET', '/api/v1/model-providers')).toHaveLength(0)
+  })
+
+  it('adds a provider with a key and tests its model before that', async () => {
+    const { hub, page } = await open({
+      [`POST ${path}/check`]: [json({ ok: false, category: 'unauthorized' }), json({ ok: true })],
+      [`PUT ${path}`]: [json({ revision: 1 })],
+      'GET /api/v1/model-providers': [json({ ...found, providers: [] }), json(found)],
+    })
+    await press(page, 'Add a provider')
+    await page.get('input[name="name"]').setValue('work')
+    await page.get('input[name="key"]').setValue('sk-1')
+    await page.get('input[name="model-0"]').setValue('m-1')
+    await page.get('input[name="input_price-0"]').setValue('0.25')
+    await page.get('input[name="output_price-0"]').setValue('2')
+    await press(page, 'Test')
+    expect(page.text()).toContain('The provider refused the key.')
+    await press(page, 'Test')
+    expect(page.text()).toContain('The model answered.')
+    await page.get('form').trigger('submit')
+    await flushPromises()
+    const sent = hub.to('PUT', path)[0]!.body
+    expect(sent).toEqual({
+      kind: 'openai',
+      address: 'https://api.openai.com/v1',
+      region: '',
+      project: '',
+      role: null,
+      key: 'sk-1',
+      revision: null,
+      models: [
+        {
+          name: 'm-1',
+          context_tokens: 128000,
+          max_output_tokens: 8000,
+          input_price: 250000,
+          output_price: 2000000,
+          timeout_seconds: 180,
+          turn_limit_micro: 2000000,
+          turn_request_limit: 40,
+          profile: 'free',
+          prompt_cache: '',
+          reasoning_effort: '',
+        },
+      ],
+    })
+    // The model can be chosen now.
+    expect(page.text()).toContain('work/claude-x')
+    expect(hub.to('GET', '/api/v1/agents').length).toBeGreaterThan(0)
+  })
+
+  it('keeps the stored key when it is not typed again, and says when it is too late', async () => {
+    const { hub, page } = await open({ [`PUT ${path}`]: [refused('provider_changed', 409)] })
+    await press(page, 'Change work')
+    expect((page.get('input[name="input_price-0"]').element as HTMLInputElement).value).toBe('3.00')
+    await page.get('input[name="output_price-0"]').setValue('much')
+    await page.get('form').trigger('submit')
+    await flushPromises()
+    expect(page.text()).toContain(
+      'claude-x: “Output, $ per million tokens” is not a usable number.',
+    )
+    await page.get('input[name="output_price-0"]').setValue('16')
+    await page.get('form').trigger('submit')
+    await flushPromises()
+    const sent = hub.to('PUT', path)
+    expect(sent).toHaveLength(1)
+    expect(sent[0]!.body).toMatchObject({
+      revision: 3,
+      role: null,
+      models: [
+        { output_price: 16000000, cached_input_price: 300000, prompt_cache: 'cache_control' },
+      ],
+    })
+    expect(sent[0]!.body).not.toHaveProperty('key')
+    expect(page.text()).toContain('Someone else changed this provider.')
+  })
+
+  it('removes a provider after saying what that ends', async () => {
+    const { hub, page } = await open({
+      [`DELETE ${path}`]: [() => new Response(null, { status: 204 })],
+    })
+    await press(page, 'Remove work')
+    expect(page.text()).toContain('Its key is deleted.')
+    expect(hub.to('DELETE', path)).toHaveLength(0)
+    await press(page, 'Remove the provider')
+    expect(hub.to('DELETE', path)).toHaveLength(1)
+  })
+
+  it('says why the models of a provider are missing', async () => {
+    const away = { ...work, state: 'no_gateway' }
+    const { page } = await open({
+      'GET /api/v1/model-providers': [json({ ...found, gateway: false, providers: [away] })],
+    })
+    expect(page.text()).toContain('This installation has no model gateway.')
+    expect(page.text()).toContain('Only the model gateway can reach this provider')
+  })
+})
+
+describe('what is sent about a provider', () => {
+  it('has a cloud role and never a key that was typed before', () => {
+    const form = providerForm(work)
+    form.key = 'typed'
+    Object.assign(form, { kind: 'bedrock', region: ' eu-west-1 ', signIn: 'role', role: 'arn:x' })
+    expect(providerChange(form, 3)).toMatchObject({ region: 'eu-west-1', role: 'arn:x' })
+    expect(providerChange(form, 3)).not.toHaveProperty('key')
+    form.kind = 'azure'
+    form.address = 'https://company.openai.azure.com'
+    expect(providerChange(form, 3)).toMatchObject({ address: form.address, region: '', role: '' })
+    // Google takes no key at all.
+    Object.assign(form, { kind: 'vertex', signIn: 'key', project: 'p' })
+    expect(providerChange(form, 3)).toMatchObject({ project: 'p', address: '', role: '' })
+    expect(providerChange(form, 3)).not.toHaveProperty('key')
+  })
+})

@@ -12,6 +12,8 @@ services:
   hub:
     environment:
       KUMONREN_MODEL_URL: http://model-gateway:4000/v1
+      # For the providers that an administrator adds in the web interface.
+      KUMONREN_MODEL_GATEWAY_URL: http://model-gateway:4000/v1
     networks: [models]
     depends_on:
       model-gateway:

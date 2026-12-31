@@ -11,11 +11,11 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
-import hub/browser_reseal
 import hub/company
 import hub/gateway
 import hub/mcp/reviewed
 import hub/mcp/settings
+import hub/provider_reseal
 import hub/record
 import mcp_calls
 import mcp_hub
@@ -146,7 +146,7 @@ pub fn run(
         mcp_vault.reseal_keys(database, vault, airflows.resealed)
         |> result.map_error(fn(stopped) { NotResealed(stopped.reason) }),
       )
-      browser_reseal.run(database, vault)
+      provider_reseal.with_sites(database, vault)
       |> result.map(fn(sites) { keys <> "\n" <> sites })
       |> result.map_error(fn(failure) { NotResealed(string.inspect(failure)) })
     }
