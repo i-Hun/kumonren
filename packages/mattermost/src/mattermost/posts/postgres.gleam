@@ -137,15 +137,11 @@ pub fn chat_of(
   }
 }
 
-/// `card_sent` writes both columns at once.
-fn card(
-  approval_id: Option(String),
-  action_digest: Option(String),
-) -> Option(Card) {
-  case approval_id, action_digest {
-    Some(approval_id), Some(action_digest) ->
-      Some(Card(approval_id:, action_digest:))
-    _, _ -> None
+/// The id is empty while no card was shown.
+fn card(approval_id: String, action_digest: String) -> Option(Card) {
+  case approval_id {
+    "" -> None
+    _ -> Some(Card(approval_id:, action_digest:))
   }
 }
 
@@ -198,6 +194,80 @@ pub fn part_sent(
       post_id,
       count,
       store.surface,
+    )),
+  )
+  |> result.replace(Nil)
+}
+
+/// `False` while another hub has the message, or after it went.
+pub fn sending_part(
+  store: Store,
+  post_id: String,
+  part: Int,
+) -> Result(Bool, Failure) {
+  use returned <- result.map(
+    shared.query(
+      storage.write(store.database, sql.sending_part(
+        _,
+        post_id,
+        part,
+        store.surface,
+      )),
+    ),
+  )
+  !list.is_empty(returned.rows)
+}
+
+pub fn part_refused(
+  store: Store,
+  post_id: String,
+  part: Int,
+) -> Result(Nil, Failure) {
+  shared.query(
+    storage.write(store.database, sql.part_refused(
+      _,
+      post_id,
+      part,
+      store.surface,
+    )),
+  )
+  |> result.replace(Nil)
+}
+
+/// `False` when the post no longer has the card `shown`, empty for none.
+pub fn sending_card(
+  store: Store,
+  post_id: String,
+  shown: String,
+  approval_id: String,
+  action_digest: String,
+) -> Result(Bool, Failure) {
+  use returned <- result.map(
+    shared.query(
+      storage.write(store.database, sql.sending_card(
+        _,
+        post_id,
+        shown,
+        approval_id,
+        action_digest,
+        store.surface,
+      )),
+    ),
+  )
+  !list.is_empty(returned.rows)
+}
+
+pub fn card_refused(
+  store: Store,
+  post_id: String,
+  approval_id: String,
+) -> Result(Nil, Failure) {
+  shared.query(
+    storage.write(store.database, sql.card_refused(
+      _,
+      post_id,
+      store.surface,
+      approval_id,
     )),
   )
   |> result.replace(Nil)
