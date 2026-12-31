@@ -36,6 +36,10 @@ pub fn failure_to_string(failure: Failure) -> String {
 
 const key = "open"
 
+/// Kubernetes kills a launcher so long after its `drain_seconds`. See
+/// deploy/helm/kumonren/templates/launcher.yaml.
+const grace_seconds = 30
+
 /// Counts a request until its answer is ready.
 pub fn counted(tally: Tally, answer: fn() -> value) -> value {
   metrics.add(tally, key, 1)
@@ -44,15 +48,15 @@ pub fn counted(tally: Tally, answer: fn() -> value) -> value {
 }
 
 /// Returns when this launcher may work, and takes the name `working` for that.
-/// Gives the lists of hosts that the launcher before it has handed over. The
-/// caller has to live as long as the launcher.
+/// Gives what the launcher before it has handed over. The caller has to live as
+/// long as the launcher.
 pub fn stand(
   config: Config,
   tally: Tally,
   listener: fn(supervisor.Builder) -> supervisor.Builder,
   working: process.Name(Nil),
   book: hosts.Book,
-) -> Result(List(#(String, hosts.Allowed)), Failure) {
+) -> Result(List(hosts.Handed), Failure) {
   let listen = fn() {
     supervisor.new(supervisor.OneForOne)
     |> supervisor.add(metrics.supervised(tally))
@@ -92,7 +96,7 @@ pub fn stand(
           ffi.halt(1)
         })
       wisp.log_info("this launcher works now")
-      finish(fn() { sandbox_lease.release(held, fn() { note(book) }) })
+      finish(fn() { sandbox_lease.release(held, fn() { note(book, config) }) })
       |> result.replace(handover.from_text(sandbox_lease.note(held)))
     }
     None, config.Kubernetes(..)
@@ -110,8 +114,9 @@ pub fn stand(
   |> result.replace_error(NameTaken)
 }
 
-fn note(book: hosts.Book) -> String {
-  case handover.to_text(hosts.running(book)) {
+fn note(book: hosts.Book, config: Config) -> String {
+  let until = ffi.wall_ms() + { config.drain_seconds + grace_seconds } * 1000
+  case handover.to_text(hosts.running(book, until)) {
     Ok(text) -> text
     Error(handover.TooLong) -> {
       wisp.log_error("too many commands run: their sandboxes lose the network")

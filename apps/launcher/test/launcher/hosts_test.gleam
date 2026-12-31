@@ -1,3 +1,4 @@
+import ffi
 import gleam/erlang/process
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -232,23 +233,56 @@ pub fn a_sandbox_that_is_replaced_starts_although_it_does_not_fit_test() -> Nil 
 pub fn a_command_of_the_launcher_before_keeps_its_hosts_test() -> Nil {
   let old = book()
   let handed = process.new_subject()
-  assert hosts.running(old) == []
+  let until = ffi.wall_ms() + 500
+  assert hosts.running(old, until) == []
   let _ =
     operate(old, Some(["pypi.org"]), fn() {
-      process.send(handed, hosts.running(old))
+      process.send(handed, hosts.running(old, until))
     })
-  assert hosts.running(old) == []
+  assert hosts.running(old, until) == []
   let assert Ok(handed) = process.receive(handed, 1000)
-  assert handed == [#("a-1", Some(["pypi.org"]))]
+  let pypi = Some(["pypi.org"])
+  assert handed == [hosts.Handed("a-1", pypi, [#(pypi, until)])]
 
-  let next = hosts.new()
-  let assert Ok(_) = hosts.start_after(next, handed, 200)
-  assert hosts.current(next, "a-1") == Ok(Some(["pypi.org"]))
+  let next = after(handed)
+  assert hosts.current(next, "a-1") == Ok(pypi)
   // It may still run, so a new command does not widen its list.
-  assert operate(next, None, fn() { Nil }) == Some(["pypi.org"])
-  // The next stop hands it over too.
-  assert hosts.running(next) == handed
-  process.sleep(300)
-  assert hosts.running(next) == []
+  assert operate(next, None, fn() { Nil }) == pypi
+  // The next stop hands it over too, and it does not last longer for that.
+  assert hosts.running(next, until + 60_000) == handed
+  process.sleep(700)
+  assert hosts.running(next, until) == []
   assert operate(next, None, fn() { Nil }) == None
+}
+
+fn after(handed: List(hosts.Handed)) -> hosts.Book {
+  let next = hosts.new()
+  let assert Ok(_) = hosts.start_after(next, handed)
+  next
+}
+
+/// The sandbox keeps the narrow list after its operation, and so does the next
+/// launcher. As in the old one, the next operation asks only those that run.
+pub fn the_next_launcher_is_as_narrow_as_the_old_one_was_test() -> Nil {
+  let old = book()
+  let handed = process.new_subject()
+  let until = ffi.wall_ms() + 60_000
+  let _ =
+    operate(old, None, fn() {
+      assert operate(old, Some([]), fn() { Nil }) == Some([])
+      assert hosts.current(old, "a-1") == Ok(Some([]))
+      process.send(handed, hosts.running(old, until))
+    })
+  let assert Ok(handed) = process.receive(handed, 1000)
+  let next = after(handed)
+  assert hosts.current(next, "a-1") == Ok(Some([]))
+  assert operate(next, Some(["pypi.org"]), fn() { Nil }) == Some(["pypi.org"])
+}
+
+/// Nobody took the place of the old launcher for a long time.
+pub fn a_book_of_long_ago_is_forgotten_test() -> Nil {
+  let past = ffi.wall_ms() - 1
+  let next = after([hosts.Handed("a-1", None, [#(None, past)])])
+  assert hosts.current(next, "a-1") == Error(hosts.NoOperation)
+  assert hosts.running(next, past) == []
 }

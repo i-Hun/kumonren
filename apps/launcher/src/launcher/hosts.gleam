@@ -8,14 +8,15 @@
 //// leaves the line and takes its list along.
 ////
 //// A launcher that stops goes on with its commands while the next one is already
-//// the proxy, so it hands over their lists. The next one counts each as one more
-//// operation, for as long as such a command may still run.
+//// the proxy, so it hands over its book. The next one counts each as one more
+//// operation until the moment when the old launcher must be gone.
 
 import exception
+import ffi
 import gleam/dict.{type Dict}
 import gleam/erlang/process.{type Monitor, type Pid, type Subject}
 import gleam/list
-import gleam/option.{type Option, None}
+import gleam/option.{type Option, None, Some}
 import gleam/otp/actor
 import gleam/otp/supervision.{type ChildSpecification}
 import gleam/result
@@ -30,6 +31,12 @@ pub type NoList {
   NoOperation
 }
 
+/// What the next launcher has to know of a sandbox: the list in force, and what
+/// each operation allows until the time by which it has ended.
+pub type Handed {
+  Handed(sandbox: String, current: Allowed, running: List(#(Allowed, Int)))
+}
+
 pub opaque type Book {
   Book(name: process.Name(Message), turn_ms: Int)
 }
@@ -40,16 +47,21 @@ pub opaque type Message {
   Leave(sandbox: String, turn: Turn)
   Gone(process.Down)
   Current(sandbox: String, reply: Subject(Result(Allowed, NoList)))
-  Running(reply: Subject(List(#(String, Allowed))))
+  Running(until: Int, reply: Subject(List(Handed)))
 }
 
 /// An operation is known by the subject on which it waits.
 type Turn =
   Subject(Allowed)
 
+/// `until` is the end of one that the launcher before this one still runs.
+type Operation {
+  Operation(allowed: Allowed, until: Option(Int))
+}
+
 type Entry {
   Entry(
-    running: Dict(Turn, Allowed),
+    running: Dict(Turn, Operation),
     /// The first one gives its list to the sandbox now.
     waiting: List(Turn),
     current: Allowed,
@@ -75,38 +87,40 @@ pub fn new_waiting(turn_ms: Int) -> Book {
   Book(process.new_name("sandbox_hosts"), turn_ms)
 }
 
-/// `handed` holds what `running` told in the launcher before this one, and
-/// `keep_ms` how long its commands may still run.
-pub fn supervised(
-  book: Book,
-  handed: List(#(String, Allowed)),
-  keep_ms: Int,
-) -> ChildSpecification(Nil) {
-  supervision.worker(fn() { start_after(book, handed, keep_ms) })
+/// `handed` holds what `running` told in the launcher before this one.
+pub fn supervised(book: Book, handed: List(Handed)) -> ChildSpecification(Nil) {
+  supervision.worker(fn() { start_after(book, handed) })
   |> supervision.map_data(fn(_) { Nil })
 }
 
 pub fn start(book: Book) -> actor.StartResult(Nil) {
-  start_after(book, [], 0)
+  start_after(book, [])
 }
 
-pub fn start_after(
-  book: Book,
-  handed: List(#(String, Allowed)),
-  keep_ms: Int,
-) -> actor.StartResult(Nil) {
+pub fn start_after(book: Book, handed: List(Handed)) -> actor.StartResult(Nil) {
   actor.new_with_initialiser(1000, fn(subject) {
     let selector =
       process.new_selector()
       |> process.select(subject)
       |> process.select_monitors(Gone)
+    let now = ffi.wall_ms()
     let entries =
-      list.map(handed, fn(one) {
-        let #(sandbox, allowed) = one
-        let turn = process.new_subject()
-        process.send_after(subject, keep_ms, Leave(sandbox, turn))
-        let running = dict.from_list([#(turn, allowed)])
-        #(sandbox, Entry(running:, waiting: [], current: allowed))
+      list.filter_map(handed, fn(one) {
+        let Handed(sandbox:, current:, running:) = one
+        case list.filter(running, fn(operation) { operation.1 > now }) {
+          // Nothing runs, so the sandbox waits for its next operation.
+          [] -> Error(Nil)
+          running -> {
+            let running =
+              list.map(running, fn(operation) {
+                let #(allowed, until) = operation
+                let turn = process.new_subject()
+                process.send_after(subject, until - now, Leave(sandbox, turn))
+                #(turn, Operation(allowed, Some(until)))
+              })
+            Ok(#(sandbox, Entry(dict.from_list(running), [], current)))
+          }
+        }
       })
     actor.initialised(State(dict.from_list(entries), dict.new()))
     |> actor.selecting(selector)
@@ -208,10 +222,11 @@ pub fn current(book: Book, name: String) -> Result(Allowed, NoList) {
   process.call(inbox(book), answer_ms, Current(name, _))
 }
 
-/// The sandboxes with an operation now, and what all of its operations allow.
-pub fn running(book: Book) -> List(#(String, Allowed)) {
+/// The sandboxes with an operation now, for the next launcher. Those of this
+/// launcher end by `until`, in milliseconds since 1970.
+pub fn running(book: Book, until: Int) -> List(Handed) {
   case process.named(book.name) {
-    Ok(_) -> process.call(inbox(book), answer_ms, Running)
+    Ok(_) -> process.call(inbox(book), answer_ms, Running(until, _))
     // The launcher stops before it has begun.
     Error(Nil) -> []
   }
@@ -223,7 +238,7 @@ fn answer(state: State, message: Message) -> State {
       let callers =
         dict.insert(state.callers, process.monitor(caller), #(sandbox, turn))
       let entry = entry(state, sandbox)
-      let running = dict.insert(entry.running, turn, allowed)
+      let running = dict.insert(entry.running, turn, Operation(allowed, None))
       let waiting = list.append(entry.waiting, [turn])
       let entered = Entry(..entry, running:, waiting:)
       let entered = case entry.waiting {
@@ -270,10 +285,10 @@ fn answer(state: State, message: Message) -> State {
       process.send(reply, found)
       state
     }
-    Running(reply:) -> {
+    Running(until:, reply:) -> {
       dict.filter(state.entries, fn(_, entry) { !dict.is_empty(entry.running) })
-      |> dict.map_values(fn(_, entry) { in_force(entry) })
       |> dict.to_list
+      |> list.map(fn(one) { handed(one.0, one.1, until) })
       |> process.send(reply, _)
       state
     }
@@ -306,7 +321,18 @@ fn grant(entry: Entry) -> Entry {
 }
 
 fn in_force(entry: Entry) -> Allowed {
-  list.fold(dict.values(entry.running), None, sandbox.both)
+  use allowed, operation <- list.fold(dict.values(entry.running), None)
+  sandbox.both(allowed, operation.allowed)
+}
+
+/// The sandbox keeps a list after the operation that narrowed it, until the next
+/// one, so what the rest allows may be more than what is in force.
+fn handed(name: String, entry: Entry, until: Int) -> Handed {
+  let running =
+    list.map(dict.values(entry.running), fn(operation) {
+      #(operation.allowed, option.unwrap(operation.until, until))
+    })
+  Handed(name, sandbox.both(entry.current, in_force(entry)), running)
 }
 
 fn entry(state: State, name: String) -> Entry {

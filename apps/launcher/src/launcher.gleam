@@ -185,7 +185,7 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
     |> result.map_error(NotStanding),
   )
   supervisor.new(supervisor.OneForOne)
-  |> supervisor.add(hosts.supervised(book, handed, config.drain_seconds * 1000))
+  |> supervisor.add(hosts.supervised(book, handed))
   |> supervisor.add(instances)
   |> supervisor.add(idle)
   |> supervisor.add(mist.supervised(http))

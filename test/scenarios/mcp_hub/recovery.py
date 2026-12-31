@@ -153,6 +153,13 @@ class Cluster(Stack):
         same((len(found), len(leaders)), (1, 1), f"one of the two hubs leads: {found}")
         return leaders[0]
 
+    def serve(self, member, state):
+        """Takes a hub out of the balancer with `maint` and back with `ready`. It runs on."""
+        server = f"api/{member.removeprefix('hub-')}"
+        said = self.compose("exec", "-T", "hub", "nc", "127.0.0.1", "9999",
+                            text=f"set server {server} state {state}\n")
+        same(said.strip(), "", f"{member} is {state}")
+
     def addresses(self, member):
         done = subprocess.run(
             ["docker", "inspect", "--format",
@@ -260,9 +267,12 @@ def drill(stack, seen):
         return result
 
     stack.synchronous()
-    stack.compose("up", "--detach", "--no-deps", "engine")
     old = stack.leader()
     peer = "hub-b" if old == "hub-a" else "hub-a"
+    # Both hubs serve, and the one that is not deposed would keep the result of a call.
+    # The hub under test has to hold the approved call.
+    stack.serve(peer, "maint")
+    stack.compose("up", "--detach", "--no-deps", "engine")
     epoch = stack.epoch()
 
     post("/messages", {"text": "Find two customers, then ask before changing one."}, 202)
@@ -286,6 +296,7 @@ def drill(stack, seen):
     same(result.splitlines(), ["t", "K0001"], "the deposed writer's autocommit insert")
     until(lambda: old in stack.compose("ps", "--all", "--status", "exited", "--services").split(),
           "the deposed hub to exit")
+    stack.serve(peer, "ready")
     next_epoch = stack.epoch()
     check(next_epoch > epoch, "leadership did not advance")
     stack.compose("up", "--detach", "--no-deps", "--no-recreate", old)
