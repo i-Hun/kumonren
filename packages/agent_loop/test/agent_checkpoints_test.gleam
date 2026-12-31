@@ -376,14 +376,14 @@ pub fn a_checkpoint_name_is_one_safe_word_test() -> Nil {
   })
 }
 
-fn sh(home: String, command: String) -> #(Int, String) {
+pub fn sh(home: String, command: String) -> #(Int, String) {
   case shellout.command("bash", ["-c", command], in: home, opt: []) {
     Ok(output) -> #(0, output)
     Error(#(code, output)) -> #(code, output)
   }
 }
 
-fn in_new_directory(test_body: fn(String) -> Nil) -> Nil {
+pub fn in_new_directory(test_body: fn(String) -> Nil) -> Nil {
   let assert Ok(path) = shellout.command("mktemp", ["-d"], in: ".", opt: [])
   let path = string.trim(path)
   test_body(path)

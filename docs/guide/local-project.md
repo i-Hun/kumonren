@@ -40,6 +40,14 @@ Set `KUMONREN_SEND_HOOK` yourself in a trusted shell, for example to `"$HOME/.lo
 
 Only project sends run these hooks. They require `/usr/bin/env` and GNU `/usr/bin/timeout` (five seconds, then one second to exit). They run once per invocation, not per transport retry. A manual repeat with `--idempotency-key` runs hooks again and needs the same expanded text. Unset the variable to stop using the hook.
 
+## Switch a private conversation to its own checkout
+
+Put a trusted, standalone Git repository named `project` in the working directory of your kept personal sandbox. In a private chat with your personal agent in the web app, send `/worktree <commit>` by itself, with the full 40-digit lowercase commit SHA. The commit must already exist in `project`. The engine switches the conversation without asking the model. A correction to a running turn, an attachment, an API message, a team or shared chat, or a written agent cannot make the switch.
+
+Later turns in that conversation start relative shell and file work in the selected checkout. This includes background commands, uploads and downloads, images, batch and script tools, and project guidance and references. Other conversations keep their own working directories. If the usual disk is busy, an ordinary turn uses its temporary sandbox and cannot access the checkout; a switch request is refused instead. If a checkout or its selection is lost but the kept disk still has a record of the setup, work does not fall back to the original directory.
+
+Send `/worktree off` by itself to return to the usual sandbox directory. This does not delete the checkout. Selecting the same commit again keeps its edits, staged changes, commits and untracked files. Only committed files are copied from `project`; its branch, index and working files are unchanged. Checkouts consume disk space and are separate from sandbox-home checkpoints. They are not a security boundary, do not mount your computer, and are not merged automatically.
+
 ## Separate checkouts in a personal sandbox
 
 This is separate from `send --project`. Put a trusted, standalone Git repository in `project` under the persistent sandbox's working directory. Ask your personal agent to start a board task and call `task_checkout` with `task` (its running task ID) and `commit` (the full 40-digit lowercase commit SHA). Only committed files are copied. Use the returned relative path for every edit and `cd` there in each shell call.

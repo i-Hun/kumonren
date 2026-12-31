@@ -9,11 +9,12 @@ import engine/personal
 import engine/personal_script
 import engine/plugins
 import engine/tools
+import engine/worktree_scope
 import gleam/json
 import gleam/string
 import shellout
 
-fn shell(
+pub fn shell(
   dir: String,
   script: String,
   arguments: List(String),
@@ -60,7 +61,7 @@ mkdir -p .git/hooks
 printf '#!/bin/sh\\nexit 1\\n' > .git/hooks/post-checkout
 chmod +x .git/hooks/post-checkout"
 
-fn fixture(check: fn(String, String) -> Nil) -> Nil {
+pub fn fixture(check: fn(String, String) -> Nil) -> Nil {
   let assert Ok(path) = shell(".", "mktemp -d build/checkout.XXXXXXXX", [])
   let dir = string.trim(path)
   let assert Ok(base) = shell(dir, setup, [])
@@ -119,7 +120,14 @@ fn invoke(
         ))
       },
     )
-  let agent = personal.assignment(send, personal_script.claimed, launcher, door)
+  let agent =
+    personal.assignment(
+      send,
+      personal_script.claimed,
+      launcher,
+      door,
+      worktree_scope.Home,
+    )
   let args =
     json.object([#("task", json.string(task)), #("commit", json.string(commit))])
   let report =
