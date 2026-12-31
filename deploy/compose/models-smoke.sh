@@ -322,3 +322,40 @@ docker compose exec -T hub wget -q -T 5 -O /dev/null http://litellm:4000/health/
 [ "$(docker compose exec -T hub sh -c 'env | grep -c -e spent- -e good-key -e second-token' || true)" -eq 0 ] ||
   fail "the hub holds a key of the provider"
 echo "ok: the keys of the provider are in LiteLLM alone"
+
+# A request says where its provider is only with a key of its own.
+placed() { # further fields of the request
+  docker compose exec -T hub wget -q -S -O /dev/null --header "authorization: Bearer $KUMONREN_MODEL_KEY" \
+    --header 'content-type: application/json' \
+    --post-data '{"model":"kumonren/openai/m","api_base":"http://provider:8080/own","messages":[{"role":"user","content":"x"}]'"$1"'}' \
+    http://model-gateway:4000/v1/chat/completions 2>&1 || true
+}
+asked() {
+  docker compose exec -T provider curl -fsS -X POST http://127.0.0.1:8080/__admin/requests/count \
+    -H 'content-type: application/json' -d '{"urlPath":"/own/chat/completions"}' |
+    sed -n 's/.*"count"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p'
+}
+case "$(placed '')" in
+  *' 400 '*) ;;
+  *) fail "an address without a key of its own is taken" ;;
+esac
+[ "$(asked)" -eq 0 ] || fail "a request without a key went to its address"
+placed ',"api_key":"own-key"' > /dev/null
+[ "$(asked)" -ge 1 ] || fail "a request with its own key did not go to its address"
+echo "ok: an address is taken only with a key of its own"
+
+# Nor does a request name its provider or a part of a host.
+for fields in '"model":"kumonren/openai/m","custom_llm_provider":"anthropic"' \
+  '"model":"kumonren/bedrock/m","aws_region_name":"host.example#"' \
+  '"model":"kumonren/openai/m","account_id":"other"' \
+  '"model":"kumonren/mistral/m"'; do
+  answer="$(docker compose exec -T hub wget -q -S -O /dev/null --header "authorization: Bearer $KUMONREN_MODEL_KEY" \
+    --header 'content-type: application/json' \
+    --post-data "{$fields,\"messages\":[{\"role\":\"user\",\"content\":\"x\"}]}" \
+    http://model-gateway:4000/v1/chat/completions 2>&1 || true)"
+  case "$answer" in
+    *' 400 '*) ;;
+    *) fail "a request is taken with $fields: $answer" ;;
+  esac
+done
+echo "ok: a request does not choose its provider or host"
