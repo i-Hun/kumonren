@@ -19,7 +19,8 @@ services:
       model-gateway:
         condition: service_started
 
-  # Takes the calls of the hub, with its key, and nothing but chat completions.
+  # Takes the calls of the hub, with its key, and nothing but chat completions and
+  # the routes of speech, images and video.
   # Someone else's service, Apache-2.0: github.com/agentgateway/agentgateway.
   model-gateway:
     image: ghcr.io/agentgateway/agentgateway:v1.8.1@sha256:d6298255637ec9712b02287d7eb097dc419dd2093b0946567714b51838b9b695
@@ -60,6 +61,7 @@ services:
       - ${KUMONREN_PROVIDER_KEYS_FILE:-./provider-keys.env}
     volumes:
       - ./models/litellm.yaml:/config/litellm.yaml:ro
+      - ./models/own_keys.py:/config/own_keys.py:ro
       - type: bind
         source: ${KUMONREN_MODEL_LIST_FILE:-./model-list.yaml}
         target: /config/model-list.yaml
