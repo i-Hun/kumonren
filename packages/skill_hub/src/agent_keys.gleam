@@ -1,5 +1,6 @@
-//// The keys that an operator took from a written agent. As for quarantine,
-//// an agent is its registry record: scope and name, not a version.
+//// The keys that an operator took from an agent. As for quarantine, a written
+//// agent is its registry record: scope and name, not a version. The own agent
+//// of a person or a team has the scope `personal` or `team` and their name.
 
 import gleam/list
 import gleam/result
@@ -32,12 +33,12 @@ pub fn allow(
   |> result.map(fn(found) { found.rows != [] })
 }
 
-/// For the erasure of a person, whose own agents are under this scope.
-pub fn erase_scope(
+/// For the erasure of a person: their own agent and what they wrote.
+pub fn erase_person(
   database: pog.Connection,
-  scope: String,
+  person: String,
 ) -> Result(Nil, storage.Failure) {
-  sql.erase_scope(database, scope)
+  sql.erase_person(database, person)
   |> result.map_error(storage.failure)
   |> result.replace(Nil)
 }

@@ -12,8 +12,9 @@ import gleam/set.{type Set}
 import gleam/string
 import hub/access
 import hub/agent_powers
+import hub/agent_scope
 import hub/context.{type Context}
-import hub/skills.{type Address}
+import hub/skills.{type Address, Address}
 import hub/split_guard
 import hub/split_scope
 import hub/written_agent
@@ -31,6 +32,8 @@ pub type Authority {
     right: SessionRight,
     agent: Option(Agent),
     hosts: List(Option(List(String))),
+    /// The agent of the turn and all its leads, see `agent_scope.own` for one
+    /// that nobody published.
     agents: List(Address),
     depth: Int,
     root: String,
@@ -177,10 +180,16 @@ fn walk(
     Some(version) -> live_agent(context, right, version) |> result.map(Some)
   })
   let hosts = option.then(agent, fn(agent) { agent.hosts })
-  let named =
-    option.then(written, written_agent.pinned_address)
-    |> option.map(list.wrap)
-    |> option.unwrap([])
+  let named = case written {
+    None -> {
+      let #(scope, name) = agent_scope.own(right.person, right.team)
+      [Address(scope, name)]
+    }
+    Some(version) ->
+      written_agent.pinned_address(version)
+      |> option.map(list.wrap)
+      |> option.unwrap([])
+  }
   use part <- result.try(
     split_guard.bound(context, split, session, turn)
     |> result.replace_error(Unknown),

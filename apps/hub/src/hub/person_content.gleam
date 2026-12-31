@@ -46,7 +46,7 @@ pub fn erase(
     person_id,
   ))
   let scope = "personal/" <> person_id
-  use Nil <- result.try(agent_keys.erase_scope(transaction, scope))
+  use Nil <- result.try(agent_keys.erase_person(transaction, person_id))
   use versions <- result.try(registry.erase_scope(transaction, scope:))
   use proposed <- result.try(skill_erasure.scope(transaction, scope:))
   let digests = list.append(versions, proposed)
