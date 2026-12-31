@@ -284,9 +284,12 @@ def hold_migrations(cluster):
 
 def one_of_several_hubs_migrates(cluster):
     with hold_migrations(cluster):
+        # The installer's Role has no right to PodDisruptionBudgets, so the budgets stay off,
+        # as in deploy/helm/restricted.yaml. Later upgrades reuse the value.
         cluster.run(cluster.helm_command(
             "upgrade", "--install", "kumonren", CHART, *cluster.images,
             "--set=migrate.mode=initContainer", "--set=hub.replicas=3",
+            "--set=disruptionBudgets=false",
             f"--set=hub.signIn.issuer={KEYCLOAK}/realms/acme",
             "--set=hub.signIn.clientId=kumonren", f"--set=hub.signIn.publicUrl={HUB}"))
         cluster.until(lambda: migration_locks(cluster, False) == ["3"],
