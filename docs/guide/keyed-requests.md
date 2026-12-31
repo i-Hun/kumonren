@@ -1,0 +1,52 @@
+# Keyed requests
+
+A command of an agent can call an HTTPS API with a token that the sandbox never holds. The sandbox names a key; the hub checks the request against your grant, reads the token, sends the request itself and returns the status.
+
+## Grant a key
+
+Write `grants.json`, a list of grants:
+
+```json
+[
+  {
+    "key": "tracker",
+    "host": "tracker.example.com",
+    "methods": ["GET", "POST"],
+    "paths": ["/api/issues"],
+    "people": [],
+    "teams": ["team/sales"],
+    "token_file": "/grants/tracker",
+    "response_fields": ["id", "state.name"]
+  }
+]
+```
+
+- `host` is one exact name on port 443. It must resolve to a public address, and the host lists of the sandboxes must allow it.
+- `methods` and `paths` are exact. A path holds no query.
+- `people` (ids) and `teams` say whose conversations may use the key. Program keys cannot.
+- `token_file` holds a bearer token.
+- `response_fields` are the only fields of a JSON answer that the command sees. Without them it sees the status alone. A write whose body a person approved returns the status alone.
+
+In Compose, put `grants.json` and the token files into one directory, set `KUMONREN_SANDBOX_GRANTS_DIR` to it and `KUMONREN_SANDBOX_GRANTS_FILE` to `/grants/grants.json`. In Kubernetes, put the same files into a Secret and name it in `hub.sandboxGrantsSecret`. Only the hub sees them.
+
+## Use it
+
+The command of the `bash` tool starts with `kumonren-get`, followed by a script that prints the request:
+
+```sh
+kumonren-get printf '{"key":"tracker","host":"tracker.example.com","method":"GET","path":"/api/issues"}'
+```
+
+A `body`, for POST, PUT or PATCH, is JSON as a string. A write may wait for your answer, as other actions that cannot be undone do; see [tool approvals](approvals.md). Tell the agent in its instructions which keys exist.
+
+## Renew and withdraw
+
+The hub reads the token file at each request. Whatever rewrites the file, such as Vault Agent, renews a short-lived token without a restart. A change of `grants.json` needs a restart of the hub.
+
+To take a key from one [written agent](quarantine.md) at once, without a restart, use the `hub` command of [Run it](operator.md):
+
+```sh
+hub keyed withhold tracker team/sales/reports
+```
+
+The next request is refused, also one that waits for approval, and also from agents that this agent hands work to. A request already sent is not recalled. `keyed list` shows what is withheld and `keyed allow tracker team/sales/reports` gives the key back. Each change is in the action log. The person's own conversations without that agent keep the key, and so does a timed schedule that the agent made, which runs as the person's own agent: look at its schedules too. A restore keeps what `rights.tsv` withholds ([backup](../BACKUP.md)); a release without this command ignores it.

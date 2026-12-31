@@ -71,6 +71,8 @@ Large work may become a project, which waits on **My board** for **Start plan** 
 
 Under **Teams**, [create tasks](task-evidence.md) and choose [who checks results](result-check.md). Only leads set the board model. Direct, stop or continue executors from split-work cards.
 
+Team threads allowed at `/app/mattermost` can receive schedule and card results.
+
 ## Spend
 
 **Spend** (`/app/spend`) estimates costs from token counts and company prices, by conversation, model, day or month, for any span, with CSV export. Leads see their team. Daily or monthly limits reset in UTC. At 80% of a limit, the menu and start page warn you.

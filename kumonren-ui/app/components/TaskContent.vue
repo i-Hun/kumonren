@@ -199,6 +199,12 @@ onBeforeUnmount(() => ++asked)
       </PageSection>
       <TaskThread :board="board" :task="id" :comments="detail.comments" @answered="answered" />
       <TaskFiles :board="board" :task="id" :read="detail" />
+      <CardThreadPost
+        v-if="!board.personal && attempts.at(-1)?.result"
+        :team="board.key.slice('team/'.length)"
+        :task="id"
+        :read="detail"
+      />
       <TaskPlan :board="board" :task="task" :plan="detail.plan" :held="held" @answered="answered" />
       <TaskCycles
         v-if="!board.personal && (detail.plan.mode === 'goal' || detail.cycles.length)"

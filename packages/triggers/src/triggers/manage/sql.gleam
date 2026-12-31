@@ -80,6 +80,7 @@ pub type ListTriggersRow {
     report: String,
     definition_version: Int,
     loop_status: String,
+    destination: String,
   )
 }
 
@@ -113,6 +114,7 @@ pub fn list_triggers(
     use report <- decode.field(14, decode.string)
     use definition_version <- decode.field(15, decode.int)
     use loop_status <- decode.field(16, decode.string)
+    use destination <- decode.field(17, decode.string)
     decode.success(ListTriggersRow(
       id:,
       team:,
@@ -131,6 +133,7 @@ pub fn list_triggers(
       report:,
       definition_version:,
       loop_status:,
+      destination:,
     ))
   }
 
@@ -153,7 +156,8 @@ select
   coalesce(t.only_values, '{}') as only_values,
   t.report,
   coalesce(t.definition_version, 0) as definition_version,
-  coalesce(case when l.trigger_id is not null then coalesce(l.terminal_reason, 'active') end, '') as loop_status
+  coalesce(case when l.trigger_id is not null then coalesce(l.terminal_reason, 'active') end, '') as loop_status,
+  coalesce(t.destination, '') as destination
 from triggers.trigger t
 left join triggers.conversation_loop l on l.trigger_id = t.id
 where t.person_id = $1 and t.removed_at is null

@@ -76,7 +76,10 @@ pub const token = domain.Token
 pub type Draft =
   domain.Draft
 
-pub const draft = domain.Draft
+pub const draft = domain.draft
+
+/// The draft of a team whose runs are posted to this thread destination.
+pub const posting = domain.posting
 
 pub type Invalid =
   domain.Invalid

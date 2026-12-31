@@ -5,7 +5,6 @@ import ffi
 import gleam/bit_array
 import gleam/bool
 import gleam/crypto
-import gleam/dict
 import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/json
@@ -15,6 +14,7 @@ import gleam/result
 import gleam/string
 import hub/company
 import hub/keyed_answer
+import hub/keyed_body
 import hub/sandbox_record
 import hub/skill_source
 import identity
@@ -93,6 +93,17 @@ pub type Review {
 
 const setting = "KUMONREN_SANDBOX_GRANTS_FILE"
 
+/// The names of the granted keys.
+pub fn keys(client: Client) -> List(String) {
+  list.map(client.grants, fn(grant) { grant.key })
+}
+
+/// The client of an agent that these keys were taken from.
+pub fn without(client: Client, keys: List(String)) -> Client {
+  let kept = fn(grant: Grant) { !list.contains(keys, grant.key) }
+  Client(..client, grants: list.filter(client.grants, kept))
+}
+
 pub fn read(
   get: fn(String) -> Option(String),
 ) -> Result(Client, company.Problem) {
@@ -115,24 +126,6 @@ pub fn read(
     )
     |> result.replace_error(TransportUnknown)
   })
-}
-
-pub fn body_of(
-  fields: dict.Dict(String, String),
-) -> Result(Option(String), BadBody) {
-  case dict.size(fields), dict.get(fields, "body") {
-    8, Error(Nil) -> Ok(None)
-    9, Ok(body) ->
-      bit_array.base64_decode(body)
-      |> result.try(bit_array.to_string)
-      |> result.map(Some)
-      |> result.replace_error(BadBody)
-    _, _ -> Error(BadBody)
-  }
-}
-
-pub type BadBody {
-  BadBody
 }
 
 pub fn parse(text: String) -> Result(List(Grant), company.Problem) {
@@ -233,7 +226,7 @@ pub fn check(
   hosts: Option(List(String)),
 ) -> Result(Checked, Failure) {
   use <- bool.guard(
-    !sound_body(request)
+    !keyed_body.sound(request.method, request.body)
       || result.is_ok(api_keys.key_of_principal(right.person)),
     Error(Denied),
   )
@@ -344,7 +337,10 @@ pub fn reviewed_body(
   body: String,
 ) -> Result(Checked, Failure) {
   let request = Request(..checked.request, body: Some(body))
-  use <- bool.guard(!sound_body(request), Error(Denied))
+  use <- bool.guard(
+    !keyed_body.sound(request.method, request.body),
+    Error(Denied),
+  )
   // An endpoint could reflect private request bytes in any response field.
   Ok(Checked(Grant(..checked.grant, fields: []), request))
 }
@@ -387,13 +383,4 @@ pub fn send_checked(
     paths -> option.then(answer, keyed_answer.filtered(_, paths, token))
   }
   Reply(status:, body:)
-}
-
-fn sound_body(request: Request) -> Bool {
-  case request.body {
-    None -> True
-    Some(text) ->
-      list.contains(["POST", "PUT", "PATCH"], request.method)
-      && result.is_ok(json.parse(text, decode.dynamic))
-  }
 }
