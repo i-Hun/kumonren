@@ -91,7 +91,9 @@ pub fn a_request_of_an_engine_costs_no_more_statements_than_before_test() -> Nil
   // One read more finds the backups of the purpose.
   // Without backups, one read more asks whether a chain has sent or passed over
   // the request before, which would keep it with the chain.
-  assert cost("model-calls", "model-1", shown) == 128
+  // One read asks whether the turn belongs to a conversation loop, whose own
+  // spend limit applies.
+  assert cost("model-calls", "model-1", shown) == 129
 
   // The check and the claim, then scopes and list.
   assert cost("skills", "k", [#("action", json.string("list"))]) == 9
