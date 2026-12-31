@@ -50,7 +50,11 @@ pub fn allow(shared: Shared, context: Context) -> Nil {
 pub fn restricted(context: Context, turn: Turn, claim_body: String) -> Nil {
   assert string.contains(claim_body, "\"sandbox\":null")
   assert string.contains(claim_body, "\"tools\":[]")
-  list.each(["history", "files", "images", "wait"], fn(route) {
+  // The engine reads its own journal to take the turn over, and nothing else.
+  let #(status, journal) =
+    support.call(context, turn, turn.token, "history", support.fresh("key"), [])
+  assert #(status, journal) == #(200, "{\"entries\":[]}")
+  list.each(["list-results", "files", "images", "wait"], fn(route) {
     assert support.call(
         context,
         turn,

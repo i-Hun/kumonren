@@ -212,7 +212,8 @@ pub fn an_agent_can_name_every_tool_of_the_hub_test() -> Nil {
   // A claim grants these by the conversation, not by the installation.
   let by_claim = [
     agent_powers.sandbox, agent_powers.ask_agent, agent_powers.split_task,
-    "recall", "remember",
+    // A part of a split is granted `message_helper`, not the installation.
+    agent_powers.message_helper, "recall", "remember",
   ]
   assert list.sort(list.append(by_claim, others), string.compare)
     == list.sort(skill_hub.hub_tools, string.compare)
