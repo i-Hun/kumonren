@@ -12,22 +12,39 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = """
 umask 000
 . "$1"
-chmod() { stat -c %a .env >first; command chmod "$@"; }
+chmod() { ls -ld .env | cut -c1-10 >first; command chmod "$@"; }
 add_secrets
 cat first
-stat -c %a .env
+ls -ld .env | cut -c1-10
 umask
 """
+
+# Where `set -e` is off, as in the middle of the && chain of manage.sh.
+REFUSED = """
+. "$1"
+chmod() { return 1; }
+add_secrets && echo added
+cat .env
+"""
+
+
+def run(script, work):
+    return subprocess.run(["sh", "-eu", "-c", script, "sh", ROOT / "deploy/compose/secrets.sh"],
+                          cwd=work, capture_output=True, text=True, timeout=60)
 
 
 class ComposeSecretsTest(unittest.TestCase):
     def test_env_is_closed_from_the_start(self):
         with tempfile.TemporaryDirectory() as work:
-            done = subprocess.run(["sh", "-eu", "-c", SCRIPT, "sh", ROOT / "deploy/compose/secrets.sh"],
-                                  cwd=work, capture_output=True, text=True, timeout=60)
+            done = run(SCRIPT, work)
             self.assertEqual(done.returncode, 0, done.stderr)
             # The mask of the caller stays as it was.
-            self.assertEqual(done.stdout.split(), ["600", "600", "0000"])
+            self.assertEqual(done.stdout.split(), ["-rw-------", "-rw-------", "0000"])
+
+    def test_no_secret_goes_into_a_file_that_was_not_closed(self):
+        with tempfile.TemporaryDirectory() as work:
+            done = run(REFUSED, work)
+            self.assertEqual(done.stdout, "", done.stderr)
 
 
 if __name__ == "__main__":

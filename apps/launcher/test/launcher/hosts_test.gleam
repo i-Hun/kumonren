@@ -1,5 +1,6 @@
 import ffi
 import gleam/erlang/process
+import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import launcher/hosts
@@ -233,7 +234,8 @@ pub fn a_sandbox_that_is_replaced_starts_although_it_does_not_fit_test() -> Nil 
 pub fn a_command_of_the_launcher_before_keeps_its_hosts_test() -> Nil {
   let old = book()
   let handed = process.new_subject()
-  let until = ffi.wall_ms() + 500
+  // Far enough ahead for a slow runner to get there before it.
+  let until = ffi.wall_ms() + 3000
   assert hosts.running(old, until) == []
   let _ =
     operate(old, Some(["pypi.org"]), fn() {
@@ -250,7 +252,7 @@ pub fn a_command_of_the_launcher_before_keeps_its_hosts_test() -> Nil {
   assert operate(next, None, fn() { Nil }) == pypi
   // The next stop hands it over too, and it does not last longer for that.
   assert hosts.running(next, until + 60_000) == handed
-  process.sleep(700)
+  process.sleep(int.max(0, until - ffi.wall_ms()) + 100)
   assert hosts.running(next, until) == []
   assert operate(next, None, fn() { Nil }) == None
 }

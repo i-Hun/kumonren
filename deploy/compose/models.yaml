@@ -6,7 +6,8 @@
 # KUMONREN_MODEL, its prices and limits. Beside this file make
 #   model-list.yaml      which providers serve the model, from
 #                        models/model-list.example.yaml
-#   provider-keys.env    their keys, one NAME=value a line. Only LiteLLM gets them
+#   provider-keys.env    their keys, one NAME=value a line. Only LiteLLM gets
+#                        them. Make it readable by you only: chmod 600
 # A backup copies neither of the two: keep them yourself.
 services:
   hub:
