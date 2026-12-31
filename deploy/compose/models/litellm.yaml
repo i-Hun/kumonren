@@ -16,6 +16,8 @@ general_settings:
 litellm_settings:
   # Takes the thinking out of a request that a provider would refuse for it.
   modify_params: true
+  # own_keys.py: no key of the environment goes to an address of a request.
+  callbacks: own_keys.instance
   telemetry: false
   # An Azure entry without a key signs in as the workload or managed identity.
   enable_azure_ad_token_refresh: true
