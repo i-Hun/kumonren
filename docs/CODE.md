@@ -92,7 +92,7 @@ New feature: new slice. New data owner: new package.
 | `domain`, `ports`, `handler`: no direct I/O. Immediate handlers may import their own `postgres` and `pog.{type Connection} as _`, not SQL. Domains and ports cannot import handlers | Direct checks |
 | Domains cannot reach runtime `pog` or generated SQL; handlers cannot reach sibling persistence, even without sibling handlers. Listed shared SQL seeds are exempt for handlers | Value imports |
 | The environment is read only in `config.gleam` of an application | No hidden switches |
-| A dependency comes from Hex, in Gleam, Erlang or Elixir, or from `packages/` | `manifest.toml` pins its version and checksum, so a new one shows in the diff |
+| A dependency is from Hex (Gleam, Erlang, Elixir), `packages/` or a listed `vendor/` patch | `manifest.toml` pins its version and checksum, so a new one shows in the diff |
 | Typed functions, named error types, qualified calls, no `_` on types | Gleam allows them |
 | A slice has a test | A sample without a test is not a sample |
 | Files up to 400 lines, listed ones 600, documents up to a word limit, new ones too | Both people and agents can read them |
