@@ -162,7 +162,8 @@ fn key_fact(key: String) -> #(String, audit.Fact) {
     True -> #("key", audit.Code(key))
     False -> {
       let digest = crypto.hash(crypto.Sha256, <<key:utf8>>)
-      #("key_sha256", audit.Code(bit_array.base16_encode(digest)))
+      let text = bit_array.base16_encode(digest) |> string.lowercase
+      #("key_sha256", audit.Code(text))
     }
   }
 }
