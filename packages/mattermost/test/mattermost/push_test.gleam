@@ -25,26 +25,37 @@ pub fn slack_queues_only_new_allowed_mentions_test() -> Nil {
       sender,
       "<@bot> off",
       9_000_000_000_000,
+      [],
     )
     == Ok(Nil)
   let since = open_room(db, room)
   assert push.see_group(db, closed, "Not allowed", True) == Ok(Nil)
-  assert push.slack(db, closed, "root", id, sender, "<@bot> closed", since)
+  assert push.slack(db, closed, "root", id, sender, "<@bot> closed", since, [])
     == Ok(Nil)
-  assert push.slack(db, room, "root", id, sender, "<@bot> too old", since - 1)
+  assert push.slack(
+      db,
+      room,
+      "root",
+      id,
+      sender,
+      "<@bot> too old",
+      since - 1,
+      [],
+    )
     == Ok(Nil)
   assert queued(db, room) == []
   assert queued(db, closed) == []
   let text = "<@bot> review <https://example.org|the report>"
-  assert push.slack(db, room, "root", id, sender, text, since) == Ok(Nil)
-  assert push.slack(db, room, "root", id, sender, "repeat", since) == Ok(Nil)
+  assert push.slack(db, room, "root", id, sender, text, since, []) == Ok(Nil)
+  assert push.slack(db, room, "root", id, sender, "repeat", since, [])
+    == Ok(Nil)
   let assert [saved] = queued(db, room)
   assert saved.id == id && saved.root == "root" && saved.sender == sender
   assert saved.text == text && !saved.telegram
   let store = mattermost.postgres(db, mattermost.on_slack)
   assert mattermost.handled(store, id, room, sender) == Ok(Nil)
   assert push.done(db, id) == Ok(Nil)
-  assert push.slack(db, room, "root", id, sender, text, since) == Ok(Nil)
+  assert push.slack(db, room, "root", id, sender, text, since, []) == Ok(Nil)
   assert queued(db, room) == []
 }
 
@@ -58,11 +69,18 @@ pub fn telegram_context_in_an_ordinary_group_follows_only_ancestors_test() -> Ni
   let embedded = post("2", "1", since + 1, None)
   let sibling = post("3", "2", since + 2, None)
   let mention = post("4", "2", since + 3, Some("review"))
-  assert push.telegram(db, room, "", root, None) == Ok(Nil)
-  assert push.telegram(db, other, "", post("2", "", other_since, None), None)
+  assert push.telegram(db, room, "", root, None, []) == Ok(Nil)
+  assert push.telegram(
+      db,
+      other,
+      "",
+      post("2", "", other_since, None),
+      None,
+      [],
+    )
     == Ok(Nil)
-  assert push.telegram(db, room, "", sibling, Some(embedded)) == Ok(Nil)
-  assert push.telegram(db, room, "", mention, None) == Ok(Nil)
+  assert push.telegram(db, room, "", sibling, Some(embedded), []) == Ok(Nil)
+  assert push.telegram(db, room, "", mention, None, []) == Ok(Nil)
   let assert [pending] = queued(db, room)
   assert pending.root == "1" && pending.reply == "4" && pending.text == "review"
   assert pending.telegram
@@ -74,10 +92,19 @@ pub fn telegram_topic_context_excludes_later_posts_in_the_same_second_test() -> 
   use _, db <- database.with_store
   let room = database.fresh()
   let at = open_room(db, room)
-  assert push.telegram(db, room, "20", post("3", "", at, None), None) == Ok(Nil)
-  assert push.telegram(db, room, "20", post("2", "", at, Some("review")), None)
+  assert push.telegram(db, room, "20", post("3", "", at, None), None, [])
     == Ok(Nil)
-  assert push.telegram(db, room, "20", post("1", "", at, None), None) == Ok(Nil)
+  assert push.telegram(
+      db,
+      room,
+      "20",
+      post("2", "", at, Some("review")),
+      None,
+      [],
+    )
+    == Ok(Nil)
+  assert push.telegram(db, room, "20", post("1", "", at, None), None, [])
+    == Ok(Nil)
   let assert [pending] = queued(db, room)
   let assert Ok(context) = push.context(db, pending)
   assert list.map(context, fn(post) { post.id }) == ["1"]
@@ -88,8 +115,8 @@ pub fn telegram_topic_retention_leaves_older_mentions_pending_test() -> Nil {
   let room = database.fresh()
   let since = open_room(db, room)
   let mention = post("1", "", since, Some("review"))
-  assert push.telegram(db, room, "20", mention, None) == Ok(Nil)
-  assert push.telegram(db, room, "21", post("2", "", since + 2, None), None)
+  assert push.telegram(db, room, "20", mention, None, []) == Ok(Nil)
+  assert push.telegram(db, room, "21", post("2", "", since + 2, None), None, [])
     == Ok(Nil)
   let ids = int.range(102, 2, [], list.prepend)
   list.each(ids, fn(id) {
@@ -99,11 +126,12 @@ pub fn telegram_topic_retention_leaves_older_mentions_pending_test() -> Nil {
         "20",
         post(int.to_string(id), "", since + id, None),
         None,
+        [],
       )
       == Ok(Nil)
   })
   let latest = post("103", "", since + 103, Some("review again"))
-  assert push.telegram(db, room, "20", latest, None) == Ok(Nil)
+  assert push.telegram(db, room, "20", latest, None, []) == Ok(Nil)
   let assert [old, pending] = queued(db, room)
   assert old.reply == "1" && pending.reply == "103"
   assert pending.root == "20" && pending.topic == "20"
@@ -122,21 +150,21 @@ pub fn closing_sharing_and_disallowing_purge_requests_and_context_test() -> Nil 
   // must nevertheless be gone rather than hidden by the newer start time.
   let future = int.max(since, other_since) + 60_000
   let seed = post("1", "", future, Some("review"))
-  assert push.telegram(db, room, "20", seed, None) == Ok(Nil)
-  assert push.telegram(db, other, "20", seed, None) == Ok(Nil)
+  assert push.telegram(db, room, "20", seed, None, []) == Ok(Nil)
+  assert push.telegram(db, other, "20", seed, None, []) == Ok(Nil)
   assert rooms.disallow(db, room) == Ok(True)
-  assert push.is_open(db, room) == Ok(False)
+  assert push.is_open(db, room) == Ok(None)
   assert rooms.allow(db, room, None) == Ok(True)
   assert queued(db, room) == []
   let again = post("2", "", future + 1, Some("review again"))
-  assert push.telegram(db, room, "20", again, None) == Ok(Nil)
+  assert push.telegram(db, room, "20", again, None, []) == Ok(Nil)
   let assert [new] = queued(db, room)
   assert push.context(db, new) == Ok([])
   let assert [_] = queued(db, other)
   assert rooms.set_sharing(db, False) == Ok(Nil)
   assert rooms.set_sharing(db, True) == Ok(Nil)
   assert queued(db, other) == []
-  assert push.telegram(db, other, "20", again, None) == Ok(Nil)
+  assert push.telegram(db, other, "20", again, None, []) == Ok(Nil)
   let assert [new] = queued(db, other)
   assert push.context(db, new) == Ok([])
 }
@@ -155,6 +183,7 @@ pub fn a_concurrent_ingress_cannot_survive_disallowing_the_room_test() -> Nil {
           "20",
           post("1", "", written, Some("review")),
           None,
+          [],
         )
       },
       fn() {
@@ -170,6 +199,7 @@ pub fn a_concurrent_ingress_cannot_survive_disallowing_the_room_test() -> Nil {
       "20",
       post("2", "", written + 1, Some("again")),
       None,
+      [],
     )
     == Ok(Nil)
   let assert [new] = queued(db, room)
@@ -182,9 +212,9 @@ pub fn waiting_mentions_expire_after_one_day_test() -> Nil {
   let since = open_room(db, room)
   let old = database.fresh()
   let new = database.fresh()
-  assert push.slack(db, room, "root", old, "sender", "<@bot> fail", since)
+  assert push.slack(db, room, "root", old, "sender", "<@bot> fail", since, [])
     == Ok(Nil)
-  assert push.slack(db, room, "root", new, "sender", "<@bot> retry", since)
+  assert push.slack(db, room, "root", new, "sender", "<@bot> retry", since, [])
     == Ok(Nil)
   let assert Ok(_) = sql.age_mention(db, old)
   let assert Ok(_) = push.prune(db)

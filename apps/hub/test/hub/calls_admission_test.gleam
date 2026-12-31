@@ -77,7 +77,8 @@ pub fn a_pre_call_mention_cannot_take_the_place_of_an_in_call_join_test() -> Nil
           at,
           "join call",
           fn() { Ok(True) },
-          fn() { Ok("join call") },
+          fn() { Ok([]) },
+          fn(_) { Ok("join call") },
         )
       let person = recipient.Recipient(caller.id, people.English)
       let assert Some(accept) =

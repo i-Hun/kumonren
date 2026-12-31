@@ -1,5 +1,5 @@
 select p.request_id, p.room_id, p.root_id, p.topic_id, p.reply_id,
-  p.sender_id, p.body, p.written_ms, p.telegram
+  p.sender_id, p.body, p.written_ms, p.telegram, p.files
 from mattermost.pushed_mention p
 join mattermost.room r on r.room_id = p.room_id
 cross join mattermost.sharing s
