@@ -135,3 +135,39 @@ pub fn real_long_polls_can_rearm_on_their_own_http_profile_test() -> Nil {
   let assert Ok(after) = bit_array.to_string(post(first))
   assert support.text_of(before, "stop") != support.text_of(after, "stop")
 }
+
+/// Each request of an engine may meet another hub, and both hear each change.
+pub fn an_engine_can_wait_at_two_hubs_in_turn_test() -> Nil {
+  let first = hub()
+  let second = hub()
+  let assert Ok(_) = turn_signals.start(first.signals, wait_ms: 100)
+  let assert Ok(_) = turn_signals.start(second.signals, wait_ms: 100)
+  let #(work, stop) = poll(first, "", "")
+  // Nothing is known of what happened at the second hub before.
+  let #(both, stops) = poll(second, work, stop)
+  assert both != work && stops != stop
+  assert poll(first, both, stops) == #(both, stops)
+  assert poll(second, both, stops) == #(both, stops)
+  turn_signals.changed(first.signals, turn_signals.Work)
+  turn_signals.changed(second.signals, turn_signals.Work)
+  let #(next, same) = poll(first, both, stops)
+  assert next != both && same == stops
+  let #(after, _) = poll(second, next, stops)
+  assert after != next
+  assert poll(first, after, stops) == #(after, stops)
+}
+
+/// Upgrades leave the cursor no longer than eight hubs, and it fits the limit of
+/// the request.
+pub fn a_cursor_forgets_the_hubs_of_old_upgrades_test() -> Nil {
+  let seen =
+    int.range(0, 20, #("", ""), fn(seen, _) {
+      let next = hub()
+      let assert Ok(_) = turn_signals.start(next.signals, wait_ms: 100)
+      poll(next, seen.0, seen.1)
+    })
+  let again = hub()
+  let assert Ok(_) = turn_signals.start(again.signals, wait_ms: 100)
+  let seen = poll(again, seen.0, seen.1)
+  assert poll(again, seen.0, seen.1) == seen
+}

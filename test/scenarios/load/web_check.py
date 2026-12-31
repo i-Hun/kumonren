@@ -182,6 +182,7 @@ async def check_web():
     same(crowd.checks["message sent twice"], 1, "replaying a team question")
     same([turn.state for turn in crowd.turns], ["stopped", "done", "done"], "terminal reads")
     same(crowd.checks["compared streams"], 4 + crowd.profile.readers, "every tab and reader")
+    same(crowd.streams["team: people"], crowd.profile.readers, "team readers")
     first, second, third = crowd.turns
     same((third.kind, third.person, third.team), ("team", person.id, "t-1"), "a member asks")
     team = f"/api/v1/teams/t-1/sessions/{third.name}"

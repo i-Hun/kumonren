@@ -2,6 +2,7 @@
 //// and in `serve`, which alone the model gateway sees, the access token.
 
 import cli/chatgpt_grant.{type Kept, Kept} as grant
+import cli/private_file
 import gleam/list
 import gleam/result
 import gleam/string
@@ -54,13 +55,9 @@ pub fn forget(directory: String, kept: Kept) -> Result(Nil, NotKept) {
 fn write(path: String, text: String) -> Result(Nil, NotKept) {
   let parts = string.split(path, "/")
   let parent = list.take(parts, list.length(parts) - 1) |> string.join("/")
-  let new = path <> ".new"
   {
     use Nil <- result.try(create(parent))
-    use Nil <- result.try(simplifile.write(new, ""))
-    use Nil <- result.try(simplifile.set_permissions_octal(new, 0o600))
-    use Nil <- result.try(simplifile.write(new, text))
-    simplifile.rename(new, path)
+    private_file.replace(path, text)
   }
   |> result.replace_error(NotKept(path))
 }

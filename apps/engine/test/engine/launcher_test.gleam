@@ -3,9 +3,11 @@
 import agent_loop
 import engine/commands
 import engine/fake_hub
+import engine/http_reply
 import engine/hub_client
 import engine/launcher.{type Call, Call, Get, Post, Put}
 import engine/sandbox as driver
+import ffi
 import gleam/bit_array
 import gleam/bytes_tree
 import gleam/erlang/process
@@ -28,6 +30,13 @@ const sandbox =
 fn replying(
   replies: List(fake_hub.Reply),
 ) -> #(launcher.Launcher, process.Subject(Call)) {
+  replying_within(replies, 0)
+}
+
+fn replying_within(
+  replies: List(fake_hub.Reply),
+  wait_ms: Int,
+) -> #(launcher.Launcher, process.Subject(Call)) {
   let calls = process.new_subject()
   let left = process.new_subject()
   list.each(replies, process.send(left, _))
@@ -36,7 +45,7 @@ fn replying(
     let assert Ok(reply) = process.receive(left, within: 0)
     reply
   }
-  #(launcher.over(send, sandbox), calls)
+  #(launcher.waiting(send, sandbox, wait_ms), calls)
 }
 
 fn received(calls: process.Subject(a)) -> List(a) {
@@ -132,6 +141,34 @@ pub fn a_start_is_repeated_while_the_outcome_is_unknown_test() -> Nil {
   assert received(calls) == list.map(replies, fn(_) { start })
 }
 
+/// Nothing was sent, so not even a command can run twice.
+pub fn a_command_waits_for_the_launcher_that_takes_over_test() -> Nil {
+  let absent = Error(http_reply.Unanswered(ffi.HttpUnreachable))
+  let refusal = Ok(#(409, "{\"error\":\"not_running\"}"))
+  let #(launcher, calls) = replying_within([absent, absent, refusal], 30_000)
+  assert launcher.run("ls", 5) == Error(agent_loop.sandbox_not_running)
+  assert list.length(received(calls)) == 3
+}
+
+/// A turn issues several commands, and each would wait.
+pub fn a_command_without_any_launcher_fails_at_once_test() -> Nil {
+  let absent = Error(http_reply.Unanswered(ffi.HttpUnreachable))
+  let #(launcher, calls) = replying([absent])
+  assert launcher.run("ls", 5) == Error(agent_loop.sandbox_unavailable)
+  assert list.length(received(calls)) == 1
+}
+
+pub fn the_attempts_of_a_start_share_one_wait_test() -> Nil {
+  let absent = Error(http_reply.Unanswered(ffi.HttpUnreachable))
+  // Two looks within the wait, then the two attempts that are left.
+  let #(launcher, calls) =
+    replying_within([absent, absent, absent, absent], 900)
+  assert launcher.start() == Error(launcher.NoAnswer(no_launcher))
+  assert list.length(received(calls)) == 4
+}
+
+const no_launcher = http_reply.Unanswered(ffi.HttpUnreachable)
+
 pub fn a_stop_and_the_state_after_it_test() -> Nil {
   let #(launcher, calls) =
     replying([
@@ -196,7 +233,7 @@ pub fn every_operation_goes_over_http_test() -> Nil {
   let assert Ok(number) = process.receive(port, within: 5000)
   let url = "http://127.0.0.1:" <> int.to_string(number)
   let launcher =
-    launcher.http(hub_client.Sandbox(..sandbox, url:), "t1", "signed-grant")
+    launcher.http(hub_client.Sandbox(..sandbox, url:), "t1", "signed-grant", 0)
 
   assert launcher.start() == Ok(Nil)
   assert launcher.state() == Ok(launcher.Running)

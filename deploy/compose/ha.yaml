@@ -1,15 +1,8 @@
 # New installation: COMPOSE_FILE=compose.yaml:ha.yaml in .env, then ./up.sh.
 # Use ha-failover.sh to change primary, never start the two volumes as primaries.
-# Only the elected one listens. Check the pair at the proxy, not each member.
+# Both serve requests, and one of them does the background work.
 x-member: &member
   extends: {file: compose.yaml, service: hub}
-  # A standby has no HTTP listener. Compose --wait still requires a live
-  # process for each member; the proxy below checks actual readiness.
-  healthcheck:
-    test: ["CMD-SHELL", "kill -0 1"]
-    interval: 2s
-    timeout: 2s
-    retries: 5
   restart: unless-stopped
 
 services:

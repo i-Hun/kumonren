@@ -1,6 +1,7 @@
 //// Where the client keeps its sign-in, and what the environment says.
 
 import cli/hub.{type Hub, Hub}
+import cli/private_file
 import envoy
 import gleam/dynamic/decode
 import gleam/json
@@ -92,12 +93,11 @@ pub fn save(hub: Hub) -> Result(String, Missing) {
   }
 }
 
-/// Writes a file that only the person may read, from its first byte on.
+/// Writes a file that only the person may read, from its first byte on. A
+/// failure leaves the old file whole.
 pub fn keep(path: String, text: String) -> Result(Nil, simplifile.FileError) {
   use Nil <- result.try(simplifile.create_directory_all(directory(path)))
-  use Nil <- result.try(simplifile.write(path, ""))
-  use Nil <- result.try(simplifile.set_permissions_octal(path, 0o600))
-  simplifile.write(path, text)
+  private_file.replace(path, text)
 }
 
 /// Where systemd looks for the services of the person.
