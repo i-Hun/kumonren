@@ -43,6 +43,7 @@ pub fn run(context: Context, call: Call, denied: fn() -> Response) -> Response {
             Error(Refused(machines.Invalid)) ->
               reply.problem("invalid_command", 422)
             Error(Refused(machines.Denied))
+            | Error(Refused(machines.Stale))
             | Error(Refused(machines.Unavailable)) -> send_reply.unknown()
           }
       }

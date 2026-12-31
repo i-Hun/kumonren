@@ -17,8 +17,16 @@ import storage
 
 pub type Failure {
   Denied
+  /// The credential is good, but the hub waits for no answer to this delivery:
+  /// the turn was stopped, the claim ended or the answer is there.
+  Stale
   Invalid
   Unavailable
+}
+
+/// The name is empty where the owner gave none.
+pub type Registered {
+  Registered(id: String, name: String)
 }
 
 /// A command on its way to the machine of `owner`, and the call that wants it.
@@ -49,11 +57,18 @@ fn changed(
   }
 }
 
-/// The second value is shown exactly once, never stored as given.
+/// The second value is shown exactly once, never stored as given. The name is
+/// for the owner alone.
 pub fn register(
   db: pog.Connection,
   owner: String,
+  name: String,
 ) -> Result(#(String, String), Failure) {
+  let name = string.trim(name)
+  use <- bool.guard(
+    string.length(name) > 100 || string.contains(name, "\u{0000}"),
+    Error(Invalid),
+  )
   let id = random(16)
   let credential = "machine_" <> random(32)
   use Nil <- result.map(
@@ -63,6 +78,7 @@ pub fn register(
         id,
         owner,
         store.digest(credential),
+        name,
       )),
     ),
   )
@@ -72,11 +88,11 @@ pub fn register(
 pub fn list(
   db: pog.Connection,
   owner: String,
-) -> Result(List(String), Failure) {
+) -> Result(List(Registered), Failure) {
   use found <- result.map(
     sql.list_machines(db, owner) |> result.replace_error(Unavailable),
   )
-  list.map(found.rows, fn(row) { row.machine_id })
+  list.map(found.rows, fn(row) { Registered(row.machine_id, row.name) })
 }
 
 pub fn revoke(
@@ -271,8 +287,13 @@ pub fn complete(
   use tx, machine <- with_machine(db, credential)
   use found <- result.try(pending(tx, machine, id))
   case found {
-    None -> Error(Denied)
-    Some(_) -> changed(sql.finish_command(tx, id, machine, answer))
+    None -> Error(Stale)
+    Some(_) ->
+      case sql.finish_command(tx, id, machine, answer) {
+        Ok(pog.Returned(count: 1, ..)) -> Ok(Nil)
+        Ok(_) -> Error(Stale)
+        Error(_) -> Error(Unavailable)
+      }
   }
 }
 

@@ -1,5 +1,6 @@
 //// The arguments of one run. Pure.
 
+import cli/machine_action
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -75,7 +76,7 @@ pub type Command {
   SetupVerify(url: String)
   Login(url: String, with: With)
   Logout
-  Machine(url: String)
+  Machine(machine_action.Action)
   Chatgpt(directory: String)
   ChatgptSignOut(directory: String)
   Snapshot(root: String)
@@ -173,7 +174,10 @@ pub fn parse(arguments: List(String)) -> Result(Command, Misuse) {
     ["setup", ..] -> Error(WrongArguments("setup"))
     [word, ..] if options.target != None || options.directory != None ->
       Error(WrongArguments(word))
-    ["machine", url] if options == start -> Ok(Machine(url))
+    ["machine", ..words] if options == start ->
+      machine_action.parse(words)
+      |> result.map(Machine)
+      |> result.replace_error(WrongArguments("machine"))
     ["machine", ..] -> Error(WrongArguments("machine"))
     ["chatgpt", "logout", directory] if options == start ->
       Ok(ChatgptSignOut(directory))
@@ -182,6 +186,12 @@ pub fn parse(arguments: List(String)) -> Result(Command, Misuse) {
     [name, ..rest] -> command(name, rest, options)
   }
 }
+
+/// The options that need a value after them.
+const valued = [
+  "--team", "--project", "--model", "--provider", "--url", "--chat",
+  "--chat-url", "--idempotency-key", "--cursor", "--target", "--output",
+]
 
 fn split(
   arguments: List(String),
@@ -226,21 +236,11 @@ fn split(
       split(rest, words, Options(..options, request_key: Some(value)))
     ["--cursor", value, ..rest] ->
       split(rest, words, Options(..options, cursor: Some(value)))
-    ["--team" as option]
-    | ["--project" as option]
-    | ["--model" as option]
-    | ["--provider" as option]
-    | ["--url" as option]
-    | ["--chat" as option]
-    | ["--chat-url" as option]
-    | ["--idempotency-key" as option]
-    | ["--cursor" as option]
-    | ["--target" as option]
-    | ["--output" as option] -> Error(MissingValue(option))
     [word, ..rest] ->
-      case string.starts_with(word, "--") {
-        True -> Error(UnknownOption(word))
-        False -> split(rest, [word, ..words], options)
+      case string.starts_with(word, "--"), list.contains(valued, word) {
+        True, True -> Error(MissingValue(word))
+        True, False -> Error(UnknownOption(word))
+        False, _ -> split(rest, [word, ..words], options)
       }
   }
 }
