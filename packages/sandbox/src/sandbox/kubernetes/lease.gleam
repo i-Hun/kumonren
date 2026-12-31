@@ -1,6 +1,7 @@
 //// The Lease of Kubernetes by which several launchers agree on the one that
 //// works, and the label by which the Service finds that one.
 
+import gleam/bool
 import gleam/dynamic/decode
 import gleam/json.{type Json}
 import gleam/option.{type Option, None, Some}
@@ -43,9 +44,10 @@ pub fn cluster(
 ) -> Cluster {
   Cluster(
     read: fn() {
-      case api.read_lease(api, name) {
-        Ok(api.Answer(status: 404, ..)) -> Ok(None)
-        answer -> seen(answer, 200) |> result.map(Some)
+      let answer = api.read_lease(api, name)
+      case status(answer) {
+        Ok(404) -> Ok(None)
+        Ok(_) | Error(_) -> seen(answer, 200) |> result.map(Some)
       }
     },
     write: fn(before, holder) {
@@ -63,10 +65,10 @@ pub fn cluster(
       let labels = json.object([#(label, value)])
       let change =
         json.object([#("metadata", json.object([#("labels", labels)]))])
-      case api.change(api, "pods/" <> pod, change), active {
-        Ok(api.Answer(status: 200, ..)), _ -> Ok(Nil)
-        Ok(api.Answer(status: 404, ..)), False -> Ok(Nil)
-        Ok(_), _ | Error(_), _ -> Error(Unclear)
+      case status(api.change(api, "pods/" <> pod, change)) {
+        Ok(200) -> Ok(Nil)
+        Ok(404) if !active -> Ok(Nil)
+        Ok(_) | Error(_) -> Error(Unclear)
       }
     },
   )
@@ -115,9 +117,12 @@ fn seen(
     ))
     decode.success(Seen(version:, holder:))
   }
-  case answer {
-    Ok(api.Answer(status: found, body:)) if found == status ->
-      json.parse(body, decoder) |> result.replace_error(Unclear)
-    Ok(_) | Error(_) -> Error(Unclear)
-  }
+  use answer <- result.try(answer |> result.replace_error(Unclear))
+  use <- bool.guard(answer.status != status, Error(Unclear))
+  json.parse(answer.body, decoder) |> result.replace_error(Unclear)
+}
+
+fn status(answer: Result(Answer, api.Failure)) -> Result(Int, api.Failure) {
+  use answer <- result.map(answer)
+  answer.status
 }

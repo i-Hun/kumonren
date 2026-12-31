@@ -95,8 +95,8 @@ fn launcher(cluster: Cluster, pod: String, told: Subject(Told)) -> process.Pid {
   })
 }
 
-fn active(cluster: Subject(Ask), pod: String) -> Result(Bool, Nil) {
-  process.call(cluster, 1000, Marked) |> dict.get(pod)
+fn active(cluster: Subject(Ask), pod: String) -> Bool {
+  process.call(cluster, 1000, Marked) |> dict.get(pod) == Ok(True)
 }
 
 pub fn a_second_launcher_waits_and_takes_the_place_of_a_dead_one_test() -> Nil {
@@ -107,13 +107,13 @@ pub fn a_second_launcher_waits_and_takes_the_place_of_a_dead_one_test() -> Nil {
   launcher(to(cluster, fn() { True }), "b", told)
   // Far longer than the lease lasts: it is renewed.
   assert process.receive(told, 1000) == Error(Nil)
-  assert active(cluster, "a") == Ok(True)
-  assert active(cluster, "b") == Ok(False)
+  assert active(cluster, "a")
+  assert !active(cluster, "b")
   process.kill(first)
   assert process.receive(told, 200) == Error(Nil)
   let assert Ok(Won("b", _)) = process.receive(told, 1000)
-  assert active(cluster, "a") == Ok(False)
-  assert active(cluster, "b") == Ok(True)
+  assert !active(cluster, "a")
+  assert active(cluster, "b")
 }
 
 pub fn a_launcher_that_cannot_renew_ends_before_another_works_test() -> Nil {
@@ -141,7 +141,7 @@ pub fn a_stop_hands_the_lease_over_at_once_test() -> Nil {
   sandbox_lease.release(held)
   // The lease would last longer.
   let assert Ok(Won("b", _)) = process.receive(told, 200)
-  assert active(cluster, "a") == Ok(False)
+  assert !active(cluster, "a")
   // A release is no loss.
   assert process.receive(told, 400) == Error(Nil)
 }

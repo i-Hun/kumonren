@@ -166,16 +166,13 @@ fn keyed_outcome(
 /// Without a connection nothing was sent, so even a command may be sent again.
 fn find(ask: fn() -> Reply, until: Int) -> Reply {
   let reply = ask()
-  case reply {
-    Error(http_reply.Unanswered(ffi.HttpUnreachable)) ->
-      case ffi.monotonic_ms() < until {
-        True -> {
-          process.sleep(start_pause_ms)
-          find(ask, until)
-        }
-        False -> reply
-      }
-    Ok(_) | Error(_) -> reply
+  let absent = reply == Error(http_reply.Unanswered(ffi.HttpUnreachable))
+  case absent && ffi.monotonic_ms() < until {
+    True -> {
+      process.sleep(start_pause_ms)
+      find(ask, until)
+    }
+    False -> reply
   }
 }
 

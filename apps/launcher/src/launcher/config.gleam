@@ -227,12 +227,15 @@ pub fn read(get: fn(String) -> Option(String)) -> Result(Config, ConfigError) {
     |> metrics.port
     |> result.replace_error(Invalid("KUMONREN_METRICS_PORT")),
   )
-  use election <- result.try(case get("SANDBOX_LEASE"), driver {
-    None, _ -> Ok(None)
-    Some(lease), Kubernetes(..) ->
-      required("POD_NAME")
-      |> result.map(fn(pod) { Some(Election(lease:, pod:)) })
-    Some(_), OpenShell(..) | Some(_), Ssh(..) -> Error(Invalid("SANDBOX_LEASE"))
+  use election <- result.try(case get("SANDBOX_LEASE") {
+    None -> Ok(None)
+    Some(lease) ->
+      case driver {
+        Kubernetes(..) ->
+          required("POD_NAME")
+          |> result.map(fn(pod) { Some(Election(lease:, pod:)) })
+        OpenShell(..) | Ssh(..) -> Error(Invalid("SANDBOX_LEASE"))
+      }
   })
   use drain_seconds <- result.map(case get("KUMONREN_DRAIN_SECONDS") {
     None -> Ok(0)

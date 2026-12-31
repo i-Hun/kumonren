@@ -218,6 +218,11 @@ def scenario(arguments):
         profile = replace(profile, engines=arguments.engines)
     if arguments.minutes:
         profile = replace(profile, steady=arguments.minutes * 60)
+    if arguments.hubs:
+        profile = replace(profile, hubs=arguments.hubs)
+    if arguments.rate:
+        profile = replace(profile, turns=profile.turns * arguments.rate,
+                          page_every=profile.page_every / arguments.rate)
     limits = proof.Limits()
     facts = {"samples": [], "killed_at": None, "recovery_seconds": None, "drained": False,
              "hub_end": None, "queue_empty_seconds": None, "flush_ms": {}}
@@ -252,6 +257,9 @@ def main():
     parser.add_argument("--source", metavar="DIR", type=Path, default=stacks.ROOT,
                         help="the checkout to build hub, engine and migrate from")
     parser.add_argument("--engines", type=int)
+    parser.add_argument("--hubs", type=int, help="that serve together")
+    parser.add_argument("--rate", type=float, metavar="TIMES",
+                        help="so many times the turns and pages of the profile")
     parser.add_argument("--minutes", type=float, help="of the steady phase")
     parser.add_argument("--wait-quiet", type=float, metavar="MINUTES",
                         help="before the build, at most so long, until little else runs")

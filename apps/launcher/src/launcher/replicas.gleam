@@ -90,7 +90,12 @@ pub fn stand(
       wisp.log_info("this launcher works now")
       finish(fn() { sandbox_lease.release(held) })
     }
-    None, _ | Some(_), config.OpenShell(..) | Some(_), config.Ssh(..) -> {
+    None, config.Kubernetes(..)
+    | None, config.OpenShell(..)
+    | None, config.Ssh(..)
+    | Some(config.Election(..)), config.OpenShell(..)
+    | Some(config.Election(..)), config.Ssh(..)
+    -> {
       use _ <- result.try(listen())
       finish(fn() { Nil })
     }
