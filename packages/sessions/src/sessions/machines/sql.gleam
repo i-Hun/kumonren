@@ -213,7 +213,7 @@ where d.delivery_id = $1 and d.delivered and d.answer is null
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type ListMachinesRow {
-  ListMachinesRow(machine_id: String)
+  ListMachinesRow(machine_id: String, name: String)
 }
 
 /// Runs the `list_machines` query
@@ -228,10 +228,11 @@ pub fn list_machines(
 ) -> Result(pog.Returned(ListMachinesRow), pog.QueryError) {
   let decoder = {
     use machine_id <- decode.field(0, decode.string)
-    decode.success(ListMachinesRow(machine_id:))
+    use name <- decode.field(1, decode.string)
+    decode.success(ListMachinesRow(machine_id:, name:))
   }
 
-  "select machine_id from sessions.machine where person_id = $1 order by machine_id;
+  "select machine_id, name from sessions.machine where person_id = $1 order by name, machine_id;
 "
   |> pog.query
   |> pog.parameter(pog.text(person_id))
@@ -358,16 +359,18 @@ pub fn register_machine(
   arg_1: String,
   arg_2: String,
   arg_3: String,
+  arg_4: String,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
-  "insert into sessions.machine (machine_id, person_id, credential_hash)
-values ($1, $2, $3);
+  "insert into sessions.machine (machine_id, person_id, credential_hash, name)
+values ($1, $2, $3, $4);
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
   |> pog.parameter(pog.text(arg_2))
   |> pog.parameter(pog.text(arg_3))
+  |> pog.parameter(pog.text(arg_4))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

@@ -215,7 +215,8 @@ pub fn who_leaves_the_company_loses_access_keys_and_roles_test() -> Nil {
   let #(cookie, id) = enter(approval, subject)
   assert holds(context.database, id, team)
   let key = key_support.key(context, id)
-  let assert Ok(#(_, bearer)) = session_machines.register(context.database, id)
+  let assert Ok(#(_, bearer)) =
+    session_machines.register(context.database, id, "")
 
   assert set_active(context, user, "False") == 200
   assert me(context, cookie).0 == 401
@@ -340,7 +341,8 @@ pub fn a_person_who_comes_before_their_group_keeps_what_is_theirs_test() -> Nil 
   let subject = api_session_support.fresh_subject()
   let #(_, id) = enter(context, subject)
   let key = key_support.key(context, id)
-  let assert Ok(#(_, bearer)) = session_machines.register(context.database, id)
+  let assert Ok(#(_, bearer)) =
+    session_machines.register(context.database, id, "")
   use admin <- company_people.with_administrator(context.database)
   let by_hand = company_people.team_of(context.database, admin, id)
 

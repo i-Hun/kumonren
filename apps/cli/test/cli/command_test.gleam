@@ -1,4 +1,5 @@
 import cli/command
+import cli/machine_action
 import gleam/option.{None, Some}
 import gleam/result
 
@@ -132,7 +133,16 @@ pub fn an_editor_is_served_for_a_team_and_a_model_test() -> Nil {
 
 pub fn machine_takes_only_the_hub_not_a_secret_or_default_decision_test() -> Nil {
   let url = "https://hub.example"
-  let assert Ok(_) = command.parse(["machine", url])
+  assert command.parse(["machine", url])
+    == Ok(command.Machine(machine_action.Terminal(url)))
+  assert command.parse(["machine", "install", url])
+    == Ok(command.Machine(machine_action.Install(url)))
+  assert command.parse(["machine", "review"])
+    == Ok(command.Machine(machine_action.Review))
+  assert command.parse(["machine", "uninstall"])
+    == Ok(command.Machine(machine_action.Uninstall))
+  assert command.parse(["machine", "install"])
+    == Error(command.WrongArguments("machine"))
   assert command.parse(["machine", url, "secret"])
     == Error(command.WrongArguments("machine"))
   assert command.parse(["machine", url, "--key"])

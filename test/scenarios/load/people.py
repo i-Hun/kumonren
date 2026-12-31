@@ -15,7 +15,7 @@ from collections import Counter
 import peers
 import stack as stacks
 import wire
-from company import TEAM, Person, Turn, team_of
+from company import Person, Turn, team_of
 from conversation import answer_of, snapshot
 from judge import BOARDS, ONE_TURN, STOPS
 from memory import Memories
@@ -306,7 +306,7 @@ class Crowd(Record):
         if history[-1] is not turn or turn.state != "open":
             self.stopping -= wanted
             return
-        found = await self.read(turn.name, history, {"cookie": person.cookie}, turn.kind)
+        found = await self.read(turn.name, history, {"cookie": person.cookie}, turn)
         if not found or found["state"] not in ("running", "waiting"):
             self.stopping -= wanted
             return
@@ -323,39 +323,42 @@ class Crowd(Record):
         turn.stop_answered_at = time.time()
 
     async def team(self, due):
-        turn = Turn("team", self.phase, "local", secrets.token_hex(16), set())
+        """A member asks the agent of their team, also while a personal turn of theirs runs."""
+        person = random.choice(self.online)
+        turn = Turn("team", self.phase, person.id, secrets.token_hex(16), set(), team=person.team)
         turn.earlier.add(turn.marker)
-        await self.send(turn, due, self.api)
-        await self.watch(turn, [turn], self.api, self.profile.readers)
+        await self.send(turn, due, person.write_headers)
+        await self.watch(turn, [turn], {"cookie": person.cookie}, self.profile.readers)
 
     async def send(self, turn, due, auth):
         headers = {**auth, "idempotency-key": turn.key, "content-type": "application/json"}
-        await self.accept(turn, due, session(turn.name, turn.kind) + "/messages", headers,
+        await self.accept(turn, due, session(turn.name, turn.team) + "/messages", headers,
                           json.dumps({"text": turn.question}))
 
-    async def read(self, name, history, headers, kind=None, *, insist=False):
+    async def read(self, name, history, headers, turn=None, *, insist=False):
         """The snapshot at a page visit, before a stop or on either side of the live stream."""
         accepted = len(history) - int(not history[-1].accepted) if history else 0
         ended = accepted - int(bool(accepted) and history[accepted - 1].state == "open")
         send = self.insist if insist else self.call
-        answer = await send("page" if kind else "conversation", "GET", session(name, kind),
-                            self.now(), headers, of=kind)
+        answer = await send("page" if turn else "conversation", "GET",
+                            session(name, turn.team if turn else ""), self.now(), headers,
+                            of=turn and turn.kind)
         if answer:
             return snapshot(self, answer, name, history, accepted, ended)
 
     async def watch(self, turn, history, headers, readers):
-        if not await self.read(turn.name, history, headers, turn.kind, insist=True):
+        if not await self.read(turn.name, history, headers, turn, insist=True):
             return
         cut = random.randint(2, 6) if random.random() < 0.05 else None
         heard = await asyncio.gather(*(
             follow(self, turn, headers, cut if number == 0 else None)
             for number in range(readers)))
-        ended = await self.read(turn.name, history, headers, turn.kind, insist=True)
+        ended = await self.read(turn.name, history, headers, turn, insist=True)
         if ended:
             turn.state, turn.answer = ended["state"], answer_of(ended)
             compare(self, turn, heard)
 
 
-def session(name, kind):
-    prefix = f"/api/v1/teams/{TEAM}" if kind == "team" else "/api/v1"
+def session(name, team):
+    prefix = f"/api/v1/teams/{team}" if team else "/api/v1"
     return f"{prefix}/sessions/{name}"
