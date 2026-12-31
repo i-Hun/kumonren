@@ -31,6 +31,8 @@ pub type Message {
     entities: List(Entity),
     parent: String,
     embedded: Option(Post),
+    /// The words are written under a file.
+    captioned: Bool,
   )
 }
 
@@ -47,9 +49,20 @@ pub fn chat() -> Decoder(Chat) {
 }
 
 pub fn message(chat: Chat) -> Decoder(Message) {
+  decode.one_of(written(chat, "text", "entities", False), [
+    written(chat, "caption", "caption_entities", True),
+  ])
+}
+
+fn written(
+  chat: Chat,
+  words: String,
+  marks: String,
+  captioned: Bool,
+) -> Decoder(Message) {
   use topic <- decode.then(topic())
-  use post <- decode.then(post())
-  use entities <- decode.optional_field("entities", [], decode.list(entity()))
+  use post <- decode.then(post(words))
+  use entities <- decode.optional_field(marks, [], decode.list(entity()))
   use reply <- decode.then(
     decode.one_of(
       {
@@ -59,7 +72,7 @@ pub fn message(chat: Chat) -> Decoder(Message) {
       [decode.success(#("", None))],
     ),
   )
-  decode.success(Message(topic, post, entities, reply.0, reply.1))
+  decode.success(Message(topic, post, entities, reply.0, reply.1, captioned))
 }
 
 fn reply(room: String, thread: String) -> Decoder(#(String, Option(Post))) {
@@ -70,7 +83,7 @@ fn reply(room: String, thread: String) -> Decoder(#(String, Option(Post))) {
     True -> {
       use id <- decode.field("message_id", decode.int)
       use embedded <- decode.then(
-        decode.one_of(decode.map(post(), Some), [decode.success(None)]),
+        decode.one_of(decode.map(post("text"), Some), [decode.success(None)]),
       )
       decode.success(#(int.to_string(id), embedded))
     }
@@ -88,7 +101,7 @@ fn topic() -> Decoder(String) {
   }
 }
 
-fn post() -> Decoder(Post) {
+fn post(words: String) -> Decoder(Post) {
   use id <- decode.field("message_id", decode.int)
   use sender <- decode.subfield(["from", "id"], decode.int)
   use bot <- decode.subfield(["from", "is_bot"], decode.bool)
@@ -97,7 +110,7 @@ fn post() -> Decoder(Post) {
     use name <- decode.optional_field("last_name", "", decode.string)
     decode.success(name)
   })
-  use text <- decode.field("text", decode.string)
+  use text <- decode.field(words, decode.string)
   use written <- decode.field("date", decode.int)
   use as_chat <- decode.optional_field(
     "sender_chat",

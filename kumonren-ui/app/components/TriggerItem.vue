@@ -286,7 +286,9 @@ function remove() {
             {{ t('admin.notSent', { reason: noteText(run.note ?? '') }) }}
           </span>
           <span v-else>{{ t('admin.queued') }}</span>
-          <span v-if="run.delivery" class="text-muted">{{ deliveryText(run) }}</span>
+          <span v-if="run.delivery" class="text-muted">{{
+            deliveryText(run, !!entry.destination)
+          }}</span>
           <span
             v-if="run.turn_state === 'stopping' || run.turn_state === 'stopped'"
             class="text-muted"

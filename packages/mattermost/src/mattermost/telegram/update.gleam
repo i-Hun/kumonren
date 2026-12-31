@@ -34,7 +34,7 @@ pub type News {
     user_id: String,
     message: String,
   )
-  Shared(group.Chat, Option(group.Message))
+  Shared(group.Chat, Option(group.Message), List(File))
   SharedEdit(group.Chat, group.Message)
   Left(room: String)
   Nothing
@@ -76,7 +76,8 @@ fn shared() -> Decoder(News) {
   use message <- decode.then(
     decode.one_of(decode.map(group.message(chat), Some), [decode.success(None)]),
   )
-  decode.success(Shared(chat, message))
+  use files <- decode.then(decode.one_of(files(), [decode.success([])]))
+  decode.success(Shared(chat, message, files))
 }
 
 fn shared_edit() -> Decoder(News) {
@@ -90,7 +91,7 @@ fn membership() -> Decoder(News) {
   use status <- decode.subfield(["new_chat_member", "status"], decode.string)
   decode.success(case status {
     "left" | "kicked" -> Left(chat.id)
-    _ -> Shared(chat, None)
+    _ -> Shared(chat, None, [])
   })
 }
 

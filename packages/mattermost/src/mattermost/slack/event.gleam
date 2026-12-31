@@ -29,6 +29,7 @@ pub type News {
     sender: String,
     text: String,
     written_ms: Int,
+    files: List(Attached),
   )
   Edited(post_id: String, message: String)
   Deleted(post_id: String)
@@ -115,6 +116,12 @@ fn shared() -> Decoder(News) {
       use ts <- decode.field("ts", decode.string)
       use written <- optional_text("text")
       use thread <- optional_text("thread_ts")
+      // A file that cannot be read must not lose the mention.
+      use files <- decode.optional_field(
+        "files",
+        [],
+        decode.one_of(sent_by(sender), [decode.success([])]),
+      )
       use written_ms <- decode.then(message.millis(ts))
       let root = case thread {
         "" -> ts
@@ -127,6 +134,7 @@ fn shared() -> Decoder(News) {
         sender,
         written,
         written_ms,
+        files,
       ))
     }
   }
@@ -219,4 +227,19 @@ fn attached() -> Decoder(Attached) {
   use name <- decode.optional_field("name", "file", decode.string)
   use bytes <- decode.optional_field("size", 0, decode.int)
   decode.success(Attached(id:, name:, bytes:))
+}
+
+/// The files that the sender uploaded. An entry that cannot be read, or that
+/// does not say it is theirs, is left out alone.
+fn sent_by(sender: String) -> Decoder(List(Attached)) {
+  let one = {
+    use file <- decode.then(attached())
+    use uploader <- optional_text("user")
+    decode.success(case uploader == sender {
+      True -> Some(file)
+      False -> None
+    })
+  }
+  decode.list(decode.one_of(one, [decode.success(None)]))
+  |> decode.map(option.values)
 }
