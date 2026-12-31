@@ -11,9 +11,9 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
+import hub/card_policy
 import hub/context.{type Context}
 import hub/file_api
-import hub/person_calls
 import hub/reply
 import hub/task_json
 import hub/tasks_request.{type Wanted}
@@ -141,7 +141,7 @@ pub fn tool(
         // A file is content of the card too: not above its conversation.
         "attach" ->
           case
-            person_calls.above(
+            card_policy.above(
               context,
               context.database,
               owner,

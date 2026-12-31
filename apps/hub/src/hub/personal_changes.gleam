@@ -5,6 +5,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import hub/card_policy
 import hub/person_calls
 import hub/personal_work.{type Call} as work
 import hub/task_answer.{type Problem, AskThePerson, Refused}
@@ -28,7 +29,7 @@ pub fn not_above(
 ) -> Result(Nil, Problem) {
   use found <- result.try(work.get(call, task))
   use above <- result.try(
-    person_calls.above(
+    card_policy.above(
       call.context,
       call.tx,
       owner,

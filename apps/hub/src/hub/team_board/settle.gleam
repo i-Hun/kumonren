@@ -17,6 +17,7 @@ import hub/card_model
 import hub/context.{type Context}
 import hub/task_evidence as evidence
 import hub/team_board/attempt_end
+import hub/team_board/card_limit
 import hub/team_board/cycles
 import hub/team_board/part_run
 import hub/team_board/personal
@@ -215,14 +216,16 @@ pub fn finish(
   let text = clip(text, result_limit)
   let board_id = shared.id(board)
   let task_id = task.task_id
-  let missing =
-    required
-    && {
-      task.acceptance != task_assignments.needs_review
-      || string.contains(text, "\u{0000}")
-      || !evidence.present(text)
-    }
   attempt_end.end_attempt(board, task, attempt, fn(claim_no) {
+    use board <- card_limit.held(board)
+    use task <- result.try(card_limit.ending(board, task))
+    let missing =
+      required
+      && {
+        task.acceptance != task_assignments.needs_review
+        || string.contains(text, "\u{0000}")
+        || !evidence.present(text)
+      }
     case missing {
       True ->
         tasks.block(

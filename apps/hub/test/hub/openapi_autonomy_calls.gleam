@@ -3,16 +3,21 @@
 import gleam/http.{Delete, Get, Post, Put}
 import gleam/json.{type Json}
 import gleam/list
-import gleam/option.{None}
+import gleam/option.{None, Some}
 import gleam/string
 import hub/api_session_support.{type Browser}
 import hub/autonomy
+import hub/company_people
 import hub/context.{type Context, Context}
 import hub/key_support
 import hub/openapi.{type Operation}
 import hub/openapi_broken as broken
 import hub/openapi_calls
 import hub/support
+import rights
+import task_assignments
+import task_priority
+import tasks
 import wisp.{type Request}
 import wisp/simulate
 
@@ -154,6 +159,96 @@ pub fn autonomy_operation(of: Operation) -> Nil {
       ])
     }
     _, path -> panic as { "no calls test for " <> path }
+  }
+}
+
+/// The operations on the limits of a team and of a card.
+pub fn limit_operation(of: Operation) -> Nil {
+  use database <- support.with_database
+  let #(context, ada, id) =
+    api_session_support.company(support.hub(database, None), "Ada")
+  let #(_, bo, bo_id) = api_session_support.company(context, "Bo")
+  use admin <- company_people.with_administrator(database)
+  let team = company_people.team_of(database, admin, id)
+  company_people.lead(database, admin, team, id)
+  let assert Ok(_) =
+    rights.change_role(
+      rights.postgres(database),
+      scope: "team/" <> team,
+      member: bo_id,
+      role: Some(rights.Member),
+      seen: 0,
+      person: admin,
+    )
+  let card = fn(board) {
+    let task = support.fresh("task")
+    let assert Ok(_) =
+      tasks.create_card(
+        tasks.postgres(database),
+        board,
+        task,
+        "Limited",
+        "Body",
+        task_assignments.no_review,
+        [],
+        Some("agent"),
+        None,
+        None,
+        task_priority.normal,
+      )
+    task
+  }
+  let level = [#("level", json.string("reversible"))]
+  let wrong = [#("level", json.string("full"))]
+  let at = fn(team, rest) { "/api/v1/teams/" <> team <> rest }
+  let put = fn(path, unknown, more) {
+    let request = body(ada, of, path, level)
+    let try = fn(status, request) {
+      openapi_calls.expect(context, of, status, request)
+    }
+    openapi_calls.covered(of, [
+      try(422, body(ada, of, path, wrong)),
+      try(404, body(ada, of, unknown, level)),
+      ..list.flatten([
+        list.map(more, fn(one: #(Int, Request)) { try(one.0, one.1) }),
+        bodies(context, of, request),
+        common(context, of, request, 204),
+      ])
+    ])
+  }
+  case of.method, of.path {
+    Get, _ -> {
+      let request = api_session_support.ask(ada, Get, at(team, "/autonomy"))
+      let unknown =
+        api_session_support.ask(ada, Get, at("missing", "/autonomy"))
+      let nobody = simulate.header(request, "cookie", "nobody=1")
+      use away <- broken.database_away(context)
+      let unavailable = openapi_calls.expect(away, of, 503, request)
+      use defect <- broken.database_defect(context)
+      openapi_calls.covered(of, [
+        unavailable,
+        openapi_calls.expect(defect, of, 500, request),
+        openapi_calls.expect(context, of, 200, request),
+        openapi_calls.expect(context, of, 404, unknown),
+        openapi_calls.expect(context, of, 401, nobody),
+      ])
+    }
+    _, "/api/v1/teams/{team}/autonomy" -> {
+      let path = at(team, "/autonomy")
+      put(path, at("missing", "/autonomy"), [#(403, body(bo, of, path, level))])
+    }
+    _, "/api/v1/board/{task}/autonomy" -> {
+      let task = card("person/" <> id)
+      let path = "/api/v1/board/" <> task <> "/autonomy"
+      put(path, "/api/v1/board/missing/autonomy", [])
+    }
+    _, _ -> {
+      let task = card("team/" <> team)
+      let path = at(team, "/board/" <> task <> "/autonomy")
+      put(path, at("missing", "/board/" <> task <> "/autonomy"), [
+        #(404, body(ada, of, at(team, "/board/missing/autonomy"), level)),
+      ])
+    }
   }
 }
 

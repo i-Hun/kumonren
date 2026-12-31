@@ -93,7 +93,7 @@ hub server list
 
 ### Autonomy
 
-[Personal settings](person.md#approvals) default to **Full**. Agents without them, like team agents, do not ask by default.
+[Personal settings](person.md#approvals) default to **Full**. Other agents ask only under a [team or card limit](agent-limits.md).
 
 Set the company limit with `KUMONREN_AUTONOMY` (`hub.autonomy` in Helm): `reversible` requires approval for irreversible actions, messages sent on someone's behalf, and commands on their computer; `read` also covers reversible changes. Named approvers still apply. Consider tighter limits for agents that read strangers' messages.
 

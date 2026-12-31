@@ -8,6 +8,7 @@ import gleam/result
 import gleam/string
 import hub/card_model
 import hub/task_evidence as evidence
+import hub/team_board/card_limit
 import hub/team_board/due
 import hub/team_board/review_delivery as delivery
 import hub/team_board/review_notice
@@ -17,6 +18,7 @@ import hub/team_board/review_work as work
 import hub/team_board/shared.{type Board, type Problem}
 import hub/team_board/start
 import sessions
+import task_acceptance
 import task_assignments.{type Review}
 import task_threads
 import tasks
@@ -106,16 +108,7 @@ pub fn step(board: Board, task: tasks.Task) -> Result(Nil, Problem) {
                   ))
                   case reason {
                     Some(reason) -> stop(reason)
-                    None ->
-                      task_assignments.accept_review(
-                        board.store,
-                        shared.id(board),
-                        task,
-                        text,
-                        review,
-                      )
-                      |> shared.refusable
-                      |> result.replace(Nil)
+                    None -> approved(board, task, text, review)
                   }
                 }
                 reviewer.Changes(note) -> {
@@ -143,6 +136,36 @@ pub fn step(board: Board, task: tasks.Task) -> Result(Nil, Problem) {
       }
     }
   }
+}
+
+/// Under a limit the agents only advise: a person accepts what they approved.
+fn approved(
+  board: Board,
+  task: tasks.Task,
+  text: String,
+  review: Review,
+) -> Result(Nil, Problem) {
+  shared.refusable({
+    use board <- card_limit.held(board)
+    use person <- result.try(card_limit.needs_person(board, task))
+    case person {
+      True ->
+        task_acceptance.leave_to_person(
+          board.context.database,
+          shared.id(board),
+          task,
+        )
+      False ->
+        task_assignments.accept_review(
+          board.store,
+          shared.id(board),
+          task,
+          text,
+          review,
+        )
+        |> result.replace(Nil)
+    }
+  })
 }
 
 fn submission(

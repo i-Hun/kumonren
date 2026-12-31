@@ -82,13 +82,53 @@ pub fn mode(word: String) -> Result(Mode, UnknownMode) {
   }
 }
 
-/// What the installation allows.
+/// What the installation allows, and what a team or a card narrows it to.
 pub type Level {
   Unlimited
   /// The person is always asked about what cannot be taken back.
   ReversibleOnly
   /// The person is also asked about every change.
   ReadOnly
+}
+
+/// What holds where two limits meet.
+pub fn strictest(one: Level, other: Level) -> Level {
+  case one, other {
+    ReadOnly, ReadOnly
+    | ReadOnly, ReversibleOnly
+    | ReadOnly, Unlimited
+    | ReversibleOnly, ReadOnly
+    | Unlimited, ReadOnly
+    -> ReadOnly
+    ReversibleOnly, ReversibleOnly
+    | ReversibleOnly, Unlimited
+    | Unlimited, ReversibleOnly
+    -> ReversibleOnly
+    Unlimited, Unlimited -> Unlimited
+  }
+}
+
+/// The word of a level in the setting of the installation, in the API and in
+/// the database.
+pub fn level_word(level: Level) -> String {
+  case level {
+    Unlimited -> "full"
+    ReversibleOnly -> "reversible"
+    ReadOnly -> "read"
+  }
+}
+
+pub type UnknownLevel {
+  UnknownLevel
+}
+
+pub fn level(word: String) -> Result(Level, UnknownLevel) {
+  case word {
+    "full" -> Ok(Unlimited)
+    "reversible" -> Ok(ReversibleOnly)
+    "read" -> Ok(ReadOnly)
+    _ -> Error(UnknownLevel)
+  }
 }
 
 pub type ConversationMode {
@@ -292,6 +332,18 @@ pub fn value(resolved: Resolved, aspect: Aspect) -> Value {
   case list.find(resolved.aspects, fn(one) { one.aspect == aspect }) {
     Ok(one) -> one.value
     Error(Nil) -> AskMe
+  }
+}
+
+/// The limit under which these settings were resolved.
+pub fn held_to(resolved: Resolved) -> Level {
+  let holds = fn(aspect) {
+    list.any(resolved.aspects, fn(one) { one.aspect == aspect && one.locked })
+  }
+  case holds(Undo), holds(Final) {
+    True, _ -> ReadOnly
+    False, True -> ReversibleOnly
+    False, False -> Unlimited
   }
 }
 

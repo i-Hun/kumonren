@@ -5,7 +5,7 @@ import approval_rules
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import mcp_hub
-import person_autonomy.{type Aspect}
+import person_autonomy.{type Aspect, type Level}
 import pog
 
 /// How much an agent does without asking.
@@ -48,6 +48,23 @@ pub fn text(autonomy: Autonomy) -> String {
     Full -> "full"
     Reversible -> "reversible"
     Read -> "read"
+  }
+}
+
+/// The level as a limit for the choices of a person.
+pub fn ceiling(autonomy: Autonomy) -> Level {
+  case autonomy {
+    Full -> person_autonomy.Unlimited
+    Reversible -> person_autonomy.ReversibleOnly
+    Read -> person_autonomy.ReadOnly
+  }
+}
+
+pub fn of_ceiling(level: Level) -> Autonomy {
+  case level {
+    person_autonomy.Unlimited -> Full
+    person_autonomy.ReversibleOnly -> Reversible
+    person_autonomy.ReadOnly -> Read
   }
 }
 

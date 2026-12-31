@@ -26,6 +26,7 @@ These guides describe the code in this checkout. Published releases may behave d
 - [Use it](person.md): chat, approvals, files, skills, memory and boards.
 - [Ask an advisor](advisor.md): opt in to a second opinion during a personal chat turn.
 - [Who checks the result](result-check.md): choose how your agent's card is checked.
+- [Limit the agents of a team or a card](agent-limits.md): what waits for a person, whatever the agent may decide.
 - [Plugins](plugins.md): add tools, local MCP servers and hooks to your sandbox.
 - [Skill curator](skill-curator.md): skills that the agent writes and keeps small.
 - [Team wiki sources](wiki-sources.md): connect a tracker, documents or a repository, and check authored pages.

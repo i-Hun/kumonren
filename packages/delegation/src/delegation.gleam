@@ -374,16 +374,11 @@ pub fn close(
 
 /// The task and the conversation of every part that the turns of these
 /// conversations made.
-pub fn parts_of(
-  database: pog.Connection,
-  session_ids: List(String),
-) -> Result(List(#(String, String)), storage.Failure) {
-  sql.parts_of_leads(database, session_ids)
-  |> result.map(fn(found) {
-    list.map(found.rows, fn(row) { #(row.task_id, row.session_id) })
-  })
-  |> result.map_error(storage.failure)
-}
+pub const parts_of = postgres.parts_of
+
+/// The conversations that led to each of these parts, given by its task or its
+/// conversation. What is no part is left out.
+pub const leads = postgres.leads
 
 /// A saved part names its executor before a card or a session choice exists.
 pub const bound_parts = postgres.bound_parts
