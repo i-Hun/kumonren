@@ -78,6 +78,52 @@ returning room_id;
   |> pog.execute(db)
 }
 
+/// The chat accepted the message that shows the card: it may be answered.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn card_shown(
+  db: pog.Connection,
+  session_id: String,
+  turn_id: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- The chat accepted the message that shows the card: it may be answered.
+update mattermost.pending_card set shown_at = clock_timestamp()
+where session_id = $1 and turn_id = $2 and sending;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(session_id))
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// The chat surely did not take the message: it is sent again later.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn card_unsent(
+  db: pog.Connection,
+  session_id: String,
+  turn_id: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- The chat surely did not take the message: it is sent again later.
+update mattermost.pending_card set sending = false
+where session_id = $1 and turn_id = $2 and shown_at is null;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(session_id))
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `disallow` query
 /// defined in `./src/mattermost/rooms/sql/disallow.sql`.
 ///
@@ -104,12 +150,112 @@ pub fn disallow(
 
   "-- A channel is read no more.
 update mattermost.room
-set allowed_since_ms = null, team_id = null
+set allowed_since_ms = null, team_id = null, files = false, approval = false
 where room_id = $1 and present
 returning room_id;
 "
   |> pog.query
   |> pog.parameter(pog.text(room_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// The card of a conversation waits no more.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn drop_card(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- The card of a conversation waits no more.
+delete from mattermost.pending_card where session_id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A turn that did not succeed offers no card.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn drop_turn_card(
+  db: pog.Connection,
+  session_id: String,
+  arg_2: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- A turn that did not succeed offers no card.
+delete from mattermost.pending_card where session_id = $1 and turn_id = $2;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(session_id))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `find_card` query
+/// defined in `./src/mattermost/rooms/sql/find_card.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type FindCardRow {
+  FindCardRow(
+    turn_id: String,
+    team_id: String,
+    title: String,
+    description: String,
+    shown_ms: Int,
+    expired: Bool,
+  )
+}
+
+/// The card that waits in a conversation. It waits for one hour. `shown_ms` is
+/// -1 while the chat has not accepted the message that shows it.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn find_card(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(FindCardRow), pog.QueryError) {
+  let decoder = {
+    use turn_id <- decode.field(0, decode.string)
+    use team_id <- decode.field(1, decode.string)
+    use title <- decode.field(2, decode.string)
+    use description <- decode.field(3, decode.string)
+    use shown_ms <- decode.field(4, decode.int)
+    use expired <- decode.field(5, decode.bool)
+    decode.success(FindCardRow(
+      turn_id:,
+      team_id:,
+      title:,
+      description:,
+      shown_ms:,
+      expired:,
+    ))
+  }
+
+  "-- The card that waits in a conversation. It waits for one hour. `shown_ms` is
+-- -1 while the chat has not accepted the message that shows it.
+select turn_id, team_id, title, description,
+  coalesce((extract(epoch from shown_at) * 1000)::bigint, -1) as shown_ms,
+  made_at < statement_timestamp() - interval '1 hour' as expired
+from mattermost.pending_card
+where session_id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -179,13 +325,52 @@ pub fn gone(
 
   "-- The bot is not a member of any other channel of this chat. Losing one forgets the yes.
 update mattermost.room
-set present = false, allowed_since_ms = null, team_id = null
+set present = false, allowed_since_ms = null, team_id = null, files = false,
+  approval = false
 where surface = $2 and present and not (room_id = any($1::text[]))
 returning room_id;
 "
   |> pog.query
   |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))
   |> pog.parameter(pog.text(surface))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `intend_card` query
+/// defined in `./src/mattermost/rooms/sql/intend_card.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type IntendCardRow {
+  IntendCardRow(title: String, description: String)
+}
+
+/// The message that shows the card of this turn is about to be sent, once.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn intend_card(
+  db: pog.Connection,
+  session_id: String,
+  turn_id: String,
+) -> Result(pog.Returned(IntendCardRow), pog.QueryError) {
+  let decoder = {
+    use title <- decode.field(0, decode.string)
+    use description <- decode.field(1, decode.string)
+    decode.success(IntendCardRow(title:, description:))
+  }
+
+  "-- The message that shows the card of this turn is about to be sent, once.
+update mattermost.pending_card set sending = true
+where session_id = $1 and turn_id = $2 and not sending
+returning title, description;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(session_id))
+  |> pog.parameter(pog.text(turn_id))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -216,7 +401,8 @@ pub fn leave(
 
   "-- Losing this membership forgets the yes, without changing other rooms.
 update mattermost.room
-set present = false, allowed_since_ms = null, team_id = null
+set present = false, allowed_since_ms = null, team_id = null, files = false,
+  approval = false
 where room_id = $1 and present
 returning room_id;
 "
@@ -240,6 +426,8 @@ pub type ListRoomsRow {
     allowed: Bool,
     team_id: Option(String),
     surface: String,
+    files: Bool,
+    approval: Bool,
   )
 }
 
@@ -258,6 +446,8 @@ pub fn list_rooms(
     use allowed <- decode.field(3, decode.bool)
     use team_id <- decode.field(4, decode.optional(decode.string))
     use surface <- decode.field(5, decode.string)
+    use files <- decode.field(6, decode.bool)
+    use approval <- decode.field(7, decode.bool)
     decode.success(ListRoomsRow(
       room_id:,
       name:,
@@ -265,12 +455,14 @@ pub fn list_rooms(
       allowed:,
       team_id:,
       surface:,
+      files:,
+      approval:,
     ))
   }
 
   "-- The channels that the bot is in.
 select room_id, name, private, allowed_since_ms is not null as allowed, team_id,
-  surface
+  surface, files, approval
 from mattermost.room
 where present
 order by name, room_id;
@@ -318,7 +510,7 @@ select only_row from mattermost.sharing where only_row for share;
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type OpenRoomRow {
-  OpenRoomRow(since_ms: Int, team_id: String)
+  OpenRoomRow(since_ms: Int, team_id: String, files: Bool, approval: Bool)
 }
 
 /// A channel that may be read now: shared chats are on and it is allowed.
@@ -334,14 +526,18 @@ pub fn open_room(
   let decoder = {
     use since_ms <- decode.field(0, decode.int)
     use team_id <- decode.field(1, decode.string)
-    decode.success(OpenRoomRow(since_ms:, team_id:))
+    use files <- decode.field(2, decode.bool)
+    use approval <- decode.field(3, decode.bool)
+    decode.success(OpenRoomRow(since_ms:, team_id:, files:, approval:))
   }
 
   "-- A channel that may be read now: shared chats are on and it is allowed.
 -- Nothing written before both is answered.
 select
   greatest(s.enabled_since_ms, r.allowed_since_ms) as since_ms,
-  coalesce(r.team_id, '') as team_id
+  coalesce(r.team_id, '') as team_id,
+  r.files,
+  r.approval
 from mattermost.room r
 cross join mattermost.sharing s
 where r.room_id = $1
@@ -351,6 +547,87 @@ where r.room_id = $1
 "
   |> pog.query
   |> pog.parameter(pog.text(r_oom_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `propose_card` query
+/// defined in `./src/mattermost/rooms/sql/propose_card.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type ProposeCardRow {
+  ProposeCardRow(session_id: String)
+}
+
+/// Keeps the card of a conversation, only while its channel still asks for a yes.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn propose_card(
+  db: pog.Connection,
+  arg_1: String,
+  r_oom_id: String,
+  arg_3: String,
+  arg_4: String,
+  arg_5: String,
+  arg_6: String,
+) -> Result(pog.Returned(ProposeCardRow), pog.QueryError) {
+  let decoder = {
+    use session_id <- decode.field(0, decode.string)
+    decode.success(ProposeCardRow(session_id:))
+  }
+
+  "-- Keeps the card of a conversation, only while its channel still asks for a yes.
+insert into mattermost.pending_card (
+  session_id, room_id, turn_id, team_id, title, description
+)
+select $1, r.room_id, $3, $4, $5, $6
+from mattermost.room r
+cross join mattermost.sharing s
+where r.room_id = $2
+  and r.present
+  and r.allowed_since_ms is not null
+  and r.approval
+  and s.enabled_since_ms is not null
+on conflict (session_id) do update set
+  room_id = excluded.room_id, turn_id = excluded.turn_id,
+  team_id = excluded.team_id, title = excluded.title,
+  description = excluded.description, made_at = excluded.made_at,
+  sending = false, shown_at = null
+returning session_id;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(r_oom_id))
+  |> pog.parameter(pog.text(arg_3))
+  |> pog.parameter(pog.text(arg_4))
+  |> pog.parameter(pog.text(arg_5))
+  |> pog.parameter(pog.text(arg_6))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// No card waits in a channel that is read no more.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn purge_cards(
+  db: pog.Connection,
+  arg_1: Bool,
+  arg_2: List(String),
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- No card waits in a channel that is read no more.
+delete from mattermost.pending_card where $1 or room_id = any($2::text[]);
+"
+  |> pog.query
+  |> pog.parameter(pog.bool(arg_1))
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_2))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -439,6 +716,86 @@ where room.surface = excluded.surface;
   |> pog.parameter(pog.text(arg_2))
   |> pog.parameter(pog.bool(arg_3))
   |> pog.parameter(pog.text(arg_4))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `set_approval` query
+/// defined in `./src/mattermost/rooms/sql/set_approval.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type SetApprovalRow {
+  SetApprovalRow(room_id: String)
+}
+
+/// Whether a card waits for a yes in an allowed channel. Off voids what waits.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn set_approval(
+  db: pog.Connection,
+  room_id: String,
+  approval: Bool,
+) -> Result(pog.Returned(SetApprovalRow), pog.QueryError) {
+  let decoder = {
+    use room_id <- decode.field(0, decode.string)
+    decode.success(SetApprovalRow(room_id:))
+  }
+
+  "-- Whether a card waits for a yes in an allowed channel. Off voids what waits.
+with changed as (
+  update mattermost.room set approval = $2
+  where room_id = $1 and present and allowed_since_ms is not null
+  returning room_id
+), voided as (
+  delete from mattermost.pending_card
+  where not $2 and room_id in (select room_id from changed)
+)
+select room_id from changed;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(room_id))
+  |> pog.parameter(pog.bool(approval))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `set_files` query
+/// defined in `./src/mattermost/rooms/sql/set_files.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type SetFilesRow {
+  SetFilesRow(room_id: String)
+}
+
+/// Whether the model reads the files of a mention in an allowed channel.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn set_files(
+  db: pog.Connection,
+  room_id: String,
+  files: Bool,
+) -> Result(pog.Returned(SetFilesRow), pog.QueryError) {
+  let decoder = {
+    use room_id <- decode.field(0, decode.string)
+    decode.success(SetFilesRow(room_id:))
+  }
+
+  "-- Whether the model reads the files of a mention in an allowed channel.
+update mattermost.room set files = $2
+where room_id = $1 and present and allowed_since_ms is not null
+returning room_id;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(room_id))
+  |> pog.parameter(pog.bool(files))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
