@@ -1,0 +1,16 @@
+# Upgrade a Compose team install
+
+A [team install](team-setup.md) runs under its own project name with its own files. The commands of [the operator guide](operator.md#upgrade) select another project and find nothing to stop, so use these after backup and `git pull`, with your project name and output directory:
+
+```sh
+team() {
+  docker compose --project-name my-team --project-directory deploy/compose \
+    --env-file "$HOME/kumonren-team/compose.env" \
+    -f deploy/compose/compose.yaml -f deploy/compose/team.yaml "$@"
+}
+team stop hub
+team ps   # must show no hub
+deploy/compose/team-up.sh my-team "$HOME/kumonren-team"
+```
+
+`ps` also lists PostgreSQL and other services. Start the new version only once no hub is among them: a hub that still runs changes chat records while the new one migrates them. In a release bundle, use its own paths and `team-up.sh`.

@@ -20,7 +20,7 @@ Settings: [values.yaml](../../deploy/helm/kumonren/values.yaml). Secrets: also [
 
 ## Sign-in
 
-Without company sign-in, `KUMONREN_TOKEN` grants access as the local user. For company sign-in, register a confidential OIDC client with redirect URI `https://HOST/auth/callback`, apply these settings, and sign in first as the designated administrator.
+Without company sign-in, `KUMONREN_TOKEN` grants access as the local user. For it, register a confidential OIDC client with redirect URI `https://HOST/auth/callback`, apply these settings, and sign in first as the designated administrator.
 
 | `.env` | Chart | |
 |---|---|---|
@@ -34,7 +34,7 @@ Without company sign-in, `KUMONREN_TOKEN` grants access as the local user. For c
 
 Keycloak, Entra ID, Okta, Google, GitLab, Dex and AD or SAML bridges work.
 
-[Install an optional interface language pack](interface-language-pack.md).
+[Interface language packs](interface-language-pack.md).
 
 ## People and teams
 
@@ -149,7 +149,7 @@ Rehearse [backup and restore](../BACKUP.md) before launch. Save `.env` or `kumon
 **Before 0118 or 0169**, stop every hub first: old ones bypass new limits and still change chat records. `helm rollback` undoes no migration: restore. A number link with no messages, or those of two chats, becomes `unknown`: link again.
 
 1. [Back up](../BACKUP.md#make-one), then `git pull`.
-2. Compose: `docker compose --project-directory deploy/compose stop hub` (HA: `stop hub hub-a hub-b`), check `ps` shows none, then `./deploy/compose/up.sh`.
+2. Compose ([team installs](team-upgrade.md)): `docker compose --project-directory deploy/compose stop hub` (HA: `stop hub hub-a hub-b`), check `ps` shows no hub, then `./deploy/compose/up.sh`.
 3. Kubernetes: `kubectl -n kumonren scale deploy/kumonren-hub --replicas=0`, `kubectl -n kumonren wait --for=delete pod -l app.kubernetes.io/component=hub`, [build and push](install.md#in-kubernetes) a new `TAG`, update `kumonren.yaml`, repeat `helm template`, `helm upgrade`. Keep the Secret.
 
 Migration is automatic. From before configurable autonomy? Set `read` to keep approval questions.
