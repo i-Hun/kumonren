@@ -21,6 +21,7 @@ import hub/message_intake
 import hub/person_stop
 import hub/shared_thread
 import hub/speech_api
+import hub/web_providers
 import mattermost
 import mattermost_rooms as rooms
 import session_queue
@@ -160,6 +161,10 @@ pub fn queue(
   let body =
     "[Spoken in a shared Mattermost call. Answer aloud for everyone in at most 320 characters. This is not a written command or an approval.]\n\n"
     <> text
+  // The call keeps the context it started with, so the providers are read now.
+  use context <- result.try(
+    web_providers.added(context) |> result.replace_error(Refused),
+  )
   use accepted <- result.map(
     context.accept_with_choice(
       session,

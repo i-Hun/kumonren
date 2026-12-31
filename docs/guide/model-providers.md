@@ -35,6 +35,8 @@ modelGateway:
 
 **One computer in a cloud.** The machine's own role or identity is used. On AWS a container needs a hop limit of 2 for the metadata service.
 
+**Keys in the gateway win over a role.** With `AZURE_API_KEY` or `AWS_BEARER_TOKEN_BEDROCK` in the environment of the model gateway, LiteLLM sends that key for a provider that was added with a role. Do not set them there if roles should sign in.
+
 **A role in another AWS account.** Enter its ARN in the form. Its trust policy has to allow the identity of the gateway to call `sts:AssumeRole`.
 
 ## What to enter
@@ -52,5 +54,11 @@ modelGateway:
 | Only the model gateway can reach this provider | turn on the model gateway |
 | The hub has no secret that opens the key | restore the `KUMONREN_MCP_SECRET` of that time, or enter the key again |
 | the answer names another model | enter the exact name, with its date. The model gateway spares you this |
+
+## Who can reach the gateway
+
+Where the model gateway runs, whoever holds its key can name a provider and an address of their own, and the gateway then signs in with its own identity or keys and sends them there. Treat that key like the keys of the providers.
+
+## Logs
 
 The log of LiteLLM has the words of the provider. After a change of `KUMONREN_MCP_SECRET` run `server reseal`: it seals these keys again too.

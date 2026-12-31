@@ -270,8 +270,14 @@ fn check(
     use found <- result.try(
       built(context, stored, Some(key)) |> result.map_error(NotServed),
     )
-    use model <- result.map(
+    use model <- result.try(
       list.first(found) |> result.replace_error(Invalid("models")),
+    )
+    // Recorded before the request leaves for the address that was typed.
+    use Nil <- result.map(
+      noted(person, "model.provider.checked", stored)
+      |> audit.record_action(context.database, _)
+      |> result.map_error(Store),
     )
     model_probe.ask(
       model.provider,
@@ -308,6 +314,7 @@ fn candidate(
   use <- bool.guard(!model_providers.is_name(name), Error(Invalid("name")))
   use <- bool.guard(
     names == []
+      || list.contains(names, "")
       || list.length(names) > models_limit
       || list.unique(names) != names,
     Error(Invalid("models")),

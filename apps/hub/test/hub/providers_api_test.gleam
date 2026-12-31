@@ -71,6 +71,13 @@ fn get(world: World, path: String) -> String {
   body
 }
 
+/// The revision in the answer to a change that was stored.
+fn revision(answer: #(Int, String)) -> Int {
+  let assert #(200, body) = answer
+  let assert Ok(found) = json.parse(body, decode.at(["revision"], decode.int))
+  found
+}
+
 fn invalid(field: String) -> #(Int, String) {
   #(422, "{\"error\":\"invalid\",\"field\":\"" <> field <> "\"}")
 }
@@ -81,7 +88,7 @@ pub fn people_use_a_model_that_was_added_in_the_web_test() -> Nil {
   let address = fixture.serve(asked)
   let model = world.name <> "/m-web"
   let before = log.mark(world.database)
-  assert put(world, fixture.openai(address, [])) == #(200, "{\"revision\":1}")
+  let _ = revision(put(world, fixture.openai(address, [])))
 
   // The list says how it stands and never the key.
   let shown = get(world, "/api/v1/model-providers")
@@ -168,7 +175,14 @@ pub fn a_provider_is_tested_before_it_is_saved_test() -> Nil {
     fixture.change(world.admin, Post, world.path <> "/check", body)
     |> support.send(world.context, _)
   }
+  let before = log.mark(world.database)
   assert check(fixture.openai(address, [])) == #(200, "{\"ok\":true}")
+  assert log.after(world.database, before)
+    |> log.targeting("model-provider/" <> world.name)
+    |> log.who
+    == [
+      #("model.provider.checked", audit.Person(world.id), None, audit.Done),
+    ]
   assert check(fixture.openai(address, [#("key", json.string("bad"))]))
     == #(200, "{\"ok\":false,\"category\":\"unauthorized\"}")
   assert model_providers.all(world.database)
@@ -176,8 +190,8 @@ pub fn a_provider_is_tested_before_it_is_saved_test() -> Nil {
     == None
 
   // A stored key is tested too, and goes nowhere else.
-  let assert #(200, _) = put(world, fixture.openai(address, []))
-  let kept = [#("key", json.null()), #("revision", json.int(1))]
+  let stored = revision(put(world, fixture.openai(address, [])))
+  let kept = [#("key", json.null()), #("revision", json.int(stored))]
   assert check(fixture.openai(address, kept)) == #(200, "{\"ok\":true}")
   let elsewhere = fixture.openai("http://other.invalid/v1", kept)
   assert check(elsewhere) == invalid("key")
@@ -195,7 +209,7 @@ fn named(
 pub fn two_administrators_do_not_overwrite_each_other_test() -> Nil {
   use world <- world(None)
   let address = "http://models.invalid/v1"
-  let assert #(200, _) = put(world, fixture.openai(address, []))
+  let first = revision(put(world, fixture.openai(address, [])))
   let changed = #(409, "{\"error\":\"provider_changed\"}")
   assert put(world, fixture.openai(address, [])) == changed
   let at = fn(revision) {
@@ -204,11 +218,20 @@ pub fn two_administrators_do_not_overwrite_each_other_test() -> Nil {
       #("revision", json.int(revision)),
     ])
   }
-  assert put(world, at(1)) == #(200, "{\"revision\":2}")
-  assert put(world, at(1)) == changed
+  let second = revision(put(world, at(first)))
+  assert put(world, at(first)) == changed
   let assert Some(stored) =
     model_providers.all(world.database) |> named(world.name)
   assert web_providers.key(world.context, stored) == Ok("sk-new")
+
+  // A form from before a removal does not overwrite who came after.
+  let gone =
+    api_session_support.ask(world.admin, Delete, world.path)
+    |> api_session_support.with_key(world.admin.form_key)
+  let assert #(204, _) = support.send(world.context, gone)
+  let third = revision(put(world, fixture.openai(address, [])))
+  assert third > second && second > first
+  assert put(world, at(second)) == changed
 }
 
 pub fn only_an_administrator_sees_and_changes_providers_test() -> Nil {
@@ -244,6 +267,7 @@ pub fn a_wrong_setting_is_named_test() -> Nil {
   refused([#("address", json.string(""))], "address")
   refused([#("role", json.string(""))], "sign_in")
   refused(models([]), "models")
+  refused(models([fixture.model_json("", fixture.model)]), "models")
   refused(with(#("input_price", 0)), "input_price")
   refused(with(#("context_tokens", 1000)), "context_tokens")
   refused(with(#("turn_limit_micro", 1)), "turn_limit_micro")
@@ -274,7 +298,7 @@ pub fn a_cloud_role_signs_in_through_the_model_gateway_test() -> Nil {
     body,
     "\"aws_role_name\":\"arn:aws:iam::123456789012:role/models\"",
   )
-  assert put(world, bedrock) == #(200, "{\"revision\":1}")
+  let _ = revision(put(world, bedrock))
 
   // Without the gateway the list says why the models are missing.
   let world = World(..world, context: fixture.hub(world.context, secret, None))
