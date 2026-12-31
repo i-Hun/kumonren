@@ -7,6 +7,7 @@ import api_keys
 import audit
 import browser
 import directory
+import gleam/bool
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -31,7 +32,8 @@ pub type Stop {
 
 /// In the transaction of the change to the copy, whose lock the caller holds.
 /// The answer is the person who was shut out, so that the caller can end once
-/// more, after the commit, what a sign-in under way may have kept.
+/// more, after the commit, what a sign-in under way may have kept. One who is
+/// only in none of the groups that may work here waits and loses nothing.
 pub fn follow(
   transaction: pog.Connection,
   scim: Scim,
@@ -46,10 +48,103 @@ pub fn follow(
         False ->
           shut_out(transaction, user, person)
           |> result.replace([person.person_id])
-        True -> let_in(transaction, scim, user, person) |> result.replace([])
+        True -> {
+          use named <- result.try(in_allowed_group(transaction, scim, user))
+          case named {
+            True -> let_in(transaction, scim, user, person)
+            False -> wait(transaction, scim, user, person)
+          }
+          |> result.replace([])
+        }
       }
     }
   }
+}
+
+fn in_allowed_group(
+  transaction: pog.Connection,
+  scim: Scim,
+  user: directory.User,
+) -> Result(Bool, Stop) {
+  case scim.allowed {
+    [] -> Ok(True)
+    allowed -> {
+      use names <- result.map(group_names(transaction, user))
+      list.any(names, list.contains(allowed, _))
+    }
+  }
+}
+
+/// Nothing of theirs goes, so that joining a group gives all of it back: the
+/// order in which a provider sends a person and their groups is not told. Roles
+/// follow the groups as for anybody.
+fn wait(
+  transaction: pog.Connection,
+  scim: Scim,
+  user: directory.User,
+  person: people.Expected,
+) -> Result(Nil, Stop) {
+  case person.admission {
+    people.ShutOut -> Ok(Nil)
+    people.Waits -> give_roles(transaction, scim, user, person.person_id)
+    people.LetIn -> {
+      use Nil <- result.try(set_aside(transaction, person.person_id))
+      give_roles(transaction, scim, user, person.person_id)
+    }
+  }
+}
+
+fn set_aside(
+  transaction: pog.Connection,
+  person_id: String,
+) -> Result(Nil, Stop) {
+  people.set_aside(
+    people.in_transaction(transaction),
+    person_id:,
+    by: audit.Installation,
+  )
+  |> result.map_error(People)
+}
+
+/// The provider vouches for somebody: with a list of groups, is the directory's
+/// last word about them still to be applied? One whom it does not hold waits.
+fn recheck(
+  transaction: pog.Connection,
+  scim: Scim,
+  subject: String,
+) -> Result(List(String), Stop) {
+  use <- bool.guard(scim.allowed == [], Ok([]))
+  use user <- result.try(
+    directory.signing_in(directory.postgres(transaction), subject:)
+    |> result.map_error(Copy),
+  )
+  case user {
+    Some(user) -> follow(transaction, scim, user)
+    None -> {
+      use person <- result.try(
+        people.find_id(
+          people.in_transaction(transaction),
+          issuer: scim.issuer,
+          subject:,
+        )
+        |> result.map_error(People),
+      )
+      case person {
+        Some(id) -> set_aside(transaction, id) |> result.replace([])
+        None -> Ok([])
+      }
+    }
+  }
+}
+
+/// In lower case, as the settings hold them.
+fn group_names(
+  transaction: pog.Connection,
+  user: directory.User,
+) -> Result(List(String), Stop) {
+  directory.group_names(directory.postgres(transaction), user.id)
+  |> result.map(list.map(_, fn(name) { string.lowercase(string.trim(name)) }))
+  |> result.map_error(Copy)
 }
 
 /// The directory means somebody else now: the roles that it gave go.
@@ -70,7 +165,7 @@ pub fn provider(
   company: Option(Company),
 ) -> Option(people.Provider) {
   case company, hub_company.scim(company) {
-    Some(company), Some(scim) if scim.claim != "sub" ->
+    Some(company), Some(scim) if scim.claim != "sub" || scim.allowed != [] ->
       Some(
         people.observed_provider(
           company.settings,
@@ -82,21 +177,24 @@ pub fn provider(
   }
 }
 
-/// The provider vouches for `subject`, whom the directory knows by `lookup`.
+/// The provider vouches for `subject`, whom the directory knows by `lookup`
+/// where the token says so.
 pub fn seen(
   database: pog.Connection,
   scim: Scim,
-  lookup: String,
+  lookup: Option(String),
   subject: String,
 ) -> Result(Nil, people.Unrecorded) {
   let done = {
     use transaction <- storage.transaction(database, on_failure: Database)
     let copy = directory.postgres(transaction)
     use Nil <- result.try(directory.lock(copy) |> result.map_error(Copy))
-    use learnt <- result.try(
-      directory.learn_subject(copy, lookup:, subject:)
-      |> result.map_error(Copy),
-    )
+    use learnt <- result.try(case lookup {
+      Some(lookup) ->
+        directory.learn_subject(copy, lookup:, subject:)
+        |> result.map_error(Copy)
+      None -> Ok(None)
+    })
     case learnt {
       Some(directory.Learnt(user:, before:)) -> {
         use Nil <- result.try(case before {
@@ -105,7 +203,7 @@ pub fn seen(
         })
         follow(transaction, scim, user)
       }
-      None -> Ok([])
+      None -> recheck(transaction, scim, subject)
     }
   }
   case done {
@@ -212,21 +310,24 @@ fn let_in(
   })
   case may {
     False -> Ok(Nil)
-    True -> {
-      use names <- result.try(
-        directory.group_names(directory.postgres(transaction), user.id)
-        |> result.map_error(Copy),
-      )
-      let names = list.map(names, string.lowercase)
-      let grants =
-        list.filter_map(scim.groups, fn(group) {
-          case list.contains(names, group.0) {
-            True -> Ok(group.1)
-            False -> Error(Nil)
-          }
-        })
-      rights.follow_directory_in(transaction, id, rights.Wants(grants))
-      |> result.map_error(Rights)
-    }
+    True -> give_roles(transaction, scim, user, id)
   }
+}
+
+fn give_roles(
+  transaction: pog.Connection,
+  scim: Scim,
+  user: directory.User,
+  person_id: String,
+) -> Result(Nil, Stop) {
+  use names <- result.try(group_names(transaction, user))
+  let grants =
+    list.filter_map(scim.groups, fn(group) {
+      case list.contains(names, group.0) {
+        True -> Ok(group.1)
+        False -> Error(Nil)
+      }
+    })
+  rights.follow_directory_in(transaction, person_id, rights.Wants(grants))
+  |> result.map_error(Rights)
 }

@@ -72,6 +72,26 @@ pub fn by_lookup(
   }
 }
 
+pub fn by_subject(
+  transaction: Connection,
+  subject: String,
+) -> Result(Option(User), Failure) {
+  use found <- result.map(sql.find_by_subject(transaction, subject) |> query)
+  case found.rows {
+    [row, ..] ->
+      Some(domain.User(
+        id: row.id,
+        user_name: row.user_name,
+        external_id: present(row.external_id),
+        subject: present(row.subject),
+        name: row.name,
+        active: row.active,
+        shut: row.shut,
+      ))
+    [] -> None
+  }
+}
+
 pub fn save_user(
   transaction: Connection,
   user: User,

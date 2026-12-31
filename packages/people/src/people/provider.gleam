@@ -47,7 +47,7 @@ pub fn provider(
   required_claim required_claim: Option(#(String, String)),
   grant_secret grant_secret: String,
   claim claim: String,
-  seen seen: fn(String, String) -> Result(Nil, error),
+  seen seen: fn(Option(String), String) -> Result(Nil, error),
 ) -> ports.Provider {
   let client =
     ffi.oidc_client(
@@ -74,10 +74,7 @@ pub fn provider(
   let said = fn(claims, subject, verified_email, refresh_token) {
     use Nil <- result.try(admitted(claims, required_claim))
     // Before the person is written: what is learnt here may shut them out.
-    let recorded = case directory_key(claims, claim, subject) {
-      Some(value) -> seen(value, subject)
-      None -> Ok(Nil)
-    }
+    let recorded = seen(directory_key(claims, claim, subject), subject)
     use Nil <- result.map(
       recorded |> result.replace_error(ports.Unanswered("sign-in not recorded")),
     )
