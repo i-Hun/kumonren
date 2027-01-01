@@ -82,7 +82,7 @@ fn refused(refusal: model_media.Refusal) -> Response {
     model_media.InvalidRequest -> reply.problem("invalid_text", 422)
     model_media.LimitReached -> reply.problem("limit_reached", 409)
     model_media.TryAgain -> reply.problem("try_again", 503)
-    model_media.NoAnswer(code:) -> {
+    model_media.Unbilled(code:) | model_media.NoAnswer(code:) -> {
       wisp.log_warning("no speech: " <> code)
       reply.problem("speech_failed", 502)
     }

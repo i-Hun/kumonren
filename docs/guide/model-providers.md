@@ -43,6 +43,7 @@ modelGateway:
 
 - **Model** is the name that the provider uses: for Bedrock the model or inference profile ID, for Azure the name of the deployment.
 - **Prices** are what your contract says. Spend and limits are counted with them.
+- **A gateway of your own** must not repeat requests itself (in LiteLLM, `num_retries: 0`). The hub returns the money of a refused request, and a refused repeat would hide an earlier attempt that was billed.
 - **Tokens of an image**: without it the model gets no images.
 - **Prompt cache**: for Claude models mark it and enter both cache prices.
 

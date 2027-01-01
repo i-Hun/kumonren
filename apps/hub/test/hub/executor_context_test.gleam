@@ -329,9 +329,7 @@ pub fn large_replies_leave_room_for_the_last_steering_and_completed_actions_test
   assert !string.contains(view.text, "private details")
 }
 
-pub fn unknown_paid_requests_are_not_retried_test() -> Nil {
-  use db <- support.with_database
-  let turn = support.fresh("attempt")
+fn sent(db: pog.Connection, turn: String) -> #(usage.Store, String) {
   let account = support.fresh("owner")
   let id = turn <> "/model-1"
   let meter = usage.postgres(db)
@@ -355,6 +353,22 @@ pub fn unknown_paid_requests_are_not_retried_test() -> Nil {
   assert !uncertain(db, turn)
   let assert Ok(Nil) = usage.mark_sent(meter, request_id: id)
   assert uncertain(db, turn)
+  #(meter, id)
+}
+
+pub fn a_request_refused_for_free_does_not_block_resume_test() -> Nil {
+  use db <- support.with_database
+  let turn = support.fresh("attempt")
+  let #(meter, id) = sent(db, turn)
+  let assert Ok(usage.Done) =
+    usage.refund(meter, request_id: id, code: "http_429")
+  assert !uncertain(db, turn)
+}
+
+pub fn unknown_paid_requests_are_not_retried_test() -> Nil {
+  use db <- support.with_database
+  let turn = support.fresh("attempt")
+  let #(meter, id) = sent(db, turn)
   let assert Ok(usage.Done) =
     usage.settle(
       meter,

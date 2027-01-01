@@ -70,9 +70,23 @@ pub fn refused(
         <> ". A new call is paid again",
       )
     model_media.TryAgain -> reply.problem("try_again", 503)
+    model_media.NotPaid("already_released") ->
+      send_reply.done(
+        "not done: this call was tried before, cost nothing and brought no "
+        <> noun
+        <> ". Make a new call to try again",
+      )
     model_media.NotPaid(detail:) -> {
       wisp.log_warning(noun <> " not paid: " <> detail)
       send_reply.done("not done: this turn may not use " <> tool)
+    }
+    model_media.Unbilled(code:) -> {
+      wisp.log_warning(noun <> " refused: " <> code)
+      send_reply.done(
+        "not done: the server did not take the request ("
+        <> code
+        <> "); nothing was charged",
+      )
     }
     model_media.NoAnswer(code:) -> {
       wisp.log_warning("no " <> noun <> ": " <> code)

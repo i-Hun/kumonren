@@ -20,6 +20,7 @@ type Step {
   Reserved(maximum_micro: Int)
   Sent
   Settled(characters: Int, cost_micro: Int)
+  Refunded(code: String)
 }
 
 fn meter(
@@ -39,6 +40,7 @@ fn meter(
       process.send(steps, Settled(used.input_tokens, used.cost_micro))
       Ok(Nil)
     },
+    refund: fn(_, code) { process.send(steps, Refunded(code)) },
     sent_age_ms: fn(_) { Ok(0) },
   )
 }
@@ -111,6 +113,14 @@ pub fn without_sound_the_price_stays_held_test() -> Nil {
   assert speak(paying, fake(lost), "a")
     == Error(model_media.NoAnswer("timeout"))
   assert made(steps) == [Reserved(15), Sent, Reserved(15), Sent]
+}
+
+pub fn a_refused_text_costs_nothing_test() -> Nil {
+  let steps = process.new_subject()
+  let refused = Error(models.Interrupted(models.NotConnected))
+  assert speak(meter(steps, Ok(Nil)), fake(refused), "a")
+    == Error(model_media.Unbilled("connect"))
+  assert made(steps) == [Reserved(15), Sent, Refunded("connect")]
 }
 
 pub fn the_adapter_asks_for_mp3_test() -> Nil {

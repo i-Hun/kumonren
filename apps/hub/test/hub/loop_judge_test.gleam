@@ -1,9 +1,11 @@
 //// The side request must be replayed across hubs, not sent once per scheduler.
 
+import gleam/bool
 import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/json
 import gleam/option.{None, Some}
+import gleam/result
 import gleam/string
 import hub/context.{type Context, Context}
 import hub/loop_judge
@@ -218,18 +220,120 @@ pub fn another_hub_waits_for_the_latest_send_of_the_series_test() -> Nil {
   let assert Ok(resume) = process.receive(waiting, within: 5000)
   aged(context, first, 3600)
   assert judge(hub, session, tick.id) == loop_judge.Pending
-  // Also between the reservation of a repeat and its send.
-  let assert Ok(_) =
-    pog.query(
-      "update usage.reservation set state = 'reserved', sent_at = null
-       where request_id = $1",
-    )
-    |> pog.parameter(pog.text(first <> "/2"))
-    |> pog.execute(context.database)
-  assert judge(hub, session, tick.id) == loop_judge.Pending
   process.send(resume, Nil)
   let assert Ok(_) = process.receive(outcome, within: 5000)
   Nil
+}
+
+/// A hub whose pause after each refusal lasts until the test ends it.
+fn pausing(
+  context: Context,
+  session: String,
+  turn_id: String,
+  send: fn(models.Request) -> Result(models.Answer, models.Interrupted),
+) -> #(
+  process.Subject(process.Subject(Nil)),
+  process.Subject(loop_judge.Judgement),
+) {
+  let paused = process.new_subject()
+  let outcome = process.new_subject()
+  process.spawn_unlinked(fn() {
+    let refused = process.new_subject()
+    let provider =
+      models.provider(fn(request) {
+        use refusal <- result.map_error(send(request))
+        process.send(refused, Nil)
+        refusal
+      })
+    let go_on = fn() {
+      use <- bool.guard(process.receive(refused, within: 0) != Ok(Nil), True)
+      let resume = process.new_subject()
+      process.send(paused, resume)
+      process.receive(resume, within: 5000) == Ok(Nil)
+    }
+    let hub = Context(..context, provider: Some(provider))
+    loop_judge.ask(hub, session, turn_id, "Delivered", "Delivered", go_on)
+    |> process.send(outcome, _)
+  })
+  #(paused, outcome)
+}
+
+pub fn another_hub_may_send_the_repeat_and_the_first_one_replays_it_test() -> Nil {
+  use context, session, tick <- with_tick
+  let first = "loop-judge-" <> tick.id
+  let sends = process.new_subject()
+  let send = fn(request: models.Request) {
+    process.send(sends, request.request_id)
+    case request.request_id == first {
+      True -> Error(models.Interrupted(limited))
+      False -> Ok(stop(request.route))
+    }
+  }
+  let hub = quick(Context(..context, provider: Some(models.provider(send))))
+  let #(paused, outcome) = pausing(hub, session, tick.id, send)
+  let assert Ok(resume) = process.receive(paused, within: 5000)
+  assert judge(hub, session, tick.id) == loop_judge.Stop
+  process.send(resume, Nil)
+  assert process.receive(outcome, within: 5000) == Ok(loop_judge.Pending)
+  assert judge(hub, session, tick.id) == loop_judge.Stop
+  assert process.receive(sends, within: 0) == Ok(first)
+  assert process.receive(sends, within: 0) == Ok(first <> "/2")
+  assert process.receive(sends, within: 0) == Error(Nil)
+}
+
+/// The first send stays held after an internal error, so another hub waits. The
+/// money of the second one is back while its sender pauses.
+pub fn a_refund_is_not_taken_for_a_lost_answer_test() -> Nil {
+  use context, session, tick <- with_tick
+  let first = "loop-judge-" <> tick.id
+  let second = first <> "/2"
+  let send = fn(request: models.Request) {
+    case request.request_id {
+      id if id == first ->
+        Error(models.Interrupted(models.Refused(500, models.NotAsked)))
+      id if id == second -> Error(models.Interrupted(limited))
+      _ -> Ok(stop(request.route))
+    }
+  }
+  let hub = quick(Context(..context, provider: Some(models.provider(send))))
+  let #(paused, outcome) = pausing(hub, session, tick.id, send)
+  let assert Ok(resume) = process.receive(paused, within: 5000)
+  process.send(resume, Nil)
+  let assert Ok(resume) = process.receive(paused, within: 5000)
+  let assert Ok([sent]) = usage.series_reservations(context.database, [second])
+  assert sent.state == "released"
+  assert judge(hub, session, tick.id) == loop_judge.Pending
+  process.send(resume, Nil)
+  assert process.receive(outcome, within: 5000) == Ok(loop_judge.Stop)
+  assert judge(hub, session, tick.id) == loop_judge.Stop
+}
+
+/// A hub that stopped in the pause leaves no next send to wait for.
+pub fn a_refund_without_a_next_send_is_waited_for_only_so_long_test() -> Nil {
+  use context, session, tick <- with_tick
+  let first = "loop-judge-" <> tick.id
+  let second = first <> "/2"
+  let provider =
+    models.provider(fn(request) {
+      let status = case request.request_id == first {
+        True -> 500
+        False -> 429
+      }
+      // A wait that nobody sits out ends the series.
+      let wait = case status {
+        500 -> models.NotAsked
+        _ -> models.AskedMs(3_600_000)
+      }
+      Error(models.Interrupted(models.Refused(status, wait)))
+    })
+  let hub = quick(Context(..context, provider: Some(provider)))
+  assert judge(hub, session, tick.id)
+    == loop_judge.Failed("judge_provider_failed")
+  assert judge(hub, session, tick.id) == loop_judge.Pending
+  aged(context, first, 3600)
+  aged(context, second, 3600)
+  assert judge(hub, session, tick.id)
+    == loop_judge.Failed("judge_outcome_unknown")
 }
 
 /// The sender may still sit out the pause that the refusal asked for.

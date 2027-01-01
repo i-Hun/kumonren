@@ -20688,7 +20688,7 @@ export interface components {
             kind: "model_call";
             model: string;
             /** @enum {string} */
-            outcome: "answered" | "not_yet" | "unknown" | "not_sent";
+            outcome: "answered" | "not_yet" | "unknown" | "not_sent" | "refused";
             /** @description Whether it was asked in place of the model of the turn: the spare, or another model of a chain. */
             spare: boolean;
         } | {

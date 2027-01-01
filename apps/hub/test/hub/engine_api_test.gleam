@@ -404,13 +404,15 @@ pub fn only_a_proven_failure_says_the_model_is_unavailable_test() -> Nil {
     )
     == expected
   assert support.count(sent) == sends
-  // Either way the price is not known and the maximum stays counted.
+  // The proof of a refusal also gives the money back. Without one the price is
+  // not known and the maximum stays counted.
   let assert #(200, body) = support.read(context, session)
-  assert !string.contains(body, "\"held_micro\":0")
+  assert string.contains(body, "\"held_micro\":0")
+    == { expected == unavailable }
 }
 
 /// A temporary refusal is sent once more under the next request id. The first
-/// attempt keeps its maximum counted and the second is charged at its price.
+/// attempt costs nothing and the second is charged at its price.
 pub fn a_temporary_refusal_is_sent_once_more_test() -> Nil {
   let first = process.new_subject()
   process.send(first, Nil)
@@ -452,7 +454,7 @@ pub fn a_temporary_refusal_is_sent_once_more_test() -> Nil {
     == #(200, "{\"output\":\"synthetic output\",\"charged_micro\":120}")
   assert support.count(sends) == 2
   let assert #(200, body) = support.read(context, session)
-  assert string.contains(body, "\"settled_micro\":120,\"held_micro\":3039")
+  assert string.contains(body, "\"settled_micro\":120,\"held_micro\":0")
 }
 
 pub fn a_false_citation_leaves_the_turn_running_test() -> Nil {

@@ -1,7 +1,8 @@
 //// The tool `schedule` of a turn: the agent of a person lists, makes and
-//// removes their triggers that start at a time. Creation always waits for a
-//// person's yes; removal follows the current autonomy settings. Events are
-//// not made here: their secret would stay in the conversation.
+//// removes their triggers that start at a time. A change waits for a yes where
+//// the level of the installation or the person asks, and in Limited mode where
+//// something from outside reached the conversation. Events are not made here:
+//// their secret would stay in the conversation.
 
 import api_keys
 import audit
@@ -209,7 +210,7 @@ fn create_checked(
     Error(triggers.NotStored(failure)) ->
       answer(context, Error(NotStored(failure)))
     Ok(Nil) ->
-      with_approval(context, call, fn(db) {
+      changed(context, person, call, fn(db) {
         let id = schedule_text.id(call.grant.turn_id, call.id)
         created(person, id, create(db, id))
       })

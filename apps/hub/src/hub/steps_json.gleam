@@ -194,6 +194,7 @@ fn model_call(outcome: steps.ModelOutcome) -> List(#(String, Json)) {
     steps.NoAnswerYet(asked:) -> #(asked, "not_yet")
     steps.AnswerUnknown(asked:) -> #(asked, "unknown")
     steps.NotSent(asked:) -> #(asked, "not_sent")
+    steps.Refused(asked:) -> #(asked, "refused")
   }
   [
     #("kind", json.string("model_call")),

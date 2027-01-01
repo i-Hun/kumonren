@@ -85,7 +85,7 @@ Estimated cost divides settled charges for accepted tasks by their count, includ
 
 ## Schedules and events
 
-**Schedules and events** (`/app/schedules`) runs your agent with your rights and limits: once, by cron in a time zone, or on an event. Results can go to chat. View past runs, pause or remove schedules, see event addresses and secrets once. In a personal conversation, ask your agent to list, cancel, or start loops with run and spending limits, intervals and a stop condition. The page shows why a loop ended and drops finished schedules after 30 days.
+**Schedules and events** (`/app/schedules`) runs your agent with your rights and limits: once, by cron in a time zone, or on an event. Results can go to chat. View past runs, pause or remove schedules, see event addresses and secrets once. In a personal conversation, ask your agent to list, cancel, or start loops with run and spending limits, intervals and a stop condition. **Autonomy** decides whether it asks. The page shows why a loop ended and drops finished schedules after 30 days.
 
 **Review every pull request.** Connect the forge in **Your accounts** and allow **Work while you are away**. Create an event trigger saying what to review and to reply in the pull request. Set **Only when this field**:
 

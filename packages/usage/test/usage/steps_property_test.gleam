@@ -19,6 +19,7 @@ type Step {
   MarkSent(request: Int)
   Settle(request: Int, cost: Int)
   Release(request: Int)
+  Refund(request: Int)
 }
 
 type Limits {
@@ -30,6 +31,7 @@ type State {
   Sent
   Settled(cost: Int)
   Released
+  Refunded
 }
 
 type Known {
@@ -60,6 +62,7 @@ fn step() -> Generator(Step) {
     qcheck.map(request, MarkSent),
     qcheck.map2(request, amount, Settle),
     qcheck.map(request, Release),
+    qcheck.map(request, Refund),
   ])
 }
 
@@ -119,6 +122,7 @@ fn run(
     MarkSent(_) -> database.mark_sent(store, id) |> result.replace(usage.Done)
     Settle(cost:, ..) -> database.settle(store, id, cost)
     Release(_) -> database.release(store, id)
+    Refund(_) -> database.refund(store, id)
   }
 }
 
@@ -165,15 +169,21 @@ fn follow(model: Model, step: Step, answer: Answer, limits: Limits) -> Model {
     Reserve(maximum:, ..), Ok(known) if maximum == known.maximum ->
       same(Ok(usage.Repeated))
     Reserve(..), Ok(Known(..)) -> same(Error(usage.RequestIdReused))
-    MarkSent(_), Error(Nil) | Settle(..), Error(Nil) | Release(_), Error(Nil) ->
-      same(Error(usage.UnknownRequest))
+    MarkSent(_), Error(Nil)
+    | Settle(..), Error(Nil)
+    | Release(_), Error(Nil)
+    | Refund(_), Error(Nil)
+    -> same(Error(usage.UnknownRequest))
 
     MarkSent(_), Ok(Known(state: Reserved, ..) as known) -> move(known, Sent)
     Release(_), Ok(Known(state: Reserved, ..) as known) -> move(known, Released)
-    Settle(..), Ok(Known(state: Reserved, ..)) -> same(Error(usage.NotSent))
+    Settle(..), Ok(Known(state: Reserved, ..))
+    | Refund(_), Ok(Known(state: Reserved, ..))
+    -> same(Error(usage.NotSent))
 
     Settle(cost:, ..), Ok(Known(state: Sent, ..) as known) ->
       move(known, Settled(cost:))
+    Refund(_), Ok(Known(state: Sent, ..) as known) -> move(known, Refunded)
     MarkSent(_), Ok(Known(state: Sent, ..))
     | Release(_), Ok(Known(state: Sent, ..))
     -> same(Error(usage.AlreadySent))
@@ -185,11 +195,18 @@ fn follow(model: Model, step: Step, answer: Answer, limits: Limits) -> Model {
       same(Error(usage.SettledDifferently))
     MarkSent(_), Ok(Known(state: Settled(_), ..))
     | Release(_), Ok(Known(state: Settled(_), ..))
+    | Refund(_), Ok(Known(state: Settled(_), ..))
     -> same(Error(usage.AlreadySettled))
 
-    Release(_), Ok(Known(state: Released, ..)) -> same(Ok(usage.Repeated))
+    Release(_), Ok(Known(state: Released, ..))
+    | Release(_), Ok(Known(state: Refunded, ..))
+    | Refund(_), Ok(Known(state: Released, ..))
+    | Refund(_), Ok(Known(state: Refunded, ..))
+    -> same(Ok(usage.Repeated))
     MarkSent(_), Ok(Known(state: Released, ..))
+    | MarkSent(_), Ok(Known(state: Refunded, ..))
     | Settle(..), Ok(Known(state: Released, ..))
+    | Settle(..), Ok(Known(state: Refunded, ..))
     -> same(Error(usage.AlreadyReleased))
   }
 }
@@ -224,7 +241,7 @@ fn check(
     list.all(dict.values(model), fn(known) {
       case known.state {
         Settled(cost:) -> cost <= known.maximum
-        Reserved | Sent | Released -> True
+        Reserved | Sent | Released | Refunded -> True
       }
     })
   assert !within_maximum || settled_micro + held_micro <= limits.turn
@@ -234,7 +251,7 @@ fn settled(model: Model) -> Int {
   use total, _, known <- dict.fold(model, 0)
   case known.state {
     Settled(cost:) -> total + cost
-    Reserved | Sent | Released -> total
+    Reserved | Sent | Released | Refunded -> total
   }
 }
 
@@ -242,10 +259,11 @@ fn held(model: Model) -> Int {
   use total, _, known <- dict.fold(model, 0)
   case known.state {
     Reserved | Sent -> total + known.maximum
-    Settled(_) | Released -> total
+    Settled(_) | Released | Refunded -> total
   }
 }
 
+/// A refunded request was made, so it still takes one of the turn.
 fn live(model: Model) -> Int {
   list.count(dict.values(model), fn(known) { known.state != Released })
 }
