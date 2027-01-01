@@ -1,7 +1,8 @@
 //// What was decided about the connections of sandboxes, on its way to the
-//// action log of the hub. A report is made again until the hub takes it. Repeats of one sandbox and host within a
-//// window are one report, so that a loop in a sandbox writes a bounded number
-//// of rows. The queue is bounded and in memory.
+//// action log of the hub. A report is made again until the hub takes it.
+//// Repeats of one sandbox and host within a window are one report, so that a
+//// loop in a sandbox writes a bounded number of rows. The queue is bounded and
+//// in memory.
 
 import gleam/dict.{type Dict}
 import gleam/erlang/process.{type Subject}
@@ -24,25 +25,17 @@ pub type Settings {
   )
 }
 
-pub const refused =
+/// Connections of one kind are told once an hour: one entry says that this
+/// sandbox reached this host, or was refused it. Entries are kept for ever.
+pub fn hourly(decision: String) -> Settings {
   Settings(
-    decision: "denied",
-    window_ms: 10_000,
-    retry_ms: 2000,
-    capacity: 256,
-    per_sandbox: 32,
-  )
-
-/// A connection that is let through is told once an hour: one entry says that
-/// this sandbox reached this host.
-pub const passed =
-  Settings(
-    decision: "reached",
+    decision:,
     window_ms: 3_600_000,
     retry_ms: 2000,
     capacity: 4096,
     per_sandbox: 256,
   )
+}
 
 /// Sandbox and host.
 pub type Report =
@@ -59,7 +52,7 @@ pub opaque type Queue {
 }
 
 pub opaque type Message {
-  Add(Key)
+  Add(Key, shown: String)
   Sent(Result(Nil, report.Failure))
   Retry
 }
@@ -111,9 +104,15 @@ pub fn start(
   |> actor.start
 }
 
-/// It never waits, so a caller is not held by a slow hub.
-pub fn add(queue: Queue, sandbox: String, host: String) -> Nil {
-  process.send(process.named_subject(queue.name), Add(#(sandbox, host)))
+/// It never waits, so a caller is not held by a slow hub. `shown` is what the
+/// log of the launcher says of the connection: the host, or more.
+pub fn add(
+  queue: Queue,
+  sandbox: String,
+  host: String,
+  shown shown: String,
+) -> Nil {
+  process.send(process.named_subject(queue.name), Add(#(sandbox, host), shown:))
 }
 
 fn answer(
@@ -124,7 +123,7 @@ fn answer(
   write: Write,
 ) -> State {
   case message {
-    Add(key) -> take(state, key, settings, report, write)
+    Add(key, shown:) -> take(state, key, shown, settings, report, write)
     Sent(Ok(Nil)) ->
       send(State(..state, pending: list.drop(state.pending, 1)), report)
     // To the back, so that one which the hub never takes does not hold the rest.
@@ -143,6 +142,7 @@ fn answer(
 fn take(
   state: State,
   key: Key,
+  shown: String,
   settings: Settings,
   report: Report,
   write: Write,
@@ -171,7 +171,7 @@ fn take(
     }
     False, True -> {
       write.connection(
-        "sandbox " <> key.0 <> " " <> settings.decision <> ": " <> key.1,
+        "sandbox " <> key.0 <> " " <> settings.decision <> ": " <> shown,
       )
       let state =
         State(

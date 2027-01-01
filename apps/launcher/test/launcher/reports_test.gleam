@@ -53,7 +53,7 @@ fn take(
 
 pub fn a_refusal_is_reported_until_the_hub_takes_it_test() -> Nil {
   let #(queue, asked, log) = queue(60_000, 8)
-  reports.add(queue, "a-1", "evil.example.com")
+  reports.add(queue, "a-1", "evil.example.com", "evil.example.com")
   assert process.receive(log, 1000)
     == Ok("sandbox a-1 denied: evil.example.com")
   assert take(asked, Error(report.NotReached)) == #("a-1", "evil.example.com")
@@ -65,8 +65,10 @@ pub fn a_refusal_is_reported_until_the_hub_takes_it_test() -> Nil {
 pub fn repeats_within_the_window_are_one_report_test() -> Nil {
   let #(queue, asked, log) = queue(60_000, 8)
   list.repeat(Nil, 100)
-  |> list.each(fn(_) { reports.add(queue, "a-1", "evil.example.com") })
-  reports.add(queue, "b-2", "evil.example.com")
+  |> list.each(fn(_) {
+    reports.add(queue, "a-1", "evil.example.com", "evil.example.com")
+  })
+  reports.add(queue, "b-2", "evil.example.com", "evil.example.com")
   assert take(asked, Ok(Nil)) == #("a-1", "evil.example.com")
   assert take(asked, Ok(Nil)) == #("b-2", "evil.example.com")
   assert process.receive(asked, 100) == Error(Nil)
@@ -77,17 +79,17 @@ pub fn repeats_within_the_window_are_one_report_test() -> Nil {
 
 pub fn after_the_window_a_repeat_is_told_again_test() -> Nil {
   let #(queue, asked, _) = queue(50, 8)
-  reports.add(queue, "a-1", "evil.example.com")
+  reports.add(queue, "a-1", "evil.example.com", "evil.example.com")
   assert take(asked, Ok(Nil)) == #("a-1", "evil.example.com")
   process.sleep(100)
-  reports.add(queue, "a-1", "evil.example.com")
+  reports.add(queue, "a-1", "evil.example.com", "evil.example.com")
   assert take(asked, Ok(Nil)) == #("a-1", "evil.example.com")
 }
 
 pub fn a_full_queue_is_logged_and_takes_no_more_test() -> Nil {
   let #(queue, asked, log) = queue(60_000, 2)
   use host <- list.each(["a.org", "b.org", "c.org", "d.org"])
-  reports.add(queue, "a-1", host)
+  reports.add(queue, "a-1", host, host)
   case host {
     "d.org" -> {
       assert process.receive(log, 1000) == Ok("sandbox a-1 denied: a.org")
@@ -110,8 +112,8 @@ pub fn one_sandbox_cannot_crowd_out_the_others_test() -> Nil {
   let #(queue, _, log) = queue(60_000, 40)
   list.repeat(Nil, 45)
   |> list.index_map(fn(_, n) { int.to_string(n) <> ".org" })
-  |> list.each(fn(host) { reports.add(queue, "a-1", host) })
-  reports.add(queue, "b-2", "a.org")
+  |> list.each(fn(host) { reports.add(queue, "a-1", host, host) })
+  reports.add(queue, "b-2", "a.org", "a.org")
   assert logged(log, "sandbox b-2 denied: a.org")
 }
 

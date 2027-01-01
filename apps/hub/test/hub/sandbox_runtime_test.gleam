@@ -48,8 +48,11 @@ pub fn only_admins_see_the_newest_safe_runtime_events_test() -> Nil {
   use context, admin, team <- review
   let denial =
     sandbox_record.denied_host("private-sandbox", "mirror.example.org")
+  assert context.record(denial) == Ok(Nil)
+  // One host that many sandboxes ask for hides no other.
   list.each(list.repeat(Nil, 51), fn(_) {
-    assert context.record(denial) == Ok(Nil)
+    let loop = sandbox_record.denied_host("private-other", "loop.example.org")
+    assert context.record(loop) == Ok(Nil)
   })
   let unsafe = [
     "unknown", "head-timeout", "raw-token", "a..example", "127.0.0.1",
@@ -96,15 +99,16 @@ pub fn only_admins_see_the_newest_safe_runtime_events_test() -> Nil {
     assert openapi.at(event, ["code"]) == Text("network_denied")
     assert openapi.at(event, ["host"]) == Null
   })
-  let assert Ok(last) = list.last(denials)
-  assert openapi.at(last, ["host"]) == Text("mirror.example.org")
+  let hosts =
+    list.drop(denials, list.length(unsafe))
+    |> list.map(openapi.at(_, ["host"]))
+  assert hosts == [Text("loop.example.org"), Text("mirror.example.org")]
   list.each(
     ["private-", "secret", "other.example", "sha256:", "http://", ..unsafe],
     fn(text) {
       assert !string.contains(body, text)
     },
   )
-  assert list.length(denials) == 48
 }
 
 fn allow(context: Context, path: String, id: Int, host: String) -> Int {

@@ -1,17 +1,16 @@
-//// Copies what OpenShell decided about the connections of sandboxes to the hub,
-//// and the refused ones into the log of the launcher too. OpenShell keeps them
-//// in memory only, for as long as it runs. After a restart of the launcher both
-//// repeat what OpenShell still knows, as they do after a report that the hub
-//// did not take.
+//// Copies what OpenShell decided about the connections of sandboxes to the
+//// queues of `launcher/reports`, as the gate does on Kubernetes. OpenShell keeps
+//// them in memory only, for as long as it runs. After a restart of the launcher
+//// what OpenShell still knows is told once more.
 
 import gleam/erlang/process.{type Subject}
 import gleam/list
+import gleam/option.{Some}
 import gleam/otp/actor
 import gleam/otp/supervision
+import gleam/result
 import gleam/string
-import gleam/time/calendar
-import gleam/time/timestamp
-import launcher/report
+import gleam/uri
 import sandbox.{type Decision, type Refusal, type Seen}
 import wisp
 
@@ -21,23 +20,19 @@ const every_ms = 5000
 pub type Read =
   fn(Seen) -> Result(#(List(Decision), Seen), Refusal)
 
-/// Sandbox and host of a refused connection.
-pub type Report =
-  fn(String, String) -> Result(Nil, report.Failure)
-
-/// Where a sandbox and a host of a connection that was let through go. It
-/// never waits.
-pub type Passed =
-  fn(String, String) -> Nil
+/// Where a sandbox, the host of its connection and the whole line about it go.
+/// It never waits.
+pub type Tell =
+  fn(String, String, String) -> Nil
 
 /// Looks every five seconds and writes warnings to the log.
 pub fn supervised(
   read: Read,
-  report: Report,
-  passed: Passed,
+  refused refused: Tell,
+  passed passed: Tell,
 ) -> supervision.ChildSpecification(Nil) {
   supervision.worker(fn() {
-    start(read, wisp.log_warning, report, passed, period_ms: every_ms)
+    start(read, wisp.log_warning, refused:, passed:, period_ms: every_ms)
   })
 }
 
@@ -46,8 +41,8 @@ pub fn supervised(
 pub fn start(
   read: Read,
   write: fn(String) -> Nil,
-  report: Report,
-  passed: Passed,
+  refused refused: Tell,
+  passed passed: Tell,
   period_ms period_ms: Int,
 ) -> actor.StartResult(Nil) {
   actor.new_with_initialiser(1000, fn(tick: Subject(Nil)) {
@@ -56,7 +51,7 @@ pub fn start(
   })
   |> actor.on_message(fn(state, _) {
     let #(tick, seen) = state
-    let seen = pass(read, write, report, passed, seen)
+    let seen = pass(read, write, refused, passed, seen)
     process.send_after(tick, period_ms, Nil)
     actor.continue(#(tick, seen))
   })
@@ -67,29 +62,20 @@ pub fn start(
 fn pass(
   read: Read,
   write: fn(String) -> Nil,
-  report: Report,
-  passed: Passed,
+  refused: Tell,
+  passed: Tell,
   seen: Seen,
 ) -> Seen {
   case read(seen) {
     Ok(#(decisions, next)) -> {
-      let told =
-        list.try_each(decisions, fn(decision) {
-          case decision.refused {
-            False -> {
-              passed(decision.sandbox, host(decision.text))
-              Ok(Nil)
-            }
-            True -> {
-              write(line(decision))
-              report(decision.sandbox, host(decision.text))
-            }
-          }
-        })
-      case told {
-        Ok(Nil) -> next
-        Error(_) -> seen
-      }
+      list.each(decisions, fn(decision) {
+        let tell = case decision.refused {
+          True -> refused
+          False -> passed
+        }
+        tell(decision.sandbox, host(decision.text), decision.text)
+      })
+      next
     }
     Error(refusal) -> {
       write("decisions of sandboxes not read: " <> string.inspect(refusal))
@@ -98,15 +84,9 @@ fn pass(
   }
 }
 
-fn line(denial: Decision) -> String {
-  let at =
-    timestamp.from_unix_seconds_and_nanoseconds(0, denial.at)
-    |> timestamp.to_rfc3339(calendar.utc_offset)
-  "sandbox " <> denial.sandbox <> " denied at " <> at <> ": " <> denial.text
-}
-
 /// The host of a line such as `... -> example.com:443 [policy:- ...]`, with
-/// the port unless it is 443.
+/// the port unless it is 443, or of one with the address of a request, such as
+/// `... GET http://example.com/ [policy:- ...]`.
 pub fn host(text: String) -> String {
   case string.split_once(text, "-> ") {
     Ok(#(_, after)) -> {
@@ -119,6 +99,21 @@ pub fn host(text: String) -> String {
         Ok(_) | Error(Nil) -> word
       }
     }
-    Error(Nil) -> "unknown"
+    Error(Nil) ->
+      string.split(text, " ")
+      |> list.find_map(asked)
+      |> result.unwrap("unknown")
+  }
+}
+
+/// The word is no address.
+type NoAddress {
+  NoAddress
+}
+
+fn asked(word: String) -> Result(String, NoAddress) {
+  case uri.parse(word) {
+    Ok(uri.Uri(host: Some(host), ..)) if host != "" -> Ok(host)
+    Ok(_) | Error(Nil) -> Error(NoAddress)
   }
 }

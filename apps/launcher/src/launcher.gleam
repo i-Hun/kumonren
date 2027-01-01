@@ -174,13 +174,8 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
     |> mist.new
     |> mist.bind(config.bind)
     |> mist.port(config.port)
+  let refused = reports.new()
   let passed = reports.new()
-  let tell_passed = fn(name, host) {
-    report.passed(config.hub_url, config.token, name, host)
-  }
-  let report = fn(name, host) {
-    report.refused(config.hub_url, config.token, name, host)
-  }
   use handed <- result.try(
     replicas.stand(config, tally, listener, working, book, retire)
     |> result.map_error(NotStanding),
@@ -191,17 +186,25 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
   |> supervisor.add(idle)
   |> supervisor.add(mist.supervised(http))
   |> supervisor.add(reports.supervised(
+    refused,
+    reports.hourly("denied"),
+    fn(name, host) { report.refused(config.hub_url, config.token, name, host) },
+    reports.Write(wisp.log_warning, warning: wisp.log_warning),
+  ))
+  |> supervisor.add(reports.supervised(
     passed,
-    reports.passed,
-    tell_passed,
+    reports.hourly("reached"),
+    fn(name, host) { report.passed(config.hub_url, config.token, name, host) },
     reports.Write(wisp.log_info, warning: wisp.log_warning),
   ))
   |> supervisor.add(
-    decisions.supervised(sandbox.decisions(driver, _), report, fn(name, host) {
-      reports.add(passed, name, host)
-    }),
+    decisions.supervised(
+      sandbox.decisions(driver, _),
+      refused: fn(name, host, line) { reports.add(refused, name, host, line) },
+      passed: fn(name, host, line) { reports.add(passed, name, host, line) },
+    ),
   )
-  |> with_gate(config, driver, book, report, passed)
+  |> with_gate(config, driver, book, refused:, passed:)
   |> supervisor.start
   |> result.replace(Nil)
   |> result.map_error(NotSupervised)
@@ -224,8 +227,8 @@ fn with_gate(
   config: Config,
   driver: sandbox.Driver,
   book: hosts.Book,
-  report: fn(String, String) -> Result(Nil, report.Failure),
-  passed: reports.Queue,
+  refused refused: reports.Queue,
+  passed passed: reports.Queue,
 ) -> supervisor.Builder {
   case config.driver {
     config.OpenShell(..) | config.Ssh(..) -> tree
@@ -237,7 +240,6 @@ fn with_gate(
       hosts: ceiling,
       ..,
     ) -> {
-      let queue = reports.new()
       let rules =
         gate.Rules(
           caller: fn(address) {
@@ -256,8 +258,8 @@ fn with_gate(
               Error(hosts.NoOperation) -> False
             }
           },
-          refused: fn(name, what) { reports.add(queue, name, what) },
-          passed: fn(name, host) { reports.add(passed, name, host) },
+          refused: fn(name, what) { reports.add(refused, name, what, what) },
+          passed: fn(name, host) { reports.add(passed, name, host, host) },
         )
       let upstream =
         gate.behind(
@@ -269,12 +271,6 @@ fn with_gate(
           )),
         )
       tree
-      |> supervisor.add(reports.supervised(
-        queue,
-        reports.refused,
-        report,
-        reports.Write(wisp.log_warning, warning: wisp.log_warning),
-      ))
       |> supervisor.add(gate.supervised(
         rules,
         upstream,
