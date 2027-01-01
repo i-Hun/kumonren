@@ -189,3 +189,19 @@ it('does not prompt someone without permission to stop a paused turn', async () 
   })
   page.unmount()
 })
+
+it('ignores a scroll event that arrives after the person has left the conversation', async () => {
+  const { page } = await open(json(conversation(turn())))
+  const region = page.get('[role=region]').element
+  // The DOM does not rethrow what a listener throws: it reports it on the window.
+  const thrown = vi.fn()
+  const report = (event: ErrorEvent) => thrown(event.error)
+  window.addEventListener('error', report)
+  try {
+    page.unmount()
+    region.dispatchEvent(new Event('scroll'))
+    expect(thrown).not.toHaveBeenCalled()
+  } finally {
+    window.removeEventListener('error', report)
+  }
+})
