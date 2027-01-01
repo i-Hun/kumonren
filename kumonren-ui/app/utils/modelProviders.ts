@@ -77,7 +77,7 @@ export function emptyModel(): ModelForm {
     image_tokens: '',
     timeout_seconds: '180',
     turn_limit_micro: '2',
-    turn_request_limit: '40',
+    turn_request_limit: '1000',
     profile: 'free',
     marks: false,
     reasoning_effort: '',
