@@ -112,9 +112,18 @@ write_settings() { # VERSION
       add KUMONREN_BUDGET_MICRO 20000000 &&
       add KUMONREN_TURN_LIMIT_MICRO 2000000 &&
       add KUMONREN_TURN_REQUEST_LIMIT 1000 &&
-      { [ -z "$new" ] || add SANDBOX_HOSTS "$code_hosts"; }
+      { [ -z "$new" ] || add SANDBOX_HOSTS "$code_hosts"; } &&
+      { [ -z "$new" ] || add KUMONREN_WEB_SEARCH pending; }
   )
 }
+
+# Web search of a new installation, once the hub answers.
+switch_web_search_on() ( # VERSION
+  cd "$home" &&
+    # shellcheck source=../compose/secrets.sh
+    . "$home/releases/$1/secrets.sh" &&
+    add_web_search "$home/releases/$1/web/exa.json" compose "$1"
+)
 
 # Use the settings shipped with that release, without replacing our functions.
 release_settings() (
@@ -157,6 +166,8 @@ cmd_install() {
   pull_images "$version" || fail "not every image is here; run the same command again"
   start_services "$version" ||
     fail "Kumonren did not start. See: kumonren status, and: docker compose -p $project logs"
+  switch_web_search_on "$version" ||
+    say "Web search is not on: run install.sh again, or switch it on as the guide says"
   installed_message
   # The wizard is a command of its own and takes the lock itself.
   exec 9>&-

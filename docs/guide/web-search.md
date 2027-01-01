@@ -1,10 +1,33 @@
 # Web search
 
-Agents search the web and read pages through an MCP server, so every call is in the journal and follows the [MCP approval rules](approvals.md). Web access is off by default. The personal agent gets instructions to explain how to enable it.
+Agents search the web and read pages through an MCP server, so every call is in the journal and follows the [MCP approval rules](approvals.md). A new Compose installation has web search on, through [Exa](https://exa.ai). An existing one, the chart and a team setup have it off; the personal agent gets instructions to explain how to enable it.
 
-## SearXNG, the default
+## Exa, the default
 
-Needs no key and no money. It is an MCP server, the search engine [SearXNG](https://github.com/searxng/searxng) and a proxy that is their only way out.
+[Exa](https://exa.ai) is a search service of another company, which sees every query and every address that is read. It needs no key and none of the three services of SearXNG. Without a key it answers within limits of its own and refuses some addresses of hosting providers; the agent then reads that the server refused, with the HTTP status.
+
+On one computer `up.sh` switches it on when it creates `.env`, and `kumonren install` when it installs. To keep queries from Exa, switch the server `web` off on the Connections page, or:
+
+```sh
+./deploy/compose/web.sh off   # exa switches it on again
+```
+
+In Kubernetes set `mcp.enabled` and publish [exa.json](../../deploy/compose/web/exa.json). For a release `kumonren`:
+
+```sh
+hub server publish local company web /dev/stdin < deploy/compose/web/exa.json
+hub server on local company web
+```
+
+`hub` is as in [operator.md](operator.md). With company sign-in, take an id from `hub people` in place of `local`. With a key of Exa the limits are those of your plan:
+
+```sh
+hub server key local company web x-api-key /dev/stdin < exa.key
+```
+
+## SearXNG, your own
+
+Needs no key and no money, and no one company sees every query: it is an MCP server, the search engine [SearXNG](https://github.com/searxng/searxng) and a proxy that is their only way out. It takes the place of Exa under the same name, `web`. If Exa has a key, run `hub server forget-key local company web` first, or the agent is told that the key of the server cannot be used.
 
 On one computer:
 
@@ -23,17 +46,3 @@ kubectl --namespace kumonren exec deployment/kumonren-hub -c hub -- /app/entrypo
 With company sign-in, take an id from `hub people` in place of `local`.
 
 The search engines are `webSearch.engines` in [values.yaml](../../deploy/helm/kumonren/values.yaml), on one computer [searxng.yml](../../deploy/compose/web/searxng.yml). `webSearch.hosts` and [hosts.yaml](../../deploy/compose/web/hosts.yaml) narrow where requests may go. In Kubernetes they go to ports 80 and 443 only.
-
-## Exa
-
-[Exa](https://exa.ai) is a search service of another company, which sees every query and every address that is read. It takes the place of SearXNG under the same name, `web`, and needs none of the three services.
-
-Publish [exa.json](../../deploy/compose/web/exa.json) (in Kubernetes also `.data.exa\.json` of the ConfigMap above), give the key and switch it on:
-
-```sh
-hub server publish local company web /dev/stdin < deploy/compose/web/exa.json
-hub server key local company web x-api-key /dev/stdin < exa.key
-hub server on local company web
-```
-
-`hub` is as in [operator.md](operator.md). To go back to SearXNG, run `hub server forget-key local company web` first, or the agent is told that the key of the server cannot be used. Exa also answers without a key, within limits of its own, and refuses some addresses of hosting providers. The agent then reads that the server refused, with the HTTP status.

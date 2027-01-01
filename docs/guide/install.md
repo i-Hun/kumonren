@@ -21,6 +21,8 @@ Open <http://127.0.0.1:4000/app/> and sign in with `KUMONREN_TOKEN` of `deploy/c
 
 Without a model of your own this is a demo that compares two reports and has no memory. Put a [model](operator.md#models) into `deploy/compose/.env` and run `up.sh` again: it is then your personal agent.
 
+Agents of a new installation search the web through Exa, a company outside that sees what they ask for: [Web search](web-search.md) switches it off or keeps it on your own computer.
+
 ## Object storage
 
 Use [an S3 bucket or a directory in an existing one](object-storage.md).

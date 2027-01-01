@@ -6,7 +6,7 @@ import type { Failure } from '~/utils/outcome'
 
 type Connection = components['schemas']['Connection']
 
-const webCommand = './deploy/compose/web.sh on'
+const webCommand = './deploy/compose/web.sh exa'
 const searchFlag = 'webSearch.enabled'
 const gatewayFlag = 'mcp.enabled'
 const api = useHub()

@@ -71,17 +71,23 @@ class ComposeSecretsTest(unittest.TestCase):
 
 
 class ComposeUpHostsTest(unittest.TestCase):
-    def up(self, env, times=1):
+    def up(self, env, times=1, refuse="never"):
         """Runs the real up.sh over this .env and returns the file after each run."""
         with tempfile.TemporaryDirectory() as work:
             work = Path(work)
             compose = work / "compose"
             compose.mkdir()
-            for name in ("up.sh", "secrets.sh"):
-                shutil.copy(ROOT / "deploy/compose" / name, compose)
+            for name in ("up.sh", "secrets.sh", "web/exa.json"):
+                (compose / name).parent.mkdir(exist_ok=True)
+                shutil.copy(ROOT / "deploy/compose" / name, compose / name)
             docker = work / "bin/docker"
             docker.parent.mkdir()
-            docker.write_text("#!/bin/sh\n")
+            # Keeps what it was asked and what was given to `server publish`.
+            docker.write_text(
+                f'#!/bin/sh\necho "$*" >>"{work}/calls"\n'
+                f'case "$*" in *"server publish"*) cat >>"{work}/sent" ;; esac\n'
+                f'case "$*" in *"{refuse}"*) exit 1 ;; esac\n'
+            )
             docker.chmod(0o755)
             if env is not None:
                 (compose / ".env").write_text(env)
@@ -93,7 +99,29 @@ class ComposeUpHostsTest(unittest.TestCase):
                                       capture_output=True, text=True, timeout=60)
                 self.assertEqual(done.returncode, 0, done.stderr)
                 files.append((compose / ".env").read_text())
+            self.calls = (work / "calls").read_text().splitlines()
+            sent = work / "sent"
+            self.sent = sent.read_text() if sent.exists() else ""
             return files
+
+    def test_new_env_gets_web_search_through_exa_once(self):
+        first, second = self.up(None, times=2)
+        self.assertIn("KUMONREN_WEB_SEARCH=exa", first.splitlines())
+        self.assertEqual(first, second)
+        [publish, on] = [call for call in self.calls if "run server" in call]
+        self.assertIn("run server publish local company web /dev/stdin", publish)
+        self.assertIn("run server on local company web", on)
+        self.assertIn("https://mcp.exa.ai/mcp", self.sent)
+
+    def test_existing_env_gets_no_web_search(self):
+        after = self.up("KUMONREN_MODEL=own-model\n")[0]
+        self.assertNotIn("KUMONREN_WEB_SEARCH", after)
+        self.assertEqual([c for c in self.calls if "run server" in c], [])
+
+    def test_web_search_that_was_not_switched_on_is_tried_again(self):
+        first, second = self.up(None, times=2, refuse="run server on")
+        self.assertIn("KUMONREN_WEB_SEARCH=pending", second.splitlines())
+        self.assertEqual(len([c for c in self.calls if "server on" in c]), 2)
 
     def test_new_env_gets_code_and_package_hosts(self):
         for env in (None, ""):

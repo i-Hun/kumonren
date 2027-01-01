@@ -24,3 +24,19 @@ add_secrets() {
     add "$name" "$(secret)"
   done
 }
+
+# Switches web search through Exa on, which needs no key: once, for a .env that
+# says `pending`, so that whoever switches it off later is not overruled. The
+# arguments are the text of the server and the command that runs Compose.
+add_web_search() {
+  grep -q '^KUMONREN_WEB_SEARCH=pending$' .env || return 0
+  search=$1
+  shift
+  "$@" exec -T hub /app/entrypoint.sh run server publish local company web /dev/stdin \
+    <"$search" &&
+    "$@" exec -T hub /app/entrypoint.sh run server on local company web </dev/null || return 1
+  rm -f .env.tmp
+  (umask 077 && sed 's/^KUMONREN_WEB_SEARCH=pending$/KUMONREN_WEB_SEARCH=exa/' .env >.env.tmp) &&
+    mv .env.tmp .env
+  echo "Agents search the web through Exa, a company outside: it sees what they ask for."
+}

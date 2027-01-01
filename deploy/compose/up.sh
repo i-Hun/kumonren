@@ -47,6 +47,8 @@ add KUMONREN_AUTONOMY full
 # listed host. What was refused is in: docker compose logs launcher
 [ -z "$new" ] || add SANDBOX_HOSTS "$code_hosts"
 add SANDBOX_HOSTS ""
+# A new installation searches the web; see below.
+[ -z "$new" ] || add KUMONREN_WEB_SEARCH pending
 # The stand-in knows only the demo that compares two reports. With a model of
 # your own this is the personal agent.
 # As Compose reads it: the last line, without its quotes.
@@ -62,4 +64,6 @@ fi
 docker build -f ../sandbox.Dockerfile -t kumonren-sandbox ../..
 docker compose up --build --detach --wait hub engine provider launcher mcp-gateway
 echo "Kumonren hub: http://127.0.0.1:4000 (token: KUMONREN_TOKEN in $(pwd)/.env)"
-echo "Web search for agents: ./deploy/compose/web.sh on"
+add_web_search web/exa.json docker compose ||
+  echo "Web search is not on yet: run up.sh again, or ./deploy/compose/web.sh exa" >&2
+echo "Web search for agents: ./deploy/compose/web.sh exa|on|off"

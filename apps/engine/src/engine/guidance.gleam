@@ -326,7 +326,7 @@ fn web(turn: Turn) -> String {
 }
 
 const web_rule =
-  "For web searches and public pages, check find_tools for a web service if available. If you have no suitable tool, explain how the operator can enable it: run ./deploy/compose/web.sh on with Compose, or set webSearch.enabled and mcp.enabled and publish the server with Helm. Point to Your accounts and docs/guide/web-search.md for the steps.\n"
+  "For web searches and public pages, check find_tools for a web service if available. If you have no suitable tool, explain how the operator can enable it: run ./deploy/compose/web.sh exa with Compose, or set webSearch.enabled and mcp.enabled and publish the server with Helm. Point to Your accounts and docs/guide/web-search.md for the steps.\n"
 
 /// The person's own words; the hub gives none where they do not count.
 fn own(turn: Turn) -> String {
