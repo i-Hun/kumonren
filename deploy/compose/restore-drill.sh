@@ -38,7 +38,7 @@ destroy() {
     [ -z "$volumes" ] || docker volume rm --force $volumes >/dev/null
   fi
   # Only root may delete it.
-  docker run --rm --volume /var/lib:/host --entrypoint rm postgres:18-alpine \
+  docker run --rm --volume /var/lib:/host --entrypoint rm postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5 \
     -rf /host/kumonren-openshell
   [ ! -e /var/lib/kumonren-openshell ] || { echo "the gateway left its directory" >&2; exit 1; }
   rm .env

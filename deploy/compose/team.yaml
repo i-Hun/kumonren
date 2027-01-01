@@ -1,10 +1,10 @@
 # Team setup: use with compose.yaml and the generated compose.env.
-x-image-postgres: &postgres ${KUMONREN_IMAGE_MIRROR:+${KUMONREN_IMAGE_MIRROR}/docker.io/library/}postgres:18-alpine
-x-image-openshell: &openshell ${KUMONREN_IMAGE_MIRROR:+${KUMONREN_IMAGE_MIRROR}/}quay.io/ai-openshell/gateway:0.1.11
+x-image-postgres: &postgres ${KUMONREN_IMAGE_MIRROR:+${KUMONREN_IMAGE_MIRROR}/docker.io/library/}postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+x-image-openshell: &openshell ${KUMONREN_IMAGE_MIRROR:+${KUMONREN_IMAGE_MIRROR}/}quay.io/ai-openshell/gateway:0.1.11@sha256:bd9d96fe8c9dd178028e74a99f9212fc00098123bae238a25d340ad9426b646e
 x-image-hub: &hub ${KUMONREN_REGISTRY:-${KUMONREN_IMAGE_MIRROR:+${KUMONREN_IMAGE_MIRROR}/}ghcr.io/i-hun}/kumonren-hub:${KUMONREN_VERSION:?}
 x-image-sandbox: &sandbox ${KUMONREN_REGISTRY:-${KUMONREN_IMAGE_MIRROR:+${KUMONREN_IMAGE_MIRROR}/}ghcr.io/i-hun}/kumonren-sandbox:${KUMONREN_VERSION:?}
-x-image-sandbox-runtime: &sandbox-runtime ${KUMONREN_IMAGE_MIRROR:+${KUMONREN_IMAGE_MIRROR}/}quay.io/ai-openshell/sandbox:0.1.11
-x-image-sandbox-supervisor: &sandbox-supervisor ${KUMONREN_IMAGE_MIRROR:+${KUMONREN_IMAGE_MIRROR}/}quay.io/ai-openshell/supervisor:0.1.11
+x-image-sandbox-runtime: &sandbox-runtime ${KUMONREN_IMAGE_MIRROR:+${KUMONREN_IMAGE_MIRROR}/}quay.io/ai-openshell/sandbox:0.1.11@sha256:bb4acf54be4389e49bd51da83d6dbbd2c37e4ef889fc8e5b961f57179b7a77ae
+x-image-sandbox-supervisor: &sandbox-supervisor ${KUMONREN_IMAGE_MIRROR:+${KUMONREN_IMAGE_MIRROR}/}quay.io/ai-openshell/supervisor:0.1.11@sha256:32be028b0d174e7e2144d3c373ff7b377110f2ed6456c51a2fbd0d66f5365820
 
 services:
   postgres:

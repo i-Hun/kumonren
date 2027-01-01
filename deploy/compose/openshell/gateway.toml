@@ -36,8 +36,8 @@ gateway_id = "kumonren"
 [openshell.drivers.docker]
 sandbox_label = "kumonren"
 grpc_endpoint = "https://127.0.0.1:17670"
-sandbox_runtime_image = "quay.io/ai-openshell/sandbox:0.1.11"
-supervisor_image = "quay.io/ai-openshell/supervisor:0.1.11"
+sandbox_runtime_image = "quay.io/ai-openshell/sandbox:0.1.11@sha256:bb4acf54be4389e49bd51da83d6dbbd2c37e4ef889fc8e5b961f57179b7a77ae"
+supervisor_image = "quay.io/ai-openshell/supervisor:0.1.11@sha256:32be028b0d174e7e2144d3c373ff7b377110f2ed6456c51a2fbd0d66f5365820"
 image_pull_policy = "if_not_present"
 # The files of an agent live on a volume that survives a stop.
 persist_workspace = true
