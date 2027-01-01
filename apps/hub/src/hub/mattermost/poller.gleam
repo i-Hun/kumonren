@@ -17,6 +17,7 @@ import hub/config
 import hub/context.{type Context, type Mattermost}
 import hub/mattermost/approver_notice
 import hub/mattermost/calls/manager as calls
+import hub/mattermost/card_notice
 import hub/mattermost/delivery
 import hub/mattermost/inbox
 import hub/mattermost/log
@@ -152,6 +153,7 @@ fn read_and_deliver(
       pushed_inbox.read(context, bot, still_mine)
       delivery.deliver(context, bot, still_mine)
       approver_notice.tell(context, bot, still_mine)
+      card_notice.tell(context, bot, still_mine)
     })
     |> log.failed("the lease of the chat")
   Nil

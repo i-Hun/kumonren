@@ -69,17 +69,17 @@ Large work may become a project, which waits on **My board** for **Start plan** 
 
 ## Team board
 
-Under **Teams**, [create tasks](task-evidence.md) and choose [who checks results](result-check.md). Only leads set the board model. Direct, stop or continue executors from split-work cards.
+Under **Teams**, [create tasks](task-evidence.md) and choose [who checks results](result-check.md). Only leads set the board model. Direct, stop or continue split-work executors.
 
-Team threads allowed at `/app/mattermost` can receive schedule and card results.
+Team threads allowed at `/app/mattermost` can receive schedule and card results. A linked chat says once that a card you started waits for you.
 
 ## Spend
 
 **Spend** (`/app/spend`) estimates costs from token counts and company prices, by conversation, model, day or month, for any span, with CSV export. Leads see their team. Daily or monthly limits reset in UTC. At 80% of a limit, the menu and start page warn you.
 
-Choose a team under **Spend** to compare **Task outcomes**. Leads and administrators can compare two closed UTC months. Choose an earlier pre-adoption baseline yourself. Reads are logged. The comparison shows neither individual performance nor what caused a change.
+Choose a team under **Spend** to compare **Task outcomes**. Leads and administrators can compare two closed UTC months. Choose an earlier pre-adoption baseline. Reads are logged. It shows neither individual performance nor causes.
 
-A task counts once, when it reaches done. Older completions without a recorded date and imported history are unavailable. Human tasks count by final worker; agent tasks by who started the final attempt. Agent completions include automatic finishes. Only explicit acceptances count towards review figures. First pass means no send-back; returns count every send-back. Times include waiting from creation to completion or acceptance.
+A task counts once, when done. Imported history and undated completions are unavailable. Human tasks count by final worker; agent tasks by who started the final attempt. Agent completions include automatic finishes. Only explicit acceptances count towards review figures. First pass means no send-back; returns count every send-back. Times include waiting from creation to completion or acceptance.
 
 Estimated cost divides settled charges for accepted tasks by their count, including earlier attempts, goal cycles and judges, not later chat or held amounts. Missing links and unsettled requests can understate it. Each group needs three distinct people, checked separately for human work, agent completions, acceptances and contributing spend.
 

@@ -498,3 +498,69 @@ order by c.position;
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
+
+/// A row you get from running the `waiting_team_cards` query
+/// defined in `./src/tasks/thread/sql/waiting_team_cards.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type WaitingTeamCardsRow {
+  WaitingTeamCardsRow(
+    task_id: String,
+    board_id: String,
+    title: String,
+    status: String,
+    starter: String,
+    since: Int,
+  )
+}
+
+/// Team cards that came to wait for a person within the last day, and who
+/// started the attempt. A person who stopped a run knows of it.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn waiting_team_cards(
+  db: pog.Connection,
+) -> Result(pog.Returned(WaitingTeamCardsRow), pog.QueryError) {
+  let decoder = {
+    use task_id <- decode.field(0, decode.string)
+    use board_id <- decode.field(1, decode.string)
+    use title <- decode.field(2, decode.string)
+    use status <- decode.field(3, decode.string)
+    use starter <- decode.field(4, decode.string)
+    use since <- decode.field(5, decode.int)
+    decode.success(WaitingTeamCardsRow(
+      task_id:,
+      board_id:,
+      title:,
+      status:,
+      starter:,
+      since:,
+    ))
+  }
+
+  "-- Team cards that came to wait for a person within the last day, and who
+-- started the attempt. A person who stopped a run knows of it.
+select t.task_id, t.board_id, t.title, t.status, r.starter,
+  (extract(epoch from t.waiting_since) * 1000000)::bigint as since
+from tasks.task t
+join tasks.thread_run r on r.task_id = t.task_id and r.claim_no = t.claim_no
+where t.board_id like 'team/%'
+  and t.waiting_since > clock_timestamp() - interval '1 day'
+  and (
+    (t.status = 'blocked' and t.block_code is distinct from 'run_stopped'
+      and t.block_reason is distinct from 'transient')
+    -- A project speaks for the results of its parts.
+    or (t.status = 'review' and (not t.agent_review or t.review_stop is not null)
+      and not exists (select 1 from tasks.plan_card p
+        where p.task_id = t.task_id and p.project_id <> t.task_id))
+  )
+order by t.waiting_since;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
