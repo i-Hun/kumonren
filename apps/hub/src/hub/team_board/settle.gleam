@@ -341,7 +341,7 @@ fn settle_one(board: Board, task_id: String) -> Nil {
 /// Settles the oldest running tasks of the agent on all boards.
 pub fn pass(context: Context) -> Nil {
   let store = context.board_store(audit.Engine)
-  case task_assignments.running(store, assignee: shared.agent) {
+  case task_assignments.running(store, assignee: shared.agent, goals: False) {
     Ok(found) -> {
       use #(board_id, task_id) <- list.each(found)
       case board_id {

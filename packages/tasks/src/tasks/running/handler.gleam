@@ -11,9 +11,10 @@ import tasks/running/postgres
 pub fn handle(
   database: Connection,
   assignee: String,
+  goals: Bool,
 ) -> Result(List(#(String, String)), failure.Error) {
   use _ <- result.try(
     checks.check_assignee(Some(assignee)) |> result.map_error(failure.Refused),
   )
-  postgres.running(database, assignee)
+  postgres.running(database, assignee, goals)
 }

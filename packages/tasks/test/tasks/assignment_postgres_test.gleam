@@ -212,7 +212,8 @@ pub fn running_tasks_of_an_assignee_on_all_boards_oldest_first_test() -> Nil {
   let first = start(True)
   let _ = start(False)
   let second = start(True)
-  assert assignments.running(store, assignee:) == Ok([first, second])
+  assert assignments.running(store, assignee:, goals: False)
+    == Ok([first, second])
 }
 
 pub fn every_applied_change_is_audited_once_test() -> Nil {

@@ -9,12 +9,15 @@ import tasks/failure
 import tasks/postgres as shared
 import tasks/running/sql
 
-/// The board id and the task id of each, the oldest first, at most 100.
+/// The board id and the task id of each, the oldest first.
 pub fn running(
   database: pog.Connection,
   assignee: String,
+  goals: Bool,
 ) -> Result(List(#(String, String)), failure.Error) {
-  use returned <- result.map(shared.query(sql.list_running(database, assignee)))
+  use returned <- result.map(
+    shared.query(sql.list_running(database, assignee, goals)),
+  )
   list.map(returned.rows, fn(row) { #(row.board_id, row.task_id) })
 }
 

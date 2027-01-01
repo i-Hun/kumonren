@@ -117,14 +117,16 @@ pub type ListRunningRow {
   ListRunningRow(board_id: String, task_id: String)
 }
 
-/// The running tasks of one assignee on every board, oldest first.
+/// The running tasks of one assignee on every board, oldest first: all of them,
+/// or those with a goal.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub fn list_running(
   db: pog.Connection,
-  assignee: String,
+  t_assignee: String,
+  arg_2: Bool,
 ) -> Result(pog.Returned(ListRunningRow), pog.QueryError) {
   let decoder = {
     use board_id <- decode.field(0, decode.string)
@@ -132,14 +134,19 @@ pub fn list_running(
     decode.success(ListRunningRow(board_id:, task_id:))
   }
 
-  "-- The running tasks of one assignee on every board, oldest first.
-select board_id, task_id
-from tasks.task
-where status = 'running' and assignee = $1
-order by created_at, task_id;
+  "-- The running tasks of one assignee on every board, oldest first: all of them,
+-- or those with a goal.
+select t.board_id, t.task_id
+from tasks.task t
+where t.status = 'running' and t.assignee = $1
+  and (not $2::boolean or exists (
+    select 1 from tasks.plan p where p.task_id = t.task_id and p.mode = 'goal'
+  ))
+order by t.created_at, t.task_id;
 "
   |> pog.query
-  |> pog.parameter(pog.text(assignee))
+  |> pog.parameter(pog.text(t_assignee))
+  |> pog.parameter(pog.bool(arg_2))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
