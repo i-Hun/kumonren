@@ -143,9 +143,14 @@ pub fn setup_operation(of: Operation) -> Nil {
     Put, "/api/v1/setup/media" -> {
       let request =
         calls.raw(signed, "{\"service\":\"speech\",\"enabled\":false}")
+      let changed =
+        Setup(..setup, store_checked: fn(_, _, _) { Error(flow.StoreChanged) })
+      let down =
+        Setup(..setup, store_checked: fn(_, _, _) { Error(flow.StoreFailed) })
       [
         calls.expect(context, of, 202, request),
-        run(cannot_store, 503, request),
+        run(changed, 409, request) |> expect_error("setup_changed"),
+        run(down, 503, request) |> expect_error("try_again"),
         ..write_errors(
           context,
           of,

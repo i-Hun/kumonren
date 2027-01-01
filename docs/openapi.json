@@ -109,6 +109,7 @@
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "403": {"$ref": "#/components/responses/InvalidFormKey"},
           "404": {"description": "not_available: not a personal installation with setup in the web UI, or not its administrator.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["not_available"]}}, "additionalProperties": false}}}},
+          "409": {"description": "setup_changed: another installation save won meanwhile. This request did not save.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["setup_changed"]}}, "additionalProperties": false}}}},
           "413": {"$ref": "#/components/responses/TooLarge"},
           "415": {"$ref": "#/components/responses/UnsupportedType"},
           "422": {"description": "invalid_body: the JSON does not have the expected shape; invalid: the named setting.", "content": {"application/json": {"schema": {"oneOf": [

@@ -183,7 +183,16 @@ pub fn chat(
     })
     |> list.append(replaced, _)
     |> list.unique
-  // What is checked is what will be in effect: a value that goes is gone.
+  replacing(get, environment, values, replaced)
+}
+
+/// What is checked is what will be in effect: a value that goes is gone.
+fn replacing(
+  get: Get,
+  environment: Get,
+  values: List(#(String, String)),
+  replaced: List(String),
+) -> Result(Draft, Invalid) {
   let kept_after = fn(name) {
     case list.contains(replaced, name) {
       True -> environment(name)
@@ -260,15 +269,16 @@ fn changed(
 }
 
 pub fn media(
-  trusted: Get,
   get: Get,
+  environment: Get,
+  stored: Dict(String, String),
   wanted: media_settings.Choice,
 ) -> Result(Draft, Invalid) {
-  use values <- result.try(
-    media_settings.settings(trusted, get, wanted)
+  use #(values, replaced) <- result.try(
+    media_settings.settings(environment, get, stored, wanted)
     |> result.map_error(fn(error) { Invalid(error.setting) }),
   )
-  valid(get, values)
+  replacing(get, environment, values, replaced)
 }
 
 fn filled(value: String, name: String) -> Result(String, Invalid) {

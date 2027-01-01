@@ -127,11 +127,11 @@ pub fn save_media(
   setup: Setup,
   wanted: media_settings.Choice,
 ) -> Result(Int, Failure) {
-  use #(_, get) <- result.try(read(setup))
+  use #(stored, get) <- result.try(read(setup))
   use found <- result.try(
-    draft.media(setup.environment, get, wanted) |> invalid,
+    draft.media(get, setup.environment, stored.values, wanted) |> invalid,
   )
-  setup.store(found.values) |> result.replace_error(NotNow)
+  save(setup, stored, found)
 }
 
 fn invalid(

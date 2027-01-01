@@ -16,6 +16,7 @@ import hub/context
 import hub/openapi
 import hub/setup/environment
 import hub/setup/flow
+import hub/setup/service
 import hub/setup_support
 import hub/setup_vault
 import hub/support
@@ -61,30 +62,9 @@ pub fn personal_media_choices_are_sealed_and_used_by_both_adapters_test() -> Nil
       }
     }
   })
+  // The live one ends the program after a save.
   let setup =
-    flow.Setup(
-      environment: get,
-      load: fn() {
-        installation.load(database, seals)
-        |> result.map(fn(stored) {
-          flow.Stored(
-            stored.values,
-            stored.closed,
-            stored.revision,
-            stored.applied,
-          )
-        })
-        |> result.replace_error(flow.StoreDown)
-      },
-      store: fn(values) {
-        installation.save(database, seals, replaced: [], values:)
-        |> result.replace_error(flow.StoreDown)
-      },
-      store_checked: fn(_, _, _) { panic as "not a Langfuse save" },
-      probe: fn(_) { Ok(Nil) },
-      probe_langfuse: fn(_) { panic as "not a Langfuse check" },
-      restart: fn() { Nil },
-    )
+    flow.Setup(..service.live(get).setup(database, seals), restart: fn() { Nil })
   let hub =
     context.build(database, support.configuration(), None)
     |> setup_support.with_setup(setup)
