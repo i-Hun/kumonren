@@ -1,9 +1,10 @@
 //// What the next turn of a conversation is told about one that ended without
 //// an answer: how it ended and what it had started. The hub writes this from
-//// the journal, so no model can leave it out. Only the calls are told: what
-//// the model wrote was never checked, and results may hold text from outside.
-//// The agent can look again.
+//// the journal, so no model can leave it out. Only the calls are told, each
+//// with a short start of its arguments: what else the model wrote was never
+//// checked, and results may hold text from outside. The agent can look again.
 
+import gleam/bit_array
 import gleam/int
 import gleam/list
 import gleam/result
@@ -12,61 +13,98 @@ import history
 
 const calls_shown = 30
 
+/// Older turns of this kind keep their words and lose the list of their calls:
+/// their journals are read for every model request.
+const turns_listed = 3
+
+const name_bytes = 100
+
 const argument_bytes = 200
 
 const oversize_bytes = 2000
 
+/// The least that the words of a turn keep in a small window.
+const words_floor = 200
+
 /// Codes of turns whose own words may be what no model can take.
 const oversize = ["context_too_large", "image_too_large", "request_too_large"]
 
-/// How the results of calls that did not run begin, as the loop writes them.
-const not_run = ["Not run:", "Skipped:", "не выполнено:", "прервано"]
+/// What the loop and the hub write for a call that was marked as started and
+/// still did nothing.
+const denied = "not sent: the person denied this call"
+
+const unanswered = "not sent: the deadline of the question passed"
+
+/// What they write when nobody knows whether it did. The loop owns the words.
+const unknown = [
+  "прервано",
+  "инструмент упал в своём процессе",
+  "исход неизвестен: движок прервался во время вызова, повторно не выполнялся",
+  "нет отчёта: инструмент не сообщил результат",
+]
 
 type Status {
-  Open
+  /// The journal has no mark that it started, and no result.
+  Unstarted
+  Started
   Held
+  /// A result, and no mark that it started: it did not run.
+  Refused
   Answered
-  NotRun
+  Denied
+  Unanswered
+  Unknown
 }
 
 /// The exchanges with the note of each unfinished one in place of its answer.
 /// `unfinished` holds the sequence of an exchange, its turn and the code of its
-/// failure, "" when the person stopped it.
+/// failure, "" when it was stopped. The words and the note are kept to a share
+/// of `window`, the input limit of the model, so that the conversation can go on.
 pub fn told(
   store: history.HistoryStore,
   unfinished: List(#(Int, String, String)),
   exchanges: List(#(Int, List(String), String)),
+  window: Int,
 ) -> Result(List(#(Int, List(String), String)), history.Refusal) {
+  let listed =
+    list.reverse(unfinished)
+    |> list.take(turns_listed)
+    |> list.map(fn(one) { one.0 })
   list.try_map(exchanges, fn(exchange) {
     let #(sequence, asked, _) = exchange
     case list.find(unfinished, fn(one) { one.0 == sequence }) {
       Error(Nil) -> Ok(exchange)
       Ok(#(_, turn_id, code)) -> {
-        use recorded <- result.map(history.read_history(store, turn_id:))
-        let asked = case list.contains(oversize, code) {
-          True -> list.map(asked, cut(_, oversize_bytes))
-          False -> asked
-        }
-        #(
-          sequence,
-          asked,
-          note(code, list.map(recorded, fn(one) { one.event })),
-        )
+        use recorded <- result.map(case list.contains(listed, sequence) {
+          True -> history.read_history(store, turn_id:)
+          False -> Ok([])
+        })
+        let events = list.map(recorded, fn(one) { one.event })
+        #(sequence, words(asked, code, window), note(code, events, window / 8))
       }
     }
   })
 }
 
-fn note(code: String, events: List(history.Event)) -> String {
+fn words(asked: List(String), code: String, window: Int) -> List(String) {
+  let share = int.max(window / 4 / int.max(list.length(asked), 1), words_floor)
+  let bytes = case list.contains(oversize, code) {
+    True -> int.min(share, oversize_bytes)
+    False -> share
+  }
+  list.map(asked, cut(_, bytes))
+}
+
+fn note(code: String, events: List(history.Event), bytes: Int) -> String {
   let ending = case code {
-    "" -> "the person stopped it. Take it up again only if they ask."
+    "" -> "it was stopped. Go on with it only if you are asked to."
     _ -> "it failed (" <> code <> "). What it was asked is not done."
   }
   let made = list.fold(events, [], add)
   "[The turn for the message above ended without an answer: "
   <> ending
   <> "]"
-  <> calls(list.reverse(made))
+  <> calls(made, bytes)
 }
 
 /// `made` holds the newest call first.
@@ -76,69 +114,98 @@ fn add(
 ) -> List(#(history.ToolCall, Status)) {
   case event {
     history.Said(history.ModelReply(tool_calls:, ..)) ->
-      list.fold(tool_calls, made, fn(made, call) { [#(call, Open), ..made] })
-    history.Said(history.ToolResult(call_id:, content:, ..)) -> {
-      let status = case list.any(not_run, string.starts_with(content, _)) {
-        True -> NotRun
-        False -> Answered
-      }
-      mark(made, call_id, status)
-    }
-    history.CallStarted(call_id:) -> mark(made, call_id, Open)
-    history.CallHeld(call_id:) -> mark(made, call_id, Held)
+      list.fold(tool_calls, made, fn(made, call) {
+        [#(call, Unstarted), ..made]
+      })
+    history.Said(history.ToolResult(call_id:, content:, ..)) ->
+      mark(made, call_id, fn(status) { answered(status, content) })
+    history.CallStarted(call_id:) -> mark(made, call_id, fn(_) { Started })
+    history.CallHeld(call_id:) -> mark(made, call_id, fn(_) { Held })
     history.Said(history.System(_))
     | history.Said(history.User(_))
     | history.Compacted(_) -> made
   }
 }
 
-/// Some models number the calls of each reply anew: the newest one is meant.
-fn mark(
-  calls: List(#(history.ToolCall, Status)),
-  id: String,
-  status: Status,
-) -> List(#(history.ToolCall, Status)) {
-  case calls {
-    [] -> []
-    [#(call, _), ..rest] if call.id == id -> [#(call, status), ..rest]
-    [first, ..rest] -> [first, ..mark(rest, id, status)]
+/// The mark tells whether a call ran, not the text of its result, which a tool
+/// chooses. Only the few texts of our own are compared, as a whole.
+fn answered(before: Status, content: String) -> Status {
+  case before {
+    Unstarted | Refused -> Refused
+    Started | Held | Answered | Denied | Unanswered | Unknown ->
+      case content {
+        _ if content == denied -> Denied
+        _ if content == unanswered -> Unanswered
+        _ ->
+          case list.contains(unknown, content) {
+            True -> Unknown
+            False -> Answered
+          }
+      }
   }
 }
 
-fn calls(made: List(#(history.ToolCall, Status))) -> String {
-  let omitted = int.max(list.length(made) - calls_shown, 0)
-  let lines =
-    list.drop(made, omitted)
-    |> list.map(fn(one) {
-      let #(call, status) = one
-      let arguments = string.replace(call.arguments, "\n", " ")
-      "- "
-      <> call.name
-      <> " "
-      <> cut(arguments, argument_bytes)
-      <> ": "
-      <> case status {
-        Open -> "no result, it may or may not have run"
-        Held -> "did not run, it waited for a person"
-        Answered -> "returned"
-        NotRun -> "did not run"
+/// Some models number the calls of each reply anew: the newest one is meant.
+fn mark(
+  made: List(#(history.ToolCall, Status)),
+  id: String,
+  change: fn(Status) -> Status,
+) -> List(#(history.ToolCall, Status)) {
+  case made {
+    [] -> []
+    [#(call, status), ..rest] if call.id == id -> [
+      #(call, change(status)),
+      ..rest
+    ]
+    [first, ..rest] -> [first, ..mark(rest, id, change)]
+  }
+}
+
+/// The newest calls that fit into `bytes`, oldest first.
+fn calls(made: List(#(history.ToolCall, Status)), bytes: Int) -> String {
+  let #(lines, _) =
+    list.take(made, calls_shown)
+    |> list.fold_until(#([], 0), fn(found, one) {
+      let line = line(one.0, one.1)
+      let used = found.1 + bit_array.byte_size(bit_array.from_string(line))
+      case used > bytes && found.0 != [] {
+        True -> list.Stop(found)
+        False -> list.Continue(#([line, ..found.0], used))
       }
     })
-  case lines, omitted {
-    [], _ -> ""
-    _, 0 -> "\n\n" <> heading <> string.join(lines, "\n")
-    _, _ ->
-      "\n\n"
-      <> heading
-      <> "("
-      <> int.to_string(omitted)
-      <> " earlier calls are not listed)\n"
+  let omitted = case list.length(made) - list.length(lines) {
+    0 -> ""
+    more -> "(" <> int.to_string(more) <> " earlier calls are not listed)\n"
+  }
+  case lines {
+    [] -> ""
+    _ ->
+      "\n\nCalls it made, oldest first. Check their effects before you repeat "
+      <> "one.\n"
+      <> omitted
       <> string.join(lines, "\n")
   }
 }
 
-const heading =
-  "Calls it made, oldest first. Check their effects before you repeat one.\n"
+fn line(call: history.ToolCall, status: Status) -> String {
+  "- "
+  <> cut(flat(call.name), name_bytes)
+  <> " "
+  <> cut(flat(call.arguments), argument_bytes)
+  <> ": "
+  <> case status {
+    Unstarted | Refused -> "did not run"
+    Held -> "did not run, it waited for a person"
+    Denied -> "did not run, the person denied it"
+    Unanswered -> "did not run, nobody answered in time"
+    Started | Unknown -> "no result, it may or may not have run"
+    Answered -> "returned"
+  }
+}
+
+fn flat(text: String) -> String {
+  string.replace(text, "\r", " ") |> string.replace("\n", " ")
+}
 
 fn cut(text: String, bytes: Int) -> String {
   let head = history.prefix(text, bytes)
