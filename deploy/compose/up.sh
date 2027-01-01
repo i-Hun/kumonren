@@ -41,6 +41,9 @@ model=${KUMONREN_MODEL:-$(sed -n 's/^KUMONREN_MODEL=//p' .env)}
 if [ "$model" != synthetic-model ]; then
   add KUMONREN_REPORT_A ""
   add KUMONREN_REPORT_B ""
+else
+  kept=$(grep -v '^KUMONREN_REPORT_[AB]=$' .env)
+  printf '%s\n' "$kept" >.env
 fi
 docker build -f ../sandbox.Dockerfile -t kumonren-sandbox ../..
 docker compose up --build --detach --wait hub engine provider launcher mcp-gateway
