@@ -29,6 +29,7 @@ type Message {
   AskStop(Name, reply: Subject(Stop))
   Claim(Name, reply: Subject(handler.Claim))
   Release
+  Retire(reply: Subject(Stop))
 }
 
 /// Whether the look for idle sandboxes is stopping one just now.
@@ -47,6 +48,11 @@ const answer_ms = 5000
 
 /// Added to the time of a command. More than every driver adds itself.
 const spare_ms = 60_000
+
+/// How long `retire` waits for a stop under way, and how often it asks.
+const retire_ms = 10_000
+
+const retire_look_ms = 50
 
 /// How long a start may take. Until then nobody expects a command.
 const start_ms = 90_000
@@ -108,18 +114,40 @@ pub fn supervised(
   start(watch, driver, idle_ms:, every_ms:, report:)
 }
 
-/// Stops what was idle for so many seconds. Returns the driver that counts and
-/// the child to supervise.
+/// Stops what was idle for so many seconds. Returns the driver that counts, the
+/// child to supervise, and `retire` of it.
 pub fn stopping(
   driver: Driver,
   after_seconds after_seconds: Int,
   report report: fn(Report) -> Nil,
-) -> #(Driver, ChildSpecification(Nil)) {
+) -> #(Driver, ChildSpecification(Nil), fn() -> Nil) {
   let watch = new()
   let idle_ms = after_seconds * 1000
   let every_ms = int.clamp(idle_ms / 4, min: 1000, max: 60_000)
   let child = supervised(watch, driver, idle_ms:, every_ms:, report:)
-  #(counted(watch, driver), child)
+  #(counted(watch, driver), child, fn() { retire(watch) })
+}
+
+/// Stops no idle sandbox any more, and returns when a stop that had begun is
+/// over, so that it cannot hit what the next launcher has started. Commands are
+/// counted as before.
+pub fn retire(watch: Watch) -> Nil {
+  retire_within(watch, retire_ms)
+}
+
+fn retire_within(watch: Watch, left_ms: Int) -> Nil {
+  case process.named(watch.name) {
+    // The launcher stops before it has begun.
+    Error(Nil) -> Nil
+    Ok(_) ->
+      case process.call(inbox(watch), answer_ms, Retire), left_ms > 0 {
+        NoStop, _ | UnderWay, False -> Nil
+        UnderWay, True -> {
+          process.sleep(retire_look_ms)
+          retire_within(watch, left_ms - retire_look_ms)
+        }
+      }
+  }
 }
 
 /// Linked to the caller, together with the process that looks for idle
@@ -200,6 +228,13 @@ fn answer(book: Ledger, message: Message, now: Int) -> Ledger {
         }
       }
     Release -> ledger.release(book)
+    Retire(reply:) -> {
+      process.send(reply, case ledger.is_busy(book) {
+        True -> UnderWay
+        False -> NoStop
+      })
+      ledger.retire(book)
+    }
   }
 }
 

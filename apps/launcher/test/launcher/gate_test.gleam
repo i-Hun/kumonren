@@ -21,6 +21,8 @@ type Behind {
   Opens
   OpensAndCloses
   Refuses
+  /// Takes the host and does not get there.
+  Misses
 }
 
 /// What the gate and the proxy behind it told.
@@ -29,6 +31,7 @@ type Seen {
     got: Subject(String),
     refused: Subject(#(String, String)),
     passed: Subject(#(String, String)),
+    missed: Subject(#(String, String)),
     handlers: Subject(Pid),
     book: hosts.Book,
   )
@@ -48,8 +51,11 @@ fn behind(does: Behind, got: Subject(String)) -> Int {
             Nil
           }
           case string.starts_with(text, "CONNECT"), does {
-            False, Opens | False, OpensAndCloses | False, Refuses ->
-              glisten.continue(state)
+            False, Opens
+            | False, OpensAndCloses
+            | False, Refuses
+            | False, Misses
+            -> glisten.continue(state)
             True, Opens -> {
               send("HTTP/1.1 200 OK\r\n\r\nhello")
               glisten.continue(state)
@@ -60,6 +66,10 @@ fn behind(does: Behind, got: Subject(String)) -> Int {
             }
             True, Refuses -> {
               send("HTTP/1.1 407 Denied\r\n\r\nprivate address")
+              glisten.stop()
+            }
+            True, Misses -> {
+              send("HTTP/1.1 502 Bad gateway\r\n\r\nno route")
               glisten.stop()
             }
           }
@@ -81,6 +91,7 @@ fn start(does: Behind, limits: gate.Limits) -> #(Int, Seen) {
       got: process.new_subject(),
       refused: process.new_subject(),
       passed: process.new_subject(),
+      missed: process.new_subject(),
       handlers: process.new_subject(),
       book:,
     )
@@ -100,6 +111,7 @@ fn start(does: Behind, limits: gate.Limits) -> #(Int, Seen) {
       },
       refused: fn(name, what) { process.send(seen.refused, #(name, what)) },
       passed: fn(name, host) { process.send(seen.passed, #(name, host)) },
+      missed: fn(name, host) { process.send(seen.missed, #(name, host)) },
     )
   let public = gate.Upstream("127.0.0.1", behind(does, seen.got))
   let upstream = gate.behind(ceiling, public:, private: None)
@@ -233,7 +245,7 @@ pub fn every_refusal_of_the_gate_is_told_with_the_sandbox_test() -> Nil {
     #(
       "GET http://Plain.example.com/a HTTP/1.1\r\n\r\n",
       "403",
-      "plain.example.com",
+      "plain.example.com:80",
     ),
     #("nonsense\r\n\r\n", "403", "invalid-request"),
     #(string.repeat("a", 9000), "431", "head-too-large"),
@@ -259,6 +271,17 @@ pub fn a_refusal_of_the_proxy_behind_is_passed_on_and_told_test() -> Nil {
   assert refusal(seen) == Told("a-1", "mirror.example.com")
   let assert Ok(_) = process.receive(seen.got, 1000)
   assert process.receive(seen.got, 100) == Error(Nil)
+  assert process.receive(seen.passed, 0) == Error(Nil)
+}
+
+/// Nobody refused it, so nobody has to look for a missing rule.
+pub fn an_allowed_host_that_is_down_is_not_told_as_refused_test() -> Nil {
+  let #(port, seen) = start(Misses, gate.limits)
+  let answer = read(connect(port, tunnel), "")
+  assert answer == #("HTTP/1.1 502 Bad gateway\r\n\r\nno route", True)
+  assert process.receive(seen.missed, 1000)
+    == Ok(#("a-1", "mirror.example.com"))
+  assert process.receive(seen.refused, 100) == Error(Nil)
   assert process.receive(seen.passed, 0) == Error(Nil)
 }
 
@@ -318,9 +341,6 @@ pub fn nothing_but_a_tunnel_is_read_test() -> Nil {
   assert asks("CONNECT a.org:443 HTTP/1.1\r\n") == None
   assert asks("CONNECT A.org:8443 HTTP/1.1\r\n\r\n")
     == Some(Ok(#("a.org:8443", <<>>)))
-  // Nothing of a password goes on.
-  assert asks("GET http://me:secret@A.org:80/x?k=1 HTTP/1.1\r\n\r\n")
-    == Some(Error(connect_request.NotATunnel("a.org")))
   assert asks("CONNECT :443 HTTP/1.1\r\n\r\n")
     == Some(Error(connect_request.NotATunnel("invalid-request")))
   assert asks("CONNECT " <> string.repeat("a", 254) <> ":22 HTTP/1.1\r\n\r\n")
@@ -328,6 +348,27 @@ pub fn nothing_but_a_tunnel_is_read_test() -> Nil {
   use port <- list.each(["0", "08443", "+22", "65536", "https", ""])
   assert asks("CONNECT a.org:" <> port <> " HTTP/1.1\r\n\r\n")
     == Some(Error(connect_request.NotATunnel("a.org")))
+}
+
+pub fn a_request_without_a_tunnel_is_told_with_its_host_and_port_test() -> Nil {
+  use #(address, told) <- list.each([
+    #("http://a.org", "a.org:80"),
+    #("http://A.org:8080/x", "a.org:8080"),
+    #("https://a.org/x", "a.org"),
+    #("http://a.org:443/", "a.org"),
+    #("http://a.org:08080/", "a.org"),
+    #("http://[::1]:8080/", "[::1]:8080"),
+    #("http://a.org#@b.org/", "a.org:80"),
+    // Nothing of a password goes on.
+    #("http://me:secret@a.org:80/x?k=1", "a.org:80"),
+    #("http://me:secret@x@a.org/", "a.org:80"),
+    #("http://", "invalid-request"),
+    #("http://:80/", "invalid-request"),
+    #("/x", "invalid-request"),
+  ])
+  let asked = "GET " <> address <> " HTTP/1.1\r\n\r\n"
+  assert #(address, connect_request.read(bit_array.from_string(asked)))
+    == #(address, Some(Error(connect_request.NotATunnel(told))))
 }
 
 pub fn a_host_with_control_characters_is_no_tunnel_test() -> Nil {
