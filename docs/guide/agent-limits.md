@@ -20,11 +20,11 @@ The card shows each limit, the one that holds and what its agent asks about. In 
 
 ## Critical actions in a team
 
-The agent of a team asks before a critical action, such as a connected tool that deletes, as the agent of a person does. Any member or lead of the team can answer; where an approval rule names people, they do.
+The agent of a team asks before a critical action, such as a connected tool that deletes. In a team conversation, only its owner answers the extra question. On a shared team card, a member or lead who can act on the card can also answer. When an approval rule names people, they answer instead.
 
-Existing teams ask after an upgrade too. A card that runs unattended waits at such an action until someone answers; a question that nobody answers in time expires and the action does not happen.
+Existing teams ask after an upgrade too. An unattended card waits for an eligible answer; if the question expires, the action does not happen.
 
-A team lead can switch the question off on the team's page, or with `PUT /api/v1/teams/{team}/autonomy/critical` and `{"ask": false}`. The company level, the limits below and named approvers still apply. The action log records who switched it. A restore switches it on again for every team.
+A team lead can switch off only this extra question on the team's page, or with `PUT /api/v1/teams/{team}/autonomy/critical` and `{"ask": false}`. The company level, team and card limits, and named approvers still apply. The action log records who switched it. A restore switches it on again for every team.
 
 ## Set a limit
 

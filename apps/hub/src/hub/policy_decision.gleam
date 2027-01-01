@@ -17,10 +17,11 @@ import hub/call_standing.{type Standing}
 import hub/context.{type Context, Context}
 import hub/named_approvers
 import hub/person_calls.{type Governed}
-import hub/team_approvers
+import hub/team_approvers.{type Turn}
 import mcp_hub
 import mcp_preview
 import person_autonomy.{type Aspect, Send}
+import pog
 
 pub const send = "send"
 
@@ -132,21 +133,16 @@ pub fn decide(
   governed: Governed,
   presence: fn(String) -> Presence,
   scopes: List(String),
-  example: Example,
+  call: #(Example, Option(Turn)),
 ) -> Result(Decision, Unknown) {
-  let person = example.person
-  case presence(person) {
+  let present = fn() {
+    present(context, policy, governed, presence, scopes, call)
+  }
+  case presence(call.0.person) {
     Out -> Ok(denied(ShutOut))
-    Here -> present(context, policy, governed, presence, scopes, example)
+    Here -> present()
     Away -> {
-      use found <- result.map(present(
-        context,
-        policy,
-        governed,
-        presence,
-        scopes,
-        example,
-      ))
+      use found <- result.map(present())
       case found.verdict {
         Deny -> found
         Allow | Ask ->
@@ -162,9 +158,9 @@ fn present(
   governed: Governed,
   presence: fn(String) -> Presence,
   scopes: List(String),
-  example: Example,
+  call: #(Example, Option(Turn)),
 ) -> Result(Decision, Unknown) {
-  let Example(person:, team:, tool:) = example
+  let Example(person:, team:, tool:) = call.0
   // As `caller.of_grant`: an agent of a team has the servers of its team and of
   // the company.
   let right = case team {
@@ -205,7 +201,7 @@ fn present(
       })
     }
     Ok(scopes), False, False ->
-      of_catalog(context, policy, governed, scopes, presence, example)
+      of_catalog(context, policy, governed, scopes, presence, call)
   }
 }
 
@@ -215,9 +211,9 @@ fn of_catalog(
   governed: Governed,
   scopes: List(String),
   presence: fn(String) -> Presence,
-  example: Example,
+  call: #(Example, Option(Turn)),
 ) -> Result(Decision, Unknown) {
-  let Example(person:, tool:, ..) = example
+  let #(Example(person:, team:, tool:), turn) = call
   case context.mcp, policy.marked {
     Some(mcp), Some(marked) -> {
       let asked =
@@ -262,8 +258,9 @@ fn of_catalog(
                   _,
                 )
               use found <- result.map(team_question(
-                context,
-                example.team,
+                context.database,
+                team,
+                turn,
                 presence,
                 found,
               ))
@@ -332,15 +329,16 @@ fn question(
 }
 
 fn team_question(
-  context: Context,
+  database: pog.Connection,
   team: Option(String),
+  turn: Option(Turn),
   presence: fn(String) -> Presence,
   decision: Decision,
 ) -> Result(Decision, Unknown) {
-  case team {
-    Some(team) if decision.reason == ByTeam -> {
+  case team, turn {
+    Some(team), Some(turn) if decision.reason == ByTeam -> {
       use candidates <- result.map(
-        team_approvers.with_writers(context.database, team, decision.approvers)
+        team_approvers.for_card(database, team, turn, decision.approvers)
         |> result.replace_error(Unread),
       )
       // As in the stored question: use active people if any, otherwise keep
@@ -357,7 +355,7 @@ fn team_question(
       }
       Decision(..decision, approvers:, missing:)
     }
-    Some(_) | None -> Ok(decision)
+    _, _ -> Ok(decision)
   }
 }
 

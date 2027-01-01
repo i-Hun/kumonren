@@ -124,7 +124,7 @@ pub fn prepare(
   use approvers <- result.try(keyed_policy.answerers(
     context,
     tx,
-    grant.session_id,
+    grant,
     scope.right,
     request,
   ))

@@ -1,6 +1,5 @@
-//// Who may answer when the agent of a team asks only because a tool is
-//// critical: every member and lead, not one of them. A rule that names people,
-//// and a level or a limit that asks by itself, keep their own answerers.
+//// Who may answer the extra question for a critical action. Team writers may
+//// act on a shared card, not in another person's team conversation.
 
 import api_keys
 import approval_rules.{type Rule}
@@ -21,20 +20,35 @@ import mcp_hub
 import pog
 import rights
 import rights_of_many
+import task_threads
 
-/// Add the current team writers to the conversation's answerers.
-pub fn with_writers(
+pub type Turn {
+  Turn(session: String, id: String)
+}
+
+/// Team board actions are open to the team's writers. Only the turn bound to
+/// a live card runs on their behalf, not later private turns in that session.
+pub fn for_card(
   database: pog.Connection,
   team: String,
+  turn: Turn,
   approvers: List(String),
 ) -> Result(List(String), approvals.Refusal) {
+  use runs <- result.try(
+    task_threads.active(database, turn.id)
+    |> result.replace_error(approvals.TryAgain),
+  )
+  let shared =
+    list.any(runs, fn(run) {
+      run.board == team && run.session_id == turn.session
+    })
+  use <- bool.guard(!shared, Ok(approvers))
   rights_of_many.writers(database, team:)
   |> result.map(fn(members) { list.unique(list.append(approvers, members)) })
   |> result.replace_error(approvals.TryAgain)
 }
 
-/// `approvers` are those of the conversation. A question about `tools` that
-/// only its team asks for gets the people of the team as well.
+/// Named rules and limits that ask on their own keep their answerers.
 pub fn widened(
   context: Context,
   tx: pog.Connection,
@@ -82,7 +96,7 @@ pub fn widened(
         |> result.replace_error(approvals.TryAgain),
       )
       use <- bool.guard(!enabled, Ok(approvers))
-      with_writers(tx, team, approvers)
+      for_card(tx, team, Turn(grant.session_id, grant.turn_id), approvers)
     }
   }
 }

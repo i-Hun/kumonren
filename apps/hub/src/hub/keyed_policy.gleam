@@ -18,6 +18,7 @@ import hub/keyed_get.{
 }
 import hub/person_calls
 import hub/team_approvers
+import identity
 import person_autonomy.{Final}
 import pog
 import rights.{type SessionRight}
@@ -50,7 +51,7 @@ pub fn review(
 pub fn answerers(
   context: Context,
   transaction: pog.Connection,
-  session_id: String,
+  grant: identity.Grant,
   right: SessionRight,
   request: Request,
 ) -> Result(List(String), Failure) {
@@ -58,7 +59,7 @@ pub fn answerers(
   case right.team, request.method, request.body {
     Some(team), "DELETE", None -> {
       use effective <- result.try(
-        ceiling.of_session(context, transaction, session_id)
+        ceiling.of_session(context, transaction, grant.session_id)
         |> result.replace_error(Unavailable),
       )
       use <- bool.guard(effective.autonomy != autonomy.Full, Ok(principal))
@@ -67,8 +68,9 @@ pub fn answerers(
         |> result.replace_error(Unavailable),
       )
       use <- bool.guard(!enabled, Ok(principal))
+      let turn = team_approvers.Turn(grant.session_id, grant.turn_id)
       use candidates <- result.try(
-        team_approvers.with_writers(transaction, team, principal)
+        team_approvers.for_card(transaction, team, turn, principal)
         |> result.replace_error(Unavailable),
       )
       use active <- result.map(

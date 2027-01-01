@@ -7,10 +7,10 @@ import audit
 import autonomy_ceiling
 import exception
 import gleam/erlang/process
+import gleam/http.{Get}
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
-import gleam/result
 import gleam/string
 import history
 import hub/api_session_support as browser
@@ -23,11 +23,13 @@ import hub/keyed_get
 import hub/keyed_get_support as keyed
 import hub/keyed_resume_test as resume
 import hub/mcp/tools_support.{type Hub}
-import hub/policy_decision.{Allow, Ask, ByLevel, ByTeam, Decision, Example}
+import hub/policy_decision.{
+  type Decision, Allow, Ask, ByLevel, ByTeam, Decision, Example,
+}
 import hub/policy_preview.{Draft}
 import hub/send_record
 import hub/send_support
-import hub/support.{type Turn, Turn}
+import hub/support.{type Turn}
 import hub/team_board/due
 import hub/team_board_support.{World} as board
 import people
@@ -48,22 +50,17 @@ fn with_team(run: fn(Hub, String, String, fn() -> Turn) -> Nil) -> Nil {
   use admin <- company_people.with_administrator(hub.database)
   let person = people.local_user.id
   let team = company_people.team_of(hub.database, admin, person)
-  let turn = fn() {
-    let question = support.fresh("drop")
-    let url =
-      "/api/v1/teams/" <> team <> "/sessions/" <> question <> "/messages"
-    let body = [#("text", json.string(question))]
-    let request =
-      support.post(url, support.access_token, support.fresh("key"), body)
-    let assert #(202, _) = support.send(context, request)
-    let #(claim_key, claim) = support.claim_until(context, question, 1000)
-    Turn(
-      id: support.text_of(claim, "turn_id"),
-      token: support.text_of(claim, "token"),
-      claim_key:,
-    )
-  }
-  run(hub, admin, team, turn)
+  run(hub, admin, team, fn() { team_turn(context, team).0 })
+}
+
+fn team_turn(context: Context, team: String) -> #(Turn, String) {
+  let question = support.fresh("drop")
+  let url = "/api/v1/teams/" <> team <> "/sessions/" <> question <> "/messages"
+  let body = [#("text", json.string(question))]
+  let request =
+    support.post(url, support.access_token, support.fresh("key"), body)
+  let assert #(202, _) = support.send(context, request)
+  turns.take(context, question)
 }
 
 fn join(hub: Hub, admin: String, team: String, member: String) -> Nil {
@@ -97,22 +94,16 @@ pub fn the_agent_of_a_team_asks_before_a_critical_action_test() -> Nil {
   let assert #(200, _) = tools_support.call(hub, turn(), "c2", "find", "{}")
   assert tools_support.sends(hub) == 1
 
-  // Any member may answer, not only whoever talks to the agent.
-  let member = company_people.someone(hub.database, "Member").id
-  join(hub, admin, team, member)
+  let #(company, member, member_id) = browser.company(hub.context, "Member")
+  join(hub, admin, team, member_id)
   let asked = turn()
   assert tools_support.call(hub, asked, "c5", "drop", "{}")
     == send_support.waiting
-  let request = send_record.request_id(asked.id, "c5")
-  let assert Ok(Some(question)) = approvals.find_question(hub.database, request)
-  assert approvals.decide(
-      approvals.postgres(hub.database),
-      request_id: request,
-      person: member,
-      action_digest: question.action_digest,
-      decision: approvals.Approve,
-    )
-    |> result.is_ok
+  let assert #(200, _) = send_support.wait(hub.context, asked)
+  let assert Ok(Some(card)) = approval_api.card(hub.context, asked.id)
+  assert inbox(company, member) == "{\"approvals\":[]}"
+  assert approval_rules.asked_of(hub.database, card.question.request_id)
+    == Ok([people.local_user.id])
 
   set_asks(hub, team, False)
   let assert #(200, _) = tools_support.call(hub, turn(), "c3", "drop", "{}")
@@ -142,18 +133,14 @@ pub fn the_agent_of_a_team_asks_before_a_critical_action_test() -> Nil {
     == send_support.waiting
 }
 
-pub fn the_team_preview_matches_the_recorded_answerers_test() -> Nil {
+pub fn owner_scoped_team_previews_match_the_recorded_answerer_test() -> Nil {
   use hub, admin, team, turn <- with_team
   let person = people.local_user.id
   let member = company_people.someone(hub.database, "Member").id
   let lead = company_people.someone(hub.database, "Lead").id
-  let disabled = company_people.someone(hub.database, "Disabled").id
   join(hub, admin, team, member)
   join(hub, admin, team, lead)
-  join(hub, admin, team, disabled)
   company_people.lead(hub.database, admin, team, lead)
-  let assert Ok(Nil) =
-    people.disable(hub.context.people, person_id: disabled, by: audit.Engine)
   let tool = hub.server <> "/drop"
   let example = Example(person, Some("team/" <> team), tool)
   let verdict = fn(rules) {
@@ -166,14 +153,13 @@ pub fn the_team_preview_matches_the_recorded_answerers_test() -> Nil {
   assert restricted.after == Decision(Ask, policy_decision.ByRule, [lead], [])
   let preview = verdict([]).before
   let asked = turn()
+  record_critical(hub, team, asked)
   assert tools_support.call(hub, asked, "drop", "drop", "{}")
     == send_support.waiting
   let id = send_record.request_id(asked.id, "drop")
-  let expected = list.sort([person, member, lead], string.compare)
-  let assert Ok(recorded) = approval_rules.asked_of(hub.database, id)
-  assert list.sort(recorded, string.compare) == expected
-  assert Decision(Ask, ByTeam, preview.approvers, []) == preview
-  assert list.sort(preview.approvers, string.compare) == expected
+  let expected = Decision(Ask, ByTeam, [person], [])
+  assert #(preview, recent_critical(hub, team)) == #(expected, expected)
+  assert approval_rules.asked_of(hub.database, id) == Ok([person])
   set_asks(hub, team, False)
   assert verdict([]).before == Decision(Allow, ByLevel, [], [])
   set_asks(hub, team, True)
@@ -195,8 +181,16 @@ pub fn the_team_preview_matches_the_recorded_answerers_test() -> Nil {
 
 pub fn a_scheduled_team_card_resumes_after_a_member_answers_test() -> Nil {
   use hub, admin, team, _ <- with_team
+  let person = people.local_user.id
   let #(context, member, member_id) = browser.company(hub.context, "Member")
+  let lead = company_people.someone(hub.database, "Lead").id
+  let disabled = company_people.someone(hub.database, "Disabled").id
   join(hub, admin, team, member_id)
+  join(hub, admin, team, lead)
+  join(hub, admin, team, disabled)
+  company_people.lead(hub.database, admin, team, lead)
+  let assert Ok(Nil) =
+    people.disable(hub.context.people, person_id: disabled, by: audit.Engine)
   let world = World(hub.context, hub.database, admin, team, people.local_user)
   board.set_default(world)
   let title = support.fresh("Scheduled")
@@ -208,11 +202,17 @@ pub fn a_scheduled_team_card_resumes_after_a_member_answers_test() -> Nil {
     ])
   due.pass(hub.context)
   let #(turn, _) = turns.take(hub.context, title)
+  record_critical(hub, team, turn)
   assert tools_support.call(hub, turn, "drop", "drop", "{}")
     == send_support.waiting
   let assert #(200, _) = send_support.wait(hub.context, turn)
   let assert Ok(Some(waiting)) = approval_api.card(hub.context, turn.id)
   let question = waiting.question
+  let expected = list.sort([person, member_id, lead], string.compare)
+  assert approval_rules.asked_of(hub.database, question.request_id)
+    == Ok(expected)
+  assert recent_critical(hub, team) == Decision(Ask, ByTeam, expected, [])
+  assert string.contains(inbox(context, member), question.request_id)
   let #(outside, stranger, _) = browser.company(hub.context, "Outside")
   assert answer(outside, stranger, question) == 404
   assert !turns.claimable(hub.context, title)
@@ -252,6 +252,17 @@ pub fn a_team_member_can_release_a_bodyless_keyed_delete_once_test() -> Nil {
       keyed_get: transport,
       launcher_token: Some(keyed.launcher),
     )
+  let #(chat, claim) = team_turn(context, team)
+  let sandbox = turns.sandbox_name(claim)
+  assert resume.start(context, sandbox, chat, "DELETE", []) == #(202, "")
+  resume.journal(context, chat, "held", [history.CallHeld(resume.call_id)])
+  let assert #(200, _) = send_support.wait(context, chat)
+  let assert Ok(Some(waiting)) = approval_api.card(context, chat.id)
+  assert inbox(company, member) == "{\"approvals\":[]}"
+  assert approval_rules.asked_of(hub.database, waiting.question.request_id)
+    == Ok([people.local_user.id])
+  assert process.receive(sent, within: 0) == Error(Nil)
+
   let world = World(context, hub.database, admin, team, people.local_user)
   board.set_default(world)
   let start = fn(title, limit) {
@@ -315,6 +326,30 @@ pub fn a_team_member_can_release_a_bodyless_keyed_delete_once_test() -> Nil {
     == Ok([people.local_user.id])
   assert process.receive(sent, within: 0) == Error(Nil)
   turns.finish(context, limited, "Not sent")
+}
+
+fn record_critical(hub: Hub, team: String, turn: Turn) -> Nil {
+  set_asks(hub, team, False)
+  let assert #(200, _) =
+    tools_support.call(hub, turn, "recent-drop", "drop", "{}")
+  assert tools_support.sends(hub) == 1
+  set_asks(hub, team, True)
+}
+
+fn recent_critical(hub: Hub, team: String) -> Decision {
+  let assert Ok(found) =
+    policy_preview.run(hub.context, Draft(None, [], [], []), "local")
+  let example =
+    Example(people.local_user.id, Some("team/" <> team), hub.server <> "/drop")
+  let assert [row] =
+    list.filter(found.rows, fn(row) { row.example == Some(example) })
+  row.before
+}
+
+fn inbox(context: Context, user: browser.Browser) -> String {
+  let assert #(200, body) =
+    support.send(context, browser.ask(user, Get, "/api/v1/approvals"))
+  body
 }
 
 fn answer(
