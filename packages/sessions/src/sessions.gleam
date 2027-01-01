@@ -539,7 +539,7 @@ pub fn read_turn(
   |> result.map_error(refused)
 }
 
-fn domain_entry_to_public(row: domain.Entry) -> Entry {
+pub fn domain_entry_to_public(row: domain.Entry) -> Entry {
   let domain.Entry(sequence: seq, text:, turn:, waiting:, undone:, ..) = row
   let domain.Entry(copied: copy, copied_attachment: file, ..) = row
   let turn =
@@ -564,7 +564,7 @@ pub fn domain_state_to_public(state: domain.State) -> State {
   }
 }
 
-fn refused(reason: refusal.Refusal) -> Refusal {
+pub fn refused(reason: refusal.Refusal) -> Refusal {
   case reason {
     refusal.Rejected(domain.InvalidSessionId) -> InvalidSessionId
     refusal.Rejected(domain.InvalidRequestKey) -> InvalidRequestKey

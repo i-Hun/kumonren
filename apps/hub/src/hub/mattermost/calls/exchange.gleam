@@ -24,6 +24,7 @@ import hub/speech_api
 import hub/web_providers
 import mattermost
 import mattermost_rooms as rooms
+import session_message
 import session_queue
 import sessions
 
@@ -179,9 +180,15 @@ pub fn queue(
 }
 
 pub fn outcome(context: Context, receipt: Receipt) -> policy.TurnAnswer {
-  case sessions.read_session(context.turns, session_id: receipt.session) {
-    Ok(entries) ->
-      policy.answer_of(entries, receipt.sequence, fn(turn, stored) {
+  let found =
+    session_message.read(
+      context.database,
+      session_id: receipt.session,
+      sequence: receipt.sequence,
+    )
+  case found {
+    Ok(entry) ->
+      policy.answer_of(entry, fn(turn, stored) {
         case answer_note.read(stored) {
           #(original, [_, ..]) -> Some(original)
           #(original, []) ->
@@ -231,14 +238,15 @@ pub fn cancel(context: Context, receipt: Receipt) -> Nil {
     Ok(_) -> Nil
     Error(_) -> {
       let _ = {
-        use entries <- result.try(
-          sessions.read_session(context.turns, session_id: receipt.session)
+        use found <- result.try(
+          session_message.read(
+            context.database,
+            session_id: receipt.session,
+            sequence: receipt.sequence,
+          )
           |> result.replace_error(Refused),
         )
-        use entry <- result.try(
-          list.find(entries, fn(entry) { entry.sequence == receipt.sequence })
-          |> result.replace_error(Refused),
-        )
+        use entry <- result.try(option_result(found))
         use turn <- result.try(option_result(entry.turn))
         case turn.state {
           sessions.Running | sessions.Waiting ->

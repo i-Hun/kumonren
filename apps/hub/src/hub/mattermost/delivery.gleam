@@ -28,6 +28,7 @@ import mattermost.{type Message}
 import mattermost_rooms as rooms
 import people.{type Language}
 import rights
+import session_message
 import sessions
 import triggers
 
@@ -87,38 +88,34 @@ fn personal(
         let spoken = voice.was_spoken(text)
         turn_state(context, bot, message, run, turn, spoken, still_mine)
       }
-      use entries <- result.try(
-        sessions.read_session(context.turns, session_id: message.session_id)
-        |> log.failed("a session"),
+      use entry <- result.try(
+        session_message.read(
+          context.database,
+          session_id: message.session_id,
+          sequence: message.sequence,
+        )
+        |> log.failed("a message of a session"),
       )
-      case
-        list.find(entries, fn(entry) { entry.sequence == message.sequence })
-      {
+      case entry {
         // The person took the message back before its answer was sent.
-        Ok(sessions.Entry(undone: True, ..)) ->
+        Some(sessions.Entry(undone: True, ..)) ->
           dropped(context, bot, message, run, "taken_back")
-        Ok(sessions.Entry(turn: Some(turn), text:, ..)) -> {
+        Some(sessions.Entry(turn: Some(turn), text:, ..)) -> {
           use run <- result.try(joined.heard(context, message, run))
           state(run, turn, text)
         }
-        Ok(sessions.Entry(
-          turn: None,
-          correction: Some(sessions.Read),
-          text:,
-          ..,
-        )) -> {
-          let turn = joined.turn(context, bot, message, run, entries)
-          use turn <- result.try(turn)
+        Some(sessions.Entry(correction: Some(sessions.Read), text:, ..)) -> {
+          use turn <- result.try(joined.turn(context, bot, message, run))
           case turn {
             Some(turn) -> state(run, turn, text)
             None -> dropped(context, bot, message, run, "joined_a_working_turn")
           }
         }
-        Ok(sessions.Entry(turn: None, correction: Some(sessions.Cancelled), ..)) ->
+        Some(sessions.Entry(correction: Some(sessions.Cancelled), ..)) ->
           dropped(context, bot, message, run, "message_cancelled")
-        Ok(sessions.Entry(turn: None, correction: Some(sessions.Unread), ..))
-        | Ok(sessions.Entry(turn: None, correction: None, ..)) -> Ok(Nil)
-        Error(Nil) -> log.missing("a message of a session")
+        Some(sessions.Entry(correction: Some(sessions.Unread), ..))
+        | Some(sessions.Entry(correction: None, ..)) -> Ok(Nil)
+        None -> log.missing("a message of a session")
       }
     }
   }

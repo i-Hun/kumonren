@@ -20,6 +20,8 @@ import hub/run_delivery.{type Run}
 import hub/thread_destination
 import mattermost.{type Message}
 import mattermost_rooms as rooms
+import session_activity
+import session_message
 import sessions
 import triggers
 
@@ -36,22 +38,34 @@ pub fn deliver(
   use <- bool.lazy_guard(!may, fn() {
     ended(context, bot, message, run, "destination_denied")
   })
-  use entries <- result.try(
-    sessions.read_session(context.turns, session_id: message.session_id)
-    |> log.failed("a session"),
+  use entry <- result.try(
+    session_message.read(
+      context.database,
+      session_id: message.session_id,
+      sequence: message.sequence,
+    )
+    |> log.failed("a message of a session"),
   )
-  case list.find(entries, fn(entry) { entry.sequence == message.sequence }) {
-    Ok(sessions.Entry(undone: True, ..)) ->
+  case entry {
+    Some(sessions.Entry(undone: True, ..)) ->
       ended(context, bot, message, run, "taken_back")
-    Ok(sessions.Entry(turn: Some(turn), ..)) ->
+    Some(sessions.Entry(turn: Some(turn), ..)) ->
       case turn.state {
-        // The answer may speak of what a person added while the agent
-        // worked, and that was not written for the thread.
-        sessions.Done(answer:, ..) ->
-          case list.any(entries, joined_after(_, message.sequence)) {
-            True ->
-              ended(context, bot, message, run, "thread_joined_a_working_turn")
+        sessions.Done(answer:, ..) -> {
+          // The answer may speak of what a person added while the agent
+          // worked, and that was not written for the thread.
+          use members <- result.try(
+            session_activity.turn_messages(
+              context.database,
+              message.session_id,
+              message.sequence,
+            )
+            |> log.failed("the messages of a turn"),
+          )
+          case list.all(members, fn(one) { one.opens }) {
             False ->
+              ended(context, bot, message, run, "thread_joined_a_working_turn")
+            True ->
               done_turn(
                 context,
                 bot,
@@ -63,25 +77,20 @@ pub fn deliver(
                 allowed,
               )
           }
+        }
         sessions.Waiting ->
           run_delivery.record(context, run, triggers.Pending("waits_for_you"))
         sessions.Stopped -> ended(context, bot, message, run, "turn_stopped")
         sessions.Failed(..) -> ended(context, bot, message, run, "turn_failed")
         sessions.Running | sessions.Stopping -> Ok(Nil)
       }
-    Ok(sessions.Entry(correction: Some(sessions.Cancelled), ..)) ->
+    Some(sessions.Entry(correction: Some(sessions.Cancelled), ..)) ->
       ended(context, bot, message, run, "message_cancelled")
-    Ok(sessions.Entry(correction: Some(sessions.Read), ..)) ->
+    Some(sessions.Entry(correction: Some(sessions.Read), ..)) ->
       ended(context, bot, message, run, "thread_joined_a_working_turn")
-    Ok(sessions.Entry(..)) -> Ok(Nil)
-    Error(Nil) -> log.missing("a message of a session")
+    Some(sessions.Entry(..)) -> Ok(Nil)
+    None -> log.missing("a message of a session")
   }
-}
-
-/// A message that joined this turn or a later one: an entry does not say which,
-/// and a queued message may stand before it, so any of them keeps the run here.
-fn joined_after(entry: sessions.Entry, sequence: Int) -> Bool {
-  entry.sequence > sequence && entry.correction == Some(sessions.Read)
 }
 
 fn allowed(

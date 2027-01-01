@@ -10,6 +10,7 @@ import hub/run_delivery.{type Run, Run}
 import mattermost.{type Message}
 import pog
 import session_activity
+import session_message
 import sessions
 import triggers
 
@@ -40,7 +41,6 @@ pub fn turn(
   bot: Mattermost,
   message: Message,
   run: Option(Run),
-  entries: List(sessions.Entry),
 ) -> Result(Option(sessions.Turn), log.Postponed) {
   case run {
     Some(_) -> Ok(None)
@@ -56,7 +56,7 @@ pub fn turn(
                 False -> Error(Nil)
               }
             })
-          use brought <- result.map(
+          use brought <- result.try(
             mattermost.brought(
               bot.store,
               message.session_id,
@@ -66,15 +66,15 @@ pub fn turn(
             |> log.failed("the posts of a turn"),
           )
           case brought {
-            True -> None
+            True -> Ok(None)
             False ->
-              list.find_map(entries, fn(entry) {
-                case entry.turn {
-                  Some(turn) if turn.turn_id == opener.turn_id -> Ok(turn)
-                  Some(_) | None -> Error(Nil)
-                }
-              })
-              |> option.from_result
+              session_message.read(
+                context.database,
+                session_id: message.session_id,
+                sequence: opener.sequence,
+              )
+              |> log.failed("the turn of a message")
+              |> result.map(option.then(_, fn(entry) { entry.turn }))
           }
         }
       }
