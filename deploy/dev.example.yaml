@@ -48,8 +48,8 @@ launcher:
 # helm template "$release" deploy/admission --kube-version "$version" -n "$ns" \
 #   -f deploy/helm/kumonren/values.yaml -f dev.yaml > policy.yaml
 # kubectl --context "$ctx" apply -f policy.yaml
-# kubectl --context "$ctx" get validatingadmissionpolicy "sandbox.$ns.$release" -o json |
-#   jq -e '.status.observedGeneration == .metadata.generation and (.status.typeChecking.expressionWarnings | length)==0'
+# kubectl --context "$ctx" get validatingadmissionpolicy "sandbox.$ns.$release" "sandbox.$ns.$release.reach" -o json |
+#   jq -e '.items | length==2 and all(.status.observedGeneration == .metadata.generation and (.status.typeChecking.expressionWarnings | length)==0)'
 #
 # Wait for the controller to observe the generation before interpreting the last check. Do not proceed on warnings. Then as namespace installer, and finally as administrator with permission to impersonate the launcher:
 #

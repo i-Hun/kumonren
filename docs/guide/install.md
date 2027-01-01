@@ -141,7 +141,7 @@ mcp:
 EOF
 ```
 
-Install the [admission policy](../../deploy/dev.example.yaml) of the sandboxes first, then the chart, then check the policy. For gVisor or Kata set `launcher.sandbox.runtimeClassName`:
+Install the sandbox [admission policy](../../deploy/dev.example.yaml), the chart, then check. Exec, deletion, changes: sandboxes only; reapply each upgrade. For gVisor or Kata set `launcher.sandbox.runtimeClassName`:
 
 ```sh run=kubernetes
 helm template kumonren deploy/admission --namespace "$NAMESPACE" \
@@ -158,7 +158,7 @@ helm upgrade --install kumonren deploy/helm/kumonren --namespace "$NAMESPACE" -f
 deploy/admission/check.sh "$(kubectl config current-context)" "$NAMESPACE" kumonren
 ```
 
-For upgrades without downtime use [several replicas](replicas.md).
+No-downtime upgrades: [several replicas](replicas.md).
 
 In a second terminal:
 
