@@ -48,31 +48,24 @@ fn now() -> Int {
 
 fn start(
   context: Context,
-  session: String,
   turn: Turn,
   settings: List(#(String, json.Json)),
-) -> #(String, Turn) {
+) -> String {
   let fields = [
     #("action", json.string("add")),
     #("name", json.string(support.fresh("repeat"))),
     #("prompt", json.string("Check the order")),
     #("loop", json.object(settings)),
   ]
-  let schedule = fn(turn: Turn) {
+  let response =
     support.call(context, turn, turn.token, "send", "send", [
       #("call_id", json.string("schedule-loop")),
       #("tool", json.string("schedule")),
       #("arguments", json.string(json.to_string(json.object(fields)))),
     ])
-  }
-  assert schedule(turn) == send_support.waiting
-  let assert #(200, _) = send_support.wait(context, turn)
-  let assert [card] = send_support.cards(context, session)
-  let assert #(200, _) =
-    send_support.answer(context, session, turn.id, card, "approve")
-  let resumed = send_support.resume(context, session)
-  let assert "scheduled, id: " <> id = send_support.content(schedule(resumed))
-  #(id, resumed)
+    |> send_support.content
+  let assert "scheduled, id: " <> id = response
+  id
 }
 
 fn fixed(ticks: Int) -> List(#(String, json.Json)) {
@@ -115,7 +108,7 @@ fn finish(context: Context, turn: Turn, text: String) -> Nil {
 
 pub fn a_loop_repeats_only_after_its_exact_tick_and_waits_for_its_last_result_test() -> Nil {
   use context, session, opening <- with_hub
-  let #(id, opening) = start(context, session, opening, fixed(2))
+  let id = start(context, opening, fixed(2))
   let first = now() + 2
   trigger_loop.pass(context, now: first)
   let assert [_, tick] = entries(context, session)
@@ -147,7 +140,7 @@ pub fn a_loop_repeats_only_after_its_exact_tick_and_waits_for_its_last_result_te
 
 pub fn loss_of_the_admission_response_does_not_duplicate_or_strand_the_tick_test() -> Nil {
   use context, session, opening <- with_hub
-  let #(id, opening) = start(context, session, opening, fixed(2))
+  let id = start(context, opening, fixed(2))
   finish(context, opening, "Initial answer")
   let lost =
     Context(
@@ -174,7 +167,7 @@ pub fn loss_of_the_admission_response_does_not_duplicate_or_strand_the_tick_test
 
 pub fn a_stale_sender_cannot_admit_a_tick_after_removal_test() -> Nil {
   use context, session, opening <- with_hub
-  let #(id, opening) = start(context, session, opening, fixed(2))
+  let id = start(context, opening, fixed(2))
   finish(context, opening, "Initial answer")
   let raced =
     Context(
@@ -199,7 +192,7 @@ pub fn a_stale_sender_cannot_admit_a_tick_after_removal_test() -> Nil {
 
 pub fn removal_stops_recurrence_without_rolling_back_an_admitted_tick_test() -> Nil {
   use context, session, opening <- with_hub
-  let #(id, opening) = start(context, session, opening, fixed(2))
+  let id = start(context, opening, fixed(2))
   finish(context, opening, "Initial answer")
   let at = now() + 2
   trigger_loop.pass(context, now: at)
@@ -216,8 +209,8 @@ pub fn removal_stops_recurrence_without_rolling_back_an_admitted_tick_test() -> 
 
 pub fn adaptive_intervals_double_to_the_ceiling_and_reset_on_change_test() -> Nil {
   use context, session, opening <- with_hub
-  let #(id, opening) =
-    start(context, session, opening, [
+  let id =
+    start(context, opening, [
       #("max_ticks", json.int(7)),
       #("spend_micro", json.int(10_000_000)),
       #("min_seconds", json.int(4)),
@@ -259,8 +252,8 @@ fn judged(
       answer(request)
     })
   let context = Context(..context, provider: Some(provider))
-  let #(id, opening) =
-    start(context, session, opening, [
+  let id =
+    start(context, opening, [
       #("stop_condition", json.string("The order is delivered")),
       ..fixed(3)
     ])
@@ -315,7 +308,7 @@ pub fn a_provider_failure_does_not_retry_the_judge_or_rearm_test() -> Nil {
 
 pub fn a_lost_conversation_ends_the_loop_without_recreating_it_test() -> Nil {
   use context, session, opening <- with_hub
-  let #(id, opening) = start(context, session, opening, fixed(3))
+  let id = start(context, opening, fixed(3))
   finish(context, opening, "Initial answer")
   let assert Ok(_) = session_erasure.erase(context.database, [session])
   let at = now() + 2
@@ -330,7 +323,7 @@ pub fn a_lost_conversation_ends_the_loop_without_recreating_it_test() -> Nil {
 
 pub fn a_failed_last_tick_keeps_the_failure_reason_test() -> Nil {
   use context, session, opening <- with_hub
-  let #(id, opening) = start(context, session, opening, fixed(1))
+  let id = start(context, opening, fixed(1))
   finish(context, opening, "Initial answer")
   let at = now() + 2
   trigger_loop.pass(context, now: at)
@@ -348,7 +341,7 @@ pub fn a_failed_last_tick_keeps_the_failure_reason_test() -> Nil {
 
 pub fn withdrawal_of_the_exact_queued_message_stops_the_loop_test() -> Nil {
   use context, session, opening <- with_hub
-  let #(id, opening) = start(context, session, opening, fixed(2))
+  let id = start(context, opening, fixed(2))
   let at = now() + 2
   trigger_loop.pass(context, now: at)
   let assert [_, queued] = entries(context, session)

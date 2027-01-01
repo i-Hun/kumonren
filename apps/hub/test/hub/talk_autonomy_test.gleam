@@ -136,18 +136,12 @@ pub fn a_schedule_waits_for_a_person_who_is_asked_test() -> Nil {
   assert waits(schedule(owner, turn))
 }
 
-pub fn a_schedule_waits_in_the_persons_full_mode_test() -> Nil {
+pub fn a_schedule_is_made_at_once_when_the_agent_decides_test() -> Nil {
   use owner <- with_owner
-  board.level(owner, person_autonomy.Full)
-  let #(_, turn) = board.chat(owner)
-  assert waits(schedule(owner, turn))
-}
-
-pub fn a_schedule_waits_in_the_persons_yolo_mode_test() -> Nil {
-  use owner <- with_owner
-  board.level(owner, person_autonomy.Yolo)
-  let #(_, turn) = board.chat(owner)
-  assert waits(schedule(owner, turn))
+  board.allow(owner, person_autonomy.Sched)
+  let #(id, turn) = card_run(owner, fn(_) { Nil })
+  assert said(schedule(owner, turn), "scheduled, id: ")
+  assert string.contains(board.history(owner, id), "\"sched\"")
 }
 
 pub fn a_memory_is_written_when_the_agent_decides_test() -> Nil {
