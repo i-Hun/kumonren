@@ -46,7 +46,7 @@ extra() {
     https://127.0.0.1:17670/openshell.v1.OpenShell/ListSandboxes | tr -d '\r' | sed -n 's/^grpc-status: //p')"
   expect "OpenShell without a certificate" 16 "$direct"
   # The launcher hears the names back from OpenShell, to copy the refusals.
-  told "a refusal is logged under the whole name" "sandbox $one denied at "
+  told "a refusal is logged under the whole name" "sandbox $one denied: "
   docker compose restart openshell >/dev/null 2>&1
   for _ in 1 2 3 4 5 6; do [ "$(api PUT "$one")" = ' 204' ] && break; sleep 2; done
   expect "files survive a restart of the gateway" kept "$(out 'cat ~/file')"
