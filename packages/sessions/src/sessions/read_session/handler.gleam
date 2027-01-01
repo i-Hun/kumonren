@@ -1,5 +1,6 @@
 //// Slice: read a session with its messages and turns.
 
+import gleam/option.{type Option}
 import gleam/result
 import pog.{type Connection} as _
 import sessions/adapters.{type TurnStore}
@@ -23,6 +24,19 @@ pub fn handle(
     domain.read(command.session_id) |> result.map_error(refusal.Rejected),
   )
   postgres.read(store.database, request) |> result.map_error(store_refusal)
+}
+
+/// One message with its turn. `None` for a message that is not there.
+pub fn message(
+  database: Connection,
+  command: Command,
+  sequence: Int,
+) -> Result(Option(domain.Entry), Refusal) {
+  use request <- result.try(
+    domain.read(command.session_id) |> result.map_error(refusal.Rejected),
+  )
+  postgres.message(database, request, sequence)
+  |> result.map_error(store_refusal)
 }
 
 /// What one turn is now, by its id alone.

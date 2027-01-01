@@ -67,6 +67,7 @@ pub fn refuse(refusal: sessions.Refusal) -> Response {
     sessions.OtherAgent -> problem("other_agent", 409)
     sessions.ModelUnavailable -> problem("model_unavailable", 409)
     sessions.AgentQuarantined -> problem("agent_quarantined", 409)
+    sessions.SharedConversation -> problem("not_allowed", 409)
     sessions.InvalidSessionId -> problem("invalid_session_id", 422)
     sessions.InvalidRequestKey | sessions.InvalidClaimKey ->
       problem("invalid_idempotency_key", 422)

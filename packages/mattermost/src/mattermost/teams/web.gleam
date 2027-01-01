@@ -154,7 +154,12 @@ fn token(hosts: Hosts, bot: Bot, now: Int) -> Result(String, Failure) {
           body: bit_array.from_string(form),
           timeout_ms:,
         )
-        |> rest.answer,
+        |> rest.answer
+        // This is about the application, not about the message.
+        |> result.map_error(fn(failure) {
+          use <- bool.guard(failure != rest.Refused(400), failure)
+          rest.Refused(401)
+        }),
       )
       let decoder = {
         use token <- decode.field("access_token", decode.string)

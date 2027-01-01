@@ -15,6 +15,7 @@ import gleam/uri
 import hub/context.{Context, Mattermost}
 import hub/mattermost/inbox
 import hub/mattermost/poller
+import hub/mattermost/shared_inbox
 import hub/mattermost_support
 import mattermost
 import mattermost_rooms as rooms
@@ -196,6 +197,7 @@ pub fn sharing_stores_room_labels_without_blocking_reads_test() -> Nil {
       rooms.Listed(unresolved, "old", True),
     ])
   let assert Ok(True) = rooms.allow(hub.database, unresolved, None)
+  shared_inbox.refresh(context, bot)
   poller.pass(context)
   let assert Ok(listed) = rooms.list(hub.database)
   let labels =

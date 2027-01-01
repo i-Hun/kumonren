@@ -215,6 +215,40 @@ pub fn the_person_sees_a_send_that_failed_test() -> Nil {
   assert delivery(hub, person, id) == Some(triggers.Delivered)
 }
 
+/// Moves these times of the run that waits into the past.
+fn aged(hub: Hub, person: Person, times: List(String), hours: Int) -> Nil {
+  use time <- list.each(times)
+  let assert Ok(pog.Returned(count: 1, ..)) =
+    pog.query(
+      "update mattermost.post set "
+      <> time
+      <> " = "
+      <> time
+      <> " - make_interval(hours => $1) where person_id = $2 and done_at is null",
+    )
+    |> pog.parameter(pog.int(hours))
+    |> pog.parameter(pog.text(person.id))
+    |> pog.execute(hub.database)
+  Nil
+}
+
+pub fn a_result_is_given_up_after_hours_of_refusals_and_not_of_silence_test() -> Nil {
+  use hub, person <- with_chat
+  let #(id, conversation) = run(hub, person, triggers.chat)
+  answer(hub, person, conversation, "late")
+  let refused =
+    context(hub, person, fn(_, _) { Error(mattermost.refused(500)) })
+  poller.pass(refused)
+  aged(hub, person, ["failing_since", "failed_at"], 60)
+  poller.pass(refused)
+  assert delivery(hub, person, id) == Some(triggers.Pending("not_sent"))
+  aged(hub, person, ["failing_since"], 7)
+  poller.pass(refused)
+  assert delivery(hub, person, id) == Some(triggers.Failed("not_sent"))
+  poller.pass(working(hub, person))
+  assert mattermost_support.said(hub, person) == []
+}
+
 pub fn a_result_of_a_person_who_unlinked_is_not_sent_test() -> Nil {
   use hub, person <- with_chat
   let #(id, conversation) = run(hub, person, triggers.chat)

@@ -39,7 +39,7 @@ The card shows exactly what would be done: **Approve** it once or **Deny** it. A
 
 ## Files
 
-Attach files with the paper clip and ask about them. Results come back as files under the answer. A file may have 10 MB, a message 10 files, and all your files together 1 GB. Attaching works only where your agent has a sandbox.
+Attach files with the paper clip and ask about them. Results come back as files under the answer. Limits: 10 MB per file, 10 files per message, 1 GB in total. Attaching needs an agent with a sandbox.
 
 ## Skills
 
@@ -98,12 +98,12 @@ Estimated cost divides settled charges for accepted tasks by their count, includ
 
 ## Action log
 
-**Action log** (`/app/audit`) says who did what, the newest first. Administrators, operators and auditors read all, a lead of a team what is of their team, from the page of the team. Choose a person, an action or days, and **Download** saves your choice. It holds no secrets or message text, and records its own reading.
+**Action log** (`/app/audit`) says who did what, newest first. Administrators, operators and auditors read all; team leads read their team's, from its page. Choose a person, an action or days, and **Download** saves your choice. It holds no secrets or message text, and records its own reading.
 
 ## Elsewhere
 
-- **Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp:** get a code at `/app/mattermost`, then send `link CODE`. Ask, `stop`, `help`, and approve by button or with `approve CODE`, `deny CODE`. The agent can write first with consent (WhatsApp: within 24 hours of your message).
-- **Shared threads** (Mattermost, Slack, Telegram) take mentions; answer questions in your next one. If enabled, your mention's text files are read and kept in your conversation (3, 20,000 characters; Telegram: one, captioned), and a card needs your `yes`/`no` mention within an hour (Telegram: reply). Replies arrive at most once; check the web.
+- **Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp:** get a code at `/app/mattermost`, then send `link CODE`. Ask, `stop`, `help`, and approve by button or with `approve CODE`, `deny CODE`. The agent can write first with consent (WhatsApp: within 24 hours of your message). An answer that fails to arrive for six hours stays on the web.
+- **Shared threads** (Mattermost, Slack, Telegram) take mentions; answer questions in your next one. If enabled, your mention's text files are read and kept in your conversation (3, 20,000 characters; Telegram: one, captioned), and a card needs your `yes`/`no` mention within an hour (Telegram: reply). Replies arrive at most once; the web shows them, read-only.
 - **Work while you are away** (`/app/background`) lets agents finish work after you close the browser.
 - **Keys for programs** (`/app/keys`) let your scripts ask your agent, also as an OpenAI API at `<hub>/v1`. It also takes an address to tell when work ends or waits.
 - **A code editor** (ACP): after `kumonren login URL`, run `kumonren acp`.

@@ -2,6 +2,8 @@
   "chat": {
     "newConversation": "New conversation",
     "personalAgent": "Personal agent",
+    "inChannel": "in the channel {channel}",
+    "sharedReadOnly": "This conversation belongs to a thread of the channel {channel}, where everybody can read the answers. To go on, write there: here you can only read it.",
     "team": "Team {team}",
     "agent": "Agent",
     "profile": "Profile: {profile}",
