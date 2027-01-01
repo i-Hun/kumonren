@@ -26,8 +26,9 @@ webhooks.address wiki.project_link wiki.withdrawn
 "
 
 /// These come back as they were: content, records, counters, and settings that
-/// docs/BACKUP.md tells the operator to check. None is a key, a way to sign in
-/// or a place where the bot answers.
+/// docs/BACKUP.md tells the operator to check. Of these, models.provider,
+/// mcp_hub.server_key and installation.setting hold keys that the hub uses, and
+/// the bots of installation.setting answer again. None lets somebody sign in.
 const as_it_was =
   "
 agent_distribution.installation api_keys.owner_minute api_keys.session

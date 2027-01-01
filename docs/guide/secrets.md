@@ -72,7 +72,7 @@ Make the same for the other roles, with the paths of the table: for the hub `hub
 - A request with a body that waits for a yes ([keyed requests](keyed-requests.md)) is not sealed again. Answer it before step 4, or have it asked again.
 - Keep the old secret as long as the backups from before step 4. A [restore](../BACKUP.md#what-is-copied) needs the secret of its backup.
 
-If the old secret is lost, enter everything again. The pages of model providers, sign-in and setup say what cannot be read.
+If the old secret is lost, enter everything again. The pages of model providers, sign-in and setup say what cannot be read. Keys of MCP servers and website passwords have no such page: `hub server reseal` names them with `Left`.
 
 ## Restore
 

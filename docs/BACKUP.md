@@ -60,7 +60,7 @@ Restore checks the backup, loads, migrates and secures the database, restores ob
 - Browser sessions, company sign-ins and background grants.
 - User, engine, launcher and turn tokens; program keys and addresses.
 - Directory keys made in the web: [make new ones](guide/sign-in-settings.md#the-directory). Those of the environment stay.
-- Sign-in providers added in the web: off. Check, then turn on. The provider of the environment stays; without an administrator there, use the [emergency account](guide/emergency.md#use).
+- Sign-in providers added in the web: off. Check, then turn on. That of the environment stays; without an administrator there, use the [emergency account](guide/emergency.md#use).
 - Shared chat channels and threads for team output: add them again. Waiting mentions are dropped.
 - [Machine registrations and selections](guide/machines.md#register-and-select).
 - Triggers: paused.
@@ -73,13 +73,13 @@ Restore checks the backup, loads, migrates and secures the database, restores ob
 - Rights that the newer `rights.tsv` no longer holds. The restore gives no new ones.
 - Retirement, stricter autonomy and withheld keys from newer rights files.
 
-**Limit:** Changes after export are unknown. Older files omit these protections, older releases refuse withheld keys; `--without-rights` compares nothing. Before admitting users check limits, hosts, directory groups and model providers.
+**Limit:** Changes after export are unknown. Older files omit these protections, older releases refuse withheld keys; `--without-rights` compares nothing. Before admitting users check limits, hosts, directory groups, approval rules, model providers and a personal setup's chat bots.
 
 ## Two moments
 
 The disks are copied after the database, so they may be newer:
 
 - A file from that gap comes back, though no conversation mentions it.
-- A disk whose session is not in the database is not restored. The restore names it.
-- A session without a copied disk starts with an empty one. The restore names it too.
+- A disk whose session is not in the database is not restored.
+- A session without a copied disk starts with an empty one. The restore names both.
 - What was written after the backup is lost.
