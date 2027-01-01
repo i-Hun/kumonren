@@ -252,14 +252,14 @@ pub type FindUsersRow {
   )
 }
 
-/// Those that the directory has now. An empty value asks for nothing.
+/// Those that the directory has now. An empty value or list asks for nothing.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub fn find_users(
   db: pog.Connection,
-  arg_1: String,
+  arg_1: List(String),
   arg_2: String,
   arg_3: String,
 ) -> Result(pog.Returned(FindUsersRow), pog.QueryError) {
@@ -282,7 +282,7 @@ pub fn find_users(
     ))
   }
 
-  "-- Those that the directory has now. An empty value asks for nothing.
+  "-- Those that the directory has now. An empty value or list asks for nothing.
 select
   id,
   user_name,
@@ -293,13 +293,13 @@ select
   shut
 from directory.entry
 where not removed
-  and ($1 = '' or id = $1)
+  and ($1::text[] = '{}' or id = any($1))
   and ($2 = '' or lower(user_name) = lower($2))
   and ($3 = '' or external_id = $3)
 order by created_at, id;
 "
   |> pog.query
-  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))
   |> pog.parameter(pog.text(arg_2))
   |> pog.parameter(pog.text(arg_3))
   |> pog.returning(decoder)
@@ -336,32 +336,33 @@ where subject = $2 and lookup <> $1;
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type GroupNamesRow {
-  GroupNamesRow(name: String)
+  GroupNamesRow(entry_id: String, name: String)
 }
 
-/// Runs the `group_names` query
-/// defined in `./src/directory/sql/group_names.sql`.
+/// The groups of these people, one row for each membership.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub fn group_names(
   db: pog.Connection,
-  m_entry_id: String,
+  arg_1: List(String),
 ) -> Result(pog.Returned(GroupNamesRow), pog.QueryError) {
   let decoder = {
-    use name <- decode.field(0, decode.string)
-    decode.success(GroupNamesRow(name:))
+    use entry_id <- decode.field(0, decode.string)
+    use name <- decode.field(1, decode.string)
+    decode.success(GroupNamesRow(entry_id:, name:))
   }
 
-  "select g.name
+  "-- The groups of these people, one row for each membership.
+select m.entry_id, g.name
 from directory.membership m
 join directory.team_group g on g.id = m.group_id
-where m.entry_id = $1
-order by g.name;
+where m.entry_id = any($1::text[])
+order by m.entry_id, g.name;
 "
   |> pog.query
-  |> pog.parameter(pog.text(m_entry_id))
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

@@ -1,6 +1,6 @@
 //// An administrator changes in the web UI what the hub takes from the company
-//// directory. The change and what follows from it for the people of the
-//// directory are one transaction.
+//// directory. The change and what follows from it for this administrator are one
+//// transaction. The other people follow in steps.
 
 import audit
 import directory
@@ -11,12 +11,13 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/context.{type Context, Context}
+import hub/directory_settle
 import hub/directory_sync
+import hub/directory_word
 import hub/sign_in_ways
 import hub/stored_directory
 import people.{type Person}
 import pog
-import rights
 import storage
 
 /// Why nothing was changed.
@@ -47,11 +48,7 @@ pub fn save(
       |> result.map_error(fn(wrong) { Invalid(wrong.field) })
   })
   use shut <- result.map({
-    // A large directory takes longer than an ordinary change.
-    use transaction <- storage.long_transaction(
-      context.database,
-      on_failure: failed,
-    )
+    use transaction <- storage.transaction(context.database, on_failure: failed)
     use Nil <- result.try(
       directory.lock(directory.postgres(transaction))
       |> result.map_error(fn(refusal) { stopped(directory_sync.Copy(refusal)) }),
@@ -60,15 +57,18 @@ pub fn save(
     use Nil <- result.try(
       audit.record_action(transaction, noted) |> result.map_error(failed),
     )
-    let context = Context(..context, database: transaction)
+    use Nil <- result.try(
+      directory_settle.promise(transaction) |> result.map_error(failed),
+    )
     use now <- result.try(
-      sign_in_ways.directory(context) |> result.map_error(failed),
+      sign_in_ways.directory(Context(..context, database: transaction))
+      |> result.map_error(failed),
     )
     use shut <- result.try(case now {
-      None -> Ok([])
-      Some(scim) ->
-        directory_sync.follow_all(transaction, scim, person)
+      Some(scim) if scim.issuer == person.issuer ->
+        directory_word.recheck(transaction, scim, person.subject)
         |> result.map_error(stopped)
+      Some(_) | None -> Ok([])
     })
     use active <- result.try(
       people.is_active(people.in_transaction(transaction), person.id)
@@ -80,6 +80,7 @@ pub fn save(
     Ok(shut)
   })
   list.each(shut, directory_sync.forget_keys(context.database, _))
+  directory_settle.begin(context)
 }
 
 fn write(
@@ -104,25 +105,7 @@ fn write(
 }
 
 fn stopped(stop: directory_sync.Stop) -> Stop {
-  let again = case stop {
-    directory_sync.Copy(refusal) -> refusal == directory.TryAgain
-    directory_sync.Rights(refusal) -> refusal == rights.TryAgain
-    directory_sync.Database(failure) -> failure == storage.Unavailable
-    directory_sync.Keys(_) -> False
-    directory_sync.People(refusal) ->
-      case refusal {
-        people.TryAgain(_) -> True
-        people.NotSignedIn
-        | people.AttemptRefused
-        | people.ProviderRefused(_)
-        | people.PersonDisabled
-        | people.AwaitingApproval
-        | people.UnknownPerson
-        | people.LocalUser
-        | people.Failed(_) -> False
-      }
-  }
-  case again {
+  case directory_sync.is_temporary(stop) {
     True -> TryAgain
     False -> Failed(string.inspect(stop))
   }

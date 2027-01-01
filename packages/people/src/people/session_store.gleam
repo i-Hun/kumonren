@@ -309,20 +309,6 @@ pub fn set_account(
   |> result.replace(ports.AccountChanged)
 }
 
-pub fn person_id(
-  scope: database.Scope,
-  issuer: String,
-  subject: String,
-) -> Result(Option(String), StoreError) {
-  use returned <- result.map(
-    sql.find_person_id(database.connection(scope), issuer, subject)
-    |> database.query,
-  )
-  list.first(returned.rows)
-  |> option.from_result
-  |> option.map(fn(row) { row.id })
-}
-
 /// Back to waiting. A repeat writes nothing.
 pub fn set_aside(
   scope: database.Scope,

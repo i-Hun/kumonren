@@ -179,12 +179,8 @@ pub fn a_change_holds_at_once_for_the_directory_test() -> Nil {
   let own = add_user(world, key, world.subject)
   let admins = support.fresh("admins")
   add_group(world, key, admins, own)
-  let assert Ok(Some(id)) =
-    people.find_id(
-      world.context.people,
-      issuer: "https://login.example",
-      subject:,
-    )
+  let assert Some(id) =
+    fixture.person_id(world.database, "https://login.example", subject)
   let team = "team/" <> support.fresh("t")
   let holds = fn() {
     let assert Ok(scopes) =

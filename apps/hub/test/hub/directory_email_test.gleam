@@ -9,9 +9,10 @@ import gleam/string
 import hub/api_session_support
 import hub/company.{Company, Scim}
 import hub/context.{Context}
-import hub/directory_sync
+import hub/directory_word
 import hub/first_administrator_oidc as oidc
 import hub/router
+import hub/sign_in_settings_support as fixture
 import hub/support
 import people
 import rights
@@ -36,7 +37,7 @@ pub fn only_a_verified_address_finds_the_person_of_the_directory_test() -> Nil {
       ),
     )
   let company =
-    directory_sync.provider(database, Some(Company(settings:, door:, scim:)))
+    directory_word.provider(database, Some(Company(settings:, door:, scim:)))
   let context = Context(..context, company:, door:, scim:)
   let add = fn(path, body) {
     let answer =
@@ -65,8 +66,8 @@ pub fn only_a_verified_address_finds_the_person_of_the_directory_test() -> Nil {
     let subject = support.fresh("s")
     let signed = oidc.sign_in(context, subject, claims, "HS256")
     assert api_session_support.session_of(signed) != None
-    let assert Ok(Some(person)) =
-      people.find_id(context.people, issuer: settings.issuer, subject:)
+    let assert Some(person) =
+      fixture.person_id(database, settings.issuer, subject)
     fn() {
       rights.check(
         rights.postgres(database),

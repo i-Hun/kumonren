@@ -34,8 +34,32 @@ pub fn users(
   search: Search,
 ) -> Result(List(User), Failure) {
   let Search(id:, name:, external_id:) = search
+  let ids = case id {
+    "" -> []
+    id -> [id]
+  }
+  found_users(transaction, ids, name, external_id)
+}
+
+/// Those of them that the directory has now.
+pub fn users_of(
+  transaction: Connection,
+  ids: List(String),
+) -> Result(List(User), Failure) {
+  case ids {
+    [] -> Ok([])
+    ids -> found_users(transaction, ids, "", "")
+  }
+}
+
+fn found_users(
+  transaction: Connection,
+  ids: List(String),
+  name: String,
+  external_id: String,
+) -> Result(List(User), Failure) {
   use found <- result.map(
-    sql.find_users(transaction, id, name, external_id) |> query,
+    sql.find_users(transaction, ids, name, external_id) |> query,
   )
   use row <- list.map(found.rows)
   domain.User(
@@ -184,12 +208,13 @@ pub fn remove_group(
   sql.remove_group(transaction, id) |> done
 }
 
+/// The user and the name of the group, for each membership of these users.
 pub fn group_names(
   transaction: Connection,
-  id: String,
-) -> Result(List(String), Failure) {
-  use found <- result.map(sql.group_names(transaction, id) |> query)
-  list.map(found.rows, fn(row) { row.name })
+  ids: List(String),
+) -> Result(List(#(String, String)), Failure) {
+  use found <- result.map(sql.group_names(transaction, ids) |> query)
+  list.map(found.rows, fn(row) { #(row.entry_id, row.name) })
 }
 
 fn present(value: String) -> Option(String) {

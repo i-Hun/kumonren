@@ -104,6 +104,16 @@ pub fn users(store: Store, search: Search) -> Result(List(User), Refusal) {
   |> result.map_error(database_refused)
 }
 
+/// Those of them that the directory has now.
+pub fn users_of(
+  store: Store,
+  ids ids: List(String),
+) -> Result(List(User), Refusal) {
+  adapter.users_of(store.transaction, ids)
+  |> result.map(list.map(_, user_of))
+  |> result.map_error(database_refused)
+}
+
 /// The one of those that the directory has now who signs in as `subject`.
 pub fn signing_in(
   store: Store,
@@ -165,6 +175,23 @@ pub type Learnt {
   Learnt(user: User, before: option.Option(String))
 }
 
+/// Whether `learn_subject` would learn something. It waits for nobody.
+pub fn is_news(
+  store: Store,
+  lookup lookup: String,
+  subject subject: String,
+) -> Result(Bool, Refusal) {
+  use known <- result.try(
+    adapter.by_lookup(store.transaction, lookup)
+    |> result.map_error(database_refused),
+  )
+  case known {
+    option.Some(found) -> Ok(found.user.subject != option.Some(subject))
+    // The subject leaves whoever had it until now.
+    option.None -> signing_in(store, subject:) |> result.map(option.is_some)
+  }
+}
+
 /// The provider says that the person whom the directory knows by `lookup` is
 /// `subject`. The answer is that person when this is news, also one who was
 /// removed: they are not active.
@@ -193,12 +220,12 @@ pub fn learn_subject(
   }
 }
 
-/// The names of the groups that the person is in.
+/// For each group that one of these people is in, their id and its name.
 pub fn group_names(
   store: Store,
-  id id: String,
-) -> Result(List(String), Refusal) {
-  adapter.group_names(store.transaction, id)
+  ids ids: List(String),
+) -> Result(List(#(String, String)), Refusal) {
+  adapter.group_names(store.transaction, ids)
   |> result.map_error(database_refused)
 }
 

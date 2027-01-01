@@ -78,6 +78,21 @@ pub fn follow(
   list.append(given, taken)
 }
 
+/// Who is an administrator once these changes of one person are written.
+pub fn administrators_after(
+  administrators: List(String),
+  member: String,
+  writes: List(RoleWrite),
+) -> List(String) {
+  use administrators, write <- list.fold(writes, administrators)
+  use <- bool.guard(write.scope != Company, administrators)
+  let others = list.filter(administrators, fn(other) { other != member })
+  case write.role == Some(Lead) {
+    True -> [member, ..others]
+    False -> others
+  }
+}
+
 /// Of two roles in one scope only the one that counts most stays.
 fn highest(wanted: List(Held)) -> List(#(Scope, Role)) {
   use held <- list.filter_map(wanted)

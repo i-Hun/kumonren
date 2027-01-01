@@ -141,14 +141,14 @@ pub fn a_group_keeps_its_members_until_they_are_removed_test() -> Nil {
   let assert Ok(group) =
     directory.create_group(copy, NewGroup(name, Some("g-1"), [ann, bob, ann]))
   assert group.members == [ann, bob]
-  assert directory.group_names(copy, ann) == Ok([name])
+  assert directory.group_names(copy, [ann]) == Ok([#(ann, name)])
   let assert Ok(found) = directory.group(copy, group.id)
   assert list.sort(found.members, string.compare)
     == list.sort([ann, bob], string.compare)
 
   let assert Ok(_) =
     directory.replace_group(copy, group.id, NewGroup(name, None, [bob]))
-  assert directory.group_names(copy, ann) == Ok([])
+  assert directory.group_names(copy, [ann]) == Ok([])
   let assert Ok(_) = directory.remove_user(copy, bob)
   let assert Ok(left) = directory.group(copy, group.id)
   assert left.members == []
@@ -201,7 +201,8 @@ pub fn a_caller_rollback_discards_directory_writes_test() -> Nil {
     let assert Ok(made) = directory.create_user(copy, new, subject: None)
     let assert Ok(_) =
       directory.create_group(copy, NewGroup(group_name, None, [made.id]))
-    assert directory.group_names(copy, made.id) == Ok([group_name])
+    assert directory.group_names(copy, [made.id])
+      == Ok([#(made.id, group_name)])
   })
   rolled_back(database, fn(copy) {
     assert directory.users(copy, Search("", user_name, "")) == Ok([])
@@ -215,7 +216,9 @@ pub fn a_subject_is_learnt_once_and_names_one_person_test() -> Nil {
   let new = NewUser(unique("ann"), Some(lookup), "Ann", True)
   let assert Ok(made) = directory.create_user(copy, new, subject: None)
   let subject = unique("sub")
+  assert directory.is_news(copy, lookup:, subject:) == Ok(True)
   let assert Ok(Some(learnt)) = directory.learn_subject(copy, lookup:, subject:)
+  assert directory.is_news(copy, lookup:, subject:) == Ok(False)
   assert learnt.user.subject == Some(subject)
   assert learnt.before == None
   assert directory.learn_subject(copy, lookup:, subject:) == Ok(None)
@@ -226,6 +229,10 @@ pub fn a_subject_is_learnt_once_and_names_one_person_test() -> Nil {
   let other = unique("oid")
   let new = NewUser(unique("bob"), Some(other), "Bob", True)
   let assert Ok(_) = directory.create_user(copy, new, subject: None)
+  assert directory.is_news(copy, lookup: other, subject:) == Ok(True)
+  assert directory.is_news(copy, lookup: unique("x"), subject:) == Ok(True)
+  assert directory.is_news(copy, lookup: unique("x"), subject: unique("s"))
+    == Ok(False)
   let assert Ok(Some(_)) =
     directory.learn_subject(copy, lookup: other, subject:)
   let assert Ok(first) = directory.user(copy, made.id)

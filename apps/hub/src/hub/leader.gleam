@@ -11,6 +11,7 @@ import hub/audit_export/sender as audit_sender
 import hub/background
 import hub/config.{type Config}
 import hub/context.{type Context}
+import hub/directory_settle
 import hub/maintenance
 import hub/mattermost/listener
 import hub/mattermost/poller
@@ -127,7 +128,8 @@ pub fn start(
     |> supervisor.add(jobs.supervised(
       config.direct_url,
       list.append(
-        list.append(notices, skill_curator.workers(context)),
+        [directory_settle.worker(context), ..notices]
+          |> list.append(skill_curator.workers(context)),
         list.map(tasks, maintenance.worker(_, database, context.bucket)),
       ),
     ))
