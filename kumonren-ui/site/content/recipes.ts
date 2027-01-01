@@ -23,7 +23,7 @@ const recipes: (Omit<Recipe, 'commands'> & { file: string; heading: string; bloc
   },
   {
     title: 'Talk to a personal agent',
-    text: 'Needs the first recipe and a real model: the stand-in knows only the two reports. Changes the installation to a personal agent in the web interface.',
+    text: 'Needs the first recipe. Put a model of your own into deploy/compose/.env, then run this again: the installation becomes a personal agent in the web interface.',
     file: 'docs/guide/install.md',
     heading: 'On one computer',
     block: 1,
