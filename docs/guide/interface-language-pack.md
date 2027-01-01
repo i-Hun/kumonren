@@ -39,6 +39,7 @@ output. Choosing English or Russian returns to the usual behavior.
 
 To roll back, restore the previous reviewed file or remove the mount and
 recreate the hub container or Pods. For an unmounted host file, restore or
-remove it directly. Reload the page. If the file is missing, invalid or cannot
-be read promptly, only the built-in languages are offered and the browser
-discards the supplemental choice.
+remove it directly. Reload the page. If the file is missing or invalid, only the
+built-in languages are offered and the browser discards the supplemental choice.
+If the hub cannot send the file promptly, that page load offers only the
+built-in languages, and the choice returns with the next load that reads it.
