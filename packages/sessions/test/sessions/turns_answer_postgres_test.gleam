@@ -329,6 +329,9 @@ pub fn fresh_agent_second_trial_test() -> Nil {
       private_draft: "first draft",
     )
     == Ok(sessions.Completed)
+  // An earlier test's lease may have run out meanwhile: drain again, so that
+  // the turn opened below is the only one waiting.
+  support.drain(turns, 1)
   let second_sequence = support.message(messages, session_id, "second question")
   let second_turn = support.open_turn(turns, session_id, second_sequence)
   let assert Ok(sessions.Claimed(turn_id: claimed, question: asked, ..)) =
