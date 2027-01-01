@@ -14,7 +14,8 @@ Lists of configuration are not recorded: which skills, agents, models, servers, 
 - A program with a key reads as the owner of the key, and the fact `key_id` names the key. A lead who opens a conversation of a key of the team is the one who read it, on behalf of the key.
 - An address that is too long for an entry ends with its digest.
 - A page asks again every few seconds, so one entry stands for a person, an address, its facts and an hour.
-- Opening a conversation leaves `conversation.access`, also once an hour for a person and a conversation. A refused one leaves an entry each time.
+- Opening a conversation leaves `conversation.access`. Who only reads it has one for a person, a conversation and an hour. A message, a stop, another change and a refusal leave one each time.
+- `POST /v1/chat/completions` gives whoever asks the answer to their own message, so it leaves `conversation.access` as a message does, and no `data.read`.
 
 ## Connections of sandboxes
 

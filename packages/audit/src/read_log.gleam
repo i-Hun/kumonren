@@ -28,7 +28,8 @@ pub fn recorded(
   within_hour(database, name, person, target, facts)
 }
 
-/// Whether the person was let into this conversation since an hour ago.
+/// Whether the person was let into this conversation since an hour ago, to read
+/// it or to change something.
 pub fn opened(
   database: pog.Connection,
   person: String,

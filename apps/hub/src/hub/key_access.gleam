@@ -98,10 +98,7 @@ fn recorded_read(
   values: List(String),
   next: fn() -> Response,
 ) -> Response {
-  let team = case agent {
-    conversation_api.Personal -> None
-    conversation_api.Team(name:) -> Some(name)
-  }
+  let team = conversation_api.team(agent)
   case values {
     [name, ..] ->
       read_record.conversation(context, reads, reader, team, name, next)

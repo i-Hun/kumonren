@@ -55,7 +55,8 @@ pub fn open_conversation(
   name: String,
   next: fn(String) -> Response,
 ) -> Response {
-  conversation(context, person.id, name) |> answer(context, person, next)
+  conversation(context, person.id, name)
+  |> answer(access_record.conversation, context, person, next)
 }
 
 /// The session behind the conversation `name` of a person, a new one if they
@@ -91,7 +92,26 @@ pub fn require_conversation(
   next: fn(String) -> Response,
 ) -> Response {
   existing_conversation(context, person.id, name)
-  |> answer(context, person, next)
+  |> answer(access_record.conversation, context, person, next)
+}
+
+/// For an answer that only shows the conversation, with their own agent or with
+/// that of a team.
+pub fn read_conversation(
+  context: Context,
+  person: Person,
+  team: Option(String),
+  name: String,
+  next: fn(String) -> Response,
+) -> Response {
+  let given = answer(_, access_record.reading, context, person, next)
+  case team {
+    None -> existing_conversation(context, person.id, name) |> given
+    Some(team) -> {
+      use <- require_member(context, person, team)
+      context.conversations.find_team(person.id, team, name) |> given
+    }
+  }
 }
 
 /// The session of a turn, if the person may read it now. A stream asks this when
@@ -164,8 +184,7 @@ pub fn require_member(
         | rights.LastAdministrator
         | rights.AdministratorExists
         | rights.TryAgain
-        | rights.Failed(_) ->
-          answer(Error(refusal), context, person, fn(_) { next() })
+        | rights.Failed(_) -> person_answers.refused(refusal)
       }
   }
 }
@@ -180,7 +199,7 @@ pub fn open_team_conversation(
 ) -> Response {
   use <- require_member(context, person, team)
   context.conversations.open_team(person.id, team, name, new_id())
-  |> answer(context, person, next)
+  |> answer(access_record.conversation, context, person, next)
 }
 
 /// For everything but a message: the conversation is there already.
@@ -193,7 +212,7 @@ pub fn require_team_conversation(
 ) -> Response {
   use <- require_member(context, person, team)
   context.conversations.find_team(person.id, team, name)
-  |> answer(context, person, next)
+  |> answer(access_record.conversation, context, person, next)
 }
 
 /// Their own session, they have not left and, for a team, are still a member.
@@ -350,14 +369,16 @@ fn local_id(context: Context, name: String) -> Result(String, rights.Refusal) {
   }
 }
 
-/// An allowed conversation is given only when the entry is written.
+/// An allowed conversation is given only when `record` has written the entry.
 fn answer(
   found: Result(String, rights.Refusal),
+  record: fn(Context, String, Result(String, rights.Refusal)) ->
+    Result(Nil, storage.Failure),
   context: Context,
   person: Person,
   next: fn(String) -> Response,
 ) -> Response {
-  let recorded = access_record.conversation(context, person.id, found)
+  let recorded = record(context, person.id, found)
   case found, recorded {
     Ok(session_id), Ok(Nil) -> next(session_id)
     Ok(_), Error(_) -> reply.problem("try_again", 503)

@@ -310,14 +310,15 @@ pub fn a_change_is_in_the_action_log_without_its_text_test() -> Nil {
   lists.page(context, person, None)
   let actor = audit.Person(person.id)
   let entries = log.after(context.database, start)
-  // The list leaves no entry. Both changes were allowed before, within an hour.
+  // The list leaves no entry, and both changes were allowed before.
   assert log.who(log.targeting(entries, record.session_target(person.id, id)))
     == [
       #("conversation.access", actor, None, audit.Allowed),
       #("conversation.renamed", actor, None, audit.Done),
+      #("conversation.access", actor, None, audit.Allowed),
       #("conversation.removed", actor, None, audit.Done),
     ]
-  assert list.length(entries) == 3
+  assert list.length(entries) == 4
   assert !string.contains(string.inspect(entries), "secret")
 }
 

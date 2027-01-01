@@ -1,7 +1,6 @@
 //// What the action log keeps of the decisions of `hub/access`.
 
 import audit
-import gleam/bool
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
@@ -13,9 +12,8 @@ import storage
 import wisp
 
 /// What was decided about opening a conversation, the same entry for the web and
-/// for Mattermost. A page opens it again and again, so a permission is recorded
-/// once an hour; one that could not be recorded is an error and must not be
-/// given. A refusal stands either way.
+/// for Mattermost. A permission that could not be recorded is an error and must
+/// not be given; a refusal stands either way.
 pub fn conversation(
   context: Context,
   person_id: String,
@@ -33,15 +31,7 @@ pub fn conversation(
   case found {
     Ok(session_id) -> {
       let target = record.session_target(person_id, session_id)
-      {
-        use known <- result.try(read_log.opened(
-          context.database,
-          person_id,
-          target,
-        ))
-        use <- bool.guard(known, Ok(Nil))
-        context.record(entry(target, audit.Allowed))
-      }
+      context.record(entry(target, audit.Allowed))
       |> logged
     }
     // The name that was asked for is the text of the caller and is not kept.
@@ -56,6 +46,27 @@ pub fn conversation(
     | Error(rights.AdministratorExists)
     | Error(rights.TryAgain)
     | Error(rights.Failed(_)) -> Ok(Nil)
+  }
+}
+
+/// The same for an answer that only shows the conversation. A page asks for it
+/// again and again, so a permission is not recorded when one was within the hour.
+pub fn reading(
+  context: Context,
+  person_id: String,
+  found: Result(String, rights.Refusal),
+) -> Result(Nil, storage.Failure) {
+  let known = {
+    use session_id <- result.try(result.replace_error(found, Nil))
+    record.session_target(person_id, session_id)
+    |> read_log.opened(context.database, person_id, _)
+    |> logged
+    |> result.replace_error(Nil)
+  }
+  case known {
+    Ok(True) -> Ok(Nil)
+    // When nobody knows, one entry too many is better than none.
+    Ok(False) | Error(Nil) -> conversation(context, person_id, found)
   }
 }
 

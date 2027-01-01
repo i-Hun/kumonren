@@ -50,7 +50,7 @@ pub type Reach {
 
 /// Only the person whose list it is may change it.
 pub fn list_changes() -> List(#(Method, List(String), Operation)) {
-  [#(Delete, [], remove_session), #(Put, ["title"], rename_session)]
+  [#(Delete, [], of_session(remove_session)), #(Put, ["title"], rename_session)]
 }
 
 /// Each with its path below the conversation. Bind the authenticated caller
@@ -77,7 +77,7 @@ fn other_operations() -> List(#(Method, List(String), Reach, Operation)) {
   let restore = ["checkpoints", "{id}", "restore"]
   [
     #(Get, [], InPlace, read_session),
-    #(Delete, ["content"], PersonOnly, erase_content),
+    #(Delete, ["content"], PersonOnly, of_session(erase_content)),
     #(
       Delete,
       ["messages", "{sequence}"],
@@ -89,7 +89,7 @@ fn other_operations() -> List(#(Method, List(String), Reach, Operation)) {
     #(Post, ["turns", "{turn_id}", "stop"], InPlace, stop_turn),
     #(Post, ["undo"], PersonOnly, undo),
     #(Post, ["retry"], PersonOnly, retry),
-    #(Post, ["compact"], PersonOnly, compact),
+    #(Post, ["compact"], PersonOnly, of_session(compact)),
     #(Post, question, PersonOnly, answer_question),
     #(Post, ["files"], Opening, upload_file),
     #(Get, ["files"], InPlace, of_session(file_api.index)),
@@ -106,7 +106,7 @@ fn change(
 ) -> Operation {
   fn(request, context, person, agent, values) {
     use name <- only(values)
-    use session_id <- found(context, person, agent, name)
+    use session_id <- found(request, context, person, agent, name)
     serve(request, context, person, session_id)
   }
 }
@@ -132,17 +132,13 @@ fn branch(caller: Caller) -> Operation {
     case caller {
       api_caller.Browser(visit:, ..) -> {
         use name <- only(values)
-        use session_id <- found(context, person, agent, name)
-        let team = case agent {
-          Personal -> None
-          Team(team) -> Some(team)
-        }
+        use session_id <- found(request, context, person, agent, name)
         conversation_branch_api.create(
           request,
           context,
           visit.person.id,
           person.id,
-          team,
+          team(agent),
           name,
           session_id,
         )
@@ -169,7 +165,7 @@ fn upload_file(
 }
 
 fn read_session(
-  _request: Request,
+  request: Request,
   context: Context,
   person: Person,
   agent: Agent,
@@ -177,7 +173,7 @@ fn read_session(
 ) -> Response {
   case values {
     [name] -> {
-      use session_id <- found(context, person, agent, name)
+      use session_id <- found(request, context, person, agent, name)
       session_api.read_session(context, session_id, name)
     }
     _ -> wisp.not_found()
@@ -193,6 +189,7 @@ fn rename_session(
 ) -> Response {
   use name <- only(values)
   conversation_list_api.rename(request, context, person, found(
+    request,
     context,
     person,
     agent,
@@ -202,26 +199,20 @@ fn rename_session(
 }
 
 fn remove_session(
-  _request: Request,
   context: Context,
   person: Person,
-  agent: Agent,
-  values: List(String),
+  session_id: String,
+  _values: List(String),
 ) -> Response {
-  use name <- only(values)
-  use session_id <- found(context, person, agent, name)
   conversation_list_api.remove(context, person, session_id)
 }
 
 fn erase_content(
-  _request: Request,
   context: Context,
   person: Person,
-  agent: Agent,
-  values: List(String),
+  session_id: String,
+  _values: List(String),
 ) -> Response {
-  use name <- only(values)
-  use session_id <- found(context, person, agent, name)
   erase_api.conversation(context, person, session_id)
 }
 
@@ -233,7 +224,7 @@ fn undo(
   values: List(String),
 ) -> Response {
   use name <- only(values)
-  use session_id <- found(context, person, agent, name)
+  use session_id <- found(request, context, person, agent, name)
   chat_command.undo_api(request, context, session_id)
 }
 
@@ -251,14 +242,11 @@ fn retry(
 }
 
 fn compact(
-  _request: Request,
   context: Context,
-  person: Person,
-  agent: Agent,
-  values: List(String),
+  _person: Person,
+  session_id: String,
+  _values: List(String),
 ) -> Response {
-  use name <- only(values)
-  use session_id <- found(context, person, agent, name)
   chat_command.compact_api(context, session_id)
 }
 
@@ -276,7 +264,7 @@ fn own_conversation(
 }
 
 pub fn stop_turn(
-  _request: Request,
+  request: Request,
   context: Context,
   person: Person,
   agent: Agent,
@@ -284,7 +272,7 @@ pub fn stop_turn(
 ) -> Response {
   case values {
     [name, turn_id] -> {
-      use session_id <- found(context, person, agent, name)
+      use session_id <- found(request, context, person, agent, name)
       session_api.stop_turn(context, session_id, turn_id)
     }
     _ -> wisp.not_found()
@@ -303,7 +291,7 @@ fn approval_card(caller: Caller, review review: Bool) -> Operation {
           review && !first_party,
           reply.problem("not_an_approver", 403),
         )
-        use session_id <- found(context, person, agent, name)
+        use session_id <- found(request, context, person, agent, name)
         let to = approval_api.Answer(person.id, session_id, turn_id, id)
         case review {
           True -> keyed_private_view.show(context, to)
@@ -324,7 +312,7 @@ fn answer_question(
 ) -> Response {
   case values {
     [name, turn_id, id] -> {
-      use session_id <- found(context, person, agent, name)
+      use session_id <- found(request, context, person, agent, name)
       question_api.answer(
         request,
         context,
@@ -361,17 +349,28 @@ pub fn opened(
   }
 }
 
-/// The conversation that is there already.
-pub fn found(
+/// The team of the agent.
+pub fn team(agent: Agent) -> Option(String) {
+  case agent {
+    Personal -> None
+    Team(name:) -> Some(name)
+  }
+}
+
+/// The conversation that is there already. The log tells a GET, which only reads
+/// it, from a change.
+fn found(
+  request: Request,
   context: Context,
   person: Person,
   agent: Agent,
   name: String,
   next: fn(String) -> Response,
 ) -> Response {
-  case agent {
-    Personal -> access.require_conversation(context, person, name, next)
-    Team(team) ->
+  case request.method, team(agent) {
+    Get, team -> access.read_conversation(context, person, team, name, next)
+    _, None -> access.require_conversation(context, person, name, next)
+    _, Some(team) ->
       access.require_team_conversation(context, person, team, name, next)
   }
 }
@@ -380,10 +379,10 @@ pub fn found(
 fn of_session(
   serve: fn(Context, Person, String, List(String)) -> Response,
 ) -> Operation {
-  fn(_request, context, person, agent, values) {
+  fn(request, context, person, agent, values) {
     case values {
       [name, ..rest] -> {
-        use session_id <- found(context, person, agent, name)
+        use session_id <- found(request, context, person, agent, name)
         serve(context, person, session_id, rest)
       }
       [] -> wisp.not_found()

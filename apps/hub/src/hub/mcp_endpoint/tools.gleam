@@ -12,9 +12,10 @@ import gleam/option.{type Option, None, Some}
 import gleam/string
 import gleam/time/duration
 import gleam/time/timestamp
+import hub/access
 import hub/api_caller.{type Caller}
 import hub/context.{type Context}
-import hub/conversation_api.{type Agent, type Operation, type Reach}
+import hub/conversation_api.{type Operation, type Reach}
 import hub/key_access
 import hub/mcp_endpoint/transcript
 import hub/reply
@@ -255,7 +256,8 @@ fn read(arguments: Dynamic, converse: Converse) -> Said {
     [conversation],
     fn(_, context, person, agent, values) {
       use name <- only(values)
-      use session_id <- conversation_api.found(context, person, agent, name)
+      let team = conversation_api.team(agent)
+      use session_id <- access.read_conversation(context, person, team, name)
       transcript.of(context, session_id, conversation)
     },
   )
@@ -275,13 +277,14 @@ fn wait(arguments: Dynamic, caller: Caller, converse: Converse) -> Said {
     [conversation],
     fn(_, context, person, agent, values) {
       use name <- only(values)
-      use session_id <- conversation_api.found(context, person, agent, name)
+      let team = conversation_api.team(agent)
+      use session_id <- access.read_conversation(context, person, team, name)
       let seconds = int.clamp(seconds, 0, longest_wait)
       let until =
         timestamp.add(timestamp.system_time(), duration.seconds(seconds))
       transcript.until_at_rest(context, session_id, until)
       // A key or a right may have ended while this waited.
-      still_there(context, caller, person, agent, name, fn(session_id) {
+      still_there(context, caller, person, team, name, fn(session_id) {
         transcript.of(context, session_id, conversation)
       })
     },
@@ -293,12 +296,12 @@ fn still_there(
   context: Context,
   caller: Caller,
   person: Person,
-  agent: Agent,
+  team: Option(String),
   name: String,
   next: fn(String) -> Response,
 ) -> Response {
   case api_caller.still_admitted(context, caller) {
-    Ok(True) -> conversation_api.found(context, person, agent, name, next)
+    Ok(True) -> access.read_conversation(context, person, team, name, next)
     Ok(False) -> reply.problem("unauthorized", 401)
     Error(_) -> reply.problem("try_again", 503)
   }
