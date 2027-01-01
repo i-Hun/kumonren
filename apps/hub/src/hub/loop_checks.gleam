@@ -50,6 +50,9 @@ pub fn start(
           list.filter(ticks, fn(tick) {
             !list.contains(checking, tick.trigger_id)
           })
+          // A check that another hub began ends at once and comes again. In a
+          // fixed order such loops would keep the others out.
+          |> list.shuffle
           |> list.take(at_once - list.length(checking))
           |> list.map(check(context, events, _))
         actor.continue(#(events, list.append(started, checking)))

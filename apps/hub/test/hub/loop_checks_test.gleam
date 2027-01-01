@@ -154,3 +154,25 @@ pub fn only_a_few_checks_run_at_once_test() -> Nil {
   process.send(release, Nil)
   assert goes_on(context, first, 250) && goes_on(context, second, 250)
 }
+
+/// The first hub died while its model was asked, so its loop has to wait.
+pub fn a_check_that_another_hub_began_holds_no_other_loop_test() -> Nil {
+  use context <- with_hub
+  let slow = answered(context, "Hangs")
+  let asked = process.new_subject()
+  let context = Context(..context, provider: Some(provider(asked)))
+  let assert Ok(dead) = loop_checks.start(context, period_ms: 20, at_once: 1)
+  let assert Ok(#(_, release)) = process.receive(asked, within: 5000)
+  process.unlink(dead.pid)
+  process.kill(dead.pid)
+  let quick = answered(context, "Delivered")
+  let assert Ok(checks) = loop_checks.start(context, period_ms: 20, at_once: 1)
+  use <- exception.defer(fn() {
+    process.unlink(checks.pid)
+    process.kill(checks.pid)
+  })
+  assert goes_on(context, quick, 250)
+  assert next_at(context, slow) == None
+  process.send(release, Nil)
+  assert goes_on(context, slow, 250)
+}
