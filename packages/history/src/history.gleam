@@ -368,6 +368,11 @@ pub fn own_words(text: String) -> String {
   authorship.own_words(text)
 }
 
+/// Whether the engine wrote this message of the user.
+pub fn engine_wrote(text: String) -> Bool {
+  authorship.engine_wrote(text)
+}
+
 /// The notice about a reply that the output limit cut.
 pub const cut_reply_notice = authorship.cut_reply_notice
 
