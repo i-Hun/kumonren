@@ -17,6 +17,8 @@ pub opaque type Ledger {
     next: Int,
     sandboxes: Dict(Name, Usage),
     stopping: Option(Name),
+    /// Another launcher works now, so no sandbox is claimed any more.
+    retired: Bool,
   )
 }
 
@@ -36,6 +38,7 @@ pub type NoEntry {
 /// Why a sandbox may not be stopped.
 pub type NotIdle {
   NeededUntil(ms: Int)
+  Retired
 }
 
 /// Stands for all commands of a sandbox that an earlier launcher may have left.
@@ -55,6 +58,7 @@ pub fn new(
     next: inherited_command + 1,
     sandboxes: dict.new(),
     stopping: None,
+    retired: False,
   )
 }
 
@@ -106,9 +110,10 @@ pub fn claim(
 ) -> Result(Ledger, NotIdle) {
   let idle = fn(usage) { needed_until(usage) + ledger.idle_ms <= now }
   let usage = usage(ledger, name)
-  case idle(usage) {
-    False -> Error(NeededUntil(needed_until(usage)))
-    True ->
+  case ledger.retired, idle(usage) {
+    True, _ -> Error(Retired)
+    False, False -> Error(NeededUntil(needed_until(usage)))
+    False, True ->
       Ok(Ledger(..ledger, sandboxes: kept(ledger, idle), stopping: Some(name)))
   }
 }
@@ -125,6 +130,16 @@ fn kept(ledger: Ledger, idle: fn(Usage) -> Bool) -> Dict(Name, Usage) {
 /// The stop was made or failed. Commands are let in again.
 pub fn release(ledger: Ledger) -> Ledger {
   Ledger(..ledger, stopping: None)
+}
+
+/// No stop begins after this. One that was claimed before goes on.
+pub fn retire(ledger: Ledger) -> Ledger {
+  Ledger(..ledger, retired: True)
+}
+
+/// Whether any sandbox is claimed for a stop at this moment.
+pub fn is_busy(ledger: Ledger) -> Bool {
+  option.is_some(ledger.stopping)
 }
 
 /// Whether the sandbox is claimed for a stop at this moment.

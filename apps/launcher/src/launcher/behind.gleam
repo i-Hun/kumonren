@@ -20,6 +20,8 @@ const rest_ms = 1000
 pub type Answer {
   Agreed(BitArray)
   Denied(BitArray)
+  /// It tried and did not get there, such as a host that is down.
+  Missed(BitArray)
 }
 
 /// The proxy behind gave no answer that could be read.
@@ -66,7 +68,9 @@ fn answer_of(socket: mug.Socket, seen: BitArray) -> Result(Answer, Failure) {
     Some(_) ->
       case seen {
         <<"HTTP/1.":utf8, _, " 2":utf8, _:bytes>> -> Ok(Agreed(seen))
-        _ -> Ok(Denied(seen))
+        // Smokescreen's answer to a host or an address that its rules forbid.
+        <<"HTTP/1.":utf8, _, " 407":utf8, _:bytes>> -> Ok(Denied(seen))
+        _ -> Ok(Missed(seen))
       }
     None -> {
       use <- bool.guard(bit_array.byte_size(seen) > head_limit, Error(NoTunnel))
@@ -79,7 +83,7 @@ fn answer_of(socket: mug.Socket, seen: BitArray) -> Result(Answer, Failure) {
   }
 }
 
-/// The reason that follows a refusal, up to a limit.
+/// The reason that follows such an answer, up to a limit.
 pub fn remaining(socket: mug.Socket, seen: BitArray) -> BitArray {
   case bit_array.byte_size(seen) > head_limit {
     True -> seen

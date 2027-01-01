@@ -21,6 +21,7 @@ type World {
     stops: Subject(Stop),
     commands: Subject(String),
     reports: Subject(watch.Report),
+    retire: fn() -> Nil,
   )
 }
 
@@ -81,7 +82,9 @@ fn world(idle_ms idle_ms: Int) -> World {
   let assert Ok(Nil) = driver.start(name(), support.nothing())
   assert driver.run(name(), command("first", ms: 1)) == done()
   assert process.receive(commands, 0) == Ok("first")
-  World(driver:, stops:, commands:, reports:)
+  World(driver:, stops:, commands:, reports:, retire: fn() {
+    watch.retire(counter)
+  })
 }
 
 /// What the next stop came to. A look without one is told as an empty list.
@@ -173,4 +176,26 @@ pub fn a_sandbox_that_stopped_meanwhile_is_not_a_failure_test() -> Nil {
   let driver =
     Driver(..support.failing(ports.NotRunning), awake: fn() { Ok([name()]) })
   assert handler.handle(driver, door) == Ok([#(name(), Ok(Nil))])
+}
+
+/// Another launcher may use the sandbox then, and its commands are not counted
+/// here.
+pub fn a_retired_watch_stops_nothing_and_still_runs_commands_test() -> Nil {
+  let world = world(idle_ms: 50)
+  world.retire()
+  assert process.receive(world.stops, 300) == Error(Nil)
+  assert world.driver.run(name(), command("late", ms: 1)) == done()
+}
+
+/// Else the stop could hit what the next launcher starts.
+pub fn retiring_waits_for_a_stop_under_way_test() -> Nil {
+  let world = world(idle_ms: 10)
+  let assert Ok(stop) = process.receive(world.stops, 1000)
+  let retired = process.new_subject()
+  process.spawn(fn() { process.send(retired, world.retire()) })
+  assert process.receive(retired, 200) == Error(Nil)
+  process.send(stop, lost())
+  assert process.receive(retired, 1000) == Ok(Nil)
+  // The failed stop is not tried again.
+  assert process.receive(world.stops, 200) == Error(Nil)
 }
