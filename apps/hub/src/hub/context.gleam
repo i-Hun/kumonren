@@ -13,7 +13,7 @@ import hub/claimed_meter
 import hub/clock
 import hub/company
 import hub/config.{type Config}
-import hub/directory_sync
+import hub/directory_word
 import hub/gateway.{type Gateway}
 import hub/key_owner
 import hub/keyed_get
@@ -263,7 +263,7 @@ pub fn build(
   }
   let store = people.postgres(database)
   let oidc =
-    directory_sync.provider(database, config.company)
+    directory_word.provider(database, config.company)
     |> option.map(stored_providers.beside(_, database, config.setting))
   let operator = config.model
   let available = model_setting.names(operator, config.additional_models)

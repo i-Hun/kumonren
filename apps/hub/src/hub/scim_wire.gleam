@@ -10,6 +10,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import gleam/set
 import gleam/string
 
 /// The body or the filter is not what SCIM says, or asks more than the hub does.
@@ -231,9 +232,10 @@ fn change_members(
 }
 
 fn without(group: NewGroup, ids: List(String)) -> NewGroup {
+  let ids = set.from_list(ids)
   directory.NewGroup(
     ..group,
-    members: list.filter(group.members, fn(id) { !list.contains(ids, id) }),
+    members: list.filter(group.members, fn(id) { !set.contains(ids, id) }),
   )
 }
 

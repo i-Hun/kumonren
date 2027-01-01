@@ -104,6 +104,40 @@ pub fn users(store: Store, search: Search) -> Result(List(User), Refusal) {
   |> result.map_error(database_refused)
 }
 
+/// A part of a list: so many after the ones that are skipped.
+pub type Page {
+  Page(skip: Int, take: Int)
+}
+
+/// One page, and how many there are on all pages.
+pub fn list_users(
+  store: Store,
+  search: Search,
+  page: Page,
+) -> Result(#(List(User), Int), Refusal) {
+  let search = to_search(search)
+  {
+    use found <- result.try(adapter.page_of_users(
+      store.transaction,
+      search,
+      to_page(page),
+    ))
+    use total <- result.map(adapter.count_users(store.transaction, search))
+    #(list.map(found, user_of), total)
+  }
+  |> result.map_error(database_refused)
+}
+
+/// Those of them that the directory has now.
+pub fn users_of(
+  store: Store,
+  ids ids: List(String),
+) -> Result(List(User), Refusal) {
+  adapter.users_of(store.transaction, ids)
+  |> result.map(list.map(_, user_of))
+  |> result.map_error(database_refused)
+}
+
 /// The one of those that the directory has now who signs in as `subject`.
 pub fn signing_in(
   store: Store,
@@ -165,6 +199,23 @@ pub type Learnt {
   Learnt(user: User, before: option.Option(String))
 }
 
+/// Whether `learn_subject` would learn something. It waits for nobody.
+pub fn is_news(
+  store: Store,
+  lookup lookup: String,
+  subject subject: String,
+) -> Result(Bool, Refusal) {
+  use known <- result.try(
+    adapter.by_lookup(store.transaction, lookup)
+    |> result.map_error(database_refused),
+  )
+  case known {
+    option.Some(found) -> Ok(found.user.subject != option.Some(subject))
+    // The subject leaves whoever had it until now.
+    option.None -> signing_in(store, subject:) |> result.map(option.is_some)
+  }
+}
+
 /// The provider says that the person whom the directory knows by `lookup` is
 /// `subject`. The answer is that person when this is news, also one who was
 /// removed: they are not active.
@@ -193,12 +244,12 @@ pub fn learn_subject(
   }
 }
 
-/// The names of the groups that the person is in.
+/// For each group that one of these people is in, their id and its name.
 pub fn group_names(
   store: Store,
-  id id: String,
-) -> Result(List(String), Refusal) {
-  adapter.group_names(store.transaction, id)
+  ids ids: List(String),
+) -> Result(List(#(String, String)), Refusal) {
+  adapter.group_names(store.transaction, ids)
   |> result.map_error(database_refused)
 }
 
@@ -207,6 +258,30 @@ pub fn groups(store: Store, search: Search) -> Result(List(Group), Refusal) {
   |> result.map(list.map(_, group_of))
   |> result.map_error(database_refused)
 }
+
+/// As `list_users`. Without `members` every group looks empty.
+pub fn list_groups(
+  store: Store,
+  search: Search,
+  page: Page,
+  members members: Bool,
+) -> Result(#(List(Group), Int), Refusal) {
+  let search = to_search(search)
+  {
+    use found <- result.try(adapter.page_of_groups(
+      store.transaction,
+      search,
+      to_page(page),
+      members:,
+    ))
+    use total <- result.map(adapter.count_groups(store.transaction, search))
+    #(list.map(found, group_of), total)
+  }
+  |> result.map_error(database_refused)
+}
+
+/// Who came to the group and who went.
+pub const difference = domain.difference
 
 pub fn group(store: Store, id id: String) -> Result(Group, Refusal) {
   use found <- result.try(groups(store, Search(..everything, id:)))
@@ -291,6 +366,11 @@ fn user_of(user: domain.User) -> User {
 fn group_of(group: domain.Group) -> Group {
   let domain.Group(id:, name:, external_id:, members:) = group
   Group(id:, name:, external_id:, members:)
+}
+
+fn to_page(page: Page) -> adapter.Page {
+  let Page(skip:, take:) = page
+  adapter.Page(skip:, take:)
 }
 
 fn to_search(search: Search) -> adapter.Search {

@@ -63,15 +63,18 @@ fn with_external_id(
   }
 }
 
-/// `start` counts from 1.
-pub fn page_json(all: List(Json), start start: Int, count count: Int) -> Json {
-  let page = all |> list.drop(start - 1) |> list.take(count)
+/// One page of a list after the `skipped` ones. SCIM counts from 1.
+pub fn page_json(
+  resources: List(Json),
+  skipped: Int,
+  total total: Int,
+) -> Json {
   json.object([
     #("schemas", json.array([list_schema], json.string)),
-    #("totalResults", json.int(list.length(all))),
-    #("startIndex", json.int(start)),
-    #("itemsPerPage", json.int(list.length(page))),
-    #("Resources", json.preprocessed_array(page)),
+    #("totalResults", json.int(total)),
+    #("startIndex", json.int(skipped + 1)),
+    #("itemsPerPage", json.int(list.length(resources))),
+    #("Resources", json.preprocessed_array(resources)),
   ])
 }
 
@@ -129,16 +132,18 @@ pub fn config_json(page_limit: Int) -> Json {
 }
 
 /// The part of a list that the query of a directory asks for.
-pub fn page(
+pub fn page_asked(
   query: List(#(String, String)),
-  all: List(Json),
   limit limit: Int,
-) -> Json {
+) -> directory.Page {
   let number = fn(name, or) {
     list.key_find(query, name)
     |> result.try(int.parse)
     |> result.unwrap(or)
   }
-  let start = int.max(number("startIndex", 1), 1)
-  page_json(all, start:, count: int.clamp(number("count", 100), 0, limit))
+  directory.Page(
+    // PostgreSQL takes no larger number.
+    skip: int.clamp(number("startIndex", 1) - 1, 0, 2_147_483_647),
+    take: int.clamp(number("count", 100), 0, limit),
+  )
 }

@@ -3,6 +3,7 @@
 //// in `sql/`.
 
 import gleam/bool
+import gleam/dict
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
@@ -14,15 +15,44 @@ import rights/ports
 import rights/postgres as shared
 import rights/records
 
-/// Runs in the transaction of the caller. A team that the directory names and
-/// that is not there yet is made.
+/// The people whose roles are not what the directory says, those who lose one
+/// first. With `write` their roles change in the transaction of the caller, and a
+/// team that is not there yet is made. Every change of a role in the installation
+/// waits for the lock of the company, so it is taken only for something to write.
+/// For one who is gone it always is: whoever gives a role at this moment saw them
+/// active, and that role goes too.
 pub fn follow(
   transaction: pog.Connection,
-  member: String,
-  directory: rules.Directory,
-) -> Result(Nil, ports.StoreError) {
+  said: List(#(String, rules.Directory)),
+  write write: Bool,
+) -> Result(List(String), ports.StoreError) {
+  use found <- result.try(changes(transaction, said))
+  let leaves = list.any(said, fn(one) { one.1 == rules.Gone })
+  use <- bool.guard(!write || { found == [] && !leaves }, Ok(members(found)))
   use _ <- result.try(shared.lock(transaction, domain.Company))
-  use found <- result.try(shared.query(sql.roles_of(transaction, member)))
+  use found <- result.try(changes(transaction, said))
+  list.try_each(found, fn(change) {
+    list.try_each(change.1, write_change(transaction, change.0, _))
+  })
+  |> result.replace(members(found))
+}
+
+fn members(changes: List(#(String, List(rules.RoleWrite)))) -> List(String) {
+  let #(losing, others) =
+    list.partition(changes, fn(change) {
+      list.any(change.1, fn(write) { write.role == None })
+    })
+  list.append(losing, others) |> list.map(fn(change) { change.0 })
+}
+
+/// Only people with something to write. They are decided one after another: who
+/// is the last administrator depends on the ones before.
+fn changes(
+  database: pog.Connection,
+  said: List(#(String, rules.Directory)),
+) -> Result(List(#(String, List(rules.RoleWrite))), ports.StoreError) {
+  let members = list.map(said, fn(one) { one.0 })
+  use found <- result.try(shared.query(sql.roles_of(database, members)))
   use now <- result.try(
     list.try_map(found.rows, fn(row) {
       use scope <- result.try(
@@ -30,15 +60,39 @@ pub fn follow(
         |> result.replace_error(ports.StoreDefect(detail: "unknown scope")),
       )
       use role <- result.map(shared.role(row.role))
-      rules.Now(scope:, role:, changed_by: row.changed_by, number: row.change)
+      #(
+        row.person,
+        rules.Now(scope:, role:, changed_by: row.changed_by, number: row.change),
+      )
     }),
   )
-  use administrators <- result.try(shared.administrators(transaction))
-  rules.follow(now, directory, member:, administrators:, by: records.directory)
-  |> list.try_each(write(transaction, member, _))
+  let now =
+    list.group(now, fn(one) { one.0 })
+    |> dict.map_values(fn(_, rows) { list.map(rows, fn(one) { one.1 }) })
+  use administrators <- result.map(shared.administrators(database))
+  let #(_, changes) = {
+    use administrators, #(member, directory) <- list.map_fold(
+      said,
+      administrators,
+    )
+    let writes =
+      dict.get(now, member)
+      |> result.unwrap([])
+      |> rules.follow(
+        directory,
+        member:,
+        administrators:,
+        by: records.directory,
+      )
+    #(
+      rules.administrators_after(administrators, member, writes),
+      #(member, writes),
+    )
+  }
+  list.filter(changes, fn(change) { change.1 != [] })
 }
 
-fn write(
+fn write_change(
   transaction: pog.Connection,
   member: String,
   change: rules.RoleWrite,
