@@ -59,9 +59,10 @@ pub fn session_target(owner: String, session_id: String) -> String {
   }
 }
 
-/// A request without the right token or form key. Anybody can send such ones
-/// without end, so one entry stands for a name, a target and an hour of this
-/// hub: it says that somebody was refused, not how often.
+/// A refusal of whoever showed no working token, key, session or form key.
+/// Anybody can send such requests without end, so one entry stands for a name, a
+/// target and an hour of this hub: it says that somebody was refused, not how
+/// often.
 pub fn refused(context: Context, name: String, target: String) -> Nil {
   let facts = [#("hub", context.instance)]
   let entry = action(audit.Anonymous, None, name, target, audit.Denied)

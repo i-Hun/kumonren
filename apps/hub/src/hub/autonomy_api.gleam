@@ -61,7 +61,16 @@ pub fn in_browser(run: Operation) -> Operation {
   fn(request, context, person, values) {
     case request.get_header(request, "authorization") {
       Ok(_) -> {
-        record.refused(context, "autonomy.refused", "api")
+        // Only a good token or key gets this far, so each time counts.
+        let entry =
+          record.action(
+            audit.Anonymous,
+            None,
+            "autonomy.refused",
+            "api",
+            audit.Denied,
+          )
+        record.keep(context, entry)
         reply.problem("browser_only", 403)
       }
       Error(Nil) -> run(request, context, person, values)
