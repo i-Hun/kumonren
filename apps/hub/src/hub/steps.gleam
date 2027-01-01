@@ -26,6 +26,8 @@ pub type ModelOutcome {
   NoAnswerYet(asked: String)
   AnswerUnknown(asked: String)
   NotSent(asked: String)
+  /// The provider surely billed nothing.
+  Refused(asked: String)
 }
 
 /// What became of a tool call.
@@ -139,19 +141,23 @@ fn read_turn(
       }
     })
     |> option.values
-  let released =
+  let returned =
     list.map(money, fn(event) {
       case event.kind {
-        "usage.released" -> code(event, "request_id")
+        "usage.released" | "usage.refused" -> {
+          use id <- option.map(code(event, "request_id"))
+          #(id, event.kind)
+        }
         _ -> None
       }
     })
     |> option.values
   let outcome = fn(id, asked) {
-    case list.key_find(answered, id), list.contains(released, id) {
+    case list.key_find(answered, id), list.key_find(returned, id) {
       Ok(model), _ -> Answered(model)
-      Error(Nil), True -> NotSent(asked)
-      Error(Nil), False ->
+      Error(Nil), Ok("usage.refused") -> Refused(asked)
+      Error(Nil), Ok(_) -> NotSent(asked)
+      Error(Nil), Error(Nil) ->
         case phase {
           Open -> NoAnswerYet(asked)
           Ended -> AnswerUnknown(asked)

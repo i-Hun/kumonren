@@ -136,6 +136,7 @@
     "noAnswerYet": "No answer recorded yet",
     "unknownOutcome": "The outcome is unknown",
     "notSent": "Not sent",
+    "refusedForFree": "Refused, nothing was charged",
     "started": "Started; the result is not there yet",
     "pending": "The result is not there yet",
     "held": "Held for a person: it has not run",

@@ -29,6 +29,8 @@ function modelNote(outcome: Exclude<Of<'model_call'>['outcome'], 'answered'>): s
       return t('chat.unknownOutcome')
     case 'not_sent':
       return t('chat.notSent')
+    case 'refused':
+      return t('chat.refusedForFree')
   }
 }
 
