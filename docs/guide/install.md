@@ -141,7 +141,7 @@ mcp:
 EOF
 ```
 
-Install the sandbox [admission policy](../../deploy/dev.example.yaml), the chart, then check. It stops exec, deletion and changes outside sandboxes; reapply each upgrade. For gVisor or Kata set `launcher.sandbox.runtimeClassName`:
+Install the sandbox [admission policy](../../deploy/dev.example.yaml), the chart, then check. Exec, deletion, changes: sandboxes only; reapply each upgrade. For gVisor or Kata set `launcher.sandbox.runtimeClassName`:
 
 ```sh run=kubernetes
 helm template kumonren deploy/admission --namespace "$NAMESPACE" \
