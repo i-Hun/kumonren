@@ -1,6 +1,6 @@
 //// An administrator changes in the web UI what the hub takes from the company
-//// directory. The change and what follows from it for the people of the
-//// directory are one transaction.
+//// directory. The change and what follows from it for this administrator are one
+//// transaction. The other people follow in steps.
 
 import audit
 import directory
@@ -10,13 +10,15 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import hub/company.{type Scim}
 import hub/context.{type Context, Context}
+import hub/directory_settle
 import hub/directory_sync
+import hub/directory_word
 import hub/sign_in_ways
 import hub/stored_directory
 import people.{type Person}
 import pog
-import rights
 import storage
 
 /// Why nothing was changed.
@@ -47,11 +49,7 @@ pub fn save(
       |> result.map_error(fn(wrong) { Invalid(wrong.field) })
   })
   use shut <- result.map({
-    // A large directory takes longer than an ordinary change.
-    use transaction <- storage.long_transaction(
-      context.database,
-      on_failure: failed,
-    )
+    use transaction <- storage.transaction(context.database, on_failure: failed)
     use Nil <- result.try(
       directory.lock(directory.postgres(transaction))
       |> result.map_error(fn(refusal) { stopped(directory_sync.Copy(refusal)) }),
@@ -60,15 +58,19 @@ pub fn save(
     use Nil <- result.try(
       audit.record_action(transaction, noted) |> result.map_error(failed),
     )
-    let context = Context(..context, database: transaction)
+    use Nil <- result.try(
+      directory_settle.promise(transaction, directory_settle.Everybody)
+      |> result.map_error(failed),
+    )
     use now <- result.try(
-      sign_in_ways.directory(context) |> result.map_error(failed),
+      sign_in_ways.directory(Context(..context, database: transaction))
+      |> result.map_error(failed),
     )
     use shut <- result.try(case now {
-      None -> Ok([])
-      Some(scim) ->
-        directory_sync.follow_all(transaction, scim, person)
+      Some(scim) if scim.issuer == person.issuer ->
+        follow_own(transaction, scim, person.subject)
         |> result.map_error(stopped)
+      Some(_) | None -> Ok([])
     })
     use active <- result.try(
       people.is_active(people.in_transaction(transaction), person.id)
@@ -80,6 +82,26 @@ pub fn save(
     Ok(shut)
   })
   list.each(shut, directory_sync.forget_keys(context.database, _))
+  directory_settle.begin(context, directory_settle.Everybody)
+}
+
+/// What is to follow for the one who saves, before the answer to them. Without a
+/// list of groups a word of the provider changes nothing for somebody whom the
+/// directory holds, but a change of the settings does.
+fn follow_own(
+  transaction: pog.Connection,
+  scim: Scim,
+  subject: String,
+) -> Result(List(String), directory_sync.Stop) {
+  use own <- result.try(
+    directory.signing_in(directory.postgres(transaction), subject:)
+    |> result.map_error(directory_sync.Copy),
+  )
+  case own {
+    Some(user) ->
+      directory_sync.follow(transaction, scim, [user], released: None)
+    None -> directory_word.recheck(transaction, scim, subject)
+  }
 }
 
 fn write(
@@ -104,25 +126,7 @@ fn write(
 }
 
 fn stopped(stop: directory_sync.Stop) -> Stop {
-  let again = case stop {
-    directory_sync.Copy(refusal) -> refusal == directory.TryAgain
-    directory_sync.Rights(refusal) -> refusal == rights.TryAgain
-    directory_sync.Database(failure) -> failure == storage.Unavailable
-    directory_sync.Keys(_) -> False
-    directory_sync.People(refusal) ->
-      case refusal {
-        people.TryAgain(_) -> True
-        people.NotSignedIn
-        | people.AttemptRefused
-        | people.ProviderRefused(_)
-        | people.PersonDisabled
-        | people.AwaitingApproval
-        | people.UnknownPerson
-        | people.LocalUser
-        | people.Failed(_) -> False
-      }
-  }
-  case again {
+  case directory_sync.is_temporary(stop) {
     True -> TryAgain
     False -> Failed(string.inspect(stop))
   }

@@ -1,17 +1,21 @@
 //// Who may set where scheduled and card output of a team goes, and what is
 //// refused.
 
+import audit
 import files
-import gleam/http.{Post}
+import gleam/http.{Get, Post, Put}
 import gleam/json
 import gleam/option.{None, Some}
 import gleam/string
+import hub/action_log_support as log
 import hub/card_files
+import hub/context.{Context}
 import hub/conversation_list_support as public
 import hub/support
 import hub/team_board_support as board
 import hub/thread_destination_support.{type Setup, Said, Uploaded} as chat
 import mattermost
+import mattermost_rooms as rooms
 import people.{type Person}
 import wisp/simulate
 
@@ -31,6 +35,29 @@ pub fn nothing_is_allowed_until_an_administrator_adds_it_test() -> Nil {
   let assert #(403, _) = chat.listed(setup, setup.world.bo, None)
   chat.remove(setup, id)
   assert chat.listed(setup, setup.world.bo, Some(team)) == empty
+}
+
+pub fn a_refusal_is_in_the_action_log_test() -> Nil {
+  use setup <- chat.with_setup
+  let bo = setup.world.bo
+  let before = log.mark(setup.context.database)
+  let denied = #(403, "{\"error\":\"denied\"}")
+  assert chat.add_as(setup, bo, "root1", setup.world.team) == denied
+  assert chat.listed(setup, bo, None) == denied
+  let context = Context(..setup.context, pushed_rooms: [rooms.Telegram])
+  let shared_chats = fn(method, body) {
+    simulate.request(method, "/")
+    |> simulate.json_body(body)
+    |> public.call(context, bo, method, "shared-chats", [], _)
+  }
+  assert shared_chats(Get, json.null()) == denied
+  assert shared_chats(Put, json.null()) == denied
+  let entries = log.after(setup.context.database, before)
+  let entry = fn(name) { #(name, audit.Person(bo.id), None, audit.Denied) }
+  assert log.who(log.targeting(entries, "thread_destinations"))
+    == [entry("thread_destinations.changed"), entry("thread_destinations.read")]
+  assert log.who(log.targeting(entries, "shared_chats"))
+    == [entry("shared_chats.read"), entry("shared_chats.changed")]
 }
 
 pub fn a_destination_needs_a_listed_room_a_root_and_a_team_test() -> Nil {

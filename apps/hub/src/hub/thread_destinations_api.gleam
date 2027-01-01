@@ -13,15 +13,19 @@ import gleam/result
 import gleam/string
 import hub/context.{type Context}
 import hub/mattermost/log
-import hub/person_answers
 import hub/record
 import hub/reply
+import hub/role_guard
 import hub/team_roles
 import mattermost
 import mattermost_destinations as destinations
 import people.{type Person}
 import rights
 import wisp.{type Request, type Response}
+
+const read_action = "thread_destinations.read"
+
+const change_action = "thread_destinations.changed"
 
 pub fn index(
   request: Request,
@@ -31,7 +35,7 @@ pub fn index(
 ) -> Response {
   case wisp.get_query(request) |> list.key_find("team") {
     Error(Nil) -> {
-      use <- permitted(context, person, person_answers.require_reviewer)
+      use <- permitted(context, person, read_action, role_guard.reviewer)
       listed(context, None)
     }
     Ok(team) ->
@@ -46,7 +50,7 @@ pub fn index(
         | Error(rights.LastAdministrator)
         | Error(rights.AdministratorExists)
         | Error(rights.Failed(..)) -> {
-          use <- permitted(context, person, person_answers.require_reviewer)
+          use <- permitted(context, person, read_action, role_guard.reviewer)
           listed(context, Some(team))
         }
       }
@@ -81,7 +85,7 @@ pub fn create(
   person: Person,
   _values: List(String),
 ) -> Response {
-  use <- administered(context, person)
+  use <- permitted(context, person, change_action, role_guard.administrator)
   use body <- wisp.require_json(request)
   let decoder = {
     use channel <- decode.field("channel", decode.string)
@@ -137,7 +141,7 @@ pub fn remove(
   person: Person,
   values: List(String),
 ) -> Response {
-  use <- administered(context, person)
+  use <- permitted(context, person, change_action, role_guard.administrator)
   case values {
     [id] ->
       case destinations.remove(context.database, id) {
@@ -158,7 +162,7 @@ fn changed(context: Context, person: Person, id: String) -> Nil {
     record.action(
       audit.Person(person.id),
       None,
-      "thread_destinations.changed",
+      change_action,
       "thread_destinations/" <> id,
       audit.Done,
     ),
@@ -181,33 +185,12 @@ fn known_team(
   }
 }
 
-fn administered(
-  context: Context,
-  person: Person,
-  next: fn() -> Response,
-) -> Response {
-  let require = fn(store, person) {
-    rights.require_administrator(store, person:)
-  }
-  permitted(context, person, require, next)
-}
-
 fn permitted(
   context: Context,
   person: Person,
-  require: fn(rights.Store, String) -> Result(Nil, rights.Refusal),
+  action: String,
+  guard: fn(Context, Person, String, String, fn() -> Response) -> Response,
   next: fn() -> Response,
 ) -> Response {
-  case require(rights.postgres(context.database), person.id) {
-    Ok(Nil) -> next()
-    Error(rights.TryAgain) | Error(rights.Failed(..)) ->
-      reply.problem("try_again", 503)
-    Error(rights.NotFound)
-    | Error(rights.Denied)
-    | Error(rights.Invalid(..))
-    | Error(rights.TeamExists)
-    | Error(rights.RoleChanged)
-    | Error(rights.LastAdministrator)
-    | Error(rights.AdministratorExists) -> reply.problem("denied", 403)
-  }
+  guard(context, person, action, "thread_destinations", next)
 }

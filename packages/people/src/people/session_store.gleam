@@ -31,12 +31,16 @@ pub fn ask_provider(
   |> database.changed(yes: ports.ThisRequest, no: ports.AnotherRequest)
 }
 
-/// The provider gave no answer: the next request may ask again.
+/// Nobody was confirmed: the next request may ask again, with `new_token` when
+/// the provider has given one. `asked` is the token of this question.
 pub fn stop_asking(
   scope: database.Scope,
   id: String,
+  asked: BitArray,
+  new_token: Option(BitArray),
 ) -> Result(Nil, StoreError) {
-  storage.write(database.connection(scope), sql.stop_asking(_, id))
+  let token = option.unwrap(new_token, <<>>)
+  storage.write(database.connection(scope), sql.stop_asking(_, id, token, asked))
   |> database.done
 }
 
@@ -304,20 +308,6 @@ pub fn set_account(
   }
   database.record(transaction, actor.to_audit(by), name, person_id, audit.Done)
   |> result.replace(ports.AccountChanged)
-}
-
-pub fn person_id(
-  scope: database.Scope,
-  issuer: String,
-  subject: String,
-) -> Result(Option(String), StoreError) {
-  use returned <- result.map(
-    sql.find_person_id(database.connection(scope), issuer, subject)
-    |> database.query,
-  )
-  list.first(returned.rows)
-  |> option.from_result
-  |> option.map(fn(row) { row.id })
 }
 
 /// Back to waiting. A repeat writes nothing.

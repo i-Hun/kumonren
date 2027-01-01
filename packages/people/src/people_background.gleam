@@ -153,6 +153,7 @@ fn provider_refused(error: ports.ProviderError) -> people.Refusal {
     ports.Denied(detail:) | ports.Untrusted(detail:) ->
       people.ProviderRefused(detail:)
     ports.Unanswered(detail:) -> people.TryAgain("provider: " <> detail)
+    ports.Unrecorded(_) -> people.TryAgain(ports.unrecorded)
   }
 }
 

@@ -7,7 +7,8 @@
 import gleam/dynamic/decode
 import pog
 
-/// The ids come in one text with a space between two.
+/// Runs the `add_members` query
+/// defined in `./src/directory/sql/add_members.sql`.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -15,38 +16,159 @@ import pog
 pub fn add_members(
   db: pog.Connection,
   arg_1: String,
-  arg_2: String,
+  arg_2: List(String),
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
-  "-- The ids come in one text with a space between two.
-insert into directory.membership (group_id, entry_id)
-select $1, member from unnest(string_to_array($2, ' ')) as member
-on conflict do nothing;
+  "insert into directory.membership (group_id, entry_id)
+select $1, member from unnest($2::text[]) as member;
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
-  |> pog.parameter(pog.text(arg_2))
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_2))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
 
-/// Runs the `empty_group` query
-/// defined in `./src/directory/sql/empty_group.sql`.
+/// A row you get from running the `count_groups` query
+/// defined in `./src/directory/sql/count_groups.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type CountGroupsRow {
+  CountGroupsRow(total: Int)
+}
+
+/// How many `find_groups.sql` finds on all pages.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
-pub fn empty_group(
+pub fn count_groups(
   db: pog.Connection,
   arg_1: String,
-) -> Result(pog.Returned(Nil), pog.QueryError) {
-  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+  arg_2: String,
+  arg_3: String,
+) -> Result(pog.Returned(CountGroupsRow), pog.QueryError) {
+  let decoder = {
+    use total <- decode.field(0, decode.int)
+    decode.success(CountGroupsRow(total:))
+  }
 
-  "delete from directory.membership where group_id = $1;
+  "-- How many `find_groups.sql` finds on all pages.
+select count(*) as total
+from directory.team_group
+where ($1 = '' or id = $1)
+  and ($2 = '' or lower(name) = lower($2))
+  and ($3 = '' or external_id = $3);
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.parameter(pog.text(arg_3))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `count_unknown` query
+/// defined in `./src/directory/sql/count_unknown.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type CountUnknownRow {
+  CountUnknownRow(unknown: Int)
+}
+
+/// How many of these ids name nobody whom the directory has now.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn count_unknown(
+  db: pog.Connection,
+  arg_1: List(String),
+) -> Result(pog.Returned(CountUnknownRow), pog.QueryError) {
+  let decoder = {
+    use unknown <- decode.field(0, decode.int)
+    decode.success(CountUnknownRow(unknown:))
+  }
+
+  "-- How many of these ids name nobody whom the directory has now.
+select count(*) as unknown
+from unnest($1::text[]) as member
+where not exists (
+  select from directory.entry where id = member and not removed
+);
+"
+  |> pog.query
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `count_users` query
+/// defined in `./src/directory/sql/count_users.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type CountUsersRow {
+  CountUsersRow(total: Int)
+}
+
+/// How many `find_users.sql` finds on all pages.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn count_users(
+  db: pog.Connection,
+  arg_1: String,
+  arg_2: String,
+  arg_3: String,
+) -> Result(pog.Returned(CountUsersRow), pog.QueryError) {
+  let decoder = {
+    use total <- decode.field(0, decode.int)
+    decode.success(CountUsersRow(total:))
+  }
+
+  "-- How many `find_users.sql` finds on all pages.
+select count(*) as total
+from directory.entry
+where not removed
+  and ($1 = '' or id = $1)
+  and ($2 = '' or lower(user_name) = lower($2))
+  and ($3 = '' or external_id = $3);
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.parameter(pog.text(arg_3))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Runs the `drop_members` query
+/// defined in `./src/directory/sql/drop_members.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn drop_members(
+  db: pog.Connection,
+  group_id: String,
+  arg_2: List(String),
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "delete from directory.membership
+where group_id = $1 and entry_id = any($2::text[]);
+"
+  |> pog.query
+  |> pog.parameter(pog.text(group_id))
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_2))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -193,7 +315,8 @@ pub type FindGroupsRow {
   FindGroupsRow(id: String, name: String, external_id: String, members: String)
 }
 
-/// An empty value asks for nothing.
+/// A page of groups. An empty value asks for nothing. $6 is whether the members
+/// are read too.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -203,6 +326,9 @@ pub fn find_groups(
   arg_1: String,
   arg_2: String,
   arg_3: String,
+  arg_4: Int,
+  arg_5: Int,
+  arg_6: Bool,
 ) -> Result(pog.Returned(FindGroupsRow), pog.QueryError) {
   let decoder = {
     use id <- decode.field(0, decode.string)
@@ -212,24 +338,41 @@ pub fn find_groups(
     decode.success(FindGroupsRow(id:, name:, external_id:, members:))
   }
 
-  "-- An empty value asks for nothing.
+  "-- A page of groups. An empty value asks for nothing. $6 is whether the members
+-- are read too.
+with page as (
+  select id, name, external_id, created_at
+  from directory.team_group
+  where ($1 = '' or id = $1)
+    and ($2 = '' or lower(name) = lower($2))
+    and ($3 = '' or external_id = $3)
+  order by created_at, id
+  offset $4 limit $5
+)
 select
-  g.id,
-  g.name,
-  coalesce(g.external_id, '') as external_id,
-  coalesce(string_agg(m.entry_id, ' ' order by m.entry_id), '') as members
-from directory.team_group g
-left join directory.membership m on m.group_id = g.id
-where ($1 = '' or g.id = $1)
-  and ($2 = '' or lower(g.name) = lower($2))
-  and ($3 = '' or g.external_id = $3)
-group by g.id
-order by g.created_at, g.id;
+  page.id,
+  page.name,
+  coalesce(page.external_id, '') as external_id,
+  coalesce(
+    case
+      when $6 then (
+        select string_agg(m.entry_id, ' ' order by m.entry_id)
+        from directory.membership m
+        where m.group_id = page.id
+      )
+    end,
+    ''
+  ) as members
+from page
+order by page.created_at, page.id;
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
   |> pog.parameter(pog.text(arg_2))
   |> pog.parameter(pog.text(arg_3))
+  |> pog.parameter(pog.int(arg_4))
+  |> pog.parameter(pog.int(arg_5))
+  |> pog.parameter(pog.bool(arg_6))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -252,16 +395,19 @@ pub type FindUsersRow {
   )
 }
 
-/// Those that the directory has now. An empty value asks for nothing.
+/// A page of those that the directory has now. An empty value or list asks for
+/// nothing.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub fn find_users(
   db: pog.Connection,
-  arg_1: String,
+  arg_1: List(String),
   arg_2: String,
   arg_3: String,
+  arg_4: Int,
+  arg_5: Int,
 ) -> Result(pog.Returned(FindUsersRow), pog.QueryError) {
   let decoder = {
     use id <- decode.field(0, decode.string)
@@ -282,7 +428,8 @@ pub fn find_users(
     ))
   }
 
-  "-- Those that the directory has now. An empty value asks for nothing.
+  "-- A page of those that the directory has now. An empty value or list asks for
+-- nothing.
 select
   id,
   user_name,
@@ -293,15 +440,18 @@ select
   shut
 from directory.entry
 where not removed
-  and ($1 = '' or id = $1)
+  and ($1::text[] = '{}' or id = any($1))
   and ($2 = '' or lower(user_name) = lower($2))
   and ($3 = '' or external_id = $3)
-order by created_at, id;
+order by created_at, id
+offset $4 limit $5;
 "
   |> pog.query
-  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))
   |> pog.parameter(pog.text(arg_2))
   |> pog.parameter(pog.text(arg_3))
+  |> pog.parameter(pog.int(arg_4))
+  |> pog.parameter(pog.int(arg_5))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -336,32 +486,33 @@ where subject = $2 and lookup <> $1;
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type GroupNamesRow {
-  GroupNamesRow(name: String)
+  GroupNamesRow(entry_id: String, name: String)
 }
 
-/// Runs the `group_names` query
-/// defined in `./src/directory/sql/group_names.sql`.
+/// The groups of these people, one row for each membership.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub fn group_names(
   db: pog.Connection,
-  m_entry_id: String,
+  arg_1: List(String),
 ) -> Result(pog.Returned(GroupNamesRow), pog.QueryError) {
   let decoder = {
-    use name <- decode.field(0, decode.string)
-    decode.success(GroupNamesRow(name:))
+    use entry_id <- decode.field(0, decode.string)
+    use name <- decode.field(1, decode.string)
+    decode.success(GroupNamesRow(entry_id:, name:))
   }
 
-  "select g.name
+  "-- The groups of these people, one row for each membership.
+select m.entry_id, g.name
 from directory.membership m
 join directory.team_group g on g.id = m.group_id
-where m.entry_id = $1
-order by g.name;
+where m.entry_id = any($1::text[])
+order by m.entry_id, g.name;
 "
   |> pog.query
-  |> pog.parameter(pog.text(m_entry_id))
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

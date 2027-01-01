@@ -31,8 +31,8 @@ pub fn handle(
   use group <- result.try(
     domain.checked_group(group) |> result.map_error(Refused),
   )
-  use id <- result.try(case change {
-    Create(new_id:) -> Ok(new_id)
+  use #(id, before) <- result.try(case change {
+    Create(new_id:) -> Ok(#(new_id, []))
     Replace(id:) -> {
       use found <- result.try(
         store.groups(transaction, store.Search(id, "", ""))
@@ -40,28 +40,30 @@ pub fn handle(
       )
       case found {
         [] -> Error(Refused(domain.NotFound))
-        _ -> Ok(id)
+        [group, ..] -> Ok(#(id, group.members))
       }
     }
   })
+  let same_name = store.Search("", group.name, "")
   use named <- result.try(
-    store.groups(transaction, store.Search("", group.name, ""))
+    store.page_of_groups(
+      transaction,
+      same_name,
+      store.Page(0, 1),
+      members: False,
+    )
     |> result.map_error(Database),
   )
   use <- bool.guard(
     list.any(named, fn(other) { other.id != id }),
     Error(Refused(domain.Taken("displayName"))),
   )
-  use users <- result.try(
-    store.users(transaction, store.Search("", "", ""))
-    |> result.map_error(Database),
+  let domain.Difference(joined:, left:) =
+    domain.difference(before, group.members)
+  use known <- result.try(
+    store.has_users(transaction, joined) |> result.map_error(Database),
   )
-  use <- bool.guard(
-    !list.all(group.members, fn(member) {
-      list.any(users, fn(user) { user.id == member })
-    }),
-    Error(Refused(domain.Invalid("members"))),
-  )
+  use <- bool.guard(!known, Error(Refused(domain.Invalid("members"))))
   let saved =
     domain.Group(
       id:,
@@ -69,7 +71,7 @@ pub fn handle(
       external_id: group.external_id,
       members: group.members,
     )
-  store.save_group(transaction, saved)
+  store.save_group(transaction, saved, joined:, left:)
   |> result.map_error(Database)
   |> result.replace(saved)
 }

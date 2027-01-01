@@ -3,6 +3,7 @@
 import gleam/bool
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/set
 import gleam/string
 
 /// A person as the directory has them.
@@ -105,6 +106,19 @@ pub fn checked_group(new: NewGroup) -> Result(NewGroup, Refusal) {
   use <- bool.guard(!fits(name), Error(Invalid("displayName")))
   use <- bool.guard(!optional_fits(external_id), Error(Invalid("externalId")))
   Ok(NewGroup(name:, external_id:, members: list.unique(members)))
+}
+
+/// Who came to a group and who went.
+pub type Difference {
+  Difference(joined: List(String), left: List(String))
+}
+
+pub fn difference(before: List(String), after: List(String)) -> Difference {
+  let #(old, new) = #(set.from_list(before), set.from_list(after))
+  Difference(
+    joined: list.filter(after, fn(id) { !set.contains(old, id) }),
+    left: list.filter(before, fn(id) { !set.contains(new, id) }),
+  )
 }
 
 fn present(value: Option(String)) -> Option(String) {
