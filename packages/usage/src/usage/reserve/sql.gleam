@@ -177,7 +177,8 @@ values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'reserved');
   |> pog.execute(db)
 }
 
-/// The accounts that a new reservation counts for.
+/// The accounts that a new reservation counts for, and the installation while it
+/// has a limit of its own.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -189,9 +190,13 @@ pub fn insert_shares(
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
-  "-- The accounts that a new reservation counts for.
+  "-- The accounts that a new reservation counts for, and the installation while it
+-- has a limit of its own.
 insert into usage.share (request_id, account)
-select $1, unnest($2::text[]);
+select $1::text, account from unnest($2::text[]) as paying (account)
+union all
+select $1::text, 'installation'
+where exists (select 1 from usage.cap where account = 'installation');
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))

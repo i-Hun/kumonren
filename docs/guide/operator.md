@@ -122,7 +122,7 @@ Amounts are microdollars (one million per dollar). Limits can reset daily or mon
 
 | Setting | Limits |
 |---|---|
-| `KUMONREN_BUDGET_MICRO` | what the whole installation may spend |
+| `KUMONREN_BUDGET_MICRO`, `KUMONREN_DAY_BUDGET_MICRO` | spending: ever, per UTC day |
 | `KUMONREN_TURN_LIMIT_MICRO` | the cost of one turn |
 | `KUMONREN_TURN_REQUEST_LIMIT` | the model requests of one turn |
 

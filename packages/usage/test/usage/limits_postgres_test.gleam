@@ -2,6 +2,7 @@
 
 import gleam/list
 import gleam/option.{None, Some}
+import limit_windows
 import pog
 import usage
 import usage/database
@@ -55,6 +56,28 @@ pub fn every_cap_acts_on_its_own_test() -> Nil {
   // Both are spent: the first account in order is named.
   assert spend_100(store, account, [poor, person])
     == Error(usage.LimitReached(person))
+}
+
+/// Nobody names the installation as a share: its limit counts every request.
+pub fn a_day_limit_of_the_installation_counts_every_request_test() -> Nil {
+  use database <- database.with_db
+  let store = usage.postgres(database)
+  let account = budgeted(store)
+  let limit = fn(micro) {
+    usage.set_limit(
+      store,
+      account: usage.installation,
+      period: limit_windows.day,
+      limit_micro: micro,
+    )
+  }
+  let assert Ok(Nil) = limit(Some(150))
+  let assert Ok(usage.Done) = spend_100(store, account, [])
+  let refused = spend_100(store, account, [database.fresh("person/p")])
+  // The limit would stop the other tests of this database.
+  let assert Ok(Nil) = limit(None)
+  assert refused == Error(usage.LimitReached(usage.installation))
+  assert spend_100(store, account, []) == Ok(usage.Done)
 }
 
 pub fn a_removed_limit_no_longer_acts_test() -> Nil {

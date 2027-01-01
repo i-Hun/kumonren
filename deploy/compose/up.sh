@@ -3,6 +3,8 @@
 set -eu
 cd "$(dirname "$0")"
 . ./secrets.sh
+new=
+[ -s .env ] || new=1
 add_secrets
 # Opens the keys of MCP servers in the database, so it is as old as they are. A
 # restore makes no new one: keep it yourself.
@@ -22,6 +24,12 @@ add KUMONREN_INPUT_PRICE 1000000
 add KUMONREN_OUTPUT_PRICE 1000000
 add KUMONREN_MAX_OUTPUT_TOKENS 1000
 add KUMONREN_CONTEXT_TOKENS 64000
+# A new installation stops at 20 dollars a day and has no end in all. Without a
+# day limit the budget of all is what stops it.
+if [ -n "$new" ]; then
+  add KUMONREN_BUDGET_MICRO 1000000000000
+  add KUMONREN_DAY_BUDGET_MICRO 20000000
+fi
 add KUMONREN_BUDGET_MICRO 1000000
 add KUMONREN_TURN_LIMIT_MICRO 100000
 add KUMONREN_TURN_REQUEST_LIMIT 1000
