@@ -33,7 +33,7 @@ Going from one launcher to several, stop the old one first, because it knows not
 
 A new budget in the Secret counts from the moment when a hub with it leads, which is at the latest the end of the upgrade.
 
-The migrations run while the old hubs serve. Stop every hub first where [the upgrade notes](operator.md#upgrade) say so, and when you come from a release without this page. Add or change sign-in providers on the Sign-in settings page only after every hub is replaced, because an older hub does not know them or their keys.
+The migrations run while the old hubs serve. One that waits for a table, as during a backup, steps aside after three seconds and tries again for about twenty minutes. Stop every hub first where [the upgrade notes](operator.md#upgrade) say so, and when you come from a release without this page. Add or change sign-in providers on the Sign-in settings page only after every hub is replaced, because an older hub does not know them or their keys.
 
 ## PostgreSQL
 
