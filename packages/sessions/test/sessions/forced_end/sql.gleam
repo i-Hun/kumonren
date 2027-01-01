@@ -53,6 +53,28 @@ where turn_id = $1 and claim_key is not null;
   |> pog.execute(db)
 }
 
+/// As if the operation had been admitted an hour ago.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn age_operation(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- As if the operation had been admitted an hour ago.
+update sessions.sandbox_operation
+set admitted_at = clock_timestamp() - interval '1 hour'
+where operation_id = lower($1);
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// Frees the sandbox "local" from the turns that earlier tests left running.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
