@@ -16,6 +16,7 @@ import hub/call_review
 import hub/context.{type Context}
 import hub/mcp/caller
 import hub/send_record
+import hub/team_approvers
 import hub/team_roles
 import identity
 import people
@@ -113,7 +114,9 @@ fn open(
         Some(coverage) -> coverage.covered
         None -> asking
       }
-      allowers(rules, governed, person)
+      use named <- result.try(allowers(rules, governed, person))
+      team_approvers.widened(context, tx, grant, rules, governed, named)
+      |> result.map_error(Refused)
       |> result.map(fn(approvers) { #(approvers, coverage) })
     }
   })

@@ -65,3 +65,44 @@ order by person, change;
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
+
+/// A row you get from running the `writers` query
+/// defined in `./src/rights/list_roles/sql/writers.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type WritersRow {
+  WritersRow(person: String)
+}
+
+/// Who has a role now that may write in this scope.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn writers(
+  db: pog.Connection,
+  scope: String,
+) -> Result(pog.Returned(WritersRow), pog.QueryError) {
+  let decoder = {
+    use person <- decode.field(0, decode.string)
+    decode.success(WritersRow(person:))
+  }
+
+  "-- Who has a role now that may write in this scope.
+select person
+from (
+  select distinct on (person) person, role
+  from rights.role_change
+  where scope = $1
+  order by person, change desc
+) latest
+where role in ('member', 'lead')
+order by person;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(scope))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}

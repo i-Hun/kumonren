@@ -7,6 +7,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import pog
 import rights/domain
+import rights/list_roles/postgres as list_roles
 import rights/list_scopes/postgres as list_scopes
 import rights/list_sessions/postgres as list_sessions
 
@@ -53,4 +54,12 @@ pub fn scopes(
       domain.scopes(person, held, domain.Use) |> list.map(domain.scope_to_text),
     )
   })
+}
+
+/// Who may write now in the scope `team/NAME`: its members and leads.
+pub fn writers(
+  database: pog.Connection,
+  team team: String,
+) -> Result(List(String), Unread) {
+  list_roles.writers(database, team) |> result.replace_error(Unread)
 }
