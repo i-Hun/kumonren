@@ -4,6 +4,7 @@ import engine/config
 import engine/hub_client
 import engine/observe
 import engine/signals
+import engine/turn_token
 import engine/workers
 import ffi
 import gleam/erlang/process
@@ -68,7 +69,8 @@ fn serve(config: config.Config) -> Result(Nil, StartFailure) {
   )
   process.trap_exits(True)
   let draining = fn() { process.named(gate) == Error(Nil) }
-  let send = hub_client.http(config.hub_url)
+  let send =
+    hub_client.http(config.hub_url, turn_token.proof(config.engine_token))
   let wait = signals.http(config.hub_url, config.engine_token)
   let tally = metrics.tally()
   use Nil <- result.try(listen(config, tally, draining))

@@ -390,11 +390,3 @@ pub fn release(
     _ -> reply.problem("invalid_body", 422)
   }
 }
-
-/// Keeps the turn with its engine for another lease.
-pub fn renew(request: Request, context: Context, turn_id: String) -> Response {
-  use grant <- turn_access.require_turn_or_shared(request, context, turn_id)
-  use _ <- turn_access.require_key(request)
-  use _ <- turn_access.require_claim(context, grant)
-  reply.ok([#("state", json.string("running"))], 200)
-}

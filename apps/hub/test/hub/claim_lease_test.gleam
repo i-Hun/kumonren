@@ -170,8 +170,9 @@ pub fn renew_keeps_the_turn_test() -> Nil {
   let context = support.hub(database, None)
   let session = waiting(context)
   let turn = claim(context, 1)
-  assert support.call(context, turn, turn.token, "renew", "renew", [])
-    == #(200, "{\"state\":\"running\"}")
+  let assert #(200, renewed) =
+    support.call(context, turn, turn.token, "renew", "renew", [])
+  assert support.text_of(renewed, "state") == "running"
   wait_for_the_end_of_a_short_lease()
   assert support.claim(context, support.fresh("claim")) == #(204, "")
   assert support.call(context, turn, turn.token, "fail", "x", [
