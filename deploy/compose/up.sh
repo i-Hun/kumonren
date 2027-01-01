@@ -37,13 +37,15 @@ add KUMONREN_AUTONOMY full
 add SANDBOX_HOSTS ""
 # The stand-in knows only the demo that compares two reports. With a model of
 # your own this is the personal agent.
-model=${KUMONREN_MODEL:-$(sed -n 's/^KUMONREN_MODEL=//p' .env)}
+# As Compose reads it: the last line, without its quotes.
+model=${KUMONREN_MODEL:-$(sed -n 's/^KUMONREN_MODEL=//p' .env | tail -n 1 | sed "s/^\([\"']\)\(.*\)\1$/\2/")}
 if [ "$model" != synthetic-model ]; then
   add KUMONREN_REPORT_A ""
   add KUMONREN_REPORT_B ""
-else
-  kept=$(grep -v '^KUMONREN_REPORT_[AB]=$' .env)
-  printf '%s\n' "$kept" >.env
+elif grep -q '^KUMONREN_REPORT_[AB]=$' .env; then
+  rm -f .env.tmp
+  (umask 077 && grep -v '^KUMONREN_REPORT_[AB]=$' .env >.env.tmp)
+  mv .env.tmp .env
 fi
 docker build -f ../sandbox.Dockerfile -t kumonren-sandbox ../..
 docker compose up --build --detach --wait hub engine provider launcher mcp-gateway
