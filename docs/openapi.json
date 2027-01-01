@@ -1517,6 +1517,7 @@
     },
     "/api/v1/machines": {
       "get": {
+        "parameters": [{"$ref": "#/components/parameters/Unattended"}],
         "summary": "List the person's registered machines without their credentials.",
         "responses": {
           "200": {"description": "Current registrations.", "content": {"application/json": {"schema": {"type": "object", "required": ["machines"], "properties": {"machines": {"type": "array", "items": {"type": "object", "required": ["id", "name", "seen_at"], "properties": {"id": {"type": "string"}, "name": {"type": "string", "description": "What the person called it. Empty if nothing."}, "seen_at": {"type": ["string", "null"], "description": "When its connector asked for work last, to the minute. null: never."}}, "additionalProperties": false}}}, "additionalProperties": false}}}},
@@ -1556,7 +1557,7 @@
     "/api/v1/sessions/{name}/machine": {
       "get": {
         "summary": "The own machine selected for a private conversation with the personal agent.",
-        "parameters": [{"$ref": "#/components/parameters/Name"}],
+        "parameters": [{"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/Unattended"}],
         "responses": {
           "200": {"description": "The selection.", "content": {"application/json": {"schema": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string", "description": "Registration id. Empty if none is selected."}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
@@ -2807,7 +2808,7 @@
       "post": {"summary": "A code that links the Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp account of whoever sends it to a bot within 10 minutes. It is good for one account on one of the chats. 404 without a chat bot.", "responses": {"200": {"description": "The code.", "content": {"application/json": {"schema": {"type": "object", "required": ["code"], "properties": {"code": {"type": "string"}}, "additionalProperties": false}}}}, "403": {"$ref": "#/components/responses/InvalidFormKey"}, "404": {"description": "No chat bot is configured."}, "401": {"$ref": "#/components/responses/Unauthorized"}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}}
     },
     "/api/v1/mattermost": {
-      "get": {"summary": "The chats whose accounts can be linked, and what did not reach the WhatsApp account of the caller: it waits for them to write (reply_window), or WhatsApp refused it (refused:<code>). Null when everything arrived. 404 without a chat bot.", "responses": {"200": {"description": "The state.", "content": {"application/json": {"schema": {"type": "object", "required": ["not_sent", "chats"], "properties": {"chats": {"type": "array", "items": {"type": "object", "required": ["chat", "name"], "properties": {"chat": {"type": "string", "enum": ["mattermost", "slack", "telegram", "discord", "teams", "whatsapp"]}, "name": {"type": "string"}}, "additionalProperties": false}}, "not_sent": {"oneOf": [{"type": "object", "required": ["why", "since", "conversation"], "properties": {"why": {"type": "string"}, "since": {"type": "string", "format": "date-time"}, "conversation": {"type": ["string", "null"]}}, "additionalProperties": false}, {"type": "null"}]}}, "additionalProperties": false}}}}, "404": {"description": "No chat bot is configured."}, "401": {"$ref": "#/components/responses/Unauthorized"}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}},
+      "get": {"parameters": [{"$ref": "#/components/parameters/Unattended"}], "summary": "The chats whose accounts can be linked, and what did not reach the WhatsApp account of the caller: it waits for them to write (reply_window), or WhatsApp refused it (refused:<code>). Null when everything arrived. 404 without a chat bot.", "responses": {"200": {"description": "The state.", "content": {"application/json": {"schema": {"type": "object", "required": ["not_sent", "chats"], "properties": {"chats": {"type": "array", "items": {"type": "object", "required": ["chat", "name"], "properties": {"chat": {"type": "string", "enum": ["mattermost", "slack", "telegram", "discord", "teams", "whatsapp"]}, "name": {"type": "string"}}, "additionalProperties": false}}, "not_sent": {"oneOf": [{"type": "object", "required": ["why", "since", "conversation"], "properties": {"why": {"type": "string"}, "since": {"type": "string", "format": "date-time"}, "conversation": {"type": ["string", "null"]}}, "additionalProperties": false}, {"type": "null"}]}}, "additionalProperties": false}}}}, "404": {"description": "No chat bot is configured."}, "401": {"$ref": "#/components/responses/Unauthorized"}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}},
       "delete": {"summary": "Unlink the accounts of the caller on all chats, or on the one that chat names. 404 without such a bot.", "parameters": [{"name": "chat", "in": "query", "required": false, "schema": {"type": "string", "enum": ["mattermost", "slack", "telegram", "discord", "teams", "whatsapp"]}}], "responses": {"204": {"description": "Not linked now."}, "403": {"$ref": "#/components/responses/InvalidFormKey"}, "404": {"description": "No chat bot is configured."}, "401": {"$ref": "#/components/responses/Unauthorized"}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}}
     },
     "/api/v1/thread-destinations": {"get": {"summary": "The threads where the output of teams may be posted; none until an administrator adds one. Administrators and auditors read all; with team, a member reads those of the team.", "parameters": [{"name": "team", "in": "query", "required": false, "schema": {"type": "string"}}], "responses": {"200": {"description": "The destinations.", "content": {"application/json": {"schema": {"type": "object", "required": ["destinations"], "properties": {"destinations": {"type": "array", "items": {"type": "object", "required": ["id", "chat", "channel", "channel_name", "thread", "team"], "properties": {"id": {"type": "string"}, "chat": {"type": "string"}, "channel": {"type": "string"}, "channel_name": {"type": "string"}, "thread": {"type": "string"}, "team": {"type": "string"}}, "additionalProperties": false}}}, "additionalProperties": false}}}}, "403": {"description": "denied", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["denied"]}}, "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}}, "post": {"summary": "Allow a thread of a Mattermost or Slack channel that the bot is in as a destination of a team. Administrator only. It does not let anybody mention the bot there.", "parameters": [{"$ref": "#/components/parameters/FormKey"}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["channel", "thread", "team"], "properties": {"channel": {"type": "string", "description": "A channel id of GET /api/v1/shared-chats."}, "thread": {"type": "string", "description": "The id of the first message of the thread: up to 64 characters, no whitespace or colon."}, "team": {"type": "string"}}}}}}, "responses": {"200": {"description": "The id; that of the existing one on a repeat.", "content": {"application/json": {"schema": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}}, "additionalProperties": false}}}}, "400": {"$ref": "#/components/responses/BadRequest"}, "413": {"$ref": "#/components/responses/TooLarge"}, "415": {"$ref": "#/components/responses/UnsupportedType"}, "403": {"description": "denied: the caller may not. invalid_form_key: with the session cookie, a wrong form key.", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["denied", "invalid_form_key"]}}, "additionalProperties": false}}}}, "422": {"description": "invalid_body, invalid_destination: no such channel, thread id or team; unsupported_chat", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "invalid_destination", "unsupported_chat"]}}, "additionalProperties": false}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}, "500": {"$ref": "#/components/responses/Failure"}, "503": {"$ref": "#/components/responses/Unavailable"}}}},
@@ -2821,6 +2822,7 @@
     },
     "/api/v1/autonomy": {
       "get": {
+        "parameters": [{"$ref": "#/components/parameters/Unattended"}],
         "summary": "How much the person's agent decides by itself. Only the browser of the person reads and changes it, never a token or a key.",
         "security": [
           {
@@ -3503,7 +3505,7 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/Name"
-          }
+          }, {"$ref": "#/components/parameters/Unattended"}
         ],
         "responses": {
           "200": {
@@ -4127,6 +4129,7 @@
     },
     "/api/v1/model-purposes": {
       "get": {
+        "parameters": [{"$ref": "#/components/parameters/Unattended"}],
         "summary": "Read personal model settings, inherited choices and recent model requests.",
         "responses": {
           "200": {"$ref": "#/components/responses/ModelPurposes"},
@@ -4353,7 +4356,7 @@
       "get": {
         "summary": "Read team model settings and inherited choices. Only the team lead sees recent model requests; other members get an empty list.",
         "description": "The advisor is only available in personal model settings.",
-        "parameters": [{"$ref": "#/components/parameters/Team"}],
+        "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/Unattended"}],
         "responses": {
           "200": {"$ref": "#/components/responses/ModelPurposes"},
           "401": {"$ref": "#/components/responses/Unauthorized"},
@@ -6358,7 +6361,7 @@
     "/api/v1/written-agents": {
       "get": {
         "summary": "Written agents visible to the person. Invocation is for a personal conversation or the team named in the query. Listing grants no right to invoke, edit or use a connection.",
-        "parameters": [{"name": "team", "in": "query", "required": false, "schema": {"type": "string"}}],
+        "parameters": [{"name": "team", "in": "query", "required": false, "schema": {"type": "string"}}, {"$ref": "#/components/parameters/Unattended"}],
         "responses": {
           "200": {"description": "The agents.", "content": {"application/json": {"schema": {"type": "object", "required": ["agents"], "properties": {"agents": {"type": "array", "items": {"$ref": "#/components/schemas/WrittenAgent"}}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
@@ -6429,7 +6432,7 @@
     "/api/v1/skills/{name}/history": {
       "get": {
         "summary": "Every version of a skill and which one is in use, for whoever writes it.",
-        "parameters": [{"$ref": "#/components/parameters/SkillName"}, {"$ref": "#/components/parameters/Scope"}],
+        "parameters": [{"$ref": "#/components/parameters/SkillName"}, {"$ref": "#/components/parameters/Scope"}, {"$ref": "#/components/parameters/Unattended"}],
         "responses": {
           "200": {"description": "The history.", "content": {"application/json": {"schema": {"type": "object", "required": ["versions", "in_use", "moves", "archive_revision", "resource_id", "may_publish", "releases", "retired", "retirements", "people", "agent_changes"], "properties": {"versions": {"type": "array", "items": {"type": "object", "required": ["version", "state", "sha256", "author", "changed_by", "changed_at"], "properties": {"version": {"type": "integer"}, "state": {"type": "string", "enum": ["draft", "in_review", "published", "rejected"]}, "sha256": {"type": "string"}, "author": {"type": "string", "description": "Who saved the text."}, "changed_by": {"type": "string", "description": "Who took the last step."}, "changed_at": {"type": "string", "description": "RFC 3339, UTC."}}, "additionalProperties": false}}, "in_use": {"type": ["integer", "null"]}, "moves": {"type": "integer", "description": "Goes back with a move of the label."}, "archive_revision": {"type": "integer", "description": "The last archive or restore revision, or zero."}, "resource_id": {"type": "string", "description": "The identity of this resource, not reused after erasure."}, "may_publish": {"type": "boolean"}, "people": {"type": "array", "description": "The names of those who appear here.", "items": {"type": "object", "required": ["id", "name"], "properties": {"id": {"type": "string"}, "name": {"type": "string"}}, "additionalProperties": false}}, "releases": {"type": "array", "description": "Every change of the version in use, the oldest first.", "items": {"type": "object", "required": ["move", "version", "moved_by", "moved_at"], "properties": {"move": {"type": "integer"}, "version": {"type": "integer"}, "moved_by": {"type": "string"}, "moved_at": {"type": "string", "description": "RFC 3339, UTC."}}, "additionalProperties": false}}, "retired": {"type": "boolean", "description": "A retired agent takes no new turn."}, "retirements": {"type": "array", "description": "Every retirement and return, the newest first.", "items": {"type": "object", "required": ["revision", "retired", "actor", "changed_at"], "properties": {"revision": {"type": "integer"}, "retired": {"type": "boolean"}, "actor": {"type": "string"}, "changed_at": {"type": "string", "description": "RFC 3339, UTC."}}, "additionalProperties": false}},
             "agent_changes": {"type": "array", "description": "Changes made by an agent, visible only to the owner of the personal skill; empty for other scopes.", "items": {"type": "object", "required": ["before", "after", "conversation", "conversation_name", "outside", "changed_at", "can_archive"], "properties": {"before": {"type": ["integer", "null"], "description": "The prior version in use, or null when there was none."}, "after": {"type": "integer"}, "conversation": {"type": ["string", "null"], "description": "Opaque ID exposed only for a live personal conversation visible to the owner."}, "conversation_name": {"type": ["string", "null"], "description": "Routing name of the visible personal conversation."}, "outside": {"type": "boolean", "description": "Whether outside data, including attachments, had reached the conversation when the change was made."}, "changed_at": {"type": "string", "format": "date-time"}, "can_archive": {"type": "boolean", "description": "Whether the owner can archive this initial agent creation with the current release."}}, "additionalProperties": false}}}, "additionalProperties": false}}}},
@@ -6635,7 +6638,7 @@
     "/api/v1/skills/{name}/versions/{version}": {
       "get": {
         "summary": "The files of one version in any state and what the check finds in them.",
-        "parameters": [{"$ref": "#/components/parameters/SkillName"}, {"$ref": "#/components/parameters/Version"}, {"$ref": "#/components/parameters/Scope"}],
+        "parameters": [{"$ref": "#/components/parameters/SkillName"}, {"$ref": "#/components/parameters/Version"}, {"$ref": "#/components/parameters/Scope"}, {"$ref": "#/components/parameters/Unattended"}],
         "responses": {
           "200": {"description": "The version.", "content": {"application/json": {"schema": {"type": "object", "required": ["version", "sha256", "files", "findings", "imported_from"], "properties": {"imported_from": {"type": ["object", "null"], "description": "Set for a version that an import made; sha256 is the text as imported.", "required": ["sha256", "kind", "url", "commit", "path", "package_sha256"], "properties": {"sha256": {"type": "string"}, "kind": {"type": "string", "enum": ["git", "archive"]}, "url": {"type": "string"}, "commit": {"type": "string"}, "path": {"type": "string", "description": "The directory of the package that was read, empty for all."}, "package_sha256": {"type": "string", "description": "The digest of the archive as received."}}, "additionalProperties": false}, "version": {"type": "integer"}, "sha256": {"type": "string"}, "files": {"type": "array", "items": {"$ref": "#/components/schemas/SkillFile"}}, "findings": {"type": "array", "items": {"$ref": "#/components/schemas/SkillFinding"}}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},

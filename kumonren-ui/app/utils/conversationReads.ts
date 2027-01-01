@@ -21,7 +21,9 @@ export function listConversations(
 
 // The same requests for both kinds of agents.
 
-const byItself = (unattended: boolean) => (unattended ? { 'x-unattended': '1' } : {})
+export function byItself(unattended: boolean): Record<string, string> {
+  return unattended ? { 'x-unattended': '1' } : {}
+}
 
 export function readConversation(
   hub: Hub,

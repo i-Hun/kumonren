@@ -116,7 +116,12 @@ pub fn select(
 ) -> Response {
   use body <- fields(request, 1)
   use id <- identifier(body)
-  use session_id <- conversation(context, person, values)
+  use session_id <- conversation(
+    context,
+    person,
+    values,
+    access.require_conversation,
+  )
   case session_machines.select(context.database, person.id, session_id, id) {
     Ok(Nil) -> wisp.no_content()
     Error(reason) -> failed(reason, unknown_machine)
@@ -130,7 +135,7 @@ pub fn selected(
   person: Person,
   values: List(String),
 ) -> Response {
-  use session_id <- conversation(context, person, values)
+  use session_id <- conversation(context, person, values, reading)
   case session_machines.chosen(context.database, person.id, session_id) {
     Ok(id) -> reply.ok([#("id", json.string(option.unwrap(id, "")))], 200)
     Error(reason) -> failed(reason, unknown_machine)
@@ -142,16 +147,27 @@ fn conversation(
   context: Context,
   person: Person,
   values: List(String),
+  reach: fn(Context, Person, String, fn(String) -> Response) -> Response,
   next: fn(String) -> Response,
 ) -> Response {
   case values {
     [name] -> {
-      use session_id <- access.require_conversation(context, person, name)
+      use session_id <- reach(context, person, name)
       use <- personal_agent(context, session_id)
       next(session_id)
     }
     _ -> wisp.not_found()
   }
+}
+
+/// A page that only shows what is chosen asks again and again.
+fn reading(
+  context: Context,
+  person: Person,
+  name: String,
+  next: fn(String) -> Response,
+) -> Response {
+  access.read_conversation(context, person, None, name, next)
 }
 
 /// Even the owner sees conversations of their keys in their personal list.

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useUnattended } from '~/composables/useUnattended'
 import { t } from '~/utils/i18n'
 import { modes as levels, type AutonomySettings, type ConversationMode } from '~/utils/autonomy'
 
@@ -11,6 +12,7 @@ const { name, turn = undefined } = defineProps<{
 
 const api = useHub()
 const toast = useToast()
+const unattended = useUnattended()
 const path = computed(() => ({ params: { path: { name } } }))
 const settings = shallowRef<AutonomySettings>()
 /** `null`: as in the settings; `undefined`: not read yet. */
@@ -21,10 +23,10 @@ const choices = shallowRef<string[]>([])
 const inCard = computed(() => !choices.value.includes('limited'))
 const failed = ref(false)
 
-async function load() {
+async function load(headers: Record<string, string> = {}) {
   const [mine, here] = await Promise.all([
-    outcome(api.GET('/api/v1/autonomy')),
-    outcome(api.GET('/api/v1/sessions/{name}/autonomy', path.value)),
+    outcome(api.GET('/api/v1/autonomy', { headers })),
+    outcome(api.GET('/api/v1/sessions/{name}/autonomy', { ...path.value, headers })),
   ])
   failed.value = !mine.ok || !here.ok
   settings.value = mine.ok ? mine.data : undefined
@@ -92,8 +94,11 @@ const items = computed(() => {
   ]
 })
 
-useWhenSignedIn(load)
-watch(() => turn, load)
+useWhenSignedIn(() => load(unattended()))
+watch(
+  () => turn,
+  () => load(unattended()),
+)
 </script>
 
 <template>
@@ -103,7 +108,7 @@ watch(() => turn, load)
     variant="ghost"
     icon="i-lucide-rotate-cw"
     :label="t('autonomy.notRead')"
-    @click="load"
+    @click="load()"
   />
   <UDropdownMenu
     v-else-if="label"
