@@ -63,7 +63,7 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
   use driver <- result.try(driver(config) |> result.map_error(NoDriver))
   // Before the idle watch, so that its stops keep the instance too.
   let #(driver, history, instances) = sandbox_diagnostics.remembering(driver)
-  let #(driver, idle) =
+  let #(driver, idle, retire) =
     sandbox.stop_idle(
       driver,
       after_seconds: config.idle_seconds,
@@ -182,7 +182,7 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
     report.refused(config.hub_url, config.token, name, host)
   }
   use handed <- result.try(
-    replicas.stand(config, tally, listener, working, book)
+    replicas.stand(config, tally, listener, working, book, retire)
     |> result.map_error(NotStanding),
   )
   supervisor.new(supervisor.OneForOne)

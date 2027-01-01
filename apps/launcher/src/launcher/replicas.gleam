@@ -49,13 +49,15 @@ pub fn counted(tally: Tally, answer: fn() -> value) -> value {
 
 /// Returns when this launcher may work, and takes the name `working` for that.
 /// Gives what the launcher before it has handed over. The caller has to live as
-/// long as the launcher.
+/// long as the launcher. `retire` ends what this launcher does to sandboxes
+/// unasked.
 pub fn stand(
   config: Config,
   tally: Tally,
   listener: fn(supervisor.Builder) -> supervisor.Builder,
   working: process.Name(Nil),
   book: hosts.Book,
+  retire: fn() -> Nil,
 ) -> Result(List(hosts.Handed), Failure) {
   let listen = fn() {
     supervisor.new(supervisor.OneForOne)
@@ -68,6 +70,8 @@ pub fn stand(
   // next launcher. So do those of its sandbox, which needs the list for them.
   let finish = fn(leave: fn() -> Nil) {
     ffi.on_sigterm(fn() {
+      // Before the next launcher works: this one cannot see the commands there.
+      retire()
       leave()
       metrics.until_zero(tally, key, within_ms: config.drain_seconds * 1000)
     })
