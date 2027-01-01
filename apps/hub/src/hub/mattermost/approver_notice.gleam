@@ -1,4 +1,4 @@
-//// A call that waits for a named approver who is not the person of the
+//// A call that waits for an approver who is not the person of the
 //// conversation is told to them in their chat, once. The notice
 //// names the tool and for whom; the call is shown and answered on the web.
 //// Who was told is kept as a handled post of the chat, so a notice that did not
@@ -31,11 +31,7 @@ pub fn tell(
   still_mine: fn() -> Bool,
 ) -> Nil {
   let _ = {
-    use rules <- result.try(
-      named_approvers.rules(context) |> log.failed("the approval rules"),
-    )
-    // Keep the notice pass limited to installations using approval rules.
-    use <- bool.guard(rules == [], Ok(Nil))
+    // Recorded recipients, not today's named rules, determine who is waiting.
     use waiting <- result.map(
       approval_rules.all_waiting(context.database)
       |> log.failed("the open questions"),
@@ -57,22 +53,18 @@ fn question(
     approval_api.owner_of(context, asked.turn_id)
     |> log.failed("the owner of a question"),
   )
-  let turn = team_approvers.Turn(session, asked.turn_id)
-  use current <- result.try(
-    team_approvers.current(
-      context.database,
-      asked.request_id,
-      turn,
-      asked.approvers,
-    )
-    |> log.failed("the approvers of a question"),
-  )
   // The person of the conversation has the card there.
   let others =
-    list.filter(current, fn(one) {
+    list.filter(asked.approvers, fn(one) {
       one != owner && one != approval_rules.automatic
     })
-  let untold = list.filter(others, fn(one) { !told(bot, asked, one) })
+  use <- bool.guard(others == [], Ok(Nil))
+  let turn = team_approvers.Turn(session, asked.turn_id)
+  use current <- result.try(
+    team_approvers.current(context.database, asked.request_id, turn, others)
+    |> log.failed("the approvers of a question"),
+  )
+  let untold = list.filter(current, fn(one) { !told(bot, asked, one) })
   use <- bool.guard(untold == [], Ok(Nil))
   // A stopped turn leaves its question open until it expires. A waiting one
   // reads as running here.

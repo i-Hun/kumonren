@@ -311,6 +311,7 @@ pub type WaitingForRow {
     arguments: String,
     action_digest: String,
     expires_at: String,
+    cursor_time: String,
   )
 }
 
@@ -322,6 +323,9 @@ pub type WaitingForRow {
 pub fn waiting_for(
   db: pog.Connection,
   any: String,
+  arg_2: String,
+  arg_3: String,
+  arg_4: Int,
 ) -> Result(pog.Returned(WaitingForRow), pog.QueryError) {
   let decoder = {
     use request_id <- decode.field(0, decode.string)
@@ -330,6 +334,7 @@ pub fn waiting_for(
     use arguments <- decode.field(3, decode.string)
     use action_digest <- decode.field(4, decode.string)
     use expires_at <- decode.field(5, decode.string)
+    use cursor_time <- decode.field(6, decode.string)
     decode.success(WaitingForRow(
       request_id:,
       turn_id:,
@@ -337,6 +342,7 @@ pub fn waiting_for(
       arguments:,
       action_digest:,
       expires_at:,
+      cursor_time:,
     ))
   }
 
@@ -348,14 +354,21 @@ select
   arguments,
   action_digest,
   to_char(expires_at at time zone 'utc', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')
-    as expires_at
+    as expires_at,
+  to_char(created_at at time zone 'utc', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')
+    as cursor_time
 from approvals.request
 where $1 = any (approvers) and state = 'open' and expires_at > clock_timestamp()
-order by created_at
-limit 200;
+  and (created_at, request_id) >
+    (coalesce(nullif($2::text, '')::timestamptz, '-infinity'::timestamptz), $3::text)
+order by created_at, request_id
+limit $4;
 "
   |> pog.query
   |> pog.parameter(pog.text(any))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.parameter(pog.text(arg_3))
+  |> pog.parameter(pog.int(arg_4))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

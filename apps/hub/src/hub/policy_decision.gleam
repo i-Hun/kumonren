@@ -335,19 +335,18 @@ fn team_question(
   presence: fn(String) -> Presence,
   decision: Decision,
 ) -> Result(Decision, Unknown) {
-  case team, turn {
-    Some(team), Some(turn) if decision.reason == ByTeam -> {
+  case team, turn, decision.approvers {
+    Some(team), Some(turn), [principal] if decision.reason == ByTeam -> {
       use candidates <- result.map(
-        team_approvers.for_card(database, team, turn, decision.approvers)
+        team_approvers.on_behalf_of(database, team, turn, principal)
         |> result.replace_error(Unread),
       )
-      // As in the stored question: use active people if any, otherwise keep
-      // the manual targets, including those who need to sign in again.
-      let approvers = case
-        list.filter(candidates, fn(id) { presence(id) == Here })
-      {
-        [] -> candidates
-        active -> list.sort(active, string.compare)
+      let active =
+        list.filter(candidates.people, fn(id) { presence(id) == Here })
+      let approvers = team_approvers.manual_targets(candidates, active)
+      let approvers = case active {
+        [] -> approvers
+        _ -> list.sort(approvers, string.compare)
       }
       let missing = case list.all(approvers, fn(id) { presence(id) == Out }) {
         True -> [NoApprover]
@@ -355,7 +354,7 @@ fn team_question(
       }
       Decision(..decision, approvers:, missing:)
     }
-    _, _ -> Ok(decision)
+    _, _, _ -> Ok(decision)
   }
 }
 

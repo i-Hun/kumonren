@@ -77,10 +77,8 @@ pub fn answerers(
         call_review.active_humans(transaction, candidates.people)
         |> result.replace_error(Unavailable),
       )
-      case active {
-        [] -> candidates
-        _ -> team_approvers.Candidates(..candidates, people: active)
-      }
+      let people = team_approvers.manual_targets(candidates, active)
+      team_approvers.Candidates(..candidates, people:)
     }
     _, _, _ -> principal
   }

@@ -1,7 +1,7 @@
 //// The questions that wait for a person in the conversations of others.
 //// Their own are on the cards of their conversations.
 
-import approval_rules.{type Waiting}
+import approval_rules.{type Waiting, type WaitingCursor}
 import approvals
 import gleam/bool
 import gleam/json.{type Json}
@@ -24,17 +24,38 @@ pub fn index(
   person: Person,
   _values: List(String),
 ) -> Response {
-  let found = {
-    use waiting <- result.try(
-      approval_rules.waiting_for(context.database, person.id)
-      |> result.map_error(named_approvers.refusal),
-    )
-    list.try_map(waiting, shown(context, person, _))
-    |> result.map(option.values)
-  }
+  let found = collect(context, person, None, approval_rules.waiting_limit, [])
   case found {
     Ok(shown) -> reply.ok([#("approvals", json.preprocessed_array(shown))], 200)
     Error(refusal) -> reply.approvals_failed(refusal)
+  }
+}
+
+fn collect(
+  context: Context,
+  person: Person,
+  after: Option(WaitingCursor),
+  slots: Int,
+  collected: List(Json),
+) -> Result(List(Json), approvals.Refusal) {
+  use page <- result.try(
+    approval_rules.waiting_page(context.database, person.id, after)
+    |> result.map_error(named_approvers.refusal),
+  )
+  use #(slots, collected) <- result.try(
+    list.try_fold(page.questions, #(slots, collected), fn(found, waiting) {
+      let #(slots, collected) = found
+      use <- bool.guard(slots == 0, Ok(found))
+      use one <- result.map(shown(context, person, waiting))
+      case one {
+        Some(view) -> #(slots - 1, [view, ..collected])
+        None -> found
+      }
+    }),
+  )
+  case slots, page.next {
+    0, _ | _, None -> Ok(list.reverse(collected))
+    _, Some(_) -> collect(context, person, page.next, slots, collected)
   }
 }
 

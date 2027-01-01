@@ -50,29 +50,35 @@ pub fn requesting(
   }
 }
 
-/// Team board actions are open to the team's writers. Only the turn bound to
-/// a live card runs on their behalf, not later private turns in that session.
-pub fn for_card(
-  database: pog.Connection,
-  team: String,
-  turn: Turn,
-  approvers: List(String),
-) -> Result(List(String), approvals.Refusal) {
-  use members <- result.map(card_writers(database, team, turn))
-  case members {
-    [] -> approvers
-    _ -> list.unique(list.append(approvers, members))
-  }
-}
-
+/// Only the turn bound to a live card can also ask the team's writers.
 pub fn on_behalf_of(
   database: pog.Connection,
   team: String,
   turn: Turn,
   principal: String,
 ) -> Result(Candidates, approvals.Refusal) {
-  use people <- result.map(for_card(database, team, turn, [principal]))
-  Candidates(people, Some(Scope(team, principal)))
+  use writers <- result.map(card_writers(database, team, turn))
+  case list.filter(writers, fn(person) { person != principal }) {
+    [] -> Candidates([principal], None)
+    delegates ->
+      Candidates([principal, ..delegates], Some(Scope(team, principal)))
+  }
+}
+
+/// Prefer active delegates, but keep the original fallback even if away.
+pub fn manual_targets(
+  candidates: Candidates,
+  active: List(String),
+) -> List(String) {
+  case candidates.card, active {
+    _, [] -> candidates.people
+    None, _ -> active
+    Some(scope), _ ->
+      case list.contains(active, scope.principal) {
+        True -> active
+        False -> [scope.principal, ..active]
+      }
+  }
 }
 
 fn card_writers(

@@ -128,8 +128,9 @@ fn open(
     }
     |> result.map_error(Refused),
   )
-  use targets <- result.try(case humans {
-    [] -> {
+  use targets <- result.try(case candidates.card, humans {
+    Some(_), _ -> Ok(team_approvers.manual_targets(candidates, humans))
+    None, [] -> {
       // The named targets can still have a pending question, but without an
       // active human there is no automatic reviewer. A team key's principal
       // is a manual target: only a lead can answer on its behalf.
@@ -140,7 +141,7 @@ fn open(
         _ -> Ok(manual)
       }
     }
-    _ -> {
+    None, _ -> {
       use <- bool.guard(
         !list.contains(approvers, approval_rules.automatic),
         Ok(humans),
