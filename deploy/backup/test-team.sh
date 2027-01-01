@@ -145,5 +145,11 @@ called 'compose build migrate hub engine launcher'
 called 'compose up --detach --wait hub engine provider launcher mcp-gateway'
 grep -Eq '^POSTGRES_PASSWORD=[0-9a-f]{64}$' "$env_file" || fail 'no new secrets in .env'
 rm "$work/restores"
+# up.sh writes these with a model of your own: they turn the report demo off.
+printf '%s=\n' KUMONREN_REPORT_A KUMONREN_REPORT_B >>"$env_file"
 run backup.sh full || fail "no personal backup: $(<"$work/result")"
+backups=("$work/backups/"*Z)
+for name in KUMONREN_REPORT_A KUMONREN_REPORT_B; do
+  grep -Fxq "$name=" "${backups[-1]}/config.env" || fail "the personal backup does not keep $name"
+done
 echo 'team backup: ok'
