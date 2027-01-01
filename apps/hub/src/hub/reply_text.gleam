@@ -107,6 +107,7 @@ fn report(not_shown: NotShown) -> Nil {
         | sessions.NullCharacter
         | sessions.TextTooLong(_)
         | sessions.RequestKeyReused
+        | sessions.SharedConversation
         | sessions.TurnIdReused
         | sessions.UnknownMessage
         | sessions.UnknownTurn

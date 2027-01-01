@@ -124,6 +124,45 @@ where session_id = $1 and turn_id = $2 and shown_at is null;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `channels_of` query
+/// defined in `./src/mattermost/rooms/sql/channels_of.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type ChannelsOfRow {
+  ChannelsOfRow(session_id: String, name: String)
+}
+
+/// The channels of these conversations. One that is not shared is not in the
+/// answer.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn channels_of(
+  db: pog.Connection,
+  arg_1: List(String),
+) -> Result(pog.Returned(ChannelsOfRow), pog.QueryError) {
+  let decoder = {
+    use session_id <- decode.field(0, decode.string)
+    use name <- decode.field(1, decode.string)
+    decode.success(ChannelsOfRow(session_id:, name:))
+  }
+
+  "-- The channels of these conversations. One that is not shared is not in the
+-- answer.
+select t.session_id, coalesce(r.name, t.room_id) as name
+from mattermost.thread t
+left join mattermost.room r on r.room_id = t.room_id
+where t.session_id = any($1::text[]);
+"
+  |> pog.query
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `disallow` query
 /// defined in `./src/mattermost/rooms/sql/disallow.sql`.
 ///
@@ -709,7 +748,9 @@ insert into mattermost.room (room_id, name, private, surface)
 values ($1, $2, $3, $4)
 on conflict (room_id) do update
 set name = excluded.name, private = excluded.private, present = true
-where room.surface = excluded.surface;
+where room.surface = excluded.surface
+  and (room.name, room.private, room.present)
+    is distinct from (excluded.name, excluded.private, true);
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))

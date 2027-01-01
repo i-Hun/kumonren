@@ -201,20 +201,21 @@ pub fn card_sent(
   db: pog.Connection,
   post_id: String,
   arg_2: String,
-  action_digest: String,
+  arg_3: String,
   surface: String,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- The card that the person got last. A thread keeps its intent, so a late hub
 -- puts no older card back.
-update mattermost.post set approval_id = $2, action_digest = $3
+update mattermost.post
+set approval_id = $2, action_digest = $3, failed_at = null
 where post_id = $1 and surface = $4 and coalesce(sending_card, $2) = $2;
 "
   |> pog.query
   |> pog.parameter(pog.text(post_id))
   |> pog.parameter(pog.text(arg_2))
-  |> pog.parameter(pog.text(action_digest))
+  |> pog.parameter(pog.text(arg_3))
   |> pog.parameter(pog.text(surface))
   |> pog.returning(decoder)
   |> pog.execute(db)
@@ -446,6 +447,58 @@ do update set cursor_ms = greatest(mattermost.channel.cursor_ms, excluded.cursor
   |> pog.execute(db)
 }
 
+/// A row you get from running the `not_taken` query
+/// defined in `./src/mattermost/posts/sql/not_taken.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type NotTakenRow {
+  NotTakenRow(seconds: Int)
+}
+
+/// The chat did not take what waits for this post: the card `$3`, or the answer
+/// when it is empty. For how many seconds it has not. Time in which nothing was
+/// tried does not count: a new count starts after a pause, longer than that of
+/// a slow pass over many posts, and for another thing to send.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn not_taken(
+  db: pog.Connection,
+  post_id: String,
+  surface: String,
+  failing_card: String,
+) -> Result(pog.Returned(NotTakenRow), pog.QueryError) {
+  let decoder = {
+    use seconds <- decode.field(0, decode.int)
+    decode.success(NotTakenRow(seconds:))
+  }
+
+  "-- The chat did not take what waits for this post: the card `$3`, or the answer
+-- when it is empty. For how many seconds it has not. Time in which nothing was
+-- tried does not count: a new count starts after a pause, longer than that of
+-- a slow pass over many posts, and for another thing to send.
+update mattermost.post
+set failing_since = case
+    when failed_at > clock_timestamp() - interval '15 minutes'
+      and failing_card = $3 then failing_since
+    else clock_timestamp()
+  end,
+  failed_at = clock_timestamp(),
+  failing_card = $3
+where post_id = $1 and surface = $2
+returning extract(epoch from failed_at - failing_since)::bigint as seconds;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(post_id))
+  |> pog.parameter(pog.text(surface))
+  |> pog.parameter(pog.text(failing_card))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// The chat did not take message `$2`: only those before it went. Nothing
 /// changes once a later one is under way.
 ///
@@ -488,7 +541,8 @@ pub fn part_sent(
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- The chat took this many messages of the result.
-update mattermost.post set sent_parts = greatest(sent_parts, $2)
+update mattermost.post
+set sent_parts = greatest(sent_parts, $2), failed_at = null
 where post_id = $1 and surface = $3;
 "
   |> pog.query

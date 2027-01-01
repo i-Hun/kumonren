@@ -11,12 +11,14 @@ import gleam/result
 import gleam/string
 import hub/private_input
 import hub/purpose
+import hub/shared_conversation
 import hub/stored_model
 import hub/working_scope
 import identity
 import manual_schedules
-import mattermost_rooms as rooms
 import pog
+import session_activity
+import session_message
 import session_queue
 import sessions
 import storage
@@ -30,8 +32,9 @@ import triggers
 pub type Selection {
   /// Internal automation only.
   Operator
-  /// Use the installation model, with one separate turn for each request.
-  SharedThread
+  /// Use the installation model, with one separate turn for each request. The
+  /// first one names the conversation.
+  SharedThread(request: String)
   Interactive(requested: Option(String))
   Scheduled(trigger_id: String, slot: Int)
   LoopTick(trigger_id: String, slot: Int)
@@ -87,27 +90,28 @@ pub fn accept(
   choice: Choice,
 ) -> Result(sessions.Receipt, sessions.Refusal) {
   use transaction <- storage.transaction(database, failed)
-  // A live voice conversation cannot take private input from other surfaces.
-  use _ <- result.try({
-    use <- bool.guard(
-      choice.model == SharedThread || !string.starts_with(session_id, "call-"),
-      Ok(Nil),
-    )
-    use mark <- result.try(
-      rooms.mark_of(transaction, session_id)
-      |> result.replace_error(sessions.TryAgain),
-    )
-    case option.map(mark, fn(mark) { string.starts_with(mark.root, "call-") }) {
-      Some(True) -> Error(sessions.TurnStopped)
-      Some(False) | None -> Ok(Nil)
-    }
+  let #(request, starts_card) = case choice.model {
+    SharedThread(request) -> #(Some(request), False)
+    Board(_, 1, _) -> #(None, True)
+    Operator
+    | Interactive(_)
+    | Scheduled(..)
+    | LoopTick(..)
+    | Board(..)
+    | Wake(_)
+    | Notice(..)
+    | Cards(..) -> #(None, False)
+  }
+  use Nil <- result.try(case request {
+    Some(_) -> Ok(Nil)
+    None -> shared_conversation.refuse(transaction, session_id)
   })
   let #(automated, agent, origin) = case choice {
     Choice(agent:, origin:, ..) -> #(False, agent, origin)
     Automation(_) | Report(..) | Task(..) -> #(True, None, None)
   }
   let #(messages, turns) = case choice.model {
-    SharedThread -> session_queue.inbox(transaction)
+    SharedThread(_) -> session_queue.inbox(transaction)
     LoopTick(..) -> session_queue.automation_inbox(transaction)
     Scheduled(_, slot) if slot < 0 -> session_queue.automation_inbox(transaction)
     Operator
@@ -153,13 +157,13 @@ pub fn accept(
         | Cards(..), True
         | LoopTick(..), True
         -> Error(sessions.UnknownSession)
-        Operator, True | SharedThread, True | Board(..), True ->
+        Operator, True | SharedThread(_), True | Board(..), True ->
           Ok(Some(operator))
         Scheduled(..), True ->
           purpose.scheduled(transaction, session_id, operator)
           |> result.map(Some)
         Operator, False
-        | SharedThread, False
+        | SharedThread(_), False
         | Scheduled(..), False
         | LoopTick(..), False
         | Board(..), False
@@ -173,6 +177,12 @@ pub fn accept(
       })
       select(requested, fn() { stored_model.read(transaction, session_id) })
     }
+  })
+  use Nil <- result.try(case request, first {
+    Some(request), True ->
+      session_activity.name_by(transaction, session_id, request)
+      |> result.map_error(failed)
+    Some(_), False | None, _ -> Ok(Nil)
   })
   use _ <- result.try(case receipt, agent {
     sessions.Accepted(..), Some(choose) -> choose(transaction, first)
@@ -194,19 +204,10 @@ pub fn accept(
       |> result.map_error(failed)
     sessions.Replayed(..), _ | sessions.Accepted(..), None -> Ok(Nil)
   })
-  use reserved <- result.try(case choice.model, first {
-    Board(_, 1, _), True ->
+  use reserved <- result.try(case starts_card && first {
+    True ->
       delegation.initial(transaction, session_id) |> result.map_error(failed)
-    Board(..), _
-    | Operator, _
-    | SharedThread, _
-    | Interactive(_), _
-    | Wake(_), _
-    | Notice(..), _
-    | Cards(..), _
-    | Scheduled(..), _
-    | LoopTick(..), _
-    -> Ok(None)
+    False -> Ok(None)
   })
   use opened <- result.try(sessions.open_turn(
     turns,
@@ -300,7 +301,7 @@ fn check_work(
         |> result.map_error(failed)
       })
     }
-    Operator | SharedThread | Interactive(_) -> Ok(Nil)
+    Operator | SharedThread(_) | Interactive(_) -> Ok(Nil)
   }
 }
 
@@ -325,13 +326,7 @@ pub fn admit(
   }
 }
 
-pub fn failed(failure: storage.Failure) -> sessions.Refusal {
-  case failure {
-    storage.Unavailable -> sessions.TryAgain
-    storage.Constraint(name) -> sessions.StoreDefect(name)
-    storage.Defect(detail) -> sessions.StoreDefect(detail)
-  }
-}
+pub const failed = session_message.failed
 
 /// Wakes and scheduled runs retry only transient failures. A quarantine
 /// also pauses the schedule, so no later tick retries the same work.
@@ -364,6 +359,7 @@ pub fn not_accepted(reason: sessions.Refusal) -> AutomationFailure {
     | sessions.OtherModel
     | sessions.OtherAgent
     | sessions.ModelUnavailable
+    | sessions.SharedConversation
     | sessions.TurnIdReused
     | sessions.UnknownMessage
     | sessions.UnknownTurn

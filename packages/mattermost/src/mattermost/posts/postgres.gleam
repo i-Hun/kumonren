@@ -172,6 +172,31 @@ pub fn card_sent(
   |> result.replace(Nil)
 }
 
+/// For how many seconds the chat has been asked and has not taken this card of
+/// the post, or its answer when there is none.
+pub fn not_taken(
+  store: Store,
+  post_id: String,
+  card: Option(Card),
+) -> Result(Int, Failure) {
+  let card =
+    option.map(card, fn(card) { card.approval_id }) |> option.unwrap("")
+  use returned <- result.map(
+    shared.query(
+      storage.write(store.database, sql.not_taken(
+        _,
+        post_id,
+        store.surface,
+        card,
+      )),
+    ),
+  )
+  case returned.rows {
+    [row, ..] -> row.seconds
+    [] -> 0
+  }
+}
+
 /// 0 for a post that is not there.
 pub fn sent_parts(store: Store, post_id: String) -> Result(Int, Failure) {
   use returned <- result.map(
