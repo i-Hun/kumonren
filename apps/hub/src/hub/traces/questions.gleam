@@ -1,7 +1,6 @@
 //// What the person asked in a turn, for its trace. Pure.
 
 import gleam/list
-import gleam/string
 import history
 
 /// The words of the user in the turn. The note of the engine follows the
@@ -23,9 +22,7 @@ pub fn of_turn(recorded: List(history.Recorded)) -> List(String) {
     [] -> []
     [question, ..rest] -> [
       question,
-      ..list.filter(rest, fn(text) {
-        !string.starts_with(text, history.project_context_opening)
-      })
+      ..list.filter(rest, fn(text) { !history.engine_wrote(text) })
     ]
   }
 }

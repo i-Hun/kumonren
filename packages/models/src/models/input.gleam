@@ -112,23 +112,35 @@ pub fn images(input: Input) -> List(String) {
 /// once: a short input could otherwise ask for a request of any size.
 fn check(input: Input) -> Result(Nil, InvalidInput) {
   let declared = list.map(input.tools, fn(tool) { tool.name })
-  let called =
-    list.flat_map(input.messages, fn(message) {
-      case message {
-        Assistant(calls:, ..) -> list.map(calls, fn(call) { call.name })
-        Text(..) | ToolResult(..) -> []
-      }
-    })
   let wire = list.map(declared, wire_name)
   let apart = list.length(list.unique(wire)) == list.length(wire)
   let images = images(input)
   let once = list.unique(images) == images
   use <- bool.guard(!apart, Error(ToolsNotApart))
   use <- bool.guard(!once, Error(RepeatedImage))
-  use name <- list.try_each(list.append(declared, called))
+  use name <- list.try_each(declared)
   case is_name(name) {
     True -> Ok(Nil)
     False -> Error(InvalidToolName(name:))
+  }
+}
+
+/// The name of a past call as the providers take it. The model wrote it and may
+/// have written anything: a request is not refused for what is already done.
+fn past_name(name: String) -> String {
+  let kept =
+    string.to_graphemes(name)
+    |> list.take(name_limit)
+    |> list.map(fn(character) {
+      case string.contains(name_characters, character) {
+        True -> character
+        False -> "_"
+      }
+    })
+    |> string.concat
+  case kept {
+    "" -> "unknown"
+    _ -> kept
   }
 }
 
@@ -211,7 +223,8 @@ fn call_decoder() -> Decoder(ToolCall) {
       })
     })
     case kind {
-      "function" -> decode.success(ToolCall(id:, name:, arguments:))
+      "function" ->
+        decode.success(ToolCall(id:, name: past_name(name), arguments:))
       _ -> decode.failure(ToolCall("", "", ""), "a function call")
     }
   })
