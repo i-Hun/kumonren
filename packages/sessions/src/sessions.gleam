@@ -86,8 +86,7 @@ pub type StopConfirmed {
   StopConfirmedBefore
 }
 
-/// What a turn is now. `Waiting` needs a person or a deadline, and no engine
-/// works on it. `private_draft` is for the owner of the session only.
+/// No engine works on a `Waiting` turn. Only the owner may see `private_draft`.
 pub type State {
   Running
   Waiting
@@ -150,6 +149,7 @@ pub type Refusal {
   OtherAgent
   ModelUnavailable
   AgentQuarantined
+  SharedConversation
   TurnIdReused
   UnknownMessage
   UnknownTurn

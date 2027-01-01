@@ -11,6 +11,7 @@ import hub/key_session
 import hub/model_setting
 import hub/person_answers
 import hub/reply
+import hub/shared_conversation
 import hub/written_agent
 import people.{type Person}
 import rights
@@ -60,6 +61,10 @@ fn save(
 ) -> Result(Nil, Response) {
   let available = model_setting.names(context.model, context.additional_models)
   use transaction <- storage.transaction(context.database, on_failure: failed)
+  use Nil <- result.try(
+    shared_conversation.refuse(transaction, session_id)
+    |> result.map_error(reply.refuse),
+  )
   use Nil <- result.try(
     session_settings.change(transaction, session_id, model, available)
     |> result.map_error(refused),

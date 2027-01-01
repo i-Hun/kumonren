@@ -341,24 +341,6 @@ pub fn a_person_outside_the_team_has_no_card_tool_test() -> Nil {
   assert list.filter(cards(shared), fn(t) { t.title == "sneaky" }) == []
 }
 
-pub fn a_web_message_in_a_shared_conversation_stays_shared_test() -> Nil {
-  use shared <- chat.shared
-  let person = chat.person(shared, True)
-  let #(post, turn, _) = asked(shared, person)
-  mattermost_support.finish(shared.hub, turn)
-  let marker = support.fresh("web")
-  let assert Ok(_) =
-    shared.hub.context.accept_message(
-      chat.session(shared, person, post.id),
-      support.fresh("key"),
-      marker,
-      person.id,
-    )
-  let #(_, body) = chat.claim(shared, marker)
-  assert chat.tools(body) == ["create_card"]
-  assert string.contains(body, "\"sandbox\":null")
-}
-
 pub fn two_people_in_one_thread_share_nothing_test() -> Nil {
   use shared <- chat.shared
   let ada = chat.person(shared, True)

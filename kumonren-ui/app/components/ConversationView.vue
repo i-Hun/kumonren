@@ -14,6 +14,8 @@ const conversations = useConversationsStore()
 const agents = useAgents()
 const model = computed(() => (chat.conversation ? chat.modelFor(address) : undefined))
 const session = useSessionStore()
+/** Where a shared conversation is written. Here it can only be read. */
+const channel = computed(() => chat.conversation?.channel ?? null)
 const messages = computed(() =>
   (chat.conversation?.messages ?? [])
     .filter((message) => !message.undone)
@@ -26,7 +28,10 @@ const messages = computed(() =>
         ...message,
         text,
         files,
-        canBranch: Boolean(text.trim() || files.length || message.copied_attachment),
+        canBranch:
+          channel.value === null &&
+          Boolean(text.trim() || files.length || message.copied_attachment),
+        canCancel: channel.value === null && message.waiting && message.copied_answer === undefined,
         moves: chat.moves.get(message.sequence),
         anchor: message.turn ? `turn-${message.turn.turn_id}` : undefined,
         given: chat.files.filter(({ turn_id }) => turn_id && turn_id === message.turn?.turn_id),
@@ -252,10 +257,7 @@ watch(
               >
                 {{ note(message) }}
               </p>
-              <div
-                v-if="message.canBranch || (message.waiting && message.copied_answer === undefined)"
-                class="flex flex-wrap gap-1"
-              >
+              <div v-if="message.canBranch || message.canCancel" class="flex flex-wrap gap-1">
                 <UButton
                   v-if="message.canBranch"
                   color="neutral"
@@ -266,7 +268,7 @@ watch(
                 >
                   {{ t('chat.branchMessage') }}
                 </UButton>
-                <template v-if="message.waiting && message.copied_answer === undefined">
+                <template v-if="message.canCancel">
                   <UButton
                     color="neutral"
                     variant="ghost"
@@ -321,7 +323,11 @@ watch(
                 :address="address"
                 :files="reply.given"
               />
-              <div v-if="reply.copied_answer != null || reply.turn?.state === 'done'">
+              <div
+                v-if="
+                  channel === null && (reply.copied_answer != null || reply.turn?.state === 'done')
+                "
+              >
                 <UButton
                   color="neutral"
                   variant="ghost"
@@ -339,7 +345,23 @@ watch(
     </div>
     <footer v-if="!chat.missing" class="px-3 pb-3 md:px-8 md:pb-5">
       <div class="max-w-talk">
+        <div v-if="channel !== null" role="note" class="flex flex-wrap items-center gap-3">
+          <p class="min-w-0 flex-1 wrap-anywhere text-sm text-muted">
+            {{ t('chat.sharedReadOnly', { channel }) }}
+          </p>
+          <UButton
+            v-if="chat.liveTurn"
+            color="neutral"
+            variant="subtle"
+            :loading="chat.busy === 'stop'"
+            :disabled="chat.busy !== null"
+            @click="chat.stop(chat.liveTurn.turn_id)"
+          >
+            {{ t('chat.stop') }}
+          </UButton>
+        </div>
         <MessageBox
+          v-else
           :address="address"
           :turn="chat.liveTurn"
           :autofocus="!linked"

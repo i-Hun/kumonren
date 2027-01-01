@@ -26,6 +26,7 @@ import hub/read_scope
 import hub/record
 import hub/reply
 import hub/team_scope
+import mattermost_threads
 import people.{type Person}
 import pog
 import rights
@@ -234,16 +235,22 @@ fn answer(found: Result(Page, Stop), context: Context) -> Response {
       list.append(page.entries, page.active)
       |> list.map(fn(entry) { entry.session_id })
       |> list.unique
-    conversation_activity.of(context, ids)
-    |> result.map(fn(activities) { #(page, activities) })
+    use activities <- result.try(
+      conversation_activity.of(context, ids) |> result.map_error(Storage),
+    )
+    mattermost_threads.channels(context.database, ids)
+    |> result.map(fn(channels) { #(page, activities, channels) })
     |> result.map_error(Storage)
   }
   case described {
-    Ok(#(Page(entries:, active:, next:), activities)) -> {
+    Ok(#(Page(entries:, active:, next:), activities, channels)) -> {
       // Each entry is one of the ids that were asked for.
       let described = fn(entry: Entry) {
         dict.get(activities, entry.session_id)
-        |> result.map(entry_json(entry, _))
+        |> result.map(fn(activity) {
+          let channel = dict.get(channels, entry.session_id)
+          entry_json(entry, option.from_result(channel), activity)
+        })
         |> option.from_result
       }
       let listed = fn(entries) {
@@ -271,7 +278,11 @@ fn answer(found: Result(Page, Stop), context: Context) -> Response {
   }
 }
 
-fn entry_json(entry: Entry, activity: conversation_activity.Activity) -> Json {
+fn entry_json(
+  entry: Entry,
+  channel: Option(String),
+  activity: conversation_activity.Activity,
+) -> Json {
   let team = option.map(entry.team, string.replace(_, "team/", ""))
   let time =
     timestamp.from_unix_seconds_and_nanoseconds(
@@ -282,6 +293,7 @@ fn entry_json(entry: Entry, activity: conversation_activity.Activity) -> Json {
     #("name", json.string(entry.name)),
     #("team", json.nullable(team, json.string)),
     #("title", json.string(entry.title)),
+    #("channel", json.nullable(channel, json.string)),
     #(
       "last_message_at",
       json.string(timestamp.to_rfc3339(time, calendar.utc_offset)),

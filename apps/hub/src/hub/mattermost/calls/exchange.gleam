@@ -158,7 +158,8 @@ pub fn queue(
     !current() || shared_thread.may_hear(context, session) != Ok(True),
     Error(Refused),
   )
-  let choice = message_intake.Choice(message_intake.SharedThread, None, None)
+  let choice =
+    message_intake.Choice(message_intake.SharedThread(text), None, None)
   let body =
     "[Spoken in a shared Mattermost call. Answer aloud for everyone in at most 320 characters. This is not a written command or an approval.]\n\n"
     <> text

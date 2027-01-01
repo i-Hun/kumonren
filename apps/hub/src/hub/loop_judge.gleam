@@ -82,6 +82,7 @@ fn model_refused(refusal: sessions.Refusal) -> Judgement {
     | sessions.OtherAgent
     | sessions.ModelUnavailable
     | sessions.AgentQuarantined
+    | sessions.SharedConversation
     | sessions.TurnIdReused
     | sessions.UnknownMessage
     | sessions.UnknownTurn

@@ -133,6 +133,7 @@ export function listed(name: string, fields: Partial<ListedConversation> = {}) {
     name,
     team: null,
     title: name,
+    channel: null,
     last_message_at: '2026-12-24T08:00:00Z',
     agent: null,
     state: 'idle',
@@ -159,6 +160,7 @@ export function turn(fields: Partial<Turn> = {}): Turn {
 export function conversation(...turns: (Turn | null)[]) {
   return {
     session_id: 'one',
+    channel: null,
     agent: null,
     model: turns.length > 0 ? 'm-1' : null,
     cost: { settled_micro: 2100, held_micro: 0 },

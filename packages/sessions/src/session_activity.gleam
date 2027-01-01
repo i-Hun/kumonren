@@ -37,6 +37,19 @@ pub const title_text = conversation_title.text
 /// Returns `False` if there is no such session. Joins the caller's transaction.
 pub const rename = conversation_list.rename
 
+/// Calls a conversation by the first line of a text. Joins the caller's
+/// transaction.
+pub fn name_by(
+  transaction: pog.Connection,
+  session_id: String,
+  text: String,
+) -> Result(Nil, storage.Failure) {
+  case title(conversation_title.of_message(text)) {
+    None -> Ok(Nil)
+    Some(title) -> rename(transaction, session_id, title) |> result.replace(Nil)
+  }
+}
+
 /// Only hides: text stays and running turns go on. A new message brings the
 /// conversation back. Returns `False` if there is no such session.
 pub const remove = conversation_list.remove

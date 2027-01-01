@@ -2,6 +2,8 @@
   "chat": {
     "newConversation": "Новый чат",
     "personalAgent": "Личный агент",
+    "inChannel": "в канале {channel}",
+    "sharedReadOnly": "Этот чат относится к ветке канала {channel}, и ответы там видят все. Чтобы продолжить, напишите в канале: здесь чат можно только читать.",
     "team": "Команда {team}",
     "agent": "Агент",
     "profile": "Профиль: {profile}",
