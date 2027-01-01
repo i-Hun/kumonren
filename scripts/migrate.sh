@@ -11,7 +11,7 @@ set -eu
 # The password goes by the environment: anybody may read the arguments of a process.
 login=''
 case "${DATABASE_URL:-}" in
-*://*)
+postgres://* | postgresql://*)
   login="${DATABASE_URL#*://}"
   login="${login%%/*}"
   ;;

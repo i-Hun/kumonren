@@ -123,6 +123,9 @@ class MigrationChecksumTest(unittest.TestCase):
                 ("postgres://me@db:5432/kumonren?sslmode=require", "word"),
             "postgres://me:a%3Ab%40%25\\c%2fd%C3%a9 'e@db/kumonren":
                 ("postgres://me@db/kumonren", "a:b@%\\c/d\u00e9 'e"),
+            # Only the two schemes of libpq make an address.
+            "dbname=a://me:b@c": ("dbname=a://me:b@c", "kept"),
+            "postgresql://me:c@db/kumonren": ("postgresql://me@db/kumonren", "c"),
             # libpq ends the login at "/" only, so "?" may stand in a password.
             "postgres://me:a?b@db/kumonren": ("postgres://me@db/kumonren", "a?b"),
         }
