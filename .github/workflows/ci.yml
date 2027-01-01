@@ -380,6 +380,9 @@ jobs:
         run: deploy/kind/guide.sh
         env:
           HEXPM_READ_API_KEY: ${{ secrets.HEXPM_READ_API_KEY }}
+      # Last, because it leaves the installation with places of a store in its Secret.
+      - name: The components sign in to a secret store with their service accounts
+        run: deploy/kind/store-smoke.sh
       - if: failure()
         run: |
           kubectl --context kind-kumonren --namespace kumonren describe pods
