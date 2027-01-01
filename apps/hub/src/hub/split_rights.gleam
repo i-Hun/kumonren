@@ -10,8 +10,10 @@ import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import gleam/set
 import gleam/string
 import hub/access
+import hub/agent_access
 import hub/agent_chain
 import hub/agent_powers
 import hub/context.{type Context}
@@ -160,16 +162,49 @@ pub fn check(
   from: Option(Address),
   wanted: String,
 ) -> Result(String, Stop) {
-  use address <- result.try(
-    written_agent.address(context, wanted) |> result.map_error(stopped),
-  )
+  check_all(context, right, lead, from, [wanted])
+  |> list.first
+  |> result.unwrap(Error(Unknown))
+}
+
+/// `check` for many agents, with a fixed number of queries: one answer for each
+/// of `wanted`, in its order.
+fn check_all(
+  context: Context,
+  right: SessionRight,
+  lead: Option(Agent),
+  from: Option(Address),
+  wanted: List(String),
+) -> List(Result(String, Stop)) {
+  let asked =
+    list.map(wanted, fn(wanted) {
+      use address <- result.try(
+        written_agent.address(context, wanted) |> result.map_error(stopped),
+      )
+      use <- bool.guard(
+        !agent_chain.same_memory_scope(from, Some(address)),
+        Error(Refused("that would use a different personal agent")),
+      )
+      Ok(#(address.scope, address.name))
+    })
+  let readable = result.values(asked)
   use <- bool.guard(
-    !agent_chain.same_memory_scope(from, Some(address)),
-    Error(Refused("that would use a different personal agent")),
+    readable == [],
+    list.map(asked, result.map(_, fn(_) { "" })),
   )
-  use #(agent, description) <- result.try(
-    written_agent.usable(context, right, address) |> result.map_error(stopped),
+  let found =
+    agent_access.read_all(context, right.person, right.team, readable)
+    |> result.map_error(unpublished)
+  use asked <- list.map(asked)
+  use address <- result.try(asked)
+  use found <- result.try(found)
+  use text <- result.try(
+    agent_access.text_of(found, address) |> result.map_error(unpublished),
   )
+  use #(agent, description) <- result.try(option.to_result(
+    text,
+    Refused(not_there),
+  ))
   case lead {
     None -> Ok(description)
     Some(lead) ->
@@ -178,6 +213,10 @@ pub fn check(
         False -> Error(Refused(wider))
       }
   }
+}
+
+fn unpublished(stop: skills.Stop) -> Stop {
+  stopped(written_agent.unpublished(stop))
 }
 
 /// Check all requested agents while their publication and quarantine fences
@@ -215,16 +254,51 @@ fn unblocked(
   let held = {
     use blocked <- result.try(agent_fence.blocked(db, scope, name))
     use retired <- result.map(agent_fence.retired(db, scope, name))
-    #(blocked, retired)
+    open(blocked, retired)
   }
   case held {
-    Ok(#(False, False)) -> Ok(Nil)
-    Ok(#(True, _)) -> Error(Refused("that agent is quarantined"))
-    Ok(#(False, True)) -> Error(Refused("that agent is retired"))
-    Error(failure) -> {
-      split_guard.log(failure)
-      Error(Unknown)
-    }
+    Ok(answer) -> answer
+    Error(failure) -> unread(failure)
+  }
+}
+
+/// A quarantined or retired agent takes no part.
+fn open(blocked: Bool, retired: Bool) -> Result(Nil, Stop) {
+  case blocked, retired {
+    False, False -> Ok(Nil)
+    True, _ -> Error(Refused("that agent is quarantined"))
+    False, True -> Error(Refused("that agent is retired"))
+  }
+}
+
+fn unread(failure: storage.Failure) -> Result(a, Stop) {
+  split_guard.log(failure)
+  Error(Unknown)
+}
+
+/// `unblocked` for many agents, given as scope and name, in two queries.
+fn all_unblocked(
+  db: pog.Connection,
+  agents: List(#(#(String, String), String)),
+) -> Result(List(#(#(String, String), String)), Stop) {
+  use <- bool.guard(agents == [], Ok([]))
+  let held = {
+    use blocked <- result.try(agent_fence.all_quarantined(db))
+    use retired <- result.map(agent_fence.current_retirements(db))
+    #(
+      set.from_list(blocked),
+      set.from_list(list.map(retired, fn(one) { #(one.0, one.1) })),
+    )
+  }
+  case held {
+    Error(failure) -> unread(failure)
+    Ok(#(blocked, retired)) ->
+      Ok(
+        list.filter(agents, fn(agent) {
+          open(set.contains(blocked, agent.0), set.contains(retired, agent.0))
+          == Ok(Nil)
+        }),
+      )
   }
 }
 
@@ -253,30 +327,32 @@ pub fn of_claim(
     skills.list_working(context, right.person, right.team, agents: True)
   let listed = {
     use found <- result.try(candidates |> result.replace_error(Unknown))
-    use card <- list.try_map(found)
-    let name = card.scope <> "/" <> card.name
-    use <- bool.guard(
-      own == Some(Address(written_agent.catalog_scope(card.scope), card.name)),
-      Ok(None),
+    let others =
+      list.filter(found, fn(card) {
+        own != Some(Address(written_agent.catalog_scope(card.scope), card.name))
+      })
+    let names = list.map(others, fn(card) { card.scope <> "/" <> card.name })
+    let checked = check_all(context, right, lead, own, names)
+    use eligible <- result.try(
+      list.zip(others, checked)
+      |> list.try_map(fn(pair) {
+        let #(card, answer) = pair
+        case answer {
+          Ok(description) -> Ok(Some(#(#(card.scope, card.name), description)))
+          Error(Refused(_)) -> Ok(None)
+          Error(Unknown) -> Error(Unknown)
+        }
+      }),
     )
-    let eligible = {
-      use description <- result.try(check(context, right, lead, own, name))
-      unblocked(context.database, card.scope, card.name)
-      |> result.replace(description)
-    }
-    case eligible {
-      Ok(description) ->
-        Ok(
-          Some(
-            json.object([
-              #("agent", json.string(name)),
-              #("description", json.string(string.slice(description, 0, 200))),
-            ]),
-          ),
-        )
-      Error(Refused(_)) -> Ok(None)
-      Error(Unknown) -> Error(Unknown)
-    }
+    use open <- result.map(all_unblocked(
+      context.database,
+      option.values(eligible),
+    ))
+    use #(#(scope, name), description) <- list.map(open)
+    json.object([
+      #("agent", json.string(scope <> "/" <> name)),
+      #("description", json.string(string.slice(description, 0, 200))),
+    ])
   }
   case listed {
     Error(_) -> reply.problem("try_again", 503)
@@ -284,7 +360,7 @@ pub fn of_claim(
       let advice =
         json.object([
           #("mode", json.string(mode)),
-          #("specialists", json.preprocessed_array(option.values(entries))),
+          #("specialists", json.preprocessed_array(entries)),
         ])
       next([#("delegation", advice)])
     }

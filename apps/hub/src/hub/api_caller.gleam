@@ -4,6 +4,7 @@
 //// token is the one of the local user or the key of a program.
 
 import api_keys.{type Key}
+import audit
 import gleam/bool
 import gleam/crypto
 import gleam/http.{Get, Head}
@@ -158,6 +159,19 @@ pub fn key_denied(context: Context, target: String, code: String) -> Refused {
   Refused(401, code)
 }
 
+/// A working key asks for what no key may do.
+pub fn not_for_keys(context: Context) -> Refused {
+  admitted_key_denied(context, "not_for_keys")
+}
+
+/// The program is known to be let in, so every such refusal is recorded.
+pub fn admitted_key_denied(context: Context, code: String) -> Refused {
+  let entry =
+    record.action(audit.Anonymous, None, "key.refused", "api", audit.Denied)
+  record.keep(context, entry)
+  Refused(401, code)
+}
+
 /// `require` for whatever only the person does: a program is turned away.
 pub fn require_person(
   request: Request,
@@ -167,7 +181,7 @@ pub fn require_person(
   use caller <- require(request, context)
   case caller {
     TokenHolder | Browser(..) -> next(caller)
-    Program(..) -> key_denied(context, "api", "not_for_keys") |> answer
+    Program(..) -> not_for_keys(context) |> answer
   }
 }
 

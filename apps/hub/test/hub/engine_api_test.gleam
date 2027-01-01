@@ -168,6 +168,24 @@ pub fn the_token_of_another_turn_is_refused_test() -> Nil {
   assert support.states(context, session) == [sessions.Running]
 }
 
+/// A good token on another turn has an engine behind it, so a stranger who was
+/// refused before does not hide it.
+pub fn each_token_of_another_turn_is_in_the_log_test() -> Nil {
+  use database <- support.with_database
+  let context = support.hub(database, None)
+  let turn = support.claimed(context, support.fresh("s"))
+  let other = support.claimed(context, support.fresh("s"))
+  let start = action_log_support.mark(database)
+  list.each(["forged", other.token, other.token, "forged"], fn(token) {
+    support.call(context, turn, token, "renew", "k", [])
+  })
+  let entries =
+    action_log_support.after(database, start)
+    |> action_log_support.targeting("engine/turn")
+  assert action_log_support.who(entries)
+    == list.repeat(#("token.refused", audit.Anonymous, None, audit.Denied), 3)
+}
+
 pub fn only_the_engine_claims_test() -> Nil {
   use database <- support.with_database
   let context = support.hub(database, None)

@@ -56,7 +56,7 @@ fn may_start(
     Error(refusal) ->
       case refusal {
         people.PersonDisabled | people.NotSignedIn ->
-          api_caller.key_denied(context, "api", "person_not_active")
+          api_caller.admitted_key_denied(context, "person_not_active")
         people.TryAgain(_)
         | people.AttemptRefused
         | people.ProviderRefused(_)

@@ -84,6 +84,28 @@ fn read(
   domain.Stored(version: version.number, sha256: version.sha256, text:)
 }
 
+/// `read_label` for many skills, given as scope and name, in one query. A skill
+/// that it would not find is not in the list.
+pub fn read_labels(
+  database: store.Database,
+  scopes: List(String),
+  skills: List(#(String, String)),
+  label: String,
+) -> Result(List(#(#(String, String), Stored)), registry.Refusal) {
+  use found <- result.map(registry.read_labelled_many(
+    store.versions(database),
+    scopes:,
+    kind: registry.Skill,
+    records: skills,
+    label:,
+  ))
+  use #(record, version, text) <- list.map(found)
+  #(
+    #(record.scope, record.name),
+    domain.Stored(version: version.number, sha256: version.sha256, text:),
+  )
+}
+
 /// The registry has no smaller question that tells an owner from a stranger.
 pub fn owned(
   database: store.Database,
