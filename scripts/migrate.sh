@@ -8,6 +8,25 @@
 # Or DATABASE_URL_FILE=..., a file that holds the address.
 set -eu
 [ -z "${DATABASE_URL_FILE:-}" ] || DATABASE_URL="$(cat "$DATABASE_URL_FILE")"
+# The password goes by the environment: anybody may read the arguments of a process.
+login="${DATABASE_URL:-}"
+login="${login#*://}"
+login="${login%%[/?]*}"
+case "$login" in
+*:*@*)
+  login="${login%%@*}"
+  DATABASE_URL="${DATABASE_URL%%://*}://${login%%:*}@${DATABASE_URL#*@}"
+  # The address writes some bytes as % and two digits.
+  PGPASSWORD="$(printf '%s\n' "${login#*:}" | LC_ALL=C awk '
+    function digit(at) { return index("0123456789abcdef", tolower(substr($0, at, 1))) - 1 }
+    { while (at = index($0, "%")) {
+        printf "%s%c", substr($0, 1, at - 1), digit(at + 1) * 16 + digit(at + 2)
+        $0 = substr($0, at + 3)
+      }
+      print }')"
+  export PGPASSWORD
+  ;;
+esac
 migration_home="$(dirname "$0")/../migrations"
 list_ledger=false
 if [ "${1:-}" = --list-ledger ]; then

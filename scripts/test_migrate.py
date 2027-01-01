@@ -31,6 +31,8 @@ from pathlib import Path
 import sys
 
 sql = sys.stdin.read()
+with open(os.environ["MIGRATION_STATE"] + ".calls", "a") as calls:
+    calls.write(json.dumps([sys.argv[1], os.environ.get("PGPASSWORD", "")]) + "\n")
 if "create table if not exists public.schema_migration" in sql:
     sys.exit(0)
 args = sys.argv[1:]
@@ -107,6 +109,28 @@ class MigrationChecksumTest(unittest.TestCase):
         self.assertEqual(json.loads(self.state.read_text()), {
             NAME: {"checksum": LEGACY, "applied": digest(self.sanitized)},
         })
+
+    def test_password_goes_by_the_environment(self):
+        # Anybody on the machine may read the arguments of a process.
+        (self.migrations / NAME).write_bytes(self.sanitized)
+        cases = {
+            "postgres://db/kumonren": ("postgres://db/kumonren", "kept"),
+            "postgres://db/kumonren?options=a:b@c": ("postgres://db/kumonren?options=a:b@c", "kept"),
+            "postgres://me@db/kumonren": ("postgres://me@db/kumonren", "kept"),
+            "postgres://me:word@db:5432/kumonren?sslmode=require":
+                ("postgres://me@db:5432/kumonren?sslmode=require", "word"),
+            "postgres://me:a%3Ab%40%25\\c%2fd%C3%a9 'e@db/kumonren":
+                ("postgres://me@db/kumonren", "a:b@%\\c/d\u00e9 'e"),
+        }
+        calls = Path(f"{self.state}.calls")
+        for address, (shown, password) in cases.items():
+            with self.subTest(address=address):
+                calls.unlink(missing_ok=True)
+                self.env.update(DATABASE_URL=address, PGPASSWORD="kept")
+                result = self.run_migrations()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                seen = [json.loads(line) for line in calls.read_text().splitlines()]
+                self.assertEqual(seen, [[shown, password]] * 2)
 
     def test_changed_sql_or_comment_is_rejected(self):
         previous = json.dumps({NAME: {"checksum": LEGACY, "applied": LEGACY}})
