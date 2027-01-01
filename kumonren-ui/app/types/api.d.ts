@@ -4318,7 +4318,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description message_taken */
+                /** @description message_taken, not_allowed */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -4326,7 +4326,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "message_taken";
+                            error: "message_taken" | "not_allowed";
                         };
                     };
                 };
@@ -4398,7 +4398,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description message_taken, queue_changed */
+                /** @description message_taken, queue_changed, not_allowed */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -4406,7 +4406,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "message_taken" | "queue_changed";
+                            error: "message_taken" | "queue_changed" | "not_allowed";
                         };
                     };
                 };
@@ -4627,7 +4627,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description nothing_to_undo, turn_running */
+                /** @description nothing_to_undo, turn_running, not_allowed */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -4635,7 +4635,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "nothing_to_undo" | "turn_running";
+                            error: "nothing_to_undo" | "turn_running" | "not_allowed";
                         };
                     };
                 };
@@ -5055,7 +5055,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description nothing_to_compact, turn_running */
+                /** @description nothing_to_compact, turn_running, not_allowed */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -5063,7 +5063,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "nothing_to_compact" | "turn_running";
+                            error: "nothing_to_compact" | "turn_running" | "not_allowed";
                         };
                     };
                 };

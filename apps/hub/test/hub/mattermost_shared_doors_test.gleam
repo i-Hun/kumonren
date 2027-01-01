@@ -2,7 +2,7 @@
 //// thread, and every other way to write there is refused.
 
 import gleam/bit_array
-import gleam/http.{type Method, Get, Post, Put}
+import gleam/http.{type Method, Delete, Get, Post, Put}
 import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{None, Some}
@@ -58,6 +58,12 @@ fn every_door_is_closed(context: Context, session: String) -> Nil {
   assert web(context, from, Post, path <> "/messages", text) == refused
   assert web(context, from, Post, path <> "/retry", json.object([])) == refused
   assert web(context, from, Put, path <> "/settings", model) == refused
+  let none = json.object([])
+  let order = json.object([#("sequences", json.array([1], json.int))])
+  assert web(context, from, Post, path <> "/undo", none) == refused
+  assert web(context, from, Post, path <> "/compact", none) == refused
+  assert web(context, from, Delete, path <> "/messages/1", none) == refused
+  assert web(context, from, Put, path <> "/queue", order) == refused
   let file =
     browser.ask(from, Post, path <> "/files?name=private.txt")
     |> browser.with_key(from.form_key)

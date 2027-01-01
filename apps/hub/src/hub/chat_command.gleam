@@ -69,6 +69,7 @@ pub fn undo_api(
   session_id: String,
 ) -> Response {
   use key <- with_key(request)
+  use <- shared_conversation.guard(context.database, session_id)
   case session_rewind.undo(context.database, session_id:, key:) {
     Ok(session_rewind.Undone(text)) ->
       case file_api.attached(context, session_id, text) {
@@ -115,6 +116,7 @@ pub fn retry_api(
 }
 
 pub fn compact_api(context: Context, session_id: String) -> Response {
+  use <- shared_conversation.guard(context.database, session_id)
   case session_rewind.compact(context.database, session_id:) {
     Ok(session_rewind.CompactionAsked) -> reply.ok([], 202)
     Ok(session_rewind.NothingToCompact) ->

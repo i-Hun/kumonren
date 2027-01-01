@@ -24,6 +24,19 @@ pub fn refuse(
   }
 }
 
+/// `refuse` for a route of the API: `next` runs only for a conversation that is
+/// not shared.
+pub fn guard(
+  database: pog.Connection,
+  session_id: String,
+  next: fn() -> Response,
+) -> Response {
+  case refuse(database, session_id) {
+    Ok(Nil) -> next()
+    Error(refusal) -> reply.refuse(refusal)
+  }
+}
+
 /// The name of the channel, none for a conversation that is not shared.
 pub fn channel(
   database: pog.Connection,
