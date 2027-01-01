@@ -75,6 +75,36 @@ fn fail(context: Context, turn: Turn) -> Nil {
   Nil
 }
 
+fn limit(owner: Owner, card: String) -> Nil {
+  let assert Ok(_) = {
+    use tx <- storage.transaction(owner.context.database, fn(stop) { stop })
+    autonomy_ceiling.set(
+      tx,
+      board: "person/" <> owner.id,
+      task: Some(card),
+      level: ReversibleOnly,
+    )
+  }
+  Nil
+}
+
+/// What the lead reads after it controls the part.
+fn control(context: Context, part: Part, action: String) -> String {
+  let key = support.fresh("control")
+  let arguments =
+    json.object([
+      #("handle", json.string(part.card)),
+      #("attempt", json.string(part.turn.id)),
+      #("action", json.string(action)),
+    ])
+  support.call(context, part.lead, part.lead.token, "send", key, [
+    #("call_id", json.string(key)),
+    #("tool", json.string("control_executor")),
+    #("arguments", json.string(json.to_string(arguments))),
+  ])
+  |> send_support.content
+}
+
 fn passes(context: Context) -> Nil {
   use _ <- list.each([1, 2, 3])
   personal.dispatch(context)
@@ -147,15 +177,7 @@ pub fn a_result_that_the_owner_returned_is_worked_on_again_test() -> Nil {
   use owner <- with_owner
   let context = owner.context
   let part = part(owner, "")
-  let assert Ok(_) = {
-    use tx <- storage.transaction(context.database, fn(failure) { failure })
-    autonomy_ceiling.set(
-      tx,
-      board: "person/" <> owner.id,
-      task: Some(part.card),
-      level: ReversibleOnly,
-    )
-  }
+  limit(owner, part.card)
   turns.finish(context, part.turn, "First result")
   passes(context)
   assert board.card(owner, part.card).status == tasks.Review
@@ -214,22 +236,7 @@ pub fn a_part_that_its_lead_stopped_waits_for_either_of_them_test() -> Nil {
   use answered <- list.each([False, True])
   let context = owner.context
   let part = part(owner, "")
-  let control = fn(action) {
-    let key = support.fresh("control")
-    let arguments =
-      json.object([
-        #("handle", json.string(part.card)),
-        #("attempt", json.string(part.turn.id)),
-        #("action", json.string(action)),
-      ])
-    support.call(context, part.lead, part.lead.token, "send", key, [
-      #("call_id", json.string(key)),
-      #("tool", json.string("control_executor")),
-      #("arguments", json.string(json.to_string(arguments))),
-    ])
-    |> send_support.content
-  }
-  assert string.contains(control("stop"), "stopping")
+  assert string.contains(control(context, part, "stop"), "stopping")
   let assert Ok(_) = sessions.confirm_stop(context.turns, part.turn.id, 1)
   passes(context)
   assert board.card(owner, part.card).status == tasks.Blocked
@@ -241,7 +248,8 @@ pub fn a_part_that_its_lead_stopped_waits_for_either_of_them_test() -> Nil {
       passes(context)
     }
   }
-  assert string.contains(control("resume"), "\"resumed\"") == !answered
+  assert string.contains(control(context, part, "resume"), "\"resumed\"")
+    == !answered
   let #(next, _) = turns.take(context, part.title)
   turns.finish(context, next, "The result")
   passes(context)
@@ -276,4 +284,71 @@ pub fn a_part_whose_agent_is_gone_stays_blocked_test() -> Nil {
   assert block_code(owner, part.card) == "agent_gone"
   assert !turns.claimable(context, part.title)
   stop_lead(owner, part.lead)
+}
+
+/// Also when a pass has settled the card and closed the call, and under a limit
+/// while the result waits for a person.
+pub fn a_lead_goes_on_with_a_finished_part_test() -> Nil {
+  use owner <- with_owner
+  use #(limited, settled) <- list.each([
+    #(False, False),
+    #(False, True),
+    #(True, False),
+    #(True, True),
+  ])
+  let context = owner.context
+  let part = part(owner, "")
+  let ended = case limited {
+    True -> tasks.Review
+    False -> tasks.Done
+  }
+  case limited {
+    True -> limit(owner, part.card)
+    False -> Nil
+  }
+  turns.finish(context, part.turn, "First result")
+  case settled {
+    True -> {
+      passes(context)
+      assert board.card(owner, part.card).status == ended
+    }
+    False -> Nil
+  }
+  let text = control(context, part, "resume")
+  assert string.contains(text, "\"resumed\"") as text
+  let card = board.card(owner, part.card)
+  assert #(card.status, card.claim_no) == #(tasks.Running, 2)
+  let #(next, _) = turns.take(context, part.title)
+  turns.finish(context, next, "Second result")
+  passes(context)
+  let card = board.card(owner, part.card)
+  assert #(card.status, card.claim_no) == #(ended, 2)
+  let history = board.history(owner, part.card)
+  assert string.contains(history, "First result")
+  assert string.contains(history, "Second result")
+  stop_lead(owner, part.lead)
+}
+
+/// What the person decided stays, and the lead reads that they did.
+pub fn a_lead_leaves_a_result_that_its_person_answered_test() -> Nil {
+  use owner <- with_owner
+  use #(answer, status) <- list.each([
+    #("accept", tasks.Done),
+    #("send_back", tasks.Ready),
+  ])
+  let context = owner.context
+  let part = part(owner, "")
+  limit(owner, part.card)
+  turns.finish(context, part.turn, "First result")
+  passes(context)
+  press(owner, part.card, answer, [#("note", json.string("Shorter"))])
+  let text = control(context, part, "resume")
+  assert string.contains(text, "the person has already answered") as text
+  let card = board.card(owner, part.card)
+  assert #(card.status, card.claim_no) == #(status, 1)
+  stop_lead(owner, part.lead)
+  case answer {
+    "send_back" -> press(owner, part.card, "cancel", [])
+    _ -> Nil
+  }
 }

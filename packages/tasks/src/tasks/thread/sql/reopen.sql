@@ -8,6 +8,6 @@ where t.board_id = $1 and t.task_id = $2
   and c.task_id = t.task_id and c.claim_no = t.claim_no
   and r.session_id = $3 and r.turn_id = $4 and r.starter = $5
   and c.owner_answer is null and (
-    (t.status = 'done' and c.outcome = 'finished' and c.model is not null)
+    (t.status in ('done', 'review') and c.outcome = 'finished' and c.model is not null)
     or (t.status = 'blocked' and t.block_code = 'run_stopped' and c.outcome = 'blocked')
   );

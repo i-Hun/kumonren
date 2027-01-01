@@ -1,7 +1,11 @@
+import gleam/list
 import gleam/option.{None, Some}
+import gleam/result
 import pog
 import storage
+import task_acceptance
 import task_assignments
+import task_priority
 import task_threads.{type Run, Run}
 import tasks
 import tasks/database
@@ -11,7 +15,7 @@ fn started(db: pog.Connection) -> Run {
   let board = database.fresh("team")
   let task = database.fresh("part")
   let assert Ok(tasks.Applied) =
-    tasks.create(
+    tasks.create_card(
       store,
       board,
       task,
@@ -20,6 +24,9 @@ fn started(db: pog.Connection) -> Run {
       task_assignments.no_review,
       [],
       Some("agent"),
+      model: Some("swift"),
+      chat_model: None,
+      priority: task_priority.normal,
     )
   let assert Ok(lease) =
     tasks.claim(
@@ -104,6 +111,61 @@ pub fn only_a_stopped_part_that_its_owner_left_alone_resumes_test() -> Nil {
   let origin = Run(..stopped, turn_id: next)
   assert task_threads.finish(store, origin, run.claim_no, "Done", "Done")
     == Ok(tasks.Applied)
+}
+
+/// An accepted result is the word of a person: of an acceptance and a resume at
+/// the same moment only one counts.
+pub fn a_result_in_review_is_resumed_or_accepted_test() -> Nil {
+  use db <- database.with_db
+  let store = tasks.postgres(db)
+  let in_review = fn() {
+    let run = started(db)
+    let assert Ok(Nil) = {
+      use tx <- storage.transaction(db, tasks.failure)
+      task_acceptance.require_person(tx, run.board, run.task)
+      |> result.replace(Nil)
+    }
+    let assert Ok(_) =
+      task_threads.finish(store, run, run.claim_no, "Result", "Result")
+    assert database.status(store, run.board, run.task) == tasks.Review
+    run
+  }
+  let accept = fn(run: Run) {
+    tasks.accept(
+      store,
+      board_id: run.board,
+      task_id: run.task,
+      claim_no: run.claim_no,
+    )
+  }
+  let assert Ok(_) = complete(db, in_review())
+  let accepted = in_review()
+  let assert Ok(_) = accept(accepted)
+  assert complete(db, accepted) == Error(tasks.StaleClaim)
+  assert database.status(store, accepted.board, accepted.task) == tasks.Done
+  use _ <- list.each([1, 2, 3, 4, 5])
+  let run = in_review()
+  let assert [by_person, by_lead] =
+    database.at_once([
+      fn() { accept(run) |> result.replace(Nil) },
+      fn() { complete(db, run) |> result.replace(Nil) },
+    ])
+  case by_lead {
+    Ok(Nil) -> {
+      assert by_person == Error(tasks.StaleClaim)
+      assert database.status(store, run.board, run.task) == tasks.Running
+    }
+    Error(reason) -> {
+      assert #(by_person, reason) == #(Ok(Nil), tasks.StaleClaim)
+      assert database.status(store, run.board, run.task) == tasks.Done
+    }
+  }
+}
+
+fn complete(db: pog.Connection, run: Run) -> Result(Run, tasks.Refusal) {
+  use tx <- storage.transaction(db, tasks.failure)
+  let next = database.fresh("turn")
+  task_threads.resume(tx, run, next, 60, [], task_threads.CompletedAttempt)
 }
 
 pub fn a_slow_settler_cannot_release_a_continuation_test() -> Nil {

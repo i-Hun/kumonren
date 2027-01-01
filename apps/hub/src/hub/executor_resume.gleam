@@ -122,8 +122,8 @@ pub fn run(
       Some(answer) -> executor_notice.completed(answer)
     }),
   )
-  use _ <- result.try(case completed {
-    None -> Ok(Nil)
+  use unanswered <- result.try(case completed {
+    None -> Ok(True)
     Some(answer) ->
       executor_board.complete(tx, context, group, part, id, answer)
       |> result.map_error(fn(problem) {
@@ -138,6 +138,12 @@ pub fn run(
         }
       })
   })
+  use <- bool.guard(
+    !unanswered,
+    Error(Refused(
+      "the person has already answered this result; split off a new part for more work",
+    )),
+  )
   let assignment =
     part.title
     <> "\n\n"

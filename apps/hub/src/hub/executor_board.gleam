@@ -4,6 +4,7 @@
 import delegation
 import gleam/bool
 import gleam/list
+import gleam/option.{None}
 import gleam/result
 import hub/context.{type Context}
 import hub/split_scope
@@ -18,7 +19,8 @@ import task_threads
 import tasks
 
 /// A Done turn need not wait for the next board poll. Settle precisely that
-/// bound run, in the same transaction that may continue it.
+/// bound run, in the same transaction that may continue it. False once the
+/// person has accepted the result or sent it back: what comes next is theirs.
 pub fn complete(
   tx: pog.Connection,
   context: Context,
@@ -26,21 +28,25 @@ pub fn complete(
   part: delegation.Part,
   turn: String,
   answer: String,
-) -> Result(Nil, shared.Problem) {
+) -> Result(Bool, shared.Problem) {
   let board = split_start.board(context, split.person, split.team)
   // What the end of a card reads and writes beside the store, such as the
   // limits of the team, belongs to the same transaction.
   let board = card_limit.within(board, tx)
   use card <- result.try(shared.get(board, part.task_id))
-  use <- bool.guard(card.status == tasks.Done, Ok(Nil))
   let stale = shared.Refused(tasks.StaleClaim)
-  use <- bool.guard(card.status != tasks.Running, Error(stale))
   use attempts <- result.try(shared.attempts(board, part.task_id))
   use attempt <- result.try(
     list.find(attempts, fn(attempt) { attempt.claim_no == card.claim_no })
     |> result.replace_error(stale),
   )
-  settle.finish(board, card, attempt, run(split, part, turn), answer)
+  case card.status {
+    tasks.Running ->
+      settle.finish(board, card, attempt, run(split, part, turn), answer)
+      |> result.replace(True)
+    tasks.Done | tasks.Review | tasks.Ready -> Ok(attempt.answer == None)
+    tasks.Todo | tasks.Blocked | tasks.Cancelled -> Error(stale)
+  }
 }
 
 fn run(

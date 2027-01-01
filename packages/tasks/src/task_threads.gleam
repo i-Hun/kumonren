@@ -174,7 +174,7 @@ pub fn resume(
   use <- bool.guard(
     card.assignee != Some("agent")
       || card.assignment_no != 0
-      || card.review_required
+      || card.agent_review
       || card.parents != []
       || card.created_text_digest != None
       || card.body == ""
@@ -187,7 +187,8 @@ pub fn resume(
   // A board pass may already have released the card. An expired lease is
   // closed by claim itself, including one that expires while we hold the lock.
   use _ <- result.try(case current.status {
-    domain.Done if kind == CompletedAttempt -> reopen(tx, previous)
+    domain.Done | domain.Review if kind == CompletedAttempt ->
+      reopen(tx, previous)
     domain.Blocked if kind == StoppedAttempt -> reopen(tx, previous)
     domain.Ready if kind == StoppedAttempt -> Ok(Nil)
     domain.Running if kind == StoppedAttempt ->
@@ -254,8 +255,7 @@ fn one(
   outcome: Result(pog.Returned(a), pog.QueryError),
 ) -> Result(Nil, tasks.Refusal) {
   use changed <- result.try(checked(outcome))
-  use <- bool.guard(changed.count != 1, Error(tasks.StaleClaim))
-  Ok(Nil)
+  bool.guard(changed.count != 1, Error(tasks.StaleClaim), fn() { Ok(Nil) })
 }
 
 fn move(
