@@ -54,7 +54,7 @@ pub fn an_answer_reaches_the_service_through_the_directory_test() -> Nil {
   assert machine_review.empty(directory) == Ok(Nil)
   let marker = root <> "/marker"
   let answers = process.new_subject()
-  let person = process.spawn_unlinked(fn() { machine_person(directory) })
+  let person = process.spawn_unlinked(fn() { machine_person(directory, []) })
   process.spawn(fn() {
     let deadline = local.deadline(5000)
     process.send(
@@ -71,10 +71,15 @@ pub fn an_answer_reaches_the_service_through_the_directory_test() -> Nil {
   assert fs.read_directory(directory) == Ok([])
 }
 
-fn machine_person(directory: String) -> Nil {
+/// Answers each question once: a second answer to one the service is removing
+/// would stay in the directory.
+fn machine_person(directory: String, answered: List(String)) -> Nil {
   let assert Ok(files) = fs.read_directory(directory)
-  list.filter(files, string.ends_with(_, ".question"))
-  |> list.each(fn(file) {
+  let new =
+    list.filter(files, fn(file) {
+      string.ends_with(file, ".question") && !list.contains(answered, file)
+    })
+  list.each(new, fn(file) {
     let path = directory <> "/" <> file
     let assert Ok(prompt) = fs.read(path)
     let line = case string.split_once(prompt, "\nType ") {
@@ -86,7 +91,7 @@ fn machine_person(directory: String) -> Nil {
     let assert Ok(Nil) = fs.rename(answer <> ".new", answer)
   })
   process.sleep(20)
-  machine_person(directory)
+  machine_person(directory, list.append(answered, new))
 }
 
 pub fn review_ends_with_its_terminal_test() -> Nil {
