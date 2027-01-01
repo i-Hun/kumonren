@@ -333,8 +333,9 @@ pub fn passing_checks_on_a_different_revision_do_not_count_test() -> Nil {
   answer(world, turn, header <> "-other" <> approve)
   settle.pass(world.context)
   let shown = board.read(world, id)
-  assert board.text(shown, ["task", "status"]) != "done"
-  assert string.contains(board.text(shown, ["stop_reason"]), "stale")
+  assert board.text(shown, ["stop_reason"])
+    == "review: stale or missing submission revision"
+  assert board.act(world, id, "accept", board.at(1)).0 == 409
 }
 
 pub fn failed_check_restarts_the_same_card_once_after_an_interrupted_start_test() -> Nil {

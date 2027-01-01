@@ -331,7 +331,10 @@ fn verdict(checks: List(String), revision: String, reply: String) -> Decision {
   let invalid = Stop("missing or invalid review evidence")
   case string.split(reply, "\n") {
     [seen, ..] if seen != revision ->
-      Stop("stale or missing submission revision")
+      case seen {
+        "Revision: " <> _ -> Stop("stale or missing submission revision")
+        _ -> invalid
+      }
     [_, decision, ..lines] if decision == "Approve" || decision == "Changes" -> {
       let #(reports, rest) = list.split(lines, list.length(checks))
       case rest {

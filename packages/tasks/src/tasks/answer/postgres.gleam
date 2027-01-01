@@ -38,6 +38,10 @@ pub fn answer(
   use _ <- result.try(case proof {
     None -> Ok(Nil)
     Some(proof) -> {
+      use <- bool.guard(
+        row.review_stop != None,
+        Error(failure.Refused(domain.NotAllowed)),
+      )
       use checked <- result.try(
         shared.query(sql.verified_submission(
           transaction,

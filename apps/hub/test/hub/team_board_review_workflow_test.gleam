@@ -77,6 +77,23 @@ pub fn a_card_whose_review_stops_goes_to_the_person_test() -> Nil {
   assert board.status(world, id) == "done"
 }
 
+pub fn a_prose_reply_leaves_the_card_for_a_person_test() -> Nil {
+  use world <- board.with_world
+  let world = fixture.autonomous(world)
+  use prose <- list.each(["Looks good.", "Looks good.\nThe totals match."])
+  let #(id, worker) = fixture.start(world, 3)
+  board.complete(world, worker, fixture.result)
+  settle.pass(world.context)
+  let #(review, _) = fixture.take(world, id, 1)
+  fixture.answer(world, review, prose)
+  settle.pass(world.context)
+  let shown = board.read(world, id)
+  assert board.text(shown, ["stop_reason"])
+    == "review: missing or invalid review evidence"
+  assert board.act(world, id, "accept", board.at(1)).0 == 200
+  assert board.status(world, id) == "done"
+}
+
 pub fn the_person_may_return_a_card_whose_review_stopped_test() -> Nil {
   use #(world, id) <- stopped_by_the_reviewer
   assert board.act(
@@ -92,10 +109,11 @@ pub fn the_person_may_return_a_card_whose_review_stopped_test() -> Nil {
 
 pub fn a_returned_card_is_reviewed_by_the_agent_again_test() -> Nil {
   use #(world, id) <- stopped_by_the_reviewer
-  let back = [#("note", json.string("Again")), ..board.at(1)]
+  let note = support.fresh("Review a new submission")
+  let back = [#("note", json.string(note)), ..board.at(1)]
   assert board.act(world, id, "send_back", back).0 == 200
   let assert #(200, _) = board.act(world, id, "start", board.at(1))
-  let #(next, _) = board.engine_takes(world, "Again")
+  let #(next, _) = board.engine_takes(world, note)
   board.complete(world, next, "Test result: again")
   settle.pass(world.context)
   let #(review, header) = fixture.take(world, id, 2)

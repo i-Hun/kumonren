@@ -1,6 +1,5 @@
-//// A task's current turn and the address of each version sent into its inbox.
-//// The caller locks the session first. Binding and delivery share the card
-//// lock with comments, claims and the end of an attempt.
+//// A task's current turn and the comments sent into its inbox.
+//// Binding and delivery lock the session before the card.
 
 import audit
 import gleam/bool
@@ -11,6 +10,7 @@ import gleam/result
 import pog
 import task_goals
 import tasks
+import tasks/answer/sql as answers
 import tasks/claim/handler as claim_handler
 import tasks/domain
 import tasks/end_attempt/handler
@@ -184,8 +184,7 @@ pub fn resume(
   use plan <- result.try(task_goals.plan(task_goals.postgres(tx), task))
   use <- bool.guard(plan != task_goals.classic(), Error(tasks.NotAllowed))
   let store = tasks.postgres_recorded(tx, audit.Engine)
-  // A board pass may already have released the card. An expired lease is
-  // closed by claim itself, including one that expires while we hold the lock.
+  // The board may already have released the card; claim closes expired leases.
   use _ <- result.try(case current.status {
     domain.Done | domain.Review if kind == CompletedAttempt ->
       reopen(tx, previous)
@@ -219,35 +218,35 @@ pub fn resume(
   ))
   use _ <- result.try(case kind {
     StoppedAttempt -> Ok(Nil)
-    CompletedAttempt -> {
-      let claimed = lease.claim_no
-      one(sql.keep_resume_model(tx, task, current.claim_no, claimed))
-    }
+    CompletedAttempt ->
+      one(sql.keep_resume_model(tx, task, current.claim_no, lease.claim_no))
   })
   let attempt = domain.Attempt(board, task, lease.claim_no)
-  use bound <- result.try(
+  use row <- result.try(
     settlement.binding(tx, attempt, origin, starter)
-    |> tasks.answered(fn(bound) { bound }),
+    |> tasks.answered(fn(bound) { bound })
+    |> result.try(option.to_result(_, tasks.NotAllowed)),
   )
-  use row <- result.try(option.to_result(bound, tasks.NotAllowed))
   use <- bool.guard(
     row.session_id != Some(session) || row.turn_id != Some(turn),
     Error(tasks.StaleClaim),
   )
-  use moved <- result.try(move(
+  move(
     tx,
     Run(..previous, turn_id: next),
     row.claim_no,
     row.turn_id,
     lease.claim_no,
     Some(read),
-  ))
-  option.to_result(moved, tasks.StaleClaim)
+  )
+  |> result.try(option.to_result(_, tasks.StaleClaim))
 }
 
 fn reopen(tx: pog.Connection, run: Run) -> Result(Nil, tasks.Refusal) {
   let Run(board, task, _, session, turn, starter) = run
-  one(sql.reopen(tx, board, task, session, turn, starter))
+  let reopened = sql.reopen(tx, board, task, session, turn, starter)
+  use Nil <- result.try(one(reopened))
+  checked(answers.restore_review(tx, task)) |> result.replace(Nil)
 }
 
 /// The card moved meanwhile unless this changed exactly one row.
