@@ -511,8 +511,8 @@ pub type Directory {
 }
 
 /// Installation only, unchecked: whose roles are not what the directory says,
-/// those who lose one first. `write` changes them in the caller's transaction and
-/// holds the lock of `company` if there are any: lock people before.
+/// those who lose one first. `write` changes them in the caller's transaction. It
+/// locks `company` if there are any or one is `Gone`: lock people before.
 pub fn follow_directory_in(
   transaction: pog.Connection,
   said: List(#(String, Directory)),

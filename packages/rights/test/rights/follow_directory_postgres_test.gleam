@@ -110,6 +110,40 @@ pub fn only_a_change_waits_for_the_lock_of_the_company_test() -> Nil {
   assert process.receive(done, 5000) == Ok(["bob"])
 }
 
+/// An administrator gives roles to somebody who leaves the company at the same
+/// moment. Whoever gives a role looks whether the person is active before the
+/// commit, and here the directory has not said otherwise yet.
+pub fn who_leaves_loses_a_role_that_is_being_given_test() -> Nil {
+  use connection <- database.with_db
+  let store = rights.postgres(connection)
+  let team = database.team_of_ann(store)
+  let bob = database.fresh()
+  let begun = process.new_subject()
+  let given =
+    database.start(fn() {
+      use transaction <- pog.transaction(connection)
+      let store = rights.in_transaction(transaction)
+      let assert Ok(rights.Done) =
+        database.change(store, "company", bob, Some(Operator), 0, "eve")
+      let assert Ok(rights.Done) =
+        database.change(store, team, bob, Some(Member), 0, "ann")
+      let go = process.new_subject()
+      process.send(begun, go)
+      let assert Ok(Nil) = process.receive(go, 5000)
+      Ok(Nil)
+    })
+  let assert Ok(go) = process.receive(begun, 5000)
+  let gone = database.start(fn() { follow_all(connection, [#(bob, Gone)]) })
+  assert process.receive(gone, 200) == Error(Nil)
+  process.send(go, Nil)
+  assert database.answer(given) == Ok(Nil)
+  assert database.answer(gone) == [bob]
+  assert rights.scopes(store, person: bob, action: rights.Use)
+    == Ok(["personal/" <> bob, "company"])
+  assert rights.review(store, person: bob)
+    == Ok(rights.Review(False, False, False, []))
+}
+
 /// Of two who lose the role at once the second one is the last administrator.
 pub fn of_all_administrators_at_once_one_stays_test() -> Nil {
   use connection <- database.with_db

@@ -19,13 +19,16 @@ import rights/records
 /// first. With `write` their roles change in the transaction of the caller, and a
 /// team that is not there yet is made. Every change of a role in the installation
 /// waits for the lock of the company, so it is taken only for something to write.
+/// For one who is gone it always is: whoever gives a role at this moment saw them
+/// active, and that role goes too.
 pub fn follow(
   transaction: pog.Connection,
   said: List(#(String, rules.Directory)),
   write write: Bool,
 ) -> Result(List(String), ports.StoreError) {
   use found <- result.try(changes(transaction, said))
-  use <- bool.guard(!write || found == [], Ok(members(found)))
+  let leaves = list.any(said, fn(one) { one.1 == rules.Gone })
+  use <- bool.guard(!write || { found == [] && !leaves }, Ok(members(found)))
   use _ <- result.try(shared.lock(transaction, domain.Company))
   use found <- result.try(changes(transaction, said))
   list.try_each(found, fn(change) {
