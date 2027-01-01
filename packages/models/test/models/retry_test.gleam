@@ -373,3 +373,21 @@ pub fn random_cases_match_the_rule_test() -> Nil {
     )
   assert retry.decide(policy, attempt, elapsed_ms, failure) == expected(c)
 }
+
+/// For a caller that never pays twice: only a proven refusal is sent again.
+pub fn refusals_only_repeats_only_an_explicit_refusal_test() -> Nil {
+  let policy = retry.refusals_only(policy(1000, 1000, 620_000))
+  list.each([429, 500, 503, 529], fn(status) {
+    assert retry.decide(policy, 1, 0, refused(status, domain.NotAsked))
+      == retry.Repeat(after_ms: 1000)
+  })
+  use failure <- list.each([
+    domain.Lost("timeout"),
+    domain.Lost("connection"),
+    domain.NotConnected,
+    refused(408, domain.NotAsked),
+    refused(504, domain.NotAsked),
+    domain.Unproven(429, domain.NotAsked),
+  ])
+  assert retry.decide(policy, 1, 0, failure) == retry.Stop
+}

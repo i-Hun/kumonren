@@ -39,6 +39,8 @@ pub opaque type Policy {
     hold_ms: Option(Int),
     /// Whether a refusal for the rate (429) ends the series at once.
     limit_moves: Bool,
+    /// Whether nothing is sent again after a send that may have been paid.
+    refusals_only: Bool,
   )
 }
 
@@ -79,6 +81,7 @@ pub fn policy(
     window_ms:,
     hold_ms: None,
     limit_moves: False,
+    refusals_only: False,
   ))
 }
 
@@ -97,6 +100,16 @@ pub fn holding(policy: Policy, hold_ms: Int) -> Policy {
 /// after a refusal for the rate: its answer tells whose limit it is.
 pub fn moving_on_limit(policy: Policy) -> Policy {
   Policy(..policy, limit_moves: True)
+}
+
+/// The same limits for a caller that never pays twice: only an explicit
+/// refusal is repeated, and an abandoned send is not followed.
+pub fn refusals_only(policy: Policy) -> Policy {
+  Policy(..policy, refusals_only: True)
+}
+
+pub fn only_refusals(policy: Policy) -> Bool {
+  policy.refusals_only
 }
 
 fn moves(policy: Policy, failure: domain.Failure) -> Bool {
@@ -181,6 +194,10 @@ pub fn decide(
   failure: domain.Failure,
 ) -> Decision {
   use <- bool.guard(when: !repeatable(failure), return: Stop)
+  use <- bool.guard(
+    when: policy.refusals_only && !explicit(failure),
+    return: Stop,
+  )
   use <- bool.guard(when: attempt >= policy.max_attempts, return: Stop)
   use <- bool.guard(when: moves(policy, failure), return: Stop)
   case asked_ms(failure) {

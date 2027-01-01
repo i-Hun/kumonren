@@ -1,6 +1,8 @@
 #!/bin/sh
 # Applies new files of migrations/ in order, each in its own transaction.
 # Several copies may start together: they take turns, and one applies each file.
+# A file that waits for a lock is given up after three seconds and tried again, for
+# about twenty minutes: longer than a backup may take.
 # Usage: DATABASE_URL=postgres://... migrate.sh [DIRECTORY]
 #        migrate.sh --list-ledger [DIRECTORY]   # expected rows, without PostgreSQL
 # Or DATABASE_URL_FILE=..., a file that holds the address.
@@ -13,6 +15,10 @@ if [ "${1:-}" = --list-ledger ]; then
   shift
 fi
 directory="${1:-$migration_home}"
+tries=90
+pause=10
+newline='
+'
 run() { psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 "$@"; }
 
 # Comment-only corrections keep the published checksum for both existing
@@ -42,21 +48,19 @@ create table if not exists public.schema_migration (
   name text primary key, sha256 text not null, applied_at timestamptz not null default now());
 END
 fi
-for file in "$directory"/*.sql; do
-  name="$(basename "$file")"
-  sum="$(checksum "$file" "$name")"
-  if [ "$list_ledger" = true ]; then
-    printf '%s %s\n' "$sum" "$name"
-    continue
-  fi
+# Applies $file. What PostgreSQL says comes before the word about the outcome.
+apply() {
   # Another copy may have applied the file while this one waited, so ask after the
   # lock. Only \echo gets past \o, and the shell sees it after the commit.
-  outcome="$(run -1 -v name="$name" -v sum="$sum" -v file="$file" -f - <<'END'
+  run -1 -v VERBOSITY=verbose -v name="$name" -v sum="$sum" -v file="$file" -f - 2>&1 <<'END'
 \o /dev/null
 select pg_advisory_xact_lock(hashtextextended('kumonren.migrations', 0));
 select count(*) = 0 as is_new, count(*) filter (where sha256 <> :'sum') > 0 as is_edited
   from public.schema_migration where name = :'name' \gset
 \if :is_new
+  -- Every query of the hub on a table queues behind a file that waits for it, and
+  -- has five seconds. Not for the lock above: another copy may need long.
+  set local lock_timeout = '3s';
   \i :file
   insert into public.schema_migration (name, sha256) values (:'name', :'sum');
   \echo applied
@@ -64,8 +68,36 @@ select count(*) = 0 as is_new, count(*) filter (where sha256 <> :'sum') > 0 as i
   \echo edited
 \endif
 END
-)"
-  case "$outcome" in
+}
+for file in "$directory"/*.sql; do
+  name="$(basename "$file")"
+  sum="$(checksum "$file" "$name")"
+  if [ "$list_ledger" = true ]; then
+    printf '%s %s\n' "$sum" "$name"
+    continue
+  fi
+  try=1
+  until outcome="$(apply)"; do
+    case "$outcome" in
+    *" 55P03: "*) ;;
+    *)
+      printf '%s\n' "$outcome" >&2
+      exit 1
+      ;;
+    esac
+    if [ "$try" -ge "$tries" ]; then
+      printf '%s\n' "$outcome" >&2
+      echo "$name got no lock: run this again when no backup or other long transaction runs" >&2
+      exit 1
+    fi
+    echo "$name waits for a lock of another transaction, next try in $pause s" >&2
+    try=$((try + 1))
+    sleep "$pause"
+  done
+  # Before its last word PostgreSQL may have warned of something.
+  word="${outcome##*"$newline"}"
+  [ "$outcome" = "$word" ] || printf '%s\n' "${outcome%"$newline"*}" >&2
+  case "$word" in
   applied) echo "applied $name" ;;
   edited)
     echo "$name was edited after it was applied" >&2

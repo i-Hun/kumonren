@@ -10,12 +10,39 @@ export type TriggerRun = Read<'/api/v1/triggers/{id}/runs'>['runs'][number]
 /** When it starts, in words. An event has no time of its own. */
 export function startsText(trigger: Trigger): string {
   if (trigger.event) return t('admin.onEvent')
+  if (trigger.loop !== undefined) return loopText(trigger.loop, trigger)
   const { cron, zone, next_at: next, paused } = trigger
   const when = cron ? t('admin.repeats', { cron, zone }) : t('admin.onceOnly')
   if (next === null) return t('admin.finished', { when })
   if (paused) return when
   const date = dateTime(next)
   return cron ? t('admin.next', { when, date }) : t('admin.onceDate', { date })
+}
+
+function loopText(loop: string, { next_at: next, paused }: Trigger): string {
+  if (loop !== 'active') return t('admin.loopEnded', { reason: endText(loop) })
+  if (paused) return t('admin.loop')
+  if (next === null) return t('admin.loopRunning')
+  return t('admin.loopNext', { date: dateTime(next) })
+}
+
+/** Why a loop ended; a code without words is shown as it is. */
+function endText(code: string): string {
+  if (code.startsWith('judge_')) return t('admin.loopUnchecked')
+  switch (code) {
+    case 'repeat_limit':
+      return t('admin.loopRepeatLimit')
+    case 'condition_met':
+      return t('admin.loopConditionMet')
+    case 'spend_limit':
+      return t('admin.loopSpendLimit')
+    case 'tick_failed':
+      return t('admin.loopTickFailed')
+    case 'tick_stopped':
+      return t('admin.loopTickStopped')
+    default:
+      return noteText(code)
+  }
 }
 
 /** Why a run was not sent. */

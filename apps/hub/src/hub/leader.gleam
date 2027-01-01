@@ -18,6 +18,7 @@ import hub/mattermost/poller
 import hub/memory_indexer
 import hub/retention_setting.{type Retention}
 import hub/sandbox_reaper
+import hub/script_keeper
 import hub/skill_curator
 import hub/split_parts
 import hub/stop_closer
@@ -87,6 +88,10 @@ pub fn start(
           ),
         )
         |> supervisor.add(wake_loop.supervised(context, launcher))
+        |> supervisor.add(script_keeper.supervised(
+          database,
+          script_keeper.launcher(launcher.url, launcher.token),
+        ))
       None -> tree
     }
   }
