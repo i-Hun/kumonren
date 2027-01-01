@@ -3,7 +3,7 @@ name: kumonren
 
 services:
   postgres:
-    image: postgres:18-alpine
+    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
     environment:
       POSTGRES_USER: kumonren
       POSTGRES_DB: kumonren
@@ -466,7 +466,7 @@ services:
   # An authority for the hub and the gateway alone. The image is the one of
   # OpenShell, because it can make certificates and is here already.
   mcp-keys:
-    image: &openshell quay.io/ai-openshell/gateway:0.1.11
+    image: &openshell quay.io/ai-openshell/gateway:0.1.11@sha256:bd9d96fe8c9dd178028e74a99f9212fc00098123bae238a25d340ad9426b646e
     user: "0"
     command: ["generate-certs", "--output-dir", "/keys", "--server-san", "hub"]
     environment:
@@ -478,7 +478,7 @@ services:
 
   # Each of the two sees its own key and no other.
   mcp-certificates:
-    image: postgres:18-alpine
+    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
     entrypoint:
       - sh
       - -c
@@ -537,7 +537,7 @@ services:
 
   # The launcher is an ordinary user and sees its own certificate, no other key.
   launcher-certificates:
-    image: postgres:18-alpine
+    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
     entrypoint:
       - sh
       - -c

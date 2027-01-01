@@ -110,7 +110,7 @@ pub const stage_distribution_cron = distribution.stage
 
 pub const distribution_capacity = distribution.capacity
 
-pub const keep_distribution_cron = distribution.kept
+pub const distribution_cron_removed = distribution.removed
 
 pub const distribution_message = distribution.message
 
