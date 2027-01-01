@@ -1,6 +1,7 @@
 """Check how Compose writes .env: closed to others, open hosts only when new."""
 
 from pathlib import Path
+import json
 import os
 import shutil
 import subprocess
@@ -72,6 +73,20 @@ class ComposeSecretsTest(unittest.TestCase):
 
 def server_calls(calls):
     return [call.split(" run server ")[1] for call in calls if " run server " in call]
+
+
+class KeylessSearchTextTest(unittest.TestCase):
+    def test_each_searches_and_reads_with_one_shared_key(self):
+        for name in ("exa", "parallel", "keenable", "firecrawl"):
+            with self.subTest(name):
+                text = (ROOT / f"deploy/compose/web/{name}.json").read_text()
+                server = json.loads(text)
+                self.assertTrue(server["url"].startswith("https://"))
+                self.assertEqual(server["key"], "shared")
+                search, page = server["tools"]
+                self.assertNotIn("opens", search)
+                self.assertIn(page["opens"], page["input_schema"]["properties"])
+                self.assertIn("goes to a company outside", search["description"])
 
 
 class ComposeWebTest(unittest.TestCase):
