@@ -107,3 +107,31 @@ pub fn a_personal_goal_without_a_command_is_judged_test() -> Nil {
   goal.pass(world)
   assert status(world, id) == "review"
 }
+
+pub fn the_chat_hands_the_agent_work_that_goes_on_until_a_command_passes_test() -> Nil {
+  use world <- board.with_world
+  let world =
+    board.World(..world, context: support.with_sandboxes(world.context))
+  let chat = support.claimed(world.context, support.fresh("origin"))
+  let title = support.fresh("Make the tests green")
+  let add = fn(fields) {
+    support.call(world.context, chat, chat.token, "tasks", support.fresh("c"), [
+      #("action", json.string("add")),
+      #("title", json.string(title)),
+      ..fields
+    ])
+  }
+  // Only a card that the agent does is checked.
+  let command = #("check_command", json.string("make test"))
+  assert add([#("assignee", json.string("me")), command]).0 == 422
+  let assert #(200, made) = add([#("assignee", json.string("agent")), command])
+  let id = board.text(made, ["task", "id"])
+  board.complete(world, chat, "Handed over")
+  goal.pass(world)
+  let #(turn, _) = goal.take(world, title)
+  let #(_, claimed) = support.claim(world.context, turn.claim_key)
+  assert string.contains(claimed, "\"check\":{\"command\":\"make test\"")
+  goal.finish(world, turn, "Done", goal.exited(0, "green"))
+  goal.pass(world)
+  assert status(world, id) == "review"
+}

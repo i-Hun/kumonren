@@ -15,6 +15,7 @@ import hub/task_answer.{type Problem, Refused}
 import hub/tasks_request.{type Wanted}
 import hub/team_board/shared
 import task_assignments
+import task_goals
 import task_models
 import task_personal
 import task_priority
@@ -65,12 +66,45 @@ fn target(
   }
 }
 
+/// What the card is checked against until it passes, if the chat said so.
+fn goal(wanted: Wanted) -> Result(Option(task_goals.Goal), Problem) {
+  let #(criterion, check) = case wanted.check_command, wanted.done_when {
+    None, None -> #(None, task_goals.Judge)
+    Some(command), criterion -> #(
+      Some(option.unwrap(criterion, "The command succeeds: " <> command)),
+      task_goals.Command(command),
+    )
+    None, criterion -> #(criterion, task_goals.Judge)
+  }
+  case criterion {
+    None -> Ok(None)
+    Some(criterion) -> {
+      use <- bool.guard(
+        wanted.assignee != Some("agent"),
+        Error(Refused(tasks.Invalid("assignee"))),
+      )
+      let goal =
+        task_goals.Goal(
+          criterion:,
+          check:,
+          max_cycles: task_goals.default_cycles,
+          budget_micro: None,
+          deadline: None,
+        )
+      task_goals.check_goal(goal)
+      |> task_answer.refusable
+      |> result.replace(Some(goal))
+    }
+  }
+}
+
 pub fn add(
   call: Call,
   owner: String,
   wanted: Wanted,
 ) -> Result(tasks.Task, Problem) {
   use target <- result.try(target(call, owner, wanted))
+  use goal <- result.try(goal(wanted))
   use priority <- result.try(
     card_priority.or_normal(wanted.priority) |> task_answer.refusable,
   )
@@ -100,6 +134,13 @@ pub fn add(
     }
   })
   use _ <- result.try(validate(call, outcome, model))
+  use _ <- result.try(case goal, outcome {
+    Some(goal), tasks.Applied ->
+      task_goals.set_goal(task_goals.postgres(call.tx), id, Some(goal))
+      |> task_answer.refusable
+    Some(_), tasks.Repeated | None, tasks.Repeated | None, tasks.Applied ->
+      Ok(Nil)
+  })
   // A part of a project reports to the conversation of the project instead.
   let own_origin =
     target.assignee != None
