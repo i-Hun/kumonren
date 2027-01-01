@@ -30,15 +30,9 @@ To switch an existing `web` server off, use the hub's MCP server settings or run
 ./deploy/compose/web.sh off
 ```
 
-To explicitly choose Exa after setup:
+## Manual Exa
 
-```sh
-./deploy/compose/web.sh exa
-```
-
-## Manual Exa in Kubernetes
-
-Set `mcp.enabled` and publish [exa.json](../../deploy/compose/web/exa.json). For a release `kumonren`:
+In Kubernetes, set `mcp.enabled` first. To choose Exa manually, publish [exa.json](../../deploy/compose/web/exa.json) and switch it on:
 
 ```sh
 hub server publish local company web /dev/stdin < deploy/compose/web/exa.json

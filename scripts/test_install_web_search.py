@@ -27,30 +27,19 @@ case "$*" in
   *'config --images') echo test/hub:1 ;;
   *'ps --quiet engine') echo engine ;;
   *'up --'*) [ "$failure" != startup ] ;;
-  *'api/v1/mcp-servers'*)
-    [ "$failure" != unreadable ] || exit 1
-    if [ -s "$HOME/server" ]; then
-      state=$(cat "$HOME/server")
-      printf '{"configured":true,"autonomy":"full","teams":[],"servers":[{"name":"web","on":%s,"teams":null,"text":null,"key_header":null}]}\n' "$state"
-    else
-      printf '{"configured":true,"autonomy":"full","teams":[],"servers":[]}\n'
-    fi ;;
-  *'run server list'*)
-    if [ -s "$HOME/server" ] && [ "$(cat "$HOME/server")" = true ]; then
-      echo 'web  https://mcp.exa.ai/mcp'
-    fi ;;
-  *'run server publish local company web /dev/stdin')
-    echo 'docker: publishing web' >&2
-    cat >"$HOME/attempted"
+  *'api/v1/mcp-servers'*) echo 'unexpected catalog HTTP lookup' >&2; exit 1 ;;
+  *'run server publish-if-empty local company web /dev/stdin')
     [ "$failure" != publish ] || exit 1
-    cp "$HOME/attempted" "$HOME/published"
-    # A new hub catalog entry is on by default. Publishing preserves an old switch.
-    [ -s "$HOME/server" ] || echo true >"$HOME/server"
-    [ "$failure" != lost-reply ] ;;
-  *'run server on local company web')
-    echo 'docker: switching web on' >&2
-    [ "$failure" != switch ] || exit 1
-    echo true >"$HOME/server" ;;
+    if [ -s "$HOME/server" ]; then
+      echo occupied
+      exit 0
+    fi
+    echo 'docker: publishing web' >&2
+    cat >"$HOME/published"
+    echo true >"$HOME/server"
+    printf '%s\n' "$*" >>"$HOME/applied"
+    [ "$failure" != lost-reply ] || exit 1
+    echo published ;;
   *'run server off local company web')
     [ -s "$HOME/server" ] || exit 1
     echo false >"$HOME/server" ;;
@@ -130,9 +119,14 @@ class Machine:
     def starts(self):
         return [line for line in self.docker_calls() if " up --" in line]
 
+    def publications(self):
+        return [line for line in self.docker_calls() if "run server publish-if-empty " in line]
+
     def mutations(self):
-        return [line for line in self.docker_calls()
-                if any(f"run server {verb} " in line for verb in ("publish", "on", "off"))]
+        applied = self.work / "applied"
+        return (applied.read_text().splitlines() if applied.exists() else []) + [
+            line for line in self.docker_calls()
+            if any(f"run server {verb} " in line for verb in ("publish", "on", "off"))]
 
     def refuse_marker_write(self, tool, choice):
         real = shutil.which(tool)
@@ -192,6 +186,7 @@ class InstallWebSearchTest(unittest.TestCase):
         self.assert_install(machine.install(entry, KUMONREN_WEB_SEARCH="off"))
         self.assert_choice(machine, entry, "exa")
         self.assertEqual(machine.mutations(), calls)
+        self.assertEqual(len(machine.publications()), 1)
 
     def interrupt_after_marker(self, entry, machine, choice, **env):
         machine.command("touch", "#!/bin/sh\nexit 1\n")
@@ -247,9 +242,7 @@ class InstallWebSearchTest(unittest.TestCase):
     @both_installers
     def test_fresh_off_aborts_when_atomic_preference_write_fails(self, entry, machine):
         machine.refuse_marker_write("mv", "off")
-
         result = machine.install(entry, KUMONREN_WEB_SEARCH="off")
-
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertIn("could not record", result.stdout)
         settings = machine.settings(entry)
@@ -291,12 +284,12 @@ class InstallWebSearchTest(unittest.TestCase):
         output = self.assert_install(machine.install(entry, DOCKER_TEST_FAILURE="publish"))
         self.assert_choice(machine, entry, "pending")
         self.assertFalse(machine.server.exists())
-        self.assertEqual(len(machine.mutations()), 1)
-        self.assertIn("no company MCP servers", output)
+        self.assertEqual(len(machine.publications()), 1)
+        self.assertIn("may already be configured", output)
         self.assertNotIn("Exa configured", output)
         self.assert_install(machine.install(entry))
         self.assert_choice(machine, entry, "exa")
-        self.assertEqual(len([call for call in machine.mutations() if "server publish" in call]), 2)
+        self.assertEqual(len(machine.publications()), 2)
 
     @both_installers
     def test_lost_publish_reply_does_not_republish_or_reenable_after_a_manual_switch(self, entry, machine):
@@ -313,6 +306,7 @@ class InstallWebSearchTest(unittest.TestCase):
         self.assert_install(machine.install(entry))
         self.assertEqual(machine.server.read_text(), "false\n")
         self.assertEqual(machine.mutations(), calls)
+        self.assertEqual(len(machine.publications()), 2)
 
     @both_installers
     def test_completion_failure_preserves_pending_without_false_success_or_unsafe_retry(self, entry, machine):
@@ -329,14 +323,20 @@ class InstallWebSearchTest(unittest.TestCase):
                 calls = attempt.mutations()
                 (attempt.bin / tool).unlink()
                 self.assert_install(attempt.install(entry))
+                self.assert_choice(attempt, entry, "kept")
                 self.assertEqual(attempt.mutations(), calls)
+                self.assertEqual(len(attempt.publications()), 2)
 
     @both_installers
-    def test_unknown_catalog_does_not_permit_a_mutation(self, entry, machine):
-        output = self.assert_install(machine.install(entry, DOCKER_TEST_FAILURE="unreadable"))
-        self.assert_choice(machine, entry, "pending")
+    def test_disabled_catalog_entry_is_left_unchanged(self, entry, machine):
+        machine.server.write_text("false\n")
+        output = self.assert_install(machine.install(entry))
+        self.assert_choice(machine, entry, "kept")
+        self.assertEqual(machine.server.read_text(), "false\n")
         self.assertEqual(machine.mutations(), [])
-        self.assertIn("could not read", output)
+        self.assertEqual(len(machine.publications()), 1)
+        self.assertIn("existing MCP configuration left unchanged", output)
+        self.assertNotIn("Exa configured", output)
 
     def test_manual_compose_off_cancels_pending_auto_setup(self):
         with tempfile.TemporaryDirectory(dir=ROOT) as work:
@@ -349,25 +349,24 @@ class InstallWebSearchTest(unittest.TestCase):
             self.assertEqual(machine.server.read_text(), "false\n")
             self.assertEqual(len(machine.mutations()), 1)
 
-    def test_manual_compose_exa_discloses_data_and_respects_the_automatic_opt_out(self):
-        with tempfile.TemporaryDirectory(dir=ROOT) as work:
-            machine = Machine(work)
-            self.assert_install(machine.install("compose", KUMONREN_WEB_SEARCH="off"))
-            output = self.assert_install(machine.run(["sh", machine.compose / "web.sh", "exa"]))
-            disclosure, publish = "search queries and requested page URLs are sent to Exa", "docker: publishing web"
-            self.assertIn(disclosure, output)
-            self.assertIn(publish, output)
-            self.assertLess(output.index(disclosure), output.index(publish), output)
-            calls = machine.mutations()
-            self.assertEqual(machine.server.read_text(), "true\n")
-            self.assert_install(machine.install("compose"))
-            self.assert_choice(machine, "compose", "off")
-            self.assertEqual(machine.mutations(), calls)
+    @both_installers
+    def test_multiline_data_does_not_authorize_setup_or_get_rewritten(self, entry, machine):
+        multiline = f"KUMONREN_UNRELATED='before\n{MARK}pending\nafter'\n"
+        for contents in (multiline, f"{MARK}pending\n{multiline}"):
+            for option in ("off", ""):
+                with self.subTest(contents=contents, option=option), tempfile.TemporaryDirectory(dir=machine.work) as work:
+                    attempt = Machine(work)
+                    settings = attempt.settings(entry)
+                    settings.parent.mkdir(exist_ok=True)
+                    settings.write_text(contents)
+                    self.assert_install(attempt.install(entry, KUMONREN_WEB_SEARCH=option))
+                    self.assertTrue(settings.read_text().startswith(contents))
+                    self.assertEqual(attempt.publications(), [])
 
     def test_update_and_status_do_not_consume_pending_installer_setup(self):
         with tempfile.TemporaryDirectory(dir=ROOT) as work:
             machine = Machine(work)
-            self.assert_install(machine.install("release", DOCKER_TEST_FAILURE="unreadable"))
+            self.assert_install(machine.install("release", DOCKER_TEST_FAILURE="publish"))
             self.assert_choice(machine, "release", "pending")
             self.assert_install(machine.run(["sh", ROOT / "deploy/install/bundle.sh", "2", machine.work / "assets"]))
             # Do not sync unrelated files on the host; the data and commands here are local doubles.
@@ -378,6 +377,7 @@ class InstallWebSearchTest(unittest.TestCase):
             status = self.assert_install(machine.run(["bash", machine.bundle / "kumonren", "status"]))
             self.assertIn("version:  2", status)
             self.assert_choice(machine, "release", "pending")
+            self.assertEqual(len(machine.publications()), 1)
             self.assertEqual(machine.mutations(), [])
 
     def test_new_installer_can_restart_an_unmarked_old_release_without_the_helper(self):
