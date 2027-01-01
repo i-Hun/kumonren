@@ -16,6 +16,7 @@ import hub/context
 import hub/openapi
 import hub/setup/environment
 import hub/setup/flow
+import hub/setup/service
 import hub/setup_support
 import hub/setup_vault
 import hub/support
@@ -56,30 +57,20 @@ pub fn personal_media_choices_are_sealed_and_used_by_both_adapters_test() -> Nil
           dict.to_list(before.values)
           |> list.filter(fn(pair) { list.contains(names, pair.0) })
         let assert Ok(_) =
-          installation.save(database, seals, replaced: names, values:)
+          installation.save_if_current(
+            database,
+            seals,
+            revision: current.revision,
+            replaced: names,
+            values:,
+          )
         Nil
       }
     }
   })
+  // The live one ends the program after a save.
   let setup =
-    flow.Setup(
-      environment: get,
-      load: fn() {
-        installation.load(database, seals)
-        |> result.map(fn(stored) {
-          flow.Stored(stored.values, stored.revision, stored.applied)
-        })
-        |> result.replace_error(flow.StoreDown)
-      },
-      store: fn(values) {
-        installation.save(database, seals, replaced: [], values:)
-        |> result.replace_error(flow.StoreDown)
-      },
-      store_checked: fn(_, _, _) { panic as "not a Langfuse save" },
-      probe: fn(_) { Ok(Nil) },
-      probe_langfuse: fn(_) { panic as "not a Langfuse check" },
-      restart: fn() { Nil },
-    )
+    flow.Setup(..service.live(get).setup(database, seals), restart: fn() { Nil })
   let hub =
     context.build(database, support.configuration(), None)
     |> setup_support.with_setup(setup)
@@ -140,8 +131,9 @@ pub fn personal_media_choices_are_sealed_and_used_by_both_adapters_test() -> Nil
     == openapi.Flag(True)
   let assert Ok(saved) = installation.load(database, seals)
   let reject = fn(_, _) { Error(installation.unsealable) }
-  assert installation.load(database, installation.seals(reject, reject))
-    == Error(installation.NotOpened)
+  let assert Ok(locked) =
+    installation.load(database, installation.seals(reject, reject))
+  assert list.contains(locked.closed, "KUMONREN_SPEECH_KEY")
   let assert Ok(effective) =
     environment.use_stored(get, saved.values, fn() { Nil })
   let assert Some(speaker) = effective.media.speaker

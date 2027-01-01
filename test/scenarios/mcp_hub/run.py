@@ -311,7 +311,7 @@ def a_new_secret(stack):
     """The secret that seals the keys is changed, and the previous one removed."""
     stack.change_secret()
     report = stack.operator("reseal")
-    check("Sealed again: 2. No key needs the previous secret" in report, report)
+    check("Sealed again: 2. No key of a server needs the previous secret" in report, report)
     check("Sealed again: 0. " in stack.operator("reseal"), "a second run")
     stack.forget_previous_secret()
     turn = Turn(stack)

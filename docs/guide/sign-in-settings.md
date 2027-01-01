@@ -8,7 +8,7 @@ An administrator opens **Sign-in** in the menu (`/app/sign-in`). Company sign-in
 2. Add the provider: a short name, its issuer (HTTPS), client ID and client secret, and the text of its button. The addresses that the issuer names for signing in, tokens and keys need HTTPS too, also for the provider of `KUMONREN_OIDC_ISSUER` when it uses HTTPS.
 3. Sign in with it in another browser before you tell people.
 
-The secret is sealed with `KUMONREN_MCP_SECRET`, which has to be set, and is not shown again. `server reseal` covers it when that secret changes.
+The secret is sealed with `KUMONREN_MCP_SECRET`, which has to be set, and is not shown again. [Change that secret](secrets.md#change-the-sealing-secret) in steps, so that it still opens.
 
 - **Who somebody is.** A person is the issuer together with the subject. The same email, name or subject at two providers is two people, and nothing joins them. So the issuer of a provider cannot be changed: add another provider instead.
 - **Who may come in.** A new person waits for an administrator unless you let new people in at once. Set a **required claim** for a provider that also serves others, such as `hd=example.com` for Google. The first administrator is named only at the provider of the environment.

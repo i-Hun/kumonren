@@ -31,6 +31,8 @@ export interface paths {
                             connected: boolean;
                             revision: number;
                             live: boolean;
+                            /** @description The names of stored secrets that KUMONREN_MCP_SECRET does not open. What is stored of their services counts as not set until they are stored again. */
+                            unreadable: string[];
                             model: {
                                 url: string;
                                 model: string;
@@ -522,6 +524,18 @@ export interface paths {
                         "application/json": {
                             /** @enum {string} */
                             error: "not_available";
+                        };
+                    };
+                };
+                /** @description setup_changed: another installation save won meanwhile. This request did not save. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "setup_changed";
                         };
                     };
                 };
