@@ -19,7 +19,13 @@ You need Docker 28 with Compose, on Linux 6.2 or newer.
 
 Open <http://127.0.0.1:4000/app/> and sign in with `KUMONREN_TOKEN` of `deploy/compose/.env`. The hub listens on this computer only.
 
-Without a model of your own this is a demo that compares two reports and has no memory. Put a [model](operator.md#models) into `deploy/compose/.env` and run `up.sh` again: it is then your personal agent. New installations [search the web through Exa](web-search.md), another company.
+Without a model of your own this is a demo that compares two reports and has no memory. Put a [model](operator.md#models) into `deploy/compose/.env` and run it again: it is then your personal agent.
+
+```sh
+./deploy/compose/up.sh
+```
+
+New installations [search through Exa](web-search.md).
 
 ## Object storage
 
