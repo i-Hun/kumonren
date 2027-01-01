@@ -499,6 +499,53 @@ order by m.sequence;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `turn_phases` query
+/// defined in `./src/sessions/activity/sql/turn_phases.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type TurnPhasesRow {
+  TurnPhasesRow(
+    turn_id: String,
+    state: String,
+    stop_requested: Bool,
+    waiting: Bool,
+  )
+}
+
+/// What each of these turns is now, without a message or an answer.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn turn_phases(
+  db: pog.Connection,
+  arg_1: List(String),
+) -> Result(pog.Returned(TurnPhasesRow), pog.QueryError) {
+  let decoder = {
+    use turn_id <- decode.field(0, decode.string)
+    use state <- decode.field(1, decode.string)
+    use stop_requested <- decode.field(2, decode.bool)
+    use waiting <- decode.field(3, decode.bool)
+    decode.success(TurnPhasesRow(turn_id:, state:, stop_requested:, waiting:))
+  }
+
+  "-- What each of these turns is now, without a message or an answer.
+select
+  turn_id,
+  state,
+  stop_requested_at is not null as stop_requested,
+  coalesce(waiting_until > clock_timestamp(), false) as waiting
+from sessions.turn
+where turn_id = any($1::text[]);
+"
+  |> pog.query
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `turn_seconds` query
 /// defined in `./src/sessions/activity/sql/turn_seconds.sql`.
 ///

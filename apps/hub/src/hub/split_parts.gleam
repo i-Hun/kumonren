@@ -19,6 +19,7 @@ import hub/split_rights
 import hub/split_start
 import hub/team_board/shared
 import hub/tool_call_id
+import session_activity
 import session_task.{ExecutorObservation}
 import sessions
 import storage
@@ -225,10 +226,10 @@ fn close(context: Context, split: Split) -> Result(Nil, Unread) {
 }
 
 fn settle(context: Context, split: Split) -> Result(Nil, Unread) {
-  use lead <- result.try(split_guard.lead_turn(context, split))
+  use lead <- result.try(split_guard.lead_phase(context, split))
   use seen <- result.try(found(context, split))
-  let state = option.map(lead, fn(turn) { turn.state })
-  let live = state == Some(sessions.Running) || state == Some(sessions.Waiting)
+  let waits = lead == Some(session_activity.Waiting)
+  let live = waits || lead == Some(session_activity.Running)
   use allowed <- result.try(case live {
     False -> Ok(False)
     True ->
@@ -245,10 +246,7 @@ fn settle(context: Context, split: Split) -> Result(Nil, Unread) {
       True -> {
         // The lead waits for this call: it wakes once the parts have ended.
         use now <- result.try(found(context, split))
-        use <- bool.guard(
-          !all_ended(now) || state != Some(sessions.Waiting),
-          Ok(Nil),
-        )
+        use <- bool.guard(!all_ended(now) || !waits, Ok(Nil))
         use _ <- result.try(wake(context, split))
         close(context, split)
       }
@@ -266,7 +264,7 @@ fn settle(context: Context, split: Split) -> Result(Nil, Unread) {
       }
     }
     False ->
-      case state == Some(sessions.Waiting) && complete {
+      case waits && complete {
         True -> wake(context, split)
         False -> Ok(Nil)
       }

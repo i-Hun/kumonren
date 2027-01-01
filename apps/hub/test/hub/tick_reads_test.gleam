@@ -200,6 +200,26 @@ fn recovery_split(
   #(context, lead, group)
 }
 
+pub fn a_part_and_its_pass_read_no_message_of_the_lead_test() -> Nil {
+  use db, heard <- statement_counter.with_database
+  let #(context, lead, group) = recovery_split(db)
+  assert split_parts.refresh(context, lead.id) == Ok(Nil)
+  let assert [first, _] = group.parts
+  let #(worker, _) = split.take(context, first.title)
+  let statements =
+    statement_counter.statements(heard, fn() {
+      let assert #(200, _) =
+        support.call(context, worker, worker.token, "renew", "beat", [])
+      assert split_parts.refresh(context, lead.id) == Ok(Nil)
+    })
+  assert count_reads(statements, ["from sessions.turn"]) > 0
+  assert count_reads(statements, ["from sessions.message m left join"]) == 0
+  let assert Ok(_) =
+    sessions.stop_turn(context.turns, group.lead_session_id, lead.id)
+  let assert Ok(_) = sessions.confirm_stop(context.turns, lead.id, 1)
+  assert split_parts.refresh(context, lead.id) == Ok(Nil)
+}
+
 pub fn a_recovery_tick_does_not_reread_newly_opened_parts_test() -> Nil {
   use db, heard <- statement_counter.with_database
   let #(context, lead, group) = recovery_split(db)
