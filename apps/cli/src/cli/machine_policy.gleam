@@ -16,8 +16,9 @@ pub const first =
 #
 #   *             any command
 #   git status    exactly this command
-#   git log *     this command, alone or with plain arguments: no quotes and no
-#                 shell characters such as ; | & < > $ ` ( )
+#   git log *     this command, alone or with plain arguments: no options such as
+#                 --output=x, no quotes, no shell characters such as ; | & < > $ ` ( )
+#   git diff --stat *   the same with an option that the line names
 #
 # The settings under Autonomy in the hub can still ask. Changes apply to the next
 # command.
@@ -61,9 +62,11 @@ fn matches(line: String, command: String) -> Bool {
   }
 }
 
-/// Nothing that the shell could read as more than words of this command.
+/// Nothing that the shell could read as more than words of this command, and no
+/// option: one can write files or start another program.
 fn plain(arguments: String) -> Bool {
   let allowed =
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 _-./:,=@%+"
   list.all(string.to_graphemes(arguments), string.contains(allowed, _))
+  && !string.contains(arguments, " -")
 }

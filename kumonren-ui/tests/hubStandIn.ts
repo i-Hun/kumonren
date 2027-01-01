@@ -47,6 +47,8 @@ export function hubStandIn(routes: Record<string, ((asked: Asked) => Reply)[]>) 
       return json({ mode: null, choices: ['limited', 'full', 'yolo', 'ask'] })()
     if (!answers && method === 'GET' && path.endsWith('/autonomy'))
       return json({ mode: 'full', changes: 0, aspects: [], tools: [] })()
+    // Every personal conversation asks for the machines of the person: none.
+    if (!answers && method === 'GET' && path.endsWith('/machines')) return json({ machines: [] })()
     asked.push(one)
     if (!answers) throw new Error(`no answer for ${method} ${path}`)
     const answer = answers.length > 1 ? answers.shift()! : answers[0]!
