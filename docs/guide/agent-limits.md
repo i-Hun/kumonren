@@ -14,7 +14,7 @@ Under either limit, a person also accepts the result of a card.
 
 The strictest one: of the company, the team, the card, and on a personal board the [person's settings](person.md#approvals). None of them can widen another. Tools with a named approver wait for that person at every level.
 
-A card that an agent makes while it works on a limited personal card has the same limit, also as a part of a project. So does a part of its work that it splits off, on a team board too. A person accepts the results of these cards as well. An agent under a limit cannot change a card that runs with more autonomy; it asks the person.
+A card that an agent makes while it works on a limited personal card has the same limit, also as a part of a project. So does a part of its work that it splits off, on a team board too. A person accepts the results of these cards as well; until they answer, the agent that split a part off can still continue it. An agent under a limit cannot change a card that runs with more autonomy; it asks the person.
 
 The card shows each limit, the one that holds and what its agent asks about. In the API this is the `autonomy` field of the card.
 

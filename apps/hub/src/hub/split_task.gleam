@@ -66,9 +66,6 @@ fn go(context: Context, call: Call, lead: Lead) -> Result(Response, Stop) {
   case json.parse(call.arguments, arguments()) {
     Error(_) -> Ok(send_reply.done(shape_text))
     Ok(#(works, wait_minutes, background)) -> {
-      use _ <- result.try(
-        delegation.check(works, wait_minutes) |> result.map_error(refused),
-      )
       let digest = delegation.digest(works, wait_minutes)
       use found <- result.try(lookup(context, call, digest, background))
       use split <- result.try(case found {
@@ -76,7 +73,11 @@ fn go(context: Context, call: Call, lead: Lead) -> Result(Response, Stop) {
           if split.digest == digest && split.background == background
         -> Ok(split)
         Some(_) -> Error(refused(delegation.OtherSplit))
+        // What holds for new work changes nothing for a split that was made.
         None -> {
+          use _ <- result.try(
+            delegation.check(works, wait_minutes) |> result.map_error(refused),
+          )
           use _ <- result.try(
             split_admission.agents(context, lead, works)
             |> result.map_error(fn(pair) { part_error(pair.0, pair.1) }),

@@ -177,10 +177,14 @@ pub fn the_running_goals_are_listed_without_the_other_running_cards_test() -> Ni
   }
   let _ = start(task)
   let _ = start(plain)
-  assert task_assignments.running(store, assignee:, goals: True)
-    == Ok([#("team/" <> task, task)])
-  let assert Ok([_, _]) =
-    task_assignments.running(store, assignee:, goals: False)
+  let running = task_assignments.running(
+    store,
+    assignee:,
+    lease_seconds: 60,
+    goals: _,
+  )
+  assert running(True) == Ok([#("team/" <> task, task, None)])
+  let assert Ok([_, _]) = running(False)
   Nil
 }
 

@@ -30,6 +30,10 @@ export function noticeText(note: string, code: Code): string {
       return t('personalBoard.restored')
     case 'agent_quarantined':
       return t('personalBoard.quarantined')
+    case 'part_stopped':
+      return t('personalBoard.partStopped')
+    case 'agent_gone':
+      return t('personalBoard.agentGone')
     case 'card_files_not_copied':
       return t('boardTools.filesNotCopied')
     default:

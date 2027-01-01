@@ -19,7 +19,9 @@ import hub/task_evidence as evidence
 import hub/team_board/attempt_end
 import hub/team_board/card_limit
 import hub/team_board/cycles
+import hub/team_board/due_cards
 import hub/team_board/part_run
+import hub/team_board/part_stop
 import hub/team_board/personal
 import hub/team_board/review
 import hub/team_board/review_notice
@@ -177,11 +179,19 @@ fn follow(
     sessions.Stopped -> {
       // A goal past its limits was stopped for them: the hub that did it may
       // not have lived to block the card.
-      use reason <- result.try(limit_reached(board, task, run.claim_no))
+      use reason <- result.try(case board.owner {
+        None ->
+          limit_reached(board, task, run.claim_no)
+          |> result.map(
+            option.map(_, fn(note) { #(note, review_notice.of(note)) }),
+          )
+        Some(_) ->
+          part_stop.reason(board.context, run.session_id) |> result.map(Some)
+      })
       use claim_no <- end
       case reason {
         None -> tasks.release(board.store, board_id:, task_id:, claim_no:)
-        Some(note) ->
+        Some(#(note, notice)) ->
           tasks.block_noticed(
             board.store,
             board_id,
@@ -189,7 +199,7 @@ fn follow(
             claim_no,
             tasks.NeedsInput,
             note,
-            review_notice.of(note),
+            notice,
           )
       }
     }
@@ -338,19 +348,12 @@ fn settle_one(board: Board, task_id: String) -> Nil {
   }
 }
 
-/// Settles the oldest running tasks of the agent on all boards.
+/// Settles the running tasks of the agent whose turn ended, on all boards.
 pub fn pass(context: Context) -> Nil {
-  let store = context.board_store(audit.Engine)
-  case task_assignments.running(store, assignee: shared.agent, goals: False) {
+  case due_cards.read(context, context.board_store(audit.Engine)) {
     Ok(found) -> {
       use #(board_id, task_id) <- list.each(found)
-      case board_id {
-        "team/" <> team ->
-          settle_one(shared.new(context, team, audit.Engine), task_id)
-        "person/" <> owner ->
-          settle_one(shared.personal(context, owner, audit.Engine), task_id)
-        _ -> Nil
-      }
+      on_its_board(context, board_id, settle_one(_, task_id))
     }
     Error(refusal) ->
       wisp.log_warning("tasks not settled: " <> string.inspect(refusal))
@@ -362,14 +365,20 @@ pub fn pass(context: Context) -> Nil {
       wisp.log_warning("reviews not settled: " <> string.inspect(refusal))
     Ok(found) -> {
       use #(board_id, task_id) <- list.each(found)
-      case board_id {
-        "team/" <> team ->
-          review_one(shared.new(context, team, audit.Engine), task_id)
-        "person/" <> owner ->
-          review_one(shared.personal(context, owner, audit.Engine), task_id)
-        _ -> Nil
-      }
+      on_its_board(context, board_id, review_one(_, task_id))
     }
+  }
+}
+
+fn on_its_board(
+  context: Context,
+  board_id: String,
+  next: fn(Board) -> Nil,
+) -> Nil {
+  case board_id {
+    "team/" <> team -> next(shared.new(context, team, audit.Engine))
+    "person/" <> owner -> next(shared.personal(context, owner, audit.Engine))
+    _ -> Nil
   }
 }
 

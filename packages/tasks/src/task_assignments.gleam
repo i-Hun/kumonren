@@ -117,14 +117,14 @@ pub fn attempts(
   |> tasks.answered(list.map(_, attempted))
 }
 
-/// Board and task ids of the `running` tasks, or `goals`, of an assignee on all
-/// boards, oldest first. Held questions must not hide newer work from settlement.
+/// Board, task and awaited turn of the `running` tasks, or `goals`, oldest first.
 pub fn running(
   store: tasks.Store,
   assignee assignee: String,
+  lease_seconds lease_seconds: Int,
   goals goals: Bool,
-) -> Result(List(#(String, String)), tasks.Refusal) {
-  running_handler.handle(store.connection, assignee, goals)
+) -> Result(List(#(String, String, Option(String))), tasks.Refusal) {
+  running_handler.handle(store.connection, assignee, lease_seconds, goals)
   |> tasks.answered(fn(found) { found })
 }
 

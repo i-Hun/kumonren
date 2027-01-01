@@ -137,7 +137,7 @@ pub fn lineage(
   Ok(binding)
 }
 
-/// Only an explicit continuation can cross a release or a completion.
+/// Only an explicit continuation can cross a release, a stop or a completion.
 fn continues(
   task: String,
   previous: Int,
@@ -148,7 +148,7 @@ fn continues(
     Some("expired") ->
       key == shared.recovery_key(task, previous)
       || key == shared.resume_key(task, previous)
-    Some("released") | Some("finished") ->
+    Some("released") | Some("blocked") | Some("finished") ->
       key == shared.resume_key(task, previous)
     _ -> False
   }

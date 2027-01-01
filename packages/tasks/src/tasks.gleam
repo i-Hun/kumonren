@@ -71,8 +71,8 @@ pub type SystemNotice {
   FailedAfterActions
   AgentQuarantined
   CardFilesNotCopied
-  /// A stop of an agent review, by the code the hub gave it.
-  ReviewNotice(code: String)
+  /// By the code the hub gave it: the stop of an agent review or of a part.
+  HubNotice(code: String)
 }
 
 @internal
@@ -89,7 +89,7 @@ pub fn notice_code(notice: SystemNotice) -> String {
     FailedAfterActions -> "failed_after_actions"
     AgentQuarantined -> "agent_quarantined"
     CardFilesNotCopied -> "card_files_not_copied"
-    ReviewNotice(code) -> code
+    HubNotice(code) -> code
   }
 }
 

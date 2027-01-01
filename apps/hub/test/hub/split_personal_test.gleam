@@ -1,7 +1,6 @@
 //// A personal conversation splits its work into cards of the board of its
 //// owner, which nobody else reads.
 
-import audit
 import delegation
 import gleam/http
 import gleam/json
@@ -23,7 +22,6 @@ import hub/task_thread_api
 import hub/team_board/personal
 import hub/team_board/settle
 import hub/team_board/shared
-import hub/team_board/start
 import hub/team_board_support.{type World} as board
 import instructions
 import people.{type Person}
@@ -304,7 +302,7 @@ pub fn an_owner_controls_a_part_and_the_card_finishes_after_resume_test() -> Nil
   case settled {
     True -> {
       settle.pass(world.context)
-      assert card(world, lead, 0).status == tasks.Ready
+      assert card(world, lead, 0).status == tasks.Blocked
       let before = card(world, lead, 0).claim_no
       personal.dispatch(world.context)
       assert card(world, lead, 0).claim_no == before
@@ -336,7 +334,7 @@ pub fn stopping_a_personal_lead_stops_its_executors_test() -> Nil {
   assert state == sessions.Stopping
   let assert Ok(_) = sessions.confirm_stop(world.context.turns, turn.id, 1)
   settle.pass(world.context)
-  assert card(world, lead, 0).status == tasks.Ready
+  assert card(world, lead, 0).status == tasks.Blocked
 }
 
 pub fn a_start_of_the_owner_is_a_run_outside_the_split_test() -> Nil {
@@ -365,10 +363,16 @@ pub fn a_start_of_the_owner_is_a_run_outside_the_split_test() -> Nil {
   let #(second, _) = split.take(world.context, "Once more")
   halt(second)
   settle.pass(world.context)
-  assert card(world, lead, 0).status == tasks.Ready
-  let mine = shared.personal(world.context, person.id, audit.Person(person.id))
   let found = card(world, lead, 0)
-  let assert Ok(_) = start.run(mine, person.id, found, found.claim_no)
+  assert found.status == tasks.Blocked
+  let assert Ok(_) =
+    tasks.unblock(
+      world.context.tasks,
+      board_id: "person/" <> person.id,
+      task_id: task,
+      claim_no: found.claim_no,
+    )
+  personal.dispatch(world.context)
   let #(own, claim) = split.take(world.context, title)
   assert list.contains(split.tools(claim), "schedule")
   settle.pass(world.context)

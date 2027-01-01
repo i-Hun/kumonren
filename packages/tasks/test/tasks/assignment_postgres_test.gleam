@@ -6,7 +6,9 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import pog
+import storage
 import task_assignments as assignments
+import task_threads.{Run}
 import tasks
 import tasks/database
 
@@ -207,13 +209,26 @@ pub fn running_tasks_of_an_assignee_on_all_boards_oldest_first_test() -> Nil {
       True -> claim(store, board, id, Some(assignee))
       False -> Ok(tasks.Lease(0, 0))
     }
-    #(board, id)
+    #(board, id, None)
   }
   let first = start(True)
   let _ = start(False)
   let second = start(True)
-  assert assignments.running(store, assignee:, goals: False)
-    == Ok([first, second])
+  let running = assignments.running(
+    store,
+    assignee:,
+    lease_seconds: _,
+    goals: False,
+  )
+  assert running(60) == Ok([first, second])
+  // The turn of a run is named while the lease of its task is long.
+  let turn = database.fresh("turn")
+  let session = database.fresh("session")
+  let run = Run(first.0, first.1, 1, session, turn, "ann")
+  let assert Ok(True) =
+    storage.transaction(database, tasks.failure, task_threads.bind(_, run))
+  assert running(60) == Ok([#(first.0, first.1, Some(turn)), second])
+  assert running(1_000_000) == Ok([first, second])
 }
 
 pub fn every_applied_change_is_audited_once_test() -> Nil {
