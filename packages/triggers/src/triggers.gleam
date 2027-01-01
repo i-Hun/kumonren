@@ -220,6 +220,9 @@ pub const of_person = manage.of_person
 /// A person's triggers of this exact team, the newest first.
 pub const of_team = manage.of_team
 
+/// Nothing starts it any more but its person by hand.
+pub const finished = manage.finished
+
 /// False when the person has no such trigger. A repeat changes nothing.
 pub fn remove(
   database: pog.Connection,

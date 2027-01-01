@@ -92,6 +92,14 @@ pub fn list(
   )
 }
 
+/// Nothing starts it any more but its person by hand.
+pub fn finished(trigger: Stored) -> Bool {
+  case trigger.loop_status {
+    Some(status) -> status != "active"
+    None -> trigger.next_at == None && domain.checked_by(trigger.plan) == None
+  }
+}
+
 /// False when the person has no such trigger.
 pub fn remove(
   database: pog.Connection,
