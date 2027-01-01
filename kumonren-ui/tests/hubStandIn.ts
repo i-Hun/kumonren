@@ -47,6 +47,8 @@ export function hubStandIn(routes: Record<string, ((asked: Asked) => Reply)[]>) 
       return json({ mode: null, choices: ['limited', 'full', 'yolo', 'ask'] })()
     if (!answers && method === 'GET' && path.endsWith('/autonomy'))
       return json({ mode: 'full', changes: 0, aspects: [], tools: [] })()
+    // Every personal conversation asks for the machines of the person: none.
+    if (!answers && method === 'GET' && path.endsWith('/machines')) return json({ machines: [] })()
     asked.push(one)
     if (!answers) throw new Error(`no answer for ${method} ${path}`)
     const answer = answers.length > 1 ? answers.shift()! : answers[0]!
@@ -133,6 +135,7 @@ export function listed(name: string, fields: Partial<ListedConversation> = {}) {
     name,
     team: null,
     title: name,
+    channel: null,
     last_message_at: '2026-12-24T08:00:00Z',
     agent: null,
     state: 'idle',
@@ -159,6 +162,7 @@ export function turn(fields: Partial<Turn> = {}): Turn {
 export function conversation(...turns: (Turn | null)[]) {
   return {
     session_id: 'one',
+    channel: null,
     agent: null,
     model: turns.length > 0 ? 'm-1' : null,
     cost: { settled_micro: 2100, held_micro: 0 },

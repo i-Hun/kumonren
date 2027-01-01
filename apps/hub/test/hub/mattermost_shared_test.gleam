@@ -1,6 +1,7 @@
 //// Threads of a channel that a team shares, against a stand-in of Mattermost,
 //// on a real PostgreSQL.
 
+import gleam/dynamic/decode
 import gleam/int
 import gleam/json
 import gleam/list
@@ -9,6 +10,7 @@ import gleam/result
 import gleam/string
 import hub/context.{Context}
 import hub/mattermost/poller
+import hub/mattermost/shared_inbox
 import hub/mattermost_shared_support.{type Shared} as chat
 import hub/mattermost_support.{type Person}
 import hub/mcp/caller
@@ -16,6 +18,7 @@ import hub/support.{type Turn}
 import mattermost
 import mattermost_rooms as rooms
 import people
+import pog
 import sessions
 import tasks
 
@@ -79,6 +82,28 @@ pub fn nothing_is_read_while_sharing_is_off_or_the_channel_is_not_allowed_test()
   assert chat.entries(shared, person, post.id) == []
 }
 
+/// The names of channels are asked once a minute, and only a new one is written.
+pub fn a_pass_leaves_the_known_channels_alone_test() -> Nil {
+  use shared <- chat.shared
+  let version = fn() {
+    let assert Ok(pog.Returned(rows: [version], ..)) =
+      pog.query("select xmin::text from mattermost.room where room_id = $1")
+      |> pog.parameter(pog.text(shared.room.id))
+      |> pog.returning(decode.at([0], decode.string))
+      |> pog.execute(shared.hub.database)
+    version
+  }
+  let before = version()
+  let context = chat.context(shared, [])
+  let assert [bot] = context.chats
+  poller.pass(context)
+  poller.pass(context)
+  assert !list.contains(mattermost_support.drain(shared.hub.reads), "channels")
+  shared_inbox.refresh(context, bot)
+  assert mattermost_support.drain(shared.hub.reads) == ["channels"]
+  assert version() == before
+}
+
 pub fn a_mention_written_before_the_channel_was_allowed_is_not_answered_test() -> Nil {
   use shared <- chat.shared
   let person = chat.person(shared, True)
@@ -101,7 +126,6 @@ pub fn only_an_exact_mention_by_a_person_starts_a_turn_test() -> Nil {
     chat.post(person, "", "hello team"),
     chat.post(person, "", "@kumonrenbot hello"),
     rooms.Post(..chat.post(person, "", "@kumonren joined"), automated: True),
-    rooms.Post(..chat.post(person, "", "@kumonren edited"), edit_at: 5),
     chat.post(robot, "", "@kumonren beep"),
   ]
   chat.pass(shared, silent)
@@ -110,6 +134,26 @@ pub fn only_an_exact_mention_by_a_person_starts_a_turn_test() -> Nil {
       chat.entries(shared, person, post.id)
     })
     == []
+}
+
+/// A mention may be corrected before the next pass. One that is written into a
+/// post of before is none: nobody would expect an answer there.
+pub fn a_mention_corrected_at_once_is_answered_once_test() -> Nil {
+  use shared <- chat.shared
+  let person = chat.person(shared, True)
+  let corrected = fn(post: rooms.Post, text) {
+    rooms.Post(..post, message: text, edit_at: post.create_at + 500)
+  }
+  let plain = chat.post(person, "", "hello team")
+  let post = chat.post(person, "", "@kumonren fix teh report")
+  let post = corrected(post, "@kumonren fix the report")
+  chat.pass(shared, [plain, post])
+  let assert [entry] = chat.entries(shared, person, post.id)
+  assert string.contains(entry.text, "fix the report")
+  let later = corrected(plain, "@kumonren hello")
+  chat.pass(shared, [later, corrected(post, "@kumonren fix it all")])
+  assert chat.entries(shared, person, post.id) == [entry]
+  assert chat.entries(shared, person, plain.id) == []
 }
 
 pub fn a_mention_gets_one_turn_and_one_answer_in_its_thread_test() -> Nil {
@@ -339,24 +383,6 @@ pub fn a_person_outside_the_team_has_no_card_tool_test() -> Nil {
   let #(status, _) = tool(shared, turn, "create_card", "{\"title\":\"sneaky\"}")
   assert status == 403
   assert list.filter(cards(shared), fn(t) { t.title == "sneaky" }) == []
-}
-
-pub fn a_web_message_in_a_shared_conversation_stays_shared_test() -> Nil {
-  use shared <- chat.shared
-  let person = chat.person(shared, True)
-  let #(post, turn, _) = asked(shared, person)
-  mattermost_support.finish(shared.hub, turn)
-  let marker = support.fresh("web")
-  let assert Ok(_) =
-    shared.hub.context.accept_message(
-      chat.session(shared, person, post.id),
-      support.fresh("key"),
-      marker,
-      person.id,
-    )
-  let #(_, body) = chat.claim(shared, marker)
-  assert chat.tools(body) == ["create_card"]
-  assert string.contains(body, "\"sandbox\":null")
 }
 
 pub fn two_people_in_one_thread_share_nothing_test() -> Nil {

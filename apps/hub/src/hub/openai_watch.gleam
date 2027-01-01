@@ -3,10 +3,10 @@
 //// parts come from the journal, under the same checks as the event stream.
 
 import audit
-import gleam/bool
 import gleam/dict
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/string
 import hub/api_caller.{type Caller}
 import hub/context.{type Context}
@@ -16,6 +16,7 @@ import hub/reply
 import hub/reply_text
 import hub/turn_events/frame
 import hub/turn_events/stream
+import session_message
 import sessions
 
 /// The message of the program that is being answered.
@@ -54,51 +55,50 @@ pub fn step(
   asked: Asked,
   progress: Progress,
 ) -> #(Progress, List(String), Option(End)) {
-  case sessions.read_session(context.turns, session_id: asked.session_id) {
+  case answering(context, asked) {
     Error(refusal) ->
       case reply.refuse(refusal).status {
         503 -> #(progress, [], None)
         _ -> #(progress, [], Some(Lost))
       }
-    Ok(entries) -> {
-      // Nothing will ever answer a cancelled message.
-      use <- bool.guard(cancelled(entries, asked.sequence), #(
-        progress,
-        [],
-        Some(Stopped),
-      ))
-      case answering(entries, asked.sequence) {
-        None -> #(progress, [], None)
-        Some(turn) -> look(context, asked, of(progress, turn.turn_id), turn)
-      }
-    }
+    Ok(Never) -> #(progress, [], Some(Stopped))
+    Ok(NotYet) -> #(progress, [], None)
+    Ok(By(turn)) -> look(context, asked, of(progress, turn.turn_id), turn)
   }
 }
 
-fn cancelled(entries: List(sessions.Entry), sequence: Int) -> Bool {
-  list.any(entries, fn(entry) {
-    entry.sequence == sequence && entry.correction == Some(sessions.Cancelled)
-  })
+type Answering {
+  By(turn: sessions.Turn)
+  NotYet
+  /// Nothing will ever answer a cancelled message.
+  Never
 }
 
 /// The turn that answers the message. A message to a running turn is a
 /// correction of it, or waits for a turn of its own.
 fn answering(
-  entries: List(sessions.Entry),
-  sequence: Int,
-) -> Option(sessions.Turn) {
-  let #(earlier, rest) =
-    list.split_while(entries, fn(entry) { entry.sequence != sequence })
-  let latest =
-    list.fold(earlier, None, fn(found, entry) { option.or(entry.turn, found) })
-  case rest {
-    [sessions.Entry(turn: Some(turn), ..), ..] -> Some(turn)
-    [sessions.Entry(correction: Some(sessions.Read), ..), ..] -> latest
-    [sessions.Entry(correction: Some(sessions.Unread), ..), ..] ->
-      option.then(latest, running)
-    [sessions.Entry(correction: Some(sessions.Cancelled), ..), ..]
-    | [sessions.Entry(correction: None, ..), ..]
-    | [] -> None
+  context: Context,
+  asked: Asked,
+) -> Result(Answering, sessions.Refusal) {
+  let Asked(session_id:, sequence:, ..) = asked
+  let joined = fn() {
+    session_message.joined_turn(context.database, session_id:, sequence:)
+  }
+  let by = fn(turn) { option.map(turn, By) |> option.unwrap(NotYet) }
+  use found <- result.try(session_message.read(
+    context.database,
+    session_id:,
+    sequence:,
+  ))
+  case found {
+    None -> Error(sessions.UnknownMessage)
+    Some(sessions.Entry(turn: Some(turn), ..)) -> Ok(By(turn))
+    Some(sessions.Entry(correction: Some(sessions.Cancelled), ..)) -> Ok(Never)
+    Some(sessions.Entry(correction: Some(sessions.Read), ..)) ->
+      joined() |> result.map(by)
+    Some(sessions.Entry(correction: Some(sessions.Unread), ..)) ->
+      joined() |> result.map(fn(turn) { by(option.then(turn, running)) })
+    Some(sessions.Entry(correction: None, ..)) -> Ok(NotYet)
   }
 }
 

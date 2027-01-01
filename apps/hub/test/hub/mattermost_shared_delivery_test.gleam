@@ -8,17 +8,20 @@ import gleam/http/request.{type Request}
 import gleam/http/response
 import gleam/int
 import gleam/list
+import gleam/option.{Some}
 import gleam/string
 import hub/context.{type Context, Context, Mattermost}
 import hub/mattermost/poller
 import hub/mattermost_shared_support as shared_chat
-import hub/mattermost_support.{type Hub, type Person, Sent}
+import hub/mattermost_support.{type Hub, type Person, Hub, Sent}
+import hub/question_api
 import hub/question_support
 import hub/support
 import mattermost
 import mattermost_notice
 import mattermost_rooms as rooms
 import mist
+import pog
 import sessions
 
 type Chat {
@@ -102,12 +105,20 @@ fn ask(chat: Chat) -> support.Turn {
 }
 
 fn answered(chat: Chat, text: String) -> Nil {
-  let turn = ask(chat)
+  completed(chat, ask(chat), 1, text)
+}
+
+fn completed(
+  chat: Chat,
+  turn: support.Turn,
+  claim_number: Int,
+  text: String,
+) -> Nil {
   let assert Ok(_) =
     sessions.complete_turn(
       chat.hub.context.turns,
       turn_id: turn.id,
-      claim_number: 1,
+      claim_number:,
       answer: "{\"text\":\"" <> text <> "\"}",
       private_draft: "",
     )
@@ -139,8 +150,9 @@ fn lost(_text: String) -> Result(Nil, mattermost.ApiFailure) {
   Error(mattermost_notice.no_reply(ffi.HttpTimeout))
 }
 
+/// The chat asks to slow down.
 fn refused(_text: String) -> Result(Nil, mattermost.ApiFailure) {
-  Error(mattermost.refused(400))
+  Error(mattermost.refused(429))
 }
 
 /// The second of three messages fails with `failure`.
@@ -221,21 +233,22 @@ pub fn telegram_resumes_after_the_part_of_a_crash_test() -> Nil {
   crash_resumes_after_the_part(mattermost.on_telegram)
 }
 
-fn waiting(chat: Chat) -> Nil {
+fn waiting(chat: Chat) -> support.Turn {
   let turn = ask(chat)
   question_support.waits(chat.hub.context, turn, question_support.arguments)
+  turn
 }
 
 pub fn a_lost_card_is_not_shown_again_in_a_thread_test() -> Nil {
   use chat <- in_thread(mattermost.on_mattermost)
-  waiting(chat)
+  let _ = waiting(chat)
   let assert [_] = pass(chat, lost)
   assert pass(chat, ok) == []
 }
 
 pub fn a_card_of_a_crash_is_not_shown_again_in_a_thread_test() -> Nil {
   use chat <- in_thread(mattermost.on_mattermost)
-  waiting(chat)
+  let _ = waiting(chat)
   let assert [_] = dies_in_pass(chat)
   assert pass(chat, ok) == []
   assert pass(chat, ok) == []
@@ -243,10 +256,132 @@ pub fn a_card_of_a_crash_is_not_shown_again_in_a_thread_test() -> Nil {
 
 pub fn a_refused_card_is_shown_again_in_a_thread_test() -> Nil {
   use chat <- in_thread(mattermost.on_mattermost)
-  waiting(chat)
+  let _ = waiting(chat)
   let assert [card] = pass(chat, refused)
   assert pass(chat, ok) == [card]
   assert pass(chat, ok) == []
+}
+
+fn gone(_text: String) -> Result(Nil, mattermost.ApiFailure) {
+  Error(mattermost.refused(403))
+}
+
+fn closes_at_a_final_refusal(
+  place: fn(mattermost.Surface, fn(Chat) -> Nil) -> Nil,
+  asked: fn(Chat) -> Nil,
+) -> Nil {
+  use chat <- place(mattermost.on_mattermost)
+  asked(chat)
+  let assert [_] = pass(chat, gone)
+  assert pass(chat, gone) == []
+  assert pass(chat, ok) == []
+}
+
+pub fn an_answer_that_the_chat_refuses_for_good_is_sent_once_test() -> Nil {
+  let answered = fn(chat) { answered(chat, "the answer") }
+  closes_at_a_final_refusal(in_thread, answered)
+  closes_at_a_final_refusal(direct, answered)
+}
+
+pub fn a_card_that_the_chat_refuses_for_good_is_sent_once_test() -> Nil {
+  let waiting = fn(chat) {
+    let _ = waiting(chat)
+    Nil
+  }
+  closes_at_a_final_refusal(in_thread, waiting)
+  closes_at_a_final_refusal(direct, waiting)
+}
+
+/// The chat has refused what waits for the person for so many hours more.
+fn refused_for(chat: Chat, hours: Int) -> Nil {
+  aged(
+    chat,
+    hours,
+    "update mattermost.post set failing_since = failing_since - make_interval(hours => $1) where channel_id = $2 and done_at is null",
+  )
+}
+
+/// Nothing was tried for so many hours.
+fn untried_for(chat: Chat, hours: Int) -> Nil {
+  aged(
+    chat,
+    hours,
+    "update mattermost.post set failing_since = failing_since - make_interval(hours => $1), failed_at = failed_at - make_interval(hours => $1) where channel_id = $2 and done_at is null",
+  )
+}
+
+fn aged(chat: Chat, hours: Int, query: String) -> Nil {
+  let assert Ok(pog.Returned(count: 1, ..)) =
+    pog.query(query)
+    |> pog.parameter(pog.int(hours))
+    |> pog.parameter(pog.text(chat.person.channel.id))
+    |> pog.execute(chat.hub.database)
+  Nil
+}
+
+pub fn a_chat_that_takes_nothing_for_six_hours_is_given_up_test() -> Nil {
+  use chat <- direct(mattermost.on_mattermost)
+  answered(chat, "the answer")
+  let assert [first] = pass(chat, refused)
+  refused_for(chat, 5)
+  assert pass(chat, refused) == [first]
+  refused_for(chat, 2)
+  assert pass(chat, refused) == [first]
+  assert pass(chat, ok) == []
+}
+
+pub fn hours_in_which_nothing_was_tried_give_nothing_up_test() -> Nil {
+  use chat <- direct(mattermost.on_mattermost)
+  answered(chat, "the answer")
+  let assert [first] = pass(chat, refused)
+  untried_for(chat, 60)
+  assert pass(chat, refused) == [first]
+  assert pass(chat, refused) == [first]
+  assert pass(chat, ok) == [first]
+}
+
+/// The question of `waiting` is answered on the web, and the turn ends.
+fn goes_on(chat: Chat, turn: support.Turn) -> Nil {
+  let Hub(context:, database:, ..) = chat.hub
+  let assert Some(id) = question_support.card_of_open(database, turn.id)
+  let session = mattermost_support.session(chat.hub, chat.person)
+  let to = question_api.Target(chat.person.id, session, turn.id, id)
+  let assert Ok(_) = question_api.settle(context, to, "December")
+  let assert [entry] = mattermost_support.entries(chat.hub, chat.person)
+  let _ = mattermost_support.claim(chat.hub, entry.text)
+  completed(chat, turn, 2, "the answer")
+}
+
+fn answer_comes_after_a_card(
+  place: fn(mattermost.Surface, fn(Chat) -> Nil) -> Nil,
+  card_fails: fn(Chat) -> Nil,
+) -> Nil {
+  use chat <- place(mattermost.on_mattermost)
+  let turn = waiting(chat)
+  card_fails(chat)
+  assert pass(chat, ok) == []
+  goes_on(chat, turn)
+  let assert [answer] = pass(chat, refused)
+  assert string.contains(answer, "the answer")
+  assert pass(chat, ok) == [answer]
+  assert pass(chat, ok) == []
+}
+
+pub fn an_answer_comes_after_a_card_that_the_chat_refused_for_good_test() -> Nil {
+  let card_fails = fn(chat) {
+    let assert [_] = pass(chat, gone)
+    Nil
+  }
+  answer_comes_after_a_card(in_thread, card_fails)
+  answer_comes_after_a_card(direct, card_fails)
+}
+
+pub fn an_answer_comes_after_a_card_that_was_given_up_test() -> Nil {
+  use chat <- answer_comes_after_a_card(direct)
+  let assert [_] = pass(chat, refused)
+  refused_for(chat, 7)
+  let assert [_] = pass(chat, refused)
+  Nil
 }
 
 pub fn a_direct_chat_gets_a_lost_reply_again_test() -> Nil {
@@ -258,7 +393,7 @@ pub fn a_direct_chat_gets_a_lost_reply_again_test() -> Nil {
 
 pub fn a_direct_chat_gets_a_lost_card_again_test() -> Nil {
   use chat <- direct(mattermost.on_mattermost)
-  waiting(chat)
+  let _ = waiting(chat)
   let assert [card] = pass(chat, lost)
   assert pass(chat, ok) == [card]
 }

@@ -95,47 +95,6 @@ where trigger_id = $1 and slot = $2 and state = 'due';
   |> pog.execute(db)
 }
 
-/// A row you get from running the `failing` query
-/// defined in `./src/triggers/runs/sql/failing.sql`.
-///
-/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
-/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
-///
-pub type FailingRow {
-  FailingRow(seconds: Int)
-}
-
-/// A send that did not work. Returns for how many seconds it has not.
-///
-/// > 🐿️ This function was generated automatically using v4.7.0 of
-/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
-///
-pub fn failing(
-  db: pog.Connection,
-  trigger_id: String,
-  slot: Int,
-  arg_3: String,
-) -> Result(pog.Returned(FailingRow), pog.QueryError) {
-  let decoder = {
-    use seconds <- decode.field(0, decode.int)
-    decode.success(FailingRow(seconds:))
-  }
-
-  "-- A send that did not work. Returns for how many seconds it has not.
-update triggers.run
-set delivery = 'waiting', delivery_note = $3,
-  failing_since = coalesce(failing_since, now())
-where trigger_id = $1 and slot = $2
-returning extract(epoch from now() - failing_since)::bigint as seconds;
-"
-  |> pog.query
-  |> pog.parameter(pog.text(trigger_id))
-  |> pog.parameter(pog.int(slot))
-  |> pog.parameter(pog.text(arg_3))
-  |> pog.returning(decoder)
-  |> pog.execute(db)
-}
-
 /// A row you get from running the `history` query
 /// defined in `./src/triggers/runs/sql/history.sql`.
 ///

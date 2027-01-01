@@ -86,8 +86,7 @@ pub type StopConfirmed {
   StopConfirmedBefore
 }
 
-/// What a turn is now. `Waiting` needs a person or a deadline, and no engine
-/// works on it. `private_draft` is for the owner of the session only.
+/// No engine works on a `Waiting` turn. Only the owner may see `private_draft`.
 pub type State {
   Running
   Waiting
@@ -150,6 +149,7 @@ pub type Refusal {
   OtherAgent
   ModelUnavailable
   AgentQuarantined
+  SharedConversation
   TurnIdReused
   UnknownMessage
   UnknownTurn
@@ -539,7 +539,7 @@ pub fn read_turn(
   |> result.map_error(refused)
 }
 
-fn domain_entry_to_public(row: domain.Entry) -> Entry {
+pub fn domain_entry_to_public(row: domain.Entry) -> Entry {
   let domain.Entry(sequence: seq, text:, turn:, waiting:, undone:, ..) = row
   let domain.Entry(copied: copy, copied_attachment: file, ..) = row
   let turn =
@@ -564,7 +564,7 @@ pub fn domain_state_to_public(state: domain.State) -> State {
   }
 }
 
-fn refused(reason: refusal.Refusal) -> Refusal {
+pub fn refused(reason: refusal.Refusal) -> Refusal {
   case reason {
     refusal.Rejected(domain.InvalidSessionId) -> InvalidSessionId
     refusal.Rejected(domain.InvalidRequestKey) -> InvalidRequestKey

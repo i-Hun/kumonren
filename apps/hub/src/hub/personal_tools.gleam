@@ -57,13 +57,13 @@ pub fn offered(
   use allowed <- result.try(interactive(context, session_id, turn_id, written))
   use <- bool.guard(!allowed, Ok([]))
   use <- bool.guard(right.team != None, Ok([search]))
-  use selected <- result.map(
-    session_machines.selected(context.database, right.person, session_id)
+  use chosen <- result.map(
+    session_machines.chosen(context.database, right.person, session_id)
     |> result.replace_error(access.Unknown),
   )
-  let tools = case selected {
-    True -> [search, machine]
-    False -> [search]
+  let tools = case chosen {
+    Some(_) -> [search, machine]
+    None -> [search]
   }
   list.append(tools, browsing(context))
 }

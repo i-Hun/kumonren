@@ -257,11 +257,12 @@ pub fn a_shared_conversation_compacts_with_the_installation_model_test() -> Nil 
       #("private_draft", json.string("")),
     ]).0
     == 200
-  let session = chat.session(shared, person, post.id)
   let marker = support.fresh("followup")
   let next = marker <> string.repeat(" why", 850)
-  let assert Ok(_) =
-    context.accept_message(session, support.fresh("key"), next, person.id)
+  chat.pass(shared, [
+    post,
+    chat.post(person, post.id, "@kumonren " <> next),
+  ])
   let #(turn, _) = chat.claim(shared, marker)
   record(context, turn, next)
   let assert #(200, plan) =

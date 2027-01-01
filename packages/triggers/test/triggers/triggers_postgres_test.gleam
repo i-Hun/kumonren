@@ -371,8 +371,8 @@ pub fn the_delivery_of_a_run_is_kept_with_it_test() -> Nil {
     triggers.end(database, run, triggers.Sent("c1"), Some(triggers.Pending("")))
   let assert Ok([past]) = triggers.history(database, person, id)
   assert past.delivery == Some(triggers.Delivered)
-  let assert Ok(seconds) = triggers.failing(database, id, run.slot, "not_sent")
-  assert seconds == 0
+  let assert Ok(Nil) =
+    triggers.deliver(database, id, run.slot, triggers.Pending("not_sent"))
   let assert Ok([past]) = triggers.history(database, person, id)
   assert past.delivery == Some(triggers.Pending("not_sent"))
   clear(database, person)
