@@ -1503,7 +1503,7 @@
     "/api/v1/sessions": {
       "get": {
         "summary": "The conversations of the person, those with a team while they are a member. With team, only their own conversations addressed to that team. The newest last message comes first, 50 a page.",
-        "parameters": [{"$ref": "#/components/parameters/TeamQuery"}, {"name": "cursor", "in": "query", "required": false, "schema": {"type": "string"}, "description": "The next_cursor of the page before. Without it the first page."}, {"name": "x-unattended", "in": "header", "required": false, "schema": {"type": "string", "enum": ["1"]}, "description": "The request was not caused by the person, as of a list that a timer reads. It is answered as usual but does not count against the idle limit of the session."}],
+        "parameters": [{"$ref": "#/components/parameters/TeamQuery"}, {"name": "cursor", "in": "query", "required": false, "schema": {"type": "string"}, "description": "The next_cursor of the page before. Without it the first page."}, {"$ref": "#/components/parameters/Unattended"}],
         "responses": {
           "200": {"description": "One page.", "content": {"application/json": {"schema": {"type": "object", "required": ["sessions", "active", "next_cursor"], "properties": {"sessions": {"type": "array", "items": {"$ref": "#/components/schemas/Conversation"}}, "active": {"type": "array", "items": {"$ref": "#/components/schemas/Conversation"}, "description": "Those with a running turn, at most 100, newest first, wherever they are by time; they may be in sessions too. Empty on a later page."}, "next_cursor": {"type": ["string", "null"], "description": "Null on the last page. The text has no meaning for the reader."}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
@@ -1901,7 +1901,7 @@
       "get": {
         "summary": "Read a conversation.",
         "security": [{"bearer": []}, {"session": []}, {"localSession": []}, {"programKey": []}],
-        "parameters": [{"$ref": "#/components/parameters/Name"}],
+        "parameters": [{"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/Unattended"}],
         "responses": {
           "200": {"description": "Messages, model and cost.", "content": {"application/json": {"schema": {"type": "object", "required": ["session_id", "agent", "model", "messages", "cost"], "properties": {"session_id": {"type": "string"}, "agent": {"type": ["string", "null"], "description": "The agent that people chose, as scope/name."}, "model": {"type": ["string", "null"], "description": "The current model, even if no longer offered. Null before the first message or if the model is unknown. If unavailable, history stays readable but new messages are refused (409 model_unavailable) until you choose an offered model in settings."}, "messages": {"type": "array", "items": {"$ref": "#/components/schemas/Message"}}, "cost": {"$ref": "#/components/schemas/Cost"}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
@@ -1964,7 +1964,7 @@
       "get": {
         "summary": "The files of a conversation with the own agent, the oldest first.",
         "security": [{"bearer": []}, {"session": []}, {"localSession": []}, {"programKey": []}],
-        "parameters": [{"$ref": "#/components/parameters/Name"}],
+        "parameters": [{"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/Unattended"}],
         "responses": {
           "200": {"description": "Files of the person and of the agent.", "content": {"application/json": {"schema": {"type": "object", "required": ["files"], "properties": {"files": {"type": "array", "items": {"$ref": "#/components/schemas/File"}}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
@@ -2299,7 +2299,7 @@
       "get": {
         "summary": "Read a conversation with the agent of a team.",
         "security": [{"bearer": []}, {"session": []}, {"localSession": []}, {"programKey": []}],
-        "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/Name"}],
+        "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/Unattended"}],
         "responses": {
           "200": {"description": "Messages, model and cost.", "content": {"application/json": {"schema": {"type": "object", "required": ["session_id", "agent", "model", "messages", "cost"], "properties": {"session_id": {"type": "string"}, "agent": {"type": ["string", "null"], "description": "The agent that people chose, as scope/name."}, "model": {"type": ["string", "null"], "description": "The current model, even if no longer offered. Null before the first message or if the model is unknown. If unavailable, history stays readable but new messages are refused (409 model_unavailable) until you choose an offered model in settings."}, "messages": {"type": "array", "items": {"$ref": "#/components/schemas/Message"}}, "cost": {"$ref": "#/components/schemas/Cost"}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
@@ -2362,7 +2362,7 @@
       "get": {
         "summary": "The files of a conversation with the agent of a team, the oldest first.",
         "security": [{"bearer": []}, {"session": []}, {"localSession": []}, {"programKey": []}],
-        "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/Name"}],
+        "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/Name"}, {"$ref": "#/components/parameters/Unattended"}],
         "responses": {
           "200": {"description": "Files of the person and of the agent.", "content": {"application/json": {"schema": {"type": "object", "required": ["files"], "properties": {"files": {"type": "array", "items": {"$ref": "#/components/schemas/File"}}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
@@ -2673,6 +2673,7 @@
     "/api/v1/team-profiles": {
       "get": {
         "summary": "The team profiles of the signed-in person, ordered by slug. Administrators do not see profiles for teams they have not joined.",
+        "parameters": [{"$ref": "#/components/parameters/Unattended"}],
         "responses": {
           "200": {"description": "The memberships and their profiles.", "content": {"application/json": {"schema": {"type": "object", "required": ["teams"], "properties": {"teams": {"type": "array", "items": {"$ref": "#/components/schemas/TeamProfile"}}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
@@ -3858,6 +3859,7 @@
     "/api/v1/board": {
       "get": {
         "summary": "The complete personal board in column order, with bodies for open cards.",
+        "parameters": [{"$ref": "#/components/parameters/Unattended"}],
         "responses": {
           "200": {"description": "The board.", "content": {"application/json": {"schema": {"type": "object", "required": ["tasks", "plans", "ask_before_plan"], "properties": {"tasks": {"type": "array", "items": {"$ref": "#/components/schemas/Task"}}, "plans": {"type": "array", "description": "The plans that wait for their start, oldest first.", "items": {"type": "object", "required": ["project", "title", "cards"], "properties": {"project": {"type": "string"}, "title": {"type": "string"}, "cards": {"type": "array", "items": {"type": "string"}}}, "additionalProperties": false}}, "ask_before_plan": {"type": "boolean", "description": "Whether a new plan of several cards waits for its start."}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
@@ -3888,7 +3890,7 @@
     "/api/v1/board/{task}": {
       "get": {
         "summary": "A personal card with its discussion, attempts, results and latest agent run.",
-        "parameters": [{"$ref": "#/components/parameters/TaskId"}],
+        "parameters": [{"$ref": "#/components/parameters/TaskId"}, {"$ref": "#/components/parameters/Unattended"}],
         "responses": {
           "200": {"description": "The task.", "content": {"application/json": {"schema": {"type": "object", "required": ["task", "attempts", "run", "check", "plan", "cycles", "cost_micro", "stop_reason", "comments", "can_edit", "delegation", "history", "autonomy", "rule"], "properties": {"autonomy": {"$ref": "#/components/schemas/CardLimits"}, "rule": {"oneOf": [{"type": "object", "required": ["mode", "quote"], "properties": {"mode": {"type": "string", "enum": ["ask", "limited", "full", "yolo"]}, "quote": {"type": ["string", "null"], "description": "The words of the person that asked for it."}}, "additionalProperties": false}, {"type": "null"}], "description": "The autonomy of the conversation that holds for the card; null where it follows the settings of the person."}, "delegation": {"oneOf": [{"$ref": "#/components/schemas/Delegation"}, {"type": "null"}], "description": "The lead and the executors of split work."}, "check": {"oneOf": [{"$ref": "#/components/schemas/CardCheck"}, {"type": "null"}], "description": "Null for a card that is not for the agent."}, "plan": {"$ref": "#/components/schemas/Plan"}, "cycles": {"type": "array", "items": {"$ref": "#/components/schemas/Cycle"}}, "cost_micro": {"type": "integer", "description": "Microdollars of the turns and judges of all cycles, settled and held."}, "stop_reason": {"type": ["string", "null"], "description": "Why the hub stopped a goal; starts with \"goal:\"."}, "task": {"$ref": "#/components/schemas/BoardTaskWithBody"}, "attempts": {"type": "array", "items": {"$ref": "#/components/schemas/Attempt"}}, "run": {"oneOf": [{"type": "object", "required": ["conversation", "turn_id", "state", "started_by"], "properties": {"conversation": {"type": "string"}, "turn_id": {"type": "string"}, "state": {"type": "string", "enum": ["running", "waiting", "stopping", "stopped", "done", "failed"]}, "started_by": {"type": "string"}}, "additionalProperties": false}, {"type": "null"}]}, "comments": {"type": "array", "items": {"$ref": "#/components/schemas/TaskComment"}}, "can_edit": {"type": "boolean", "description": "The member can edit the title and body before the first start."}, "history": {"type": "array", "description": "Status, assignment and priority changes and attempts, oldest first: at most the newest 200. No card text.", "items": {"$ref": "#/components/schemas/CardChange"}}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
@@ -4305,7 +4307,7 @@
     "/api/v1/teams/{team}/board": {
       "get": {
         "summary": "The complete task board of a team, in the shared order within each column.",
-        "parameters": [{"$ref": "#/components/parameters/Team"}],
+        "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/Unattended"}],
         "responses": {
           "200": {"description": "The board.", "content": {"application/json": {"schema": {"type": "object", "required": ["tasks"], "properties": {"tasks": {"type": "array", "items": {"$ref": "#/components/schemas/BoardTask"}}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
@@ -4506,7 +4508,7 @@
     "/api/v1/teams/{team}/board/{task}": {
       "get": {
         "summary": "A task with its attempts, the latest run of the agent, its plan and the cycles of its goal.",
-        "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/TaskId"}],
+        "parameters": [{"$ref": "#/components/parameters/Team"}, {"$ref": "#/components/parameters/TaskId"}, {"$ref": "#/components/parameters/Unattended"}],
         "responses": {
           "200": {"description": "The task.", "content": {"application/json": {"schema": {"type": "object", "required": ["task", "attempts", "run", "check", "plan", "cycles", "cost_micro", "stop_reason", "comments", "can_edit", "delegation", "history", "autonomy"], "properties": {"autonomy": {"$ref": "#/components/schemas/CardLimits"}, "delegation": {"oneOf": [{"$ref": "#/components/schemas/Delegation"}, {"type": "null"}], "description": "The lead and the executors of split work."}, "check": {"oneOf": [{"$ref": "#/components/schemas/CardCheck"}, {"type": "null"}], "description": "Null for a card that is not for the agent."}, "plan": {"$ref": "#/components/schemas/Plan"}, "cycles": {"type": "array", "items": {"$ref": "#/components/schemas/Cycle"}}, "cost_micro": {"type": "integer", "description": "Microdollars of the turns and judges of all cycles, settled and held."}, "stop_reason": {"type": ["string", "null"], "description": "Why the hub stopped a goal; starts with \"goal:\"."}, "task": {"$ref": "#/components/schemas/BoardTaskWithBody"}, "attempts": {"type": "array", "items": {"$ref": "#/components/schemas/Attempt"}}, "run": {"oneOf": [{"type": "object", "required": ["conversation", "turn_id", "state", "started_by"], "properties": {"conversation": {"type": "string"}, "turn_id": {"type": "string"}, "state": {"type": "string", "enum": ["running", "waiting", "stopping", "stopped", "done", "failed"]}, "started_by": {"type": "string"}}, "additionalProperties": false}, {"type": "null"}]}, "comments": {"type": "array", "items": {"$ref": "#/components/schemas/TaskComment"}}, "can_edit": {"type": "boolean", "description": "The member can edit the title and body before the first start."}, "history": {"type": "array", "description": "Status, assignment and priority changes and attempts, oldest first: at most the newest 200. No card text.", "items": {"$ref": "#/components/schemas/CardChange"}}}, "additionalProperties": false}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
@@ -5037,7 +5039,7 @@
       "get": {
         "summary": "The events of a turn as server-sent events. It ends after the final event of the turn, and also when the session of the browser is over or the provider has to confirm the person again: connect once more with last-event-id, and 401 says that the session is over.",
         "security": [{"bearer": []}, {"session": []}, {"localSession": []}, {"programKey": []}],
-        "parameters": [{"$ref": "#/components/parameters/TurnId"}, {"$ref": "#/components/parameters/LastEventId"}],
+        "parameters": [{"$ref": "#/components/parameters/TurnId"}, {"$ref": "#/components/parameters/LastEventId"}, {"$ref": "#/components/parameters/Unattended"}],
         "responses": {
           "200": {"description": "Each event has the number as id and one JSON TurnEvent as data.", "content": {"text/event-stream": {"schema": {"type": "string"}, "x-event-data": {"$ref": "#/components/schemas/TurnEvent"}}}},
           "204": {"description": "The turn has ended and nothing follows the position. A reader stops reconnecting."},
@@ -6695,6 +6697,7 @@
       "IdempotencyKey": {"name": "idempotency-key", "in": "header", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9_-]{1,64}$"}, "description": "A repeat with the same key and text is accepted once."},
       "FormKey": {"name": "x-form-key", "in": "header", "required": false, "schema": {"type": "string"}, "description": "The form key of the session. Needed with the session cookie, not with the bearer token."},
       "LastEventId": {"name": "last-event-id", "in": "header", "required": false, "schema": {"type": "string", "pattern": "^ *[0-9]+ *$"}, "description": "The number of the last event that the reader has. Without it the stream starts at the first."},
+      "Unattended": {"name": "x-unattended", "in": "header", "required": false, "schema": {"type": "string", "enum": ["1"]}, "description": "The request was not caused by the person, as of a page that reads again by itself. It is answered as usual but does not count against the idle limit of the session."},
       "Server": {"name": "server", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 63, "pattern": "^[a-z0-9-]{1,63}$"}, "description": "Name of the MCP server."},
       "SkillName": {"name": "name", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-z0-9-]{1,64}$"}, "description": "Name of the skill."},
       "Version": {"name": "version", "in": "path", "required": true, "schema": {"type": "integer"}},

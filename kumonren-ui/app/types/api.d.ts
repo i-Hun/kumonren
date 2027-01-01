@@ -1696,8 +1696,8 @@ export interface paths {
                     cursor?: string;
                 };
                 header?: {
-                    /** @description The request was not caused by the person, as of a list that a timer reads. It is answered as usual but does not count against the idle limit of the session. */
-                    "x-unattended"?: "1";
+                    /** @description The request was not caused by the person, as of a page that reads again by itself. It is answered as usual but does not count against the idle limit of the session. */
+                    "x-unattended"?: components["parameters"]["Unattended"];
                 };
                 path?: never;
                 cookie?: never;
@@ -3710,7 +3710,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The request was not caused by the person, as of a page that reads again by itself. It is answered as usual but does not count against the idle limit of the session. */
+                    "x-unattended"?: components["parameters"]["Unattended"];
+                };
                 path: {
                     /** @description Name of the conversation. */
                     name: components["parameters"]["Name"];
@@ -3998,7 +4001,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The request was not caused by the person, as of a page that reads again by itself. It is answered as usual but does not count against the idle limit of the session. */
+                    "x-unattended"?: components["parameters"]["Unattended"];
+                };
                 path: {
                     /** @description Name of the conversation. */
                     name: components["parameters"]["Name"];
@@ -5502,7 +5508,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The request was not caused by the person, as of a page that reads again by itself. It is answered as usual but does not count against the idle limit of the session. */
+                    "x-unattended"?: components["parameters"]["Unattended"];
+                };
                 path: {
                     /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
                     team: components["parameters"]["Team"];
@@ -5798,7 +5807,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The request was not caused by the person, as of a page that reads again by itself. It is answered as usual but does not count against the idle limit of the session. */
+                    "x-unattended"?: components["parameters"]["Unattended"];
+                };
                 path: {
                     /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
                     team: components["parameters"]["Team"];
@@ -7284,7 +7296,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The request was not caused by the person, as of a page that reads again by itself. It is answered as usual but does not count against the idle limit of the session. */
+                    "x-unattended"?: components["parameters"]["Unattended"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -10166,7 +10181,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The request was not caused by the person, as of a page that reads again by itself. It is answered as usual but does not count against the idle limit of the session. */
+                    "x-unattended"?: components["parameters"]["Unattended"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -10297,7 +10315,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The request was not caused by the person, as of a page that reads again by itself. It is answered as usual but does not count against the idle limit of the session. */
+                    "x-unattended"?: components["parameters"]["Unattended"];
+                };
                 path: {
                     task: components["parameters"]["TaskId"];
                 };
@@ -12114,7 +12135,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The request was not caused by the person, as of a page that reads again by itself. It is answered as usual but does not count against the idle limit of the session. */
+                    "x-unattended"?: components["parameters"]["Unattended"];
+                };
                 path: {
                     /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
                     team: components["parameters"]["Team"];
@@ -12871,7 +12895,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The request was not caused by the person, as of a page that reads again by itself. It is answered as usual but does not count against the idle limit of the session. */
+                    "x-unattended"?: components["parameters"]["Unattended"];
+                };
                 path: {
                     /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
                     team: components["parameters"]["Team"];
@@ -16967,6 +16994,8 @@ export interface paths {
                 header?: {
                     /** @description The number of the last event that the reader has. Without it the stream starts at the first. */
                     "last-event-id"?: components["parameters"]["LastEventId"];
+                    /** @description The request was not caused by the person, as of a page that reads again by itself. It is answered as usual but does not count against the idle limit of the session. */
+                    "x-unattended"?: components["parameters"]["Unattended"];
                 };
                 path: {
                     turn_id: components["parameters"]["TurnId"];
@@ -21752,6 +21781,8 @@ export interface components {
         FormKey: string;
         /** @description The number of the last event that the reader has. Without it the stream starts at the first. */
         LastEventId: string;
+        /** @description The request was not caused by the person, as of a page that reads again by itself. It is answered as usual but does not count against the idle limit of the session. */
+        Unattended: "1";
         /** @description Name of the MCP server. */
         Server: string;
         /** @description Name of the skill. */
