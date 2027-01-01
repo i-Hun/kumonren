@@ -11,9 +11,9 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/context.{type Context}
 import hub/mattermost/log
-import hub/person_answers
 import hub/record
 import hub/reply
+import hub/role_guard
 import hub/team_roles
 import mattermost
 import mattermost_rooms as rooms
@@ -22,13 +22,15 @@ import pog
 import rights
 import wisp.{type Request, type Response}
 
+const change_action = "shared_chats.changed"
+
 pub fn show(
   _request: Request,
   context: Context,
   person: Person,
   _values: List(String),
 ) -> Response {
-  use <- permitted(context, person, person_answers.require_reviewer)
+  use <- permitted(context, person, role_guard.reviewer)
   let found = {
     use known <- result.try(refresh(context))
     use enabled <- result.try(rooms.is_sharing(context.database))
@@ -96,7 +98,7 @@ pub fn switch(
   person: Person,
   _values: List(String),
 ) -> Response {
-  use <- administered(context, person)
+  use <- permitted(context, person, role_guard.administrator)
   use body <- wisp.require_json(request)
   case decode.run(body, decode.at(["enabled"], decode.bool)) {
     Error(_) -> reply.problem("invalid_body", 422)
@@ -114,7 +116,7 @@ pub fn put_channel(
   person: Person,
   values: List(String),
 ) -> Response {
-  use <- administered(context, person)
+  use <- permitted(context, person, role_guard.administrator)
   use body <- wisp.require_json(request)
   let decoder = {
     use allowed <- decode.field("allowed", decode.bool)
@@ -192,7 +194,7 @@ fn changed(context: Context, person: Person, target: String) -> Response {
     record.action(
       audit.Person(person.id),
       None,
-      "shared_chats.changed",
+      change_action,
       target,
       audit.Done,
     ),
@@ -220,37 +222,15 @@ fn known_team(
   }
 }
 
-fn administered(
-  context: Context,
-  person: Person,
-  next: fn() -> Response,
-) -> Response {
-  let require = fn(store, person) {
-    rights.require_administrator(store, person:)
-  }
-  permitted(context, person, require, next)
-}
-
+/// A hub without such a chat has no such page.
 fn permitted(
   context: Context,
   person: Person,
-  require: fn(rights.Store, String) -> Result(Nil, rights.Refusal),
+  guard: fn(Context, Person, String, String, fn() -> Response) -> Response,
   next: fn() -> Response,
 ) -> Response {
   case context.rooms, context.pushed_rooms {
     None, [] -> wisp.response(404)
-    _, _ ->
-      case require(rights.postgres(context.database), person.id) {
-        Ok(Nil) -> next()
-        Error(rights.TryAgain) | Error(rights.Failed(..)) ->
-          reply.problem("try_again", 503)
-        Error(rights.NotFound)
-        | Error(rights.Denied)
-        | Error(rights.Invalid(..))
-        | Error(rights.TeamExists)
-        | Error(rights.RoleChanged)
-        | Error(rights.LastAdministrator)
-        | Error(rights.AdministratorExists) -> reply.problem("denied", 403)
-      }
+    _, _ -> guard(context, person, change_action, "shared_chats", next)
   }
 }
