@@ -123,6 +123,8 @@ class MigrationChecksumTest(unittest.TestCase):
                 ("postgres://me@db:5432/kumonren?sslmode=require", "word"),
             "postgres://me:a%3Ab%40%25\\c%2fd%C3%a9 'e@db/kumonren":
                 ("postgres://me@db/kumonren", "a:b@%\\c/d\u00e9 'e"),
+            # libpq ends the login at "/" only, so "?" may stand in a password.
+            "postgres://me:a?b@db/kumonren": ("postgres://me@db/kumonren", "a?b"),
         }
         calls = Path(f"{self.state}.calls")
         for address, (shown, password) in cases.items():

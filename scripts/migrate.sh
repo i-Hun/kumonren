@@ -13,7 +13,7 @@ login=''
 case "${DATABASE_URL:-}" in
 *://*)
   login="${DATABASE_URL#*://}"
-  login="${login%%[/?]*}"
+  login="${login%%/*}"
   ;;
 esac
 case "$login" in
