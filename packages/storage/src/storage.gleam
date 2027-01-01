@@ -64,17 +64,25 @@ fn address(
     uri.parse(url) |> result.replace_error(InvalidDatabaseUrl),
   )
   use ssl <- result.try(tls(parsed.query))
-  let bare = uri.to_string(uri.Uri(..parsed, query: None, fragment: None))
-  use config <- result.map(
-    pog.url_config(name, bare) |> result.replace_error(InvalidDatabaseUrl),
+  // Not rebuilt from `parsed`: that drops the brackets of an IPv6 host.
+  use config <- result.try(
+    pog.url_config(name, url |> before("#") |> before("?"))
+    |> result.replace_error(InvalidDatabaseUrl),
   )
-  pog.Config(
-    ..config,
-    ssl:,
-    user: decoded(config.user),
-    password: option.map(config.password, decoded),
-    database: decoded(config.database),
-  )
+  use user <- result.try(decoded(config.user))
+  use database <- result.try(decoded(config.database))
+  use password <- result.map(case config.password {
+    Some(password) -> decoded(password) |> result.map(Some)
+    None -> Ok(None)
+  })
+  pog.Config(..config, ssl:, user:, password:, database:)
+}
+
+fn before(text: String, mark: String) -> String {
+  case string.split_once(text, mark) {
+    Ok(#(head, _)) -> head
+    Error(Nil) -> text
+  }
 }
 
 fn tls(query: Option(String)) -> Result(pog.Ssl, PoolError) {
@@ -82,16 +90,68 @@ fn tls(query: Option(String)) -> Result(pog.Ssl, PoolError) {
     uri.parse_query(option.unwrap(query, ""))
     |> result.replace_error(InvalidDatabaseUrl),
   )
-  case list.key_find(parameters, "sslmode") {
-    Error(Nil) | Ok("disable") | Ok("allow") -> Ok(pog.SslDisabled)
-    Ok("prefer") | Ok("require") -> Ok(pog.SslUnverified)
-    Ok("verify-ca") | Ok("verify-full") -> Ok(pog.SslVerified)
-    Ok(_) -> Error(InvalidDatabaseUrl)
+  // libpq takes the last of two modes: refuse rather than pick one.
+  case list.unique(list.key_filter(parameters, "sslmode")) {
+    [] ->
+      without_tls(parameters, fn(name) {
+        string.starts_with(string.lowercase(name), "ssl")
+      })
+    [mode] ->
+      case mode {
+        "disable" | "allow" ->
+          without_tls(parameters, fn(name) {
+            string.lowercase(name) == "sslmode" && name != "sslmode"
+          })
+        "prefer" | "require" -> unverified(parameters)
+        "verify-ca" | "verify-full" -> Ok(pog.SslVerified)
+        _ -> Error(InvalidDatabaseUrl)
+      }
+    _ -> Error(InvalidDatabaseUrl)
   }
 }
 
-fn decoded(part: String) -> String {
-  uri.percent_decode(part) |> result.unwrap(part)
+/// With a root certificate libpq, which `migrate.sh` uses, verifies the
+/// server in these modes too. The hub does not read the file.
+fn unverified(
+  parameters: List(#(String, String)),
+) -> Result(pog.Ssl, PoolError) {
+  let root =
+    list.any(parameters, fn(parameter) {
+      string.lowercase(parameter.0) == "sslrootcert"
+    })
+  case root {
+    True -> Error(InvalidDatabaseUrl)
+    False -> Ok(pog.SslUnverified)
+  }
+}
+
+/// A request for TLS that we do not read must not end in plain text.
+fn without_tls(
+  parameters: List(#(String, String)),
+  unread: fn(String) -> Bool,
+) -> Result(pog.Ssl, PoolError) {
+  let asks =
+    list.any(parameters, fn(parameter) {
+      let name = string.lowercase(parameter.0)
+      list.contains(["ssl", "requiressl", "channel_binding"], name)
+      || unread(parameter.0)
+    })
+  case asks {
+    True -> Error(InvalidDatabaseUrl)
+    False -> Ok(pog.SslDisabled)
+  }
+}
+
+fn decoded(part: String) -> Result(String, PoolError) {
+  // `percent_decode` keeps a `%` cut short at the end as it is written.
+  let whole =
+    string.split(part, "%")
+    |> list.drop(1)
+    |> list.all(fn(rest) { string.length(rest) >= 2 })
+  case whole, uri.percent_decode(part) {
+    True, Ok(text) -> Ok(text)
+    _, _ -> Error(InvalidDatabaseUrl)
+  }
 }
 
 /// The driver refuses a caller of a pool without connections only at the third

@@ -1,6 +1,7 @@
 import ffi
 import gleam/erlang/process
 import gleam/int
+import gleam/list
 import gleam/option.{Some}
 import gleam/result
 import gleeunit
@@ -106,4 +107,50 @@ pub fn a_fail_fast_pool_without_a_database_refuses_soon_test() -> Nil {
     assert waited < 1500
   })
   process.send_exit(pool.pid)
+}
+
+fn invalid(url: String) -> Nil {
+  assert storage.pool(process.new_name("address"), url, 1)
+    == Error(storage.InvalidDatabaseUrl)
+}
+
+pub fn an_ipv6_host_is_accepted_test() -> Nil {
+  assert address("postgres://a:b@[::1]:5432/c").host == "::1"
+  let config = address("postgres://a:b@[fd00::5]/c?sslmode=require#x")
+  assert config.host == "fd00::5"
+  assert config.ssl == pog.SslUnverified
+}
+
+pub fn a_request_for_tls_never_connects_without_it_test() -> Nil {
+  [
+    "ssl=true", "SSLMODE=require", "sslrootcert=x", "requiressl=1",
+    "channel_binding=require", "sslmode=disable&SSL=true",
+    "sslmode=allow&requireSSL=1", "sslmode=disable&SSLMODE=require",
+  ]
+  |> list.each(fn(query) { invalid("postgres://a:b@db/c?" <> query) })
+  // libpq verifies the certificate then, and the hub would not.
+  invalid("postgres://a:b@db/c?sslmode=require&sslrootcert=x")
+  invalid("postgres://a:b@db/c?sslmode=prefer&SSLRootCert=x")
+  assert address("postgres://a:b@db/c?sslmode=verify-full&sslrootcert=x").ssl
+    == pog.SslVerified
+}
+
+pub fn two_different_tls_modes_are_refused_test() -> Nil {
+  invalid("postgres://a:b@db/c?sslmode=disable&sslmode=require")
+  invalid("postgres://a:b@db/c?sslmode=require&sslmode=disable")
+  assert address("postgres://a:b@db/c?sslmode=require&sslmode=require").ssl
+    == pog.SslUnverified
+}
+
+pub fn an_invalid_escape_in_the_login_is_refused_test() -> Nil {
+  invalid("postgres://a%zz:b@db/c")
+  invalid("postgres://a:b%2@db/c")
+  invalid("postgres://a:b@db/c%ff")
+}
+
+pub fn a_plus_in_the_login_stays_a_plus_test() -> Nil {
+  let config = address("postgres://a+b:c+d@db/e+f")
+  assert config.user == "a+b"
+  assert config.password == Some("c+d")
+  assert config.database == "e+f"
 }
