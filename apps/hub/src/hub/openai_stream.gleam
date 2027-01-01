@@ -1,7 +1,7 @@
 //// The answer to a taken message as a stream of chunks. Mist
 //// writes them as they are, so that a comment can keep a quiet stream open.
 
-import gleam/erlang/process.{type Subject}
+import gleam/erlang/process.{type Pid, type Subject}
 import gleam/http/request.{type Request}
 import gleam/http/response.{type Response}
 import gleam/list
@@ -31,6 +31,8 @@ type Look {
   Look
 }
 
+/// Returns when the stream has ended, so that the request counts as open until
+/// its last chunk and a hub that stops waits for it.
 pub fn open(
   request: Request(mist.Connection),
   context: Context,
@@ -42,15 +44,31 @@ pub fn open(
     |> response.set_header("cache-control", "no-store")
     |> response.set_header("x-accel-buffering", "no")
     |> response.set_header(openai_taken.conversation_header, taken.conversation)
-  mist.chunked(
-    request,
-    head,
-    fn(subject) {
-      process.send(subject, Look)
-      Stream(subject:, progress: watch.start, opened: False, quiet: 0)
-    },
-    fn(state, _, connection) { look(context, taken, state, connection) },
-  )
+  let begun = process.new_subject()
+  let response =
+    mist.chunked(
+      request,
+      head,
+      fn(subject) {
+        process.send(begun, process.self())
+        process.send(subject, Look)
+        Stream(subject:, progress: watch.start, opened: False, quiet: 0)
+      },
+      fn(state, _, connection) { look(context, taken, state, connection) },
+    )
+  // Without a word it did not start, and the response says so.
+  case process.receive(begun, 1000) {
+    Ok(stream) -> wait_for_end(stream)
+    Error(Nil) -> Nil
+  }
+  response
+}
+
+fn wait_for_end(stream: Pid) -> Nil {
+  let monitor = process.monitor(stream)
+  process.new_selector()
+  |> process.select_specific_monitor(monitor, fn(_) { Nil })
+  |> process.selector_receive_forever
 }
 
 fn look(

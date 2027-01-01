@@ -6,22 +6,28 @@ import gleam/http/response.{type Response as HttpResponse}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import hub/context.{type Context}
+import hub/drain
 import hub/openai_api
 import hub/public_api.{AboutCaller, Answer, ForPrograms, Stream, WithoutSession}
 import hub/route_path
 import mist
 
 /// The handler of the server: a streaming route and the OpenAI API go to Mist,
-/// every other request to `wisp_handler`.
+/// every other request to `wisp_handler`. A stop waits for all but the streaming
+/// routes: their readers go on at another hub from the last event that they got.
 pub fn mist_handler(
   wisp_handler: fn(HttpRequest(mist.Connection)) ->
     HttpResponse(mist.ResponseData),
   context: Context,
+  open: drain.Open,
 ) -> fn(HttpRequest(mist.Connection)) -> HttpResponse(mist.ResponseData) {
   fn(request) {
     case stream(http_request.path_segments(request)) {
       Some(#(run, values)) -> run(request, context, values)
-      None -> openai_api.serve(request, context, wisp_handler)
+      None -> {
+        use <- drain.counted(open)
+        openai_api.serve(request, context, wisp_handler)
+      }
     }
   }
 }
