@@ -155,7 +155,17 @@ pub fn run(
   }
   case completion {
     Error(model_chain.Stopped(response)) -> response
-    Error(model_chain.Cooling) -> reply.problem("models_cooling", 409)
+    Error(model_chain.Cooling(wait_ms)) -> {
+      let primary = failures()
+      case primary.refused, primary.asked_ms {
+        // A send failed and no wait was named: the chain has parked the turn
+        // only until a route is warm, an outage may last longer.
+        [_, ..], None ->
+          model_park.outage(context.database, grant.turn_id, wait_ms)
+          |> slept(ended)
+        _, _ -> reply.problem("models_cooling", 409)
+      }
+    }
     Error(model_chain.Exhausted) ->
       ended(reply.problem("models_exhausted", 409))
     Error(model_chain.NoRoute) -> ended(reply.problem("no_model_route", 409))
@@ -254,6 +264,14 @@ fn asleep(
       Outage -> model_park.outage(context.database, grant.turn_id, at_least)
     }
   }
+  slept(parked, ended)
+}
+
+/// The answer of a turn that now sleeps, or why it does not.
+fn slept(
+  parked: Result(Int, model_park.Awake),
+  ended: fn(Response) -> Response,
+) -> Response {
   case parked {
     Ok(wait_ms) -> {
       wisp.log_warning(

@@ -2,9 +2,14 @@
 //// sleeps and asks again, longer each time.
 
 import gleam/erlang/process.{type Subject}
+import gleam/float
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/time/duration
+import gleam/time/timestamp
 import hub/context.{type Context}
+import hub/model_chain_support as chain
+import hub/model_setting
 import hub/support.{type Turn}
 import model_routes
 import models
@@ -93,6 +98,72 @@ pub fn a_busy_or_broken_provider_puts_the_turn_to_sleep_test() -> Nil {
   end(down, session, turn)
 }
 
+/// How long the turn still sleeps, in whole seconds.
+fn sleeps(database: pog.Connection, turn: Turn) -> Int {
+  let assert Ok(Some(until)) = model_routes.parked(database, turn.id)
+  let assert Ok(until) = timestamp.parse_rfc3339(until)
+  timestamp.difference(timestamp.system_time(), until)
+  |> duration.to_seconds
+  |> float.round
+}
+
+/// Asks, sleeps and wakes with every route warm again, once for each length.
+fn sleeps_for(
+  database: pog.Connection,
+  turn: Turn,
+  routes: List(String),
+  lengths: List(Int),
+  asked: fn() -> #(Int, String),
+) -> Nil {
+  use length <- list.each(lengths)
+  assert asked() == cooling
+  let slept = sleeps(database, turn)
+  assert slept >= length - 5 && slept <= length + 1
+  wake(database, turn)
+  list.each(routes, expire_cooldowns(database, _))
+}
+
+/// As if the cooldowns of a route and of its credential had run out.
+fn expire_cooldowns(database: pog.Connection, name: String) -> Nil {
+  let assert Ok(_) =
+    pog.query(
+      "update models.cooldown set until_at = clock_timestamp()
+       where quota in ('route:' || $1, 'quota:' || $1)",
+    )
+    |> pog.parameter(pog.text(name))
+    |> pog.execute(database)
+  Nil
+}
+
+const without_backup = [
+  #(models.NotConnected, [30, 120, 600]),
+  #(models.Refused(429, models.NotAsked), [30, 120, 600]),
+  #(models.Refused(503, models.NotAsked), [30, 120, 600]),
+]
+
+pub fn every_sleep_of_an_outage_is_longer_test() -> Nil {
+  use database <- support.with_database
+  use #(failure, lengths) <- list.each(without_backup)
+  let down = failing(database, process.new_subject(), failure)
+  let session = support.fresh("longer")
+  let turn = support.claimed(down, session)
+  sleeps_for(database, turn, [down.model], lengths, fn() { ask(down, turn) })
+  end(down, session, turn)
+}
+
+/// A lost send may still be answered: the sleep ends after it is given up.
+pub fn a_lost_send_is_given_up_before_the_turn_wakes_test() -> Nil {
+  use database <- support.with_database
+  let down = failing(database, process.new_subject(), models.Lost("connection"))
+  let assert Ok(retry) = models.retry_policy(3, 1, 300_000, 620_000)
+  let down = context.Context(..down, retry:)
+  let session = support.fresh("lost")
+  let turn = support.claimed(down, session)
+  assert ask(down, turn) == cooling
+  assert sleeps(database, turn) * 1000 >= model_routes.abandoned_after_ms(retry)
+  end(down, session, turn)
+}
+
 pub fn an_outage_that_does_not_end_fails_the_turn_test() -> Nil {
   use database <- support.with_database
   let down = failing(database, process.new_subject(), models.NotConnected)
@@ -120,4 +191,33 @@ pub fn no_sleep_for_what_a_wait_does_not_mend_test() -> Nil {
   assert ask(down, turn) != cooling
   assert model_routes.parked(database, turn.id) == Ok(None)
   end(down, session, turn)
+}
+
+pub fn every_sleep_of_an_outage_with_a_backup_is_longer_test() -> Nil {
+  use database <- support.with_database
+  // A refusal cools a route for a minute, which is the least such a turn sleeps.
+  use #(failure, lengths) <- list.each([
+    #(models.NotConnected, [30, 120, 600]),
+    #(models.Refused(429, models.NotAsked), [60, 120, 600]),
+    #(models.Refused(503, models.NotAsked), [60, 120, 600]),
+  ])
+  use world <- chain.world(database, [
+    #("a", chain.Unreachable),
+    #("b", chain.Unreachable),
+  ])
+  let down = failing(database, world.sends, failure)
+  let assert Some(provider) = down.provider
+  let context =
+    context.Context(
+      ..world.context,
+      provider: Some(provider),
+      additional_models: list.map(world.context.additional_models, fn(model) {
+        model_setting.Model(..model, provider:)
+      }),
+    )
+  let world = chain.World(..world, context:)
+  sleeps_for(database, world.turn, world.names, lengths, fn() {
+    chain.ask(world, "model-1")
+  })
+  end(context, world.session, world.turn)
 }
