@@ -23,7 +23,7 @@ import wisp
 const queue = "directory_settle"
 
 /// The queue pauses five minutes at most between them, so these last three days.
-/// Nothing else would end the access of those who are left.
+/// A long outage does not end the job.
 const attempts = 1000
 
 const lease_seconds = 300
