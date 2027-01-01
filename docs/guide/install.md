@@ -19,7 +19,11 @@ You need Docker 28 with Compose, on Linux 6.2 or newer.
 
 Open <http://127.0.0.1:4000/app/> and sign in with `KUMONREN_TOKEN` of `deploy/compose/.env`. The hub listens on this computer only.
 
-Without a model of your own this is a demo that compares two reports and has no memory. Put a [model](operator.md#models) into `deploy/compose/.env` and run `up.sh` again: it is then your personal agent.
+Without a model of your own this is a demo that compares two reports and has no memory. Put a [model](operator.md#models) into `deploy/compose/.env` and run it again: it is then your personal agent.
+
+```sh
+./deploy/compose/up.sh
+```
 
 ## Object storage
 
@@ -40,6 +44,8 @@ Keep `.env` with the volumes. `hub` now forwards HTTP and gateway TLS to both me
 PostgreSQL waits for replay on `postgres-standby`. Losing it blocks commits: restore replication, never turn off the wait. To replace a failed primary, with the standby healthy, Docker available and both volumes accessible, stop other Compose operations and run `sh ha-failover.sh` (needs jq). It stops traffic, fences and retires the old data directory, promotes the standby, swaps volume roles in `.env` and rebuilds the follower before restarting service. Allow disk space for the retired copy. If interrupted, keep traffic stopped and inspect both volumes before continuing. Never boot a retired primary. This protects neither the host nor shared storage. See [backup and restore](../BACKUP.md) for recovery beyond a standby.
 
 Check [upgrade and rollback restrictions](operator.md#upgrade) first. `DATABASE_URL` must support persistent sessions or the hub needs `DATABASE_DIRECT_URL` to the same primary for election, notifications and Oban. In Helm add it to the release Secret.
+
+In the address write `#`, `%`, `@`, `:`, `/` or `?` of a login as `%` and two hex digits. The hub uses TLS with `?sslmode=require`, `verify-ca` or `verify-full` (the verify modes trust the system authorities; `prefer` means `require`) and none when `sslmode` is unset, `disable` or `allow`; other requests for TLS are refused.
 
 ## In Kubernetes
 
@@ -135,7 +141,7 @@ mcp:
 EOF
 ```
 
-Install the [admission policy](../../deploy/dev.example.yaml) of the sandboxes first, then the chart, then check the policy. For gVisor or Kata set `launcher.sandbox.runtimeClassName`:
+Install the sandbox [admission policy](../../deploy/dev.example.yaml), the chart, then check. Exec, deletion, changes: sandboxes only; reapply each upgrade. For gVisor or Kata set `launcher.sandbox.runtimeClassName`:
 
 ```sh run=kubernetes
 helm template kumonren deploy/admission --namespace "$NAMESPACE" \
@@ -152,7 +158,7 @@ helm upgrade --install kumonren deploy/helm/kumonren --namespace "$NAMESPACE" -f
 deploy/admission/check.sh "$(kubectl config current-context)" "$NAMESPACE" kumonren
 ```
 
-For upgrades without downtime use [several replicas](replicas.md).
+No-downtime upgrades: [several replicas](replicas.md).
 
 In a second terminal:
 
