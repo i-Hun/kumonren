@@ -12,7 +12,9 @@ where t.board_id like 'person/%' and t.assignee = 'agent'
     or coalesce(c.owner_answer, '') = 'sent_back'))
   and not exists (select 1 from tasks.plan_card p where p.task_id = t.task_id and p.held)
   and (
-  (t.status = 'ready' and coalesce(t.card_model, b.model, t.chat_model) is not null)
+  -- An erased card has no work left.
+  (t.status = 'ready' and not (t.title = '[erased]' and t.body = '')
+    and coalesce(t.card_model, b.model, t.chat_model) is not null)
   or (t.status = 'running' and not c.opened and c.worker_id = 'agent/' || substr(t.board_id, 8))
 )
 -- A card waits until its time.
