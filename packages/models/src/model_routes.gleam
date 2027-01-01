@@ -154,7 +154,7 @@ fn last(
 }
 
 /// A repeat of a refused send finds its mark and goes on to the next id, as for
-/// a reservation returned before its send. Its money stays counted.
+/// a reservation whose money was returned.
 pub fn passing_refused(meter: ports.Meter, db: pog.Connection) -> ports.Meter {
   ports.Meter(..meter, mark_sent: fn(id, in_time) {
     case postgres.is_refused(db, id) {

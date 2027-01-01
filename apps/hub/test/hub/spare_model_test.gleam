@@ -332,8 +332,9 @@ pub fn one_tool_then_the_spare_answers_and_the_same_turn_replays_test() -> Nil {
   assert paid.actual_model == Some("local")
   assert paid.cost_micro == Some(340)
   let assert Ok([#(_, cost)]) = context.turn_costs([turn.id])
-  assert paid.held_micro > 0
-  assert paid.held_micro == cost.held_micro
+  // The three refusals cost nothing.
+  assert paid.held_micro == 0
+  assert cost.held_micro == 0
   let assert #(200, _) =
     send("finish", "finish", [
       #("answer", json.string("{\"text\":\"done\"}")),

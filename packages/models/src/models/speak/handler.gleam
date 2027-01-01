@@ -11,6 +11,7 @@ import gleam/result
 import gleam/string
 import models/domain
 import models/ports
+import models/refund
 
 /// Characters of a text, the limit of the interface of OpenAI.
 pub const text_limit = 4096
@@ -51,7 +52,7 @@ pub type Refusal {
   InvalidText
   /// Nothing was sent.
   Unpaid(ports.MeterError)
-  /// It may have been paid; the price stays counted.
+  /// The price stays counted, unless the code proves that nothing was billed.
   NoSound(code: String)
 }
 
@@ -88,6 +89,7 @@ pub fn handle(
   use sound <- result.try(
     speaker.send(text)
     |> result.map_error(fn(interrupted) {
+      refund.after(meter, request_id, interrupted.failure)
       NoSound(domain.failure_code(interrupted.failure))
     }),
   )

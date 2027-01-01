@@ -5,10 +5,7 @@
 import ffi
 import gleam/bit_array
 import gleam/bool
-import gleam/dict
-import gleam/dynamic/decode
 import gleam/http/request.{type Request}
-import gleam/int
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -21,10 +18,6 @@ import models/domain
 import models/input
 import models/outbound
 import models/ports
-
-/// The longest sleep the BEAM accepts is `2^32 - 1` ms, so a larger number of
-/// seconds cannot be waited for and its `Retry-After` is unreadable.
-const max_retry_after_seconds = 4_294_967
 
 /// Time on top of the timeout of the client before the call is given up.
 pub const grace_ms = outbound.grace_ms
@@ -232,81 +225,23 @@ fn show(watcher: Watcher, text: String) -> Watcher {
   }
 }
 
-/// A whole number of seconds of `Retry-After` that fits the timer of the BEAM.
-/// Anything else the provider put there, a date or a huge value included, is
-/// unreadable and stops the series.
-fn retry_after(headers: List(#(String, String))) -> domain.Wait {
-  case list.find(headers, fn(header) { header.0 == "retry-after" }) {
-    Error(Nil) -> domain.NotAsked
-    Ok(#(_, value)) ->
-      case int.parse(string.trim(value)) {
-        Ok(seconds) if seconds >= 0 && seconds <= max_retry_after_seconds ->
-          domain.AskedMs(seconds * 1000)
-        _ -> domain.Unreadable
-      }
-  }
-}
-
-/// Accept only an empty body or a lone OpenAI error with scalar details.
-/// Decoding the keys also handles JSON escapes. Unknown fields, nested output,
-/// incomplete JSON and streams are not evidence that nothing was bought.
-fn refusal(body: String) -> Bool {
-  case body {
-    "" -> True
-    _ -> {
-      let details = decode.dict(decode.string, decode.optional(decode.string))
-      case json.parse(body, decode.dict(decode.string, details)) {
-        Error(_) -> False
-        Ok(fields) ->
-          case dict.to_list(fields) {
-            [#("error", error)] ->
-              case dict.get(error, "message") {
-                Ok(Some(message)) if message != "" ->
-                  list.all(dict.keys(error), fn(key) {
-                    list.contains(["message", "type", "code", "param"], key)
-                  })
-                _ -> False
-              }
-            _ -> False
-          }
-      }
-    }
-  }
-}
-
-/// Neither the body nor a header of a refusal leaves this module: a header is
-/// read only as `Retry-After`.
+/// Neither the body nor a header of a refusal leaves this module and
+/// `outbound`.
 fn read(response: ffi.HttpReply) -> Result(Reply, ports.Interrupted) {
-  let #(status, headers, bytes) = response
+  let #(status, _, bytes) = response
   use <- bool.guard(
     when: bit_array.byte_size(bytes) > reply.byte_limit,
     return: lost(domain.Lost("reply_too_large")),
   )
-  use <- bool.lazy_guard(status != 200, fn() {
-    use <- bool.lazy_guard(
-      status == 400 || status == 413 || status == 422,
-      fn() {
-        case reply.context_refusal(bytes) {
-          True -> lost(domain.ContextOverflow)
-          False -> lost(domain.Refused(status:, wait: retry_after(headers)))
-        }
-      },
-    )
-    // A gateway that gave up says so whatever its body holds; the request is
-    // counted as paid either way.
-    use <- bool.lazy_guard(list.contains([408, 502, 504], status), fn() {
-      lost(domain.Refused(status:, wait: retry_after(headers)))
-    })
-    // A gateway may wrap a partial or billable reply in an error status. Any
-    // other body than a lone refusal proves nothing, but the status and the
-    // wait of the page of a proxy still hold.
-    case bit_array.to_string(bytes) |> result.map(refusal) {
-      Ok(True) -> lost(domain.Refused(status:, wait: retry_after(headers)))
-      Ok(False) | Error(Nil) ->
-        lost(domain.Unproven(status:, wait: retry_after(headers)))
-    }
-  })
-  reply.parse(bytes) |> result.map_error(ports.Interrupted)
+  case status {
+    200 -> reply.parse(bytes) |> result.map_error(ports.Interrupted)
+    400 | 413 | 422 ->
+      case reply.context_refusal(bytes) {
+        True -> lost(domain.ContextOverflow)
+        False -> lost(outbound.refusal(response))
+      }
+    _ -> lost(outbound.refusal(response))
+  }
 }
 
 fn lost(failure: domain.Failure) -> Result(a, ports.Interrupted) {

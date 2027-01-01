@@ -1,8 +1,8 @@
 //// Slice: reserve a paid model request, send it and settle it once. A
 //// temporary refusal of the provider may be followed by another send under the
-//// next request id; every interrupted attempt keeps its maximum counted. The
-//// answer of each attempt is stored before it is settled, so a replay repeats
-//// the charge, never the call. An unsettled send too old to be in flight with
+//// next request id. An interrupted attempt keeps its maximum counted, unless the
+//// failure proves that nothing was billed. The answer of each attempt is stored
+//// before it is settled, so a replay repeats the charge, never the call. An unsettled send too old to be in flight with
 //// no saved answer was abandoned: the next id takes its place.
 
 import gleam/bool
@@ -16,6 +16,7 @@ import models/complete/series.{type Command, Command}
 import models/domain
 import models/input
 import models/ports
+import models/refund
 
 /// A paid answer. `save_failure` says that it could not be kept for a replay.
 pub type Completion {
@@ -59,7 +60,8 @@ pub type Refusal {
   /// The answers store could not be read; `detail` says why. This call sent
   /// nothing.
   AnswersUnavailable(detail: String)
-  /// No complete answer came. The reservation keeps its full maximum.
+  /// No complete answer came. The reservation keeps its full maximum, unless the
+  /// code proves that nothing was billed.
   /// `retries` are the interrupted attempts that were sent again before this
   /// one.
   OutcomeUnknown(code: String, retries: List(String))
@@ -290,6 +292,7 @@ fn attempt(
       }
     }
     Error(ports.Interrupted(failure: failure)) -> {
+      refund.after(meter, request_id, failure)
       let code = domain.failure_code(failure)
       let elapsed_ms = timer.now_ms() - started_ms
       let unknown = Error(OutcomeUnknown(code: code, retries: retries))

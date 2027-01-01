@@ -136,7 +136,7 @@ hub limit team TEAM 20000000 month   # or `day`
 hub limits
 ```
 
-`hub spend` counts unknown outcomes at their maximum. Once the provider confirms the cost, run `hub settle REQUEST_ID MODEL INPUT_TOKENS OUTPUT_TOKENS COST_MICRO`.
+`hub spend` counts unknown outcomes at their maximum, surely unbilled ones not. Once confirmed, run `hub settle REQUEST_ID MODEL INPUT_TOKENS OUTPUT_TOKENS COST_MICRO`.
 
 ## Backup
 

@@ -47,15 +47,15 @@ fn send(
       #("n", json.int(1)),
     ])
     |> json.to_string
-  use #(status, _, answer) <- result.try(outbound.send(
+  use reply <- result.try(outbound.send(
     request,
     content_type: "application/json",
     body: bit_array.from_string(body),
     timeout_ms:,
   ))
-  case status {
-    200 -> image(answer)
-    _ -> Error(domain.Refused(status:, wait: domain.NotAsked))
+  case reply {
+    #(200, _, answer) -> image(answer)
+    _ -> Error(outbound.refusal(reply))
   }
 }
 

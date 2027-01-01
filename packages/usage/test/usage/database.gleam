@@ -198,6 +198,13 @@ pub fn release(
   usage.release(store, request_id:)
 }
 
+pub fn refund(
+  store: usage.Store,
+  request_id: String,
+) -> Result(usage.Outcome, usage.Refusal) {
+  usage.refund(store, request_id:, code: "http_401")
+}
+
 pub fn budget(
   database: pog.Connection,
   account: String,

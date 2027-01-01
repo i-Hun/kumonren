@@ -30,7 +30,7 @@ pub type Refusal {
   TryAgain
   /// Nothing was sent: the turn may not spend, or a defect.
   NotPaid(detail: String)
-  /// It may have been paid; the price stays counted.
+  /// The price stays counted, unless the code proves that nothing was billed.
   NoAnswer(code: String)
 }
 

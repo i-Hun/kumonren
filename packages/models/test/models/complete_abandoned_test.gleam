@@ -60,6 +60,7 @@ fn meter(inbox: Subject(String), sent: List(#(String, Int))) -> ports.Meter {
       process.send(inbox, "settle " <> id)
       Ok(Nil)
     },
+    refund: fn(_, _) { Nil },
     sent_age_ms: fn(id) {
       case list.key_find(sent, id) {
         Ok(age) -> Ok(age)
