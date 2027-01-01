@@ -92,6 +92,7 @@ pub fn a_restored_store_answers_and_posts_in_no_shared_channel_test() -> Nil {
   let assert Ok(done) = mattermost.restored(database, overlap_ms: 1000)
   assert done.rooms >= 1
   assert done.destinations >= 1
+  assert done.cards >= 1
   let assert Ok(known) = rooms.list(database)
   let assert Ok(closed) = list.find(known, fn(one) { one.id == room })
   assert !closed.allowed && closed.team == None && !closed.approval
