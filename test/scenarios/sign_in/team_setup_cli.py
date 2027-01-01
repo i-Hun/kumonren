@@ -321,7 +321,8 @@ class TeamSetup(unittest.TestCase):
         self.assertEqual(environment["KUMONREN_TEAM_SETUP"], "chat")
         self.assertNotIn("KUMONREN_MODEL_SETUP", environment)
         self.assertEqual(services["postgres"]["image"],
-                         "registry.example.test/mirror/docker.io/library/postgres:18-alpine")
+                         "registry.example.test/mirror/docker.io/library/"
+                         "postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5")
         self.assertTrue(any(volume["source"] == str(self.output / "ca.pem")
                             for volume in services["team-config"]["volumes"]))
 

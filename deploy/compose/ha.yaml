@@ -8,7 +8,7 @@ x-member: &member
 services:
   # Keep both names (and the certificate) used by the engine and agentgateway.
   hub: !override
-    image: haproxy:3.2-alpine
+    image: haproxy:3.2-alpine@sha256:8599e41b8a250dbec0e12c70f3a824cd3e447354aacc0083c27cfbec8cd0bcf5
     volumes:
       - ./ha/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
     ports:
@@ -42,7 +42,7 @@ services:
       - ./ha/init.sh:/docker-entrypoint-initdb.d/synchronous.sh:ro
 
   postgres-standby:
-    image: postgres:18-alpine
+    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
     entrypoint: [sh, /ha/standby.sh]
     environment:
       PGPASSWORD: ${POSTGRES_PASSWORD:?run up.sh}
