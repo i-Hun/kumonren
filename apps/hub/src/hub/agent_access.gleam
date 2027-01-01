@@ -22,14 +22,39 @@ pub fn read(
   team: Option(String),
   address: Address,
 ) -> Result(skill_hub.Skill, Stop) {
+  let wanted = #(address.scope, address.name)
+  use found <- result.try(read_all(context, person, team, [wanted]))
+  working_scope.one(found, wanted) |> result.map_error(Skill)
+}
+
+/// `read` for many agents, given as scope and name, with a fixed number of
+/// queries. Take each answer out with `working_scope.one`.
+pub fn read_all(
+  context: Context,
+  person: String,
+  team: Option(String),
+  wanted: List(#(String, String)),
+) -> Result(working_scope.Agents, Stop) {
   use scopes <- result.try(skills.scopes(context, person, rights.Use))
-  working_scope.agent(
+  working_scope.agents(
     skills.store(context),
     rights.SessionRight(person, team, scopes),
-    address.scope,
-    address.name,
+    wanted,
   )
   |> result.map_error(Skill)
+}
+
+/// The agent in the version in use and its description, `None` when the check
+/// refuses its text.
+pub fn text_of(
+  found: working_scope.Agents,
+  wanted: #(String, String),
+) -> Result(Option(#(skill_hub.Agent, String)), Stop) {
+  use skill <- result.map(
+    working_scope.one(found, wanted) |> result.map_error(Skill),
+  )
+  skill_hub.agent(skill.files)
+  |> option.map(fn(agent) { #(agent, skill.description) })
 }
 
 pub type Card {

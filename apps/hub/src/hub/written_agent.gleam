@@ -144,20 +144,23 @@ pub fn published(
   agent: Address,
 ) -> Result(skill_hub.Skill, Stop) {
   agent_access.read(context, owner, team, agent)
-  |> result.map_error(fn(stop) {
-    case stop {
-      Skill(refusal) -> skill_refused(refusal)
-      skills.MergeChanged -> broken("curator merge eligibility changed")
-      Rights(rights.NotFound) | Rights(rights.Denied) -> NotThere
-      Rights(rights.TryAgain) -> Unknown
-      Rights(rights.Invalid(_))
-      | Rights(rights.TeamExists)
-      | Rights(rights.RoleChanged)
-      | Rights(rights.LastAdministrator)
-      | Rights(rights.AdministratorExists)
-      | Rights(rights.Failed(_)) -> broken(string.inspect(stop))
-    }
-  })
+  |> result.map_error(unpublished)
+}
+
+/// Why a publication could not be read.
+pub fn unpublished(stop: skills.Stop) -> Stop {
+  case stop {
+    Skill(refusal) -> skill_refused(refusal)
+    skills.MergeChanged -> broken("curator merge eligibility changed")
+    Rights(rights.NotFound) | Rights(rights.Denied) -> NotThere
+    Rights(rights.TryAgain) -> Unknown
+    Rights(rights.Invalid(_))
+    | Rights(rights.TeamExists)
+    | Rights(rights.RoleChanged)
+    | Rights(rights.LastAdministrator)
+    | Rights(rights.AdministratorExists)
+    | Rights(rights.Failed(_)) -> broken(string.inspect(stop))
+  }
 }
 
 /// The written agent of a turn that an engine claimed, or nothing when the
@@ -295,20 +298,6 @@ pub fn executor_address(wanted: String, lead: String) -> Option(Address) {
     "" -> pinned_address(lead)
     _ -> parse_address(wanted)
   }
-}
-
-/// The version in use of the agent `scope/name`, when the person of the
-/// conversation may use it.
-pub fn usable(
-  context: Context,
-  right: SessionRight,
-  agent: Address,
-) -> Result(#(Agent, String), Stop) {
-  use found <- result.try(published(context, right.person, right.team, agent))
-  use text <- result.map(
-    skill_hub.agent(found.files) |> option.to_result(NotThere),
-  )
-  #(text, found.description)
 }
 
 fn load(
