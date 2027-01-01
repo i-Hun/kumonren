@@ -5,6 +5,7 @@
 import approval_rules.{type Rule}
 import browser
 import gleam/bool
+import gleam/dict
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
@@ -14,8 +15,9 @@ import hub/context.{type Context}
 import hub/policy_decision.{type Example, type Unknown, Example, Unread}
 import mcp_hub
 import mcp_preview
+import people
 import recent_calls
-import rights
+import rights_of_many
 
 /// The most examples of one preview that a request names.
 pub const limit = 200
@@ -165,23 +167,24 @@ pub fn examples(
   }
 }
 
-/// Who called what lately, each once.
+/// Who called what lately, each once. A conversation that nobody started here
+/// is the local user's.
 fn recent(context: Context) -> Result(List(#(Example, String)), Stop) {
   use found <- result.try(
     recent_calls.list(context.database)
     |> result.replace_error(Undecided(Unread)),
   )
-  use examples <- result.map(
-    list.try_map(found, fn(call) {
-      case context.conversations.right(call.session_id) {
-        Ok(right) ->
-          Ok(
-            Ok(#(Example(right.person, right.team, call.tool), call.session_id)),
-          )
-        Error(refusal) if refusal == rights.NotFound -> Ok(Error(Nil))
-        Error(_) -> Error(Undecided(Unread))
-      }
-    }),
+  use owners <- result.map(
+    rights_of_many.owners(
+      context.database,
+      sessions: list.map(found, fn(call) { call.session_id }) |> list.unique,
+      otherwise: people.local_user.id,
+    )
+    |> result.replace_error(Undecided(Unread)),
   )
-  result.values(examples) |> list.unique
+  list.filter_map(found, fn(call) {
+    use #(person, team) <- result.map(dict.get(owners, call.session_id))
+    #(Example(person, team, call.tool), call.session_id)
+  })
+  |> list.unique
 }

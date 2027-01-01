@@ -8,13 +8,14 @@ import gleam/dynamic/decode.{type Decoder}
 import gleam/int
 import gleam/json.{type Json}
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/string
 import gleam/time/duration
 import gleam/time/timestamp
+import hub/access
 import hub/api_caller.{type Caller}
 import hub/context.{type Context}
-import hub/conversation_api.{type Agent, type Operation, type Reach}
+import hub/conversation_api.{type Operation, type Reach}
 import hub/key_access
 import hub/mcp_endpoint/transcript
 import hub/reply
@@ -172,13 +173,22 @@ pub fn call(
   name: String,
   arguments: Dynamic,
 ) -> Result(Said, Refused) {
-  let converse = fn(reach, values, serve) {
+  let converse = fn(reach, reads, values, serve) {
     let agent = case caller {
       api_caller.Program(key:, ..) -> key_access.agent_of(key)
       api_caller.TokenHolder | api_caller.Browser(..) ->
         conversation_api.Personal
     }
-    key_access.converse(request, context, caller, agent, reach, serve, values)
+    key_access.converse(
+      request,
+      context,
+      caller,
+      agent,
+      reach,
+      reads,
+      serve,
+      values,
+    )
   }
   case name {
     "send" -> Ok(send(arguments, converse))
@@ -189,9 +199,13 @@ pub fn call(
   }
 }
 
-/// Serves an operation of a conversation as the caller may.
+/// Serves an operation of a conversation as the caller may. The second value says
+/// what the answer gives of the conversation, for the log of reads.
 type Converse =
-  fn(Reach, List(String), Operation) -> Response
+  fn(Reach, Option(List(String)), List(String), Operation) -> Response
+
+/// The messages and answers, as the address of the conversation itself gives them.
+const whole = Some([])
 
 fn send(arguments: Dynamic, converse: Converse) -> Said {
   let decoder = {
@@ -208,6 +222,7 @@ fn send(arguments: Dynamic, converse: Converse) -> Said {
   use #(conversation, text, request_id, model) <- given(arguments, decoder)
   converse(
     conversation_api.Opening,
+    None,
     [conversation],
     fn(_, context, person, agent, values) {
       use name <- only(values)
@@ -237,10 +252,12 @@ fn read(arguments: Dynamic, converse: Converse) -> Said {
   use conversation <- given(arguments, decoder)
   converse(
     conversation_api.InPlace,
+    whole,
     [conversation],
     fn(_, context, person, agent, values) {
       use name <- only(values)
-      use session_id <- conversation_api.found(context, person, agent, name)
+      let team = conversation_api.team(agent)
+      use session_id <- access.read_conversation(context, person, team, name)
       transcript.of(context, session_id, conversation)
     },
   )
@@ -256,16 +273,18 @@ fn wait(arguments: Dynamic, caller: Caller, converse: Converse) -> Said {
   use #(conversation, seconds) <- given(arguments, decoder)
   converse(
     conversation_api.InPlace,
+    whole,
     [conversation],
     fn(_, context, person, agent, values) {
       use name <- only(values)
-      use session_id <- conversation_api.found(context, person, agent, name)
+      let team = conversation_api.team(agent)
+      use session_id <- access.read_conversation(context, person, team, name)
       let seconds = int.clamp(seconds, 0, longest_wait)
       let until =
         timestamp.add(timestamp.system_time(), duration.seconds(seconds))
       transcript.until_at_rest(context, session_id, until)
       // A key or a right may have ended while this waited.
-      still_there(context, caller, person, agent, name, fn(session_id) {
+      still_there(context, caller, person, team, name, fn(session_id) {
         transcript.of(context, session_id, conversation)
       })
     },
@@ -277,12 +296,12 @@ fn still_there(
   context: Context,
   caller: Caller,
   person: Person,
-  agent: Agent,
+  team: Option(String),
   name: String,
   next: fn(String) -> Response,
 ) -> Response {
   case api_caller.still_admitted(context, caller) {
-    Ok(True) -> conversation_api.found(context, person, agent, name, next)
+    Ok(True) -> access.read_conversation(context, person, team, name, next)
     Ok(False) -> reply.problem("unauthorized", 401)
     Error(_) -> reply.problem("try_again", 503)
   }
@@ -297,6 +316,7 @@ fn stop(arguments: Dynamic, converse: Converse) -> Said {
   use #(conversation, turn_id) <- given(arguments, decoder)
   converse(
     conversation_api.InPlace,
+    None,
     [conversation, turn_id],
     conversation_api.stop_turn,
   )

@@ -74,7 +74,10 @@ pub fn the_file_follows_the_catalog_test() -> Nil {
   assert string.contains(read(), "\"host\":\"" <> moved <> ":80\"")
   assert !string.contains(read(), host)
   // An empty file would take the servers away from everybody.
-  let assert Error(_) = pass(mcp_hub.catalog(support.nowhere()))
+  let assert Error(_) = {
+    use nowhere <- support.nowhere
+    pass(mcp_hub.catalog(nowhere))
+  }
   assert string.contains(read(), moved)
   assert simplifile.is_file(settings.gateway_config <> ".next") == Ok(False)
   let assert Ok(Nil) =

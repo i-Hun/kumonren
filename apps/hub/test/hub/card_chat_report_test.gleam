@@ -113,10 +113,11 @@ pub fn a_chat_that_cannot_be_read_delays_the_report_test() -> Nil {
   due.pass(context)
   turns.finish(context, turns.take(context, title).0, "The figures match")
   let assert [bot] = context.chats
+  use nowhere <- support.nowhere
   let broken =
     Mattermost(
       ..bot,
-      store: mattermost.postgres(support.nowhere(), mattermost.on_mattermost),
+      store: mattermost.postgres(nowhere, mattermost.on_mattermost),
     )
   let broken = Context(..context, chats: [broken])
   // The first pass ends the card, the next one tells of it.

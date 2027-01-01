@@ -79,32 +79,33 @@ delete from questions.question where turn_id = any($1::text[]);
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type LapsedQuestionsRow {
-  LapsedQuestionsRow(text: String, fallback: String)
+  LapsedQuestionsRow(turn_id: String, text: String, fallback: String)
 }
 
-/// The questions for which this turn heard that nobody answered, oldest first.
+/// The questions for which these turns heard that nobody answered, oldest first.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub fn lapsed_questions(
   db: pog.Connection,
-  turn_id: String,
+  arg_1: List(String),
 ) -> Result(pog.Returned(LapsedQuestionsRow), pog.QueryError) {
   let decoder = {
-    use text <- decode.field(0, decode.string)
-    use fallback <- decode.field(1, decode.string)
-    decode.success(LapsedQuestionsRow(text:, fallback:))
+    use turn_id <- decode.field(0, decode.string)
+    use text <- decode.field(1, decode.string)
+    use fallback <- decode.field(2, decode.string)
+    decode.success(LapsedQuestionsRow(turn_id:, text:, fallback:))
   }
 
-  "-- The questions for which this turn heard that nobody answered, oldest first.
-select text, fallback
+  "-- The questions for which these turns heard that nobody answered, oldest first.
+select turn_id, text, fallback
 from questions.question
-where turn_id = $1 and lapsed_at is not null
+where turn_id = any($1::text[]) and lapsed_at is not null
 order by created_at, question_id;
 "
   |> pog.query
-  |> pog.parameter(pog.text(turn_id))
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

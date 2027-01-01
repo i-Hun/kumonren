@@ -3,12 +3,12 @@ import { useTeamProfiles } from '~/composables/useTeamProfiles'
 import type { Address, ConversationPage, ListedConversation } from '~/types/chat'
 import {
   branchConversation,
-  listConversations,
   pathOf,
   removeConversation,
   renameConversation,
   type BranchPoint,
 } from '~/utils/conversationApi'
+import { listConversations } from '~/utils/conversationReads'
 import { mergedFirstPage } from '~/utils/conversationGroups'
 import { mayRepeat, problemText, type Failure, type Outcome } from '~/utils/outcome'
 import { createOutbox } from '~/utils/outbox'
@@ -233,6 +233,15 @@ export const useConversationsStore = defineStore('conversations', () => {
     }
   }
 
+  /** It runs, or has an end or a question that the person has not read. */
+  function hasNews(address: Address): boolean {
+    return [...(entries.value ?? []), ...active.value].some(
+      (entry) =>
+        isSame(entry, address) &&
+        (entry.unread || entry.state === 'waiting' || entry.state === 'working'),
+    )
+  }
+
   async function branch(address: Address, point: BranchPoint): Promise<Outcome<{ name: string }>> {
     const now = listing
     const outbox = branches
@@ -295,6 +304,7 @@ export const useConversationsStore = defineStore('conversations', () => {
     refresh,
     more,
     seen,
+    hasNews,
     branch,
     rename,
     remove,

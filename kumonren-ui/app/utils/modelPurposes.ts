@@ -5,11 +5,15 @@ import { outcome } from './outcome'
 type Hub = Client<paths>
 export type ModelPurposes = components['responses']['ModelPurposes']['content']['application/json']
 
-export function readModelPurposes(api: Hub, team: string | null) {
+export function readModelPurposes(
+  api: Hub,
+  team: string | null,
+  headers: Record<string, string> = {},
+) {
   return outcome(
     team === null
-      ? api.GET('/api/v1/model-purposes')
-      : api.GET('/api/v1/teams/{team}/model-purposes', { params: { path: { team } } }),
+      ? api.GET('/api/v1/model-purposes', { headers })
+      : api.GET('/api/v1/teams/{team}/model-purposes', { params: { path: { team } }, headers }),
   )
 }
 

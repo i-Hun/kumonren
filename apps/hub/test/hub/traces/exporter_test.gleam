@@ -20,8 +20,6 @@ import hub/traces/exporter.{
 }
 import hub/traces/settings.{TextsLeftOut, TextsSent}
 import hub/traces/synthetic
-import pog
-import storage
 
 pub fn one_turn_gives_one_trace_test() -> Nil {
   use database <- support.with_database
@@ -190,17 +188,9 @@ pub fn an_unknown_price_holds_the_trace_for_five_minutes_test() -> Nil {
 }
 
 pub fn a_pass_without_a_database_ends_test() -> Nil {
-  let assert Ok(pool) =
-    storage.pool(
-      process.new_name("closed_port"),
-      "postgres://nobody:none@127.0.0.1:1/none",
-      1,
-    )
-  let assert Ok(started) = pog.start(pool)
-  let exporter =
-    ended_turns.exporter(started.data, TextsLeftOut, fn(_) { Ok(Nil) })
+  use nowhere <- support.nowhere
+  let exporter = ended_turns.exporter(nowhere, TextsLeftOut, fn(_) { Ok(Nil) })
   assert exporter.pass(exporter) == Pass([], exporter.DatabaseAway)
-  process.send_exit(started.pid)
 }
 
 /// For EUnit: a test that ends with `_test_` gives its own time limit, in

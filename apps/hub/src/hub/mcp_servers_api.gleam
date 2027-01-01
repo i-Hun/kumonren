@@ -55,7 +55,7 @@ pub fn index(
     use servers <- result.map(case context.mcp {
       None -> Ok([])
       Some(mcp) ->
-        mcp_hub.servers_of(mcp.catalog, mcp.keys, scope:)
+        mcp_hub.servers_of(mcp.catalog, mcp.keys, scopes: [scope])
         |> result.map_error(Refused)
     })
     reply.ok(

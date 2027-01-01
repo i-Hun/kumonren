@@ -424,11 +424,14 @@ pub fn states(context: Context, session_id: String) -> List(sessions.State) {
   })
 }
 
-/// A database that does not answer.
-pub fn nowhere() -> pog.Connection {
+/// A database that does not answer. Its pool stops at the end: one that keeps
+/// trying to connect slows the tests after it.
+pub fn nowhere(run: fn(pog.Connection) -> a) -> a {
   let name = process.new_name("closed_port")
   let url = "postgres://nobody:none@127.0.0.1:1/none"
   let assert Ok(pool) = storage.pool(name, url, 1)
   let assert Ok(started) = pog.start(pool)
-  started.data
+  let answer = run(started.data)
+  process.send_exit(started.pid)
+  answer
 }

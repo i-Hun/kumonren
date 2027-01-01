@@ -79,6 +79,43 @@ where server = $1
   |> pog.execute(db)
 }
 
+/// A row you get from running the `connected_people` query
+/// defined in `./src/mcp_hub/key_store/sql/connected_people.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type ConnectedPeopleRow {
+  ConnectedPeopleRow(person: String, server: String, url: String)
+}
+
+/// As `connected_servers.sql`, for each of these people.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn connected_people(
+  db: pog.Connection,
+  arg_1: List(String),
+) -> Result(pog.Returned(ConnectedPeopleRow), pog.QueryError) {
+  let decoder = {
+    use person <- decode.field(0, decode.string)
+    use server <- decode.field(1, decode.string)
+    use url <- decode.field(2, decode.string)
+    decode.success(ConnectedPeopleRow(person:, server:, url:))
+  }
+
+  "-- As `connected_servers.sql`, for each of these people.
+select person, server, url
+from mcp_hub.person_key
+where person = any($1::text[]);
+"
+  |> pog.query
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `connected_servers` query
 /// defined in `./src/mcp_hub/key_store/sql/connected_servers.sql`.
 ///

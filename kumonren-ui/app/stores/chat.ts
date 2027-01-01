@@ -79,11 +79,11 @@ export const useChatStore = defineStore('chat', () => {
   const settingProblem = computed(() => settingFailure.value && problemText(settingFailure.value))
   let readingSetting = 0
 
-  async function loadChatSetting(team: string | null) {
+  async function loadChatSetting(team: string | null, headers: Record<string, string> = {}) {
     const mine = ++readingSetting
     chatSetting.value = { team }
     settingFailure.value = undefined
-    const read = await readModelPurposes(useHub(), team)
+    const read = await readModelPurposes(useHub(), team, headers)
     if (mine !== readingSetting) return false
     if (!read.ok) {
       if (read.status !== 401) settingFailure.value = read
