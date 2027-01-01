@@ -3,6 +3,7 @@
 
 import delegation
 import gleam/bool
+import gleam/dict
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -36,17 +37,23 @@ pub fn ordinary(
   context: Context,
   found: List(task_personal.Candidate),
 ) -> List(task_personal.Candidate) {
-  list.filter(found, fn(card) {
-    use <- bool.guard(card.returned, True)
-    case session(context, card.task_id, fn(refusal) { refusal }) {
-      Ok(None) -> True
-      Ok(Some(_)) -> card.status == "running" && card.claim_no > split_origin
-      Error(refusal) -> {
-        wisp.log_warning("part card not read: " <> string.inspect(refusal))
-        False
-      }
+  let owned = fn(card: task_personal.Candidate) {
+    card.returned || card.status == "running" && card.claim_no > split_origin
+  }
+  let others =
+    list.filter(found, fn(card) { !owned(card) })
+    |> list.map(fn(card) { card.task_id })
+  use <- bool.guard(others == [], found)
+  case delegation.leads(context.database, others) {
+    Ok(parts) ->
+      list.filter(found, fn(card) {
+        owned(card) || !dict.has_key(parts, card.task_id)
+      })
+    Error(failure) -> {
+      wisp.log_warning("part cards not read: " <> string.inspect(failure))
+      list.filter(found, owned)
     }
-  })
+  }
 }
 
 /// The conversation of the executor, none for an ordinary card.

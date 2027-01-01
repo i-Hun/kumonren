@@ -7,7 +7,7 @@ import tasks/domain
 import tasks/failure
 import tasks/heartbeat/postgres
 
-/// The new lease counts from now. A lost attempt is refused, and its worker has
+/// Answers what is left of the lease, a new one counts from now. A lost attempt is refused, and its worker has
 /// to stop.
 pub fn handle(
   database: Connection,

@@ -337,7 +337,18 @@ returning r.task_id, r.claim_no, r.session_id, r.turn_id;
   |> pog.execute(db)
 }
 
-/// Only the very same still-running, bound attempt may bridge a hub outage.
+/// A row you get from running the `renew` query
+/// defined in `./src/tasks/personal/sql/renew.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type RenewRow {
+  RenewRow(task_id: String)
+}
+
+/// Only the very same still-running, bound attempt may bridge a hub outage. The
+/// lease is written again only when less than half of it is left.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -346,21 +357,34 @@ pub fn renew(
   db: pog.Connection,
   t_ask_id: String,
   t_claim_no: Int,
-  arg_3: String,
+  r_turn_id: String,
   arg_4: Int,
-) -> Result(pog.Returned(Nil), pog.QueryError) {
-  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+) -> Result(pog.Returned(RenewRow), pog.QueryError) {
+  let decoder = {
+    use task_id <- decode.field(0, decode.string)
+    decode.success(RenewRow(task_id:))
+  }
 
-  "-- Only the very same still-running, bound attempt may bridge a hub outage.
-update tasks.task t set lease_until = clock_timestamp() + $4::int * interval '1 second'
-from tasks.thread_run r where t.task_id = $1 and t.status = 'running'
-  and t.claim_no = $2 and t.assignee = 'agent' and t.board_id = 'person/' || r.starter
-  and r.task_id = t.task_id and r.claim_no = t.claim_no and r.turn_id = $3;
+  "-- Only the very same still-running, bound attempt may bridge a hub outage. The
+-- lease is written again only when less than half of it is left.
+with run as (
+  select t.task_id, t.lease_until
+  from tasks.task t join tasks.thread_run r
+    on r.task_id = t.task_id and r.claim_no = t.claim_no
+  where t.task_id = $1 and t.status = 'running'
+    and t.claim_no = $2 and t.assignee = 'agent' and t.board_id = 'person/' || r.starter
+    and r.turn_id = $3
+), renewed as (
+  update tasks.task t set lease_until = clock_timestamp() + $4::int * interval '1 second'
+  from run where t.task_id = run.task_id and t.status = 'running' and t.claim_no = $2
+    and run.lease_until < clock_timestamp() + $4::int * interval '1 second' / 2
+)
+select task_id from run;
 "
   |> pog.query
   |> pog.parameter(pog.text(t_ask_id))
   |> pog.parameter(pog.int(t_claim_no))
-  |> pog.parameter(pog.text(arg_3))
+  |> pog.parameter(pog.text(r_turn_id))
   |> pog.parameter(pog.int(arg_4))
   |> pog.returning(decoder)
   |> pog.execute(db)
