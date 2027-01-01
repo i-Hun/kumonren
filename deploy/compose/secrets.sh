@@ -10,7 +10,12 @@ code_hosts="github.com,api.github.com,codeload.github.com,raw.githubusercontent.
 code_hosts="$code_hosts,pypi.org,files.pythonhosted.org,registry.npmjs.org,crates.io,index.crates.io,static.crates.io,proxy.golang.org,sum.golang.org"
 code_hosts="$code_hosts,repo.hex.pm,builds.hex.pm,rubygems.org,repo.maven.apache.org,repo1.maven.org,deb.debian.org"
 secret() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
-add() { grep -q "^$1=" "${env_file:-.env}" || printf '%s=%s\n' "$1" "$2" >> "${env_file:-.env}"; }
+add() {
+  grep -q "^$1=" "${env_file:-.env}" && return
+  # An open last line would take the new one into its value.
+  [ -z "$(tail -c 1 "${env_file:-.env}")" ] || echo >>"${env_file:-.env}"
+  printf '%s=%s\n' "$1" "$2" >>"${env_file:-.env}"
+}
 # Keeps every value that is there already.
 add_secrets() {
   (umask 077 && touch "${env_file:-.env}") || return

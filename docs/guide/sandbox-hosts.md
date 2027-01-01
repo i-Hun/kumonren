@@ -1,6 +1,6 @@
 # Hosts of sandboxes
 
-A sandbox reaches the hosts that you list and nothing else. The list is `SANDBOX_HOSTS` in `.env` (Compose) or `launcher.hosts` (chart), with commas in the first and as a list in the second. Without it a sandbox has no way out. A new installation with Compose starts with a list of code and package hosts, such as `github.com` and `pypi.org`, so `git clone` and `pip install` work; empty it to close the network. Administrators narrow it for teams on the pages of teams; a list there never adds a host.
+A sandbox reaches the hosts that you list and nothing else. The list is `SANDBOX_HOSTS` in `.env` (Compose) or `launcher.hosts` (chart), with commas in the first and as a list in the second. Without it a sandbox has no way out. When `up.sh` or the first `kumonren install` of Compose creates `.env`, it writes a list of code and package hosts, such as `github.com` and `pypi.org`, so `git clone` and `pip install` work. An existing `.env`, also one you wrote yourself, as for two hubs, and the Helm chart get none. Sandboxes can also send data to these hosts, such as a push with a stranger's token or a published package, so empty the list where what agents read must not leave. Administrators narrow it for teams on the pages of teams; a list there never adds a host.
 
 ## Rules
 

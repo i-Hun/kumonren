@@ -3,6 +3,9 @@
 set -eu
 cd "$(dirname "$0")"
 . ./secrets.sh
+# Only a new .env gets the open hosts: an update opens nothing.
+new=
+[ -s .env ] || new=1
 add_secrets
 # Opens the keys of MCP servers in the database, so it is as old as they are. A
 # restore makes no new one: keep it yourself.
@@ -31,10 +34,24 @@ add KUMONREN_WEBHOOK_HOSTS provider:8080
 # `reversible`: they ask before what cannot be taken back. `read`: before each
 # change too. The marks of the tools say which is which.
 add KUMONREN_AUTONOMY full
-# The hosts that sandboxes reach, over HTTPS and only at public addresses: at
-# first those of code and packages. Add yours to the list, or empty it to close
-# the network. What was refused is in: docker compose logs launcher
-add SANDBOX_HOSTS "$code_hosts"
+# The hosts that sandboxes reach, over HTTPS and only at public addresses. A new
+# .env starts with those of code and packages; any other stays closed until you
+# list hosts. An empty list closes the network, and data can leave through a
+# listed host. What was refused is in: docker compose logs launcher
+[ -z "$new" ] || add SANDBOX_HOSTS "$code_hosts"
+add SANDBOX_HOSTS ""
+# The stand-in knows only the demo that compares two reports. With a model of
+# your own this is the personal agent.
+# As Compose reads it: the last line, without its quotes.
+model=${KUMONREN_MODEL:-$(sed -n 's/^KUMONREN_MODEL=//p' .env | tail -n 1 | sed "s/^\([\"']\)\(.*\)\1$/\2/")}
+if [ "$model" != synthetic-model ]; then
+  add KUMONREN_REPORT_A ""
+  add KUMONREN_REPORT_B ""
+elif grep -q '^KUMONREN_REPORT_[AB]=$' .env; then
+  rm -f .env.tmp
+  (umask 077 && grep -v '^KUMONREN_REPORT_[AB]=$' .env >.env.tmp)
+  mv .env.tmp .env
+fi
 docker build -f ../sandbox.Dockerfile -t kumonren-sandbox ../..
 docker compose up --build --detach --wait hub engine provider launcher mcp-gateway
 echo "Kumonren hub: http://127.0.0.1:4000 (token: KUMONREN_TOKEN in $(pwd)/.env)"
