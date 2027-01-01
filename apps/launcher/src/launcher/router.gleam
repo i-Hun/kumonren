@@ -10,9 +10,10 @@ import gleam/json.{type Json}
 import gleam/option
 import gleam/result
 import identity
+import launcher/action.{type Action}
 import launcher/keyed_get.{type Outcome, type Review, type Scope}
 import launcher/operation.{
-  type Access, type Action, type Allowance, type Operation, type Post,
+  type Access, type Allowance, type Operation, type Post,
 }
 import sandbox.{type Output, type Refusal, type State}
 import wisp.{type Request, type Response}
@@ -32,6 +33,8 @@ pub type Context {
     look: fn(String, String, Int) -> Result(Output, Refusal),
     /// Whether whoever runs the sandboxes answers, for the probes.
     ready: fn() -> Result(Nil, Refusal),
+    /// Runs the work. A launcher that stops waits for it.
+    counted: fn(fn() -> Nil) -> Nil,
     token: String,
     hub_url: String,
   )
@@ -56,7 +59,7 @@ pub fn handle_with(request: Request, context: Context, send: Post) -> Response {
       let done = fn(_) { wisp.no_content() }
       case request.method, rest {
         Get, [] -> {
-          use state <- execute(context, access, operation.State, fn(_, _) {
+          use state <- execute(context, access, action.State, fn(_, _) {
             context.state(name)
           })
           answer(200, [#("state", json.string(state_name(state)))])
@@ -68,7 +71,7 @@ pub fn handle_with(request: Request, context: Context, send: Post) -> Response {
             let hosts = sandbox.both(allowed.hosts, hosts)
             context.start(name, operation.Allowance(..allowed, hosts:))
           }
-          execute(context, access, operation.Start, start, done)
+          execute(context, access, action.Start, start, done)
         }
         Delete, [] ->
           case context.remove(name) {
@@ -79,7 +82,7 @@ pub fn handle_with(request: Request, context: Context, send: Post) -> Response {
           execute(
             context,
             access,
-            operation.Stop,
+            action.Stop,
             fn(_, _) { context.stop(name) },
             done,
           )
@@ -90,7 +93,7 @@ pub fn handle_with(request: Request, context: Context, send: Post) -> Response {
             use text, review <- keyed_get.command(admission, command, allowed)
             context.run(name, text, seconds, allowed, review)
           }
-          execute(context, access, operation.Command, run, command_response)
+          execute(context, access, action.Command, run, command_response)
         }
         Post, ["keyed-resume"] ->
           case access {
@@ -101,13 +104,7 @@ pub fn handle_with(request: Request, context: Context, send: Post) -> Response {
                 use scope <- keyed_get.resume(admission, call_id, allowed)
                 context.resume(name, allowed, scope)
               }
-              execute(
-                context,
-                access,
-                operation.Command,
-                resume,
-                command_response,
-              )
+              execute(context, access, action.Command, resume, command_response)
             }
           }
         Post, ["looks"] ->
@@ -192,7 +189,7 @@ fn execute(
   driver: fn(Allowance, option.Option(Operation)) -> Result(a, Refusal),
   success: fn(a) -> Response,
 ) -> Response {
-  case operation.run(access, action, context.state, driver) {
+  case operation.run(access, action, context.counted, context.state, driver) {
     Ok(value) -> success(value)
     Error(operation.Denied) -> problem("unauthorized", 401)
     Error(operation.Unavailable) -> problem("outcome_unknown", 503)

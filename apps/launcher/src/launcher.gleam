@@ -137,6 +137,7 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
       },
       // For any name. A failed probe is no failed operation: not counted.
       ready: fn() { sandbox.state(driver, "ready") |> result.replace(Nil) },
+      counted: replicas.counted(tally, _),
       token: config.token,
       hub_url: config.hub_url,
     )

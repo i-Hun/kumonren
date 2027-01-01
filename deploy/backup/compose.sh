@@ -1,8 +1,19 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034,SC2154 # common.sh sets and reads the shared names
 # The adapter for deploy/compose, sourced by common.sh, which says what each
-# function does.
-compose_dir="$(cd "$here/../compose" && pwd)"
+# function does. Another installation than that of up.sh is named as for Docker
+# Compose itself: COMPOSE_PROJECT_NAME, COMPOSE_ENV_FILES, here one file, and
+# COMPOSE_FILE.
+compose_dir="$here/../compose"
+# A release bundle holds its files without the directory.
+[ -d "$compose_dir" ] || compose_dir="$here/.."
+compose_dir="$(cd "$compose_dir" && pwd)"
+env_file="$compose_dir/.env"
+if [ -n "${COMPOSE_ENV_FILES:-}" ]; then
+  # `compose` changes the directory, and a restore may have to make the file.
+  env_file="$(realpath -m -- "$COMPOSE_ENV_FILES")"
+  export COMPOSE_ENV_FILES="$env_file"
+fi
 # Where OpenShell keeps its database, its keys and what sandboxes sign in with.
 gateway_dir=/var/lib/kumonren-openshell
 shared=''
@@ -13,7 +24,9 @@ settings="KUMONREN_MODEL_URL KUMONREN_MODEL_TIMEOUT_SECONDS KUMONREN_CLAIM_SECON
   KUMONREN_INPUT_PRICE KUMONREN_OUTPUT_PRICE KUMONREN_MAX_OUTPUT_TOKENS KUMONREN_CONTEXT_TOKENS
   KUMONREN_BUDGET_MICRO KUMONREN_TURN_LIMIT_MICRO KUMONREN_TURN_REQUEST_LIMIT
   KUMONREN_APPROVAL_SECONDS KUMONREN_ENGINE_CONCURRENCY KUMONREN_ENGINE_STEER_POLICY
-  KUMONREN_OIDC_ISSUER KUMONREN_OIDC_CLIENT_ID KUMONREN_OIDC_SCOPES KUMONREN_PUBLIC_URL
+  KUMONREN_VERSION KUMONREN_REGISTRY KUMONREN_IMAGE_MIRROR KUMONREN_PORT KUMONREN_TEAM_SETUP
+  KUMONREN_OIDC_ISSUER KUMONREN_OIDC_CLIENT_ID KUMONREN_OIDC_SCOPES KUMONREN_PUBLIC_URL KUMONREN_OIDC_CALLBACK_PATH
+  KUMONREN_ADMISSION KUMONREN_FIRST_ADMINISTRATOR
   KUMONREN_OIDC_PARAMS KUMONREN_OIDC_REQUIRED_CLAIM KUMONREN_SCIM_GROUPS KUMONREN_SCIM_ALLOWED_GROUPS KUMONREN_SCIM_CLAIM
   KUMONREN_MATTERMOST_URL KUMONREN_WEBHOOK_HOSTS KUMONREN_SKILL_GIT_HOSTS SANDBOX_HOSTS SANDBOX_IDLE_SECONDS COMPOSE_FILE
   KUMONREN_MEMORY_ENGINE KUMONREN_HINDSIGHT_URL KUMONREN_HINDSIGHT_LOCAL_HTTP
@@ -42,7 +55,7 @@ is_one_of() { # NAME LIST
 }
 
 in_environment() { printenv "$1" >/dev/null; }
-in_env_file() { grep -qs "^$1=" "$compose_dir/.env"; }
+in_env_file() { grep -qs "^$1=" "$env_file"; }
 
 is_s3_migration_setting() {
   [[ $1 == KUMONREN_S3_OLD_* || $1 == KUMONREN_S3_DEFAULT_OLD_* ]]
@@ -52,8 +65,9 @@ close_platform() { [ -z "$shared" ] || rm -rf -- "${shared:?}"; }
 
 open_launcher() {
   LAUNCHER_URL=http://127.0.0.1:4100
-  LAUNCHER_TOKEN="$(sed -n 's/^LAUNCHER_TOKEN=//p' "$compose_dir/.env")"
-  [ -n "$LAUNCHER_TOKEN" ] || fail "no LAUNCHER_TOKEN in $compose_dir/.env"
+  # The setup of a team writes each value in quotes.
+  LAUNCHER_TOKEN="$(sed -n 's/^LAUNCHER_TOKEN=//p' "$env_file" | tr -d '"')"
+  [ -n "$LAUNCHER_TOKEN" ] || fail "no LAUNCHER_TOKEN in $env_file"
 }
 
 # Only the containers know the name of the service, and it has no port outside.
@@ -101,7 +115,7 @@ copy_settings() {
     else
       printf '# left out: %s\n' "$name"
     fi
-  done <"$compose_dir/.env" >"$1/config.env"
+  done <"$env_file" >"$1/config.env"
 }
 
 # Restore
@@ -113,7 +127,7 @@ check_clean() {
     # Compose prefers the environment to the file.
     ! in_environment "$name" || fail "$name is set in the environment, but a restore makes new secrets"
     ! in_env_file "$name" ||
-      fail "$compose_dir/.env has $name of an earlier installation: move the file away"
+      fail "$env_file has $name of an earlier installation: move the file away, or take its old secrets out"
   done
   # shellcheck disable=SC2013 # names without spaces
   for name in "$kept_secret" $(sed -n "s/^# left out: //p" "$1/config.env" | grep -vx "$kept_secret"); do
@@ -123,7 +137,7 @@ check_clean() {
     fi
   done
   [ -z "$missing" ] ||
-    fail "a backup holds no secrets. Write these into a new $compose_dir/.env first:$missing"
+    fail "a backup holds no secrets. Write these into a new $env_file first:$missing"
   volume="$(docker volume ls --quiet --filter "label=com.docker.compose.project=${COMPOSE_PROJECT_NAME:-kumonren}" \
     --filter label=com.docker.compose.volume=postgres)"
   [ -z "$volume" ] || fail "there is a database already, in the volume $volume"
@@ -133,21 +147,33 @@ check_clean() {
   [ ! -e "$gateway_dir" ] || fail "$gateway_dir is left of an earlier installation"
 }
 
+# Otherwise it runs the published images of a version.
+builds_images() {
+  local files
+  files="$(compose config --no-interpolate)" || fail "Docker Compose does not read its files"
+  [[ $files == *$'\n    build:\n'* ]]
+}
+
 start_database() {
-  (
-    cd "$compose_dir" || exit
-    touch .env
-    # The operator may have left the last line open.
-    [ -z "$(tail -c 1 .env)" ] || echo >>.env
-    add_secrets
-    while IFS= read -r line; do
-      [[ $line != '#'* ]] || continue
-      add "${line%%=*}" "${line#*=}"
-    done <"$1/config.env"
-    docker build -f ../sandbox.Dockerfile -t kumonren-sandbox ../..
-  )
-  compose build migrate hub engine launcher
+  local line services
+  touch "$env_file"
+  # The operator may have left the last line open.
+  [ -z "$(tail -c 1 "$env_file")" ] || echo >>"$env_file"
+  add_secrets
+  while IFS= read -r line; do
+    [[ $line != '#'* ]] || continue
+    add "${line%%=*}" "${line#*=}"
+  done <"$1/config.env"
+  if builds_images; then
+    (cd "$compose_dir" && docker build -f ../sandbox.Dockerfile -t kumonren-sandbox ../..)
+    compose build migrate hub engine launcher
+  fi
   compose up --detach --wait postgres
+  # The hub of a team reads its certificates from there, in `hub_alone` too.
+  services="$(compose config --services)"
+  if grep -qx team-config <<<"$services"; then
+    compose run --rm --no-deps -T team-config </dev/null
+  fi
 }
 
 database_answer() { compose exec -T postgres psql -U kumonren -d kumonren -XAtc "$1" </dev/null; }
@@ -186,4 +212,9 @@ start_launcher() {
   open_launcher
 }
 
-start_rest() { compose up --detach --wait hub engine provider launcher mcp-gateway; }
+start_rest() {
+  local services=(hub engine launcher mcp-gateway)
+  # The stand-in for a model is part of the demonstration of up.sh.
+  ! builds_images || services=(hub engine provider launcher mcp-gateway)
+  compose up --detach --wait "${services[@]}"
+}

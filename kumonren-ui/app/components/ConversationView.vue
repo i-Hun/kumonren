@@ -130,7 +130,9 @@ let linkedTop: number | undefined
 let atEnd = true
 
 function watchScroll() {
-  const { scrollTop, clientHeight, scrollHeight } = scroller.value!
+  // A scroll event can still arrive after the component is gone.
+  if (!scroller.value) return
+  const { scrollTop, clientHeight, scrollHeight } = scroller.value
   // Scrolling to a link near the bottom is not a request to follow live replies.
   if (scrollTop === linkedTop) return
   linkedTop = undefined
