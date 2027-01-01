@@ -254,8 +254,10 @@ services:
       # deploy/helm/kumonren/values.yaml.
       KUMONREN_AIRFLOW: ${KUMONREN_AIRFLOW:-}
       LAUNCHER_TOKEN: ${LAUNCHER_TOKEN:?run up.sh}
-      KUMONREN_REPORT_A: /reports/smoke-a.json
-      KUMONREN_REPORT_B: /reports/smoke-b.json
+      # The two reports of the demo. Empty with a model of your own: up.sh sets
+      # that, and the hub then runs the personal agent.
+      KUMONREN_REPORT_A: ${KUMONREN_REPORT_A-/reports/smoke-a.json}
+      KUMONREN_REPORT_B: ${KUMONREN_REPORT_B-/reports/smoke-b.json}
     volumes:
       - ./reports:/reports:ro
       - ${KUMONREN_SANDBOX_GRANTS_DIR:-/dev/null}:/grants:ro

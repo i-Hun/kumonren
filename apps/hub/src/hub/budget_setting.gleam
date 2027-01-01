@@ -36,9 +36,7 @@ pub fn write(
 }
 
 /// A value that is no amount stops the start, as one of the budget does.
-fn day_limit(
-  written: Option(String),
-) -> Result(Option(Int), usage.Refusal) {
+fn day_limit(written: Option(String)) -> Result(Option(Int), usage.Refusal) {
   case written {
     None | Some("") -> Ok(None)
     Some(text) ->

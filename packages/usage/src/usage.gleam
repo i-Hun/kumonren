@@ -112,11 +112,11 @@ pub type Drift {
   )
 }
 
-/// The budgets in the database of the hub; each step is its own transaction.
 /// The account of a limit on everything the installation spends. A request
 /// counts for it while it has a limit.
 pub const installation = reserve_postgres.installation
 
+/// The budgets in the database of the hub; each step is its own transaction.
 pub const postgres = store.postgres
 
 /// Whether this request id was ever reserved, in any state.

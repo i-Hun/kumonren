@@ -2,7 +2,7 @@
 
 ## Commands and settings
 
-Run commands in the hub:
+Hub commands:
 
 ```sh
 # one computer
@@ -20,19 +20,19 @@ Settings: [values.yaml](../../deploy/helm/kumonren/values.yaml). Secrets: also [
 
 ## Sign-in
 
-Without company sign-in, `KUMONREN_TOKEN` grants access as the local user. For company sign-in, register a confidential OIDC client with redirect URI `https://HOST/auth/callback`, apply these settings, and sign in first as the designated administrator.
+Without company sign-in, `KUMONREN_TOKEN` grants local-user access. Otherwise register a confidential OIDC client with redirect URI `https://HOST/auth/callback`, apply these settings, and sign in first as the designated administrator.
 
 | `.env` | Chart | |
 |---|---|---|
-| `KUMONREN_OIDC_ISSUER` | `hub.signIn.issuer` | the issuer of the provider |
+| `KUMONREN_OIDC_ISSUER` | `hub.signIn.issuer` | provider's issuer |
 | `KUMONREN_OIDC_CLIENT_ID` | `hub.signIn.clientId` | |
-| `KUMONREN_OIDC_CLIENT_SECRET` | the same name in the Secret | |
-| `KUMONREN_PUBLIC_URL` | `hub.signIn.publicUrl` | `https://HOST`, without a path |
-| `KUMONREN_GRANT_SECRET` | the same name in the Secret | 32 random bytes or more (`openssl rand -hex 32`) |
-| `KUMONREN_FIRST_ADMINISTRATOR` | `hub.signIn.firstAdministrator` | your subject (claim `sub`) at the provider |
+| `KUMONREN_OIDC_CLIENT_SECRET` | same name in Secret | |
+| `KUMONREN_PUBLIC_URL` | `hub.signIn.publicUrl` | `https://HOST`, no path |
+| `KUMONREN_GRANT_SECRET` | same name in Secret | 32+ random bytes (`openssl rand -hex 32`) |
+| `KUMONREN_FIRST_ADMINISTRATOR` | `hub.signIn.firstAdministrator` | your provider subject (claim `sub`) |
 | `KUMONREN_ADMISSION` | `hub.signIn.admission` | `everybody` whom the provider knows, or `approval` |
 
-Keycloak, Entra ID, Okta, Google, GitLab, Dex and AD or SAML bridges work.
+Keycloak, Entra ID, Okta, Google, GitLab, Dex, AD/SAML bridges work.
 
 [Interface language packs](interface-language-pack.md).
 
@@ -53,21 +53,21 @@ hub audit                           # action log
 
 ## Models
 
-Replace the Compose stand-in with an OpenAI-compatible model endpoint:
+Replace Compose's stand-in with an OpenAI-compatible one:
 
 | Setting | |
 |---|---|
-| `KUMONREN_MODEL_URL`, `KUMONREN_MODEL_KEY` | the endpoint, as the hub reaches it, and its key |
-| `KUMONREN_MODEL` | the name of the model |
-| `KUMONREN_MODEL_PROFILE` | `free` for a strong model, `guided` for a weaker or local one |
-| `KUMONREN_CONTEXT_TOKENS`, `KUMONREN_MAX_OUTPUT_TOKENS` | its context and its longest answer |
+| `KUMONREN_MODEL_URL`, `KUMONREN_MODEL_KEY` | endpoint as the hub reaches it, key |
+| `KUMONREN_MODEL` | model name |
+| `KUMONREN_MODEL_PROFILE` | `free`: strong model; `guided`: weaker or local |
+| `KUMONREN_CONTEXT_TOKENS`, `KUMONREN_MAX_OUTPUT_TOKENS` | context, longest answer |
 | `KUMONREN_INPUT_PRICE`, `KUMONREN_OUTPUT_PRICE` | microdollars per million tokens |
-| `KUMONREN_PRICE_VERSION` | a name for these prices; give it a new one when they change |
-| `KUMONREN_MODEL_IMAGE_TOKENS` | set it if the model takes images |
-| `KUMONREN_REASONING_EFFORT` | how hard it thinks, such as `low`; optional |
+| `KUMONREN_PRICE_VERSION` | price name; change it with the prices |
+| `KUMONREN_MODEL_IMAGE_TOKENS` | set if the model takes images |
+| `KUMONREN_REASONING_EFFORT` | thinking effort, such as `low`; optional |
 
 [Compose model gateways](../../deploy/compose/models.yaml) and Helm `modelGateway` support other formats and key pools. Entries sharing `model_name` rotate, skipping exhausted keys. [ChatGPT plans](chatgpt-plan.md), [web providers](model-providers.md) and [Helm model settings](../../deploy/helm/kumonren/values.yaml) cover multiple models, caching and timeouts.
-Images and video: `KUMONREN_IMAGE_GENERATION_*`, `KUMONREN_VIDEO_GENERATION_*`, `KUMONREN_VIDEO_ANALYSIS_*`. Dictation, read-aloud and Calls: [voice providers](mattermost-calls.md#voice-providers).
+Images, video: `KUMONREN_IMAGE_GENERATION_*`, `KUMONREN_VIDEO_GENERATION_*`, `KUMONREN_VIDEO_ANALYSIS_*`. Dictation, read-aloud and Calls: [voice providers](mattermost-calls.md#voice-providers).
 
 [Trace export to a Collector or Langfuse](trace-export.md).
 
@@ -75,7 +75,7 @@ Images and video: `KUMONREN_IMAGE_GENERATION_*`, `KUMONREN_VIDEO_GENERATION_*`, 
 
 In Kubernetes set `mcp.enabled` for tools.
 
-Company servers are managed on **Tool servers** (`/app/mcp-servers`), or with a shell:
+Company servers: **Tool servers** (`/app/mcp-servers`) or shell:
 
 ```sh
 hub server read https://mcp.example/mcp > server.json   # its tools, as the server names them
@@ -87,20 +87,20 @@ hub server list
 
 - `PERSON_ID`: `local` without company sign-in, else an id from `hub people`. `SCOPE`: `company`, `team/NAME` or `personal/PERSON_ID`.
 - One key for everybody: `hub server key PERSON_ID SCOPE NAME HEADER /dev/stdin`, or Vault. Reading a server with a key: `hub server read URL HEADER FILE`.
-- For personal credentials, use [Your accounts](person.md#your-accounts). The hub can discover sign-in from the server URL. For Airflow, see `mcp.airflow` in [values.yaml](../../deploy/helm/kumonren/values.yaml).
-- For private certificate authorities used by MCP servers or their sign-in providers, set Compose `KUMONREN_MCP_AUTHORITIES` to the PEM path, or Helm `mcp.authorities` to a ConfigMap with PEM certificates under `ca.crt`. Restart the hub after changes.
+- Personal credentials: [Your accounts](person.md#your-accounts). The hub discovers sign-in from the server URL, if it can. Airflow: `mcp.airflow` in [values.yaml](../../deploy/helm/kumonren/values.yaml).
+- Private certificate authorities of MCP servers or their sign-in providers: set Compose `KUMONREN_MCP_AUTHORITIES` to the PEM path, or Helm `mcp.authorities` to a ConfigMap with PEM certificates under `ca.crt`. Restart the hub after changes.
 - [Web search](web-search.md): SearXNG or Exa.
 
 ### Autonomy
 
 [Personal settings](person.md#approvals) default to **Full**. Other agents ask only under a [team or card limit](agent-limits.md).
 
-Set the company limit with `KUMONREN_AUTONOMY` (`hub.autonomy` in Helm): `reversible` requires approval for irreversible actions, messages sent on someone's behalf, and commands on their computer; `read` also covers reversible changes. Named approvers still apply. Consider tighter limits for agents that read strangers' messages.
+Set the company limit with `KUMONREN_AUTONOMY` (`hub.autonomy` in Helm): `reversible` requires approval for irreversible actions, messages sent on someone's behalf, and commands on their computer; `read` also covers reversible changes. Named approvers still apply. Consider tighter ones for agents reading strangers' messages.
 
 ## Chat, memory and programs
 
 - Configure bots, one per kind, in [Helm](../../deploy/helm/kumonren/values.yaml) or [Compose](../../deploy/compose/compose.yaml): Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp. Approval buttons need Slack interactivity; Mattermost must reach the hub.
-- Set shared chats, files (Slack `files:read`) and card approval in `/app/mattermost`. For Telegram, disable BotFather privacy (`/setprivacy`) and re-add the bot to groups.
+- Set shared chats, files (Slack `files:read`) and card approval in `/app/mattermost`. Telegram: disable BotFather privacy (`/setprivacy`) and re-add the bot to groups.
 - Mattermost calls: [live voice](mattermost-calls.md).
 - [Memory search](memory.md): opt in to semantic recall, switch engines or erase old banks.
 - Programs use keys or MCP.
@@ -109,7 +109,7 @@ Set the company limit with `KUMONREN_AUTONOMY` (`hub.autonomy` in Helm): `revers
 
 ## Commands and files of agents
 
-Allow [sandbox hosts](sandbox-hosts.md) with `SANDBOX_HOSTS` (`.env`) or `launcher.hosts` (chart). [Keyed requests](keyed-requests.md) require a grant. Check refusals:
+Allow [sandbox hosts](sandbox-hosts.md) with `SANDBOX_HOSTS` (`.env`) or `launcher.hosts` (chart). The `.env` that Compose setup creates allows code and package hosts; data can leave through them; empty the list to close. [Keyed requests](keyed-requests.md) require a grant. Check refusals:
 
 ```sh
 docker compose --project-directory deploy/compose logs launcher    # Compose
@@ -118,15 +118,17 @@ kubectl --namespace kumonren logs -l app.kubernetes.io/component=launcher --tail
 
 ## Limits and spend
 
-Amounts are microdollars (one million per dollar). Limits can reset daily or monthly (UTC); installation budgets never reset.
+Amounts are microdollars (millionths of a dollar). Person and team limits can reset daily or monthly (UTC).
 
 | Setting | Limits |
 |---|---|
-| `KUMONREN_BUDGET_MICRO`, `KUMONREN_DAY_BUDGET_MICRO` | spending: ever, per UTC day |
-| `KUMONREN_TURN_LIMIT_MICRO` | the cost of one turn |
-| `KUMONREN_TURN_REQUEST_LIMIT` | the model requests of one turn |
+| `KUMONREN_BUDGET_MICRO`, `KUMONREN_DAY_BUDGET_MICRO` | spending: all-time (never resets), per day (resets 00:00 UTC) |
+| `KUMONREN_TURN_LIMIT_MICRO` | turn cost |
+| `KUMONREN_TURN_REQUEST_LIMIT` | model requests per turn |
 
-The **Spend** page or `hub` shows and limits spend:
+Unset or empty `KUMONREN_DAY_BUDGET_MICRO`: no day limit, as in Helm. New Compose installations get 20 dollars a day, practically endless all-time; existing ones unchanged. A day limit counts only requests made while set: added or restored mid-day, it counts later spend.
+
+**Spend** page, or:
 
 ```sh
 hub spend                            # by person, team, key and model
@@ -140,11 +142,11 @@ hub limits
 
 ## Backup
 
-Rehearse [backup and restore](../BACKUP.md) before launch. Save `.env` or `kumonren.env` and `kumonren.yaml` separately.
+Rehearse [backup and restore](../BACKUP.md) before launch. Save `.env` or `kumonren.env`, `kumonren.yaml` separately.
 
 ## Upgrade
 
-**Before 0110**, scale unfenced hub Deployments to zero and await termination before Helm's migration Job. After election, upgrade or restore a backup offline (losing later writes); never roll back to builds that bypass epoch checks.
+**Before 0110**, scale unfenced hub Deployments to zero and await termination before Helm's migration. After election, upgrade or restore a backup offline (losing later writes); never roll back to builds that bypass epoch checks.
 
 **Before 0118 or 0169**, stop every hub first: old ones bypass new limits and still change chat records. `helm rollback` undoes no migration: restore. A number link with no messages, or those of two chats, becomes `unknown`: link again.
 
@@ -154,7 +156,7 @@ Rehearse [backup and restore](../BACKUP.md) before launch. Save `.env` or `kumon
 
 Migration is automatic. From before configurable autonomy? Set `read` to keep approval questions.
 
-Then check an old conversation, follow-up and settings.
+Check an old conversation, follow-up and settings.
 
 ## Troubleshooting
 
@@ -162,14 +164,14 @@ Logs: `docker compose --project-directory deploy/compose logs hub` (or `engine`,
 
 | What you see | What to do |
 |---|---|
-| `hub did not start: NAME is not set`, `has an invalid value` or `is too low` | Correct that setting and apply. |
+| `hub did not start: NAME is not set`, `has an invalid value` or `is too low` | Correct it and apply. |
 | `helm upgrade` fails | Check `kubectl --namespace kumonren logs job/kumonren-migrate` or the new hub's `migrate` logs. |
 | Card: `model_not_selected` | [Choose a model](task-evidence.md#choose-a-model). |
 | `model_unavailable` | Check model name, key, URL, access. |
 | `model_no_answer` | Check provider, timeout. |
-| `budget_exhausted` | Raise `KUMONREN_BUDGET_MICRO`. |
+| `budget_exhausted` | Either budget: wait for the next UTC day or raise `KUMONREN_DAY_BUDGET_MICRO`, or raise `KUMONREN_BUDGET_MICRO`. |
 | `person_limit_reached`, `team_limit_reached` | `hub limits`, then raise or remove the limit. |
-| `turn_limit_reached`, `turn_request_limit_reached` | Raise the turn limit or give the agent a smaller task. |
+| `turn_limit_reached`, `turn_request_limit_reached` | Raise the turn limit or shrink the task. |
 | Files answer `try_again` | Check S3 availability. |
 | `no_sandbox` for a file | Check `launcher.enabled`. |
 | Tools gone after restore | Check servers, run `hub server on`, and reconnect personal accounts. |

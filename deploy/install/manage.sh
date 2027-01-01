@@ -196,7 +196,7 @@ cmd_status() {
 }
 
 cmd_uninstall() {
-  local delete='' version containers
+  local delete='' version containers=''
   case "$*" in
     '') ;;
     --delete-data) delete=1 ;;
@@ -211,10 +211,16 @@ cmd_uninstall() {
   if [ -f "$home/releases/$version/release.yaml" ]; then
     compose "$version" down || fail "the containers were not removed"
   fi
-  containers=$(sandboxes --all) || fail "Docker does not list the sandboxes"
-  # shellcheck disable=SC2086 # identifiers without spaces
-  [ -z "$containers" ] || docker rm --force $containers >/dev/null || fail "the sandboxes were not removed"
-  [ -z "$delete" ] || delete_data
+  if [ -z "$delete" ]; then
+    # OpenShell cannot start a sandbox again once its container is gone, and
+    # then removes its volume with the files. So they are only stopped.
+    stop_sandboxes || fail "the sandboxes were not stopped"
+  else
+    containers=$(sandboxes --all) || fail "Docker does not list the sandboxes"
+    # shellcheck disable=SC2086 # identifiers without spaces
+    [ -z "$containers" ] || docker rm --force $containers >/dev/null || fail "the sandboxes were not removed"
+    delete_data
+  fi
   [ "$(readlink "$link" 2>/dev/null)" != "$home/current/kumonren" ] || rm -f -- "$link"
   if [ -n "$delete" ]; then
     rm -rf -- "${home:?}/"{releases,current,current.new,backups,client,chatgpt,model-list.yaml,provider-keys.env} ||
@@ -226,6 +232,7 @@ cmd_uninstall() {
   else
     rm -rf -- "${home:?}/current" "${home:?}/releases"
     say "Kumonren is removed. Its settings, data and backups are kept in $home and in Docker volumes."
+    say "Its sandboxes are stopped and kept too: do not remove their containers, their files depend on them."
     say "To bring it back: curl -fsSL $(setting KUMONREN_RELEASES)/download/v$version/install.sh | sh -s -- --version $version"
   fi
 }
