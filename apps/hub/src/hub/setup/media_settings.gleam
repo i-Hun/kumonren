@@ -1,6 +1,7 @@
 //// The optional OpenAI-compatible servers for transcription and speech. Web
 //// setup can only select an endpoint already trusted by the operator.
 
+import gleam/dict.{type Dict}
 import gleam/dynamic/decode.{type Decoder}
 import gleam/int
 import gleam/json
@@ -79,47 +80,69 @@ fn value(get: Get, service: Service, suffix: String) -> String {
   option.unwrap(get(name(service, suffix)), "")
 }
 
+/// The names to store and those whose stored value goes. A key that the person
+/// did not type is not stored: it keeps coming from where it came, and with one
+/// of the environment the address does too, so a change there still arrives.
+/// `current` is what is in effect, `trusted` without what `stored` holds.
 pub fn settings(
   trusted: Get,
   current: Get,
+  stored: Dict(String, String),
   choice: Choice,
-) -> Result(List(#(String, String)), Invalid) {
+) -> Result(#(List(#(String, String)), List(String)), Invalid) {
   let service = choice.service
-  let fields = fn(url, model, key, voice, price) {
+  let fields = fn(model, voice, price) {
     let voice = case service {
       Speech -> [#(name(service, "VOICE"), voice)]
       Transcription -> []
     }
     [
-      #(name(service, "URL"), url),
       #(name(service, "MODEL"), model),
-      #(name(service, "KEY"), key),
       #(name(service, "PRICE"), price),
       ..voice
     ]
   }
   case choice.provider {
-    None -> Ok(fields("", "", "", "", ""))
+    None ->
+      Ok(
+        #(
+          [
+            #(name(service, "URL"), ""),
+            #(name(service, "KEY"), ""),
+            ..fields("", "", "")
+          ],
+          [],
+        ),
+      )
     Some(provider) -> {
       let url = provider.url
       use _ <- result.try(case list.contains(endpoints(trusted), url) {
         True -> Ok(Nil)
         False -> Error(Invalid(name(service, "URL")))
       })
-      let same_url = url == value(current, service, "URL")
-      let saved_key = value(current, service, "KEY")
-      use key <- result.map(case provider.key {
-        Some(key) if key != "" -> Ok(key)
-        _ if same_url && saved_key != "" -> Ok(saved_key)
-        _ -> Error(Invalid(name(service, "KEY")))
+      let #(address, secret) = #(name(service, "URL"), name(service, "KEY"))
+      let same = url == value(current, service, "URL")
+      let set = value(current, service, "KEY") != ""
+      let named = url == value(trusted, service, "URL")
+      use #(values, replaced) <- result.map(case provider.key {
+        Some(key) if key != "" -> Ok(#([#(address, url), #(secret, key)], []))
+        _ ->
+          case same && set, dict.has_key(stored, secret) {
+            True, True -> Ok(#([#(address, url)], []))
+            True, False if named -> Ok(#([], [address, secret]))
+            _, _ -> Error(Invalid(secret))
+          }
       })
-      // Save the key and address together even if the key did not change.
-      fields(
-        url,
-        string.trim(provider.model),
-        key,
-        string.trim(provider.voice),
-        int.to_string(provider.price),
+      #(
+        list.append(
+          values,
+          fields(
+            string.trim(provider.model),
+            string.trim(provider.voice),
+            int.to_string(provider.price),
+          ),
+        ),
+        replaced,
       )
     }
   }

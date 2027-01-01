@@ -48,7 +48,7 @@ pub fn reseal(
 fn words(report: Report) -> String {
   let done = "Sealed again: " <> int.to_string(report.resealed) <> ". "
   case report.left {
-    [] -> done <> "No key needs the previous secret any more."
+    [] -> done <> "No key of a server needs the previous secret any more."
     left ->
       done
       <> "Left: "

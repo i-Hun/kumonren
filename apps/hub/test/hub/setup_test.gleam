@@ -19,6 +19,7 @@ import hub/setup/flow
 import hub/setup/updates
 import hub/setup_support
 import hub/support
+import installation
 import model_probe
 import people
 import pog
@@ -70,11 +71,7 @@ fn setup(
 ) -> flow.Setup {
   flow.Setup(
     environment: setup_support.settings(),
-    load: fn() { Ok(flow.Stored(dict.new(), 0, 0)) },
-    store: fn(values) {
-      process.send(saved, values)
-      Ok(1)
-    },
+    load: fn() { Ok(flow.Stored(dict.new(), [], 0, 0)) },
     store_checked: fn(_, _, values) {
       process.send(saved, values)
       Ok(1)
@@ -184,7 +181,7 @@ pub fn a_chat_is_set_beside_the_others_and_turned_off_alone_test() -> Nil {
   let assert Ok(values) = process.receive(saved, 0)
   assert list.key_find(values, "KUMONREN_TELEGRAM_TOKEN") == Ok("1:abc")
   assert list.key_find(values, "KUMONREN_SLACK_BOT_TOKEN") == Error(Nil)
-  assert flow.save_chat(setup, draft.Off(draft.slack_names)) == Ok(1)
+  assert flow.save_chat(setup, draft.Off(installation.slack_names)) == Ok(1)
   assert process.receive(saved, 0)
     == Ok([#("KUMONREN_SLACK_APP_TOKEN", ""), #("KUMONREN_SLACK_BOT_TOKEN", "")])
   assert flow.save_chat(setup, draft.AllOff) == Ok(1)
@@ -256,7 +253,7 @@ pub fn a_chat_is_not_saved_over_another_save_test() -> Nil {
   let setup =
     flow.Setup(
       ..setup(Ok(Nil), saved, process.new_subject()),
-      load: fn() { Ok(flow.Stored(dict.new(), 7, 7)) },
+      load: fn() { Ok(flow.Stored(dict.new(), [], 7, 7)) },
       store_checked: fn(revision, _, _) {
         assert revision == 7
         Error(flow.StoreChanged)
@@ -285,10 +282,11 @@ pub fn an_inherited_mattermost_pair_keeps_its_source_test() -> Nil {
       environment: environment_with("https://one.example", "first"),
       load: fn() {
         let values = [#("KUMONREN_MATTERMOST_URL", "https://one.example")]
-        Ok(flow.Stored(dict.from_list(values), 1, 1))
+        Ok(flow.Stored(dict.from_list(values), [], 1, 1))
       },
       store_checked: fn(_, replaced, values) {
-        assert replaced == ["KUMONREN_MATTERMOST_URL"]
+        assert replaced
+          == ["KUMONREN_MATTERMOST_URL", "KUMONREN_MATTERMOST_TOKEN"]
         process.send(saved, values)
         Ok(2)
       },

@@ -9,12 +9,24 @@ import mattermost/restored/sql
 import pog
 import storage
 
-/// Removes every link of an account too, so that people link again. The answer
-/// is the number of link codes, links and posts that were dropped or closed.
+/// How much was dropped or closed. `posts` counts the mentions that waited too.
+pub type Restored {
+  Restored(
+    codes: Int,
+    links: Int,
+    posts: Int,
+    cards: Int,
+    rooms: Int,
+    destinations: Int,
+  )
+}
+
+/// Removes every link of an account too, so that people link again, and every
+/// yes of an administrator to a shared channel or a thread for output.
 pub fn restored(
   database: pog.Connection,
   overlap_ms: Int,
-) -> Result(#(Int, Int, Int), Failure) {
+) -> Result(Restored, Failure) {
   let on_failure = shared.failure
   use transaction <- storage.transaction(database, on_failure:)
   use codes <- result.try(shared.query(sql.drop_every_code(transaction)))
@@ -23,8 +35,22 @@ pub fn restored(
   use _ <- result.try(shared.query(sql.drop_every_hold(transaction)))
   use _ <- result.try(shared.query(sql.drop_every_delivered_post(transaction)))
   use _ <- result.try(shared.query(sql.drop_every_whatsapp_chat(transaction)))
+  use mentions <- result.try(shared.query(sql.drop_every_mention(transaction)))
+  use _ <- result.try(shared.query(sql.drop_every_recent_post(transaction)))
+  use cards <- result.try(shared.query(sql.drop_every_card(transaction)))
+  use rooms <- result.try(shared.query(sql.close_every_room(transaction)))
+  use destinations <- result.try(
+    shared.query(sql.drop_every_destination(transaction)),
+  )
   use _ <- result.map(shared.query(sql.set_floor(transaction, overlap_ms)))
-  #(codes.count, links.count, posts.count)
+  Restored(
+    codes: codes.count,
+    links: links.count,
+    posts: posts.count + mentions.count,
+    cards: cards.count,
+    rooms: rooms.count,
+    destinations: destinations.count,
+  )
 }
 
 /// Milliseconds, 0 when the database was never restored.

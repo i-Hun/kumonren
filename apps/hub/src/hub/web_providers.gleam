@@ -22,7 +22,7 @@ import storage
 import wisp.{type Response}
 
 /// A key is sealed as that of nobody, bound to the name of the provider.
-const sealed_for = "model-provider"
+pub const sealed_for = "model-provider"
 
 /// The names in the API, the settings that the hub has checked them by, and
 /// what holds without a value. Prices and sizes have none.
@@ -81,34 +81,6 @@ pub fn seal(
   mcp_vault.seal_site_password(vault, sealed_for, stored.name, key)
   |> result.map(model_providers.with_key(stored, _))
   |> result.replace_error(KeyClosed)
-}
-
-/// The same key under the secret of now, `None` when it already is.
-pub fn sealed_again(
-  vault: mcp_hub.Vault,
-  stored: Stored,
-) -> Result(Option(Stored), NotServed) {
-  let current =
-    stored.sealed_key == <<>>
-    || mcp_vault.site_password_is_current(
-      vault,
-      sealed_for,
-      stored.name,
-      stored.sealed_key,
-    )
-  case current {
-    True -> Ok(None)
-    False ->
-      mcp_vault.open_site_password(
-        vault,
-        sealed_for,
-        stored.name,
-        stored.sealed_key,
-      )
-      |> result.replace_error(KeyClosed)
-      |> result.try(seal(vault, stored, _))
-      |> result.map(Some)
-  }
 }
 
 /// The key of a provider, empty when a cloud role signs in.

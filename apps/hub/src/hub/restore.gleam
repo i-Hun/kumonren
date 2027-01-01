@@ -2,11 +2,9 @@
 //// `rights-now` records the latest rights of a running installation. `restored`
 //// makes the backup safe before any hub or engine starts.
 
-import api_keys
 import approvals
 import audit
 import autonomy_store
-import browser
 import erasure
 import gleam/int
 import gleam/list
@@ -17,15 +15,14 @@ import gleam/string
 import hub/erase
 import hub/mattermost/inbox
 import hub/restore_protections
+import hub/restored_access
 import hub/rights_file.{type Newer}
 import mattermost
-import mcp_hub
 import memory
 import people
 import pog
 import registry
 import rights
-import session_machines
 import session_sandboxes
 import sessions
 import simplifile
@@ -35,7 +32,6 @@ import task_restore
 import tasks
 import trigger_wakes
 import triggers
-import webhooks
 import wiki_sharing
 
 /// Who is written in the records.
@@ -56,18 +52,9 @@ pub type Failure {
   CardsNotBlocked(tasks.Refusal)
   OperationsNotFinished(storage.Failure)
   MattermostNotRestored(mattermost.Failure)
-  /// `mcp_hub` has no public type for what its store says here.
-  ServersNotSwitchedOff(detail: String)
-  KeysNotRevoked(api_keys.Trouble)
-  MachinesNotRevoked(storage.Failure)
+  AccessNotEnded(restored_access.Failure)
   TriggersNotPaused(storage.Failure)
   WakesNotEnded(storage.Failure)
-  /// Those where programs hear of their turns.
-  AddressesStillOn(storage.Failure)
-  /// Those of people for MCP servers.
-  PersonKeysNotDeleted(storage.Failure)
-  /// Those of people for websites.
-  SignInsNotDeleted(storage.Failure)
   IndexNotForgotten(memory.Refusal)
   NotCommitted(storage.Failure)
   /// Quarantines of agents and withdrawals from wiki pages.
@@ -88,16 +75,14 @@ pub fn failure_to_string(failure: Failure) -> String {
       path
       <> " is not a rights file, nothing was changed: "
       <> rights_file.problem_to_string(problem)
-    RolesNotReached(detail:)
-    | TurnsNotEnded(detail:)
-    | ServersNotSwitchedOff(detail:) -> detail
+    RolesNotReached(detail:) | TurnsNotEnded(detail:) -> detail
+    AccessNotEnded(failure) -> restored_access.failure_to_string(failure)
     PersonKeepsRoles(refusal) -> string.inspect(refusal)
     CardsNotBlocked(refusal) -> string.inspect(refusal)
     SharesNotReached(refusal) -> string.inspect(refusal)
     PeopleNotReached(refusal) -> string.inspect(refusal)
     ApprovalsNotCancelled(refusal) -> string.inspect(refusal)
     MattermostNotRestored(failure) -> string.inspect(failure)
-    KeysNotRevoked(trouble) -> string.inspect(trouble)
     IndexNotForgotten(refusal) -> string.inspect(refusal)
     NotErasedAgain(failure) -> erase.failure_to_string(failure)
     ProtectionsNotRead(failure)
@@ -116,13 +101,9 @@ pub fn failure_to_string(failure: Failure) -> String {
       ))
     | ProtectionsNotKept(restore_protections.Autonomy(autonomy_store.NotText)) ->
       "restore autonomy protections: a restriction could not be stored"
-    AddressesStillOn(failure)
-    | ErasuresNotRead(failure)
+    ErasuresNotRead(failure)
     | MarksNotKept(failure)
-    | MachinesNotRevoked(failure)
     | OperationsNotFinished(failure)
-    | PersonKeysNotDeleted(failure)
-    | SignInsNotDeleted(failure)
     | TriggersNotPaused(failure)
     | WakesNotEnded(failure)
     | NotCommitted(failure) -> string.inspect(failure)
@@ -195,16 +176,8 @@ pub fn restored(
   use signed_out <- result.try(
     people.sign_everyone_out(database) |> result.map_error(PeopleNotReached),
   )
-  // Nobody knows which of them their owners revoked since the backup.
-  use program_keys <- result.try(
-    api_keys.revoke_every(database) |> result.map_error(KeysNotRevoked),
-  )
-  use machines <- result.try(
-    session_machines.revoke_every(database)
-    |> result.map_error(MachinesNotRevoked),
-  )
-  use addresses <- result.try(
-    webhooks.turn_off_every(database) |> result.map_error(AddressesStillOn),
+  use access <- result.try(
+    restored_access.end(database) |> result.map_error(AccessNotEnded),
   )
   // One removed since the backup would start again.
   use paused <- result.try(
@@ -246,59 +219,47 @@ pub fn restored(
     mattermost.restored(database, overlap_ms: inbox.overlap_ms)
     |> result.map_error(MattermostNotRestored),
   )
-  use servers <- result.try(
-    mcp_hub.switch_all_off(database)
-    |> result.map_error(fn(error) {
-      ServersNotSwitchedOff(string.inspect(error))
-    }),
-  )
-  use keys <- result.try(
-    mcp_hub.forget_all_person_keys(database)
-    |> result.map_error(PersonKeysNotDeleted),
-  )
-  // One deleted since the backup would be back.
-  use sign_ins <- result.try(
-    browser.forget_all(database) |> result.map_error(SignInsNotDeleted),
-  )
   use _ <- result.map(
     memory.forget_index(database) |> result.map_error(IndexNotForgotten),
   )
-  [
-    withdrawn,
-    protections,
-    "sign-in: "
-      <> int.to_string(signed_out.sessions)
-      <> " browser sessions ended, "
-      <> int.to_string(signed_out.people)
-      <> " people have to sign in again",
-    "api keys: " <> int.to_string(program_keys) <> " revoked",
-    "machine credentials: " <> int.to_string(machines) <> " revoked",
-    "notifications: " <> int.to_string(addresses) <> " addresses switched off",
-    "triggers: " <> int.to_string(paused) <> " paused",
-    "wakes: " <> int.to_string(wakes) <> " ended",
-    "approvals: " <> int.to_string(cancelled) <> " cancelled",
-    "cards: " <> int.to_string(cards) <> " blocked",
-    "turns: " <> int.to_string(ended) <> " ended",
-    "sandbox operations: " <> int.to_string(finished) <> " finished",
-    erased,
-    "team wiki: "
-      <> int.to_string(held)
-      <> " links wait for their owner to confirm",
-    "mattermost: "
-      <> int.to_string(bot.codes)
-      <> " link codes deleted, "
-      <> int.to_string(bot.links)
-      <> " accounts unlinked, "
-      <> int.to_string(bot.posts)
-      <> " posts closed",
-    "mcp servers: "
-      <> int.to_string(servers)
-      <> " switched off, "
-      <> int.to_string(keys)
-      <> " keys of people deleted",
-    "website sign-ins: " <> int.to_string(sign_ins) <> " deleted",
-    "memory index: to be built again",
-  ]
+  list.flatten([
+    [
+      withdrawn,
+      protections,
+      "sign-in: "
+        <> int.to_string(signed_out.sessions)
+        <> " browser sessions ended, "
+        <> int.to_string(signed_out.people)
+        <> " people have to sign in again",
+    ],
+    access,
+    [
+      "triggers: " <> int.to_string(paused) <> " paused",
+      "wakes: " <> int.to_string(wakes) <> " ended",
+      "approvals: " <> int.to_string(cancelled) <> " cancelled",
+      "cards: " <> int.to_string(cards) <> " blocked",
+      "turns: " <> int.to_string(ended) <> " ended",
+      "sandbox operations: " <> int.to_string(finished) <> " finished",
+      erased,
+      "team wiki: "
+        <> int.to_string(held)
+        <> " links wait for their owner to confirm",
+      "mattermost: "
+        <> int.to_string(bot.codes)
+        <> " link codes deleted, "
+        <> int.to_string(bot.links)
+        <> " accounts unlinked, "
+        <> int.to_string(bot.posts)
+        <> " posts closed, "
+        <> int.to_string(bot.cards)
+        <> " card questions dropped, "
+        <> int.to_string(bot.rooms)
+        <> " shared channels closed, "
+        <> int.to_string(bot.destinations)
+        <> " threads for output removed",
+      "memory index: to be built again",
+    ],
+  ])
   |> string.join("\n")
 }
 
