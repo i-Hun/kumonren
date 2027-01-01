@@ -49,13 +49,17 @@ fn agent(world: World, scope: String, named: String) -> String {
 }
 
 fn share(world: World, scope: String, name: String) -> Nil {
+  share_with(world, scope, name, "team/" <> world.team)
+}
+
+fn share_with(world: World, scope: String, name: String, with: String) -> Nil {
   let assert Ok(_) =
     skill_hub.change_access(
       skill_hub.postgres(world.database),
       scopes: [scope],
       scope:,
       name:,
-      with: "team/" <> world.team,
+      with:,
       grant: skill_hub.given,
       seen: 0,
       person: "other",
@@ -95,6 +99,9 @@ pub fn unusable_agents_are_not_listed_as_specialists_test() -> Nil {
   let wider = agent(world, "company", "tools: [send]\n")
   let foreign = "team/" <> support.fresh("foreign")
   let not_shared = agent(world, foreign, "")
+  // Listed for the company, but running it takes a share with the team.
+  let advertised = agent(world, foreign, "")
+  share_with(world, foreign, advertised, "company")
   let assert Ok(Nil) =
     agent_fence.record(
       db,
@@ -126,7 +133,38 @@ pub fn unusable_agents_are_not_listed_as_specialists_test() -> Nil {
   let lead = written_agent.Answering("lead", "company/lead:1", lead)
   let claim = listed(world.context, world, Some(lead))
   assert string.contains(claim, "company/" <> usable)
-  list.each([quarantined, retired, archived, wider, not_shared], fn(name) {
+  let unusable = [
+    quarantined,
+    retired,
+    archived,
+    wider,
+    not_shared,
+    advertised,
+  ]
+  list.each(unusable, fn(name) {
     assert !string.contains(claim, name)
   })
+}
+
+/// Dispatch asks for an agent by name, so no list has left it out before.
+pub fn an_archived_agent_is_refused_by_name_test() -> Nil {
+  use world <- board.with_world
+  let name = agent(world, "company", "")
+  let right =
+    rights.SessionRight(people.local_user.id, Some("team/" <> world.team), [])
+  let check = fn() {
+    split_rights.check(world.context, right, None, None, "company/" <> name)
+  }
+  let assert Ok(_) = check()
+  let assert Ok(True) =
+    skill_curator.archive(
+      world.database,
+      "company",
+      name,
+      archived: True,
+      run: None,
+      by: "other",
+    )
+  assert check()
+    == Error(split_rights.Refused("that agent is not there for this person"))
 }

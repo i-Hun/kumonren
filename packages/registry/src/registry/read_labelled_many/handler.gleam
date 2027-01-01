@@ -33,5 +33,12 @@ pub fn handle(
     }
     |> result.map_error(store_error.Refused),
   )
+  // The database refuses some of these, and the whole batch with them.
+  let records =
+    list.filter(records, fn(record) {
+      let #(scope, name) = record
+      result.is_ok(domain.check_identifier(scope, "scope"))
+      && result.is_ok(domain.check_identifier(name, "name"))
+    })
   postgres.read(database, scopes:, kind:, records:, label:)
 }
