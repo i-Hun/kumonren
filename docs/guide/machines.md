@@ -14,7 +14,7 @@ tar -xzf kumonren-cli-linux-x86_64.tar.gz   # on the machine, without root
 kumonren-cli/install.sh                     # installs or updates ~/.local/bin/kumonren-cli
 ```
 
-In the hub, open **Machines**, give the machine a name and register it. Copy the credential into a private file on the machine. Then one command installs and starts the service of this account (it needs systemd):
+In the hub, open **Machines**, give the machine a name and register it. Copy the credential, which the page shows **once**, into a private file that only the account of the connector can read. A copy lets someone intercept commands and forge results. Never paste it into chat, pass it as an argument or put it in an environment variable. If it is lost, revoke the machine and register it again. Then one command installs and starts the service of this account (it needs systemd):
 
 ```sh
 kumonren-cli machine install https://hub.example < credential && rm credential
@@ -22,7 +22,7 @@ kumonren-cli machine install https://hub.example < credential && rm credential
 
 The command waits until the hub takes the credential. If that fails, it says why and restores the previous service or switches it off. The service keeps a private copy of the credential in `~/.config/kumonren/machine`, or beside `KUMONREN_CONFIG`. It starts with your session. `loginctl enable-linger` keeps it running while you are signed out. Follow it with `journalctl --user -u kumonren-machine`, which shows every command that ran without a question. `kumonren-cli machine uninstall` removes the service and the credential, and keeps the policy.
 
-[Choose the machine](#register-and-select) for a conversation. The service cannot ask by itself, so keep this open in a terminal of the same account to answer it:
+[Choose the machine](#choose-the-machine) for a conversation. The service cannot ask by itself, so keep this open in a terminal of the same account to answer it:
 
 ```sh
 kumonren-cli machine review
@@ -37,63 +37,33 @@ An unanswered command is refused after about two minutes.
 ```
 # Exactly this command.
 git status
-# This command, alone or with plain arguments: no quotes and no shell characters.
+# This command, alone or with plain arguments: no options, quotes or shell characters.
 git log *
+# The same with an option that the line names.
+git diff --stat *
 ```
+
+An option can write a file or start another program, so a word that starts with `-` asks unless the line names it before the `*`.
 
 A line `*` allows any command. `machine install` starts with it, so that at first the hub alone decides. Replace it to be stricter than the hub. The policy never removes a question of the hub: a listed command runs without one only if **Autonomy** in the hub also lets it, as [below](#run-and-decide). Without a policy file the hub decides alone. A file that cannot be read asks about everything. The hub's record says that its settings did not ask, also where the policy then did.
 
-The account that runs the commands can change its own policy, and an allowed command may have options that write files or start others. Root can write `/etc/kumonren/machine-policy`, which replaces the policy of the account. **That protects the list, not its enforcement:** the client, the service file and `machine review` still belong to the account. A command that runs could change them, or leave a process that answers for you.
+The account that runs the commands can change its own policy, and an allowed command may still write files or start others. Root can write `/etc/kumonren/machine-policy`, which replaces the policy of the account. **That protects the list, not its enforcement:** the client, the service file and `machine review` still belong to the account. A command that runs could change them, or leave a process that answers for you.
 
-## Register and select
+## Choose the machine
 
-Registering and revoking also work on the page **Machines** of the hub. This does the same from a terminal and chooses the machine.
-
-Use a hub with a trusted HTTPS certificate. On the owner's computer, from the repository root, use a shell with tracing off, Gleam, curl and jq. Keep this shell for revocation. Sign in as a person, not with a program key.
-
-```sh
-cd apps/cli
-umask 077
-private=$(mktemp -d) || exit 1
-unset KUMONREN_URL KUMONREN_TOKEN
-export KUMONREN_CONFIG="$private/login"
-hub=https://hub.example
-gleam run -- login "$hub" || exit 1
-gleam run -- send workshop 'We will work on my machine later.' || exit 1
-jq -er 'if .token then "Authorization: Bearer " + .token
-        else "Cookie: __Host-kumonren=" + .cookie + "\nx-form-key: " + .form_key end' \
-  "$private/login" > "$private/headers" || exit 1
-api() {
-  path=$1
-  shift
-  curl -q --proto '=https' --silent --show-error --fail \
-    -H @"$private/headers" -H 'Content-Type: application/json' \
-    "$hub/api/v1/$path" "$@"
-}
-api machines -d '{}' > "$private/registration" || exit 1
-id=$(jq -er .id "$private/registration") || exit 1
-jq -er .credential "$private/registration" > "$private/credential" || exit 1
-rm "$private/registration"
-api machines | jq .
-api sessions/workshop/machine -X PUT -d "{\"id\":\"$id\"}"
-```
-
-The list shows IDs and names. Registration returns the credential **once**. Transfer only `credential` securely to the machine account, into a private file readable only by that account. A copy lets someone intercept commands and forge results. Never paste it into chat, pass it as an argument or put it in an environment variable. Revoke and register again if lost.
+Open a private conversation with your personal agent, or send its first message. Press the button with the laptop below the message box and choose the machine. The button shows the name of the chosen one, the list when each machine was last seen, to the minute. It appears once you have registered a machine. **No machine** takes the choice back. A change holds from the next answer on.
 
 ## Run and decide
 
-Without the service, run it in the foreground: in a second terminal on that machine, from a trusted checkout, with the same HTTPS origin and the path to the credential. No inbound port or login is needed.
+Without the service, run the connector in the foreground, in a terminal on that machine. It needs no inbound port and no login, only the HTTPS origin of a hub with a trusted certificate and the path to the credential:
 
 ```sh
-cd apps/cli
-gleam run -- machine https://hub.example < /path/to/credential
+kumonren-cli machine https://hub.example < /path/to/credential
 ```
 
-In the owner shell, ask for a test:
+In the conversation, ask for a test: `Propose pwd on my selected machine with machine_command. Do not use bash.`
 
-```sh
-gleam run -- send workshop 'Propose pwd on my selected machine with machine_command. Do not use bash.'
-```
+The connector asks the hub for work every five seconds, and every second in the minute after a command. So the first command waits up to about five seconds.
 
 Read the full command. The terminal shows UTF-8 bytes with `\xHH` escapes for quotes, backslashes, control and non-ASCII bytes. To run it once, type the fresh code shown after the command and press Enter, then type exactly `yes` and press Enter. A bare `yes`, a previous code, silence or a closed terminal grants nothing. The deadline includes time the computer spends asleep.
 
@@ -105,17 +75,8 @@ A command runs through `/bin/sh -c` in the client's working directory with `PATH
 
 To revoke, open **Machines** in the hub, press **Revoke** and confirm. The hub refuses the credential from then on. The connector stops at its next request, usually within seconds, and stays off.
 
-Stop the polling client with Ctrl-C. In the owner shell, clear the choice to keep the registration, or delete the registration to invalidate the credential and all its selections:
+To keep the registration and only end the use in one conversation, choose **No machine** there. Stop a connector in the foreground with Ctrl-C.
 
-```sh
-api sessions/workshop/machine -X PUT -d '{"id":""}'
-api "machines/$id" -X DELETE
-api machines | jq .
-gleam run -- logout
-rm -f "$private/headers" "$private/credential"
-rmdir "$private"
-```
+Remove the copy of the credential on the machine too. If your account is disabled or its content erased, all your registrations and selections end. A restore ends them for everyone. Register and choose again before using the machine.
 
-Remove the machine's copy too. If your account is disabled or its content erased, all your registrations and selections end. A restore ends them for everyone. Register and select again before using the machine.
-
-Unclaimed commands expire after 30 seconds. The hub accepts results for up to two minutes after delivery. Neither Stop nor revocation recalls a delivered command. After Stop the hub drops its result, and the connector goes on. If the command times out or the worker dies, the client disconnects without a result. When the delivery expires, the hub reports an unknown outcome. The engine skips later calls in that reply and never redelivers the command. Inspect the machine and any remaining processes before asking again.
+Unclaimed commands expire after 30 seconds. The hub accepts results for up to two minutes after delivery. Until then the connector repeats a report that the hub does not answer, for example while it restarts. Neither Stop nor revocation recalls a delivered command. After Stop the hub drops its result, and the connector goes on. If the command times out or the worker dies, the client disconnects without a result. When the delivery expires, the hub reports an unknown outcome. The engine skips later calls in that reply and never redelivers the command. Inspect the machine and any remaining processes before asking again.
