@@ -55,6 +55,7 @@ pub fn pass(context: Context) -> Nil {
       store,
       assignee: shared.agent,
       lease_seconds: shared.lease_seconds,
+      goals: True,
     )
   case found {
     Ok(found) -> {

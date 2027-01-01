@@ -47,6 +47,10 @@ modelGateway:
 - **Tokens of an image**: without it the model gets no images.
 - **Prompt cache**: for Claude models mark it and enter both cache prices.
 
+## When the provider is away
+
+If it cannot be reached or answers that it is busy, the task sleeps and asks again: after 30 seconds, then less often, for some hours.
+
 ## When it does not work
 
 | The page says | Do |

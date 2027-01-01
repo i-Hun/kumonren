@@ -10,6 +10,7 @@ import agent_loop/run_turn/domain
 import agent_loop/run_turn/output_budget
 import agent_loop/run_turn/repeats
 import agent_loop/run_turn/tool_search
+import agent_loop/run_turn/unusable
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
@@ -200,35 +201,33 @@ fn send_request(
       state,
     )
     Ok(completion) ->
-      case completion.finish, completion.tool_calls {
-        domain.Length, [] -> ask_again(ports, config, state, completion.text)
-        domain.Length, [_, ..] | domain.Stop, _ | domain.ToolUse, _ ->
-          dispatch(ports, config, state, completion)
+      case unusable.judge(state.messages, completion) {
+        unusable.Taken -> dispatch(ports, config, state, completion)
+        unusable.AskAgain(text:, note:) ->
+          ask_again(ports, config, state, text, note)
+        unusable.TooCut -> #(domain.Failed(domain.OutputLimitReached), state)
       }
   }
 }
 
-/// A reply without calls that the output limit cut is no answer. It is journaled
-/// together with what the model is told about it, so no restart can take it for
-/// one. Its reasoning is long and of no use for the next request.
+/// A reply without calls that the output limit cut, or an empty one, is no
+/// answer. It is journaled together with what the model is told about it, so no
+/// restart can take it for one. Its reasoning is long and of no use for the next
+/// request.
 fn ask_again(
   ports: domain.Ports,
   config: domain.Config,
   state: State,
   text: String,
+  note: String,
 ) -> #(domain.Outcome, State) {
-  case calls.cut_replies(state.messages) >= domain.cut_replies_limit {
-    True -> #(domain.Failed(domain.OutputLimitReached), state)
-    False -> {
-      let batch = [
-        domain.Said(ports.Assistant(text, "", [])),
-        domain.Said(ports.User(domain.cut_reply_text)),
-      ]
-      case commit(ports, state, batch, []) {
-        Error(error) -> #(domain.JournalLost(error), state)
-        Ok(next) -> run_batches(ports, config, next, [])
-      }
-    }
+  let batch = [
+    domain.Said(ports.Assistant(text, "", [])),
+    domain.Said(ports.User(note)),
+  ]
+  case commit(ports, state, batch, []) {
+    Error(error) -> #(domain.JournalLost(error), state)
+    Ok(next) -> run_batches(ports, config, next, [])
   }
 }
 

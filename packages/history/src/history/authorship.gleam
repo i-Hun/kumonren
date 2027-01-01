@@ -7,6 +7,10 @@ import gleam/string
 pub const cut_reply_notice =
   "The output limit cut your last reply. It was not accepted as the final answer. Give a short, self-contained answer or make one tool call."
 
+/// What the model is told about an empty reply, journaled the same way.
+pub const empty_reply_notice =
+  "Your last reply was empty. Give a short answer or make one tool call."
+
 /// How the message starts that sends a goal back to work.
 pub const goal_notice_opening = "Your result does not meet the goal yet."
 
@@ -26,7 +30,9 @@ pub const project_context_opening = "Added by the engine to the message above."
 /// The part of a message that its person wrote.
 pub fn own_words(text: String) -> String {
   case
-    string.starts_with(text, executor_notice_opening)
+    text == cut_reply_notice
+    || text == empty_reply_notice
+    || string.starts_with(text, executor_notice_opening)
     || string.starts_with(text, project_context_opening)
   {
     True -> ""
@@ -41,6 +47,7 @@ pub fn own_words(text: String) -> String {
 /// Whether the engine wrote this message of the user.
 pub fn engine_wrote(text: String) -> Bool {
   text == cut_reply_notice
+  || text == empty_reply_notice
   || string.starts_with(text, goal_notice_opening)
   || string.starts_with(text, executor_notice_opening)
   || string.starts_with(text, project_context_opening)

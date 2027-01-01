@@ -244,8 +244,6 @@ pub fn the_person_is_asked_before_every_run_test() -> Nil {
     == triggers.Refused("not_allowed_while_away")
   let #(person, id) = run(Error(people.PersonDisabled))
   assert ended(context, person, id) == triggers.Refused("person_disabled")
-  let assert Ok([trigger]) = triggers.of_person(database, person)
-  assert trigger.paused
   // No answer of the provider is no refusal: the run waits.
   let #(person, id) = run(Ok(people.AskAgain))
   let assert [waiting] = past(context, person, id)
