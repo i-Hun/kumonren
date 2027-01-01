@@ -21,6 +21,8 @@ type Behind {
   Opens
   OpensAndCloses
   Refuses
+  /// Takes the host and does not get there.
+  Misses
 }
 
 /// What the gate and the proxy behind it told.
@@ -29,6 +31,7 @@ type Seen {
     got: Subject(String),
     refused: Subject(#(String, String)),
     passed: Subject(#(String, String)),
+    missed: Subject(#(String, String)),
     handlers: Subject(Pid),
     book: hosts.Book,
   )
@@ -48,8 +51,11 @@ fn behind(does: Behind, got: Subject(String)) -> Int {
             Nil
           }
           case string.starts_with(text, "CONNECT"), does {
-            False, Opens | False, OpensAndCloses | False, Refuses ->
-              glisten.continue(state)
+            False, Opens
+            | False, OpensAndCloses
+            | False, Refuses
+            | False, Misses
+            -> glisten.continue(state)
             True, Opens -> {
               send("HTTP/1.1 200 OK\r\n\r\nhello")
               glisten.continue(state)
@@ -60,6 +66,10 @@ fn behind(does: Behind, got: Subject(String)) -> Int {
             }
             True, Refuses -> {
               send("HTTP/1.1 407 Denied\r\n\r\nprivate address")
+              glisten.stop()
+            }
+            True, Misses -> {
+              send("HTTP/1.1 502 Bad gateway\r\n\r\nno route")
               glisten.stop()
             }
           }
@@ -81,6 +91,7 @@ fn start(does: Behind, limits: gate.Limits) -> #(Int, Seen) {
       got: process.new_subject(),
       refused: process.new_subject(),
       passed: process.new_subject(),
+      missed: process.new_subject(),
       handlers: process.new_subject(),
       book:,
     )
@@ -100,6 +111,7 @@ fn start(does: Behind, limits: gate.Limits) -> #(Int, Seen) {
       },
       refused: fn(name, what) { process.send(seen.refused, #(name, what)) },
       passed: fn(name, host) { process.send(seen.passed, #(name, host)) },
+      missed: fn(name, host) { process.send(seen.missed, #(name, host)) },
     )
   let public = gate.Upstream("127.0.0.1", behind(does, seen.got))
   let upstream = gate.behind(ceiling, public:, private: None)
@@ -259,6 +271,17 @@ pub fn a_refusal_of_the_proxy_behind_is_passed_on_and_told_test() -> Nil {
   assert refusal(seen) == Told("a-1", "mirror.example.com")
   let assert Ok(_) = process.receive(seen.got, 1000)
   assert process.receive(seen.got, 100) == Error(Nil)
+  assert process.receive(seen.passed, 0) == Error(Nil)
+}
+
+/// Nobody refused it, so nobody has to look for a missing rule.
+pub fn an_allowed_host_that_is_down_is_not_told_as_refused_test() -> Nil {
+  let #(port, seen) = start(Misses, gate.limits)
+  let answer = read(connect(port, tunnel), "")
+  assert answer == #("HTTP/1.1 502 Bad gateway\r\n\r\nno route", True)
+  assert process.receive(seen.missed, 1000)
+    == Ok(#("a-1", "mirror.example.com"))
+  assert process.receive(seen.refused, 100) == Error(Nil)
   assert process.receive(seen.passed, 0) == Error(Nil)
 }
 

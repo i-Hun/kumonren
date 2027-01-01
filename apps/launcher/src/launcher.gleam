@@ -240,6 +240,7 @@ fn with_gate(
       hosts: ceiling,
       ..,
     ) -> {
+      let missed = reports.new()
       let rules =
         gate.Rules(
           caller: fn(address) {
@@ -260,6 +261,7 @@ fn with_gate(
           },
           refused: fn(name, what) { reports.add(refused, name, what, what) },
           passed: fn(name, host) { reports.add(passed, name, host, host) },
+          missed: fn(name, host) { reports.add(missed, name, host, host) },
         )
       let upstream =
         gate.behind(
@@ -271,6 +273,13 @@ fn with_gate(
           )),
         )
       tree
+      // For the operator only: nobody decided anything.
+      |> supervisor.add(reports.supervised(
+        missed,
+        reports.hourly("not reached"),
+        fn(_, _) { Ok(Nil) },
+        reports.Write(wisp.log_warning, warning: wisp.log_warning),
+      ))
       |> supervisor.add(gate.supervised(
         rules,
         upstream,

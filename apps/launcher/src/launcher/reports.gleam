@@ -164,7 +164,7 @@ fn take(
           write.warning(
             "queue of "
             <> settings.decision
-            <> " connections is full: the action log misses some",
+            <> " connections is full: some are not told",
           )
       }
       State(..state, full: True)
