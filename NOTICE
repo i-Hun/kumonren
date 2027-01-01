@@ -160,5 +160,5 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
 The PostgreSQL driver pgo in vendor/pgo/ (https://github.com/erleans/pgo, version
-0.20.0 with its commit 42c09fc) is used under the Apache License 2.0, see
-vendor/pgo/LICENSE.
+0.20.0 with its commit 42c09fc and a timeout of the ping) is used under the Apache
+License 2.0, see vendor/pgo/LICENSE.

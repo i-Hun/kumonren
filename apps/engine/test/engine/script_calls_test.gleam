@@ -227,6 +227,8 @@ pub fn a_replaced_sandbox_does_not_restart_a_program_waiting_for_approval_test()
     == turn.Answered
   assert list.map(fixture.sent(hub), fn(call) { call.0 }) == ["call/1"]
   assert string.contains(fixture.told(hub), "the program was lost")
+  assert string.contains(fixture.told(hub), "is not known")
+  assert !string.contains(fixture.told(hub), "0 tool calls")
   assert fixture.shell(empty_home, "test ! -e prefix.log") == Ok("")
 }
 

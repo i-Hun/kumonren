@@ -100,6 +100,10 @@ pub fn view(trigger: triggers.Trigger) -> Json {
     None -> event
     Some(version) -> [#("definition_version", json.int(version)), ..event]
   }
+  let fields = case trigger.loop_status {
+    None -> fields
+    Some(status) -> [#("loop", json.string(status)), ..fields]
+  }
   json.object([
     #("id", json.string(trigger.id)),
     #("name", json.string(trigger.name)),
