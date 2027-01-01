@@ -214,3 +214,36 @@ pub fn stop_turn(
     | sessions.Failed(..) -> Ok(Nil)
   }
 }
+
+/// The conversation of an attempt, also while the turn of its next cycle is not
+/// there yet.
+pub fn conversation(
+  board: Board,
+  person: String,
+  origin: Int,
+  task_id: String,
+) -> Result(Option(String), Problem) {
+  case board.owner {
+    Some(_) ->
+      task_personal.opening(
+        board.context.database,
+        shared.id(board),
+        task_id,
+        origin,
+      )
+      |> shared.refusable
+      |> result.map(fn(found) {
+        case found {
+          task_personal.Bound(session, _) -> Some(session)
+          task_personal.Unsent | task_personal.Erased -> None
+        }
+      })
+    None -> {
+      let name = shared.conversation_name(origin, task_id)
+      case board.context.conversations.find_team(person, board.team, name) {
+        Ok(session_id) -> Ok(Some(session_id))
+        Error(_) -> Ok(None)
+      }
+    }
+  }
+}

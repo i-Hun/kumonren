@@ -232,3 +232,7 @@ pub fn block_noticed(
   })
   |> result.replace(Nil)
 }
+
+pub fn quarantined(run: Run) -> Result(Nil, Problem) {
+  block(run, tasks.NoAccess, "goal: the agent is quarantined")
+}

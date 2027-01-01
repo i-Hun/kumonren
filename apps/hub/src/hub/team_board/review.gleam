@@ -8,7 +8,6 @@ import gleam/result
 import gleam/string
 import hub/card_model
 import hub/task_evidence as evidence
-import hub/team_board/attempt_turn
 import hub/team_board/card_limit
 import hub/team_board/due
 import hub/team_board/review_delivery as delivery
@@ -16,6 +15,7 @@ import hub/team_board/review_notice
 import hub/team_board/review_policy as policy
 import hub/team_board/review_turn as reviewer
 import hub/team_board/review_work as work
+import hub/team_board/runs
 import hub/team_board/shared.{type Board, type Problem}
 import hub/team_board/start
 import sessions
@@ -187,7 +187,7 @@ fn submission(
     !work.matches(config.work, text),
     Ok(reviewer.Stop("stale or missing change pin")),
   )
-  use found <- result.try(attempt_turn.turn_with_cycles(
+  use found <- result.try(runs.turn_with_cycles(
     board,
     person,
     origin,
@@ -306,7 +306,7 @@ fn stop_turn(board: Board, review: Review) -> Result(Nil, Problem) {
         False -> Error(shared.Turn(refusal))
       }
     Ok(state) ->
-      attempt_turn.stop_turn(board.context, session, sessions.Turn(turn, state))
+      runs.stop_turn(board.context, session, sessions.Turn(turn, state))
   }
 }
 

@@ -13,10 +13,10 @@ import gleam/otp/supervision
 import gleam/result
 import gleam/string
 import hub/context.{type Context}
-import hub/team_board/attempt_turn
 import hub/team_board/due
 import hub/team_board/goal_cycle
 import hub/team_board/goal_verdict.{type Run, Run}
+import hub/team_board/runs
 import hub/team_board/shared.{type Problem, Agent, Person}
 import hub/web_providers
 import sessions
@@ -120,16 +120,11 @@ fn attempt_run(
     Person(..) -> Ok(None)
     Agent(person:, origin:) -> {
       let name = shared.conversation_name(origin, task.task_id)
-      use found <- result.try(attempt_turn.turn(
-        board,
-        person,
-        origin,
-        task.task_id,
-      ))
+      use found <- result.try(runs.turn(board, person, origin, task.task_id))
       // The turn of a cycle that is not sent yet is found by its conversation.
       use session_id <- result.try(case found {
         Some(#(session_id, _)) -> Ok(Some(session_id))
-        None -> shared.conversation(board, person, origin, task.task_id)
+        None -> runs.conversation(board, person, origin, task.task_id)
       })
       case session_id {
         None -> Ok(None)

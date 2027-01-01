@@ -31,13 +31,14 @@ pub fn build(
       use instruction <- result.map(review_policy.instruction(board, task))
       message(task, plan, revision, attempts, instruction)
     }
-    Some(_) -> personal(board, task, revision, attempts)
+    Some(_) -> personal(board, task, plan, revision, attempts)
   }
 }
 
 fn personal(
   board: Board,
   task: tasks.Task,
+  plan: task_goals.Plan,
   revision: Int,
   attempts: List(task_assignments.Attempted),
 ) -> Result(String, Problem) {
@@ -105,7 +106,12 @@ fn personal(
       <> bounded(discussion, 3000)
   }
   clip(
-    guide <> clip(task.title, 1000) <> "\n\n" <> clip(body, 18_000) <> context,
+    guide
+      <> clip(task.title, 1000)
+      <> "\n\n"
+      <> clip(body, 18_000)
+      <> checked_against(plan)
+      <> context,
     message_limit,
   )
 }
@@ -150,11 +156,6 @@ fn message(
         False -> found
       }
     })
-  let goal = case plan.goal {
-    Some(goal) ->
-      "\n\nThe result is checked against this criterion:\n" <> goal.criterion
-    None -> ""
-  }
   let opening = case evidence.criteria_for(task.body, task.agent_review) {
     None -> task.title <> "\n\n" <> clip(task.body, body_limit)
     Some(criteria) ->
@@ -165,7 +166,15 @@ fn message(
       <> "\n\n"
       <> clip(criteria, body_limit)
   }
-  clip(opening <> goal <> sent_back, message_limit)
+  clip(opening <> checked_against(plan) <> sent_back, message_limit)
+}
+
+fn checked_against(plan: task_goals.Plan) -> String {
+  case plan.goal {
+    Some(goal) ->
+      "\n\nThe result is checked against this criterion:\n" <> goal.criterion
+    None -> ""
+  }
 }
 
 fn section(label: String, text: option.Option(String)) -> String {

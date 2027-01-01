@@ -15,14 +15,13 @@ import hub/answer_note
 import hub/card_model
 import hub/message_intake
 import hub/task_delivery
-import hub/team_board/attempt_end
-import hub/team_board/attempt_turn
 import hub/team_board/containment
 import hub/team_board/cycles
 import hub/team_board/declared
 import hub/team_board/goal_verdict.{type Run, Run} as verdict
 import hub/team_board/review
 import hub/team_board/review_notice
+import hub/team_board/runs
 import hub/team_board/settle
 import hub/team_board/shared.{type Problem}
 import hub/turn_sandbox
@@ -91,7 +90,7 @@ fn follow(
           // A worker may have missed both decisions. Do not even dispatch
           // a judge for a stopped attempt. Intake checks again before sending.
           use stopped <- result.try(containment.stopped(run))
-          use <- bool.lazy_guard(stopped, fn() { quarantined(run) })
+          use <- bool.lazy_guard(stopped, fn() { verdict.quarantined(run) })
           case current.judged {
             Some(judged) -> act(run, current, before, judged, answer)
             None -> check(run, current, before, turn.turn_id, answer)
@@ -99,10 +98,6 @@ fn follow(
         }
       }
   }
-}
-
-fn quarantined(run: Run) -> Result(Nil, Problem) {
-  verdict.block(run, tasks.NoAccess, "goal: the agent is quarantined")
 }
 
 fn cancelled(run: Run) -> Result(Nil, Problem) {
@@ -164,8 +159,7 @@ fn overdue(run: Run, turn: Option(sessions.Turn)) -> Result(Nil, Problem) {
     None -> Ok(Nil)
     Some(reason) -> {
       use _ <- result.try(case turn {
-        Some(turn) ->
-          attempt_turn.stop_turn(run.board.context, run.session_id, turn)
+        Some(turn) -> runs.stop_turn(run.board.context, run.session_id, turn)
         None -> Ok(Nil)
       })
       verdict.block_noticed(
@@ -377,7 +371,7 @@ fn send(
           ),
         )
       use <- bool.lazy_guard(accepted == Error(sessions.AgentQuarantined), fn() {
-        quarantined(run)
+        verdict.quarantined(run)
       })
       use receipt <- result.try(result.map_error(accepted, shared.Turn))
       // A Stop or a cancel may have won: then no cycle starts.
@@ -397,7 +391,7 @@ fn send(
         |> shared.refusable,
       )
       use <- bool.guard(continued, Ok(Nil))
-      attempt_turn.stop(run.board, run.person, run.origin, task_id)
+      runs.stop(run.board, run.person, run.origin, task_id)
     }
   }
 }

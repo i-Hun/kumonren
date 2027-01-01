@@ -24,7 +24,7 @@ The installation's `KUMONREN_AUTONOMY` determines the default. A person's choice
 | `full` | Nobody | None |
 | `reversible`, `read` | A person | Nobody, Another agent |
 
-On a personal board, **Automatic check** is unavailable, **A person** cannot require evidence, and **Another agent** supports a reviewer but not a verifier. On a team board at `reversible` or `read`, a person must accept a result even after it passes an automatic check.
+On a personal board, **A person** cannot require evidence, and **Another agent** supports a reviewer but not a verifier. An **Automatic check** works there too: the card keeps its files between cycles, so `make test` can run until it passes. At `reversible` or `read`, a person must accept a result even after it passes an automatic check.
 
 A [limit of the team or the card](agent-limits.md) works like the same installation level, also for cards already queued or running. Reviewing agents still check their cards; a person then accepts the result. A result handed to a person stays theirs after the limit is removed.
 
@@ -37,7 +37,7 @@ The existing markers and `plan` still work. Do not send `check` together with a 
 | Board | Existing request | Corresponding choice |
 |---|---|---|
 | Either | No marker or `plan` | The default |
-| Team | `plan` with a goal | Automatic check |
+| Either | `plan` with a goal | Automatic check |
 | Team | `[evidence-required]` | A person, with evidence |
 | Team | `[agent-review]` with `reviewer` | Another agent: reviewer |
 | Team | `[agent-review]` with `work_class` set to `result` | Another agent: verifier |

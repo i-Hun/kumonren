@@ -17,7 +17,6 @@ import hub/card_model
 import hub/context.{type Context}
 import hub/task_evidence as evidence
 import hub/team_board/attempt_end
-import hub/team_board/attempt_turn
 import hub/team_board/card_limit
 import hub/team_board/cycles
 import hub/team_board/declared
@@ -27,6 +26,7 @@ import hub/team_board/part_stop
 import hub/team_board/personal
 import hub/team_board/review
 import hub/team_board/review_notice
+import hub/team_board/runs
 import hub/team_board/shared.{type Board, type Problem, Agent, Person}
 import hub/team_board/stuck_cards
 import hub/web_providers
@@ -81,12 +81,7 @@ fn running(
     |> result.map(fn(attempt) { #(attempt, shared.worker(attempt)) })
   case latest {
     Ok(#(attempt, Agent(person:, origin:))) -> {
-      use found <- result.try(attempt_turn.turn(
-        board,
-        person,
-        origin,
-        task.task_id,
-      ))
+      use found <- result.try(runs.turn(board, person, origin, task.task_id))
       case found {
         None if board.owner != None ->
           personal.missing(board, task) |> result.replace(None)
@@ -131,7 +126,7 @@ fn follow(
     case reason {
       None -> go_on()
       Some(note) -> {
-        use _ <- result.try(attempt_turn.stop_turn(
+        use _ <- result.try(runs.stop_turn(
           board.context,
           run.session_id,
           sessions.Turn(run.turn_id, state),

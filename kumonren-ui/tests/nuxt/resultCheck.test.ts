@@ -161,7 +161,7 @@ describe('who checks the result of a new card', () => {
   it('shows an option that is not there with its reason', async () => {
     const reasons = [
       'acceptance_required',
-      'team_boards_only',
+      null,
       'full_autonomy_required',
       null,
     ] as const
@@ -173,11 +173,12 @@ describe('who checks the result of a new card', () => {
       },
       own,
     )
-    for (const by of ['nobody', 'automatic', 'agent'])
+    for (const by of ['nobody', 'agent'])
       expect(radio(by).attributes('disabled')).toBeDefined()
-    expect(radio('person').attributes('disabled')).toBeUndefined()
+    // The hub checks the result of a personal card too.
+    for (const by of ['automatic', 'person'])
+      expect(radio(by).attributes('disabled')).toBeUndefined()
     expect(form().text()).toContain('a person accepts every result here')
-    expect(form().text()).toContain('only on the board of a team')
     expect(form().text()).toContain('needs full autonomy')
     // The result of a personal card is accepted without evidence.
     expect(form().find('[role="checkbox"]').exists()).toBe(false)

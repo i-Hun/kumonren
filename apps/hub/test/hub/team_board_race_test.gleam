@@ -12,7 +12,7 @@ import hub/context.{Context}
 import hub/goal_support as goal
 import hub/openapi_broken as broken
 import hub/support
-import hub/team_board/attempt_turn
+import hub/team_board/runs
 import hub/team_board/settle
 import hub/team_board/shared
 import hub/team_board_support.{type World, World} as board
@@ -207,13 +207,12 @@ pub fn a_message_moved_ahead_of_the_opening_is_not_the_card_turn_test() -> Nil {
   assert sequence == 1
   let assert #(200, _) = board.act(world, id, "start", board.at(0))
   let team = shared.new(world.context, world.team, audit.Engine)
-  assert attempt_turn.turn(team, person, 1, id) == Ok(option.None)
+  assert runs.turn(team, person, 1, id) == Ok(option.None)
   let assert [other] = board.turns(world, person, name)
   let assert Ok(sessions.StoppedNow) =
     sessions.stop_turn(world.context.turns, session, other.turn_id)
   let assert [_, opening] = board.turns(world, person, name)
-  assert attempt_turn.turn(team, person, 1, id)
-    == Ok(option.Some(#(session, opening)))
+  assert runs.turn(team, person, 1, id) == Ok(option.Some(#(session, opening)))
 }
 
 pub fn a_cancelled_opening_cannot_hand_the_task_to_a_later_turn_test() -> Nil {
@@ -254,7 +253,7 @@ pub fn a_cancelled_opening_cannot_hand_the_task_to_a_later_turn_test() -> Nil {
   let assert Ok(sessions.Opened(_)) =
     sessions.open_turn(world.context.turns, support.fresh("turn"), session, 2)
   let board = shared.new(world.context, world.team, audit.Engine)
-  assert attempt_turn.turn(board, person, 1, id) == Ok(option.None)
+  assert runs.turn(board, person, 1, id) == Ok(option.None)
   assert session_task.executor_opening(world.database, session, name)
     == Ok(option.None)
 }

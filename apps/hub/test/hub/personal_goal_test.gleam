@@ -15,6 +15,8 @@ fn create(world: World, plan: #(String, json.Json)) -> #(Int, String) {
   board.post(world, root, support.fresh("goal"), [
     #("title", json.string("Green tests")),
     #("assignee", json.string("agent")),
+    // A card of the web starts once it has a model.
+    #("model", json.string(support.model)),
     plan,
   ])
 }
@@ -68,7 +70,7 @@ pub fn a_personal_goal_runs_until_the_command_passes_on_one_disk_test() -> Nil {
   assert sandbox(claimed) == disk
   goal.finish(world, second, "Fixed", goal.exited(0, "green"))
   goal.pass(world)
-  assert status(world, id) == "done"
+  assert status(world, id) == "review"
   let assert Ok(verdicts) =
     json.parse(
       read(world, id),
@@ -103,5 +105,5 @@ pub fn a_personal_goal_without_a_command_is_judged_test() -> Nil {
   goal.finish(world, second, "With sources", [])
   goal.pass(world)
   goal.pass(world)
-  assert status(world, id) == "done"
+  assert status(world, id) == "review"
 }
