@@ -96,6 +96,6 @@ Only after verification passes does the independent pre-merge reviewer get the s
 
 Set 1–32 distinct check names (up to 100 characters each), 1–100 attempts including the first, a future Unix deadline in seconds and a positive budget in micro-units. All stages share these limits. The budget and attempt estimates count charges and holds for work, goal cycles, judges, verification and review. Monthly outcomes count only settled charges. The hub checks limits during settlement, not per request.
 
-Two consecutive returns with identical results or feedback stop retries. Missing or stale evidence, or a submission too long to fit the 32,000-character review message, cannot pass. Open the card for the stop reason, attempts, results and feedback. If no agent could judge a finished result, because the reviewer failed or answered in another form, a person accepts or returns it. A returned card goes to the agents again.
+Two consecutive returns with identical results or feedback stop retries. Missing or stale evidence, or a submission too long to fit the 32,000-character review message, cannot pass. Open the card for the stop reason, attempts, results and feedback. If a reviewer failed or answered in another form without judging the result, a person can accept or return it. If a limit, a permission rule or quarantine stopped the reviewer, the card stays held instead. A returned card goes to the agents again.
 
 For personal cards see [agent review](personal-review.md).
