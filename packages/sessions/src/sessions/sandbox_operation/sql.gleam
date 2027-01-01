@@ -71,6 +71,52 @@ returning operation_id;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `close_stuck` query
+/// defined in `./src/sessions/sandbox_operation/sql/close_stuck.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type CloseStuckRow {
+  CloseStuckRow(operation_id: String)
+}
+
+/// The sandbox was seen stopped after the take $1, so nothing that was open at
+/// the take runs any more. What is younger belongs to somebody else. $2 is the
+/// same as for the take.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn close_stuck(
+  db: pog.Connection,
+  own_operation_id: String,
+  arg_2: Int,
+) -> Result(pog.Returned(CloseStuckRow), pog.QueryError) {
+  let decoder = {
+    use operation_id <- decode.field(0, decode.string)
+    decode.success(CloseStuckRow(operation_id:))
+  }
+
+  "-- The sandbox was seen stopped after the take $1, so nothing that was open at
+-- the take runs any more. What is younger belongs to somebody else. $2 is the
+-- same as for the take.
+update sessions.sandbox_operation o
+set finished_at = clock_timestamp()
+from sessions.sandbox_operation own
+where own.operation_id = $1 and own.finished_at is null
+  and o.sandbox_name = own.sandbox_name and o.finished_at is null
+  and (o.operation_id = own.operation_id
+    or o.admitted_at < own.admitted_at - make_interval(secs => $2::int))
+returning o.operation_id;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(own_operation_id))
+  |> pog.parameter(pog.int(arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `due_script_mailboxes` query
 /// defined in `./src/sessions/sandbox_operation/sql/due_script_mailboxes.sql`.
 ///
@@ -580,6 +626,100 @@ on conflict (turn_id, sandbox_name, mailbox_path) do nothing;
   |> pog.query
   |> pog.parameter(pog.text(t_urn_id))
   |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `take_stuck` query
+/// defined in `./src/sessions/sandbox_operation/sql/take_stuck.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type TakeStuckRow {
+  TakeStuckRow(
+    operation_id: String,
+    sandbox_name: String,
+    turn_id: String,
+    session_id: String,
+  )
+}
+
+/// Takes the sandbox that has waited longest for the end of work whose turn no
+/// longer runs it. Every open operation there has to be older than $1 seconds:
+/// a younger one may still end by itself, or is an earlier take. The new
+/// operation keeps every other turn out while the sandbox is being stopped, also
+/// if the old ones are reported finished meanwhile. Turn before operation, as
+/// everywhere.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn take_stuck(
+  db: pog.Connection,
+  arg_1: Int,
+) -> Result(pog.Returned(TakeStuckRow), pog.QueryError) {
+  let decoder = {
+    use operation_id <- decode.field(0, decode.string)
+    use sandbox_name <- decode.field(1, decode.string)
+    use turn_id <- decode.field(2, decode.string)
+    use session_id <- decode.field(3, decode.string)
+    decode.success(TakeStuckRow(
+      operation_id:,
+      sandbox_name:,
+      turn_id:,
+      session_id:,
+    ))
+  }
+
+  "-- Takes the sandbox that has waited longest for the end of work whose turn no
+-- longer runs it. Every open operation there has to be older than $1 seconds:
+-- a younger one may still end by itself, or is an earlier take. The new
+-- operation keeps every other turn out while the sandbox is being stopped, also
+-- if the old ones are reported finished meanwhile. Turn before operation, as
+-- everywhere.
+with stuck as (
+  select o.sandbox_name, min(o.turn_id) as turn_id
+  from sessions.sandbox_operation o
+  join sessions.turn t on t.turn_id = o.turn_id
+  where o.finished_at is null
+  group by o.sandbox_name
+  having bool_and(
+    o.admitted_at < clock_timestamp() - make_interval(secs => $1::int)
+    -- A lease that ended never lives again: the next claim has a new number. A
+    -- turn that waits for a person has none.
+    and (t.state <> 'running' or t.claim_number <> o.claim_number
+      or t.lease_expires_at <= clock_timestamp())
+  )
+  order by min(o.admitted_at), o.sandbox_name
+  limit 1
+), parent as (
+  select t.turn_id, t.session_id, stuck.sandbox_name
+  from stuck
+  join sessions.turn t on t.turn_id = stuck.turn_id
+  for key share of t skip locked
+), held as (
+  -- Waits for a finish that is being written, and then finds nothing.
+  select parent.turn_id, parent.sandbox_name, o.claim_number
+  from parent
+  join sessions.sandbox_operation o on o.sandbox_name = parent.sandbox_name
+  where o.finished_at is null
+  for update of o
+), taken as (
+  insert into sessions.sandbox_operation
+    (operation_id, sandbox_name, turn_id, claim_number, action)
+  select replace(gen_random_uuid()::text, '-', ''), held.sandbox_name,
+    held.turn_id, min(held.claim_number), 'stop'
+  from held
+  group by held.sandbox_name, held.turn_id
+  returning operation_id, sandbox_name, turn_id
+)
+select taken.operation_id, taken.sandbox_name, taken.turn_id, parent.session_id
+from taken
+join parent on parent.turn_id = taken.turn_id;
+"
+  |> pog.query
+  |> pog.parameter(pog.int(arg_1))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
