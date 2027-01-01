@@ -1,5 +1,6 @@
 //// The steps and the models of a turn for the public API.
 
+import gleam/dict.{type Dict}
 import gleam/int
 import gleam/json.{type Json}
 import gleam/list
@@ -7,6 +8,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/answer_note
+import hub/context.{type Context}
 import hub/reply
 import hub/skill_suggestion
 import hub/steps.{type Step, type Trace}
@@ -19,49 +21,86 @@ import wisp
 
 const shown_characters = 500
 
-/// A progress warning while live, or the hub's disclosures after completion.
-pub fn detail(
-  db: pog.Connection,
-  turn: Option(sessions.Turn),
-) -> Result(Option(#(String, Json)), wisp.Response) {
-  case turn {
-    Some(sessions.Turn(id, sessions.Done(stored, _))) -> {
-      use display <- result.map(answer_note.for_display(db, id, stored))
-      option.map(answer_note.presentation(display), fn(view) {
-        #("presentation", view)
-      })
+/// What the public API tells of each of these turns, by turn id: its steps and
+/// models, and a detail where there is one.
+pub fn read(
+  context: Context,
+  turns: List(sessions.Turn),
+) -> Result(fn(String) -> List(#(String, Json)), wisp.Response) {
+  use traces <- result.try(steps.read(context, turns))
+  use details <- result.map(details(context.database, turns))
+  fn(turn_id) {
+    let trace =
+      dict.get(traces, turn_id) |> result.unwrap(steps.Trace(None, [], []))
+    case dict.get(details, turn_id) {
+      Ok(detail) -> [detail, ..fields(trace)]
+      Error(Nil) -> fields(trace)
     }
-    Some(sessions.Turn(id, sessions.Running))
-    | Some(sessions.Turn(id, sessions.Waiting)) -> {
-      use warning <- result.map(
-        turn_progress.warning(db, id)
-        |> result.map_error(fn(reason) {
-          case reason {
-            storage.Unavailable -> reply.problem("try_again", 503)
-            storage.Constraint(detail) | storage.Defect(detail) ->
-              reply.defect("progress: " <> detail)
-          }
-        }),
-      )
-      use warning <- option.map(warning)
-      let controls = case warning.reason {
-        "no_progress" -> ["wait", "stop"]
-        _ -> ["stop"]
-      }
-      #(
-        "stall",
-        json.object([
-          #("reason", json.string(warning.reason)),
-          #("step", json.string(warning.step)),
-          #("controls", json.array(controls, json.string)),
-        ]),
-      )
-    }
-    None
-    | Some(sessions.Turn(_, sessions.Stopping))
-    | Some(sessions.Turn(_, sessions.Stopped))
-    | Some(sessions.Turn(_, sessions.Failed(_))) -> Ok(None)
   }
+}
+
+/// By turn id a progress warning while live, or the hub's disclosures after
+/// completion. At most one turn of a conversation is live.
+fn details(
+  db: pog.Connection,
+  turns: List(sessions.Turn),
+) -> Result(Dict(String, #(String, Json)), wisp.Response) {
+  let answers =
+    list.filter_map(turns, fn(turn) {
+      case turn.state {
+        sessions.Done(answer:, ..) -> Ok(#(turn.turn_id, answer))
+        sessions.Running
+        | sessions.Waiting
+        | sessions.Stopping
+        | sessions.Stopped
+        | sessions.Failed(_) -> Error(Nil)
+      }
+    })
+  let live =
+    list.filter(turns, fn(turn) {
+      turn.state == sessions.Running || turn.state == sessions.Waiting
+    })
+  use displays <- result.try(answer_note.all_for_display(db, answers))
+  use warnings <- result.map(
+    list.try_map(live, fn(turn) {
+      turn_progress.warning(db, turn.turn_id)
+      |> result.map(fn(warning) { #(turn.turn_id, warning) })
+      |> result.map_error(fn(reason) {
+        case reason {
+          storage.Unavailable -> reply.problem("try_again", 503)
+          storage.Constraint(detail) | storage.Defect(detail) ->
+            reply.defect("progress: " <> detail)
+        }
+      })
+    }),
+  )
+  let presented =
+    list.filter_map(displays, fn(display) {
+      answer_note.presentation(display.1)
+      |> option.map(fn(view) { #(display.0, #("presentation", view)) })
+      |> option.to_result(Nil)
+    })
+  let warned =
+    list.filter_map(warnings, fn(found) {
+      option.map(found.1, fn(warning) { #(found.0, stall(warning)) })
+      |> option.to_result(Nil)
+    })
+  dict.from_list(list.append(presented, warned))
+}
+
+fn stall(warning: turn_progress.Warning) -> #(String, Json) {
+  let controls = case warning.reason {
+    "no_progress" -> ["wait", "stop"]
+    _ -> ["stop"]
+  }
+  #(
+    "stall",
+    json.object([
+      #("reason", json.string(warning.reason)),
+      #("step", json.string(warning.step)),
+      #("controls", json.array(controls, json.string)),
+    ]),
+  )
 }
 
 fn cut(text: String) -> String {
@@ -78,7 +117,7 @@ fn cut(text: String) -> String {
   }
 }
 
-pub fn fields(trace: Trace) -> List(#(String, Json)) {
+fn fields(trace: Trace) -> List(#(String, Json)) {
   [
     #("agent", json.nullable(trace.agent, json.string)),
     #("models", json.array(trace.models, json.string)),

@@ -1,5 +1,4 @@
-//// Public entry for the open questions to people of many turns at once, for a
-//// list. `approvals` is the entry for one.
+//// Public entry for the questions to people of many turns at once, for a list. `approvals` is the entry for one.
 
 import approvals/open/postgres
 import gleam/dict.{type Dict}
@@ -21,3 +20,6 @@ pub fn open(
   list.map(found, fn(row) { #(row.0, Open(row.1, row.2)) })
   |> dict.from_list
 }
+
+/// Those of these requests whose yes was used.
+pub const used = postgres.used

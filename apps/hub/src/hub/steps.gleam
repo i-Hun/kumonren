@@ -17,6 +17,7 @@ import hub/written_agent
 import model_routes
 import sessions
 import storage
+import turn_journals
 import wisp.{type Response}
 
 /// What became of a model request. `asked` is the model of the route, `model`
@@ -72,61 +73,52 @@ type Phase {
   Ended
 }
 
+/// How many turns one query of the history takes. What their tools returned is
+/// long, and a query has five seconds.
+const turns_at_once = 100
+
 /// One trace for every turn of these messages, by turn id.
 pub fn read(
   context: Context,
   turns: List(sessions.Turn),
 ) -> Result(Dict(String, Trace), Response) {
-  list.try_map(turns, fn(turn) {
+  let ids = list.map(turns, fn(turn) { turn.turn_id })
+  // The history first: a result that appears meanwhile only shows up later.
+  use recorded <- result.try(
+    list.sized_chunk(ids, turns_at_once)
+    |> list.try_fold(dict.new(), fn(found, ids) {
+      history.steps(context.history, ids) |> result.map(dict.merge(found, _))
+    })
+    |> result.map_error(fn(refusal) {
+      case refusal == history.TryAgain {
+        True -> reply.problem("try_again", 503)
+        False -> reply.defect("history: " <> string.inspect(refusal))
+      }
+    }),
+  )
+  use journals <- result.map(
+    turn_journals.read(context.database, ids) |> result.map_error(not_read),
+  )
+  dict.from_list({
+    use turn <- list.map(turns)
     let phase = case turn.state {
       sessions.Running | sessions.Waiting | sessions.Stopping -> Open
       sessions.Stopped | sessions.Done(..) | sessions.Failed(..) -> Ended
     }
-    use trace <- result.map(read_turn(context, turn.turn_id, phase))
-    #(turn.turn_id, trace)
+    let recorded = dict.get(recorded, turn.turn_id) |> result.unwrap([])
+    let journal =
+      dict.get(journals, turn.turn_id)
+      |> result.unwrap(turn_journals.Journal([], []))
+    #(turn.turn_id, trace(recorded, journal, phase))
   })
-  |> result.map(dict.from_list)
 }
 
-fn read_turn(
-  context: Context,
-  turn_id: String,
+fn trace(
+  recorded: List(history.Event),
+  journal: turn_journals.Journal,
   phase: Phase,
-) -> Result(Trace, Response) {
-  // The history first: a result that appears meanwhile only shows up later.
-  use recorded <- result.try(
-    history.read_history(context.history, turn_id:)
-    |> result.map_error(fn(refusal) {
-      case refusal {
-        history.TryAgain -> reply.problem("try_again", 503)
-        history.InvalidTurnId
-        | history.InvalidRequestKey
-        | history.InvalidToolCall
-        | history.EmptySummary
-        | history.InvalidNumber
-        | history.EventTooLarge(_)
-        | history.EmptyText
-        | history.NullCharacter
-        | history.RequestKeyReused
-        | history.CallsOpen
-        | history.UnknownCall
-        | history.CallStartedBefore
-        | history.CallNotStarted
-        | history.UnsafeCut
-        | history.UnknownResult
-        | history.Failed(_) ->
-          reply.defect("history: " <> string.inspect(refusal))
-      }
-    }),
-  )
-  use journal <- result.try(
-    audit.events(context.database, turn_id) |> result.map_error(not_read),
-  )
-  use late <- result.map(
-    audit.late_events(context.database, turn_id) |> result.map_error(not_read),
-  )
-  let journal = list.map(journal, fn(item) { item.event })
-  let money = list.append(journal, list.map(late, fn(item) { item.event }))
+) -> Trace {
+  let money = list.append(journal.events, journal.late)
   let answered =
     list.map(money, fn(event) {
       case event.kind {
@@ -159,9 +151,9 @@ fn read_turn(
     }
   }
   Trace(
-    agent: agent_version(journal),
+    agent: agent_version(journal.events),
     models: list.unique(list.map(answered, fn(pair) { pair.1 })),
-    steps: merge(journal, replies(recorded, phase), outcome, []),
+    steps: merge(journal.events, numbered(recorded, phase, 1, []), outcome, []),
   )
 }
 
@@ -196,14 +188,6 @@ pub fn code(event: audit.Event, name: String) -> Option(String) {
 }
 
 /// The tool calls of each reply of the model, by the number of the reply.
-fn replies(
-  recorded: List(history.Recorded),
-  phase: Phase,
-) -> List(#(Int, List(Step))) {
-  list.map(recorded, fn(item) { item.event })
-  |> numbered(phase, 1, [])
-}
-
 fn numbered(
   events: List(history.Event),
   phase: Phase,

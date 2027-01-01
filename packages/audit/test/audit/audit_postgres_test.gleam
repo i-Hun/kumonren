@@ -15,6 +15,7 @@ import gleam/string
 import gleam/time/timestamp
 import pog
 import storage
+import turn_journals
 
 const code = "sha256:abc-123"
 
@@ -334,6 +335,24 @@ pub fn late_events_of_an_ended_turn_are_numbered_test() -> Nil {
   assert list.map(events, fn(event) { event.sequence }) == numbers(20)
   assert list.all(events, fn(event) { event.event.kind == "late" })
   assert journal(database, turn_id) == [#(1, "end")]
+}
+
+pub fn many_turns_are_read_as_each_alone_test() -> Nil {
+  use database <- with_db
+  let #(ended, open) = #(fresh_turn(), fresh_turn())
+  assert record_number(database, open, 1) == Ok(Nil)
+  assert record_number(database, ended, 2) == Ok(Nil)
+  assert end(database, ended, "end") == Ok(Nil)
+  assert late(database, ended) == Ok(Nil)
+  let assert Ok(found) =
+    turn_journals.read(database, [ended, open, fresh_turn()])
+  assert dict.size(found) == 2
+  use turn <- list.each([ended, open])
+  let assert Ok(events) = audit.events(database, turn)
+  let assert Ok(late) = audit.late_events(database, turn)
+  let plain = list.map(_, fn(row: audit.Recorded) { row.event })
+  assert dict.get(found, turn)
+    == Ok(turn_journals.Journal(plain(events), plain(late)))
 }
 
 pub fn an_end_among_late_writers_test() -> Nil {

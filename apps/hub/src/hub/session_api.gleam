@@ -1,6 +1,6 @@
 //// Routes of the user: send a message, stop its turn and read a session.
 
-import gleam/dict.{type Dict}
+import gleam/dict
 import gleam/dynamic/decode
 import gleam/http/request
 import gleam/json
@@ -18,7 +18,6 @@ import hub/message_intake
 import hub/person_stop
 import hub/question_api
 import hub/reply
-import hub/steps.{type Trace}
 import hub/steps_json
 import hub/stored_model
 import hub/turn_wait
@@ -121,10 +120,10 @@ pub fn read_session(
   case written_agent.of_conversation(context, session_id) {
     Error(_) -> reply.problem("try_again", 503)
     Ok(agent) ->
-      case steps.read(context, turns) {
-        Ok(traces) -> {
+      case steps_json.read(context, turns) {
+        Ok(work) -> {
           use <- seen(context, session_id, entries)
-          session(name, agent, model, entries, traces)
+          session(name, agent, model, entries, work)
         }
         Error(response) -> response
       }
@@ -235,7 +234,6 @@ type Priced {
     card: Option(approval_api.Card),
     question: Option(questions.Question),
     look: Option(#(String, String)),
-    detail: Option(#(String, json.Json)),
   )
 }
 
@@ -257,14 +255,11 @@ fn with_costs(
   }
   // Without requests a turn costs nothing.
   let cost = result.unwrap(cost, usage.TurnCost(0, 0))
-  Priced(entry, cost, None, None, None, None)
+  Priced(entry, cost, None, None, None)
 }
 
 fn with_card(context: Context, priced: Priced) -> Result(Priced, Response) {
-  let turn = priced.entry.turn
-  use detail <- result.try(steps_json.detail(context.database, turn))
-  let priced = Priced(..priced, detail:)
-  case turn {
+  case priced.entry.turn {
     None -> Ok(priced)
     Some(sessions.Turn(turn_id:, state:)) ->
       case state {
@@ -301,7 +296,7 @@ fn session(
   agent: Option(String),
   model: Option(String),
   entries: List(Priced),
-  traces: Dict(String, Trace),
+  work: fn(String) -> List(#(String, json.Json)),
 ) -> Response {
   let total =
     list.fold(entries, usage.TurnCost(0, 0), fn(total, priced) {
@@ -315,18 +310,20 @@ fn session(
       #("session_id", json.string(name)),
       #("agent", json.nullable(agent, json.string)),
       #("model", json.nullable(model, json.string)),
-      #("messages", json.array(entries, message(_, traces))),
+      #("messages", json.array(entries, message(_, work))),
       #("cost", steps_json.cost(total)),
     ],
     200,
   )
 }
 
-fn message(priced: Priced, traces: Dict(String, Trace)) -> json.Json {
-  let Priced(entry, spent, card, question, look, detail) = priced
+fn message(
+  priced: Priced,
+  work: fn(String) -> List(#(String, json.Json)),
+) -> json.Json {
+  let Priced(entry, spent, card, question, look) = priced
   let asks =
     option.values([
-      detail,
       option.map(card, fn(card) { #("approval", approval_api.to_json(card)) }),
       option.map(question, fn(question) {
         #("question", question_api.card_json(question))
@@ -360,16 +357,13 @@ fn message(priced: Priced, traces: Dict(String, Trace)) -> json.Json {
     #(
       "turn",
       json.nullable(entry.turn, fn(turn) {
-        let trace =
-          dict.get(traces, turn.turn_id)
-          |> result.unwrap(steps.Trace(None, [], []))
         json.object(
           list.flatten([
             asks,
             [
               #("turn_id", json.string(turn.turn_id)),
               #("cost", steps_json.cost(spent)),
-              ..steps_json.fields(trace)
+              ..work(turn.turn_id)
             ],
             state(turn.state),
           ]),

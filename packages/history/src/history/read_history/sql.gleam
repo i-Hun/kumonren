@@ -164,6 +164,48 @@ order by sequence;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `list_steps` query
+/// defined in `./src/history/read_history/sql/list_steps.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type ListStepsRow {
+  ListStepsRow(turn_id: String, sequence: Int, kind: String, body: String)
+}
+
+/// What these turns did, in order: the replies of the model and what became of
+/// their calls. Openings and summaries stay out, which are the long ones.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn list_steps(
+  db: pog.Connection,
+  arg_1: List(String),
+) -> Result(pog.Returned(ListStepsRow), pog.QueryError) {
+  let decoder = {
+    use turn_id <- decode.field(0, decode.string)
+    use sequence <- decode.field(1, decode.int)
+    use kind <- decode.field(2, decode.string)
+    use body <- decode.field(3, decode.string)
+    decode.success(ListStepsRow(turn_id:, sequence:, kind:, body:))
+  }
+
+  "-- What these turns did, in order: the replies of the model and what became of
+-- their calls. Openings and summaries stay out, which are the long ones.
+select turn_id, sequence, kind, body
+from history.event
+where turn_id = any($1::text[])
+  and kind in ('model_reply', 'tool_result', 'call_started', 'call_held')
+order by turn_id, sequence;
+"
+  |> pog.query
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `list_times` query
 /// defined in `./src/history/read_history/sql/list_times.sql`.
 ///

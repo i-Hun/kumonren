@@ -154,14 +154,14 @@ pub fn stop(
 
 pub fn ends(
   database: pog.Connection,
-  turn_id: String,
-) -> Result(List(PlanEnd), StoreError) {
+  turn_ids: List(String),
+) -> Result(List(#(String, PlanEnd)), StoreError) {
   use found <- result.map(
-    store_error.map_query(sql.plan_ends(database, turn_id)),
+    store_error.map_query(sql.plan_ends(database, turn_ids)),
   )
   use row <- list.map(found.rows)
-  let sql.PlanEndsRow(list_id:, calls:, done:, tool:, stopped:) = row
-  PlanEnd(list_id:, calls:, done:, tool:, stopped:)
+  let sql.PlanEndsRow(turn_id:, list_id:, calls:, done:, tool:, stopped:) = row
+  #(turn_id, PlanEnd(list_id:, calls:, done:, tool:, stopped:))
 }
 
 pub fn list_receipt(

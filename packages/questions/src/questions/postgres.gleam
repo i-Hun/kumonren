@@ -84,13 +84,13 @@ pub fn open_of(
   list.map(found.rows, fn(row) { #(row.turn_id, row.question_id, row.text) })
 }
 
-/// The text and the default of each lapsed question of the turn.
+/// The turn, the text and the default of each lapsed question of these turns.
 pub fn lapsed(
   database: pog.Connection,
-  turn_id: String,
-) -> Result(List(#(String, String)), storage.Failure) {
-  use found <- result.map(query(sql.lapsed_questions(database, turn_id)))
-  list.map(found.rows, fn(row) { #(row.text, row.fallback) })
+  turn_ids: List(String),
+) -> Result(List(#(String, String, String)), storage.Failure) {
+  use found <- result.map(query(sql.lapsed_questions(database, turn_ids)))
+  list.map(found.rows, fn(row) { #(row.turn_id, row.text, row.fallback) })
 }
 
 /// The caller holds the lock and saw no answer.

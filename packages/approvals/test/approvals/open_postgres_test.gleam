@@ -21,4 +21,5 @@ pub fn only_open_requests_of_the_asked_turns_are_found_test() -> Nil {
   let _ = database.ask(store, database.fresh("open"), other)
   assert approval_batches.open(conn, [open, decided, "none"])
     == Ok(dict.from_list([#(open, Open(first, "mail.send"))]))
+  assert approval_batches.used(conn, [first, second]) == Ok([])
 }
