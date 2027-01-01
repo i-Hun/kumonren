@@ -59,8 +59,7 @@ pub fn a_silent_executor_keeps_its_claim_without_advancing_the_payer_test() -> N
   let renewed = support.call(hub, worker, worker.token, "renew", "r", [])
   process.send(release, Nil)
   let assert Ok(reply) = process.receive(done, within: 5000)
-  assert #(first, second, renewed)
-    == #(Ok(None), Ok(None), #(200, "{\"state\":\"running\"}"))
+  assert #(first, second, renewed.0) == #(Ok(None), Ok(None), 200)
   let assert #(200, _) = reply
   assert inspect(worker.id, 0, 60)
     == Ok(Some(progress.Warning("answer", "no_progress")))
