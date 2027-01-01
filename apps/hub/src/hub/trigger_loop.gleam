@@ -25,6 +25,7 @@ import hub/trigger_message
 import hub/web_providers
 import people
 import rights
+import session_message
 import sessions
 import storage
 import trigger_loops
@@ -32,11 +33,6 @@ import triggers.{type Waiting}
 import wisp
 
 const every_ms = 2000
-
-type Poll {
-  Poll
-  LoopsFinished
-}
 
 /// How long a run waits for a sign-in service or a database that gives no
 /// answer. The same as for other work without a browser.
@@ -59,45 +55,22 @@ pub fn start(
   context: Context,
   period_ms period_ms: Int,
 ) -> actor.StartResult(Nil) {
-  actor.new_with_initialiser(1000, fn(ticks: Subject(Poll)) {
-    process.send_after(ticks, period_ms, Poll)
-    actor.initialised(#(ticks, False)) |> Ok
+  actor.new_with_initialiser(1000, fn(tick: Subject(Nil)) {
+    process.send_after(tick, period_ms, Nil)
+    actor.initialised(tick) |> Ok
   })
-  |> actor.on_message(fn(state, message) {
-    let #(ticks, checking) = state
-    case message {
-      LoopsFinished -> actor.continue(#(ticks, False))
-      Poll -> {
-        let #(now, _) =
-          timestamp.system_time()
-          |> timestamp.to_unix_seconds_and_nanoseconds
-        web_providers.pass(context, "triggers not run", fn(context) {
-          deliver(context, now)
-        })
-        process.send_after(ticks, period_ms, Poll)
-        // A slow verdict must not delay ordinary deliveries.
-        case checking {
-          True -> Nil
-          False -> {
-            let _ =
-              process.spawn_unlinked(fn() {
-                let failed = "loop outcomes not checked"
-                web_providers.pass(context, failed, fn(context) {
-                  conversation_repeat.pass(context, now)
-                })
-                process.send(ticks, LoopsFinished)
-              })
-            Nil
-          }
-        }
-        actor.continue(#(ticks, True))
-      }
-    }
+  |> actor.on_message(fn(tick, _) {
+    let #(now, _) =
+      timestamp.system_time() |> timestamp.to_unix_seconds_and_nanoseconds
+    web_providers.pass(context, "triggers not run", deliver(_, now))
+    process.send_after(tick, period_ms, Nil)
+    actor.continue(tick)
   })
   |> actor.start
 }
 
-/// Adds the runs that are due at `now`, then sends those that wait.
+/// Adds the runs that are due at `now`, sends those that wait and checks the
+/// loops, all in this process.
 pub fn pass(context: Context, now now: Int) -> Nil {
   deliver(context, now)
   conversation_repeat.pass(context, now)
@@ -361,14 +334,11 @@ pub fn heard_in(
     None -> access.existing_conversation(context, person_id, name)
     Some(team) -> context.conversations.find_team(person_id, team, name)
   })
-  case sessions.read_session(context.turns, session_id:) {
-    Ok([_, ..]) -> Ok(session_id)
-    Ok([]) -> Error(rights.NotFound)
-    Error(refusal) ->
-      case refusal == sessions.UnknownSession {
-        True -> Error(rights.NotFound)
-        False -> Error(rights.TryAgain)
-      }
+  // The first message stays as long as the conversation.
+  case session_message.read(context.database, session_id:, sequence: 1) {
+    Ok(Some(_)) -> Ok(session_id)
+    Ok(None) -> Error(rights.NotFound)
+    Error(_) -> Error(rights.TryAgain)
   }
 }
 
