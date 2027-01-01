@@ -7,7 +7,8 @@
 import gleam/dynamic/decode
 import pog
 
-/// The id of a record that an agent wrote is kept: it is not written again.
+/// The id is kept: a record that an agent wrote is not written again, and a
+/// restore deletes the record again.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -18,12 +19,14 @@ pub fn delete_record(
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
-  "-- The id of a record that an agent wrote is kept: it is not written again.
+  "-- The id is kept: a record that an agent wrote is not written again, and a
+-- restore deletes the record again.
 with gone as (
-  delete from memory.record where record_id = $1 returning record_id, turn_id
+  delete from memory.record where record_id = $1 returning record_id
 )
 insert into memory.deleted_record (record_id)
-select record_id from gone where turn_id is not null;
+select record_id from gone
+on conflict (record_id) do nothing;
 "
   |> pog.query
   |> pog.parameter(pog.text(record_id))

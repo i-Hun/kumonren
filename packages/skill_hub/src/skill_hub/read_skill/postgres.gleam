@@ -1,5 +1,6 @@
 //// Resolve a live registry label, excluding archived skills.
 
+import gleam/bool
 import gleam/list
 import gleam/result
 import registry
@@ -8,7 +9,6 @@ import skill_hub/domain
 import skill_hub/postgres as shared
 import skill_hub/store
 import skill_hub/versions
-import storage
 
 pub const find_cards = shared.find_cards
 
@@ -19,22 +19,34 @@ pub fn read_label(
   key: domain.Key,
   label: String,
 ) -> Result(domain.Stored, registry.Refusal) {
-  use archived <- result.try(
-    archive.list(database.connection, [key.scope])
-    |> result.map_error(fn(failure) {
-      case failure {
-        storage.Unavailable -> registry.TryAgain
-        storage.Constraint(detail) | storage.Defect(detail) ->
-          registry.Failed(detail)
-      }
-    }),
-  )
-  case
-    list.any(archived, fn(one) {
-      one.scope == key.scope && one.name == key.name
-    })
-  {
+  use archived <- result.try(archived(database, [key.scope]))
+  case list.contains(archived, #(key.scope, key.name)) {
     True -> Error(registry.NotFound)
     False -> versions.read_label(database, key, label)
   }
+}
+
+/// `read_label` for many skills, given as scope and name, with one query for
+/// the archives and one for the texts. A skill that it would not find is not in
+/// the list.
+pub fn read_labels(
+  database: store.Database,
+  skills: List(#(String, String)),
+  label: String,
+) -> Result(List(#(#(String, String), domain.Stored)), registry.Refusal) {
+  use <- bool.guard(skills == [], Ok([]))
+  let scopes = list.unique(list.map(skills, fn(skill) { skill.0 }))
+  use archived <- result.try(archived(database, scopes))
+  list.filter(skills, fn(skill) { !list.contains(archived, skill) })
+  |> versions.read_labels(database, scopes, _, label)
+}
+
+/// Scope and name of the archived skills of these scopes.
+fn archived(
+  database: store.Database,
+  scopes: List(String),
+) -> Result(List(#(String, String)), registry.Refusal) {
+  archive.list(database.connection, scopes)
+  |> result.map(list.map(_, fn(one) { #(one.scope, one.name) }))
+  |> result.map_error(shared.refusal)
 }

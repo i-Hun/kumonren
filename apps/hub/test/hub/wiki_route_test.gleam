@@ -17,6 +17,7 @@ import hub/support
 import hub/team_board_support as board
 import hub/video_support
 import hub/wiki_collector
+import hub/wiki_queue_support as queue
 import hub/wiki_route
 import models
 import pog
@@ -79,6 +80,7 @@ fn with_studio(hub: Context, chosen: Subject(String)) -> Context {
 
 fn world(run: fn(World) -> Nil) -> Nil {
   use database <- support.with_database
+  queue.only_this_test(database)
   let operator = process.new_subject()
   let chosen = process.new_subject()
   let hub = support.hub(database, Some(provider(operator, support.model)))

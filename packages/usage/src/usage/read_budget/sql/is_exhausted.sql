@@ -1,6 +1,6 @@
 -- Whether no budget is left: that of the installation, or a limit of one of the
--- shares in this period, today or this month. What a share used is its total, as
--- in read_caps of a reservation.
+-- shares or of the installation in this period, today or this month. What a share
+-- used is its total, as in read_caps of a reservation.
 select (
   not exists (
     select 1 from usage.budget b
@@ -9,7 +9,8 @@ select (
   )
   or exists (
     select 1 from usage.cap c
-    where c.account = any($3::text[]) and c.period in ($2, 'day', 'month')
+    where (c.account = any($3::text[]) or c.account = 'installation')
+      and c.period in ($2, 'day', 'month')
       and c.limit_micro <= coalesce((
         select t.used_micro
         from usage.share_total t

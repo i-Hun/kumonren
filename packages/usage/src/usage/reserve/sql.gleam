@@ -177,7 +177,9 @@ values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'reserved');
   |> pog.execute(db)
 }
 
-/// The accounts that a new reservation counts for.
+/// The accounts that a new reservation counts for, and the installation while it
+/// has a limit of its own. The trigger locks the totals in the order of the
+/// rows, so it is that of usage.move_share_totals: the bytes of the accounts.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -189,9 +191,18 @@ pub fn insert_shares(
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
-  "-- The accounts that a new reservation counts for.
+  "-- The accounts that a new reservation counts for, and the installation while it
+-- has a limit of its own. The trigger locks the totals in the order of the
+-- rows, so it is that of usage.move_share_totals: the bytes of the accounts.
 insert into usage.share (request_id, account)
-select $1, unnest($2::text[]);
+select $1::text, account
+from (
+  select account from unnest($2::text[]) as paying (account)
+  union all
+  select 'installation'
+  where exists (select 1 from usage.cap where account = 'installation')
+) as counted
+order by convert_to(account, 'UTF8');
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))

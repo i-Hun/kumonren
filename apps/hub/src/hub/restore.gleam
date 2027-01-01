@@ -14,6 +14,7 @@ import gleam/set
 import gleam/string
 import hub/erase
 import hub/mattermost/inbox
+import hub/restore_policy
 import hub/restore_protections
 import hub/restored_access
 import hub/rights_file.{type Newer}
@@ -61,6 +62,7 @@ pub type Failure {
   MarksNotKept(storage.Failure)
   ProtectionsNotRead(storage.Failure)
   ProtectionsNotKept(restore_protections.Failure)
+  PolicyNotKept(restore_policy.Failure)
   /// What was erased, and could not be written down or done again.
   ErasuresNotRead(storage.Failure)
   NotErasedAgain(erase.Failure)
@@ -85,6 +87,7 @@ pub fn failure_to_string(failure: Failure) -> String {
     MattermostNotRestored(failure) -> string.inspect(failure)
     IndexNotForgotten(refusal) -> string.inspect(refusal)
     NotErasedAgain(failure) -> erase.failure_to_string(failure)
+    PolicyNotKept(failure) -> "restore settings: " <> string.inspect(failure)
     ProtectionsNotRead(failure)
     | ProtectionsNotKept(restore_protections.Store(failure)) ->
       "restore protections: " <> string.inspect(failure)
@@ -128,13 +131,16 @@ pub fn rights_now(database: pog.Connection) -> Result(String, Failure) {
   use marks <- result.try(
     rights_file.marks(database) |> result.map_error(MarksNotKept),
   )
-  use protections <- result.map(
+  use protections <- result.try(
     restore_protections.lines(database, everybody, erased)
     |> result.map_error(ProtectionsNotRead),
   )
+  use policy <- result.map(
+    restore_policy.lines(database) |> result.map_error(ProtectionsNotRead),
+  )
   let lines =
     list.flatten([
-      [["protections", "1"]],
+      [["protections", "1"], ["policy", "1"]],
       list.map(roles, fn(held) { ["role", held.0, held.1, held.2] }),
       list.map(shares, fn(share) { ["share", share.0, share.1, share.2] }),
       list.filter_map(everybody, fn(listed) {
@@ -150,6 +156,7 @@ pub fn rights_now(database: pog.Connection) -> Result(String, Failure) {
       }),
       marks,
       protections,
+      policy,
     ])
   rights_file.write(lines)
 }
@@ -169,7 +176,8 @@ pub fn restored(
     None ->
       Ok(#(
         "rights: not compared, what was taken away since stays",
-        "protections: not compared (no rights file)",
+        "protections: not compared (no rights file)\n"
+          <> "settings: not compared (no rights file)",
       ))
     Some(newer) -> withdraw(database, newer)
   })
@@ -289,7 +297,7 @@ fn withdraw(
     rights_file.redo(transaction, newer, installation)
     |> result.map_error(MarksNotKept),
   )
-  use protections <- result.map(case newer.protections {
+  use protections <- result.try(case newer.protections {
     None -> Ok("protections: not compared (older rights file)")
     Some(marks) ->
       restore_protections.reconcile(
@@ -302,6 +310,12 @@ fn withdraw(
       |> result.map_error(ProtectionsNotKept)
       |> result.replace("protections: reconciled with the rights file")
   })
+  use policy <- result.map(case newer.policy {
+    None -> Ok("settings: not compared (older rights file)")
+    Some(marks) ->
+      restore_policy.reconcile(transaction, marks, installation)
+      |> result.map_error(PolicyNotKept)
+  })
   #(
     "rights: "
       <> int.to_string(roles)
@@ -311,7 +325,7 @@ fn withdraw(
       <> int.to_string(disabled)
       <> " people disabled, "
       <> rights_file.redone(redone),
-    protections,
+    protections <> "\n" <> policy,
   )
 }
 
