@@ -1,5 +1,6 @@
 //// A machine has only two requests. In particular it never loads the person's
-//// login, sends a cookie, follows a redirect or retries an uncertain request.
+//// login, sends a cookie or follows a redirect. It repeats the report of a result,
+//// of which the hub keeps one, and nothing else.
 
 import cli/api
 import cli/exit
@@ -7,6 +8,7 @@ import cli/hub
 import cli/machine_command
 import cli/machine_policy
 import ffi
+import gleam/bool
 import gleam/dynamic/decode
 import gleam/erlang/process.{type Subject}
 import gleam/io
@@ -16,6 +18,14 @@ import gleam/result
 import gleam/string
 import gleam/uri
 import input
+
+/// The agent seldom needs the machine, but after one command soon the next.
+const idle_ms = 5000
+
+const busy_ms = 1000
+
+/// How many requests follow a command that fast: about a minute.
+const busy_requests = 60
 
 type Machine {
   Machine(url: String, headers: List(#(String, String)), desk: Desk)
@@ -110,7 +120,7 @@ fn hex_digits(bytes: BitArray) -> Bool {
 
 /// Polls until an error, a refused credential or a closed desk.
 pub fn serve(url: String, credential: String, desk: Desk) -> exit.Code {
-  poll(Machine(url, hub.headers(hub.Bearer(credential)), desk))
+  poll(Machine(url, hub.headers(hub.Bearer(credential)), desk), 0)
 }
 
 fn terminal(
@@ -205,22 +215,31 @@ pub fn write(text: String) -> Result(Nil, Closed) {
   ffi.write_terminal(text) |> result.replace_error(Closed)
 }
 
-fn poll(machine: Machine) -> exit.Code {
+/// `busy` is how many more requests without work come fast.
+fn poll(machine: Machine, busy: Int) -> exit.Code {
   // Leave time for completion within the hub's two-minute lease. An answer
   // after this local deadline cannot start a command, even after a suspend.
   let deadline = machine_command.deadline(110_000)
+  let lease = machine_command.deadline(120_000)
   case post(machine, api.MachineClaim, "{}") {
-    Ok(#(204, _, _)) ->
-      case machine.desk.open(1000) {
-        True -> poll(machine)
+    Ok(#(204, _, _)) -> {
+      let pause = case busy > 0 {
+        True -> busy_ms
+        False -> idle_ms
+      }
+      case machine.desk.open(pause) {
+        True -> poll(machine, busy - 1)
         False -> disconnected()
       }
+    }
     Ok(#(200, _, bytes)) ->
       case proposal(bytes) {
         Ok(#(id, command, confirm)) -> {
           let answer = decide(machine.desk, command, confirm, deadline)
-          case complete(id, answer, post(machine, api.MachineComplete, _)) {
-            Ok(Nil) -> poll(machine)
+          case
+            complete(id, answer, lease, post(machine, api.MachineComplete, _))
+          {
+            Ok(Nil) -> poll(machine, busy_requests)
             Error(code) -> code
           }
         }
@@ -243,9 +262,11 @@ pub fn decide(
   }
 }
 
+/// Reports until the hub answers or `until`, when its lease is over.
 pub fn complete(
   id: String,
   answer: machine_command.Outcome,
+  until: machine_command.Deadline,
   send: fn(String) -> Result(ffi.HttpReply, ffi.HttpFailure),
 ) -> Result(Nil, exit.Code) {
   case answer {
@@ -259,7 +280,7 @@ pub fn complete(
       let body =
         json.object([#("id", json.string(id)), #("result", json.string(text))])
         |> json.to_string
-      let sent = case send(body) {
+      let sent = case report(body, until, send) {
         Ok(#(204, _, _)) -> Ok(Nil)
         // After Stop, for example. The credential is still good.
         Ok(#(409, _, _)) -> {
@@ -274,6 +295,22 @@ pub fn complete(
       }
     }
   }
+}
+
+/// A hub that restarts gives no reply or a 5xx for a while.
+fn report(
+  body: String,
+  until: machine_command.Deadline,
+  send: fn(String) -> Result(ffi.HttpReply, ffi.HttpFailure),
+) -> Result(ffi.HttpReply, ffi.HttpFailure) {
+  let reply = send(body)
+  let unclear = case reply {
+    Ok(#(status, _, _)) -> status >= 500
+    Error(_) -> True
+  }
+  use <- bool.guard(!unclear || machine_command.over(until), reply)
+  process.sleep(busy_ms)
+  report(body, until, send)
 }
 
 pub type Failure {
