@@ -7,6 +7,38 @@
 import gleam/dynamic/decode
 import pog
 
+/// A row you get from running the `all_lists` query
+/// defined in `./src/egress/lists/sql/all_lists.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type AllListsRow {
+  AllListsRow(scope: String, hosts: List(String))
+}
+
+/// Runs the `all_lists` query
+/// defined in `./src/egress/lists/sql/all_lists.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn all_lists(
+  db: pog.Connection,
+) -> Result(pog.Returned(AllListsRow), pog.QueryError) {
+  let decoder = {
+    use scope <- decode.field(0, decode.string)
+    use hosts <- decode.field(1, decode.list(decode.string))
+    decode.success(AllListsRow(scope:, hosts:))
+  }
+
+  "select scope, hosts from egress.list order by scope;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `append_host` query
 /// defined in `./src/egress/lists/sql/append_host.sql`.
 ///
