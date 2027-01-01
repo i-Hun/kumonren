@@ -159,13 +159,17 @@ pub fn key_denied(context: Context, target: String, code: String) -> Refused {
   Refused(401, code)
 }
 
-/// A working key asks for what no key may do. Its program is known to be let in,
-/// so every such request is recorded.
+/// A working key asks for what no key may do.
 pub fn not_for_keys(context: Context) -> Refused {
+  admitted_key_denied(context, "not_for_keys")
+}
+
+/// The program is known to be let in, so every such refusal is recorded.
+pub fn admitted_key_denied(context: Context, code: String) -> Refused {
   let entry =
     record.action(audit.Anonymous, None, "key.refused", "api", audit.Denied)
   record.keep(context, entry)
-  Refused(401, "not_for_keys")
+  Refused(401, code)
 }
 
 /// `require` for whatever only the person does: a program is turned away.

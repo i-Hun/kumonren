@@ -86,10 +86,6 @@ fn proven(
   turn_id: String,
   next: fn(identity.Grant) -> Response,
 ) -> Response {
-  let refuse = fn(code, status) {
-    record.refused(context, "token.refused", "engine/turn")
-    reply.problem(code, status)
-  }
   case
     identity.verify_turn_token(
       context.turn_key,
@@ -99,9 +95,23 @@ fn proven(
     )
   {
     Ok(grant) -> next(grant)
-    Error(identity.OtherTurn) -> refuse("other_turn", 403)
-    Error(identity.Forged) | Error(identity.Expired) ->
-      refuse("unauthorized", 401)
+    // A good token, so no stranger: each time counts.
+    Error(identity.OtherTurn) -> {
+      let entry =
+        record.action(
+          audit.Anonymous,
+          option.None,
+          "token.refused",
+          "engine/turn",
+          audit.Denied,
+        )
+      record.keep(context, entry)
+      reply.problem("other_turn", 403)
+    }
+    Error(identity.Forged) | Error(identity.Expired) -> {
+      record.refused(context, "token.refused", "engine/turn")
+      reply.problem("unauthorized", 401)
+    }
   }
 }
 

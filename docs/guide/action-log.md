@@ -21,7 +21,7 @@ Lists of configuration are not recorded: which skills, agents, models, servers, 
 
 A request without a good token, key, session or form key leaves `token.refused`, `key.refused`, `form.refused` or `sign_in` by `anonymous`. Anybody can send such requests without end, so one entry stands for a name, a target such as `api`, an hour and one start of a hub: it says that somebody was refused, not how often. Requests that arrive at the same moment can each leave an entry.
 
-A refusal of a caller with a working token or key leaves an entry each time: `autonomy.refused`, and `key.refused` for what no key may do.
+Some refusals of a caller with a working token or key leave an entry each time: `autonomy.refused`; `key.refused` for what no key may do, or when the owner of a working key may not start a conversation; and `token.refused` for the token of one turn used on another.
 
 ## Connections of sandboxes
 
