@@ -150,7 +150,8 @@ check_clean() {
 # Otherwise it runs the published images of a version.
 builds_images() {
   local files
-  files="$(compose config --no-interpolate)" || fail "Docker Compose does not read its files"
+  # Docker Compose 2.38 reads no volume like ${NAME:-/dev/null} without interpolation.
+  files="$(compose config)" || fail "Docker Compose does not read its files"
   [[ $files == *$'\n    build:\n'* ]]
 }
 
