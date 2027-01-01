@@ -133,7 +133,7 @@ pub fn the_turn_after_a_failed_one_knows_the_task_and_the_steps_test() -> Nil {
   assert string.contains(told, "turn_request_limit_reached")
   assert string.contains(
     told,
-    "- bash {\"command\":\"cp -r shop new\"}: returned",
+    "- bash {\"command\":\"cp -r shop new\"}: answered, the result is not shown and may be a refusal or an error",
   )
   assert string.contains(
     told,
@@ -182,9 +182,10 @@ pub fn a_call_is_told_by_what_is_known_of_it_test() -> Nil {
   let session = support.fresh("statuses")
   let first = ask(context, session, "Run " <> session)
   let calls =
-    list.map(["tests", "deploy", "mail", "paid", "never"], fn(name) {
-      call(name, name, "{}")
-    })
+    list.map(
+      ["tests", "deploy", "mail", "paid", "task", "send", "never"],
+      fn(name) { call(name, name, "{}") },
+    )
   record(context, first, "model", [history.ModelReply("", "", calls)])
   started(context, first, "tests")
   record(context, first, "tests", [
@@ -202,6 +203,18 @@ pub fn a_call_is_told_by_what_is_known_of_it_test() -> Nil {
   record(context, first, "paid", [
     history.ToolResult("paid", "not sent: the budget is used up", None),
   ])
+  started(context, first, "task")
+  record(context, first, "task", [
+    history.ToolResult("task", "not done: the task was not found", None),
+  ])
+  started(context, first, "send")
+  record(context, first, "send", [
+    history.ToolResult(
+      "send",
+      "outcome unknown: the hub did not answer, so it may or may not have been done. Check what happened before you make a new call",
+      None,
+    ),
+  ])
   record(context, first, "never", [
     history.ToolResult("never", "прервано", None),
   ])
@@ -213,10 +226,12 @@ pub fn a_call_is_told_by_what_is_known_of_it_test() -> Nil {
   let assert [_, _, told, _] = prepare(context, next)
   assert string.ends_with(
     reply(told),
-    "- tests {}: returned\n"
+    "- tests {}: answered, the result is not shown and may be a refusal or an error\n"
       <> "- deploy {}: no result, it may or may not have run\n"
       <> "- mail {}: did not run, the person denied it\n"
-      <> "- paid {}: it answered that it was not sent\n"
+      <> "- paid {}: answered, the result is not shown and may be a refusal or an error\n"
+      <> "- task {}: answered, the result is not shown and may be a refusal or an error\n"
+      <> "- send {}: no result, it may or may not have run\n"
       <> "- never {}: did not run",
   )
 }

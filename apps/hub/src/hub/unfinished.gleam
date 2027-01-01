@@ -54,8 +54,6 @@ type Status {
   Denied
   Unanswered
   Unknown
-  /// Another result that says "not sent: ", after a start mark.
-  NotSent
 }
 
 /// The exchanges with the note of each unfinished one in place of its answer.
@@ -130,23 +128,23 @@ fn add(
 }
 
 /// The mark tells whether a call ran, not the text of its result, which a tool
-/// chooses. The few texts of our own are compared as a whole; any other that
-/// says "not sent: " is told as its answer, which does not prove it did not run.
+/// chooses. The few texts of our own are compared as a whole, and "outcome
+/// unknown: " as the start of one. Any other result is only told as an answer:
+/// it may be a refusal or an error.
 fn answered(before: Status, content: String) -> Status {
   case before {
     Unstarted | Refused -> Refused
-    Started | Held | Answered | Denied | Unanswered | Unknown | NotSent ->
+    Started | Held | Answered | Denied | Unanswered | Unknown ->
       case content {
         _ if content == denied -> Denied
         _ if content == unanswered -> Unanswered
         _ ->
-          case list.contains(unknown, content) {
+          case
+            list.contains(unknown, content)
+            || string.starts_with(content, "outcome unknown: ")
+          {
             True -> Unknown
-            False ->
-              case string.starts_with(content, "not sent: ") {
-                True -> NotSent
-                False -> Answered
-              }
+            False -> Answered
           }
       }
   }
@@ -206,8 +204,8 @@ fn line(call: history.ToolCall, status: Status) -> String {
     Denied -> "did not run, the person denied it"
     Unanswered -> "did not run, nobody answered in time"
     Started | Unknown -> "no result, it may or may not have run"
-    Answered -> "returned"
-    NotSent -> "it answered that it was not sent"
+    Answered ->
+      "answered, the result is not shown and may be a refusal or an error"
   }
 }
 
