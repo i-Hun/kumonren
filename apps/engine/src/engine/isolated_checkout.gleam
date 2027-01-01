@@ -57,8 +57,28 @@ lock_directory() {
 pub const prepare =
   "private_tree() {
   local bad
-  bad=$(find \"$1\" \\( ! -uid \"$EUID\" -o ! -type d ! \\( -type f -links 1 \\) \\) -printf x -quit)
+  bad=$(find \"$1\" \\( ! -uid \"$EUID\" -o ! -type d ! \\( \\( -type f -o -type l \\) -links 1 \\) \\) -printf x -quit)
   [[ -z $bad ]] || exit 41
+}
+no_links() {
+  local found
+  found=$(find \"$1\" -type l -printf x -quit) || exit 41
+  [[ -z $found ]] || exit 41
+}
+inside_links() {
+  local top kinds target
+  top=$(cd -P -- \"$1\" && pwd -P) || exit 41
+  # %Y is L for a loop, which realpath -m would not report.
+  kinds=$(find \"$1\" -type l -printf %Y) || exit 41
+  [[ $kinds != *[L?]* ]] || exit 41
+  find \"$1\" -type l -print0 | xargs -0 -r realpath -mz -- |
+    while IFS= read -r -d '' target; do
+      case $target in
+        \"$top\"/.git | \"$top\"/.git/*) exit 41 ;;
+        \"$top\" | \"$top\"/*) ;;
+        *) exit 41 ;;
+      esac
+    done || exit 41
 }
 standalone() {
   local gitdir=$1/.git entry
@@ -72,6 +92,8 @@ validate() {
   local tree=$1 base=$2 branch=$3 marker=$4 owner=$5 keys key
   private_tree \"$tree\"
   standalone \"$tree\"
+  no_links \"$tree/.git\"
+  inside_links \"$tree\"
   owned \"$tree/.git/$marker\" \"$owner\"
   [[ -f $tree/.git/index && -f $tree/.git/HEAD ]] || exit 41
   keys=$(git config --file \"$tree/.git/config\" --no-includes --name-only --list)
@@ -95,6 +117,7 @@ prepare() {
   fi
   standalone project
   private_tree project/.git
+  no_links project/.git
   [[ $(git --git-dir=project/.git cat-file -t \"$base\") == commit ]] || exit 42
   if [[ -e $stage || -L $stage ]]; then
     directory \"$stage\"
@@ -119,6 +142,8 @@ prepare() {
   validate \"$tree\" \"$base\" \"$branch\" \"$marker\" \"$owner\"
   mv -Tn -- \"$tree\" \"$work\"
   [[ ! -e $tree ]] || exit 41
+  # A link may have stayed inside only by naming the staging directory.
+  inside_links \"$work\"
   rm -- \"$stage/owner\"
   rmdir \"$stage\"
 }
