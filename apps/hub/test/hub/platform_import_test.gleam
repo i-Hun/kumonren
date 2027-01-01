@@ -3,6 +3,7 @@
 //// what is new.
 
 import exception
+import gleam/int
 import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{None, Some}
@@ -36,8 +37,15 @@ fn setting() -> run.Setting {
   run.Setting(
     model: Some(support.model),
     autonomy: autonomy.Full,
-    hub: run.Hub(agent: "agent", chat_overlap_ms: 1000),
+    hub: run.Hub(agent: "agent", chat_overlap_ms: 1000, chats: [
+      mattermost.on_mattermost,
+    ]),
   )
+}
+
+fn on_chats(chats: List(mattermost.Surface)) -> run.Setting {
+  let base = setting()
+  run.Setting(..base, hub: run.Hub(..base.hub, chats:))
 }
 
 /// A file of this source with these sections.
@@ -288,7 +296,7 @@ pub fn a_platform_is_moved_once_and_nothing_starts_test() -> Nil {
     )
     == Ok(["personal/" <> id])
 
-  let store = mattermost.postgres(database)
+  let store = mattermost.postgres(database, mattermost.on_mattermost)
   assert mattermost.person_of(store, account) == Ok(Some(id))
   assert mattermost.person_of(store, account <> "b") == Ok(None)
   assert mattermost.is_handled(store, post) == Ok(True)
@@ -405,6 +413,36 @@ pub fn an_import_that_stops_leaves_nothing_test() -> Nil {
   assert added.new
   assert run.run(database, read, run.Setting(..setting(), model: None))
     == Error(run.ModelNotSet)
+}
+
+pub fn a_link_without_a_chat_is_of_the_one_chat_that_is_set_test() -> Nil {
+  use database <- support.with_database
+  use <- forgetting_the_floor(database)
+  let account = int.to_string(int.random(1_000_000_000) + 1)
+  let sections = [
+    #("people", [person("ann", support.fresh("ann-"), False)]),
+    #("chat_links", [
+      json.object([
+        #("person", json.string("ann")),
+        #("account", json.string(account)),
+      ]),
+    ]),
+  ]
+  let assert Ok(read) = file.read(text(support.fresh("old-"), sections))
+  let linked = fn(chats) {
+    let assert Ok(done) = run.run(database, read, on_chats(chats))
+    let assert Ok(entry) =
+      list.find(done.entries, fn(entry) { entry.section == report.ChatLinks })
+    let on = fn(chat) {
+      mattermost.person_of(mattermost.postgres(database, chat), account)
+      != Ok(None)
+    }
+    #(entry.fate, on(mattermost.on_mattermost), on(mattermost.on_telegram))
+  }
+  let assert #(report.LeftOut(_), False, False) = linked([])
+  let assert #(report.LeftOut(_), False, False) =
+    linked([mattermost.on_mattermost, mattermost.on_telegram])
+  assert linked([mattermost.on_telegram]) == #(report.Moved, False, True)
 }
 
 pub fn an_import_cannot_close_a_card_that_requires_evidence_test() -> Nil {

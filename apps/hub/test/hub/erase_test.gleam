@@ -266,8 +266,8 @@ pub fn a_person_is_erased_by_the_command_test() -> Nil {
   let assert Ok(_) =
     pog.query(
       "with linked as (
-         insert into mattermost.account (mattermost_user_id, person_id)
-         values ($1, $2)
+         insert into mattermost.account (surface, mattermost_user_id, person_id)
+         values ('whatsapp', $1, $2)
        )
        insert into mattermost.whatsapp_chat (channel_id, phone, written_ms)
        values ($1, $3, 1)",
@@ -282,7 +282,7 @@ pub fn a_person_is_erased_by_the_command_test() -> Nil {
   let disk = turn_sandbox.of_card("person/" <> member, card)
   let assert Ok(Nil) =
     task_disks.keep(database, task_disks.Disk(disk, "person/" <> member, card))
-  let assert Ok(#(_, bearer)) = session_machines.register(database, member)
+  let assert Ok(#(_, bearer)) = session_machines.register(database, member, "")
   let assert Ok(said) = operator.run(database, operator.Erase(member))
   assert session_machines.claim(database, bearer)
     == Error(session_machines.Denied)
@@ -302,7 +302,7 @@ pub fn erasing_a_person_removes_only_their_pushed_group_messages_test() -> Nil {
   let #(_, _, member) =
     api_session_support.company(context, "Erased " <> support.fresh("p"))
   let account = support.fresh("telegram")
-  let store = mattermost.postgres(database)
+  let store = mattermost.postgres(database, mattermost.on_telegram)
   let assert Ok(code) = mattermost.issue_code(store, member)
   let assert Ok(Some(_)) = mattermost.link(store, code, account)
   let room = support.fresh("group")

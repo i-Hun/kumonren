@@ -215,3 +215,32 @@ pub fn a_new_sign_in_clears_sessions_that_are_over_test() -> Nil {
     sql.read_row(database, test_database.digest(old.cookie))
   assert returned.rows == []
 }
+
+/// A sign-in of the local user inside a transaction of its caller, as at the
+/// emergency account, while their expired session is signed out. Both lock the
+/// person first, so neither is lost to a deadlock.
+pub fn a_local_sign_in_and_the_end_of_an_old_session_do_not_deadlock_test() -> Nil {
+  use database <- test_database.with_db
+  let store = people.postgres(database)
+  let assert Ok(old) = people.sign_in_local(store)
+  test_database.age(database, old.cookie, 10_000_000.0, 10_000_000.0, 0.0)
+  let answer = process.new_subject()
+  let assert Ok(Nil) =
+    pog.transaction(database, fn(leaving) {
+      let assert Ok(_) =
+        people.lock_active(leaving, person_id: people.local_user.id)
+      process.spawn(fn() {
+        let signed =
+          pog.transaction(database, fn(entering) {
+            people.sign_in_local(people.in_transaction(entering))
+          })
+        process.send(answer, signed)
+      })
+      process.sleep(500)
+      let joined = people.in_transaction(leaving)
+      let assert Ok(Nil) = people.sign_out(joined, cookie: old.cookie)
+      Ok(Nil)
+    })
+  let assert Ok(Ok(_)) = process.receive(answer, 10_000)
+  Nil
+}

@@ -268,6 +268,27 @@ kill -ABRT $$
     == ""
 }
 
+/// Unquoted, the name of the temporary directory would fall apart at the space,
+/// and the cleanup would remove `a`, which belongs to somebody else.
+pub fn a_space_in_tmpdir_costs_nobody_a_directory_test() -> Nil {
+  use directory <- real_shell.in_directory
+  let _ = edits.shell_says(directory, "mkdir a 'a b' && echo kept > a/file")
+  let script =
+    "#!/bin/bash
+echo \"$TMPDIR\" > scratch
+"
+  let path = edits.stand_in(directory, "pyright-langserver", script)
+  let report =
+    edits.tool(directory, "export TMPDIR=\"$PWD/a b\"\n" <> path, "write", [
+      #("path", "a.py"),
+      #("content", "print(missing)\n"),
+    ])
+  assert report == plain
+  assert edits.shell_says(directory, "grep -c '/a b/' scratch") == "1"
+  assert edits.shell_says(directory, "cat a/file") == "kept"
+  assert edits.shell_says(directory, "ls -A 'a b'") == ""
+}
+
 /// Without the errors of the old text every error would look new.
 pub fn an_old_text_that_was_not_checked_tells_nothing_test() -> Nil {
   use directory <- real_shell.in_directory

@@ -10,6 +10,7 @@ import gleam/result
 import hub/access
 import hub/agent_access
 import hub/autonomy
+import hub/ceiling
 import hub/context.{type Context}
 import hub/skill_replies
 import hub/team_board/result_check.{type Choice} as check
@@ -28,6 +29,7 @@ pub fn read(
     [] -> answer(shared.personal(context, person.id, actor), person)
     [team] -> {
       use <- access.require_member(context, person, team)
+      use context <- ceiling.on_team(context, team)
       answer(shared.new(context, team, actor), person)
     }
     _ -> wisp.not_found()

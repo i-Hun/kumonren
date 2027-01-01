@@ -26,6 +26,10 @@ fn remaining(deadline: Deadline) -> Int {
   )
 }
 
+pub fn over(deadline: Deadline) -> Bool {
+  remaining(deadline) <= 0
+}
+
 pub type Expired {
   Expired
 }

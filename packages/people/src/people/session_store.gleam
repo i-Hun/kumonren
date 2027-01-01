@@ -40,7 +40,9 @@ pub fn stop_asking(
   |> database.done
 }
 
-/// The provider confirmed the person, who has this name now.
+/// The provider confirmed the person, who has this name now. The person is
+/// locked first, as by whoever ends a session: one that ends at the same moment
+/// is then seen as gone, and nobody is vouched for through it.
 pub fn confirm(
   scope: database.Scope,
   session: ports.NewSession,
@@ -49,13 +51,9 @@ pub fn confirm(
 ) -> Result(ports.Confirmation, StoreError) {
   let ports.NewSession(id:, refresh_token:) = session
   let token = option.unwrap(refresh_token, <<>>)
-  storage.write(database.connection(scope), sql.confirm_session(
-    _,
-    id,
-    token,
-    name,
-    unattended,
-  ))
+  use transaction <- database.together(scope)
+  use _ <- result.try(sql.lock_person_of(transaction, id) |> database.done)
+  sql.confirm_session(transaction, id, token, name, unattended)
   |> database.changed(yes: ports.Kept, no: ports.SessionGone)
 }
 
@@ -227,13 +225,24 @@ pub fn refuse(scope: database.Scope, id: String) -> Result(Nil, StoreError) {
   }
 }
 
+/// Deletes the session, with its person locked first as in `confirm`: otherwise
+/// a confirmation could still vouch for the person through a session that is
+/// being deleted.
+fn delete(
+  transaction: pog.Connection,
+  id: String,
+) -> Result(pog.Returned(sql.EndSessionRow), StoreError) {
+  use _ <- result.try(sql.lock_person_of(transaction, id) |> database.done)
+  sql.end_session(transaction, id) |> database.query
+}
+
 /// The hub ends it: the person did not ask.
 pub fn end_session(
   scope: database.Scope,
   id: String,
 ) -> Result(Nil, StoreError) {
   use transaction <- database.together(scope)
-  use ended <- result.try(sql.end_session(transaction, id) |> database.query)
+  use ended <- result.try(delete(transaction, id))
   list.try_each(ended.rows, fn(row) { ended_by_hub(transaction, row.person_id) })
   |> result.replace(Nil)
 }
@@ -254,7 +263,7 @@ fn ended_by_hub(
 /// The person asked to end the session.
 pub fn sign_out(scope: database.Scope, id: String) -> Result(Nil, StoreError) {
   use transaction <- database.together(scope)
-  use ended <- result.try(sql.end_session(transaction, id) |> database.query)
+  use ended <- result.try(delete(transaction, id))
   list.try_each(ended.rows, fn(row) {
     database.record(
       transaction,
@@ -293,6 +302,39 @@ pub fn set_account(
     domain.Disabled -> "person.disabled"
     domain.Enabled -> "person.enabled"
   }
+  database.record(transaction, actor.to_audit(by), name, person_id, audit.Done)
+  |> result.replace(ports.AccountChanged)
+}
+
+pub fn person_id(
+  scope: database.Scope,
+  issuer: String,
+  subject: String,
+) -> Result(Option(String), StoreError) {
+  use returned <- result.map(
+    sql.find_person_id(database.connection(scope), issuer, subject)
+    |> database.query,
+  )
+  list.first(returned.rows)
+  |> option.from_result
+  |> option.map(fn(row) { row.id })
+}
+
+/// Back to waiting. A repeat writes nothing.
+pub fn set_aside(
+  scope: database.Scope,
+  person_id: String,
+  by: domain.Actor,
+) -> Result(ports.AccountChange, StoreError) {
+  use transaction <- database.together(scope)
+  use changed <- result.try(
+    sql.set_aside(transaction, person_id) |> database.found,
+  )
+  use <- bool.lazy_guard(!changed, fn() {
+    sql.read_person(transaction, person_id)
+    |> database.changed(yes: ports.AccountUnchanged, no: ports.NoSuchPerson)
+  })
+  let name = "person.set_aside"
   database.record(transaction, actor.to_audit(by), name, person_id, audit.Done)
   |> result.replace(ports.AccountChanged)
 }

@@ -1,0 +1,161 @@
+//// The providers of models that an administrator keeps in the web UI, beside
+//// those of the configuration. The model gateway speaks to them and signs in,
+//// with the key that the hub sends along or with a role of a cloud account.
+
+import gleam/bool
+import gleam/option.{type Option, None, Some}
+import gleam/result
+import gleam/string
+import models/complete/openai
+import models/domain as models_domain
+import models/outbound
+import models/ports
+import models/providers/domain
+import models/providers/postgres
+import pog
+import storage
+
+pub type Kind =
+  domain.Kind
+
+pub const kinds = domain.kinds
+
+pub const openai = domain.OpenAi
+
+pub const kind_name = domain.kind_name
+
+pub type SignIn =
+  domain.SignIn
+
+pub const key = domain.Key
+
+pub const cloud_role = domain.CloudRole
+
+/// The role of the sign-in, `None` for a key.
+pub fn role(sign_in: SignIn) -> Option(String) {
+  case sign_in {
+    domain.Key -> None
+    domain.CloudRole(role:) -> Some(role)
+  }
+}
+
+pub type Settings =
+  domain.Settings
+
+/// Kind, address, region, project and sign-in.
+pub const settings = domain.Settings
+
+pub type Model =
+  domain.Model
+
+/// Name and settings.
+pub const model = domain.Model
+
+pub type Invalid =
+  domain.Invalid
+
+pub const is_name = domain.is_name
+
+pub const check = domain.check
+
+pub const same_place = domain.same_place
+
+pub type Stored =
+  postgres.Stored
+
+/// Name, settings, sealed key, models and revision.
+pub const stored = postgres.Stored
+
+pub fn with_key(stored: Stored, sealed_key: BitArray) -> Stored {
+  postgres.Stored(..stored, sealed_key:)
+}
+
+pub const all = postgres.all
+
+/// Adds a provider without a revision and changes that revision of one. Gives
+/// the new revision, or `None` when somebody else was first.
+pub fn save(
+  database: pog.Connection,
+  stored: Stored,
+  revision revision: Option(Int),
+) -> Result(Option(Int), storage.Failure) {
+  postgres.save(database, stored, revision:)
+}
+
+pub const remove = postgres.remove
+
+/// Whether the key was still the one of `before`.
+pub fn replace_key(
+  database: pog.Connection,
+  before before: Stored,
+  sealed_key sealed_key: BitArray,
+) -> Result(Bool, storage.Failure) {
+  postgres.replace_key(database, before:, sealed_key:)
+}
+
+/// The model gateway of the installation, with LiteLLM behind it.
+pub type Gateway {
+  Gateway(url: String, key: String)
+}
+
+/// Why there is no way to the provider.
+pub type NoWay {
+  /// Only the model gateway speaks its format or has the cloud role.
+  NoGateway
+  /// The name of what cannot be used.
+  Unusable(field: String)
+}
+
+/// The names of its models that people see and choose.
+pub fn route_name(provider: String, model: String) -> String {
+  provider <> "/" <> model
+}
+
+/// Sends to this provider. Without a gateway the hub itself asks a server with
+/// the format of OpenAI. A route is named by `route_name`, and an answer of the
+/// model that was asked has the same name.
+pub fn provider(
+  name name: String,
+  settings settings: Settings,
+  key key: String,
+  gateway gateway: Option(Gateway),
+  timeout_ms timeout_ms: Int,
+  effort effort: String,
+) -> Result(ports.Provider, NoWay) {
+  let keyed = settings.sign_in == domain.Key
+  use <- bool.guard(keyed && !outbound.is_token(key), Error(Unusable("key")))
+  use #(url, bearer, #(prefix, fields)) <- result.try(case gateway {
+    Some(Gateway(url:, key: bearer)) ->
+      Ok(#(url, bearer, domain.through_gateway(settings, key)))
+    None ->
+      case settings.kind {
+        domain.OpenAi -> Ok(#(settings.address, key, #("", [])))
+        domain.Anthropic
+        | domain.Gemini
+        | domain.Bedrock
+        | domain.Azure
+        | domain.Vertex -> Error(NoGateway)
+      }
+  })
+  use endpoint <- result.map(
+    openai.endpoint(url:, key: bearer, timeout_ms:, effort:, plan: [])
+    |> result.map_error(fn(invalid) {
+      case outbound.field(invalid) {
+        "url" -> Unusable("address")
+        field -> Unusable(field)
+      }
+    }),
+  )
+  let server = openai.provider(openai.with_fields(endpoint, fields))
+  let asked = fn(route) {
+    prefix <> string.drop_start(route, string.length(name) + 1)
+  }
+  ports.Provider(send: fn(request) {
+    let route = asked(request.route)
+    use answer <- result.map(server.send(ports.Request(..request, route:)))
+    case answer.model == route {
+      True -> models_domain.Answer(..answer, model: request.route)
+      False -> answer
+    }
+  })
+}

@@ -2,6 +2,7 @@
 //// can take it away again from an older database.
 
 import agent_fence.{Decision}
+import agent_keys.{Withheld}
 import erasure.{type Tombstone}
 import gleam/bit_array
 import gleam/int
@@ -12,6 +13,7 @@ import gleam/set
 import gleam/string
 import hub/restore_protections
 import pog
+import rights
 import storage
 import wiki
 
@@ -30,6 +32,8 @@ pub type Newer {
     quarantined: List(#(String, String)),
     /// Wiki page and the source that a person took out of it.
     withdrawn: List(#(String, String)),
+    /// Key and the scope and name of the agent it was taken from.
+    withheld: List(#(String, String, String)),
     /// Absent in older rights files; not an empty current snapshot.
     protections: Option(restore_protections.Marks),
   )
@@ -62,29 +66,43 @@ pub fn write(lines: List(List(String))) -> String {
   string.join([header, ..list.append(lines, [end])], "\n")
 }
 
-/// The lines of quarantined agents and of withdrawals from wiki pages. A source
-/// is any text, so it is written in Base64.
+/// The lines of quarantined agents, of withdrawals from wiki pages and of keys
+/// taken from agents. A source is any text, so it is written in Base64.
 pub fn marks(
   database: pog.Connection,
 ) -> Result(List(List(String)), storage.Failure) {
   use agents <- result.try(agent_fence.all_quarantined(database))
-  use withdrawn <- result.map(wiki.withdrawals(database))
-  list.append(
+  use withdrawn <- result.try(wiki.withdrawals(database))
+  use withheld <- result.map(agent_keys.all(database))
+  list.flatten([
     list.map(agents, fn(agent) { ["quarantined", agent.0, agent.1] }),
     list.map(withdrawn, fn(one) {
       let source = <<one.1:utf8>> |> bit_array.base64_url_encode(False)
       ["withdrawn", one.0, source]
     }),
-  )
+    list.map(withheld, fn(one) { ["withheld", one.key, one.scope, one.name] }),
+  ])
 }
 
-/// Quarantines the agents and withdraws the sources that the database does not
-/// know of. How many of each. Turns and triggers are ended by the restore.
+/// Quarantines the agents, withdraws the sources and takes the keys away that
+/// the database does not know of. How many of each. Turns and triggers are ended
+/// by the restore.
 pub fn redo(
   transaction: pog.Connection,
   newer: Newer,
   actor: String,
-) -> Result(#(Int, Int), storage.Failure) {
+) -> Result(#(Int, Int, Int), storage.Failure) {
+  use keys <- result.try(
+    list.try_fold(newer.withheld, 0, fn(count, one) {
+      let #(key, scope, name) = one
+      let withheld = Withheld(key, scope, name)
+      use new <- result.map(agent_keys.withhold(transaction, withheld))
+      case new {
+        True -> count + 1
+        False -> count
+      }
+    }),
+  )
   use agents <- result.try(
     list.try_fold(newer.quarantined, 0, fn(count, agent) {
       let #(scope, name) = agent
@@ -119,7 +137,17 @@ pub fn redo(
       }
     }),
   )
-  #(agents, sources)
+  #(agents, sources, keys)
+}
+
+/// What `redo` did, for the terminal.
+pub fn redone(done: #(Int, Int, Int)) -> String {
+  int.to_string(done.0)
+  <> " agents quarantined again, "
+  <> int.to_string(done.1)
+  <> " wiki withdrawals done again, "
+  <> int.to_string(done.2)
+  <> " keys withheld again"
 }
 
 pub fn parse(text: String) -> Result(Newer, FileProblem) {
@@ -145,7 +173,7 @@ fn parse_body(
       use _ <- result.try(ending(last, list.length(body) + preceding))
       use newer <- result.try(list.try_fold(
         body,
-        Newer([], [], [], [], [], [], protections),
+        Newer([], [], [], [], [], [], [], protections),
         entry,
       ))
       once_each(newer)
@@ -161,13 +189,31 @@ fn ending(line: String, count: Int) -> Result(Nil, FileProblem) {
   }
 }
 
+/// The contract of `rights`: a team has leads and members, the company
+/// administrators, operators and auditors.
+fn can_be_held(scope: String, word: String) -> Bool {
+  let role = case word {
+    "member" -> Ok(rights.Member)
+    "lead" -> Ok(rights.Lead)
+    "auditor" -> Ok(rights.Auditor)
+    "operator" -> Ok(rights.Operator)
+    _ -> Error(Nil)
+  }
+  case role {
+    Ok(role) -> rights.can_be_given(rights.Grant(scope:, role:))
+    Error(Nil) -> False
+  }
+}
+
 fn entry(newer: Newer, line: String) -> Result(Newer, FileProblem) {
   let fields = string.split(line, "\t")
   case list.contains(fields, ""), fields {
-    False, ["role", scope, person, "member" as role]
-    | False, ["role", scope, person, "lead" as role]
-    | False, ["role", scope, person, "auditor" as role]
-    -> Ok(Newer(..newer, roles: [#(scope, person, role), ..newer.roles]))
+    False, ["role", scope, person, role] ->
+      case can_be_held(scope, role) {
+        True ->
+          Ok(Newer(..newer, roles: [#(scope, person, role), ..newer.roles]))
+        False -> Error(UnknownLine(line))
+      }
     False, ["share", scope, name, with] ->
       Ok(Newer(..newer, shares: [#(scope, name, with), ..newer.shares]))
     False, ["disabled", person] ->
@@ -183,6 +229,8 @@ fn entry(newer: Newer, line: String) -> Result(Newer, FileProblem) {
           Ok(Newer(..newer, withdrawn: [#(page, source), ..newer.withdrawn]))
         Error(Nil) -> Error(UnknownLine(line))
       }
+    False, ["withheld", key, scope, name] ->
+      Ok(Newer(..newer, withheld: [#(key, scope, name), ..newer.withheld]))
     False, ["erased", kind, id, at] ->
       case erasure.subject(kind, id), int.parse(at) {
         Ok(subject), Ok(at) -> {

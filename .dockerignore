@@ -1,6 +1,7 @@
 *
 !packages
 !apps
+!vendor
 !migrations
 !scripts/migrate.sh
 !deploy/compile-once.sh

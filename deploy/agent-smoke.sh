@@ -395,6 +395,10 @@ echo 'ok: the team reached the host of its list, and the personal agent did not'
 logged "$mark" "sandbox\.network  sandbox/local  denied  host=${outside//./\\.}" ||
   fail 'the refusal is not in the action log'
 echo 'ok: the refusal is in the action log'
+# The team reached the host: once an hour, so the entry may be an older one.
+logged 0 "sandbox\.connect  sandbox/.*  allowed  host=${outside//./\\.}" ||
+  fail 'the connection that passed is not in the action log'
+echo 'ok: the connection that passed is in the action log'
 
 set_hosts /sandbox-hosts "$outside"
 set_hosts /teams/smoke/sandbox-hosts
@@ -405,6 +409,24 @@ set_hosts /sandbox-hosts
 reach personal mine-third refused
 [[ $(born) == "$since" ]] || fail 'the personal sandbox restarted'
 echo 'ok: a host taken off the list was closed, without a restart of the sandbox'
+
+# A wildcard stands for one label: the proxy of a sandbox has to read it so.
+# Without a list of its own the personal agent gets the ceiling as it is written.
+hosts_api DELETE /sandbox-hosts
+allow '*.hex.pm,*.amazonaws.com'
+outside=repo.hex.pm reach personal mine-label reached
+outside=hex.pm reach personal mine-bare refused
+outside=s3.amazonaws.com reach personal mine-single reached
+outside=s3.us-east-1.amazonaws.com reach personal mine-deeper refused
+echo 'ok: a wildcard let through one label and no more'
+
+# The runtime has to take a private name within a wildcard, and a rule with a
+# port must not open another one.
+allow '*.hex.pm,private:repo.hex.pm,hex.pm:8443'
+outside=repo.hex.pm reach personal mine-private reached
+outside=builds.hex.pm reach personal mine-beside reached
+outside=hex.pm reach personal mine-port refused
+echo 'ok: a private name within a wildcard and a rule with a port were taken'
 
 . ../choice-smoke.sh
 trap - EXIT

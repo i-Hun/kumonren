@@ -32,6 +32,7 @@ fn draft(name: String, prompt: String, plan: domain.Plan) -> domain.Draft {
     plan:,
     script: None,
     report: domain.Kept,
+    destination: None,
   )
 }
 

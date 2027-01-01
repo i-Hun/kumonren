@@ -22,9 +22,9 @@ Parts marked *planned* do not exist yet.
 
 ## Parts
 
-- **Hub.** The elected writer decides what is allowed and records what happened. PostgreSQL fences a former leader before its standby takes over.
+- **Hub.** Decides what is allowed and records what happened. Every hub serves requests; an elected one runs background work, [fenced](guide/replicas.md) by PostgreSQL.
 - **Engine**. Runs the agent loop and keeps nothing important. When a claim expires, another engine takes the turn over. It continues from the records of the hub. Every step is written to the history there before the next one, in the transaction that checks the claim, so an engine that lost the turn writes nothing. A finished step is not repeated: a saved model answer comes back without another provider call, and the charge is recorded once. A tool call that started and has no result is not run again: the model is told that its outcome is unknown. The engine has no database access.
-- **Sandbox**. A container for the model's commands. It has no keys and reaches only [listed hosts](guide/operator.md#commands-and-files-of-agents), none at first. On Docker OpenShell runs it, on Kubernetes it is a pod of its own; [SSH](guide/ssh-sandbox.md) is weaker.
+- **Sandbox**. A container for the model's commands. It has no keys and reaches only [listed hosts](guide/operator.md#commands-and-files-of-agents), none at first. On Docker OpenShell runs it, on Kubernetes it is a pod of its own, which [limits files less](guide/sandbox-files.md); [SSH](guide/ssh-sandbox.md) is weaker.
 - **Launcher**. A small service: start, stop, remove, status, one command. Only it talks to OpenShell, which owns the Docker socket, or creates pods in Kubernetes, and it starts only the approved image.
 - **Gateway**. agentgateway is the single exit for calls of MCP servers: it checks the hub token and asks the hub about each. For models it may stand before LiteLLM, which holds provider keys. Money stays in the hub.
 

@@ -5,9 +5,10 @@
 
 import gleam/option.{type Option}
 import sandbox/domain.{
-  type Allowed, type Asked, type Command, type Denial, type Made, type Name,
+  type Asked, type Command, type Decision, type Look, type Made, type Name,
   type Output, type State,
 }
+import sandbox/host_rules.{type Allowed}
 
 /// Why the driver did not do a step, or why nobody knows.
 pub type DriverError {
@@ -47,11 +48,14 @@ pub type Driver {
     refresh: fn(Name, Allowed) -> Result(Hosts, DriverError),
     /// The sandbox that has this address, for a proxy that asks who calls.
     at: fn(String) -> Result(Option(Name), DriverError),
-    /// The sandboxes whose refused connections `denials` tells. None if a proxy
+    /// The sandboxes whose connections `decisions` tells. None if a proxy
     /// of its own writes them to its log.
     recorded: fn() -> Result(List(Name), DriverError),
     /// The refused connections of one sandbox since a time, in their order.
-    denials: fn(Name, Int) -> Result(List(Denial), DriverError),
+    decisions: fn(Name, Int) -> Result(List(Decision), DriverError),
+    /// The state and how the instance runs or ended, in safe words, as one
+    /// look saw them. It changes nothing.
+    diagnose: fn(Name) -> Result(Look, DriverError),
     /// What the sandbox was made with, `None` when the next start makes it anew.
     made: fn(Name) -> Result(Option(Made), DriverError),
     /// Passes a moment between two looks at the state.

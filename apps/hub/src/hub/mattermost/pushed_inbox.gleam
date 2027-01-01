@@ -3,7 +3,7 @@
 
 import gleam/bool
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/context.{type Context, type Mattermost}
 import hub/mattermost/log
@@ -17,13 +17,24 @@ pub fn read(
   bot: Mattermost,
   still_mine: fn() -> Bool,
 ) -> Nil {
-  case context.pushed_rooms {
+  case source(context, bot) {
     None -> Nil
     Some(source) -> {
       let _ = drain(context, bot, source, still_mine)
       Nil
     }
   }
+}
+
+/// The shared chats that this bot delivers, if it does.
+pub fn source(context: Context, bot: Mattermost) -> Option(Push) {
+  list.find(context.pushed_rooms, fn(push) {
+    case push {
+      rooms.Slack(..) -> bot.api.surface == mattermost.on_slack
+      rooms.Telegram -> bot.api.surface == mattermost.on_telegram
+    }
+  })
+  |> option.from_result
 }
 
 fn drain(
@@ -83,7 +94,8 @@ fn handle(
           written_ms: post.written_ms,
           request:,
           human: fn() { Ok(True) },
-          input: fn() { input(context, source, post, request) },
+          files: fn() { Ok(rooms.pushed_files(post)) },
+          input: fn(files) { input(context, source, post, request, files) },
         ),
       )
     }
@@ -95,7 +107,8 @@ fn handle(
     Ok(Nil) -> Ok(Nil)
     Error(log.StepFailed(retry: True, ..) as failure)
     | Error(log.NoAnswer as failure)
-    | Error(log.Waiting as failure) -> Error(failure)
+    | Error(log.Waiting as failure)
+    | Error(log.Elsewhere as failure) -> Error(failure)
   })
   rooms.handled(context.database, post.id) |> log.failed("a shared mention")
 }
@@ -105,6 +118,7 @@ fn input(
   source: Push,
   post: Pending,
   request: String,
+  files: List(String),
 ) -> Result(String, log.Postponed) {
   case source {
     rooms.Telegram -> {
@@ -122,12 +136,14 @@ fn input(
           post.written_ms,
           0,
           0,
+          False,
         )
-      shared_input.text(list.reverse(posts), post.root, mention, request, Ok)
+      let posts = list.reverse(posts)
+      shared_input.text(posts, post.root, mention, request, files, Ok)
     }
     rooms.Slack(api:, token:) ->
       case rooms.slack_thread(api, token, post) {
-        Ok(posts) -> shared_input.slack_text(posts, post.id, request)
+        Ok(posts) -> shared_input.slack_text(posts, post.id, request, files)
         Error(failure) ->
           case rooms.slack_thread_gone(failure) {
             True -> log.discard("a Slack thread")

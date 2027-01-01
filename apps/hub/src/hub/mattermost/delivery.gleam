@@ -1,9 +1,9 @@
 //// Results and cards of the messages that came from Mattermost, and of the runs
 //// of triggers that report to the chat. They go only to the original
 //// chat, while its account still belongs to the sender and a shared thread
-//// is still open. What was not posted is posted at a later pass.
+//// is still open. What was not posted is posted at a later pass; into a shared
+//// thread, only what surely was not posted.
 
-import approvals
 import gleam/bool
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -11,23 +11,22 @@ import gleam/result
 import hub/access
 import hub/answer
 import hub/answer_note
-import hub/approval_api
 import hub/context.{type Context, type Mattermost}
 import hub/mattermost/attachments
-import hub/mattermost/confirm
+import hub/mattermost/cards
 import hub/mattermost/joined
 import hub/mattermost/log
+import hub/mattermost/note_card
 import hub/mattermost/notes
 import hub/mattermost/outbox
-import hub/mattermost/question
 import hub/mattermost/recipient
+import hub/mattermost/thread_delivery
 import hub/mattermost/voice
 import hub/run_delivery
 import hub/shared_thread
 import mattermost.{type Message}
 import mattermost_rooms as rooms
 import people.{type Language}
-import questions
 import rights
 import sessions
 import triggers
@@ -44,7 +43,7 @@ pub fn deliver(
     Ok(messages) ->
       list.each(messages, fn(message) {
         use <- bool.guard(!still_mine(), Nil)
-        let _ = one(context, bot, message)
+        let _ = one(context, bot, message, still_mine)
         Nil
       })
   }
@@ -54,12 +53,40 @@ fn one(
   context: Context,
   bot: Mattermost,
   message: Message,
+  still_mine: fn() -> Bool,
 ) -> Result(Nil, log.Postponed) {
   use run <- result.try(run_delivery.of(context, message.post_id))
+  case run {
+    Some(run_delivery.Run(destination: Some(destination), ..) as found) ->
+      thread_delivery.deliver(
+        context,
+        bot,
+        message,
+        found,
+        destination,
+        still_mine,
+      )
+    Some(run_delivery.Run(destination: None, ..)) | None ->
+      personal(context, bot, message, run, still_mine)
+  }
+}
+
+/// To the chat of the person who asked.
+fn personal(
+  context: Context,
+  bot: Mattermost,
+  message: Message,
+  run: Option(run_delivery.Run),
+  still_mine: fn() -> Bool,
+) -> Result(Nil, log.Postponed) {
   use allowed <- result.try(still_theirs(context, bot, message, run))
   case allowed {
     False -> dropped(context, bot, message, run, "chat_not_linked")
     True -> {
+      let state = fn(run, turn, text) {
+        let spoken = voice.was_spoken(text)
+        turn_state(context, bot, message, run, turn, spoken, still_mine)
+      }
       use entries <- result.try(
         sessions.read_session(context.turns, session_id: message.session_id)
         |> log.failed("a session"),
@@ -72,7 +99,7 @@ fn one(
           dropped(context, bot, message, run, "taken_back")
         Ok(sessions.Entry(turn: Some(turn), text:, ..)) -> {
           use run <- result.try(joined.heard(context, message, run))
-          turn_state(context, bot, message, run, turn, voice.was_spoken(text))
+          state(run, turn, text)
         }
         Ok(sessions.Entry(
           turn: None,
@@ -83,15 +110,7 @@ fn one(
           let turn = joined.turn(context, bot, message, run, entries)
           use turn <- result.try(turn)
           case turn {
-            Some(turn) ->
-              turn_state(
-                context,
-                bot,
-                message,
-                run,
-                turn,
-                voice.was_spoken(text),
-              )
+            Some(turn) -> state(run, turn, text)
             None -> dropped(context, bot, message, run, "joined_a_working_turn")
           }
         }
@@ -183,6 +202,7 @@ fn turn_state(
   run: Option(run_delivery.Run),
   turn: sessions.Turn,
   spoken: Bool,
+  still_mine: fn() -> Bool,
 ) -> Result(Nil, log.Postponed) {
   // A run was not asked for just now, so its result says whose it is. The name
   // is text of the person or of the model, so it goes into a block too.
@@ -191,7 +211,8 @@ fn turn_state(
     None -> ""
   }
   let finish = fn(language, text) {
-    finish(context, bot, message, run, turn.turn_id, language, title <> text)
+    let text = title <> text
+    finish(context, bot, message, run, turn, language, text, still_mine)
   }
   case turn.state {
     sessions.Done(answer:, private_draft:) -> {
@@ -218,7 +239,8 @@ fn turn_state(
             answer,
           ))
           let said = answer.personal(answer) |> result.unwrap(answer)
-          let text = answered(bot.api.surface, language, said, private_draft)
+          let text =
+            outbox.answered(bot.api.surface, language, said, private_draft)
           use Nil <- result.map(finish(language, text))
           use <- bool.guard(!spoken, Nil)
           voice.answer(
@@ -249,7 +271,8 @@ fn turn_state(
       }
       finish(language, text)
     }
-    sessions.Waiting -> card(context, bot, message, turn.turn_id)
+    sessions.Waiting ->
+      cards.post(context, bot, message, turn.turn_id, still_mine)
     sessions.Running | sessions.Stopping -> Ok(Nil)
   }
 }
@@ -266,41 +289,34 @@ fn is_silent(
   private_draft == "" && run_delivery.is_nothing(run, text)
 }
 
-/// Model text goes into code blocks, as the web shows it as plain text: an
-/// image or a link in it must not make anybody's client call an address.
-fn answered(
-  surface: mattermost.Surface,
-  language: Language,
-  text: String,
-  private_draft: String,
-) -> String {
-  let draft = case private_draft {
-    "" -> ""
-    _ ->
-      recipient.say(language, "\nPrivate draft:\n", "\nЛичный черновик:\n")
-      <> mattermost.code_block(surface, private_draft)
-  }
-  mattermost.code_block(surface, text) <> draft
-}
-
 fn finish(
   context: Context,
   bot: Mattermost,
   message: Message,
   run: Option(run_delivery.Run),
-  turn_id: String,
+  turn: sessions.Turn,
   language: Language,
   text: String,
+  still_mine: fn() -> Bool,
 ) -> Result(Nil, log.Postponed) {
-  case outbox.result_text(bot, message, recipient.limit(language, text)) {
+  let text = recipient.limit(language, text)
+  case outbox.result_text(bot, message, text, still_mine) {
     Ok(Nil) -> {
       // The chat already took it. Do not send it again if recording fails.
       let _ = case run {
         Some(run) -> run_delivery.record(context, run, triggers.Delivered)
         None -> Ok(Nil)
       }
+      use Nil <- result.try(note_card.show(
+        context,
+        bot,
+        message,
+        turn,
+        language,
+        still_mine,
+      ))
       use _ <- result.map(done(bot, message))
-      attachments.send(context, bot, message, turn_id, language, fn() {
+      attachments.send(context, bot, message, turn.turn_id, language, fn() {
         still_theirs(context, bot, message, run) == Ok(True)
       })
     }
@@ -330,6 +346,7 @@ fn not_sent(
       ))
       Error(postponed)
     }
+    log.Elsewhere -> Error(postponed)
     log.StepFailed(..) | log.NoAnswer ->
       case run_delivery.not_sent(context, run) {
         True -> dropped(context, bot, message, Some(run), "not_sent")
@@ -340,58 +357,4 @@ fn not_sent(
 
 fn done(bot: Mattermost, message: Message) -> Result(Nil, log.Postponed) {
   mattermost.done(bot.store, message.post_id) |> log.failed("a result")
-}
-
-/// One post for each question of the turn: to allow a call, or to choose.
-fn card(
-  context: Context,
-  bot: Mattermost,
-  message: Message,
-  turn_id: String,
-) -> Result(Nil, log.Postponed) {
-  use found <- result.try(
-    approval_api.card(context, turn_id) |> log.failed("a card"),
-  )
-  case found {
-    Some(card) -> {
-      let approvals.Question(request_id:, action_digest:, ..) = card.question
-      show(context, bot, message, request_id, action_digest, confirm.text(
-        bot.api.surface,
-        card,
-        _,
-      ))
-    }
-    None -> {
-      use asked <- result.try(
-        questions.open(context.database, turn_id) |> log.failed("a question"),
-      )
-      case asked {
-        Some(asked) -> {
-          show(context, bot, message, asked.id, "", question.text(
-            bot.api.surface,
-            asked,
-            _,
-          ))
-        }
-        None -> Ok(Nil)
-      }
-    }
-  }
-}
-
-/// Posts a card that is not the one that the person got last.
-fn show(
-  context: Context,
-  bot: Mattermost,
-  message: Message,
-  id: String,
-  digest: String,
-  render: fn(Language) -> String,
-) -> Result(Nil, log.Postponed) {
-  let shown = option.map(message.card, fn(card) { card.approval_id })
-  use <- bool.guard(shown == Some(id), Ok(Nil))
-  let person = recipient.of(context.database, message.person_id)
-  use _ <- result.try(outbox.send(bot, message, render(person.language)))
-  mattermost.card_sent(bot.store, message.post_id, id, digest)
-  |> log.failed("a card")
 }

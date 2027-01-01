@@ -14,6 +14,11 @@ SUMMARY = "Customer 7 was found."
 FINAL = "Check the outcome before trying again."
 SESSION = "/api/v1/sessions/recovery"
 
+LEADER = """
+select host(client_addr) from pg_locks join pg_stat_activity using (pid)
+where locktype = 'advisory' and granted and classid = 170219 and objid = 74 and objsubid = 2
+"""
+
 # This writer stays connected across the cut. Its first insert must work,
 # and hold the election behind it until rollback. Neither the gap before
 # takeover nor a fresh autocommit after it may admit the old tag.
@@ -135,15 +140,33 @@ class Cluster(Stack):
         return int(self.sql("select epoch from jobs.leadership"))
 
     def leader(self):
-        ready = []
-        for member in ("hub-a", "hub-b"):
-            reply = self.compose("exec", "-T", member, "sh", "-c",
-                                 "if wget -q -O /dev/null http://127.0.0.1:4000/healthz; "
-                                 "then echo ready; else echo idle; fi")
-            if reply.strip() == "ready":
-                ready.append(member)
-        same(len(ready), 1, f"only one listening hub: {ready}")
-        return ready[0]
+        """Both hubs serve. The one that leads holds the lock of the election."""
+        found = []
+
+        def elected():
+            found[:] = self.sql(LEADER).splitlines()
+            return found
+
+        until(elected, "leader")
+        leaders = [member for member in ("hub-a", "hub-b")
+                   if set(found) & set(self.addresses(member))]
+        same((len(found), len(leaders)), (1, 1), f"one of the two hubs leads: {found}")
+        return leaders[0]
+
+    def serve(self, member, state):
+        """Takes a hub out of the balancer with `maint` and back with `ready`. It runs on."""
+        server = f"api/{member.removeprefix('hub-')}"
+        said = self.compose("exec", "-T", "hub", "nc", "127.0.0.1", "9999",
+                            text=f"set server {server} state {state}\n")
+        same(said.strip(), "", f"{member} is {state}")
+
+    def addresses(self, member):
+        done = subprocess.run(
+            ["docker", "inspect", "--format",
+             "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}",
+             self.compose("ps", "--quiet", member).strip()],
+            capture_output=True, text=True, check=True)
+        return done.stdout.split()
 
     def synchronous(self):
         same(self.sql("select pg_is_in_recovery(), current_setting('synchronous_commit'), "
@@ -244,9 +267,12 @@ def drill(stack, seen):
         return result
 
     stack.synchronous()
-    stack.compose("up", "--detach", "--no-deps", "engine")
     old = stack.leader()
     peer = "hub-b" if old == "hub-a" else "hub-a"
+    # Both hubs serve, and the one that is not deposed would keep the result of a call.
+    # The hub under test has to hold the approved call.
+    stack.serve(peer, "maint")
+    stack.compose("up", "--detach", "--no-deps", "engine")
     epoch = stack.epoch()
 
     post("/messages", {"text": "Find two customers, then ask before changing one."}, 202)
@@ -270,6 +296,7 @@ def drill(stack, seen):
     same(result.splitlines(), ["t", "K0001"], "the deposed writer's autocommit insert")
     until(lambda: old in stack.compose("ps", "--all", "--status", "exited", "--services").split(),
           "the deposed hub to exit")
+    stack.serve(peer, "ready")
     next_epoch = stack.epoch()
     check(next_epoch > epoch, "leadership did not advance")
     stack.compose("up", "--detach", "--no-deps", "--no-recreate", old)
@@ -291,7 +318,8 @@ def drill(stack, seen):
     started = time.monotonic()
     stack.promote()
     stack.synchronous()
-    check(stack.epoch() > next_epoch, "epoch went backwards or was reused after promotion")
+    # Both hubs serve before one of them leads.
+    until(lambda: stack.epoch() > next_epoch, "newer epoch after promotion")
     same(attempts(stack), in_flight, "every admitted attempt survived the primary crash")
     same(stack.sql("select body from history.event where kind = 'checkpoint'"), checkpoint,
          "the paid checkpoint survived both failures")

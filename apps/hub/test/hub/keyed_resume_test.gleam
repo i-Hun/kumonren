@@ -248,17 +248,17 @@ pub fn json_requiring_review_is_refused_without_a_vault_or_past_the_limit_test()
   assert process.receive(sent, within: 0) == Error(Nil)
 }
 
-fn filtered() -> Result(
+pub fn filtered() -> Result(
   #(Int, option.Option(BitArray)),
   keyed_get.DispatchFailure,
 ) {
   Ok(#(201, Some(<<"{\"id\":7,\"ignored\":\"synthetic-token\"}":utf8>>)))
 }
 
-type Sent =
+pub type Sent =
   process.Subject(#(String, String, option.Option(String)))
 
-fn granted(
+pub fn granted(
   level: autonomy.Autonomy,
   answer: fn() ->
     Result(#(Int, option.Option(BitArray)), keyed_get.DispatchFailure),
@@ -318,7 +318,7 @@ fn start(
   waiting
 }
 
-fn confirm(
+pub fn confirm(
   hub: Context,
   name: String,
   first: Turn,
@@ -369,7 +369,7 @@ fn sent_once(sent: Sent, method: String) -> Nil {
   assert process.receive(sent, within: 0) == Error(Nil)
 }
 
-fn callback(
+pub fn callback(
   hub: Context,
   sandbox: String,
   turn: Turn,

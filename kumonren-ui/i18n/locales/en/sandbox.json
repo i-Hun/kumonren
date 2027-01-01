@@ -1,0 +1,33 @@
+{
+  "sandbox": {
+    "button": "Sandbox",
+    "title": "Sandbox",
+    "titleOf": "Sandbox of {name}",
+    "nameButton": "Sandbox of {name}",
+    "hint": "How the sandbox runs or ended. No output or commands are shown.",
+    "none": "This hub has no sandboxes.",
+    "absent": "There is no sandbox yet.",
+    "running": "Running",
+    "changing": "Starting or stopping",
+    "stopped": "Stopped",
+    "broken": "Broken. The next use starts it again.",
+    "noDetails": "What runs the sandboxes keeps no details.",
+    "now": "Now",
+    "nothingNow": "Nothing runs, so there are no details of it.",
+    "before": "Last known end",
+    "nothingBefore": "No earlier end is known. That does not mean that all went well.",
+    "phase": "Phase",
+    "reason": "Reason",
+    "restarts": "Restarts",
+    "container": "Container",
+    "lastRestart": "Before the last restart",
+    "since": "Running since {time}",
+    "waiting": "Waiting",
+    "ended": "Ended",
+    "unreported": "Not reported",
+    "exitCode": "Exit code {code}",
+    "exitUnknown": "Exit code not reported",
+    "signal": "signal {signal}",
+    "at": "at {time}"
+  }
+}

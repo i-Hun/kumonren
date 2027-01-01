@@ -106,7 +106,7 @@ pub fn the_secrets_of_the_installation_come_from_the_store_test() -> Nil {
   assert found.access_token == expected.access_token
   assert found.engine_token == expected.engine_token
   assert found.bucket == expected.bucket
-  assert option.is_some(found.mattermost)
+  assert list.length(found.chats) == 1
   assert option.is_some(found.company)
   // The pages of a personal installation see the same.
   assert found.setting("KUMONREN_MODEL_KEY") == Some("provider-key")

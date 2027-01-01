@@ -48,6 +48,7 @@ export function noteText(note: string): string {
 
 /** Where its results go besides the conversation; nothing when they stay there. */
 export function reportText(trigger: Trigger): string {
+  if (trigger.destination) return t('admin.threadResults')
   if (trigger.report === 'chat') return t('admin.resultsChat')
   if (trigger.report === 'chat_if_news') return t('admin.resultsNews')
   return ''
@@ -65,20 +66,35 @@ function deliveryNote(note: string): string {
       return t('admin.notLinked')
     case 'joined_a_working_turn':
       return t('admin.joined')
+    case 'thread_joined_a_working_turn':
+      return t('admin.threadJoined')
     case 'message_cancelled':
       return t('admin.messageCancelled')
     case 'taken_back':
       return t('admin.takenBack')
+    case 'destination_denied':
+      return t('admin.threadDenied')
+    case 'turn_failed':
+      return t('admin.turnFailed')
+    case 'turn_stopped':
+      return t('admin.turnStopped')
+    case 'files_not_sent':
+      return t('admin.filesNotSent')
+    case 'files_unconfirmed':
+      return t('admin.filesUnconfirmed')
     default:
       return note
   }
 }
 
-/** What became of the result on its way to the chat. */
-export function deliveryText(run: TriggerRun): string {
+/** What became of the result on its way to the chat or the thread. */
+export function deliveryText(run: TriggerRun, toThread: boolean): string {
   if (run.delivery === 'delivered') return t('admin.delivered')
   if (run.delivery === 'quiet') return t('admin.quiet')
   if (run.delivery !== 'waiting' && run.delivery !== 'failed') return ''
+  // The note of a thread says what got there; a sentence about your chat would contradict it.
+  if (toThread && run.delivery === 'failed' && run.delivery_note)
+    return deliveryNote(run.delivery_note)
   const status = run.delivery === 'waiting' ? t('admin.chatWaiting') : t('admin.failed')
   return run.delivery_note ? `${status} ${deliveryNote(run.delivery_note)}` : status
 }

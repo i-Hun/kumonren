@@ -117,6 +117,7 @@ fn serve(worker: Worker) -> Nil {
           pause_ms,
           steer_policy: worker.config.steer_policy,
           draining: worker.draining,
+          launcher_wait_ms: worker.config.launcher_wait_seconds * 1000,
           stops: Some(worker.renewer),
         )
       worker.note(observe.Ended(end))

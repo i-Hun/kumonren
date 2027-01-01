@@ -2,6 +2,7 @@
 //// attached to a post, and what the agent handed over during a turn.
 
 import files
+import gleam/bool
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
@@ -170,7 +171,7 @@ fn keep(
 
 /// Posts the files that the agent handed over in the turn, after its answer. It
 /// is one attempt: a file that does not get there is named, and it stays in the
-/// conversation. `allowed` is asked before each post, since an upload takes time.
+/// conversation. `allowed` is asked before each call, since an upload takes time.
 pub fn send(
   context: Context,
   bot: Mattermost,
@@ -179,33 +180,9 @@ pub fn send(
   language: Language,
   allowed: fn() -> Bool,
 ) -> Nil {
-  let given =
-    files.list(context.database, session_id: message.session_id)
-    |> log.failed("the files of a session")
-    |> result.unwrap([])
-    |> list.filter(fn(file) { file.turn_id == Some(turn_id) })
-  let post = fn(text, ids) {
-    case allowed() {
-      True ->
-        bot.api.send(message.channel_id, text, ids)
-        |> result.map_error(mattermost.api_failure_to_string)
-      False -> Error("the account is no longer theirs")
-    }
-    |> log.failed("the files of a result")
-  }
-  let missing =
-    list.sized_chunk(given, mattermost.post_files)
-    |> list.flat_map(fn(chunk) {
-      let #(ids, missing) =
-        list.map(chunk, upload(context, bot, message, _))
-        |> result.partition
-      // `partition` turns the order around.
-      let posted = ids == [] || post("", list.reverse(ids)) == Ok(Nil)
-      case posted {
-        True -> list.reverse(missing) |> list.map(fn(file) { file.name })
-        False -> list.map(chunk, fn(file) { file.name })
-      }
-    })
+  // The answer is there already: a list that cannot be read is no files.
+  let given = of_turn(context, message, turn_id) |> result.unwrap([])
+  let missing = post_files(context, bot, message, given, allowed)
   let _ = case missing {
     [] -> Ok(Nil)
     _ -> {
@@ -221,6 +198,9 @@ pub fn send(
           <> "` в Kumonren:\n"
       }
       post(
+        bot,
+        message,
+        allowed,
         note
           <> mattermost.code_block(bot.api.surface, string.join(missing, "\n")),
         [],
@@ -228,6 +208,56 @@ pub fn send(
     }
   }
   Nil
+}
+
+/// The files that the agent handed over in the turn.
+pub fn of_turn(
+  context: Context,
+  message: Message,
+  turn_id: String,
+) -> Result(List(files.File), log.Postponed) {
+  files.list(context.database, session_id: message.session_id)
+  |> log.failed("the files of a session")
+  |> result.map(list.filter(_, fn(file) { file.turn_id == Some(turn_id) }))
+}
+
+/// `send` without the note: the names of the files that did not get there.
+pub fn post_files(
+  context: Context,
+  bot: Mattermost,
+  message: Message,
+  given: List(files.File),
+  allowed: fn() -> Bool,
+) -> List(String) {
+  list.sized_chunk(given, mattermost.post_files)
+  |> list.flat_map(fn(chunk) {
+    let #(ids, missing) =
+      list.map(chunk, upload(context, bot, message, _, allowed))
+      |> result.partition
+    // `partition` turns the order around.
+    let posted =
+      ids == [] || post(bot, message, allowed, "", list.reverse(ids)) == Ok(Nil)
+    case posted {
+      True -> list.reverse(missing) |> list.map(fn(file) { file.name })
+      False -> list.map(chunk, fn(file) { file.name })
+    }
+  })
+}
+
+fn post(
+  bot: Mattermost,
+  message: Message,
+  allowed: fn() -> Bool,
+  text: String,
+  ids: List(mattermost.Attachment),
+) -> Result(Nil, log.Postponed) {
+  case allowed() {
+    True ->
+      bot.api.send(message.channel_id, text, ids)
+      |> result.map_error(mattermost.api_failure_to_string)
+    False -> Error("the output may not go there any more")
+  }
+  |> log.failed("the files of a result")
 }
 
 /// A file that did not get to Mattermost.
@@ -241,7 +271,8 @@ fn upload(
   bot: Mattermost,
   message: Message,
   file: files.File,
-) -> Result(mattermost.Upload, NotUploaded) {
+  allowed: fn() -> Bool,
+) -> Result(mattermost.Attachment, NotUploaded) {
   let missing = NotUploaded(name: file.name)
   use found <- result.try(
     files.read(
@@ -254,6 +285,7 @@ fn upload(
     |> result.replace_error(missing),
   )
   use whole <- result.try(option.to_result(found, missing))
+  use <- bool.guard(!allowed(), Error(missing))
   bot.api.upload(message.channel_id, whole.name, whole.content)
   |> result.map_error(mattermost.api_failure_to_string)
   |> log.failed("a file")

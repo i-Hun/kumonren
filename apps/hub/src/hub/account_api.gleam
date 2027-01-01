@@ -1,18 +1,23 @@
-//// What a person settles about their own account in the public API: the link to
-//// Mattermost and the permission to work while they are away. A hub without the
+//// What a person settles about their own account in the public API: the links to
+//// the chats and the permission to work while they are away. A hub without the
 //// feature has no such thing.
 
+import gleam/bool
 import gleam/dynamic/decode
 import gleam/http.{type Method, Delete, Get, Post, Put}
 import gleam/json
+import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/string
 import gleam/time/calendar
 import gleam/time/timestamp
+import hub/card_thread_api
 import hub/context.{type Context, type Mattermost}
 import hub/mattermost/account
 import hub/reply
 import hub/shared_chats_api
+import hub/thread_destinations_api
 import mattermost
 import people.{type Person}
 import people_background as away
@@ -30,6 +35,15 @@ pub fn chat_operations() -> List(
     #(Post, ["mattermost", "code"], link_code),
     #(Get, ["mattermost"], not_sent),
     #(Delete, ["mattermost"], unlink),
+    #(Get, ["thread-destinations"], thread_destinations_api.index),
+    #(Post, ["thread-destinations"], thread_destinations_api.create),
+    #(Delete, ["thread-destinations", "{id}"], thread_destinations_api.remove),
+    // Only the board of a team has a thread to post a card to.
+    #(
+      Post,
+      ["teams", "{team}", "board", "{task}", "thread"],
+      card_thread_api.post,
+    ),
     #(Get, ["shared-chats"], shared_chats_api.show),
     #(Put, ["shared-chats"], shared_chats_api.switch),
     #(
@@ -47,30 +61,39 @@ pub fn link_code(
   person: Person,
   _values: List(String),
 ) -> Response {
-  use bot <- with_mattermost(context)
+  use bot, _ <- with_chats(context)
+  // The code is good on any of them.
   case account.code(context, bot, person) {
     Ok(code) -> reply.ok([#("code", json.string(code))], 200)
     Error(account.NotChanged) -> reply.problem("try_again", 503)
   }
 }
 
-/// What did not reach the account of the caller, and in which conversation it
-/// is. Only WhatsApp holds messages back: for the other chats there is nothing.
+/// The chats of the installation, what did not reach the account of the caller,
+/// and in which conversation it is. Only WhatsApp holds messages back.
 pub fn not_sent(
   _request: Request,
   context: Context,
   person: Person,
   _values: List(String),
 ) -> Response {
-  use bot <- with_mattermost(context)
+  use bot, others <- with_chats(context)
+  let chats =
+    json.array([bot, ..others], fn(bot) {
+      let surface = bot.api.surface
+      json.object([
+        #("chat", json.string(mattermost.conversation(surface))),
+        #("name", json.string(mattermost.surface_name(surface))),
+      ])
+    })
   case mattermost.whatsapp_not_sent(context.database, person.id) {
-    Ok(None) -> reply.ok([#("not_sent", json.null())], 200)
+    Ok(None) -> reply.ok([#("not_sent", json.null()), #("chats", chats)], 200)
     Ok(Some(held)) -> {
-      let chat = mattermost.conversation(bot.api.surface)
+      let chat = mattermost.conversation(mattermost.on_whatsapp)
       let conversation =
         context.conversations.find(person.id, chat) |> option.from_result
       let found = not_sent_json(held, conversation)
-      reply.ok([#("not_sent", found)], 200)
+      reply.ok([#("not_sent", found), #("chats", chats)], 200)
     }
     Error(_) -> reply.problem("try_again", 503)
   }
@@ -90,27 +113,35 @@ fn not_sent_json(
   ])
 }
 
-/// The bot does not know the caller after this.
+/// The bot of the chat `chat`, or of every chat without this parameter, does not
+/// know the caller after this.
 pub fn unlink(
-  _request: Request,
+  request: Request,
   context: Context,
   person: Person,
   _values: List(String),
 ) -> Response {
-  use bot <- with_mattermost(context)
-  case account.unlink(context, bot, person) {
+  use bot, others <- with_chats(context)
+  let named = list.key_find(wisp.get_query(request), "chat")
+  let bots =
+    list.filter([bot, ..others], fn(bot) {
+      let name = mattermost.conversation(bot.api.surface)
+      result.unwrap(named, name) == name
+    })
+  use <- bool.guard(bots == [], wisp.response(404))
+  case list.try_each(bots, account.unlink(context, _, person)) {
     Ok(Nil) -> wisp.response(204)
     Error(account.NotChanged) -> reply.problem("try_again", 503)
   }
 }
 
-fn with_mattermost(
+fn with_chats(
   context: Context,
-  next: fn(Mattermost) -> Response,
+  next: fn(Mattermost, List(Mattermost)) -> Response,
 ) -> Response {
-  case context.mattermost {
-    Some(bot) -> next(bot)
-    None -> wisp.response(404)
+  case context.chats {
+    [first, ..others] -> next(first, others)
+    [] -> wisp.response(404)
   }
 }
 

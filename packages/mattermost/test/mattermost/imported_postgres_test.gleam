@@ -9,13 +9,30 @@ pub fn an_imported_link_is_made_once_test() -> Nil {
   use store, database <- database.with_store
   let account = database.fresh()
   let person = database.fresh()
-  let link = fn() { mattermost_imports.link(database, account:, person:) }
+  let link = fn() {
+    mattermost_imports.link(
+      database,
+      surface: mattermost.on_mattermost,
+      account:,
+      person:,
+    )
+  }
   assert link() == Ok(mattermost_imports.Linked)
   assert mattermost.person_of(store, account) == Ok(Some(person))
   assert link() == Ok(mattermost_imports.AlreadyLinked)
-  assert mattermost_imports.link(database, account:, person: database.fresh())
+  assert mattermost_imports.link(
+      database,
+      surface: mattermost.on_mattermost,
+      account:,
+      person: database.fresh(),
+    )
     == Ok(mattermost_imports.AccountTaken)
-  assert mattermost_imports.link(database, account: database.fresh(), person:)
+  assert mattermost_imports.link(
+      database,
+      surface: mattermost.on_mattermost,
+      account: database.fresh(),
+      person:,
+    )
     == Ok(mattermost_imports.PersonHasAnother)
   // Removed here: a repeated import does not bring it back.
   let assert Ok(_) = mattermost.unlink(store, person)

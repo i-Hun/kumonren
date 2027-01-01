@@ -86,6 +86,7 @@ pub fn add(
     values,
     domain.report_name(draft.report),
     managed,
+    text(draft.destination),
   ))
   |> result.map(fn(returned) { returned.count == 1 })
   |> result.map_error(storage.failure)

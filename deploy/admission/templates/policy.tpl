@@ -61,7 +61,7 @@ spec:
         variables.podSecurity.seccompProfile.type == 'RuntimeDefault' &&
         !has(variables.podSecurity.sysctls) && !has(variables.podSecurity.supplementalGroups) &&
         !has(variables.podSecurity.seLinuxOptions) && !has(variables.podSecurity.windowsOptions) &&
-        !has(variables.podSecurity.appArmorProfile) && !has(variables.p.runtimeClassName) &&
+        !has(variables.podSecurity.appArmorProfile) &&
         !has(variables.security.runAsUser) && !has(variables.security.runAsGroup) &&
         !has(variables.security.runAsNonRoot) && !has(variables.security.seccompProfile) &&
         !has(variables.security.privileged) && !has(variables.security.procMount) &&
@@ -70,6 +70,9 @@ spec:
         variables.security.readOnlyRootFilesystem && has(variables.security.allowPrivilegeEscalation) &&
         !variables.security.allowPrivilegeEscalation &&
         variables.security.capabilities.drop == ['ALL'] && !has(variables.security.capabilities.add)
+    - message: sandbox runtime
+      expression: >-
+        {{ with $s.runtimeClassName }}has(variables.p.runtimeClassName) && variables.p.runtimeClassName == {{ . | mustToJson }}{{ else }}!has(variables.p.runtimeClassName){{ end }}
     - message: sandbox resources
       expression: >-
         !has(variables.p.resources) && !has(variables.p.resourceClaims) && !has(variables.c.resources.claims) &&

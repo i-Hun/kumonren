@@ -117,6 +117,10 @@ fn message() -> Decoder(News) {
         "image" | "document" | "audio" | "video" | "sticker" ->
           decode.at([kind], file(kind))
           |> decode.map(fn(found) { written(found.1, [found.0]) })
+        // A button of the bot. A press is the message that it sends.
+        "interactive" ->
+          decode.at(["interactive", "button_reply", "id"], decode.string)
+          |> decode.map(fn(value) { written(storable(value), []) })
         "button" -> decode.success(Tapped(account:, phone:, written_ms:))
         // Nobody wrote these.
         "reaction" | "system" -> decode.success(Nothing)

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TeamLimit from '~/components/TeamLimit.vue'
 import TeamMark from '~/components/TeamMark.vue'
 import type { components } from '~/types/api'
 import { t } from '~/utils/i18n'
@@ -93,6 +94,7 @@ useWhenSignedIn(async () => {
           {{ t('shell.teamMembers') }}
         </ULink>
       </p>
+      <TeamLimit :team="team" />
     </template>
   </ScrollPage>
 </template>

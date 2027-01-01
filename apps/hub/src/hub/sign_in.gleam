@@ -5,6 +5,7 @@
 import gleam/bool
 import gleam/http.{Get}
 import gleam/http/response
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
@@ -14,19 +15,14 @@ import hub/connect_run
 import hub/context.{type Context}
 import hub/cookies
 import hub/emergency
-import hub/first_administrator
 import hub/record
 import hub/reply
 import hub/setup/verification
+import hub/sign_in_ways
 import people.{type Visit}
 import people_background as away
+import sign_in_providers
 import wisp.{type Request, type Response}
-
-/// The sign-in link advertised by the browser session API.
-pub const app_path = "/login/company?to=app"
-
-/// The same for a program in a terminal.
-pub const terminal_path = "/login/terminal"
 
 const background_path = "/app/background"
 
@@ -45,18 +41,23 @@ pub fn handle(request: Request, context: Context) -> Response {
 fn route(request: Request, context: Context) -> Response {
   use <- wisp.require_method(request, Get)
   case wisp.path_segments(request), context.company {
-    ["login", "company"], Some(provider) ->
-      begin(request, provider, attempt_cookie.ForSession)
-    ["login", "terminal"], Some(provider) ->
+    ["login", "company"], Some(first) ->
+      begin(request, context, first, attempt_cookie.ForSession)
+    ["login", "terminal"], Some(first) ->
       case verification.challenge(request) {
+        Ok(None) -> {
+          use <- choice(request, context, first)
+          begin(request, context, first, attempt_cookie.ForTerminal(None))
+        }
+        // The first administrator comes from the provider of the environment.
         Ok(challenge) ->
-          begin(request, provider, attempt_cookie.ForTerminal(challenge))
+          begin(request, context, first, attempt_cookie.ForTerminal(challenge))
         Error(verification.InvalidProof) ->
           reply.problem("invalid_setup_challenge", 400)
       }
     ["login", "background"], Some(_) -> begin_grant(request, context)
-    path, Some(provider) if path == context.callback_path ->
-      finish(request, context, provider)
+    path, Some(first) if path == context.callback_path ->
+      finish(request, context, first)
     _, _ -> wisp.not_found()
   }
 }
@@ -92,13 +93,41 @@ pub fn require_visit(
   }
 }
 
+/// The address in a terminal names no provider. With several of them the
+/// sign-in page of the app asks.
+fn choice(
+  request: Request,
+  context: Context,
+  first: people.Provider,
+  next: fn() -> Response,
+) -> Response {
+  let named = list.key_find(wisp.get_query(request), "provider")
+  use <- bool.lazy_guard(result.is_ok(named), next)
+  case sign_in_ways.others(context, first) {
+    Ok([]) -> next()
+    Ok([_, ..]) -> wisp.redirect("/app/?signin=terminal")
+    Error(refusal) -> refuse(refusal)
+  }
+}
+
+/// The provider in the address, or the one of the environment.
 fn begin(
   request: Request,
-  provider: people.Provider,
+  context: Context,
+  first: people.Provider,
   errand: attempt_cookie.Errand,
 ) -> Response {
-  let sent =
-    attempt_cookie.lead_away(request, errand, people.sign_in_url(provider, _))
+  let name =
+    list.key_find(wisp.get_query(request), "provider") |> result.unwrap("")
+  let sent = {
+    use way <- result.try(sign_in_ways.named(context, first, name))
+    attempt_cookie.lead_away(
+      request,
+      errand,
+      at: way.name,
+      to: people.sign_in_url(way.provider, _),
+    )
+  }
   case sent {
     Ok(response) -> response
     Error(refusal) -> refuse(refusal)
@@ -108,19 +137,19 @@ fn begin(
 fn finish(
   request: Request,
   context: Context,
-  provider: people.Provider,
+  first: people.Provider,
 ) -> Response {
   case attempt_cookie.kept(request, context) {
     None -> refused_return(request, context, people.AttemptRefused)
-    Some(#(attempt_cookie.ForGrant(silent:), attempt)) ->
-      finish_grant(request, context, silent, attempt)
-    Some(#(attempt_cookie.ForSession, attempt)) ->
-      finish_sign_in(request, context, provider, attempt, fn(signed_in) {
-        after_sign_in(request, context, signed_in.person.id)
+    Some(attempt_cookie.Kept(attempt_cookie.ForGrant(silent:), _, attempt)) ->
+      finish_grant(request, context, first, silent, attempt)
+    Some(attempt_cookie.Kept(attempt_cookie.ForSession, at, attempt)) ->
+      finish_sign_in(request, context, first, at, attempt, fn(signed_in) {
+        after_sign_in(request, context, signed_in.person)
         |> cookies.keep_session(request, context, signed_in.cookie)
       })
-    Some(#(attempt_cookie.ForTerminal(challenge), attempt)) ->
-      finish_sign_in(request, context, provider, attempt, fn(signed_in) {
+    Some(attempt_cookie.Kept(attempt_cookie.ForTerminal(challenge), at, attempt)) ->
+      finish_sign_in(request, context, first, at, attempt, fn(signed_in) {
         let #(code, command) = case challenge {
           None -> #(cookies.value(signed_in.cookie), "kumonren login")
           Some(challenge) -> #(
@@ -136,7 +165,8 @@ fn finish(
 fn finish_sign_in(
   request: Request,
   context: Context,
-  provider: people.Provider,
+  first: people.Provider,
+  at: String,
   attempt: String,
   signed: fn(people.SignedIn) -> Response,
 ) -> Response {
@@ -145,10 +175,14 @@ fn finish_sign_in(
       request,
       attempt,
     ))
+    // Only the cookie says which provider the browser left for, so a code never
+    // goes to another one.
+    use way <- result.try(sign_in_ways.named(context, first, at))
+    use Nil <- result.try(from_its_issuer(request, way))
     people.sign_in_company(
       context.people,
-      provider,
-      door: context.door,
+      way.provider,
+      door: way.door,
       attempt:,
       state:,
       code:,
@@ -157,13 +191,27 @@ fn finish_sign_in(
           context.database,
           context.people,
         )
-        first_administrator.at_sign_in(database, store, named, start)
+        sign_in_ways.open(way, database, store, named, start)
       },
     )
   }
   case outcome {
     Ok(signed_in) -> signed(signed_in)
     Error(refusal) -> refused_return(request, context, refusal)
+  }
+}
+
+/// A provider that says who answers (RFC 9207) must be the one that was asked.
+/// The one of the environment is taken as before there were others.
+fn from_its_issuer(
+  request: Request,
+  way: sign_in_ways.Way,
+) -> Result(Nil, people.Refusal) {
+  let issuer = sign_in_providers.issuer(way.provider)
+  case list.key_find(wisp.get_query(request), "iss") {
+    Ok(other) if way.name != "" && other != issuer ->
+      Error(people.AttemptRefused)
+    Ok(_) | Error(Nil) -> Ok(Nil)
   }
 }
 
@@ -211,11 +259,11 @@ fn refused_return(
 fn after_sign_in(
   request: Request,
   context: Context,
-  person: String,
+  person: people.Person,
 ) -> Response {
   use address <- connect_run.begin(request, context)
   let done = fn() { lead(request, address) }
-  use <- bool.lazy_guard(option.is_none(context.mattermost), done)
+  use <- bool.lazy_guard(context.chats == [], done)
   ask_for_grant(request, context, person, silent: True)
   |> option.lazy_unwrap(done)
 }
@@ -229,16 +277,18 @@ fn lead(request: Request, address: String) -> Response {
 fn ask_for_grant(
   request: Request,
   context: Context,
-  person: String,
+  person: people.Person,
   silent silent: Bool,
 ) -> Option(Response) {
   let led_away = {
-    use wanted <- result.try(away.wants_grant(context.people, person))
+    use wanted <- result.try(away.wants_grant(context.people, person.id))
     use <- bool.guard(!wanted, Ok(None))
+    use provider <- result.try(own_provider(context.company, person))
     attempt_cookie.lead_away(
       request,
       attempt_cookie.ForGrant(silent:),
-      away.grant_url(context.company, _, silent:),
+      at: "",
+      to: away.grant_url(provider, _, silent:),
     )
     |> result.map(Some)
   }
@@ -251,13 +301,24 @@ fn ask_for_grant(
   }
 }
 
+/// A grant is asked for where the person signs in.
+fn own_provider(
+  first: Option(people.Provider),
+  person: people.Person,
+) -> Result(Option(people.Provider), people.Refusal) {
+  case first {
+    None -> Ok(None)
+    Some(first) -> sign_in_providers.of_issuer(first, person.issuer)
+  }
+}
+
 /// The person chose this link, so the provider may ask for their consent. A
 /// link from elsewhere can lead here too, and cannot undo a withdrawal.
 fn begin_grant(request: Request, context: Context) -> Response {
   case visit(request, context) {
     Error(refusal) -> refuse(refusal)
     Ok(visit) ->
-      ask_for_grant(request, context, visit.person.id, silent: False)
+      ask_for_grant(request, context, visit.person, silent: False)
       |> option.lazy_unwrap(fn() { wisp.redirect(background_path) })
       |> connect_run.clear(request, context)
   }
@@ -267,6 +328,7 @@ fn begin_grant(request: Request, context: Context) -> Response {
 fn finish_grant(
   request: Request,
   context: Context,
+  first: people.Provider,
   silent: Bool,
   attempt: String,
 ) -> Response {
@@ -276,13 +338,15 @@ fn finish_grant(
       request,
       attempt,
     ))
+    use provider <- result.try(own_provider(Some(first), visit.person))
     away.keep_grant(
       context.people,
-      context.company,
+      provider,
       visit.person.id,
       attempt,
       state,
       code,
+      keeping: sign_in_ways.keep_grant(context, first, visit.person.issuer, _),
     )
   }
   let _ = result.map_error(kept, log_grant)

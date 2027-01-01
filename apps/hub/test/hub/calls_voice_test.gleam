@@ -7,7 +7,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleeunit/should
-import hub/context
+import hub/context.{Context}
 import hub/mattermost/calls/api
 import hub/mattermost/calls/exchange
 import hub/mattermost/calls/manager
@@ -22,8 +22,11 @@ import hub/mattermost_support
 import hub/send_support
 import hub/session_api
 import hub/support
+import hub/web_providers
 import mattermost
 import mattermost_rooms as rooms
+import mcp_hub
+import model_providers
 import people
 import pog
 import sessions
@@ -279,7 +282,10 @@ fn startup(
 pub fn unconfigured_voice_leaves_both_commands_to_written_intake_test() -> Nil {
   let bot =
     context.Mattermost(
-      mattermost.postgres(pog.named_connection(process.new_name("unused"))),
+      mattermost.postgres(
+        pog.named_connection(process.new_name("unused")),
+        mattermost.on_mattermost,
+      ),
       mattermost.http("http://127.0.0.1:1", ""),
     )
   let person = recipient.Recipient("person", people.English)
@@ -294,7 +300,8 @@ pub fn unconfigured_voice_leaves_both_commands_to_written_intake_test() -> Nil {
         1,
         words,
         fn() { Ok(True) },
-        fn() { Ok(words) },
+        fn() { Ok([]) },
+        fn(_) { Ok(words) },
       )
     assert manager.accept(None, bot, mention, person) == None
     let configured = process.new_subject()
@@ -309,7 +316,7 @@ pub fn unconfigured_voice_leaves_both_commands_to_written_intake_test() -> Nil {
 
 pub fn voice_worker_requires_local_configuration_test() -> Nil {
   let bot =
-    Some(settings.Mattermost("https://mattermost.example", "credential"))
+    Some(settings.Mattermost("https://mattermost.example", "credential", None))
   manager.configured(fn(_) { None }, bot) |> should.equal(None)
   manager.configured(fn(_) { Some("remote-or-relative") }, bot)
   |> should.equal(None)
@@ -329,7 +336,9 @@ pub fn two_speakers_get_separate_shared_turns_and_only_their_exact_answer_test()
   let root = "call-" <> support.fresh("live")
   let assert Ok(Nil) = rooms.set_sharing(hub.database, True)
   let assert Ok(Nil) =
-    rooms.see(hub.database, [rooms.Listed(room, room, False)])
+    rooms.see(hub.database, mattermost.on_mattermost, [
+      rooms.Listed(room, room, False),
+    ])
   let assert Ok(True) = rooms.allow(hub.database, room, None)
   let call =
     exchange.Call(
@@ -412,4 +421,62 @@ fn waiting_for_approval(
   let assert Ok(#(_, rest)) = string.split_once(card, "`approve ")
   let assert Ok(#(code, _)) = string.split_once(rest, "`")
   #(turn, code)
+}
+
+/// A call keeps the context that it began with.
+pub fn a_call_sees_a_provider_that_was_added_after_it_began_test() -> Nil {
+  use hub <- mattermost_support.hub
+  let context = hub.context
+  support.drain(context)
+  let alice = mattermost_support.linked(hub)
+  let room = support.fresh("call-channel")
+  let assert Ok(Nil) = rooms.set_sharing(hub.database, True)
+  let assert Ok(Nil) =
+    rooms.see(hub.database, mattermost.on_mattermost, [
+      rooms.Listed(room, room, False),
+    ])
+  let assert Ok(True) = rooms.allow(hub.database, room, None)
+  let call =
+    exchange.Call(
+      api.Server("https://mattermost.example", ""),
+      room,
+      "bot",
+      "call",
+      alice.account,
+      "call-" <> support.fresh("late"),
+    )
+  let speaker = exchange.Speaker("alice-session", alice.account, alice.id)
+  let settings =
+    model_providers.settings(
+      model_providers.openai,
+      "http://models.invalid/v1",
+      "",
+      "",
+      model_providers.key,
+    )
+  let model =
+    model_providers.model("late", [
+      #("context_tokens", "128000"),
+      #("max_output_tokens", "4096"),
+      #("input_price", "1"),
+      #("output_price", "1"),
+    ])
+  let assert Ok(vault) = mcp_hub.vault(string.repeat("s", 32))
+  let assert Ok(added) =
+    web_providers.seal(
+      vault,
+      model_providers.stored("late", settings, <<>>, [model], 1),
+      "sk-late",
+    )
+  // As the context from before the provider was added would answer.
+  let began =
+    Context(
+      ..context,
+      review_vault: Some(vault),
+      kept_providers: fn() { Ok([added]) },
+      accept_with_choice: fn(_, _, _, _, _) { Error(sessions.OtherModel) },
+    )
+  let assert Ok(_) =
+    exchange.queue(began, call, speaker, "hello", fn() { True })
+  Nil
 }

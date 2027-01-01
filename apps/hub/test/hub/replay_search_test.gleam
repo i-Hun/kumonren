@@ -10,6 +10,7 @@ import hub/replay/divergence
 import hub/replay/input
 import hub/replay/run
 import hub/replay_examples as examples
+import hub/shared_grant
 import sessions
 
 const discovery = ",\"tool_search\":\"v1\""
@@ -39,13 +40,13 @@ fn opening_with(
 pub fn legacy_large_openings_keep_their_identity_but_cannot_replay_test() -> Nil {
   let assert #([opening, ..], _) = examples.fixture(examples.Success)
   let legacy = opening_with(opening, 65, "")
-  let assert Ok(input.Opening("synthetic-model", [], _)) =
+  let assert Ok(input.Opening("synthetic-model", [], _, worktree: False)) =
     input.read(legacy.replay)
   let comparison =
     legacy.replay
     |> string.replace("\"personal\"", "\"compare_reports\"")
     |> string.replace("\"reports\":[]", "\"reports\":[\"a\",\"b\"]")
-  let assert Ok(input.Opening("synthetic-model", ["a", "b"], _)) =
+  let assert Ok(input.Opening("synthetic-model", ["a", "b"], _, worktree: False)) =
     input.read(comparison)
   assert replay.check("test", [legacy], [], sessions.Stopped)
     == Error(divergence.Divergence(0, divergence.NoOpening))
@@ -75,6 +76,51 @@ pub fn opening_requires_exactly_the_expected_search_version_test() -> Nil {
   let assert Error(_) = read(65, ",\"extra\":true")
   let assert Error(_) = read(65, discovery <> ",\"extra\":true")
   let assert Ok(input.Opening(..)) = read(65, discovery)
+  Nil
+}
+
+pub fn only_personal_openings_accept_the_worktree_marker_test() -> Nil {
+  let header =
+    "{\"kind\":\"opening\",\"model\":\"synthetic-model\",\"profile\":\""
+  let limits =
+    ",\"request_limit\":3,\"context_window\":0,\"max_output_tokens\":0"
+  let tools =
+    "[{\"name\":\"read\",\"description\":\"Read\",\"parameters\":\"{}\",\"exclusive\":false}]"
+  let marked = ",\"worktree\":true"
+  let opening = fn(profile, reports, tools, marker) {
+    header
+    <> profile
+    <> "\",\"reports\":"
+    <> reports
+    <> ",\"tools\":"
+    <> tools
+    <> limits
+    <> marker
+    <> "}"
+  }
+  let personal = input.metadata("synthetic-model", "personal", [], [])
+  let shared = input.metadata("synthetic-model", shared_grant.agent, [], [])
+  let comparison =
+    input.metadata("synthetic-model", "compare_reports", ["a", "b"], [])
+  let assert Ok(_) =
+    json.parse(opening("personal", "[]", tools, marked), personal)
+  let assert Error(_) =
+    json.parse(
+      opening("personal", "[]", tools, marked <> ",\"extra\":true"),
+      personal,
+    )
+  let assert Ok(_) = json.parse(opening("personal", "[]", "[]", ""), shared)
+  let assert Error(_) =
+    json.parse(opening("personal", "[]", "[]", marked), shared)
+  let assert Error(_) =
+    json.parse(
+      opening("compare_reports", "[\"a\",\"b\"]", tools, marked),
+      comparison,
+    )
+  let assert Error(_) =
+    input.read_for_replay(
+      "v1:" <> opening(shared_grant.agent, "[]", "[]", marked),
+    )
   Nil
 }
 

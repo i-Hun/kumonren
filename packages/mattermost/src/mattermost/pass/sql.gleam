@@ -75,7 +75,7 @@ pub type TakeRow {
   TakeRow(holder: String)
 }
 
-/// Takes the pass for `$2` milliseconds, unless another hub holds it.
+/// Takes the pass over a chat for `$2` milliseconds, unless another hub holds it.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -84,16 +84,18 @@ pub fn take(
   db: pog.Connection,
   arg_1: String,
   arg_2: Int,
+  arg_3: String,
 ) -> Result(pog.Returned(TakeRow), pog.QueryError) {
   let decoder = {
     use holder <- decode.field(0, decode.string)
     decode.success(TakeRow(holder:))
   }
 
-  "-- Takes the pass for `$2` milliseconds, unless another hub holds it.
-insert into mattermost.pass as held (holder, until)
-values ($1, clock_timestamp() + make_interval(secs => $2::int / 1000.0))
-on conflict (only_one)
+  "-- Takes the pass over a chat for `$2` milliseconds, unless another hub holds it.
+insert into mattermost.pass as held (surface, holder, until)
+values (
+  $3, $1, clock_timestamp() + make_interval(secs => $2::int / 1000.0))
+on conflict (surface)
 do update set holder = excluded.holder, until = excluded.until
 where held.holder = excluded.holder or held.until < clock_timestamp()
 returning holder;
@@ -101,6 +103,7 @@ returning holder;
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
   |> pog.parameter(pog.int(arg_2))
+  |> pog.parameter(pog.text(arg_3))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

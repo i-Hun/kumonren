@@ -14,6 +14,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleam/uri
+import mattermost/parts
 import mattermost/rest.{type Failure}
 import mattermost/telegram/text
 
@@ -36,7 +37,10 @@ pub fn get_updates(
     #("timeout", json.int(wait_seconds)),
     #(
       "allowed_updates",
-      json.array(["message", "edited_message", "my_chat_member"], json.string),
+      json.array(
+        ["message", "edited_message", "my_chat_member", "callback_query"],
+        json.string,
+      ),
     ),
   ])
   |> call(api, token, "getUpdates", _, wait_seconds * 1000 + timeout_ms)
@@ -63,17 +67,35 @@ pub type Sent {
   Sent(id: Int, sender: Int, author: String, date: Int)
 }
 
-/// Writes a text of the bot, in as many messages as it takes. Keep the
-/// identity of each part as soon as Telegram accepts it.
+/// Writes a text of the bot, in as many messages as it takes, the last one with
+/// the buttons, each a label and what a press sends. Keep the identity of each
+/// part as soon as Telegram accepts it.
 pub fn send_message(
   api: String,
   token: String,
   recipient: Destination,
   message: String,
+  buttons: List(#(String, String)),
   keep: Option(fn(Sent, String) -> Result(Nil, Failure)),
 ) -> Result(Nil, Failure) {
   use fields <- result.try(destination(recipient))
-  use part <- list.try_each(text.messages(message))
+  let messages =
+    parts.with_buttons(text.messages(message), buttons)
+    |> list.index_map(fn(one, index) { #(index, one) })
+  use #(index, #(part, buttons)) <- list.try_each(messages)
+  send_one(api, token, fields, part, buttons, keep)
+  |> rest.of_request(index)
+}
+
+fn send_one(
+  api: String,
+  token: String,
+  fields: List(#(String, json.Json)),
+  part: text.Message,
+  buttons: List(#(String, String)),
+  keep: Option(fn(Sent, String) -> Result(Nil, Failure)),
+) -> Result(Nil, Failure) {
+  let fields = list.append(keyboard(buttons), fields)
   let entities =
     json.array(part.entities, fn(entity) {
       json.object([
@@ -105,6 +127,34 @@ pub fn send_message(
       keep(sent, part.text)
     }
   }
+}
+
+fn keyboard(buttons: List(#(String, String))) -> List(#(String, json.Json)) {
+  use <- bool.guard(buttons == [], [])
+  let row =
+    json.array(buttons, fn(button) {
+      json.object([
+        #("text", json.string(button.0)),
+        #("callback_data", json.string(button.1)),
+      ])
+    })
+  [
+    #(
+      "reply_markup",
+      json.object([#("inline_keyboard", json.preprocessed_array([row]))]),
+    ),
+  ]
+}
+
+/// Tells Telegram that a press arrived. The button shows a clock until then.
+pub fn answer_press(
+  api: String,
+  token: String,
+  press: String,
+) -> Result(Nil, Failure) {
+  json.object([#("callback_query_id", json.string(press))])
+  |> call(api, token, "answerCallbackQuery", _, timeout_ms)
+  |> result.replace(Nil)
 }
 
 fn sent_message() -> decode.Decoder(Sent) {

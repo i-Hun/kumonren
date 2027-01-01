@@ -58,6 +58,7 @@ fn hub() -> context.Context {
   context.Context(
     ..context.build(database, support.configuration(), None),
     record: fn(_) { Ok(Nil) },
+    kept_providers: fn() { Ok([]) },
   )
 }
 
@@ -176,15 +177,56 @@ pub fn an_unusable_stored_revision_is_not_applied_at_startup_test() -> Nil {
   assert process.receive(acknowledged, 0) == Error(Nil)
 }
 
-pub fn a_chat_is_one_and_the_others_are_off_test() -> Nil {
+pub fn a_chat_is_set_beside_the_others_and_turned_off_alone_test() -> Nil {
   let saved = process.new_subject()
   let setup = setup(Ok(Nil), saved, process.new_subject())
   assert flow.save_chat(setup, draft.Telegram(Some("1:abc"))) == Ok(1)
   let assert Ok(values) = process.receive(saved, 0)
   assert list.key_find(values, "KUMONREN_TELEGRAM_TOKEN") == Ok("1:abc")
-  assert list.key_find(values, "KUMONREN_SLACK_BOT_TOKEN") == Ok("")
+  assert list.key_find(values, "KUMONREN_SLACK_BOT_TOKEN") == Error(Nil)
+  assert flow.save_chat(setup, draft.Off(draft.slack_names)) == Ok(1)
+  assert process.receive(saved, 0)
+    == Ok([#("KUMONREN_SLACK_APP_TOKEN", ""), #("KUMONREN_SLACK_BOT_TOKEN", "")])
+  assert flow.save_chat(setup, draft.AllOff) == Ok(1)
+  let assert Ok(values) = process.receive(saved, 0)
+  assert list.key_find(values, "KUMONREN_MATTERMOST_URL") == Ok("")
+  assert list.key_find(values, "KUMONREN_TELEGRAM_TOKEN") == Ok("")
   assert flow.save_chat(setup, draft.Telegram(None))
     == Error(flow.Invalid("KUMONREN_TELEGRAM_TOKEN"))
+}
+
+/// A client of the version with one chat meant to replace it, and still does.
+pub fn a_write_without_keep_others_replaces_the_chat_that_was_set_test() -> Nil {
+  let saved = process.new_subject()
+  let setup = setup(Ok(Nil), saved, process.new_subject())
+  let base = setup_support.settings()
+  let environment = fn(name) {
+    case name {
+      "KUMONREN_SLACK_APP_TOKEN" -> Some("xapp-set")
+      "KUMONREN_SLACK_BOT_TOKEN" -> Some("xoxb-set")
+      _ -> base(name)
+    }
+  }
+  let hub = setup_support.with_setup(hub(), flow.Setup(..setup, environment:))
+  let put = fn(fields) {
+    let response =
+      model_request(Put, "chat", [
+        #("kind", json.string("telegram")),
+        #("token", json.string("1:abc")),
+        ..fields
+      ])
+      |> as_local(hub)
+    assert response.status == 202
+    let assert Ok(values) = process.receive(saved, 0)
+    values
+  }
+  let replaced = put([])
+  assert list.key_find(replaced, "KUMONREN_TELEGRAM_TOKEN") == Ok("1:abc")
+  assert list.key_find(replaced, "KUMONREN_SLACK_BOT_TOKEN") == Ok("")
+  assert list.key_find(replaced, "KUMONREN_SLACK_APP_TOKEN") == Ok("")
+  let added = put([#("keep_others", json.bool(True))])
+  assert list.key_find(added, "KUMONREN_TELEGRAM_TOKEN") == Ok("1:abc")
+  assert list.key_find(added, "KUMONREN_SLACK_BOT_TOKEN") == Error(Nil)
 }
 
 pub fn a_credential_that_is_not_typed_keeps_its_source_test() -> Nil {
@@ -200,7 +242,7 @@ pub fn a_credential_that_is_not_typed_keeps_its_source_test() -> Nil {
       ..setup(Ok(Nil), saved, process.new_subject()),
       environment: environment_with("1:first"),
     )
-  assert flow.save_chat(setup, draft.Telegram(None)) == Ok(1)
+  assert flow.save_chat(setup, draft.Alone(draft.Telegram(None))) == Ok(1)
   let assert Ok(values) = process.receive(saved, 0)
   assert list.key_find(values, "KUMONREN_TELEGRAM_TOKEN") == Error(Nil)
   assert list.key_find(values, "KUMONREN_SLACK_BOT_TOKEN") == Ok("")
@@ -275,6 +317,8 @@ pub fn what_is_read_holds_no_secret_test() -> Nil {
     dict.get(dict.from_list(support.settings()), "KUMONREN_MODEL_KEY")
   assert !string.contains(body, key)
   assert string.contains(body, "\"key_set\":true")
+  // A client of the version with one chat reads that field.
+  assert string.contains(body, "\"chat\":{\"kind\":\"none\"")
 }
 
 fn installation_hub(

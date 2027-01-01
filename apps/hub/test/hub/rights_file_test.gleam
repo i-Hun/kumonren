@@ -1,13 +1,17 @@
 //// What a rights file keeps of quarantines and of withdrawals from wiki pages.
 
 import agent_fence
+import autonomy_ceiling
 import autonomy_store
+import gleam/dict
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/set
 import gleam/string
 import hub/agent_support
 import hub/company_people
 import hub/operator.{Restored, RightsNow}
+import hub/restore_limits
 import hub/rights_file.{Newer}
 import hub/support
 import hub/written_agent
@@ -23,7 +27,7 @@ fn newer(
   quarantined: List(#(String, String)),
   withdrawn: List(#(String, String)),
 ) -> rights_file.Newer {
-  Newer([], [], [], [], quarantined, withdrawn, None)
+  Newer([], [], [], [], quarantined, withdrawn, [], None)
 }
 
 pub fn a_restored_database_hears_of_quarantines_and_withdrawals_again_test() -> Nil {
@@ -51,7 +55,7 @@ pub fn a_restored_database_hears_of_quarantines_and_withdrawals_again_test() -> 
     use transaction <- storage.transaction(database, fn(failure) { failure })
     rights_file.redo(transaction, later, "installation")
   }
-  assert done == #(1, 1)
+  assert done == #(1, 1, 0)
   assert agent_fence.blocked(database, "company", name) == Ok(True)
   let assert Ok(found) =
     wiki.read(
@@ -67,7 +71,7 @@ pub fn a_restored_database_hears_of_quarantines_and_withdrawals_again_test() -> 
     use transaction <- storage.transaction(database, fn(failure) { failure })
     rights_file.redo(transaction, later, "installation")
   }
-  assert again == #(0, 0)
+  assert again == #(0, 0, 0)
 
   // And the file of this installation now says both.
   let assert Ok(lines) = rights_file.marks(database)
@@ -332,8 +336,17 @@ pub fn older_rights_files_do_not_claim_to_compare_protections_test() -> Nil {
   Nil
 }
 
-/// Without this an installation with an auditor could not be restored.
+/// Without this an installation with an auditor or an operator could not be
+/// restored.
 pub fn an_auditor_is_kept_through_a_restore_test() -> Nil {
+  kept_through_a_restore(rights.Auditor, "auditor")
+}
+
+pub fn an_operator_is_kept_through_a_restore_test() -> Nil {
+  kept_through_a_restore(rights.Operator, "operator")
+}
+
+fn kept_through_a_restore(role: rights.Role, word: String) -> Nil {
   use database <- support.with_database
   use admin <- company_people.with_administrator(database)
   let ann = company_people.someone(database, "Ann").id
@@ -342,17 +355,111 @@ pub fn an_auditor_is_kept_through_a_restore_test() -> Nil {
       rights.postgres(database),
       scope: "company",
       member: ann,
-      role: Some(rights.Auditor),
+      role: Some(role),
       seen: 0,
       person: admin,
     )
   let assert Ok(before) = operator.run(database, RightsNow)
-  assert string.contains(before, "role\tcompany\t" <> ann <> "\tauditor")
+  assert string.contains(before, "role\tcompany\t" <> ann <> "\t" <> word)
   let file = "build/" <> support.fresh("rights") <> ".tsv"
   let assert Ok(Nil) = simplifile.write(file, before)
   let assert Ok(report) = operator.run(database, Restored(Some(file)))
   assert string.contains(report, "rights: 0 roles withdrawn or lowered")
   let assert Ok(Nil) = simplifile.delete(file)
   let assert Ok(held) = rights.current_roles(database)
-  assert list.contains(held, #("company", ann, "auditor"))
+  assert list.contains(held, #("company", ann, word))
+}
+
+/// A team has no operators and no auditors, the company no members.
+pub fn a_file_with_a_role_that_its_scope_cannot_have_is_refused_whole_test() -> Nil {
+  list.each(
+    [
+      "team/sales\tann\tauditor", "team/sales\tann\toperator",
+      "company\tann\tmember", "personal/ann\tann\tlead", "sales\tann\tlead",
+    ],
+    fn(role) {
+      let line = "role\t" <> role
+      assert rights_file.parse("kumonren-rights\t1\n" <> line <> "\nend\t1\n")
+        == Error(rights_file.UnknownLine(line))
+    },
+  )
+}
+
+pub fn a_refused_file_leaves_the_roles_as_they_were_test() -> Nil {
+  use database <- support.with_database
+  use admin <- company_people.with_administrator(database)
+  let store = rights.postgres(database)
+  let #(ann, bob) = #(
+    company_people.someone(database, "Ann").id,
+    company_people.someone(database, "Bob").id,
+  )
+  let give = fn(member, role) {
+    let assert Ok(_) =
+      rights.change_role(
+        store,
+        scope: "company",
+        member:,
+        role: Some(role),
+        seen: 0,
+        person: admin,
+      )
+  }
+  let _ = give(ann, rights.Operator)
+  let assert Ok(exported) = operator.run(database, RightsNow)
+  // A restore of the file without this would take it away again.
+  let _ = give(bob, rights.Auditor)
+  let refused =
+    string.replace(
+      exported,
+      "role\tcompany\t" <> ann <> "\toperator",
+      "role\tteam/sales\t" <> ann <> "\toperator",
+    )
+  assert refused != exported
+  let file = "build/" <> support.fresh("refused") <> ".tsv"
+  let assert Ok(Nil) = simplifile.write(file, refused)
+  let assert Ok(before) = rights.current_roles(database)
+  let assert Error(_) = operator.run(database, Restored(Some(file)))
+  assert rights.current_roles(database) == Ok(before)
+  let assert Ok(Nil) = simplifile.delete(file)
+  Nil
+}
+
+/// The strictest limit wins, and a newer hub does not lose one that the backup
+/// did not have yet.
+pub fn a_restore_keeps_the_newer_limits_of_teams_and_cards_test() -> Nil {
+  use database <- support.with_database
+  let team = "team/" <> support.fresh("limits")
+  let person = support.fresh("limits")
+  let put = fn(board, task, level) {
+    use tx <- storage.transaction(database, fn(failure) { failure })
+    autonomy_ceiling.set(tx, board:, task:, level:)
+  }
+  let assert Ok(_) = put(team, None, person_autonomy.ReversibleOnly)
+  let assert Ok(_) = put(team, Some("card"), person_autonomy.ReadOnly)
+  let assert Ok(_) = put("person/" <> person, None, person_autonomy.ReadOnly)
+  let assert Ok(lines) = restore_limits.lines(database, set.new())
+  let newer =
+    list.filter(lines, fn(line) {
+      list.contains(line, team) || list.contains(line, "person/" <> person)
+    })
+    |> list.fold(dict.new(), fn(limits, line) {
+      let assert ["autonomy-limit", ..limit] = line
+      let assert Ok(limits) = restore_limits.read(limits, limit)
+      assert restore_limits.read(limits, limit)
+        == Error(person_autonomy.UnknownLevel)
+      limits
+    })
+  assert dict.size(newer) == 3
+  // The backup had another limit of the team and none of the others.
+  let assert Ok(_) = put(team, None, person_autonomy.ReadOnly)
+  let assert Ok(_) = put(team, Some("card"), person_autonomy.Unlimited)
+  let assert Ok(_) = put("person/" <> person, None, person_autonomy.Unlimited)
+  let assert Ok(Nil) =
+    restore_limits.reconcile(database, newer, set.from_list([person]))
+  let assert Ok(limits) = autonomy_ceiling.of_board(database, team)
+  assert limits.board == person_autonomy.ReadOnly
+  assert autonomy_ceiling.of_task(limits, "card") == person_autonomy.ReadOnly
+  let assert Ok(limits) =
+    autonomy_ceiling.of_board(database, "person/" <> person)
+  assert autonomy_ceiling.none(limits)
 }

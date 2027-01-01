@@ -1,20 +1,45 @@
 {{- if .Values.launcher.enabled }}
+{{- $names := list }}
+{{- $ports := list 443 }}
+{{- $privateNames := list }}
+{{- $privatePorts := list }}
 {{- range .Values.launcher.hosts }}
-{{- if not (regexMatch "^([a-z0-9]([a-z0-9-]*[a-z0-9])?[.])+[a-z0-9-]*[a-z][a-z0-9-]*$" .) }}
-{{- fail (printf "launcher.hosts: %q is not the name of a host" .) }}
+{{- if not (regexMatch "^(private:|[*][.])?([a-z0-9]([a-z0-9-]*[a-z0-9])?[.])+[a-z0-9-]*[a-z][a-z0-9-]*(:[1-9][0-9]{0,4})?$" .) }}
+{{- fail (printf "launcher.hosts: %q is not the rule of a host" .) }}
+{{- end }}
+{{- $name := regexReplaceAll "^private:|:[0-9]+$" . "" }}
+{{- $port := regexFind ":[0-9]+$" . | trimPrefix ":" | default "443" | atoi }}
+{{- if gt $port 65535 }}
+{{- fail (printf "launcher.hosts: %q has no port of 1 to 65535" .) }}
+{{- end }}
+{{- $names = append $names $name }}
+{{- $ports = append $ports $port }}
+{{- if hasPrefix "private:" . }}
+{{- $privateNames = append $privateNames $name }}
+{{- $privatePorts = append $privatePorts $port }}
 {{- end }}
 {{- end }}
+{{- $proxies := list (dict "component" "egress" "names" $names "ports" $ports "ranges" list) }}
+{{- if include "kumonren.privateEgress" . }}
+{{- $proxies = append $proxies (dict "component" "egress-private" "names" $privateNames "ports" $privatePorts "ranges" .Values.egress.privateRanges) }}
+{{- end }}
+{{- range $proxy := $proxies }}
+{{- with $ }}
+---
 # Smokescreen is the only way out behind the proxy of the launcher, which knows
 # the list of each sandbox. It lets a request through if the host is on the list
 # of the operator and all is well with its address: it resolves the name itself,
-# refuses private addresses and connects to the address it checked.
+# refuses private addresses and connects to the address it checked. It knows no
+# ports: the launcher and the policy below do. Its allow_ranges hold for every
+# host of its list, so a second one, which knows only the `private:` hosts, has
+# them, and the launcher sends only those hosts there.
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ .Release.Name }}-egress
+  name: {{ .Release.Name }}-{{ $proxy.component }}
   labels:
     {{- include "kumonren.labels" . | nindent 4 }}
-    app.kubernetes.io/component: egress
+    app.kubernetes.io/component: {{ $proxy.component }}
 data:
   config.yaml: |
     port: 4750
@@ -23,37 +48,43 @@ data:
     # The launcher has no certificate, so it falls under the default rule.
     allow_missing_role: true
     deny_message_extra: "Only an operator can add a host for sandboxes."
+    {{- with $proxy.ranges }}
+    allow_ranges: {{ . | toJson }}
+    {{- end }}
   hosts.yaml: |
     version: v1
     services: []
     default:
       project: sandboxes
       action: enforce
-      allowed_domains: {{ .Values.launcher.hosts | toJson }}
+      allowed_domains: {{ $proxy.names | uniq | toJson }}
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ .Release.Name }}-egress
+  name: {{ .Release.Name }}-{{ $proxy.component }}
   labels:
     {{- include "kumonren.labels" . | nindent 4 }}
-    app.kubernetes.io/component: egress
+    app.kubernetes.io/component: {{ $proxy.component }}
 spec:
-  replicas: 1
+  replicas: {{ .Values.egress.replicas }}
   # A host that was taken off the list must not stay open in an old pod.
   strategy: {type: Recreate}
   selector:
     matchLabels:
-      {{- include "kumonren.egress" . | nindent 6 }}
+      {{- include "kumonren.component" (list . $proxy.component) | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "kumonren.egress" . | nindent 8 }}
+        {{- include "kumonren.component" (list . $proxy.component) | nindent 8 }}
       annotations:
         # The proxy reads the list only at its start.
-        kumonren.dev/hosts: {{ .Values.launcher.hosts | toJson | sha256sum }}
+        kumonren.dev/hosts: {{ list $proxy.names $proxy.ranges | toJson | sha256sum }}
     spec:
       automountServiceAccountToken: false
+      {{- if gt (int .Values.egress.replicas) 1 }}
+      {{- include "kumonren.spread" (list . $proxy.component) | nindent 6 }}
+      {{- end }}
       # Open connections would hold it for hours.
       terminationGracePeriodSeconds: 5
       {{- include "kumonren.pod" . | nindent 6 }}
@@ -78,34 +109,35 @@ spec:
       volumes:
         - name: config
           configMap:
-            name: {{ .Release.Name }}-egress
+            name: {{ .Release.Name }}-{{ $proxy.component }}
 ---
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ .Release.Name }}-egress
+  name: {{ .Release.Name }}-{{ $proxy.component }}
   labels:
     {{- include "kumonren.labels" . | nindent 4 }}
-    app.kubernetes.io/component: egress
+    app.kubernetes.io/component: {{ $proxy.component }}
 spec:
   selector:
-    {{- include "kumonren.egress" . | nindent 4 }}
+    {{- include "kumonren.component" (list . $proxy.component) | nindent 4 }}
   ports:
     - {name: proxy, port: 4750, targetPort: proxy}
 ---
 # The same limits once more, in case the proxy itself is broken: only the
-# launcher comes in, and only name lookups and HTTPS to public addresses go out.
+# launcher comes in, and only name lookups and the ports of its hosts go out, to
+# public addresses and the private ones that it may reach.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: {{ .Release.Name }}-egress
+  name: {{ .Release.Name }}-{{ $proxy.component }}
   labels:
     {{- include "kumonren.labels" . | nindent 4 }}
-    app.kubernetes.io/component: egress
+    app.kubernetes.io/component: {{ $proxy.component }}
 spec:
   podSelector:
     matchLabels:
-      {{- include "kumonren.egress" . | nindent 6 }}
+      {{- include "kumonren.component" (list . $proxy.component) | nindent 6 }}
   policyTypes: [Ingress, Egress]
   ingress:
     - from:
@@ -123,6 +155,14 @@ spec:
             cidr: 0.0.0.0/0
             except:
               {{- include "kumonren.privateRanges" . | nindent 14 }}
+        {{- range $proxy.ranges }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
       ports:
-        - {protocol: TCP, port: 443}
+        {{- range $proxy.ports | uniq }}
+        - {protocol: TCP, port: {{ . }}}
+        {{- end }}
+{{- end }}
+{{- end }}
 {{- end }}

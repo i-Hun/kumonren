@@ -17,6 +17,7 @@ import hub/browser_session_api as browser
 import hub/card_files_api
 import hub/card_model_api
 import hub/card_proposal
+import hub/company_role_api as roles
 import hub/connect_accounts
 import hub/connections_api
 import hub/context.{type Context}
@@ -39,6 +40,7 @@ import hub/people_api
 import hub/plan_api
 import hub/policy_preview_api
 import hub/purpose_api
+import hub/read_record
 import hub/result_check_api
 import hub/route_path
 import hub/schedule_runs_api
@@ -65,12 +67,7 @@ import people.{type Person}
 import wisp.{type Request, type Response}
 
 pub type Route {
-  Route(
-    method: Method,
-    /// The segments after `/api/v1`. One in braces takes any value.
-    path: List(String),
-    run: Run,
-  )
+  Route(method: Method, path: List(String), run: Run)
 }
 
 /// Who serves a route. `run` gets the values of the braces, in path order.
@@ -111,7 +108,8 @@ pub fn routes() -> List(Route) {
     Route(Put, ["me", "language"], Answer(browser.set_language)),
     Route(Get, ["people"], Answer(people_api.index)),
     Route(Put, ["people", "{id}", "access"], Answer(people_api.decide)),
-    Route(Put, ["people", "{id}", "auditor"], Answer(people_api.put_auditor)),
+    Route(Put, ["people", "{id}", "auditor"], Answer(roles.put_auditor)),
+    Route(Put, ["people", "{id}", "operator"], Answer(roles.put_operator)),
     Route(Delete, ["people", "{id}", "content"], Answer(erase_api.person)),
     Route(Get, ["sessions"], Answer(conversation_list_api.index)),
     Route(Get, ["machines"], Answer(machine_api.index)),
@@ -263,7 +261,6 @@ fn operation_routes() -> List(Route) {
   Route(method, path, Answer(run))
 }
 
-/// What a person does on their own board and on the board of a team.
 fn board_routes() -> List(Route) {
   let file = ["{task}", "files", "{id}"]
   use #(method, part, run) <- list.flat_map([
@@ -384,7 +381,9 @@ fn serve(
   case run {
     Answer(run) -> {
       use caller <- api_caller.require_person(request, context)
-      run(request, context, api_caller.person(caller), values)
+      let person = api_caller.person(caller)
+      use <- read_record.of(context, request, person, None)
+      run(request, context, person, values)
     }
     AboutCaller(run) ->
       api_caller.require_person(request, context, run(context, _))

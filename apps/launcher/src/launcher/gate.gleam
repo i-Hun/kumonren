@@ -1,10 +1,12 @@
 //// The proxy of the sandboxes on Kubernetes. It lets through only the hosts
 //// that the sandbox of the caller has now, and hands the connection on to
-//// Smokescreen, which looks up the name and refuses private addresses. It takes
-//// nothing but `CONNECT host:443` and sends Smokescreen a request of its own, so
-//// no header of a sandbox gets there. It relays nothing of a caller before
-//// Smokescreen agreed, and closes a tunnel once its host leaves the list.
-//// Every refusal is told with the sandbox.
+//// Smokescreen, which looks up the name and refuses private addresses. Only the
+//// hosts that the operator calls private go to a Smokescreen that lets some of
+//// those through. The gate takes nothing but `CONNECT host:port` and sends a
+//// request of its own, so no header of a sandbox gets there. It relays nothing
+//// of a caller before Smokescreen agreed, and closes a tunnel once its host
+//// leaves the list. Every refusal is told with the sandbox, and every tunnel that
+//// was opened.
 
 import exception
 import gleam/bit_array
@@ -21,10 +23,26 @@ import launcher/behind
 import launcher/connect_request
 import launcher/slots.{type Slots}
 import mug
+import sandbox
 
 /// The proxy behind this one.
 pub type Upstream {
   Upstream(host: String, port: Int)
+}
+
+/// Which proxy a host goes to: `private` for those that the operator names as
+/// private, when there is one, and `public` for all others.
+pub fn behind(
+  ceiling: List(sandbox.Host),
+  public public: Upstream,
+  private private: Option(Upstream),
+) -> fn(String) -> Upstream {
+  fn(host) {
+    case private, sandbox.may_be_private(ceiling, host) {
+      Some(private), True -> private
+      Some(_), False | None, _ -> public
+    }
+  }
 }
 
 /// No sandbox has this address, or nobody can tell which.
@@ -40,6 +58,8 @@ pub type Rules {
     may: fn(String, String) -> Bool,
     /// Hears the sandbox and the host, or why its request was not read.
     refused: fn(String, String) -> Nil,
+    /// Hears the sandbox and the host of a tunnel that was opened.
+    passed: fn(String, String) -> Nil,
   )
 }
 
@@ -77,7 +97,7 @@ const over_ms = 1000
 
 pub fn supervised(
   rules: Rules,
-  upstream: Upstream,
+  upstream: fn(String) -> Upstream,
   bind bind: String,
   listen listen: Int,
 ) -> ChildSpecification(Nil) {
@@ -87,7 +107,7 @@ pub fn supervised(
 
 pub fn start(
   rules: Rules,
-  upstream: Upstream,
+  upstream: fn(String) -> Upstream,
   limits: Limits,
   bind bind: String,
   listen listen: Int,
@@ -164,7 +184,7 @@ fn receive(
   bytes: BitArray,
   connection: Connection(Signal),
   rules: Rules,
-  upstream: Upstream,
+  upstream: fn(String) -> Upstream,
 ) -> Next {
   case state.stage, state.over {
     Tunnel(socket:, sandbox:, host:), _ ->
@@ -249,14 +269,16 @@ fn open(
   state: State,
   connection: Connection(Signal),
   rules: Rules,
-  upstream: Upstream,
+  upstream: fn(String) -> Upstream,
   sandbox: String,
   host: String,
   rest: BitArray,
 ) -> Next {
-  case behind.greet(upstream.host, upstream.port, host) {
+  let Upstream(host: proxy, port:) = upstream(host)
+  case behind.greet(proxy, port, host) {
     Error(behind.NoTunnel) -> refuse(connection, "502 Bad Gateway")
     Ok(#(socket, behind.Agreed(answer))) -> {
+      rules.passed(sandbox, host)
       let tunnel = State(..state, stage: Tunnel(socket, sandbox, host))
       let sent =
         result.is_ok(glisten.send(connection, bytes_tree.from_bit_array(answer)))

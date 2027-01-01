@@ -34,14 +34,18 @@ import hub/openapi_mcp_server_calls
 import hub/openapi_memory_calls
 import hub/openapi_people_calls
 import hub/openapi_personal_calls
+import hub/openapi_provider_calls
 import hub/openapi_question_calls
+import hub/openapi_sandbox_calls
 import hub/openapi_setup_calls
 import hub/openapi_sign_in_calls
+import hub/openapi_sign_in_settings_calls
 import hub/openapi_skill_calls
 import hub/openapi_skill_sharing_calls
 import hub/openapi_speech_calls
 import hub/openapi_team_calls
 import hub/openapi_team_profile_calls
+import hub/openapi_thread_calls
 import hub/openapi_trigger_calls
 import hub/openapi_webhook_calls
 import hub/openapi_wiki_calls
@@ -51,6 +55,7 @@ type Area {
   Curator
   BrowserSession
   DelegationSettings
+  Limits
   Quarantine
   Memories
   TeamBoard
@@ -81,6 +86,9 @@ fn area(path: String) -> Area {
     | "/api/v1/me"
     | "/api/v1/me/language" -> BrowserSession
     "/api/v1/autonomy/delegation" -> DelegationSettings
+    "/api/v1/teams/{team}/autonomy"
+    | "/api/v1/board/{task}/autonomy"
+    | "/api/v1/teams/{team}/board/{task}/autonomy" -> Limits
     "/api/v1/agent-quarantine" <> _ -> Quarantine
     "/api/v1/wiki/" <> _ -> Wiki
     "/api/v1/memories" <> _ | "/api/v1/teams/{team}/memories" <> _ -> Memories
@@ -119,6 +127,10 @@ pub fn every_browser_session_operation_answers_as_described_test() -> Nil {
 
 pub fn delegation_settings_answer_as_described_test() -> Nil {
   walk(DelegationSettings)
+}
+
+pub fn every_limit_operation_answers_as_described_test() -> Nil {
+  walk(Limits)
 }
 
 pub fn every_quarantine_operation_answers_as_described_test() -> Nil {
@@ -210,11 +222,14 @@ fn walk(wanted: Area) -> Nil {
   case wanted {
     BrowserSession -> openapi_browser_session_calls.session_operation(of)
     DelegationSettings -> openapi_autonomy_calls.autonomy_operation(of)
+    Limits -> openapi_autonomy_calls.limit_operation(of)
     Quarantine -> openapi_agent_calls.quarantine(of)
     Memories -> openapi_memory_calls.memory_operation(of)
     TeamBoard | PersonalBoard ->
       case of.method, of.path {
         Get, "/api/v1/board" -> read_board(of)
+        _, "/api/v1/teams/{team}/board/{task}/thread" ->
+          openapi_thread_calls.thread_operation(of)
         _, _ -> openapi_board_calls.board_operation(of)
       }
     ModelPurposes -> openapi_board_calls.board_operation(of)
@@ -242,11 +257,15 @@ fn walk(wanted: Area) -> Nil {
 
 fn other_operation(of: Operation) -> Nil {
   case of.method, of.path {
+    _, "/api/v1/thread-destinations" <> _ ->
+      openapi_thread_calls.thread_operation(of)
     _, "/api/v1/autonomy" <> _ | _, "/api/v1/sessions/{name}/autonomy" ->
       openapi_autonomy_calls.autonomy_operation(of)
     _, "/api/v1/sandbox-hosts" | _, "/api/v1/teams/{team}/sandbox-hosts" ->
       openapi_host_calls.host_operation(of)
     Delete, "/api/v1/people/{id}/content" -> openapi_erase_calls.person(of)
+    Get, "/api/v1/sandbox" | Get, "/api/v1/people/{id}/sandbox" ->
+      openapi_sandbox_calls.sandbox_operation(of)
     _, "/api/v1/people" <> _ -> openapi_people_calls.people_operation(of)
     Delete, "/api/v1/sessions/{name}/content" ->
       openapi_personal_calls.own_erasure(of)
@@ -309,6 +328,12 @@ fn other_operation(of: Operation) -> Nil {
     Get, "/api/v1/turns/{turn_id}/events" -> openapi_event_calls.read_events(of)
     _, "/api/v1/mcp-servers" <> _ | _, "/api/v1/mcp-server-drafts" <> _ ->
       openapi_mcp_server_calls.server_operation(of)
+    _, "/api/v1/model-providers" <> _ ->
+      openapi_provider_calls.provider_operation(of)
+    _, "/api/v1/sign-in-settings"
+    | _, "/api/v1/sign-in-providers" <> _
+    | _, "/api/v1/directory-" <> _
+    -> openapi_sign_in_settings_calls.settings_operation(of)
     _, path -> panic as { "no calls test for " <> path }
   }
 }

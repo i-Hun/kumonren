@@ -16,7 +16,8 @@ import gleam/otp/actor
 import gleam/otp/supervision
 import gleam/result
 import gleam/string
-import mattermost.{type DiscordHosts, type DiscordSession}
+import mattermost.{type DiscordHosts}
+import mattermost_discord.{type Session}
 import pog
 import stratus
 import wisp
@@ -50,7 +51,7 @@ pub fn supervised(
 /// What a connection tells the process that opened it.
 type Told {
   /// What the next connection goes on from.
-  Kept(DiscordSession)
+  Kept(Session)
   Live
 }
 
@@ -66,7 +67,7 @@ type Link {
 
 /// What the link knows of its connections.
 type Past {
-  Past(session: DiscordSession, failures: Int)
+  Past(session: Session, failures: Int)
 }
 
 /// Runs until the process that started it ends it.
@@ -84,7 +85,7 @@ pub fn start(
       let exits =
         process.new_selector()
         |> process.select_trapped_exits(fn(exit) { exit })
-      connect(link, exits, Past(mattermost.discord_session, 0))
+      connect(link, exits, Past(mattermost_discord.new_session, 0))
     })
   Ok(actor.Started(pid, Nil))
 }
@@ -107,7 +108,7 @@ fn connect(link: Link, exits: Selector(ExitMessage), past: Past) -> Nil {
 /// to resume it, or its address may not answer.
 fn failed(past: Past) -> Past {
   let session = case past.failures >= 2 {
-    True -> mattermost.discord_session
+    True -> mattermost_discord.new_session
     False -> past.session
   }
   Past(session, past.failures + 1)
@@ -173,7 +174,7 @@ type Tick {
 
 type Connection {
   Connection(
-    session: DiscordSession,
+    session: Session,
     tick: Subject(Tick),
     /// 0 until Discord has said how often to beat.
     every_ms: Int,
@@ -190,10 +191,10 @@ type NotOpened {
 fn dial(
   link: Link,
   told: Subject(Told),
-  session: DiscordSession,
+  session: Session,
 ) -> Result(Pid, NotOpened) {
   use address <- result.try(
-    mattermost.discord_address(link.hosts, link.token, session)
+    mattermost_discord.address(link.hosts, link.token, session)
     |> result.map_error(fn(failure) {
       NotOpened(mattermost.api_failure_to_string(failure))
     }),
@@ -215,7 +216,7 @@ fn dial(
   let request =
     request.Request(..request, path:)
     |> request.set_query([#("v", "10"), #("encoding", "json")])
-    |> request.set_header("user-agent", mattermost.discord_user_agent)
+    |> request.set_header("user-agent", mattermost_discord.user_agent)
   stratus.new_with_initialiser(request:, init: fn() {
     let tick = process.new_subject()
     let _ = process.send_after(tick, link.waits.hello_ms, NoHello)
@@ -257,7 +258,7 @@ fn beat(
       stratus.stop()
     }
     True -> {
-      send(connection, mattermost.discord_beat(state.session))
+      send(connection, mattermost_discord.beat(state.session))
       let _ = process.send_after(state.tick, state.every_ms, Beat)
       stratus.continue(Connection(..state, beaten: False))
     }
@@ -272,7 +273,7 @@ fn hear(
   frame: String,
 ) -> stratus.Next(Connection, Tick) {
   case
-    mattermost.discord_hear(
+    mattermost_discord.hear(
       link.database,
       link.hosts,
       link.token,
@@ -332,7 +333,7 @@ fn send(connection: stratus.Connection, frame: String) -> Nil {
 fn catch_up(link: Link) -> Nil {
   let _ =
     process.spawn_unlinked(fn() {
-      case mattermost.discord_catch_up(link.database, link.hosts, link.token) {
+      case mattermost_discord.catch_up(link.database, link.hosts, link.token) {
         Ok([]) -> Nil
         Ok(failed) ->
           wisp.log_warning(

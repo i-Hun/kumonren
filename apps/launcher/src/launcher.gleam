@@ -3,6 +3,7 @@
 //// it offers little and takes no image, limit or path from a caller, and of the
 //// network only a list that narrows the one of the operator. What a sandbox was
 //// refused goes into its own log and into the action log of the hub.
+//// Of several launchers one works, see `launcher/replicas`.
 
 import gleam/erlang/process
 import gleam/option.{None, Some}
@@ -12,17 +13,19 @@ import gleam/result
 import gleam/string
 import launcher/asked
 import launcher/config.{type Config}
-import launcher/denials
+import launcher/decisions
 import launcher/gate
 import launcher/hosts
 import launcher/observe
 import launcher/operation
-import launcher/refusals
+import launcher/replicas
 import launcher/report
+import launcher/reports
 import launcher/router.{Context}
 import metrics
 import mist
 import sandbox
+import sandbox_diagnostics
 import wisp
 import wisp/wisp_mist
 
@@ -31,6 +34,7 @@ type StartFailure {
   InvalidConfig(config.ConfigError)
   NoDriver(sandbox.OpenShellFailure)
   NotSupervised(actor.StartError)
+  NotStanding(replicas.Failure)
 }
 
 fn start_failure_to_string(failure: StartFailure) -> String {
@@ -38,6 +42,7 @@ fn start_failure_to_string(failure: StartFailure) -> String {
     InvalidConfig(error) -> config.describe(error)
     NoDriver(failure) -> sandbox.openshell_failure_to_string(failure)
     NotSupervised(error) -> string.inspect(error)
+    NotStanding(failure) -> replicas.failure_to_string(failure)
   }
 }
 
@@ -56,6 +61,8 @@ pub fn main() -> Nil {
 
 fn start(config: Config) -> Result(Nil, StartFailure) {
   use driver <- result.try(driver(config) |> result.map_error(NoDriver))
+  // Before the idle watch, so that its stops keep the instance too.
+  let #(driver, history, instances) = sandbox_diagnostics.remembering(driver)
   let #(driver, idle) =
     sandbox.stop_idle(
       driver,
@@ -63,6 +70,8 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
       report: log_idle,
     )
   let tally = metrics.tally()
+  // Taken by the one launcher that works. One that waits is ready to take over.
+  let working = process.new_name("launcher_working")
   let book = hosts.new()
   let ceiling = case config.driver {
     config.OpenShell(hosts:, ..) | config.Kubernetes(hosts:, ..) -> hosts
@@ -106,6 +115,10 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
       stop: sandbox.stop(driver, _),
       remove: sandbox.remove(driver, _),
       state: sandbox.state(driver, _),
+      diagnose: fn(name) {
+        sandbox_diagnostics.read(driver, history, name:)
+        |> result.map(sandbox_diagnostics.to_json)
+      },
       run: fn(name, command, seconds, allowance, review) {
         use book, ceiling <- command_scope(name, allowance)
         use output <- result.try(sandbox.run(driver, name:, command:, seconds:))
@@ -140,28 +153,54 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
               observe.families(sandbox.awake(driver), metrics.read(tally))
             },
             // The same question as `/readyz` of the API.
-            ready: fn() { result.is_ok(context.ready()) },
+            ready: fn() {
+              process.named(working) == Error(Nil)
+              || result.is_ok(context.ready())
+            },
           ),
         )
       None -> tree
     }
   }
   let http =
-    wisp_mist.handler(router.handle(_, context), wisp.random_string(64))
+    wisp_mist.handler(
+      fn(request) {
+        use <- replicas.counted(tally)
+        router.handle(request, context)
+      },
+      wisp.random_string(64),
+    )
     |> mist.new
     |> mist.bind(config.bind)
     |> mist.port(config.port)
+  let passed = reports.new()
+  let tell_passed = fn(name, host) {
+    report.passed(config.hub_url, config.token, name, host)
+  }
   let report = fn(name, host) {
     report.refused(config.hub_url, config.token, name, host)
   }
+  use handed <- result.try(
+    replicas.stand(config, tally, listener, working, book)
+    |> result.map_error(NotStanding),
+  )
   supervisor.new(supervisor.OneForOne)
-  |> supervisor.add(metrics.supervised(tally))
-  |> supervisor.add(hosts.supervised(book))
+  |> supervisor.add(hosts.supervised(book, handed))
+  |> supervisor.add(instances)
   |> supervisor.add(idle)
   |> supervisor.add(mist.supervised(http))
-  |> supervisor.add(denials.supervised(sandbox.denials(driver, _), report))
-  |> with_gate(config, driver, book, report)
-  |> listener
+  |> supervisor.add(reports.supervised(
+    passed,
+    reports.passed,
+    tell_passed,
+    reports.Write(wisp.log_info, warning: wisp.log_warning),
+  ))
+  |> supervisor.add(
+    decisions.supervised(sandbox.decisions(driver, _), report, fn(name, host) {
+      reports.add(passed, name, host)
+    }),
+  )
+  |> with_gate(config, driver, book, report, passed)
   |> supervisor.start
   |> result.replace(Nil)
   |> result.map_error(NotSupervised)
@@ -185,6 +224,7 @@ fn with_gate(
   driver: sandbox.Driver,
   book: hosts.Book,
   report: fn(String, String) -> Result(Nil, report.Failure),
+  passed: reports.Queue,
 ) -> supervisor.Builder {
   case config.driver {
     config.OpenShell(..) | config.Ssh(..) -> tree
@@ -192,10 +232,11 @@ fn with_gate(
       proxy_port:,
       upstream_host:,
       upstream_port:,
+      private_upstream_host:,
       hosts: ceiling,
       ..,
     ) -> {
-      let queue = refusals.new()
+      let queue = reports.new()
       let rules =
         gate.Rules(
           caller: fn(address) {
@@ -214,11 +255,25 @@ fn with_gate(
               Error(hosts.NoOperation) -> False
             }
           },
-          refused: fn(name, what) { refusals.add(queue, name, what) },
+          refused: fn(name, what) { reports.add(queue, name, what) },
+          passed: fn(name, host) { reports.add(passed, name, host) },
         )
-      let upstream = gate.Upstream(upstream_host, upstream_port)
+      let upstream =
+        gate.behind(
+          ceiling,
+          public: gate.Upstream(upstream_host, upstream_port),
+          private: option.map(private_upstream_host, gate.Upstream(
+            _,
+            upstream_port,
+          )),
+        )
       tree
-      |> supervisor.add(refusals.supervised(queue, report))
+      |> supervisor.add(reports.supervised(
+        queue,
+        reports.refused,
+        report,
+        reports.Write(wisp.log_warning, warning: wisp.log_warning),
+      ))
       |> supervisor.add(gate.supervised(
         rules,
         upstream,

@@ -28,6 +28,25 @@ fn sign_in(context: Context, subject: String) -> Response {
   api_session_support.through_provider(context, subject, "Ada")
 }
 
+/// The provider answers, and then the hub loses its database.
+fn sign_in_losing(
+  context: Context,
+  subject: String,
+  lose: fn() -> Nil,
+) -> Response {
+  let word =
+    people.Confirmed(subject:, name: "Ada", refresh_token: option.Some("r"))
+  company_people.provider(
+    300,
+    fn(_) {
+      lose()
+      Ok(word)
+    },
+    fn(_) { Ok(word) },
+  )
+  |> api_session_support.through(context, _)
+}
+
 fn has_session(response: Response) -> Bool {
   api_session_support.session_of(response) |> option.is_some
 }
@@ -147,13 +166,16 @@ pub fn an_appointment_without_an_answer_ends_the_session_test() -> Nil {
     people.Everybody(
       first_administrator: Some(people.AdministratorSubject(subject)),
     )
-  use broken <- openapi_broken.database_away(
+  use broken, lose <- openapi_broken.database_away_later(
     Context(..support.hub(database, None), door:),
   )
   // The sign-in itself is stored.
   let context = Context(..broken, people: people.postgres(database))
   let start = log.mark(database)
-  api_session_support.sign_in_failed(sign_in(context, subject), "no_answer")
+  api_session_support.sign_in_failed(
+    sign_in_losing(context, subject, lose),
+    "no_answer",
+  )
   let id = found(database, subject).person.id
   assert !administers(database, id)
   assert list.contains(
@@ -170,11 +192,11 @@ pub fn a_defect_of_an_appointment_is_no_lost_answer_test() -> Nil {
     people.Everybody(
       first_administrator: Some(people.AdministratorSubject(subject)),
     )
-  use broken <- openapi_broken.database_defect(
+  use broken, lose <- openapi_broken.database_defect_later(
     Context(..support.hub(database, None), door:),
   )
   let context = Context(..broken, people: people.postgres(database))
-  let refused = sign_in(context, subject)
+  let refused = sign_in_losing(context, subject, lose)
   assert refused.status == 500
   assert !has_session(refused)
 }
@@ -302,20 +324,22 @@ pub fn no_model_answers_for_a_person_who_waits_test() -> Nil {
 pub fn the_grant_is_asked_for_only_after_the_appointment_test() -> Nil {
   use database <- support.with_database
   let api = fn(context: Context) {
-    let store = mattermost.postgres(database)
+    let store = mattermost.postgres(database, mattermost.on_mattermost)
     let http = mattermost.http("https://chat.example", "token")
-    Context(..context, mattermost: Some(Mattermost(store, http)))
+    Context(..context, chats: [Mattermost(store, http)])
   }
   let subject = api_session_support.fresh_subject()
   let door =
     people.Everybody(
       first_administrator: Some(people.AdministratorSubject(subject)),
     )
-  use broken <- openapi_broken.database_away(
+  use broken, lose <- openapi_broken.database_away_later(
     Context(..support.hub(database, None), door:),
   )
   let refused =
-    sign_in(api(Context(..broken, people: people.postgres(database))), subject)
+    Context(..broken, people: people.postgres(database))
+    |> api
+    |> sign_in_losing(subject, lose)
   api_session_support.sign_in_failed(refused, "no_answer")
   let entered =
     sign_in(api(Context(..support.hub(database, None), door:)), subject)

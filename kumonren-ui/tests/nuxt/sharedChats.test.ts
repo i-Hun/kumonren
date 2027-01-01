@@ -8,7 +8,18 @@ import { ended, hubStandIn, json, refused } from '../hubStandIn'
 
 const channels = {
   enabled: true,
-  channels: [{ id: 'c1', name: 'release', private: true, allowed: false, team: null }],
+  channels: [
+    {
+      id: 'c1',
+      name: 'release',
+      chat: 'Mattermost',
+      private: true,
+      allowed: false,
+      team: null,
+      files: false,
+      approval: false,
+    },
+  ],
 }
 
 afterEach(() => vi.unstubAllGlobals())
@@ -56,6 +67,47 @@ describe('shared channels', () => {
     expect(page.get('h2').text()).toBe('Shared Slack channels')
     expect(page.text()).toContain('release')
     expect(page.text()).toContain('Private channel')
+  })
+
+  it.each([
+    ['Read attached text files', -2, { files: true }],
+    ['Ask the sender before creating a card', -1, { approval: true }],
+  ])('lets an administrator turn on "%s" for an allowed channel', async (label, at, setting) => {
+    const allowed = { enabled: true, channels: [{ ...channels.channels[0], allowed: true }] }
+    const { page, standIn } = await shown({
+      'GET /api/v1/shared-chats': [json(allowed), json(allowed)],
+      'GET /api/v1/teams': [json({ teams: [], may_create: false })],
+      'PUT /api/v1/shared-chats/channels/c1': [() => new Response(null, { status: 204 })],
+    })
+
+    const box = page.findAll('[role="checkbox"]').at(at)!
+    expect(box.attributes('aria-checked')).toBe('false')
+    expect(page.text()).toContain(label)
+    await box.trigger('click')
+    await flushPromises()
+
+    const [sent] = standIn.to('PUT', '/api/v1/shared-chats/channels/c1')
+    expect(sent!.body).toEqual({ allowed: true, team: null, ...setting })
+  })
+
+  it('says of which chat a channel is when the hub has several', async () => {
+    const { page } = await shown(
+      {
+        'GET /api/v1/shared-chats': [
+          json({
+            enabled: true,
+            channels: [
+              { ...channels.channels[0], chat: 'Slack' },
+              { ...channels.channels[0], id: '-1', name: 'on call', chat: 'Telegram' },
+            ],
+          }),
+        ],
+        'GET /api/v1/teams': [json({ teams: [], may_create: false })],
+      },
+      'Slack, Telegram',
+    )
+    expect(page.text()).toContain('release (Slack)')
+    expect(page.text()).toContain('on call (Telegram)')
   })
 
   it('helps an administrator find a Telegram group when none has been seen', async () => {

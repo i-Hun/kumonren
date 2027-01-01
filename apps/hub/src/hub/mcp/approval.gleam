@@ -10,6 +10,7 @@ import gleam/string
 import hub/approval_target as target
 import hub/autonomy
 import hub/call_review
+import hub/ceiling
 import hub/change_dispatch
 import hub/context.{type Context}
 import hub/held_call.{type Call, type Failure, Allowed, Call}
@@ -53,9 +54,13 @@ pub fn approve(
   case mcp_calls.read_params(params) {
     Error(mcp_calls.UnreadableCall(_)) -> Ok(mcp_hub.not_approved)
     Ok(#(id, arguments)) -> {
-      // `mode` is what the level says, as the gateway was told. The person of
-      // the conversation may want to be asked all the same.
-      use asked <- result.try(of_person(context, grant, who, reference, mode))
+      // `mode` is what the installation says, as the gateway was told. A limit
+      // of the team or the card or the person may ask all the same.
+      use strict <- result.try(
+        ceiling.of_session(context, context.database, grant.session_id)
+        |> result.replace_error(mcp_hub.Undecided),
+      )
+      use asked <- result.try(of_person(strict, grant, who, reference, mode))
       // The pull request of a change needs a yes, except in the attempt of a
       // card whose owner gave it the change. `free` checks the rest.
       use standing <- result.try(
@@ -99,6 +104,15 @@ pub fn approve(
       )
       use <- bool.lazy_guard(question == None && asked == mcp_hub.allow, fn() {
         free(context, call, place, plan, fn(tx) {
+          use now <- result.try(
+            ceiling.held(context, tx, grant.session_id)
+            |> result.replace_error(approvals.TryAgain),
+          )
+          // A limit set since then asks about the call.
+          use <- bool.guard(
+            now.autonomy != strict.autonomy,
+            Error(approvals.TryAgain),
+          )
           use _ <- result.try(lock_route(tx))
           change_dispatch.authorize(
             tx,
@@ -135,7 +149,7 @@ fn of_person(
   reference: String,
   mode: mcp_hub.Mode,
 ) -> Result(mcp_hub.Mode, CallerRefusal) {
-  // A person only adds questions.
+  // A limit and a person only add questions.
   use <- bool.guard(mode != mcp_hub.allow, Ok(mode))
   use governed <- result.try(
     person_calls.of(context, grant.session_id)

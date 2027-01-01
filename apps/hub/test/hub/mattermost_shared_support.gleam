@@ -26,14 +26,24 @@ pub type Shared {
 
 /// Sharing is on, the channel is allowed and has a team board.
 pub fn shared(run: fn(Shared) -> Nil) -> Nil {
+  shared_on(mattermost.on_mattermost, run)
+}
+
+/// `shared` in another chat: its room and its accounts are of that one.
+pub fn shared_on(surface: mattermost.Surface, run: fn(Shared) -> Nil) -> Nil {
   use hub <- mattermost_support.hub
+  let store = mattermost.postgres(hub.database, surface)
+  let hub = mattermost_support.Hub(..hub, store:)
   support.drain(hub.context)
   use admin <- company_people.with_administrator(hub.database)
   let team = company_people.team_of(hub.database, admin, people.local_user.id)
   let id = support.fresh("room")
   let room = mattermost.Channel(id:, kind: "O", name: id, last_post_at: 0)
   let assert Ok(Nil) = rooms.set_sharing(hub.database, True)
-  let assert Ok(Nil) = rooms.see(hub.database, [rooms.Listed(id, id, False)])
+  let assert Ok(Nil) =
+    rooms.see(hub.database, surface, [
+      rooms.Listed(id, id, False),
+    ])
   let assert Ok(True) = rooms.allow(hub.database, id, Some(team))
   settle_outbox(hub)
   run(Shared(hub:, room:, team:, admin:))
@@ -45,7 +55,7 @@ fn settle_outbox(hub: Hub) -> Nil {
   // offline before the test installs the transport whose calls it observes.
   let offline =
     mattermost_support.with_mattermost(hub, [], [], fn(_, _) { Ok(Nil) })
-  let assert Some(bot) = offline.mattermost
+  let assert [bot] = offline.chats
   delivery.deliver(offline, bot, fn() { True })
 }
 
@@ -86,6 +96,7 @@ pub fn post(person: Person, root: String, text: String) -> rooms.Post {
     create_at: 9_000_000_000_000,
     edit_at: 0,
     delete_at: 0,
+    has_files: False,
   )
 }
 
@@ -118,6 +129,10 @@ pub fn context(shared: Shared, posts: List(rooms.Post)) -> Context {
             post.id == root || post.root_id == root
           }),
         )
+      },
+      files: fn(post) {
+        process.send(hub.reads, "files " <> post)
+        Ok([])
       },
     )
   Context(..context, rooms: Some(chat))

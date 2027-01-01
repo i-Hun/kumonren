@@ -52,7 +52,8 @@ pub fn only_the_person_who_registered_can_select_or_revoke_a_machine_test() -> N
   let id = support.text_of(body, "id")
   let credential = support.text_of(body, "credential")
   let listed = support.send(company, own(Get, "machines"))
-  assert listed == #(200, "{\"machines\":[{\"id\":\"" <> id <> "\"}]}")
+  assert listed
+    == #(200, "{\"machines\":[{\"id\":\"" <> id <> "\",\"name\":\"\"}]}")
   assert !string.contains(listed.1, credential)
   let as_local = fn(method, path) {
     simulate.request(method, "/api/v1/" <> path)

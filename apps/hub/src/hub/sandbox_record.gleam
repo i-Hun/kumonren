@@ -1,6 +1,6 @@
 //// What a sandbox operation leaves in the action log: its kind, a digest of
-//// its id and a fixed reason of a refusal. Of a refused connection the sandbox
-//// and the host. Never a command.
+//// its id and a fixed reason of a refusal. Of a connection that was refused or
+//// let through the sandbox and the host. Never a command.
 
 import audit
 import egress
@@ -96,19 +96,36 @@ pub fn refused_finish(operation_id: String) -> audit.Action {
 
 /// A connection that the proxy of a sandbox refused.
 pub fn denied_host(sandbox: String, host: String) -> audit.Action {
+  network("sandbox.network", sandbox, host, audit.Denied)
+}
+
+/// A connection that the proxy of a sandbox let through. It has a name of its
+/// own, so that the many of them do not push the refusals out of the report of
+/// the runtime.
+pub fn allowed_host(sandbox: String, host: String) -> audit.Action {
+  network("sandbox.connect", sandbox, host, audit.Allowed)
+}
+
+fn network(
+  name: String,
+  sandbox: String,
+  host: String,
+  outcome: audit.Outcome,
+) -> audit.Action {
   audit.Action(
     actor: audit.Engine,
     on_behalf_of: None,
-    name: "sandbox.network",
+    name:,
     target: "sandbox/" <> sandbox,
-    outcome: audit.Denied,
+    outcome:,
     facts: dict.from_list([#("host", host_fact(host))]),
   )
 }
 
-/// Equality rejects normalization, extra commas and multiple names.
+/// One host, with its port if it has one. Equality rejects normalization, extra
+/// commas and multiple names; a wildcard stands for many.
 pub fn exact_host(host: String) -> Bool {
-  egress.names(host) == Ok([host])
+  egress.names(host) == Ok([host]) && !string.contains(host, "*")
 }
 
 /// The action log takes 128 characters. Keep only names and fixed gate codes.

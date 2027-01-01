@@ -9,6 +9,7 @@ import mattermost/discord/web
 import mattermost/ports.{type Failure}
 import mattermost/posts/postgres as posts
 import mattermost/restored/postgres as restored
+import mattermost/surface
 import mattermost/telegram/receive as telegram
 import mattermost/whatsapp/receive as whatsapp
 import pog
@@ -34,7 +35,9 @@ pub fn discord_catch_up(
   token: String,
 ) -> Result(List(catch_up.NotCaughtUp), Failure) {
   use floor_ms <- result.try(restored.floor(database))
-  use channels <- result.map(posts.ask_again(database))
+  use channels <- result.map(
+    posts.ask_again(ports.Store(database, surface.conversation(surface.Discord))),
+  )
   catch_up.run(database, hosts, token, channels, floor_ms:)
 }
 

@@ -24,6 +24,7 @@ fn planned(
       plan: Once(at),
       script: None,
       report: domain.Kept,
+      destination: None,
     )
   handler.planned(calendar(), draft, now: 100)
 }

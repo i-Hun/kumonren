@@ -81,6 +81,7 @@ pub fn shared_posts_keep_native_text_and_exact_thread_identity_test() -> Nil {
       "U1",
       "<@U9> a &amp; b",
       17_012,
+      [],
     )
   assert news(shared("group", ",\"subtype\":\"file_share\""))
     == event.Shared(
@@ -90,6 +91,7 @@ pub fn shared_posts_keep_native_text_and_exact_thread_identity_test() -> Nil {
       "U1",
       "<@U9> a &amp; b",
       17_012,
+      [],
     )
   assert news(shared(
       "channel",
@@ -102,6 +104,7 @@ pub fn shared_posts_keep_native_text_and_exact_thread_identity_test() -> Nil {
       "U1",
       "<@U9> a &amp; b",
       17_012,
+      [],
     )
   assert rooms.latest("C1-17_012345") == "17.012345"
   assert rooms.latest("C1-17_000100") == "17.000100"
@@ -156,7 +159,8 @@ pub fn a_change_a_deletion_and_the_end_are_read_test() -> Nil {
 }
 
 pub fn a_message_waits_until_it_is_handled_test() -> Nil {
-  use store, database <- database.with_store
+  use _, database <- database.with_store
+  let store = mattermost.postgres(database, mattermost.on_slack)
   let api = api(database)
   let channel = "D" <> database.fresh()
   let id = channel <> "-1_1"
@@ -180,7 +184,8 @@ pub fn a_message_waits_until_it_is_handled_test() -> Nil {
 }
 
 pub fn a_message_delivered_late_is_after_what_was_read_test() -> Nil {
-  use store, database <- database.with_store
+  use _, database <- database.with_store
+  let store = mattermost.postgres(database, mattermost.on_slack)
   let channel = "D" <> database.fresh()
   let far = 9_000_000_000_000
   let assert Ok(Nil) = mattermost.move_cursor(store, channel, far)
@@ -243,4 +248,14 @@ pub fn stop_is_a_command_of_one_word_test() -> Nil {
   assert mattermost.command("stop the job") == mattermost.Message
   assert mattermost.direct("D1:17.1") == "D1"
   assert mattermost.direct("D1") == "D1"
+}
+
+pub fn only_the_readable_files_of_the_sender_are_kept_test() -> Nil {
+  let files =
+    ",\"files\":[{\"name\":\"no id\",\"user\":\"U1\"},"
+    <> "{\"id\":\"F1\",\"name\":\"mine\",\"size\":1,\"user\":\"U1\"},"
+    <> "{\"id\":\"F2\",\"name\":\"theirs\",\"size\":1,\"user\":\"U2\"},"
+    <> "{\"id\":\"F3\",\"name\":\"nobody\",\"size\":1}]"
+  let assert event.Shared(files: kept, ..) = news(shared("channel", files))
+  assert kept == [event.Attached("F1", "mine", 1)]
 }

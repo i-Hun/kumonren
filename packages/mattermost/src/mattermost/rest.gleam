@@ -35,6 +35,10 @@ pub type Failure {
   UnexpectedAddress
   /// The database did not give what Slack delivered.
   Unstored
+  /// The chat took a message, and the database did not keep it.
+  Unkept
+  /// The chat took the first requests of a message and not a later one.
+  CutShort(Failure)
   /// The chat takes no file from the bot.
   NoFiles
   /// WhatsApp takes nothing more until the account writes.
@@ -55,9 +59,19 @@ pub fn refusal(failure: Failure) -> Option(String) {
     | UnexpectedId(_)
     | UnexpectedAddress
     | Unstored
+    | Unkept
+    | CutShort(_)
     | NoFiles
     | OutsideWindow
     | OverLimit -> None
+  }
+}
+
+/// What a failure of request `index` of one message says about the message.
+pub fn of_request(sent: Result(a, Failure), index: Int) -> Result(a, Failure) {
+  case index {
+    0 -> sent
+    _ -> result.map_error(sent, CutShort)
   }
 }
 
@@ -76,6 +90,8 @@ pub fn failure_to_string(failure: Failure) -> String {
     Declined(error:) -> "refused: " <> error
     UnexpectedAddress -> "an address that is not one of the chat"
     Unstored -> "the database did not answer"
+    Unkept -> "the message went and was not stored"
+    CutShort(failure) -> "only a part went: " <> failure_to_string(failure)
     NoFiles -> "the chat takes no files from the bot"
     OutsideWindow -> "the account has not written for 24 hours"
     OverLimit -> "the file is too large"
@@ -129,11 +145,40 @@ pub fn send(
     Ok(#(channel, root)) -> #(channel, [#("root_id", json.string(root))])
     Error(Nil) -> #(channel_id, [])
   }
+  write(base, token, channel_id, message, [
+    #("file_ids", json.array(files, json.string)),
+    ..thread
+  ])
+}
+
+/// Writes a post with buttons below its text.
+pub fn send_actions(
+  base: String,
+  token: String,
+  channel_id: String,
+  message: String,
+  actions: List(json.Json),
+) -> Result(Nil, Failure) {
+  let below = json.object([#("actions", json.preprocessed_array(actions))])
+  write(base, token, channel_id, message, [
+    #(
+      "props",
+      json.object([#("attachments", json.preprocessed_array([below]))]),
+    ),
+  ])
+}
+
+fn write(
+  base: String,
+  token: String,
+  channel_id: String,
+  message: String,
+  more: List(#(String, json.Json)),
+) -> Result(Nil, Failure) {
   json.object([
     #("channel_id", json.string(channel_id)),
     #("message", json.string(message)),
-    #("file_ids", json.array(files, json.string)),
-    ..thread
+    ..more
   ])
   |> json.to_string
   |> bit_array.from_string
@@ -149,6 +194,11 @@ pub fn upload(
   name: String,
   content: BitArray,
 ) -> Result(String, Failure) {
+  // The address of a thread is for `send`; a file belongs to the channel.
+  let channel_id = case string.split_once(channel_id, ":") {
+    Ok(#(channel, _)) -> channel
+    Error(Nil) -> channel_id
+  }
   let query =
     uri.query_to_string([#("channel_id", channel_id), #("filename", name)])
   let url = base <> "/files?" <> query

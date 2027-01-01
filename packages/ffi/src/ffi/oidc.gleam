@@ -6,7 +6,6 @@
 import exception
 import ffi/application
 import ffi/oidc_options
-import gleam/bit_array
 import gleam/bool
 import gleam/dict.{type Dict}
 import gleam/dynamic.{type Dynamic}
@@ -26,6 +25,7 @@ pub opaque type Client(failure) {
     id: String,
     secret: String,
     redirect_uri: String,
+    issuer: String,
     timeout_ms: Int,
     refused: fn(String) -> failure,
     untrusted: fn(String) -> failure,
@@ -71,6 +71,7 @@ pub fn client(
   id id: String,
   secret secret: String,
   redirect_uri redirect_uri: String,
+  issuer issuer: String,
   timeout_ms timeout_ms: Int,
   refused refused: fn(String) -> failure,
   untrusted untrusted: fn(String) -> failure,
@@ -81,6 +82,7 @@ pub fn client(
     id:,
     secret:,
     redirect_uri:,
+    issuer:,
     timeout_ms:,
     refused:,
     untrusted:,
@@ -118,7 +120,7 @@ pub fn start(
       #(
         "provider_configuration_opts",
         oidc_options.named([
-          #("request_opts", oidc_options.request_options(timeout_ms)),
+          #("request_opts", oidc_options.request_options(timeout_ms, issuer)),
           #(
             "quirks",
             oidc_options.named([
@@ -164,14 +166,13 @@ pub fn sign_in_url(
         ),
       ),
       #("preferred_auth_methods", oidc_options.secret_methods()),
-      #("request_opts", oidc_options.request_options(client.timeout_ms)),
+      #("request_opts", request_opts(client)),
     ]),
   )
   |> result.map_error(failure(client, _))
   |> result.try(fn(address) {
-    iolist_to_binary(address)
-    |> bit_array.to_string
-    |> result.replace_error(client.untrusted("address"))
+    let bytes = iolist_to_binary(address)
+    oidc_options.browser_address(client.issuer, bytes, client.untrusted)
   })
 }
 
@@ -214,7 +215,7 @@ pub fn exchange(
       #("pkce_verifier", dynamic.string(verifier)),
       #("trusted_audiences", dynamic.list([])),
       #("preferred_auth_methods", oidc_options.secret_methods()),
-      #("request_opts", oidc_options.request_options(client.timeout_ms)),
+      #("request_opts", request_opts(client)),
     ]),
   )
   |> confirmed(client, _)
@@ -236,10 +237,14 @@ pub fn refresh(
       #("expected_subject", dynamic.string(subject)),
       #("trusted_audiences", dynamic.list([])),
       #("preferred_auth_methods", oidc_options.secret_methods()),
-      #("request_opts", oidc_options.request_options(client.timeout_ms)),
+      #("request_opts", request_opts(client)),
     ]),
   )
   |> confirmed(client, _)
+}
+
+fn request_opts(client: Client(failure)) -> Dynamic {
+  oidc_options.request_options(client.timeout_ms, client.issuer)
 }
 
 fn confirmed(

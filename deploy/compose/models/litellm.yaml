@@ -1,12 +1,26 @@
 # What LiteLLM may do on its own. The providers are in model-list.yaml.
 include:
   - model-list.yaml
+# The providers that an administrator adds in the web interface. The hub names
+# the provider, its place and its key or cloud role in each request; only this
+# entry takes them, and only the gateway in front lets the hub ask.
+model_list:
+  - model_name: kumonren/*
+    litellm_params:
+      model: "*"
+      cooldown_time: 0
+      configurable_clientside_auth_params:
+        [api_base, aws_role_name, aws_session_name, vertex_project, vertex_location]
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY
 litellm_settings:
   # Takes the thinking out of a request that a provider would refuse for it.
   modify_params: true
+  # own_keys.py: no key of the environment goes to an address of a request.
+  callbacks: own_keys.instance
   telemetry: false
+  # An Azure entry without a key signs in as the workload or managed identity.
+  enable_azure_ad_token_refresh: true
 router_settings:
   # A second key of the same model is asked only when the provider refused the
   # first one and made no answer: a wrong or revoked key, no credit, a limit, a

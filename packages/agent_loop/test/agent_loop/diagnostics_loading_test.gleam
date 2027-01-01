@@ -88,10 +88,19 @@ on_message() {
 serve
 "
 
+const names =
+  "names() {
+  jq -nc --arg names \"${names:-}\" 'def at($line): {start: {line: $line, character: 0}};
+    [{range: at(0), severity: 1, code: \"E0425\", message: \"no such value\"} | select($names != \"\")]
+    + [{range: at(1), severity: 1, code: \"E0308\", message: \"expected i32\"},
+      {range: at(2), severity: 1, code: \"E0559\", message: \"no such field\"}]'
+}
+"
+
 /// Takes no file before it is ready, and pushes what it finds: of another file,
 /// of the text before, and at last what it was asked for.
 const jdtls =
-  "case \" $* \" in *' --stdio '*) exit 2 ;; *' -data /tmp/'*) ;; *) exit 2 ;; esac
+  "case \" $* \" in *' --stdio '*) exit 2 ;; *' -data /'*'/workspace '*) ;; *) exit 2 ;; esac
 publish() { tell textDocument/publishDiagnostics \"{\\\"uri\\\":\\\"$1\\\",\\\"diagnostics\\\":$2}\"; }
 stale='[{\"range\":{\"start\":{\"line\":0,\"character\":0}},\"severity\":1,\"code\":\"9\",\"message\":\"stale\"}]'
 on_message() {
@@ -180,6 +189,34 @@ touch pom.xml go/go.mod go/web/package.json rust/Cargo.toml rust/web/Cargo.toml 
     == "line 1, column 5: bad"
   let expected = edits.shell_says(directory, "realpath " <> root)
   assert edits.shell_says(directory, "cat bin/roots") == expected
+}
+
+/// Names that nothing defines are told only when they are asked for. In a project
+/// loaded in part, such as one without the sources of `std`, good names look the
+/// same, so only the other errors are told.
+pub fn an_unknown_rust_name_is_told_when_the_project_is_loaded_test() -> Nil {
+  use #(health, errors) <- list.each([
+    #(
+      "ok",
+      "line 1, column 1: no such value\nline 2, column 1: expected i32\nline 3, column 1: no such field",
+    ),
+    #(
+      "warning",
+      "line 2, column 1: expected i32\nline 3, column 1: no such field",
+    ),
+  ])
+  use directory <- real_shell.in_directory
+  let body =
+    rust_analyzer
+    |> string.replace("HEALTH", health)
+    |> string.replace(
+      "reply '{}'",
+      "asked .params.initializationOptions.diagnostics.experimental.enable && names=yes
+      reply '{}'",
+    )
+    |> string.replace("$(found)", "$(names)")
+  let path = edits.stand_in(directory, "rust-analyzer", server <> names <> body)
+  assert edits.errors(write(directory, path, "a.rs", "bad")) == errors
 }
 
 pub fn a_project_that_did_not_load_tells_nothing_test() -> Nil {

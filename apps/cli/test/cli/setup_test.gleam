@@ -3,6 +3,7 @@
 import cli/command
 import cli/exit
 import cli/hub
+import cli/setup/calls
 import cli/setup/flow
 import cli/setup/world.{
   type World, Plan, Terminal, Unlisted, Untyped, Why, World,
@@ -14,6 +15,7 @@ import gleam/http
 import gleam/http/request
 import gleam/http/response
 import gleam/int
+import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -35,7 +37,7 @@ fn state(connected: Bool) -> String {
     True -> "true"
     False -> "false"
   }
-  <> ",\"revision\":1,\"live\":true,\"key_set\":true,\"model\":{\"url\":\"https://api.openai.com/v1\",\"model\":\"old-model\"},\"chat\":{\"kind\":\"none\",\"url\":\"\",\"token_set\":false}}"
+  <> ",\"revision\":1,\"live\":true,\"key_set\":true,\"model\":{\"url\":\"https://api.openai.com/v1\",\"model\":\"old-model\"},\"chats\":[]}"
 }
 
 /// A hub that says what `check` answers and records what it is asked.
@@ -380,4 +382,22 @@ pub fn a_plan_is_signed_in_and_left_to_the_host_script_test() -> Nil {
     == exit.Success
   assert drain(marked) == ["model=gpt\n"]
   assert saves(seen) == []
+}
+
+/// The command and the hub are not always updated at once.
+pub fn the_chats_of_a_hub_of_either_version_are_read_test() -> Nil {
+  let of = fn(chats) {
+    let assert Ok(found) =
+      json.parse(
+        "{\"connected\":true,\"revision\":1,\"live\":true,\"model\":{\"url\":\"u\",\"model\":\"m\"},"
+          <> chats
+          <> "}",
+        calls.state(),
+      )
+    found.chats
+  }
+  assert of("\"chat\":{\"kind\":\"slack\"}") == ["slack"]
+  assert of("\"chat\":{\"kind\":\"none\"}") == []
+  assert of("\"chats\":[{\"kind\":\"slack\"},{\"kind\":\"telegram\"}]")
+    == ["slack", "telegram"]
 }

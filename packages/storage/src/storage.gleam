@@ -114,8 +114,9 @@ fn is_temporary(code: String) -> Bool {
 type Check =
   fn(pog.Connection) -> Result(Nil, pog.QueryError)
 
-/// Before starting any callers, bind the whole VM to this election. Never
-/// replace the check on promotion: a new tenure needs a fresh VM.
+/// Binds the whole VM to this election. Requests may run before, without a check:
+/// each is one transaction, safe beside any other hub. Start the work of a leader
+/// only afterwards. Never replace the check: a new tenure needs a fresh VM.
 pub fn install_writer(name: String, check: Check) -> Nil {
   ffi.install_writer(name, check)
 }
@@ -134,7 +135,7 @@ pub fn writer_name() -> String {
 
 /// A single mutating query that may be called with a pool. Join the caller's
 /// already fenced transaction, or start one before calling the generated query.
-/// Independent tools and tests without a serving tree retain native autocommit.
+/// A hub that does not lead, tools and tests retain native autocommit.
 pub fn write(
   database: pog.Connection,
   query: fn(pog.Connection) -> Result(value, pog.QueryError),
@@ -181,8 +182,8 @@ pub fn snapshot(
   read(tx)
 }
 
-/// A transaction that may take longer than five seconds, for a command that an
-/// operator runs. `db` is a pool, and `work` may use every function that takes
+/// A transaction that may take longer than five seconds, for a command of an
+/// operator or a change of the company directory. `db` is a pool, and `work` may use every function that takes
 /// a connection: their transactions become parts of this one.
 pub fn long_transaction(
   database: pog.Connection,

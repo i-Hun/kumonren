@@ -1,6 +1,7 @@
 //// Composition root of the hub: reads settings, wires adapters, starts the tree.
 
 import argv
+import ffi
 import gleam/erlang/process
 import gleam/io
 import gleam/list
@@ -10,19 +11,17 @@ import gleam/otp/static_supervisor as supervisor
 import gleam/result
 import gleam/string
 import hub/airflow_setting
-import hub/audit_export/sender as audit_sender
-import hub/background
 import hub/budget_setting
 import hub/company
 import hub/config.{type Config}
+import hub/console
 import hub/context
 import hub/cookies
+import hub/drain
 import hub/event_server
 import hub/kept_objects
+import hub/leader
 import hub/local_administrator
-import hub/maintenance
-import hub/mattermost/listener
-import hub/mattermost/poller
 import hub/mcp/gateway as mcp_gateway
 import hub/mcp/operator as mcp_operator
 import hub/mcp/settings as mcp_settings
@@ -38,20 +37,10 @@ import hub/replay/divergence
 import hub/reports
 import hub/retention_setting
 import hub/router
-import hub/sandbox_reaper
 import hub/serving_memory
 import hub/setting_lines
 import hub/setup/environment as setup_environment
-import hub/skill_curator
-import hub/split_parts
-import hub/stop_closer
-import hub/team_board/goal_loop
-import hub/team_board/settle
-import hub/traces/exporter
-import hub/trigger_loop
 import hub/turn_wakes
-import hub/wake_loop
-import hub/webhook/post
 import jobs
 import metrics
 import mist
@@ -59,7 +48,6 @@ import pog
 import rights
 import storage
 import usage
-import webhooks
 import wisp
 import wisp/wisp_mist
 
@@ -73,6 +61,7 @@ type Failure {
   DatabaseNotStarted(actor.StartError)
   CommandFailed(operator.Failure)
   ServerCommandFailed(mcp_operator.Failure)
+  ConsoleFailed(console.Failure)
   AirflowNotSet(company.Problem)
   BucketNotSet(company.Problem)
   BucketNotComplete(kept_objects.Failure)
@@ -86,7 +75,8 @@ type Failure {
 type StartFailure {
   NotConfigured(config.ConfigError)
   BadDatabaseUrl
-  ElectionFailed
+  DrainNotSet(company.Problem)
+  StopNotTrapped(ffi.SignalFailure)
   BadMetricsPort
   RetentionNotSet(company.Problem)
   BucketRefused(objects_setting.Refusal)
@@ -140,6 +130,13 @@ pub fn main() -> Nil {
         }
         Error(_) -> Error(UnknownServerCommand)
       }
+    [word, ..arguments] if word == "keyed" || word == "preview-hosts" -> {
+      use get <- with_settings
+      use database <- result.try(one_connection())
+      console.run(database, get, word, arguments)
+      |> result.map(io.println)
+      |> result.map_error(ConsoleFailed)
+    }
     ["settings", ..names] ->
       setting_lines.print(names) |> result.map_error(SettingMissing)
     ["bucket"] -> {
@@ -176,6 +173,7 @@ fn failure_to_string(failure: Failure) -> String {
     DatabaseNotStarted(_) -> "database unavailable"
     CommandFailed(failure) -> operator_words.failure_to_string(failure)
     ServerCommandFailed(failure) -> mcp_operator.failure_to_string(failure)
+    ConsoleFailed(failure) -> console.describe(failure)
     AirflowNotSet(problem) | BucketNotSet(problem) -> string.inspect(problem)
     BucketNotComplete(failure) -> kept_objects.failure_to_string(failure)
     MemoryEngineNotSet(reason) -> memory_setting.not_chosen_to_string(reason)
@@ -191,7 +189,8 @@ fn start_failure_to_string(failure: StartFailure) -> String {
   case failure {
     NotConfigured(error) -> config.describe(error)
     BadDatabaseUrl -> "DATABASE_URL is not valid"
-    ElectionFailed -> "direct database leadership unavailable"
+    DrainNotSet(problem) -> string.inspect(problem)
+    StopNotTrapped(failure) -> ffi.signal_failure_to_string(failure)
     BadMetricsPort -> "KUMONREN_METRICS_PORT has an invalid value"
     RetentionNotSet(problem) -> string.inspect(problem)
     BucketRefused(refusal) -> objects_setting.refusal_to_string(refusal)
@@ -256,6 +255,7 @@ fn start_events(config: Config) -> Result(Nil, StartFailure) {
   |> result.map_error(TreeNotStarted)
 }
 
+/// Serves requests at once and stands for election beside that.
 fn start(config: Config) -> Result(Nil, StartFailure) {
   use operator <- result.try(
     config.command_setting(operator_port.read)
@@ -265,8 +265,8 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
     config.command_setting(retention_setting.read)
     |> result.map_error(RetentionNotSet),
   )
-  use _ <- result.try(
-    jobs.lead(config.direct_url) |> result.replace_error(ElectionFailed),
+  use seconds <- result.try(
+    config.command_setting(drain.read) |> result.map_error(DrainNotSet),
   )
   let name = process.new_name("hub_database")
   use _ <- result.try(
@@ -276,115 +276,86 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
     operator_port.probes(operator, config.database_url)
     |> result.replace_error(BadDatabaseUrl),
   )
-  case storage.pool(name, config.database_url, config.database_connections) {
-    Error(storage.InvalidDatabaseUrl) -> Error(BadDatabaseUrl)
-    Ok(pool) -> {
-      let database = pog.named_connection(name)
-      let context =
-        serving_memory.prepare(
-          context.build(database, config, Some(config.provider))
-          |> operator_port.counting(operator),
-        )
-      let gateway = case config.mcp {
-        Some(settings) -> mcp_gateway.supervised(context, settings, config.bind)
-        None -> []
-      }
-      let wisp =
-        wisp_mist.handler(
-          router.handle(_, context),
-          cookies.signing_key(config.access_token),
-        )
-      let http =
-        public_stream.mist_handler(wisp, context)
-        |> mist.new
-        |> mist.bind(config.bind)
-        |> mist.port(config.port)
-      let sandboxes = fn(tree) {
-        case config.launcher {
-          Some(launcher) ->
-            supervisor.add(
-              tree,
-              sandbox_reaper.supervised(
-                database,
-                sandbox_reaper.launcher(launcher.url, launcher.token),
-              ),
-            )
-            |> supervisor.add(wake_loop.supervised(context, launcher))
-          None -> tree
-        }
-      }
-      let indexer = fn(tree) {
-        case context.memory_engine {
-          Some(engine) ->
-            supervisor.add(tree, memory_indexer.supervised(database, engine))
-          None -> tree
-        }
-      }
-      let second_surface = poller.second_surface(context, config.mattermost)
-      let traces = fn(tree) {
-        case config.traces {
-          Some(settings) ->
-            supervisor.add(tree, exporter.supervised(database, settings))
-          None -> tree
-        }
-      }
-      let action_log_export = fn(tree) {
-        case config.audit_url {
-          Some(url) ->
-            supervisor.add(tree, audit_sender.supervised(database, url))
-          None -> tree
-        }
-      }
-      let tasks = maintenance.tasks(retention)
-      let notices = case context.webhooks {
-        Some(settings) -> [webhooks.worker(database, settings, post.send)]
-        None -> []
-      }
-      let tree =
-        supervisor.new(supervisor.RestForOne)
-        |> supervisor.add(pog.supervised(pool))
-        |> supervisor.add(metrics.supervised(operator.tally))
-        |> supervisor.add(stop_closer.supervised(context))
-        |> supervisor.add(settle.supervised(context, split_parts.pass))
-        |> supervisor.add(goal_loop.supervised(context))
-        |> supervisor.add(trigger_loop.supervised(context))
-        |> sandboxes
-        |> indexer
-        // Start the gateway before the HTTP server can report the hub ready.
-        |> list.fold(gateway, _, supervisor.add)
-        |> supervisor.add(mist.supervised(http))
-        |> second_surface
-        |> listener.add(config.mattermost, database)
-        // Keep serving HTTP when the company provider or background jobs restart.
-        |> company.add(config.company)
-        |> turn_wakes.add(context, config.direct_url)
-        |> supervisor.add(jobs.supervised(
-          config.direct_url,
-          list.append(
-            list.append(notices, skill_curator.workers(context)),
-            list.map(tasks, maintenance.worker(_, database, context.bucket)),
-          ),
-        ))
-        |> supervisor.add(maintenance.supervised(database, tasks))
-        |> background.add(context)
-        |> action_log_export
-        |> traces
-        |> operator_port.listen(operator, probes, context, config)
-        |> supervisor.start
-      case tree {
-        Ok(_) ->
-          budget_setting.write(database, config)
-          |> result.map_error(BudgetNotSet)
-          |> result.try(fn(_) {
-            local_administrator.appoint(database, config)
-            |> result.map_error(AdministratorNotNamed)
-          })
-          |> result.try(fn(_) {
-            reports.load(context.documents, config.report_files)
-            |> result.map_error(ReportNotLoaded)
-          })
-        Error(error) -> Error(TreeNotStarted(error))
-      }
-    }
+  use pool <- result.try(
+    storage.pool(name, config.database_url, config.database_connections)
+    |> result.replace_error(BadDatabaseUrl),
+  )
+  let database = pog.named_connection(name)
+  let context =
+    serving_memory.prepare(
+      context.build(database, config, Some(config.provider))
+      |> operator_port.counting(operator),
+    )
+  let gateway = case config.mcp {
+    Some(settings) -> mcp_gateway.supervised(context, settings, config.bind)
+    None -> []
   }
+  let open = drain.new()
+  let wisp =
+    wisp_mist.handler(
+      fn(request) {
+        use <- drain.counted(open)
+        router.handle(request, context)
+      },
+      cookies.signing_key(config.access_token),
+    )
+  let http =
+    public_stream.mist_handler(wisp, context)
+    |> mist.new
+    |> mist.bind(config.bind)
+    |> mist.port(config.port)
+  use _ <- result.try(
+    supervisor.new(supervisor.RestForOne)
+    |> supervisor.add(pog.supervised(pool))
+    |> supervisor.add(metrics.supervised(operator.tally))
+    |> supervisor.add(drain.supervised(open))
+    // Start the gateway before the HTTP server can report the hub ready.
+    |> list.fold(gateway, _, supervisor.add)
+    |> supervisor.add(mist.supervised(http))
+    // Keep serving HTTP when the company provider restarts.
+    |> company.add(config.company)
+    |> turn_wakes.add(context, config.direct_url)
+    |> operator_port.listen(operator, probes, context, config)
+    |> supervisor.start
+    |> result.map_error(TreeNotStarted),
+  )
+  use _ <- result.try(
+    local_administrator.appoint(database, config)
+    |> result.map_error(AdministratorNotNamed),
+  )
+  use _ <- result.try(
+    reports.load(context.documents, config.report_files)
+    |> result.map_error(ReportNotLoaded),
+  )
+  use _ <- result.map(
+    drain.on_stop(open, seconds) |> result.map_error(StopNotTrapped),
+  )
+  process.spawn_unlinked(fn() {
+    leader.campaign(
+      lead: fn() { jobs.lead(config.direct_url) },
+      work: fn() { work(context, config, retention) },
+      lost: fn() { ffi.halt(1) },
+    )
+  })
+  Nil
+}
+
+/// Only the hub that leads writes the budget: another one that starts again with
+/// older settings during an upgrade must not write its own over it.
+fn work(
+  context: context.Context,
+  config: Config,
+  retention: retention_setting.Retention,
+) -> Result(Nil, StartFailure) {
+  {
+    use _ <- result.try(
+      budget_setting.write(context.database, config)
+      |> result.map_error(BudgetNotSet),
+    )
+    leader.start(context, config, retention) |> result.map_error(TreeNotStarted)
+  }
+  |> result.map_error(fn(failure) {
+    wisp.log_error("hub cannot lead: " <> start_failure_to_string(failure))
+    failure
+  })
 }

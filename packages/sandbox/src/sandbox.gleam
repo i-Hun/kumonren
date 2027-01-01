@@ -7,12 +7,13 @@ import gleam/otp/supervision.{type ChildSpecification}
 import gleam/result
 import sandbox/allow_hosts/handler as allow_hosts
 import sandbox/domain
+import sandbox/host_rules
 import sandbox/kubernetes/api
 import sandbox/kubernetes/driver as kubernetes_driver
 import sandbox/kubernetes/manifest
 import sandbox/openshell/driver as openshell_driver
 import sandbox/ports
-import sandbox/read_denials/handler as read_denials
+import sandbox/read_decisions/handler as read_decisions
 import sandbox/refusals
 import sandbox/remove_sandbox/handler as remove_sandbox
 import sandbox/run_command/handler as run_command
@@ -294,33 +295,34 @@ pub fn run(
   }
 }
 
-/// A connection that a sandbox tried and was refused.
-pub type Denial {
+/// A connection that a sandbox tried, and what was decided about it.
+pub type Decision {
   /// `at` counts nanoseconds from 1970.
-  Denial(sandbox: String, at: Int, text: String)
+  Decision(sandbox: String, at: Int, text: String, refused: Bool)
 }
 
-/// What `denials` told already.
+/// What `decisions` told already.
 pub type Seen =
-  read_denials.Seen
+  read_decisions.Seen
 
 /// For the first look.
 pub fn nothing_seen() -> Seen {
   dict.new()
 }
 
-/// Refusals since the last look, for the caller's log: OpenShell forgets them.
+/// Decisions since the last look, for the caller's log: OpenShell forgets them.
 /// Empty elsewhere. After an error repeat with the same `seen`.
-pub fn denials(
+pub fn decisions(
   driver: Driver,
   seen: Seen,
-) -> Result(#(List(Denial), Seen), Refusal) {
+) -> Result(#(List(Decision), Seen), Refusal) {
   use #(told, seen) <- result.map(
-    read_denials.handle(driver, seen) |> result.map_error(driver_refusal),
+    read_decisions.handle(driver, seen) |> result.map_error(driver_refusal),
   )
   let told = {
-    use #(sandbox, denial) <- list.map(told)
-    Denial(sandbox:, at: denial.at, text: denial.text)
+    use #(sandbox, decision) <- list.map(told)
+    let domain.Decision(at:, text:, refused:) = decision
+    Decision(sandbox:, at:, text:, refused:)
   }
   #(told, seen)
 }
@@ -346,28 +348,23 @@ fn driver_refusal(error: ports.DriverError) -> Refusal {
 
 /// A host that sandboxes may reach. Built by `hosts`.
 pub type Host =
-  domain.Host
+  host_rules.Host
 
 /// The first name in the list that cannot be used, and why.
 pub type InvalidHost =
-  domain.InvalidHost
+  host_rules.InvalidHost
 
 /// Reads names of hosts with commas between them.
 pub fn hosts(text: String) -> Result(List(Host), InvalidHost) {
-  domain.hosts(text)
+  host_rules.hosts(text)
 }
 
 /// What both lists allow. `None` is the whole list of the operator.
-pub fn both(
-  one: Option(List(String)),
-  other: Option(List(String)),
-) -> Option(List(String)) {
-  domain.both(one, other)
-}
+pub const both = host_rules.both
 
 /// The same rule for a list that is kept as text, sorted as written.
 pub fn host_names(text: String) -> Result(List(String), InvalidHost) {
-  domain.hosts(text) |> result.map(list.map(_, domain.host_name))
+  host_rules.names(text)
 }
 
 /// Whether the list names this host and the operator allows it.
@@ -376,8 +373,12 @@ pub fn may_reach(
   allowed: Option(List(String)),
   host: String,
 ) -> Bool {
-  domain.may_reach(ceiling, allowed, host)
+  host_rules.may_reach(ceiling, allowed, host)
 }
+
+/// Whether the operator names exactly this host as one that may have a private
+/// address.
+pub const may_be_private = host_rules.may_be_private
 
 /// On which nodes the pods run and how they get their image.
 pub type Placement =

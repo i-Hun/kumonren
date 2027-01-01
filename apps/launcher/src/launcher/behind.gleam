@@ -4,6 +4,7 @@ import gleam/bit_array
 import gleam/bool
 import gleam/option.{None, Some}
 import gleam/result
+import gleam/string
 import launcher/connect_request
 import mug
 
@@ -26,13 +27,17 @@ pub type Failure {
   NoTunnel
 }
 
-/// Asks for a tunnel to this host, with a request of our own.
+/// Asks for a tunnel to this host, `name` or `name:port`, with a request of
+/// our own.
 pub fn greet(
   proxy: String,
   port: Int,
   host: String,
 ) -> Result(#(mug.Socket, Answer), Failure) {
-  let authority = host <> ":" <> "443"
+  let authority = case string.contains(host, ":") {
+    True -> host
+    False -> host <> ":443"
+  }
   let greeting =
     "CONNECT " <> authority <> " HTTP/1.1\r\nHost: " <> authority <> "\r\n\r\n"
   let options =

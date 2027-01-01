@@ -37,10 +37,8 @@ pub type Company {
 /// The settings of the copy of the company directory.
 pub type Scim {
   Scim(
-    /// The key of the directory, and of nothing else.
-    token: String,
-    /// One more key that is accepted while the directory changes keys.
-    other: Option(String),
+    /// Digests of the keys with which the directory comes.
+    keys: List(String),
     /// The provider whose people the directory names.
     issuer: String,
     /// The claim of an ID token that holds what the directory sends as
@@ -48,6 +46,9 @@ pub type Scim {
     claim: String,
     /// The role that a group gives, by the name of the group in lower case.
     groups: List(#(String, rights.Grant)),
+    /// The names, in lower case, of the groups whose members may work here.
+    /// Empty: everybody whom the directory holds.
+    allowed: List(String),
   )
 }
 
@@ -110,10 +111,6 @@ pub fn add(
     Some(company) -> supervisor.add(tree, people.supervised(company.settings))
     None -> tree
   }
-}
-
-pub fn provider(company: Option(Company)) -> Option(people.Provider) {
-  option.map(company, fn(company) { people.provider(company.settings) })
 }
 
 /// The local user needs no approval.

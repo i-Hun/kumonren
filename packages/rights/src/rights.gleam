@@ -7,10 +7,9 @@
 //// | `Use` | yes | yes | yes | yes |
 //// | `Write` | yes | yes | yes | no |
 //// | `Publish` | yes | yes | no | no |
-//// All else is denied. The company lead creates teams and changes their roles,
-//// but cannot see into them; its auditor only reads how it is managed.
-//// Conversation names are private. Revocation counts from the next read on.
-//// Slices use the corresponding types in `rights/domain`.
+//// All else is denied. The company lead manages teams without seeing into them,
+//// its auditor only reads how it is managed, its operator also runs it. Names of
+//// conversations are private. Revocation counts from the next read on.
 
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -48,6 +47,7 @@ pub type Role {
   Member
   Lead
   Auditor
+  Operator
 }
 
 /// What a person wants to do in a scope; each includes the ones before it.
@@ -262,15 +262,15 @@ fn names(teams: List(domain.Scope)) -> List(String) {
 }
 
 pub type Review {
-  Review(company: Bool, teams: List(String))
+  Review(company: Bool, operates: Bool, administers: Bool, teams: List(String))
 }
 
 pub fn review(store: Store, person person: String) -> Result(Review, Refusal) {
-  list_managed_handler.review(
-    route.connection(store),
-    list_managed_handler.Command(person:),
-  )
-  |> result.map(fn(review) { Review(review.company, names(review.teams)) })
+  let command = list_managed_handler.Command(person:)
+  list_managed_handler.review(route.connection(store), command)
+  |> result.map(fn(r) {
+    Review(r.company, r.operates, r.administers, names(r.teams))
+  })
   |> result.map_error(refusal)
 }
 
@@ -496,8 +496,7 @@ pub const current_roles = restore_roles.current
 /// Never grants or raises a role. Runs in the given transaction.
 pub const limit_roles_in = restore_roles.limit
 
-/// A role that the groups of a company directory give: in `team/<name>` or
-/// `company`.
+/// A role that company directory groups give in `team/<name>` or `company`.
 pub type Grant {
   Grant(scope: String, role: Role)
 }
@@ -527,8 +526,7 @@ pub fn follow_directory_in(
   |> result.map_error(refusal)
 }
 
-/// Whether a company directory may give this role: a role in a team, or the
-/// administrator or an auditor of `company`.
+/// Whether a company directory may give this role in a team or in `company`.
 pub fn can_be_given(grant: Grant) -> Bool {
   result.is_ok(held(grant))
 }
@@ -561,6 +559,7 @@ fn role_to_domain(role: Role) -> domain.Role {
     Member -> domain.Member
     Lead -> domain.Lead
     Auditor -> domain.Auditor
+    Operator -> domain.Operator
   }
 }
 
@@ -569,6 +568,7 @@ fn role(role: domain.Role) -> Role {
     domain.Member -> Member
     domain.Lead -> Lead
     domain.Auditor -> Auditor
+    domain.Operator -> Operator
   }
 }
 

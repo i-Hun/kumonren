@@ -142,6 +142,20 @@ pub fn latest_input(
   }
 }
 
+pub fn personal_opening(
+  database: pog.Connection,
+  turn_id: String,
+  author: String,
+) -> Result(Option(String), storage.Failure) {
+  use found <- result.map(
+    sql.personal_opening(database, turn_id, author)
+    |> result.map_error(storage.failure),
+  )
+  list.first(found.rows)
+  |> option.from_result
+  |> option.map(fn(row) { row.body })
+}
+
 pub fn mark_personal_chat(
   transaction: pog.Connection,
   session_id: String,

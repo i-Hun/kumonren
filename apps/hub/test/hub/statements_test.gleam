@@ -75,8 +75,9 @@ pub fn a_request_of_an_engine_costs_no_more_statements_than_before_test() -> Nil
   // The check and the claim (5), the model chosen for the turn and the session
   // (2), and seven reads for sizing: the split, the latest summary, the count of
   // replies, a previous done turn, a reservation of this reply, the events of
-  // the turn and the replies again.
-  assert cost("context", "c", [#("tools_bytes", json.int(10))]) == 14
+  // the turn and the replies again. What asks a model also reads the providers of
+  // the web UI (1): a key that was replaced must not be used again.
+  assert cost("context", "c", [#("tools_bytes", json.int(10))]) == 15
   // Eight parts of the reply are 72 of them: each part is checked again (4),
   // because a right taken away must stop the reply in the middle, and written
   // in its own transaction (5). The request is also checked when it arrives,
@@ -91,7 +92,9 @@ pub fn a_request_of_an_engine_costs_no_more_statements_than_before_test() -> Nil
   // One read more finds the backups of the purpose.
   // Without backups, one read more asks whether a chain has sent or passed over
   // the request before, which would keep it with the chain.
-  assert cost("model-calls", "model-1", shown) == 128
+  // One read asks whether the turn belongs to a conversation loop, whose own
+  // spend limit applies. And one reads the providers of the web UI.
+  assert cost("model-calls", "model-1", shown) == 130
 
   // The check and the claim, then scopes and list.
   assert cost("skills", "k", [#("action", json.string("list"))]) == 9

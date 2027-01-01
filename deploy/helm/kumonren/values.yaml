@@ -94,18 +94,21 @@
 #     video in microdollars
 #   KUMONREN_MATTERMOST_URL, KUMONREN_MATTERMOST_TOKEN   optional, both or none:
 #     the https address of the company's Mattermost and the token of its bot
-#   KUMONREN_SLACK_APP_TOKEN, KUMONREN_SLACK_BOT_TOKEN   optional, both or none,
-#     and without Mattermost: the two tokens of the Slack app
-#   KUMONREN_TELEGRAM_TOKEN   optional, without Mattermost and Slack: the token
-#     of the Telegram bot
-#   KUMONREN_DISCORD_TOKEN   optional, without the other chats: the token of
-#     the bot of a Discord application
+#     Several chats work together, one bot of each kind. For approval buttons turn
+#     on interactivity in the Slack app; the server of Mattermost has to reach the
+#     hub (for an internal address add it to AllowedUntrustedInternalConnections)
+#     and shows buttons only with KUMONREN_PUBLIC_URL
+#   KUMONREN_SLACK_APP_TOKEN, KUMONREN_SLACK_BOT_TOKEN   optional, both or none:
+#     the two tokens of the Slack app
+#   KUMONREN_TELEGRAM_TOKEN   optional: the token of the Telegram bot
+#   KUMONREN_DISCORD_TOKEN   optional: the token of the bot
+#     of a Discord application
 #   KUMONREN_TEAMS_APP_ID, KUMONREN_TEAMS_APP_PASSWORD,
-#     KUMONREN_TEAMS_TENANT_ID   optional, without the other chats, all three:
+#     KUMONREN_TEAMS_TENANT_ID   optional, all three or none:
 #     the application of the bot of Teams.
 #     Microsoft has to reach the hub at /webhooks/teams over HTTPS.
 #   KUMONREN_WHATSAPP_TOKEN, _PHONE_ID, _APP_SECRET, _VERIFY_TOKEN   optional,
-#     all four or none, without another chat; KUMONREN_WHATSAPP_TEMPLATE an
+#     all four or none; KUMONREN_WHATSAPP_TEMPLATE an
 #     approved template as name:language. Meta calls /webhooks/whatsapp
 #   KUMONREN_WEBHOOK_HOSTS, KUMONREN_WEBHOOK_SECRET   optional: the hosts
 #     at which programs may hear of their turns. They need the second, one more such
@@ -135,8 +138,9 @@
 #     person signs in once before work starts without their browser
 #   KUMONREN_SCIM_TOKEN   optional, only with hub.signIn.issuer: the key of the
 #     company directory, one more such random value. With it the hub serves SCIM
-#     at <publicUrl>/scim/v2. KUMONREN_SCIM_GROUPS and KUMONREN_SCIM_CLAIM go
-#     beside it.
+#     at <publicUrl>/scim/v2. KUMONREN_SCIM_GROUPS, KUMONREN_SCIM_CLAIM and
+#     KUMONREN_SCIM_ALLOWED_GROUPS go beside it. The last one, names with `;`
+#     between, lets only the members of these groups work here; others wait
 #   KUMONREN_SCIM_TOKEN_OTHER   optional, one more key that is only accepted, while
 #     the directory changes keys. Set it to a new value and restart the hub, give
 #     the directory that value, then move it to KUMONREN_SCIM_TOKEN, remove this
@@ -145,7 +149,8 @@
 #   SEARXNG_SECRET   only with webSearch.enabled: one more such random value
 #   KUMONREN_MCP_SECRET, KUMONREN_MCP_SESSION_KEY   only with mcp.enabled: two more
 #     such random values, the second of 64 hexadecimal digits. The first encrypts
-#     the keys of MCP servers: without it they cannot be read again
+#     the keys of MCP servers: without it they cannot be read again. Without
+#     mcp.enabled set the first alone to keep keys of model providers in the web
 #   KUMONREN_MCP_SECRET_PREVIOUS   only while the first of these is changed
 # The chart never takes a secret as a value: Helm would keep it in its history.
 secret: kumonren
@@ -154,6 +159,10 @@ secret: kumonren
 # the cluster decides. Sandboxes have their own under launcher.sandbox.
 nodeSelector: {}
 tolerations: []
+
+# A PodDisruptionBudget for each component with more than one replica: a drain of
+# nodes then takes one of its pods at a time.
+disruptionBudgets: true
 
 # Built by deploy/app.Dockerfile, deploy/migrate.Dockerfile and
 # deploy/sandbox.Dockerfile of the same commit.
@@ -189,8 +198,10 @@ images:
 # Migration 0110: stop unfenced hubs before migration, including before the
 # pre-upgrade Job. Never roll back to them after election (docs/guide/operator.md#upgrade).
 #
-# Migration 0118: the hub Deployment uses Recreate. Expect downtime. Stop all
-# old hubs sharing this database outside the Deployment before upgrading.
+# With several hubs an upgrade replaces them one by one, so the hubs of the last
+# release go on for a while with the tables of the new one.
+#
+# Migration 0118: stop all old hubs sharing this database before upgrading.
 # Do not roll back to old hubs with live executor continuations. See
 # docs/guide/operator.md#upgrade.
 #
@@ -204,7 +215,7 @@ migrate:
   # hubs. The migrations before a failed one stay applied.
   # initContainer: in the pod of the hub, before it, for a namespace where the
   # installer may not create Jobs. Several hubs take turns and one applies them.
-  # If migration fails, the old hubs have already stopped. See hub.replicas.
+  # If a migration fails, several old hubs go on; one alone has already stopped.
   mode: job
   resources:
     requests: {cpu: 50m, memory: 64Mi}
@@ -221,6 +232,12 @@ modelGateway:
   # A Secret whose every entry becomes a variable of LiteLLM: the keys of the
   # providers, under the names of the list.
   providerKeys: ""
+  # For a provider that signs in with a role of a cloud account: a ServiceAccount
+  # of the release namespace that the account trusts (IRSA or Pod Identity of AWS,
+  # Workload Identity of Google and Azure). Azure also wants the label
+  # azure.workload.identity/use: "true" on the pod.
+  serviceAccount: ""
+  podLabels: {}
   replicas: 1
   resources:
     gateway:
@@ -231,11 +248,17 @@ modelGateway:
       limits: {memory: 2Gi}
 
 hub:
-  # Use Helm --wait with one hub only. Standbys run but are not ready.
-  # For several pods see docs/guide/install.md#in-kubernetes. Expect upgrade downtime.
+  # Every hub serves requests. One of them, elected in PostgreSQL, also does the
+  # background work, and another takes over when it is gone. With one hub an
+  # upgrade has downtime, with several it has none. See deploy/helm/replicated.yaml.
   replicas: 1
-  # Request connections, from 1 to 200. Also allow for the direct election,
-  # queue, notifications, probes, commands and migrations in max_connections.
+  # With several hubs: how long a stopping one waits for its open requests, up to
+  # 3600. A model request may take KUMONREN_MODEL_TIMEOUT_SECONDS; one that is cut
+  # off is paid twice and sent again only after that time.
+  drainSeconds: 630
+  # Request connections of each hub, from 1 to 200. In max_connections allow for
+  # those of all hubs, twice during an upgrade, and 11 more a hub for the election,
+  # the queue, notifications, probes, commands and migrations.
   databaseConnections: 20
   # The commands of the hub for people of a company, in its pod:
   #   /app/entrypoint.sh run people              everybody who signed in or waits
@@ -404,6 +427,14 @@ webSearch:
 
 # The proxy of the sandboxes. It runs with launcher.enabled.
 egress:
+  # The private addresses of the `private:` hosts of launcher.hosts, such as
+  # ["10.20.0.5/32"], within 10.0.0.0/8, 172.16.0.0/12 or 192.168.0.0/16. Those
+  # hosts then get a proxy of their own, the pod <release>-egress-private. Each
+  # of them may reach all of the ranges, so keep them small.
+  privateRanges: []
+  # Any of them serves any sandbox. A change of what their list holds stops all of
+  # that proxy first, so that none keeps an old list.
+  replicas: 1
   resources:
     requests: {cpu: 50m, memory: 64Mi}
     limits: {memory: 256Mi}
@@ -445,10 +476,19 @@ metrics:
 # pod <release>-egress.
 launcher:
   enabled: false
-  # The most that any sandbox may reach, over HTTPS and only at public addresses,
-  # such as [pypi.org, files.pythonhosted.org]. No wildcards. Administrators
-  # narrow it for teams on the pages of teams. What was refused is in the log of
-  # the launcher, or of egress for a private address, and in the action log.
+  # One launcher works, the others wait and take over in about 15 seconds when it
+  # is gone, at once in an upgrade. Several need the rights to a Lease and to the
+  # labels of pods, which the Role then gives. A command that ran on a lost
+  # launcher has an unknown outcome, and the model is told so.
+  replicas: 1
+  # With several launchers: how long a stopping one waits for its commands.
+  drainSeconds: 630
+  # The most that any sandbox may reach, such as [pypi.org,
+  # "*.pythonhosted.org", "git.example.com:8443", "private:wiki.example.com"].
+  # Port 443 unless one is named; `*.` is one label; `private:` also needs its
+  # address in egress.privateRanges. Administrators narrow the list for teams
+  # on the pages of teams. What was refused is in the log of the launcher, or of
+  # egress for a private address, and in the action log.
   hosts: []
   resources:
     requests: {cpu: 50m, memory: 128Mi}
@@ -472,5 +512,10 @@ launcher:
     tolerations: []
     imagePullSecrets: []
     imagePullPolicy: IfNotPresent
+    # A RuntimeClass of the cluster, such as one for gVisor or Kata. The admission
+    # policy allows only this one. Empty: the default runtime. A sandbox that runs
+    # keeps its runtime until it stops. If the class schedules, list its node
+    # selector and tolerations in the two settings above as well.
+    runtimeClassName: ""
     # Empty: the default class of the cluster.
     storageClass: ""

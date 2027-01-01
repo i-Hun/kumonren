@@ -14,6 +14,7 @@ approvals = { path = "../../packages/approvals" }
 argv = ">= 1.1.0 and < 2.0.0"
 audit = { path = "../../packages/audit" }
 egress = { path = "../../packages/egress" }
+exception = ">= 2.1.1 and < 3.0.0"
 envoy = ">= 1.2.0 and < 2.0.0"
 delegation = { path = "../../packages/delegation" }
 erasure = { path = "../../packages/erasure" }
@@ -44,11 +45,14 @@ objects = { path = "../../packages/objects" }
 mattermost = { path = "../../packages/mattermost" }
 mist = ">= 6.0.3 and < 7.0.0"
 people = { path = "../../packages/people" }
+# Patched, see vendor/pgo/README.md.
+pgo = { path = "../../vendor/pgo" }
 rights = { path = "../../packages/rights" }
 pog = ">= 4.1.0 and < 5.0.0"
 questions = { path = "../../packages/questions" }
 registry = { path = "../../packages/registry" }
 offers = { path = "../../packages/offers" }
+sandbox = { path = "../../packages/sandbox" }
 secret_store = { path = "../../packages/secret_store" }
 sessions = { path = "../../packages/sessions" }
 simplifile = ">= 2.7.0 and < 3.0.0"
@@ -64,7 +68,6 @@ wiki = { path = "../../packages/wiki" }
 
 [dev_dependencies]
 gleeunit = ">= 1.11.0 and < 2.0.0"
-exception = ">= 2.1.1 and < 3.0.0"
 mug = ">= 3.1.0 and < 4.0.0"
 shellout = ">= 1.8.0 and < 2.0.0"
 squirrel = ">= 4.7.0 and < 5.0.0"

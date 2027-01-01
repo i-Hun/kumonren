@@ -11,6 +11,7 @@ import gleam/option.{type Option, None}
 import gleam/result
 import gleam/string
 import gleam/uri
+import mattermost/parts
 import mattermost/rest.{type Failure}
 import mattermost/slack/text
 
@@ -40,6 +41,7 @@ fn post_message(
   channel: String,
   thread: String,
   message: String,
+  buttons: List(#(String, String)),
 ) -> Result(Nil, Failure) {
   object(hosts, token, "chat.postMessage", thread, [
     #("channel", json.string(channel)),
@@ -47,8 +49,36 @@ fn post_message(
     // Slack would fetch the addresses in the text to show what is there.
     #("unfurl_links", json.bool(False)),
     #("unfurl_media", json.bool(False)),
+    ..actions(buttons)
   ])
   |> answered(decode.success(Nil))
+}
+
+/// Buttons below the text, each a label and what a press sends.
+fn actions(buttons: List(#(String, String))) -> List(#(String, json.Json)) {
+  use <- bool.guard(buttons == [], [])
+  let elements =
+    list.index_map(buttons, fn(button, index) {
+      json.object([
+        #("type", json.string("button")),
+        #("action_id", json.string("button-" <> int.to_string(index))),
+        #(
+          "text",
+          json.object([
+            #("type", json.string("plain_text")),
+            #("text", json.string(button.0)),
+          ]),
+        ),
+        #("value", json.string(button.1)),
+      ])
+    })
+  let block =
+    json.object([
+      #("type", json.string("actions")),
+      #("elements", json.preprocessed_array(elements)),
+    ])
+  let below = json.object([#("blocks", json.preprocessed_array([block]))])
+  [#("attachments", json.preprocessed_array([below]))]
 }
 
 /// The content of a file; `None` if the bot cannot have it.
@@ -75,20 +105,27 @@ pub fn file(
 }
 
 /// Posts a text, or the uploaded files with the text beside them, in the
-/// channel or the thread that `channel_id` names, `<channel>:<thread>`.
+/// channel or the thread that `channel_id` names, `<channel>:<thread>`. The last
+/// message of a text has the buttons.
 pub fn send(
   hosts: Hosts,
   token: String,
   channel_id: String,
   message: String,
   files: List(String),
+  buttons: List(#(String, String)),
 ) -> Result(Nil, Failure) {
   let #(channel, thread) =
     string.split_once(channel_id, ":") |> result.unwrap(#(channel_id, ""))
   case files {
     [] ->
-      text.parts(message)
-      |> list.try_each(post_message(hosts, token, channel, thread, _))
+      parts.with_buttons(text.parts(message), buttons)
+      |> list.index_map(fn(one, index) { #(index, one) })
+      |> list.try_each(fn(next) {
+        let #(index, one) = next
+        post_message(hosts, token, channel, thread, one.0, one.1)
+        |> rest.of_request(index)
+      })
     _ -> share(hosts, token, channel, thread, files, message)
   }
 }

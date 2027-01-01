@@ -27,6 +27,7 @@ pub fn read(send: Send, turn: Turn) -> Result(List(TurnEntry), PortError) {
 /// the model's saved answer.
 pub type Replay {
   Opening(agent_loop.TurnConfig)
+  WorktreeOpening(agent_loop.TurnConfig)
   Completion(number: Int, max_output_tokens: Int, finish: agent_loop.Finish)
   Reports(List(agent_loop.ToolReport))
   Record
@@ -73,7 +74,11 @@ pub fn record(
 
 fn replay_json(turn: Turn, replay: Replay) -> Json {
   case replay {
-    Opening(config) -> {
+    Opening(config) | WorktreeOpening(config) -> {
+      let worktree = case replay {
+        WorktreeOpening(_) -> [#("worktree", json.bool(True))]
+        Opening(_) | Completion(..) | Reports(_) | Record -> []
+      }
       let profile = case turn.reports {
         [] -> "personal"
         [_, ..] -> "compare_reports"
@@ -90,7 +95,7 @@ fn replay_json(turn: Turn, replay: Replay) -> Json {
         #("context_window", json.int(config.context_window)),
         #("max_output_tokens", json.int(config.max_output_tokens)),
         #("tools", json.array(config.tools, tool_json)),
-        ..discovery
+        ..list.append(discovery, worktree)
       ])
     }
     Completion(number, max_output_tokens, finish) ->

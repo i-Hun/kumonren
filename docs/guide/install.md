@@ -6,7 +6,7 @@ Install from your checkout. CI runs the `run=` blocks with [guide.py](../../scri
 git clone https://github.com/i-Hun/kumonren && cd kumonren
 ```
 
-A first install answers from a stand-in model. To use a real one, see [Models](operator.md#models).
+A first install answers from a stand-in model. To use a real one, see [Models](operator.md#models) and [media](media-models.md).
 
 ## On one computer
 
@@ -43,7 +43,7 @@ Use a fresh checkout with no `deploy/compose/.env`, unused volumes and free port
 docker compose exec postgres-standby sh /ha/synchronous.sh
 ```
 
-Keep `.env` with the volumes. `hub` now forwards HTTP and gateway TLS to the elected member. Use `hub-a` instead of `hub` for operator commands. Do not combine this layout with single-hub backup scripts or other overlays. Both members need the same keys. A lost election session stops the serving hub; the other can take over without an operator.
+Keep `.env` with the volumes. `hub` now forwards HTTP and gateway TLS to both members. Use `hub-a` instead of `hub` for operator commands. Do not combine this layout with single-hub backup scripts or other overlays. Both members need the same keys. A lost election session stops that hub; the other takes over without an operator.
 
 PostgreSQL waits for replay on `postgres-standby`. Losing it blocks commits: restore replication, never turn off the wait. To replace a failed primary, with the standby healthy, Docker available and both volumes accessible, stop other Compose operations and run `sh ha-failover.sh` (needs jq). It stops traffic, fences and retires the old data directory, promotes the standby, swaps volume roles in `.env` and rebuilds the follower before restarting service. Allow disk space for the retired copy. If interrupted, keep traffic stopped and inspect both volumes before continuing. Never boot a retired primary. This protects neither the host nor shared storage. See [backup and restore](../BACKUP.md) for recovery beyond a standby.
 
@@ -143,7 +143,7 @@ mcp:
 EOF
 ```
 
-Install the [admission policy](../../deploy/dev.example.yaml) of the sandboxes first, then the chart, then check the policy:
+Install the [admission policy](../../deploy/dev.example.yaml) of the sandboxes first, then the chart, then check the policy. For gVisor or Kata set `launcher.sandbox.runtimeClassName`:
 
 ```sh run=kubernetes
 helm template kumonren deploy/admission --namespace "$NAMESPACE" \
@@ -160,7 +160,7 @@ helm upgrade --install kumonren deploy/helm/kumonren --namespace "$NAMESPACE" -f
 deploy/admission/check.sh "$(kubectl config current-context)" "$NAMESPACE" kumonren
 ```
 
-With `hub.replicas` above one, omit Helm `--wait` and `--atomic` on install, upgrade or rollback. Only the leader listens, so Helm and Deployment rollout status cannot wait for all replicas. Verify successful migrations, one Ready leader as the Service's only ready endpoint, and running, unready standbys. Forward to `pod/LEADER_NAME`; the Service can pick a standby.
+For upgrades without downtime use [several replicas](replicas.md).
 
 In a second terminal:
 

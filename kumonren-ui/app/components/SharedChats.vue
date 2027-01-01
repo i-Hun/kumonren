@@ -13,11 +13,15 @@ const found = ref<{
   channels: {
     id: string
     name: string
+    chat: string
     private: boolean
     allowed: boolean
     team: string | null
+    files: boolean
+    approval: boolean
   }[]
 }>()
+const several = computed(() => new Set(found.value?.channels.map(({ chat }) => chat)).size > 1)
 const teams = ref<string[]>([])
 const problem = shallowRef<Failure>()
 const busy = ref(false)
@@ -57,12 +61,17 @@ async function change(send: () => Promise<Outcome<unknown>>) {
 const enable = (enabled: boolean) =>
   change(() => outcome(api.PUT('/api/v1/shared-chats', { body: { enabled } })))
 
-const put = (channel: string, allowed: boolean, team: string | null) =>
+const put = (
+  channel: string,
+  allowed: boolean,
+  team: string | null,
+  settings?: { files?: boolean; approval?: boolean },
+) =>
   change(() =>
     outcome(
       api.PUT('/api/v1/shared-chats/channels/{channel}', {
         params: { path: { channel } },
-        body: { allowed, team },
+        body: { allowed, team, ...settings },
       }),
     ),
   )
@@ -114,7 +123,7 @@ useWhenSignedIn(load)
           class="min-w-48 wrap-anywhere"
           :model-value="channel.allowed"
           :disabled="fixed"
-          :label="channel.name"
+          :label="several ? `${channel.name} (${channel.chat})` : channel.name"
           :description="
             channel.private
               ? telegram
@@ -136,6 +145,20 @@ useWhenSignedIn(load)
           "
           class="min-w-40"
           @update:model-value="put(channel.id, true, $event === noTeam ? null : String($event))"
+        />
+        <UCheckbox
+          v-if="channel.allowed"
+          :model-value="channel.files"
+          :disabled="fixed"
+          :label="t('admin.sharedFiles')"
+          @update:model-value="put(channel.id, true, channel.team, { files: $event === true })"
+        />
+        <UCheckbox
+          v-if="channel.allowed"
+          :model-value="channel.approval"
+          :disabled="fixed"
+          :label="t('admin.sharedApproval')"
+          @update:model-value="put(channel.id, true, channel.team, { approval: $event === true })"
         />
       </li>
     </ul>

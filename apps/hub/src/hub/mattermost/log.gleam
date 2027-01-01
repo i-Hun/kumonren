@@ -12,6 +12,8 @@ pub type Postponed {
   NoAnswer
   /// It waits for something that is not a failure, so the log says nothing.
   Waiting
+  /// Another hub has the message, so there is nothing to record.
+  Elsewhere
 }
 
 /// Logs a failure. The caller tries again at a later pass.

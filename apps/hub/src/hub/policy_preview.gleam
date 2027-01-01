@@ -15,8 +15,10 @@ import gleam/string
 import hub/access
 import hub/autonomy.{type Autonomy}
 import hub/context.{type Context}
+import hub/person_calls.{type Governed}
 import hub/policy_decision.{
-  type Decision, type Example, type Presence, Away, Decision, Here, Out, Unread,
+  type Decision, type Example, type Policy, type Presence, Away, Decision, Here,
+  Out, Policy, Unread,
 }
 import hub/policy_examples.{type Gap, NoToolServers}
 import hub/team_roles
@@ -160,9 +162,9 @@ pub fn run(
       || { presence(id) == Here && dict.has_key(known, id) }
     }),
   )
-  let now = policy_decision.Policy(context.autonomy, rules, store)
+  let now = Policy(context.autonomy, rules, store)
   let then =
-    policy_decision.Policy(
+    Policy(
       level,
       new_rules,
       option.map(store, mcp_preview.drafted(_, draft.servers)),
@@ -187,7 +189,8 @@ pub fn run(
       }
     }),
   )
-  let decide = fn(policy, governed, example) {
+  let decide = fn(side: #(Governed, Policy), example) {
+    let #(governed, policy) = side
     policy_decision.decide(context, policy, governed, presence, example)
     |> result.map_error(Undecided)
   }
@@ -199,7 +202,7 @@ pub fn run(
   let settings = fn(example, conversation) {
     use before <- result.try(governed(now, example, conversation))
     use after <- result.map(case level == context.autonomy {
-      True -> Ok(before)
+      True -> Ok(#(before.0, Policy(..then, autonomy: { before.1 }.autonomy)))
       False -> governed(then, example, conversation)
     })
     #(before, after)
@@ -225,10 +228,10 @@ pub fn run(
         dict.get(conversations, conversation)
         |> result.replace_error(Undecided(Unread)),
       )
-      use before <- result.try(decide(now, mine, example))
+      use before <- result.try(decide(mine, example))
       use after <- result.map(case added && !managed {
         True -> Ok(before)
-        False -> decide(then, drafted, example)
+        False -> decide(drafted, example)
       })
       row(example, before, after, shown)
     })
@@ -238,8 +241,8 @@ pub fn run(
   use named <- result.map(
     list.try_map(found.named, fn(example) {
       use #(mine, drafted) <- result.try(settings(example, None))
-      use before <- result.try(decide(now, mine, example))
-      use after <- result.map(decide(then, drafted, example))
+      use before <- result.try(decide(mine, example))
+      use after <- result.map(decide(drafted, example))
       row(example, before, after, True)
     }),
   )

@@ -28,6 +28,7 @@ import hub/openai_taken.{type Taken, Taken}
 import hub/openai_watch as watch
 import hub/openai_wire.{Completion} as wire
 import hub/session_api
+import hub/web_providers
 import mist
 import session_activity
 import sessions
@@ -47,7 +48,11 @@ pub fn serve(
   otherwise: fn(Request(mist.Connection)) -> Response(mist.ResponseData),
 ) -> Response(mist.ResponseData) {
   case request.path_segments(request) {
-    ["v1", ..path] -> handle(request, context, path)
+    ["v1", ..path] ->
+      case web_providers.added(context) {
+        Ok(context) -> handle(request, context, path)
+        Error(_) -> refused(503, "try_again", "the models are not read now")
+      }
     _ -> otherwise(request)
   }
 }

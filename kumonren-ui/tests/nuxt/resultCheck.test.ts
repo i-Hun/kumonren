@@ -176,7 +176,7 @@ describe('who checks the result of a new card', () => {
     for (const by of ['nobody', 'automatic', 'agent'])
       expect(radio(by).attributes('disabled')).toBeDefined()
     expect(radio('person').attributes('disabled')).toBeUndefined()
-    expect(form().text()).toContain('this installation has a person accept every result')
+    expect(form().text()).toContain('a person accepts every result here')
     expect(form().text()).toContain('only on the board of a team')
     expect(form().text()).toContain('needs full autonomy')
     // The result of a personal card is accepted without evidence.

@@ -15,9 +15,9 @@ import hub/answer
 import hub/answer_note
 import hub/card_model
 import hub/context.{type Context}
-import hub/guard
 import hub/task_evidence as evidence
 import hub/team_board/attempt_end
+import hub/team_board/card_limit
 import hub/team_board/cycles
 import hub/team_board/part_run
 import hub/team_board/personal
@@ -25,6 +25,7 @@ import hub/team_board/review
 import hub/team_board/review_notice
 import hub/team_board/shared.{type Board, type Problem, Agent, Person}
 import hub/team_board/stuck_cards
+import hub/web_providers
 import sessions
 import task_assignments
 import task_goals
@@ -215,14 +216,16 @@ pub fn finish(
   let text = clip(text, result_limit)
   let board_id = shared.id(board)
   let task_id = task.task_id
-  let missing =
-    required
-    && {
-      task.acceptance != task_assignments.needs_review
-      || string.contains(text, "\u{0000}")
-      || !evidence.present(text)
-    }
   attempt_end.end_attempt(board, task, attempt, fn(claim_no) {
+    use board <- card_limit.held(board)
+    use task <- result.try(card_limit.ending(board, task))
+    let missing =
+      required
+      && {
+        task.acceptance != task_assignments.needs_review
+        || string.contains(text, "\u{0000}")
+        || !evidence.present(text)
+      }
     case missing {
       True ->
         tasks.block(
@@ -317,8 +320,8 @@ pub fn start(
     actor.initialised(tick) |> Ok
   })
   |> actor.on_message(fn(tick, _) {
-    guard.run("tasks not settled", fn() { pass(context) })
-    guard.run("splits not settled", fn() { settle_splits(context) })
+    web_providers.pass(context, "tasks not settled", pass)
+    web_providers.pass(context, "splits not settled", settle_splits)
     process.send_after(tick, period_ms, Nil)
     actor.continue(tick)
   })

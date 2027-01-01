@@ -26,7 +26,15 @@ pub type News {
     written_ms: Int,
   )
   Edited(post_id: String, message: String)
-  Shared(group.Chat, Option(group.Message))
+  /// A person pressed a button of the bot. `message` is what it sends.
+  Pressed(
+    press: String,
+    post_id: String,
+    channel_id: String,
+    user_id: String,
+    message: String,
+  )
+  Shared(group.Chat, Option(group.Message), List(File))
   SharedEdit(group.Chat, group.Message)
   Left(room: String)
   Nothing
@@ -51,6 +59,7 @@ fn update() -> Decoder(Update) {
       under("edited_message", shared_edit()),
       under("edited_message", edited()),
       under("my_chat_member", membership()),
+      under("callback_query", pressed()),
       decode.success(Nothing),
     ]),
   )
@@ -67,7 +76,8 @@ fn shared() -> Decoder(News) {
   use message <- decode.then(
     decode.one_of(decode.map(group.message(chat), Some), [decode.success(None)]),
   )
-  decode.success(Shared(chat, message))
+  use files <- decode.then(decode.one_of(files(), [decode.success([])]))
+  decode.success(Shared(chat, message, files))
 }
 
 fn shared_edit() -> Decoder(News) {
@@ -81,7 +91,7 @@ fn membership() -> Decoder(News) {
   use status <- decode.subfield(["new_chat_member", "status"], decode.string)
   decode.success(case status {
     "left" | "kicked" -> Left(chat.id)
-    _ -> Shared(chat, None)
+    _ -> Shared(chat, None, [])
   })
 }
 
@@ -160,6 +170,27 @@ fn edited() -> Decoder(News) {
       decode.success(Edited(post_id:, message:))
     _ -> decode.success(Nothing)
   }
+}
+
+/// The bot shows buttons only in a private chat.
+fn pressed() -> Decoder(News) {
+  use press <- decode.field("id", decode.string)
+  use user <- decode.subfield(["from", "id"], decode.int)
+  use kind <- decode.subfield(["message", "chat", "type"], decode.string)
+  use chat <- decode.subfield(["message", "chat", "id"], decode.int)
+  use message <- decode.field("data", decode.string)
+  let chat = int.to_string(chat)
+  decode.success(case kind {
+    "private" ->
+      Pressed(
+        press:,
+        post_id: chat <> "-press-" <> press,
+        channel_id: chat,
+        user_id: int.to_string(user),
+        message: storable(message),
+      )
+    _ -> Nothing
+  })
 }
 
 /// Something that a person sends and that is neither text nor a file.

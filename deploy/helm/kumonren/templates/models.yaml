@@ -15,6 +15,8 @@ data:
     {{- .Files.Get "files/model-gateway.yaml" | nindent 4 }}
   litellm.yaml: |
     {{- .Files.Get "files/litellm.yaml" | nindent 4 }}
+  own_keys.py: |
+    {{- .Files.Get "files/own_keys.py" | nindent 4 }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -32,11 +34,17 @@ spec:
     metadata:
       labels:
         {{- include "kumonren.models" . | nindent 8 }}
+        {{- with .Values.modelGateway.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
       annotations:
         # Both read their files only at the start. After a change of the list of
         # models or of the keys restart the deployment.
-        kumonren.dev/config: {{ print (.Files.Get "files/model-gateway.yaml") (.Files.Get "files/litellm.yaml") | sha256sum }}
+        kumonren.dev/config: {{ print (.Files.Get "files/model-gateway.yaml") (.Files.Get "files/litellm.yaml") (.Files.Get "files/own_keys.py") | sha256sum }}
     spec:
+      {{- with .Values.modelGateway.serviceAccount }}
+      serviceAccountName: {{ . | quote }}
+      {{- end }}
       automountServiceAccountToken: false
       {{- include "kumonren.pod" . | nindent 6 }}
       containers:
@@ -107,7 +115,9 @@ spec:
             sources:
               - configMap:
                   name: {{ .Release.Name }}-models
-                  items: [{key: litellm.yaml, path: litellm.yaml}]
+                  items:
+                    - {key: litellm.yaml, path: litellm.yaml}
+                    - {key: own_keys.py, path: own_keys.py}
               - configMap:
                   name: {{ required "modelGateway.modelList" .Values.modelGateway.modelList | quote }}
                   items: [{key: model-list.yaml, path: model-list.yaml}]

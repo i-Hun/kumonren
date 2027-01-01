@@ -1,10 +1,17 @@
 import ffi
 import ffi/aes
+import ffi/application
 import ffi/ed25519
 import ffi/memory
+import ffi/oidc_options
+import ffi/tls_peer
 import gleam/bit_array
+import gleam/dynamic
+import gleam/erlang/atom
 import gleam/erlang/process
+import gleam/int
 import gleam/list
+import gleam/result
 import gleeunit
 
 pub fn main() -> Nil {
@@ -99,6 +106,7 @@ pub fn no_provider_is_a_typed_failure_test() -> Nil {
       "client",
       "secret",
       "https://hub.example/auth/callback",
+      "https://127.0.0.1:1",
       1000,
       fn(code) { "refused " <> code },
       fn(detail) { "untrusted " <> detail },
@@ -166,4 +174,57 @@ pub fn garbage_is_given_back_test() -> Nil {
   let assert Ok(#(before, after)) = process.receive(answers, within: 5000)
   assert before > 100_000
   assert after < 10_000
+}
+
+pub fn a_connect_that_gets_no_answer_is_not_a_connection_test() -> Nil {
+  let assert Ok(Nil) = application.start(["ssl"])
+  // Nobody accepts, so the queue of the port is soon full and drops the rest.
+  let assert Ok(server) =
+    tls_peer.listen(0, [#(atom.create("backlog"), dynamic.int(0))])
+  let assert Ok(#(_, port)) = tls_peer.sockname(server)
+  let post = fn() {
+    ffi.http_post(
+      url: "http://127.0.0.1:" <> int.to_string(port) <> "/",
+      headers: [],
+      content_type: "application/json",
+      body: <<>>,
+      timeout_ms: 1500,
+    )
+  }
+  let _ = post()
+  let _ = post()
+  assert post() == Error(ffi.HttpUnreachable)
+}
+
+/// The settings of a provider name where its keys and tokens are.
+pub fn an_issuer_with_https_may_not_name_an_address_without_test() -> Nil {
+  let assert Ok(_) = application.start(["inets"])
+  let send = fn(issuer, address) {
+    let target = dynamic.array([dynamic.string(address), dynamic.list([])])
+    let get = atom.create("get")
+    oidc_options.request(
+      get,
+      target,
+      [],
+      dynamic.list([]),
+      oidc_options.transport(issuer),
+    )
+  }
+  let refused = Error(atom.to_dynamic(atom.create("insecure_endpoint")))
+  assert send("https://idp.example.com", "http://127.0.0.1:1/keys") == refused
+  assert send("HTTPS://idp.example.com", "http://127.0.0.1:1/token") == refused
+  // Nobody answers there, which only a request that was sent can find out.
+  let unanswered = send("http://idp.example.com", "http://127.0.0.1:1/keys")
+  assert unanswered != refused && result.is_error(unanswered)
+}
+
+pub fn an_https_issuer_sends_no_browser_to_an_address_without_test() -> Nil {
+  let to = fn(issuer, address) {
+    oidc_options.browser_address(issuer, <<address:utf8>>, fn(why) { why })
+  }
+  let secure = "https://idp.example.com/authorize"
+  let plain = "http://idp.example.com/authorize"
+  assert to("https://idp.example.com", secure) == Ok(secure)
+  assert to("https://idp.example.com", plain) == Error("insecure_endpoint")
+  assert to("http://idp.example.com", plain) == Ok(plain)
 }

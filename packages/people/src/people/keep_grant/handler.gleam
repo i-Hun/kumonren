@@ -28,12 +28,17 @@ pub type Refusal {
   Store(ports.StoreError)
 }
 
+/// A fresh answer from the provider, before the grant is written.
+pub type Prepared {
+  Prepared(person_id: String, sealed: BitArray)
+}
+
 /// The attempt is spent before the code is, as at sign-in.
-pub fn handle(
+pub fn prepare(
   store: database.Scope,
   provider: ports.Provider,
   command: Command,
-) -> Result(Nil, Refusal) {
+) -> Result(Prepared, Refusal) {
   let Command(person_id:, attempt:, state:, code:) = command
   use <- bool.guard(
     !secret.same(state, attempt.state(attempt)),
@@ -65,10 +70,13 @@ pub fn handle(
     confirmed.refresh_token,
     Provider(ports.Untrusted("no refresh token")),
   ))
-  use sealed <- result.try(
-    vault.seal(provider.vault, person_id, token)
-    |> result.replace_error(Store(ports.StoreDefect("not sealed"))),
-  )
+  vault.seal(provider.vault, person_id, token)
+  |> result.map(Prepared(person_id, _))
+  |> result.replace_error(Store(ports.StoreDefect("not sealed")))
+}
+
+pub fn keep(store: database.Scope, prepared: Prepared) -> Result(Nil, Refusal) {
+  let Prepared(person_id:, sealed:) = prepared
   use given <- result.try(
     grant_store.give(store, person_id, sealed) |> result.map_error(Store),
   )

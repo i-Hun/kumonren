@@ -25,7 +25,7 @@ packages = [
   { name = "decimal", version = "3.2.1", build_tools = ["mix"], requirements = [], otp_app = "decimal", source = "hex", outer_checksum = "D965B1477E3265351FA10F545C318B057254873BEE9B86B26E9ED5C474483C75" },
   { name = "delegation", version = "0.1.0", build_tools = ["gleam"], requirements = ["gleam_crypto", "gleam_stdlib", "pog", "storage"], source = "local", path = "../../packages/delegation" },
   { name = "directories", version = "1.2.0", build_tools = ["gleam"], requirements = ["envoy", "gleam_stdlib", "platform", "simplifile"], otp_app = "directories", source = "hex", outer_checksum = "D13090CFCDF6759B87217E8DDD73A75903A700148A82C1D33799F333E249BF9E" },
-  { name = "directory", version = "0.1.0", build_tools = ["gleam"], requirements = ["gleam_crypto", "gleam_stdlib", "pog", "storage"], source = "local", path = "../../packages/directory" },
+  { name = "directory", version = "0.1.0", build_tools = ["gleam"], requirements = ["gleam_crypto", "gleam_stdlib", "gleam_time", "pog", "storage"], source = "local", path = "../../packages/directory" },
   { name = "ecto", version = "3.15.0", build_tools = ["mix"], requirements = ["decimal", "jason", "telemetry"], otp_app = "ecto", source = "hex", outer_checksum = "96B5880C69C37E842E0F7AB2DFDC971C60B80A499DA8A7B335BD00D09CF74BB9" },
   { name = "ecto_sql", version = "3.15.0", build_tools = ["mix"], requirements = ["db_connection", "decimal", "ecto", "myxql", "postgrex", "tds", "telemetry"], otp_app = "ecto_sql", source = "hex", outer_checksum = "8F9A72453DF35A68A94B1DBC3666DA392197ACCD5C9008F5E3DCB2B15707098D" },
   { name = "egress", version = "0.1.0", build_tools = ["gleam"], requirements = ["gleam_stdlib", "gleam_time", "pog", "sandbox", "storage"], source = "local", path = "../../packages/egress" },
@@ -84,7 +84,7 @@ packages = [
   { name = "opentelemetry_api", version = "1.5.1", build_tools = ["rebar3", "mix"], requirements = [], otp_app = "opentelemetry_api", source = "hex", outer_checksum = "C9C5777BB00998927A5D8FAFAE7CD7825439B86880A5D1B8716E686BBC0F9043" },
   { name = "people", version = "0.1.0", build_tools = ["gleam"], requirements = ["audit", "ffi", "gleam_crypto", "gleam_erlang", "gleam_otp", "gleam_stdlib", "gleam_time", "pog", "storage"], source = "local", path = "../../packages/people" },
   { name = "pg_types", version = "0.6.0", build_tools = ["rebar3"], requirements = [], otp_app = "pg_types", source = "hex", outer_checksum = "9949A4849DD13408FA249AB7B745E0D2DFDB9532AEE2B9722326E33CD082A778" },
-  { name = "pgo", version = "0.20.0", build_tools = ["rebar3"], requirements = ["backoff", "opentelemetry_api", "pg_types"], otp_app = "pgo", source = "hex", outer_checksum = "2F11E6649CEB38E569EF56B16BE1D04874AE5B11A02867080A2817CE423C683B" },
+  { name = "pgo", version = "0.20.0", build_tools = ["gleam"], requirements = ["backoff", "opentelemetry_api", "pg_types"], source = "local", path = "../../vendor/pgo" },
   { name = "platform", version = "1.0.0", build_tools = ["gleam"], requirements = [], otp_app = "platform", source = "hex", outer_checksum = "8339420A95AD89AAC0F82F4C3DB8DD401041742D6C3F46132A8739F6AEB75391" },
   { name = "pog", version = "4.1.0", build_tools = ["gleam"], requirements = ["exception", "gleam_erlang", "gleam_otp", "gleam_stdlib", "gleam_time", "pgo"], otp_app = "pog", source = "hex", outer_checksum = "E4AFBA39A5FAA2E77291836C9683ADE882E65A06AB28CA7D61AE7A3AD61EBBD5" },
   { name = "postgrex", version = "0.23.1", build_tools = ["mix"], requirements = ["db_connection", "decimal", "jason", "table"], otp_app = "postgrex", source = "hex", outer_checksum = "D5ADCB6F280774565537E958CBC8175686CE73E75C19446F2A90D55A035B232E" },
@@ -164,10 +164,12 @@ mug = { version = ">= 3.1.0 and < 4.0.0" }
 objects = { path = "../../packages/objects" }
 offers = { path = "../../packages/offers" }
 people = { path = "../../packages/people" }
+pgo = { path = "../../vendor/pgo" }
 pog = { version = ">= 4.1.0 and < 5.0.0" }
 questions = { path = "../../packages/questions" }
 registry = { path = "../../packages/registry" }
 rights = { path = "../../packages/rights" }
+sandbox = { path = "../../packages/sandbox" }
 secret_store = { path = "../../packages/secret_store" }
 sessions = { path = "../../packages/sessions" }
 shellout = { version = ">= 1.8.0 and < 2.0.0" }

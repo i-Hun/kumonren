@@ -29,13 +29,13 @@ Link a project to publish, confirm or revoke facts. Facts must match the entire 
 
 ## Approvals
 
-In **Autonomy**, **Limited** asks before sending messages on your behalf or making irreversible changes. **Full** (default) asks only about critical actions, such as file deletion, website sign-in or commands on your computer. **Yolo** does not ask by default. The [company limit](operator.md#autonomy) and named approvers still apply. Personal settings do not affect team agents.
+In **Autonomy**, **Limited** asks before sending messages on your behalf or making irreversible changes. **Full** (default) asks only about critical actions, such as file deletion, website sign-in or commands on your computer. **Yolo** does not ask by default. [All limits](agent-limits.md) and named approvers still apply. Personal settings do not affect team agents.
 
 The card shows exactly what would be done: **Approve** it once or **Deny** it. A list or plan of calls is approved as a whole. Some tools need a named approver: see **Approvals**.
 
 ## Your accounts
 
-Use **Your accounts** (`/app/connections`) to connect, disconnect or skip tools such as GitLab. The agent sees only what you see.
+**Your accounts** (`/app/connections`) connects, disconnects or skips tools such as GitLab. The agent sees only what you see.
 
 ## Files
 
@@ -47,9 +47,9 @@ Skills are instructions for jobs; [the curator](skill-curator.md) tidies them.
 
 - Find available skills or write yours in **Skills** (`/app/skills`). **Import skills** creates drafts from a repository commit or archive.
 - New versions start as drafts. **Send to review**. The publisher (you for personal skills) selects **Publish**, then **Put in use**.
-- To change somebody else's skill, open it and **Propose a change**. The answer is under **Proposed changes**.
-- After work with several steps your agent may suggest a skill, in the web only. It is saved when you press **Keep for me**; a team's agent can also send it to the team for review.
-- You can share a skill that you publish with a team.
+- To change another's skill, open it and **Propose a change**. The answer is under **Proposed changes**.
+- After multi-step work your agent may suggest a skill, in the web only. It is saved when you press **Keep for me**; a team's agent can also send it to the team for review.
+- You can share your published skill with a team.
 
 ## Agents
 
@@ -71,9 +71,11 @@ Large work may become a project, which waits on **My board** for **Start plan** 
 
 Under **Teams**, [create tasks](task-evidence.md) and choose [who checks results](result-check.md). Only leads set the board model. Direct, stop or continue executors from split-work cards.
 
+Team threads allowed at `/app/mattermost` can receive schedule and card results.
+
 ## Spend
 
-**Spend** (`/app/spend`) shows estimated costs by conversation, model, day or month and exports them as CSV. Choose all time or a recent span. Estimates use token counts and your company's prices. Leads also see their team. Daily or monthly limits reset in UTC. At 80% of a limit, the menu and start page warn you.
+**Spend** (`/app/spend`) estimates costs from token counts and company prices, by conversation, model, day or month, for any span, with CSV export. Leads see their team. Daily or monthly limits reset in UTC. At 80% of a limit, the menu and start page warn you.
 
 Choose a team under **Spend** to compare **Task outcomes**. Leads and administrators can compare two closed UTC months. Choose an earlier baseline from before adoption yourself. Reads are logged. The comparison shows neither individual performance nor what caused a change.
 
@@ -96,11 +98,12 @@ Estimated cost divides settled charges for accepted tasks by their count, includ
 
 ## Action log
 
-**Action log** (`/app/audit`) says who did what, the newest first. Administrators and auditors read all, a lead of a team what is of their team, from the page of the team. Choose a person, an action or days, and **Download** saves your choice. It holds no secrets or message text, and records its own reading.
+**Action log** (`/app/audit`) says who did what, the newest first. Administrators, operators and auditors read all, a lead of a team what is of their team, from the page of the team. Choose a person, an action or days, and **Download** saves your choice. It holds no secrets or message text, and records its own reading.
 
 ## Elsewhere
 
-- **Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp:** get a code at `/app/mattermost`, then send `link CODE`. Ask, `approve CODE`, `deny CODE`, `stop` or `help`. The agent can write first with consent (WhatsApp: within 24 hours of your message). Mattermost, Slack and Telegram also support mentions in shared threads.
-- **Work while you are away** (`/app/background`) lets agents finish what you asked for after your browser is closed.
-- **Keys for programs** (`/app/keys`) let your scripts ask your agent, also as an OpenAI API at `<hub>/v1`. The same page takes an address that hears when work in any of your conversations ends or waits for you.
+- **Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp:** get a code at `/app/mattermost`, then send `link CODE`. Ask, `stop`, `help`, and approve by button or with `approve CODE`, `deny CODE`. The agent can write first with consent (WhatsApp: within 24 hours of your message).
+- **Shared threads** (Mattermost, Slack, Telegram) take mentions; answer questions in your next one. If enabled, your mention's text files are read and kept in your conversation (3, 20,000 characters; Telegram: one, captioned), and a card needs your `yes`/`no` mention within an hour (Telegram: reply). Replies arrive at most once; check the web.
+- **Work while you are away** (`/app/background`) lets agents finish work after you close the browser.
+- **Keys for programs** (`/app/keys`) let your scripts ask your agent, also as an OpenAI API at `<hub>/v1`. It also takes an address to tell when work ends or waits.
 - **A code editor** (ACP): after `kumonren login URL`, run `kumonren acp`.

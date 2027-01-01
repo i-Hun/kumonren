@@ -1,3 +1,4 @@
+import autonomy_ceiling
 import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/int
@@ -17,7 +18,9 @@ import hub/team_board/shared
 import hub/team_board_support.{type World, World} as board
 import identity
 import people
+import person_autonomy
 import sessions
+import storage
 import task_assignments
 import task_models
 import tasks
@@ -611,4 +614,28 @@ pub fn a_team_card_cannot_carry_a_standing_change_test() -> Nil {
   let #(status, answer) = create(world, support.fresh("team"), body)
   assert status != 200
   assert string.contains(answer, "agent_review")
+}
+
+/// The agents still look at the result, and then a person accepts it.
+pub fn under_a_limit_an_approved_result_waits_for_a_person_test() -> Nil {
+  use world <- board.with_world
+  let world = autonomous(world)
+  let #(id, worker) = start(world, 2)
+  board.complete(world, worker, result)
+  settle.pass(world.context)
+  let #(review, header) = take(world, id, 1)
+  let assert Ok(person_autonomy.Unlimited) = {
+    use tx <- storage.transaction(world.database, fn(failure) { failure })
+    autonomy_ceiling.set(
+      tx,
+      board: "team/" <> world.team,
+      task: None,
+      level: person_autonomy.ReversibleOnly,
+    )
+  }
+  answer(world, review, header <> approve)
+  parallel(world)
+  assert board.status(world, id) == "review"
+  let assert #(200, _) = board.act(world, id, "accept", board.at(1))
+  assert board.status(world, id) == "done"
 }

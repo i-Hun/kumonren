@@ -1,6 +1,7 @@
 //// Where the client keeps its sign-in, and what the environment says.
 
 import cli/hub.{type Hub, Hub}
+import cli/private_file
 import envoy
 import gleam/dynamic/decode
 import gleam/json
@@ -27,9 +28,16 @@ pub fn team_ca_file() -> Option(String) {
   envoy.get("KUMONREN_CA_FILE") |> option.from_result
 }
 
-/// Where the client keeps its files.
+/// Where the client keeps its files, from the root on: a service starts elsewhere.
 pub fn client_directory() -> Result(String, Missing) {
-  path() |> result.map(directory)
+  use path <- result.try(path())
+  case directory(path) {
+    "/" <> _ as whole -> Ok(whole)
+    relative ->
+      simplifile.current_directory()
+      |> result.map(fn(here) { here <> "/" <> relative })
+      |> result.map_error(NotKept(path, _))
+  }
 }
 
 /// Why there is no hub to talk to.
@@ -79,16 +87,31 @@ pub fn save(hub: Hub) -> Result(String, Missing) {
   }
   let text =
     json.to_string(json.object([#("url", json.string(hub.url)), ..fields]))
-  let written = {
-    use Nil <- result.try(simplifile.create_directory_all(directory(path)))
-    use Nil <- result.try(simplifile.write(path, ""))
-    use Nil <- result.try(simplifile.set_permissions_octal(path, 0o600))
-    simplifile.write(path, text)
-  }
-  case written {
+  case keep(path, text) {
     Ok(Nil) -> Ok(path)
     Error(why) -> Error(NotKept(path, why))
   }
+}
+
+/// Writes a file that only the person may read, from its first byte on. A
+/// failure leaves the old file whole.
+pub fn keep(path: String, text: String) -> Result(Nil, simplifile.FileError) {
+  use Nil <- result.try(simplifile.create_directory_all(directory(path)))
+  private_file.replace(path, text)
+}
+
+/// Where systemd looks for the services of the person.
+pub fn services_directory() -> Result(String, Missing) {
+  case variable("XDG_CONFIG_HOME"), variable("HOME") {
+    option.Some(base), _ -> Ok(base <> "/systemd/user")
+    option.None, option.Some(home) -> Ok(home <> "/.config/systemd/user")
+    option.None, option.None -> Error(NoHome)
+  }
+}
+
+/// The installed command itself. Only the package of `deploy/cli` names it.
+pub fn program() -> Option(String) {
+  variable("KUMONREN_PROGRAM")
 }
 
 pub fn forget() -> Result(Nil, Missing) {

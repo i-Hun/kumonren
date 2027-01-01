@@ -11,12 +11,15 @@ import hub/access
 import hub/context.{type Context}
 import hub/key_answers
 import hub/keys_api
+import hub/read_scope
 import hub/record
 import hub/reply
 import hub/run_delivery
 import hub/team_scope
+import hub/thread_destination
 import hub/trigger_body
 import hub/trigger_loop
+import mattermost
 import people.{type Person}
 import rights
 import storage
@@ -32,8 +35,8 @@ pub fn index(
 ) -> Response {
   case wisp.get_query(request) |> list.key_find("team") {
     Ok(team) -> {
-      use _ <- team_scope.require(context, person, team)
-      listed(context, person, Some(team))
+      use scope <- team_scope.require(context, person, team)
+      listed(context, person, Some(team)) |> read_scope.of(scope)
     }
     Error(Nil) -> listed(context, person, None)
   }
@@ -78,6 +81,7 @@ pub fn create(
     zone:,
     event:,
     report:,
+    destination:,
   ) = body
   let report = triggers.report_named(report)
   case
@@ -92,10 +96,19 @@ pub fn create(
     Ok(plan), Ok(report), _, _ -> {
       let draft =
         triggers.draft(team, name, prompt, conversation, plan, script, report)
+        |> triggers.posting(destination)
       let made = {
-        use Nil <- result.try(may_report(context, person, report))
+        use Nil <- result.try(case destination {
+          None -> may_report(context, person, report)
+          // A thread needs no direct chat of the person.
+          Some(_) -> Ok(Nil)
+        })
         use Nil <- result.try(has_sandbox(context, script))
         use Nil <- result.try(may_use(context, person, team))
+        use Nil <- result.try(case destination {
+          None -> Ok(Nil)
+          Some(id) -> may_post(context, person, team, conversation, report, id:)
+        })
         use Nil <- result.try(is_there(context, person, team, conversation))
         let #(now, _) =
           timestamp.system_time()
@@ -161,6 +174,35 @@ fn may_report(
       run_delivery.NotRead -> reply.problem("try_again", 503)
     }
   })
+}
+
+fn may_post(
+  context: Context,
+  person: Person,
+  team: Option(String),
+  conversation: Option(String),
+  report: triggers.Report,
+  id id: String,
+) -> Result(Nil, Response) {
+  case team, conversation, report == triggers.kept {
+    Some(team), None, False ->
+      case
+        thread_destination.allowed(context, person_id: person.id, team:, id:)
+      {
+        Ok(Some(destination)) ->
+          case
+            list.any(context.chats, fn(bot) {
+              mattermost.conversation(bot.api.surface) == destination.surface
+            })
+          {
+            True -> Ok(Nil)
+            False -> Error(reply.problem("no_chat", 409))
+          }
+        Ok(None) -> Error(reply.problem("destination_denied", 409))
+        Error(_) -> Error(reply.problem("try_again", 503))
+      }
+    _, _, _ -> Error(reply.problem("invalid_destination", 422))
+  }
 }
 
 fn has_sandbox(

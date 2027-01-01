@@ -38,11 +38,12 @@ pub fn driver(transport: Transport, root root: String) -> Driver {
   let step = fn(name, step) { done(transport, remote.line(step, root:, name:)) }
   let start = fn(name) { step(name, remote.Start) |> result.replace(Nil) }
   let stop = fn(name) { step(name, remote.Stop) |> result.replace(Nil) }
+  let seen = fn(name) {
+    use said <- result.try(step(name, remote.State))
+    state(said)
+  }
   Driver(
-    state: fn(name) {
-      use said <- result.try(step(name, remote.State))
-      state(said)
-    },
+    state: seen,
     awake: fn() {
       use said <- result.map(done(transport, remote.list_awake(root)))
       string.split(said, "\n")
@@ -58,7 +59,10 @@ pub fn driver(transport: Transport, root root: String) -> Driver {
     refresh: fn(_, _) { Ok(ports.HostsInForce) },
     at: fn(_) { Ok(None) },
     recorded: fn() { Ok([]) },
-    denials: fn(_, _) { Ok([]) },
+    decisions: fn(_, _) { Ok([]) },
+    diagnose: fn(name) {
+      seen(name) |> result.map(domain.Look(_, domain.NotRecorded))
+    },
     made: fn(_) { Ok(None) },
     wait: fn() { process.sleep(250) },
   )

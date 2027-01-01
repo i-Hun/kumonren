@@ -97,14 +97,16 @@ pub fn away(company: Company) -> Person {
 pub fn give_grant(company: Company, id: String) -> Nil {
   let attempt = people.new_attempt()
   let state = people.attempt_state(attempt)
+  let store = company.hub.context.people
   let assert Ok(Nil) =
     away.keep_grant(
-      company.hub.context.people,
+      store,
       Some(provider(company, Yes)),
       id,
       attempt,
       state,
       "code",
+      keeping: fn(keep) { keep(store) },
     )
   Nil
 }

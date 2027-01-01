@@ -5,6 +5,7 @@ import gleam/dynamic/decode
 import gleam/json
 import gleam/list
 import hub/context.{type Context}
+import hub/person_answers
 import hub/reply
 import hub/wiki_api
 import hub/wiki_reach
@@ -79,8 +80,8 @@ pub fn read(
   }
 }
 
-/// The installation switch is for an administrator, the one of a team for its
-/// lead, and everyone switches their own.
+/// The installation switch is for an operator or an administrator, the one of a
+/// team for its lead, and everyone switches their own.
 pub fn write(
   request: Request,
   context: Context,
@@ -148,7 +149,7 @@ fn may_switch(
 ) -> Result(Nil, rights.Refusal) {
   let store = rights.postgres(context.database)
   case scope {
-    "installation" -> rights.require_administrator(store, person: person.id)
+    "installation" -> person_answers.require_operator(store, person.id)
     "team/" <> _ ->
       rights.check(store, person: person.id, action: rights.Publish, scope:)
     _ -> Ok(Nil)

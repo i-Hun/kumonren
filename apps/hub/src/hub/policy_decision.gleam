@@ -15,6 +15,7 @@ import hub/autonomy.{type Autonomy}
 import hub/autonomy_api
 import hub/browser_approval
 import hub/call_review
+import hub/ceiling
 import hub/context.{type Context, Context}
 import hub/named_approvers
 import hub/person_calls.{type Governed}
@@ -103,9 +104,29 @@ pub type Policy {
   Policy(autonomy: Autonomy, rules: List(Rule), marked: Option(mcp_hub.Catalog))
 }
 
-/// Whose settings hold for a call. `conversation` is the one that it was made
-/// in: it may have a mode of its own, follow a card or be paid for by a key.
+/// Whose settings hold for a call, and the policy inside the limits of its team
+/// and its card. `conversation` is the one that it was made in: it may have a
+/// mode of its own, follow a card or be paid for by a key.
 pub fn governed(
+  context: Context,
+  policy: Policy,
+  example: Example,
+  conversation: Option(String),
+) -> Result(#(Governed, Policy), Unknown) {
+  let at = Context(..context, autonomy: policy.autonomy)
+  use limited <- result.try(
+    case conversation, example.team {
+      Some(id), _ -> ceiling.of_session(at, context.database, id)
+      None, Some(team) -> ceiling.of_cards(at, context.database, team, [])
+      None, None -> Ok(at)
+    }
+    |> result.replace_error(Unread),
+  )
+  use governed <- result.map(settings(context, policy, example, conversation))
+  #(governed, Policy(..policy, autonomy: limited.autonomy))
+}
+
+fn settings(
   context: Context,
   policy: Policy,
   example: Example,

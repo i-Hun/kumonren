@@ -22,6 +22,8 @@ The installation's `KUMONREN_AUTONOMY` determines the default. A person's choice
 
 On a personal board, **Automatic check** is unavailable, **A person** cannot require evidence, and **Another agent** supports a reviewer but not a verifier. On a team board at `reversible` or `read`, a person must accept a result even after it passes an automatic check.
 
+A [limit of the team or the card](agent-limits.md) works like the same installation level, also for cards already queued or running. Reviewing agents still check their cards; a person then accepts the result. A result handed to a person stays theirs after the limit is removed.
+
 You can choose **A person** at any installation autonomy level. The choice stays with the card if you reassign it and then give it back to the agent. On a team board you can require evidence even at `full`.
 
 ## Older API requests

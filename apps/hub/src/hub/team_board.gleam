@@ -9,12 +9,14 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/access
 import hub/card_priority
+import hub/ceiling
 import hub/context.{type Context}
 import hub/conversation_activity
 import hub/plan_api
 import hub/reply
 import hub/task_answer
 import hub/team_board/action
+import hub/team_board/card_limit
 import hub/team_board/card_request
 import hub/team_board/creation
 import hub/team_board/plan_body
@@ -42,7 +44,8 @@ pub fn list_on(board: Board) -> Response {
         #(task.task_id, settle.on_board(board, task))
       })
     use waiting <- result.try(waiting_for_person(board.context, turns))
-    use tasks <- result.map(all(board))
+    use tasks <- result.try(all(board))
+    use tasks <- result.map(card_limit.shown(board, tasks))
     #(tasks, waiting)
   }
   case found {
@@ -119,6 +122,7 @@ pub fn plan(
   team: String,
 ) -> Response {
   use <- access.require_member(context, person, team)
+  use context <- ceiling.on_team(context, team)
   use key <- turn_access.require_key(request)
   use body <- wisp.require_json(request)
   case decode.run(body, card_request.plan()) {
@@ -145,6 +149,7 @@ pub fn create(
   team: String,
 ) -> Response {
   use <- access.require_member(context, person, team)
+  use context <- ceiling.on_team(context, team)
   create_on(
     request,
     shared.new(context, team, audit.Person(person.id)),
@@ -216,7 +221,11 @@ fn shown(
     waiting_for_person(board.context, [#(task_id, settled)]),
   )
   use task <- result.try(shared.get(board, task_id))
+  use limited <- result.try(card_limit.shown(board, [task]))
+  let task = list.first(limited) |> result.unwrap(task)
+  use limits <- result.try(card_limit.fields(board, task_id))
   view.detail(board, task, person, asked(waiting, task_id))
+  |> result.map(list.prepend(_, #("autonomy", limits)))
 }
 
 fn wanted() -> decode.Decoder(action.Wanted) {
@@ -266,6 +275,7 @@ pub fn act(
   task_id: String,
 ) -> Response {
   use <- access.require_member(context, person, team)
+  use context <- ceiling.on_team(context, team)
   let board = shared.new(context, team, audit.Person(person.id))
   act_on(request, board, person.id, task_id)
 }

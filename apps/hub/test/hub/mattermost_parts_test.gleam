@@ -3,7 +3,6 @@
 import gleam/erlang/process
 import gleam/json
 import gleam/list
-import gleam/option.{Some}
 import gleam/string
 import hub/context.{Context, Mattermost}
 import hub/mattermost/poller
@@ -48,9 +47,9 @@ pub fn a_long_answer_that_stops_half_way_goes_on_without_a_repeat_test() -> Nil 
           }
         },
       )
-    let assert Some(Mattermost(store:, api:)) = context.mattermost
+    let assert [Mattermost(store:, api:)] = context.chats
     let api = mattermost.Api(..api, surface: mattermost.on_slack)
-    poller.pass(Context(..context, mattermost: Some(Mattermost(store:, api:))))
+    poller.pass(Context(..context, chats: [Mattermost(store:, api:)]))
     mattermost_support.said(hub, person)
   }
   let first = pass(fn(part) { !string.contains(part, "omega") })

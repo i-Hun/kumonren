@@ -3,13 +3,14 @@
 
 import gleam/http.{Delete, Get, Post, Put}
 import gleam/json
-import gleam/option.{None}
+import gleam/option.{None, Some}
 import gleam/string
 import hub/api_session_support
 import hub/openapi.{type Operation}
 import hub/openapi_broken as broken
 import hub/openapi_calls
 import hub/support
+import sign_in_providers
 import wisp/simulate
 
 pub fn session_operation(of: Operation) -> Nil {
@@ -28,7 +29,32 @@ fn ways(of: Operation) -> Nil {
   let context = support.hub(database, None)
   let request = simulate.request(Get, of.path)
   let #(of_company, _, _) = api_session_support.company(context, "Ada")
+  let name = string.lowercase(support.fresh("ways"))
+  let stored =
+    sign_in_providers.stored(
+      name,
+      "Partners",
+      "https://" <> name <> ".example",
+      "kumonren",
+      <<1>>,
+      "",
+      "",
+      "",
+      False,
+      True,
+      0,
+    )
+  let assert Ok(Some(_)) = sign_in_providers.save(database, stored, None)
+  let several = openapi_calls.expect(of_company, of, 200, request)
+  let assert Ok(True) = sign_in_providers.remove(database, name)
+  assert string.contains(several.1, name)
+  use away <- broken.database_away(of_company)
+  let unavailable = openapi_calls.expect(away, of, 503, request)
+  use defect <- broken.database_defect(of_company)
   openapi_calls.covered(of, [
+    several,
+    unavailable,
+    openapi_calls.expect(defect, of, 500, request),
     openapi_calls.expect(context, of, 200, request),
     openapi_calls.expect(of_company, of, 200, request),
   ])

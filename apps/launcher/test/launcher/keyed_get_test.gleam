@@ -61,6 +61,7 @@ fn using(
     },
     resume: fn(_, _, _) { panic as "unexpected resume" },
     look: fn(_, _, _) { panic },
+    diagnose: fn(_) { panic },
     ready: fn() { panic },
   )
 }

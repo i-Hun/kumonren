@@ -19,6 +19,7 @@ import hub/config
 import hub/context.{type Context, Context, Conversations}
 import hub/launcher_setting
 import hub/openapi
+import hub/sandbox_record
 import hub/skills
 import hub/support.{type Turn}
 import identity
@@ -246,6 +247,22 @@ pub fn an_unknown_name_stops_the_check_of_the_agent_file_test() -> Nil {
   Nil
 }
 
+pub fn a_connection_that_passed_is_in_the_action_log_test() -> Nil {
+  use context, name <- personal
+  let start = action_log_support.mark(context.database)
+  let fields = [#("sandbox", name), #("host", "mirror.example.com")]
+  assert send(context, support.engine_token, "allowed", fields).0 == 401
+  assert send(context, launcher, "allowed", fields) == #(204, "")
+  let assert [entry] =
+    action_log_support.after(context.database, start)
+    |> action_log_support.targeting("sandbox/" <> name)
+  // A name of its own: the report of the runtime reads the refusals by theirs.
+  assert #(entry.action.name, entry.action.outcome)
+    == #("sandbox.connect", audit.Allowed)
+  assert dict.get(entry.action.facts, "host")
+    == Ok(audit.Code("mirror.example.com"))
+}
+
 pub fn a_refused_connection_is_in_the_action_log_test() -> Nil {
   use context, name <- personal
   let start = action_log_support.mark(context.database)
@@ -254,6 +271,11 @@ pub fn a_refused_connection_is_in_the_action_log_test() -> Nil {
   assert send(context, launcher, "denied", fields) == #(204, "")
   let odd = [#("sandbox", name), #("host", "a b/c")]
   assert send(context, launcher, "denied", odd) == #(204, "")
+  // A port is part of the host; a wildcard is no host that was asked for.
+  assert sandbox_record.host_fact("a.example.com:8443")
+    == audit.Code("a.example.com:8443")
+  let assert audit.Code("sha256:" <> _) =
+    sandbox_record.host_fact("*.example.com")
   let unrecognized = [#("sandbox", name), #("host", "secretblob")]
   assert send(context, launcher, "denied", unrecognized) == #(204, "")
   let entries =

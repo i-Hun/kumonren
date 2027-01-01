@@ -135,9 +135,9 @@ with removed as (
   where request_id = $1 and not telegram
   returning request_id, room_id, sender_id
 )
-insert into mattermost.post (post_id, channel_id, mattermost_user_id, done_at)
-select request_id, room_id, sender_id, clock_timestamp() from removed
-on conflict (post_id) do nothing;
+insert into mattermost.post (post_id, channel_id, mattermost_user_id, surface, done_at)
+select request_id, room_id, sender_id, 'slack', clock_timestamp() from removed
+on conflict (surface, post_id) do nothing;
 "
   |> pog.query
   |> pog.parameter(pog.text(request_id))
@@ -201,9 +201,9 @@ with recent as (
   where telegram and request_id = $1 || '-' || $2 and sender_id = $3
     and $6
 )
-insert into mattermost.post (post_id, channel_id, mattermost_user_id, done_at)
-select request_id, room_id, sender_id, clock_timestamp() from removed
-on conflict (post_id) do nothing;
+insert into mattermost.post (post_id, channel_id, mattermost_user_id, surface, done_at)
+select request_id, room_id, sender_id, 'telegram', clock_timestamp() from removed
+on conflict (surface, post_id) do nothing;
 "
   |> pog.query
   |> pog.parameter(pog.text(room_id))
@@ -223,11 +223,10 @@ on conflict (post_id) do nothing;
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type IsOpenRow {
-  IsOpenRow(open: Bool)
+  IsOpenRow(files: Bool)
 }
 
-/// Runs the `is_open` query
-/// defined in `./src/mattermost/push/sql/is_open.sql`.
+/// Whether a channel is read now, and whether its files are.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -237,17 +236,16 @@ pub fn is_open(
   r_oom_id: String,
 ) -> Result(pog.Returned(IsOpenRow), pog.QueryError) {
   let decoder = {
-    use open <- decode.field(0, decode.bool)
-    decode.success(IsOpenRow(open:))
+    use files <- decode.field(0, decode.bool)
+    decode.success(IsOpenRow(files:))
   }
 
-  "select exists (
-  select 1
-  from mattermost.room r
-  cross join mattermost.sharing s
-  where r.room_id = $1 and r.present
-    and r.allowed_since_ms is not null and s.enabled_since_ms is not null
-) as open;
+  "-- Whether a channel is read now, and whether its files are.
+select r.files
+from mattermost.room r
+cross join mattermost.sharing s
+where r.room_id = $1 and r.present
+  and r.allowed_since_ms is not null and s.enabled_since_ms is not null;
 "
   |> pog.query
   |> pog.parameter(pog.text(r_oom_id))
@@ -262,7 +260,7 @@ pub fn is_open(
 ///
 pub fn keep_mention(
   db: pog.Connection,
-  arg_1: String,
+  post_id: String,
   arg_2: String,
   arg_3: String,
   arg_4: String,
@@ -272,21 +270,26 @@ pub fn keep_mention(
   arg_8: String,
   arg_9: Int,
   arg_10: Bool,
+  arg_11: String,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- Only a mention that has not been handled can enter the inbox.
 insert into mattermost.pushed_mention (
   request_id, room_id, root_id, topic_id, reply_id, parent_id, sender_id,
-  body, written_ms, telegram
+  body, written_ms, telegram, files
 )
-select $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
-where not exists (select 1 from mattermost.post where post_id = $1)
+select $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11
+where not exists (
+    select 1 from mattermost.post
+    where post_id = $1
+      and surface = case when $10 then 'telegram' else 'slack' end
+  )
   and $9 >= (extract(epoch from statement_timestamp()) * 1000)::bigint - 86400000
 on conflict (request_id) do nothing;
 "
   |> pog.query
-  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(post_id))
   |> pog.parameter(pog.text(arg_2))
   |> pog.parameter(pog.text(arg_3))
   |> pog.parameter(pog.text(arg_4))
@@ -296,6 +299,7 @@ on conflict (request_id) do nothing;
   |> pog.parameter(pog.text(arg_8))
   |> pog.parameter(pog.int(arg_9))
   |> pog.parameter(pog.bool(arg_10))
+  |> pog.parameter(pog.text(arg_11))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -512,6 +516,7 @@ pub type PendingRow {
     body: String,
     written_ms: Int,
     telegram: Bool,
+    files: String,
   )
 }
 
@@ -534,6 +539,7 @@ pub fn pending(
     use body <- decode.field(6, decode.string)
     use written_ms <- decode.field(7, decode.int)
     use telegram <- decode.field(8, decode.bool)
+    use files <- decode.field(9, decode.string)
     decode.success(PendingRow(
       request_id:,
       room_id:,
@@ -544,11 +550,12 @@ pub fn pending(
       body:,
       written_ms:,
       telegram:,
+      files:,
     ))
   }
 
   "select p.request_id, p.room_id, p.root_id, p.topic_id, p.reply_id,
-  p.sender_id, p.body, p.written_ms, p.telegram
+  p.sender_id, p.body, p.written_ms, p.telegram, p.files
 from mattermost.pushed_mention p
 join mattermost.room r on r.room_id = p.room_id
 cross join mattermost.sharing s
@@ -597,10 +604,11 @@ pub fn see_group(
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- Notice a group without changing its settings.
-insert into mattermost.room (room_id, name, private)
-values ($1, $2, $3)
+insert into mattermost.room (room_id, name, private, surface)
+values ($1, $2, $3, 'telegram')
 on conflict (room_id) do update
-set name = excluded.name, private = excluded.private, present = true;
+set name = excluded.name, private = excluded.private, present = true
+where room.surface = excluded.surface;
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))

@@ -85,6 +85,24 @@ describe('the page of tool servers', () => {
     expect(standIn.to('GET', '/api/v1/mcp-servers')).toHaveLength(0)
   })
 
+  it('leaves reading a server from its address to an administrator', async () => {
+    await hub({
+      'GET /api/v1/me': [
+        json({
+          person: { id: 'p1', name: 'Ann' },
+          form_key: 'key-1',
+          administrator: false,
+          operator: true,
+        }),
+      ],
+    })
+    const page = await open()
+    expect(page.text()).not.toContain('Add a server')
+    await press(page, 'Tools and teams of crm')
+    expect(page.text()).not.toContain('Read the tools again')
+    expect(page.text()).toContain('Save')
+  })
+
   it('shows an auditor the servers without a way to change them', async () => {
     await hub(
       {

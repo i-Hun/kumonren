@@ -30,6 +30,7 @@ pub fn run(send: hub_client.Send, claimed: hub_client.Turn) -> turn.End {
     0,
     steer_policy: agent_loop.skip_batches,
     draining: fn() { False },
+    launcher_wait_ms: 0,
     stops: None,
   )
 }

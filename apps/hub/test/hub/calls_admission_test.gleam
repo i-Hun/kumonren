@@ -15,6 +15,7 @@ import hub/mattermost/shared_intake
 import hub/mattermost_support
 import hub/media
 import hub/support
+import mattermost
 import mattermost_rooms as rooms
 import mist
 import model_media
@@ -49,13 +50,15 @@ pub fn a_pre_call_mention_cannot_take_the_place_of_an_in_call_join_test() -> Nil
       process.send(hub.sent, mattermost_support.Sent(channel, text))
       Ok(Nil)
     })
-  let assert Some(bot) = chat.mattermost
+  let assert [bot] = chat.chats
   let stamp = ",\"start_at\":" <> int.to_string(call_start)
   list.each([#(call_start, True), #(call_start + 1, False)], fn(example) {
     let #(written, earlier) = example
     let room = mm_id()
     let assert Ok(Nil) =
-      rooms.see(hub.database, [rooms.Listed(room, room, False)])
+      rooms.see(hub.database, mattermost.on_mattermost, [
+        rooms.Listed(room, room, False),
+      ])
     let assert Ok(True) = rooms.allow(hub.database, room, None)
     use server <- serve_call(room, user, stamp)
     let assert Ok(running) =
@@ -74,7 +77,8 @@ pub fn a_pre_call_mention_cannot_take_the_place_of_an_in_call_join_test() -> Nil
           at,
           "join call",
           fn() { Ok(True) },
-          fn() { Ok("join call") },
+          fn() { Ok([]) },
+          fn(_) { Ok("join call") },
         )
       let person = recipient.Recipient(caller.id, people.English)
       let assert Some(accept) =

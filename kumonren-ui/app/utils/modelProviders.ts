@@ -1,0 +1,183 @@
+import type { components } from '~/types/api'
+import { t } from './i18n'
+import { dollarInput, microdollars } from './money'
+
+export type ModelProvider = components['schemas']['ModelProvider']
+export type ProviderChange = components['schemas']['ModelProviderChange']
+type Kind = ModelProvider['kind']
+
+/** What a kind needs besides its models. `role`: a cloud account can sign in. */
+export const kinds: Record<
+  Kind,
+  { address?: boolean; region?: boolean; project?: boolean; key: boolean; role: boolean }
+> = {
+  openai: { address: true, key: true, role: false },
+  anthropic: { key: true, role: false },
+  gemini: { key: true, role: false },
+  bedrock: { region: true, key: true, role: true },
+  azure: { address: true, key: true, role: true },
+  vertex: { region: true, project: true, key: false, role: true },
+}
+
+const money = [
+  'input_price',
+  'output_price',
+  'cached_input_price',
+  'cache_write_price',
+  'turn_limit_micro',
+] as const
+/** Without these a model cannot be checked or paid for. */
+export const needed = [
+  'context_tokens',
+  'max_output_tokens',
+  'input_price',
+  'output_price',
+] as const
+export const optional = [
+  'cached_input_price',
+  'cache_write_price',
+  'image_tokens',
+  'timeout_seconds',
+  'turn_limit_micro',
+  'turn_request_limit',
+] as const
+
+export type NumberName = (typeof needed)[number] | (typeof optional)[number]
+
+export type ModelForm = Record<NumberName, string> & {
+  name: string
+  profile: 'guided' | 'free'
+  /** Marks what the provider should keep in its prompt cache. */
+  marks: boolean
+  reasoning_effort: string
+}
+export interface ProviderForm {
+  name: string
+  kind: Kind
+  address: string
+  region: string
+  project: string
+  signIn: 'key' | 'role'
+  role: string
+  key: string
+  models: ModelForm[]
+}
+
+const isMoney = (name: NumberName) => (money as readonly string[]).includes(name)
+
+export function emptyModel(): ModelForm {
+  return {
+    name: '',
+    context_tokens: '128000',
+    max_output_tokens: '8000',
+    input_price: '',
+    output_price: '',
+    cached_input_price: '',
+    cache_write_price: '',
+    image_tokens: '',
+    timeout_seconds: '180',
+    turn_limit_micro: '2',
+    turn_request_limit: '40',
+    profile: 'free',
+    marks: false,
+    reasoning_effort: '',
+  }
+}
+
+/** The form of a stored provider, or an empty one. The key is never in it. */
+export function providerForm(stored?: ModelProvider): ProviderForm {
+  return {
+    name: stored?.name ?? '',
+    kind: stored?.kind ?? 'openai',
+    address: stored ? stored.address : 'https://api.openai.com/v1',
+    region: stored?.region ?? '',
+    project: stored?.project ?? '',
+    signIn: stored && stored.role !== null ? 'role' : 'key',
+    role: stored?.role ?? '',
+    key: '',
+    models: stored?.models.map((model) => {
+      const typed = (name: NumberName) => {
+        const value = model[name]
+        return isMoney(name) ? dollarInput(value) : String(value ?? '')
+      }
+      const { name, profile, prompt_cache, reasoning_effort } = model
+      const numbers = Object.fromEntries(
+        [...needed, ...optional].map((one) => [one, typed(one)]),
+      ) as Record<NumberName, string>
+      return { ...numbers, name, profile, marks: prompt_cache !== '', reasoning_effort }
+    }) ?? [emptyModel()],
+  }
+}
+
+export function signInOf(form: ProviderForm): 'key' | 'role' {
+  const { key, role } = kinds[form.kind]
+  if (key && role) return form.signIn
+  return role ? 'role' : 'key'
+}
+
+/** The first field that cannot be sent as it is typed. */
+export function wrongNumber(form: ProviderForm): { model: ModelForm; field: NumberName } | null {
+  for (const model of form.models)
+    for (const field of [...needed, ...optional]) {
+      const text = String(model[field]).trim()
+      const empty = text === '' && !(needed as readonly string[]).includes(field)
+      if (!empty && number(field, text) === undefined) return { model, field }
+    }
+  return null
+}
+
+function number(field: NumberName, text: string): number | undefined {
+  if (isMoney(field)) return microdollars(text)
+  return /^\d{1,9}$/.test(text) ? Number(text) : undefined
+}
+
+/** What the hub gets: of a kind only what it uses. `only` is one model to test. */
+export function providerChange(
+  form: ProviderForm,
+  revision: number | null,
+  only?: ModelForm,
+): ProviderChange {
+  const uses = kinds[form.kind]
+  const byKey = signInOf(form) === 'key'
+  return {
+    kind: form.kind,
+    address: uses.address ? form.address.trim() : '',
+    region: uses.region ? form.region.trim() : '',
+    project: uses.project ? form.project.trim() : '',
+    role: byKey ? null : form.kind === 'bedrock' ? form.role.trim() : '',
+    ...(byKey && form.key && { key: form.key }),
+    models: (only ? [only] : form.models).map((model) => {
+      const numbers = Object.fromEntries(
+        [...needed, ...optional].flatMap((field) => {
+          const value = number(field, String(model[field]).trim())
+          return value === undefined ? [] : [[field, value]]
+        }),
+      ) as Record<(typeof needed)[number], number>
+      return {
+        ...numbers,
+        name: model.name.trim(),
+        profile: model.profile,
+        prompt_cache: model.marks ? 'cache_control' : '',
+        reasoning_effort: model.reasoning_effort.trim(),
+      }
+    }),
+    revision,
+  }
+}
+
+export const kindName = (kind: Kind) =>
+  ({
+    openai: t('providers.openai'),
+    anthropic: t('providers.anthropic'),
+    gemini: t('providers.gemini'),
+    bedrock: t('providers.bedrock'),
+    azure: t('providers.azure'),
+    vertex: t('providers.vertex'),
+  })[kind]
+
+/** Why the models of a provider cannot be chosen now, or nothing. */
+export function providerState(provider: ModelProvider): string | undefined {
+  if (provider.state === 'no_gateway') return t('errors.no_model_gateway')
+  if (provider.state === 'key_closed') return t('errors.key_closed')
+  if (provider.state === 'invalid') return t('errors.field', { field: provider.field ?? '' })
+}

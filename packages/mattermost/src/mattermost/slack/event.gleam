@@ -13,7 +13,7 @@ pub type Frame {
 }
 
 pub type News {
-  /// A message. `channel_id` of one in a thread is `<channel>:<thread>`.
+  /// A message, or a press of a button. `channel_id` of one in a thread is `<channel>:<thread>`.
   Posted(
     post_id: String,
     channel_id: String,
@@ -29,6 +29,7 @@ pub type News {
     sender: String,
     text: String,
     written_ms: Int,
+    files: List(Attached),
   )
   Edited(post_id: String, message: String)
   Deleted(post_id: String)
@@ -55,6 +56,13 @@ pub fn read(frame: String) -> Result(Frame, json.DecodeError) {
     case kind {
       "events_api" -> {
         use news <- decode.subfield(["payload", "event"], event())
+        decode.success(Frame(ack:, news:))
+      }
+      "interactive" -> {
+        use news <- decode.field(
+          "payload",
+          decode.one_of(pressed(), [decode.success(Nothing)]),
+        )
         decode.success(Frame(ack:, news:))
       }
       "disconnect" -> decode.success(Frame(ack:, news: Closing))
@@ -108,6 +116,12 @@ fn shared() -> Decoder(News) {
       use ts <- decode.field("ts", decode.string)
       use written <- optional_text("text")
       use thread <- optional_text("thread_ts")
+      // A file that cannot be read must not lose the mention.
+      use files <- decode.optional_field(
+        "files",
+        [],
+        decode.one_of(sent_by(sender), [decode.success([])]),
+      )
       use written_ms <- decode.then(message.millis(ts))
       let root = case thread {
         "" -> ts
@@ -120,6 +134,7 @@ fn shared() -> Decoder(News) {
         sender,
         written,
         written_ms,
+        files,
       ))
     }
   }
@@ -143,6 +158,41 @@ fn posted() -> Decoder(News) {
     message: text.plain(message),
     files:,
   ))
+}
+
+/// A button of the bot, which it shows only in a direct channel. A press is the
+/// message that the button sends.
+fn pressed() -> Decoder(News) {
+  use channel <- decode.subfield(["channel", "id"], decode.string)
+  use user_id <- decode.subfield(["user", "id"], decode.string)
+  use thread <- decode.then(decode.optionally_at(
+    ["message", "thread_ts"],
+    "",
+    decode.string,
+  ))
+  use presses <- decode.field(
+    "actions",
+    decode.list({
+      use value <- decode.field("value", decode.string)
+      use ts <- decode.field("action_ts", decode.string)
+      decode.success(#(value, ts))
+    }),
+  )
+  let channel_id = case thread {
+    "" -> channel
+    _ -> channel <> ":" <> thread
+  }
+  decode.success(case channel, presses {
+    "D" <> _, [#(value, ts), ..] ->
+      Posted(
+        post_id: message.id(channel <> "-press", ts),
+        channel_id:,
+        user_id:,
+        message: value,
+        files: [],
+      )
+    _, _ -> Nothing
+  })
 }
 
 fn edited(
@@ -177,4 +227,19 @@ fn attached() -> Decoder(Attached) {
   use name <- decode.optional_field("name", "file", decode.string)
   use bytes <- decode.optional_field("size", 0, decode.int)
   decode.success(Attached(id:, name:, bytes:))
+}
+
+/// The files that the sender uploaded. An entry that cannot be read, or that
+/// does not say it is theirs, is left out alone.
+fn sent_by(sender: String) -> Decoder(List(Attached)) {
+  let one = {
+    use file <- decode.then(attached())
+    use uploader <- optional_text("user")
+    decode.success(case uploader == sender {
+      True -> Some(file)
+      False -> None
+    })
+  }
+  decode.list(decode.one_of(one, [decode.success(None)]))
+  |> decode.map(option.values)
 }

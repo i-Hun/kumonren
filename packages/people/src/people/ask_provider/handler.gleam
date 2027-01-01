@@ -153,6 +153,9 @@ fn with_grant(
   use grant <- result.try(
     postgres.read_grant(store, person.id) |> result.map_error(Store),
   )
+  use provider <- result.try(
+    ports.vouching(provider, person.issuer) |> result.map_error(Store),
+  )
   case grant, provider {
     ports.Absent, _ | ports.Withdrawn, _ -> Ok(WithoutGrant)
     ports.Given, Some(provider) if provider.issuer == person.issuer -> {
@@ -166,7 +169,7 @@ fn with_grant(
         ports.Paused -> Ok(Silent("no answer a moment ago"))
       }
     }
-    // The installation has another provider now, or none.
+    // Nobody here vouches for them any more.
     ports.Given, _ -> Ok(NothingToAsk)
   }
 }

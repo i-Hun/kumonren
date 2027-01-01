@@ -11,7 +11,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The model, chat and voice services of a personal installation. Secrets are never returned. */
+        /** The model, chats and voice services of a personal installation. Secrets are never returned. */
         get: {
             parameters: {
                 query?: never;
@@ -44,12 +44,20 @@ export interface paths {
                                 turn_limit_micro: number;
                             };
                             key_set: boolean;
+                            /** @description The first of chats, for a client of the version with one chat; none without any. */
                             chat: {
                                 /** @enum {string} */
                                 kind: "none" | "mattermost" | "slack" | "telegram" | "other";
                                 url: string;
                                 token_set: boolean;
                             };
+                            /** @description The chats that are set. other: one that only the environment of the hub sets. */
+                            chats: {
+                                /** @enum {string} */
+                                kind: "mattermost" | "slack" | "telegram" | "other";
+                                url: string;
+                                token_set: boolean;
+                            }[];
                             media_urls: string[];
                             speech: components["schemas"]["MediaSetup"];
                             transcription: components["schemas"]["MediaSetup"];
@@ -349,7 +357,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Set the one chat of the hub, or none. An omitted Mattermost token stays only for an unchanged URL. */
+        /** Set one chat beside the others, turn it off, or with none turn all off. An omitted Mattermost token stays only for an unchanged URL. */
         put: {
             parameters: {
                 query?: never;
@@ -366,6 +374,10 @@ export interface paths {
                         token?: string;
                         app_token?: string;
                         bot_token?: string;
+                        /** @description Turn off the chat of this kind. */
+                        off?: boolean;
+                        /** @description Leave the other chats as they are. Without it the chat of this request takes the place of every other. */
+                        keep_others?: boolean;
                     };
                 };
             };
@@ -1747,6 +1759,8 @@ export interface paths {
                         "application/json": {
                             machines: {
                                 id: string;
+                                /** @description What the person called it. Empty if nothing. */
+                                name: string;
                             }[];
                         };
                     };
@@ -1769,7 +1783,10 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": {
+                        /** @description What to call it in the list. It may be left out. */
+                        name?: string;
+                    };
                 };
             };
             responses: {
@@ -1863,7 +1880,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Select an own machine for an existing private conversation with the personal agent. Each command still requires local approval. */
+        /** Select an own machine for an existing private conversation with the personal agent. The settings of the person and the policy of the machine decide whether a command waits for approval. */
         put: {
             parameters: {
                 query?: never;
@@ -2001,7 +2018,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Answer once within 120 seconds of delivery. Stop on any error; never retry the command or the report. */
+        /** Answer once within 120 seconds of delivery. After 409 poll again; stop on any other error. Never retry the command or the report. */
         post: {
             parameters: {
                 query?: never;
@@ -2029,6 +2046,18 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["MachineDenied"];
+                /** @description stale_delivery: the credential is valid, but the delivery takes no answer any more. The turn was stopped, the delivery expired or it already has an answer. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "stale_delivery";
+                        };
+                    };
+                };
                 413: components["responses"]["TooLarge"];
                 415: components["responses"]["UnsupportedType"];
                 422: components["responses"]["InvalidMachineBody"];
@@ -2140,9 +2169,18 @@ export interface paths {
                             path: string;
                             /** @description For a program in a terminal. After the same sign-in the browser gets no cookie: it shows the value of a session cookie once, and the person pastes it into the program, which sends it in the cookie __Host-kumonren. Such a session is that of a browser: it has a form key (GET /api/v1/me) and ends in the same way. */
                             terminal_path: string;
+                            /** @description Other providers of the company, when there are any. */
+                            others?: {
+                                /** @description The text of the button. */
+                                label: string;
+                                path: string;
+                                terminal_path: string;
+                            }[];
                         };
                     };
                 };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
             };
         };
         put?: never;
@@ -2297,6 +2335,8 @@ export interface paths {
                             form_key: string | null;
                             /** @description Whether they decide now who enters. */
                             administrator: boolean;
+                            /** @description Whether they run the technical side of the installation and name nobody. False for an administrator. */
+                            operator: boolean;
                             /** @description Whether they read what an administrator reads, and change none of it. False for an administrator. */
                             auditor: boolean;
                             /**
@@ -2574,6 +2614,108 @@ export interface paths {
                 content: {
                     "application/json": {
                         auditor: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description The person as they are now. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PersonAccess"];
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description invalid_form_key, forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_form_key" | "forbidden";
+                        };
+                    };
+                };
+                /** @description unknown_person */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_person";
+                        };
+                    };
+                };
+                /** @description is_administrator: the person reads everything already. local_user: they get no role here. role_changed: somebody changed the role meanwhile. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "is_administrator" | "local_user" | "role_changed";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body. person_not_active: they wait, are shut out or have to sign in first. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "person_not_active";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/people/{id}/operator": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** An administrator makes a person an operator, who reads what an auditor reads, runs tool servers, the wiki switches of the installation and the quarantine of agents, and names nobody, or takes that role away. A person has at most one of the two roles. A repeat changes nothing. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description The id of the person in the list. */
+                    id: components["parameters"]["PersonId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        operator: boolean;
                     };
                 };
             };
@@ -3279,7 +3421,7 @@ export interface paths {
                             autonomy: "full" | "reversible" | "read";
                             /** @description A Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp account can be linked. */
                             mattermost: boolean;
-                            /** @description The name of the chat whose account can be linked; absent without a chat bot. */
+                            /** @description The names of the chats whose accounts can be linked, with a comma between them; absent without a chat bot. */
                             chat?: string;
                             /** @description People sign in with their company. */
                             company_sign_in: boolean;
@@ -3316,7 +3458,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read the current quarantine of a written agent. Company administrators and auditors only. */
+        /** Read the current quarantine of a written agent. Company administrators, operators and auditors only. */
         get: {
             parameters: {
                 query: {
@@ -3331,7 +3473,7 @@ export interface paths {
             responses: {
                 200: components["responses"]["AgentQuarantine"];
                 401: components["responses"]["Unauthorized"];
-                /** @description Only a company administrator may inspect quarantine. */
+                /** @description Only a company administrator, operator or auditor may inspect quarantine. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -3361,7 +3503,7 @@ export interface paths {
             };
         };
         put?: never;
-        /** Quarantine a written agent and request stops. Company administrators only. */
+        /** Quarantine a written agent and request stops. Company administrators and operators only. */
         post: {
             parameters: {
                 query?: never;
@@ -3406,7 +3548,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Release a written agent from quarantine. Company administrators only. */
+        /** Release a written agent from quarantine. Company administrators and operators only. */
         post: {
             parameters: {
                 query?: never;
@@ -7243,6 +7385,135 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sandbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How your own sandbox runs or ended, in fixed words, numbers and times. No output, command or message of anybody is in it. Each read is written in the action log. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description What the launcher tells. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SandboxDiagnostics"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description no_sandbox: this hub has no sandboxes. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_sandbox";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/people/{id}/sandbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** For an administrator: the same about the sandbox of a person. Each read and refusal is written in the action log. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The id of the person in the list. */
+                    id: components["parameters"]["PersonId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description What the launcher tells. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SandboxDiagnostics"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden";
+                        };
+                    };
+                };
+                /** @description unknown_person */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_person";
+                        };
+                    };
+                };
+                /** @description no_sandbox: this hub has no sandboxes. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_sandbox";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sandbox-hosts": {
         parameters: {
             query?: never;
@@ -7790,7 +8061,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A code that links the Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp account of whoever sends it to the bot within 10 minutes. 404 without a chat bot. */
+        /** A code that links the Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp account of whoever sends it to a bot within 10 minutes. It is good for one account on one of the chats. 404 without a chat bot. */
         post: {
             parameters: {
                 query?: never;
@@ -7837,7 +8108,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** What did not reach the WhatsApp account of the caller: it waits for them to write (reply_window), or WhatsApp refused it (refused:<code>). Null when everything arrived, and for the other chats. 404 without a chat bot. */
+        /** The chats whose accounts can be linked, and what did not reach the WhatsApp account of the caller: it waits for them to write (reply_window), or WhatsApp refused it (refused:<code>). Null when everything arrived. 404 without a chat bot. */
         get: {
             parameters: {
                 query?: never;
@@ -7854,6 +8125,11 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            chats: {
+                                /** @enum {string} */
+                                chat: "mattermost" | "slack" | "telegram" | "discord" | "teams" | "whatsapp";
+                                name: string;
+                            }[];
                             not_sent: {
                                 why: string;
                                 /** Format: date-time */
@@ -7877,10 +8153,12 @@ export interface paths {
         };
         put?: never;
         post?: never;
-        /** Unlink the Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp account. 404 without a chat bot. */
+        /** Unlink the accounts of the caller on all chats, or on the one that chat names. 404 without such a bot. */
         delete: {
             parameters: {
-                query?: never;
+                query?: {
+                    chat?: "mattermost" | "slack" | "telegram" | "discord" | "teams" | "whatsapp";
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -7912,6 +8190,194 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/thread-destinations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The threads where the output of teams may be posted; none until an administrator adds one. Administrators and auditors read all; with team, a member reads those of the team. */
+        get: {
+            parameters: {
+                query?: {
+                    team?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The destinations. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            destinations: {
+                                id: string;
+                                chat: string;
+                                channel: string;
+                                channel_name: string;
+                                thread: string;
+                                team: string;
+                            }[];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description denied */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "denied";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        /** Allow a thread of a Mattermost or Slack channel that the bot is in as a destination of a team. Administrator only. It does not let anybody mention the bot there. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description A channel id of GET /api/v1/shared-chats. */
+                        channel: string;
+                        /** @description The id of the first message of the thread: up to 64 characters, no whitespace or colon. */
+                        thread: string;
+                        team: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description The id; that of the existing one on a repeat. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                        };
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description denied: the caller may not. invalid_form_key: with the session cookie, a wrong form key. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "denied" | "invalid_form_key";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body, invalid_destination: no such channel, thread id or team; unsupported_chat */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "invalid_destination" | "unsupported_chat";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/thread-destinations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a destination. Output that waits for it is not sent. Administrator only. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Removed. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description denied: the caller may not. invalid_form_key: with the session cookie, a wrong form key. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "denied" | "invalid_form_key";
+                        };
+                    };
+                };
+                /** @description No such destination. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shared-chats": {
         parameters: {
             query?: never;
@@ -7921,7 +8387,7 @@ export interface paths {
         };
         /**
          * Read the shared-chat setting and discover channels or groups. Administrators and auditors only.
-         * @description Lists named Mattermost and Slack channels the bot has joined, or Telegram groups the bot has seen. If the Slack app lacks channel scopes, the list is empty and the setting remains available. A temporary failure, including channel discovery, returns 503.
+         * @description Lists named Mattermost and Slack channels the bot has joined, or Telegram groups the bot has seen. If the Slack app lacks channel scopes, its channels are missing and the setting remains available. A temporary failure, including channel discovery, returns 503.
          */
         get: {
             parameters: {
@@ -7943,9 +8409,14 @@ export interface paths {
                             channels: {
                                 id: string;
                                 name: string;
+                                /** @description The name of its chat. */
+                                chat: string;
                                 private: boolean;
                                 allowed: boolean;
                                 team: string | null;
+                                /** @description Whether the model reads the text files attached to a mention. */
+                                files: boolean;
+                                approval: boolean;
                             }[];
                         };
                     };
@@ -8054,7 +8525,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Allow a channel or group, optionally choosing a team for cards, or stop sharing it. Administrator only. */
+        /** Allow a channel or group, optionally choosing a team for cards, attached files and card approval, or stop sharing it. Administrator only. */
         put: {
             parameters: {
                 query?: never;
@@ -8070,6 +8541,10 @@ export interface paths {
                     "application/json": {
                         allowed: boolean;
                         team?: string | null;
+                        /** @description Read the text files that the sender attaches to a mention; their text is kept in the sender's conversation. Left out, the channel keeps its setting; a new or re-allowed channel has it off. */
+                        files?: boolean;
+                        /** @description A card of a shared turn waits for the yes of its sender. Left out, the channel keeps its setting; a new or re-allowed channel has it off. */
+                        approval?: boolean;
                     };
                 };
             };
@@ -9825,6 +10300,7 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            autonomy: components["schemas"]["CardLimits"];
                             /** @description The autonomy of the conversation that holds for the card; null where it follows the settings of the person. */
                             rule: {
                                 /** @enum {string} */
@@ -9889,6 +10365,97 @@ export interface paths {
             };
         };
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/board/{task}/autonomy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set the limit of a personal card, in the browser of its owner. It holds at once, and for the cards that its run makes. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    task: components["parameters"]["TaskId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /**
+                         * @description Null takes the limit away.
+                         * @enum {string|null}
+                         */
+                        level: "reversible" | "read" | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Stored. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description browser_only, invalid_form_key */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "browser_only" | "invalid_form_key";
+                        };
+                    };
+                };
+                /** @description unknown_task */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_task";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body, invalid_task_id */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "invalid_task_id";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
         post?: never;
         delete?: never;
         options?: never;
@@ -10737,6 +11304,114 @@ export interface paths {
                 503: components["responses"]["Unavailable"];
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{team}/board/{task}/thread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post the result of the latest attempt of a card of a team, and the chosen files of the card, to a thread destination of the team. One attempt, nothing is queued. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
+                    team: components["parameters"]["Team"];
+                    task: components["parameters"]["TaskId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        destination: string;
+                        /** @description Ids of files of this card. */
+                        files: string[];
+                    };
+                };
+            };
+            responses: {
+                /** @description Posted. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            posted: boolean;
+                        };
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["InvalidFormKey"];
+                /** @description unknown_session: not a member; unknown_task; unknown_file */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_session" | "unknown_task" | "unknown_file";
+                        };
+                    };
+                };
+                /** @description destination_denied, no_result, no_chat */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "destination_denied" | "no_result" | "no_chat";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body, invalid_task_id */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "invalid_task_id";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                /** @description chat_failed: the chat did not take all of it */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "chat_failed";
+                        };
+                    };
+                };
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -11938,6 +12613,241 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{team}/autonomy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The limit of a team on what its agents do without a person, below the one of the installation. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
+                    team: components["parameters"]["Team"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The limits. The strictest holds. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            installation: "full" | "reversible" | "read";
+                            /**
+                             * @description Null for no limit of the team.
+                             * @enum {string|null}
+                             */
+                            team: "reversible" | "read" | null;
+                            /** @enum {string} */
+                            effective: "full" | "reversible" | "read";
+                            /** @description The caller leads the team. */
+                            may_edit: boolean;
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description unknown_session */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_session";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        /** Set the limit of a team, as its lead in a browser. It holds at once, also for work that is queued or running. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
+                    team: components["parameters"]["Team"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /**
+                         * @description Null takes the limit away.
+                         * @enum {string|null}
+                         */
+                        level: "reversible" | "read" | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Stored. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description browser_only, forbidden, invalid_form_key */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "browser_only" | "forbidden" | "invalid_form_key";
+                        };
+                    };
+                };
+                /** @description unknown_session */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_session";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{team}/board/{task}/autonomy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set the limit of a card of a team, in the browser of a member. It never widens the one of the team. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
+                    team: components["parameters"]["Team"];
+                    task: components["parameters"]["TaskId"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /**
+                         * @description Null takes the limit away.
+                         * @enum {string|null}
+                         */
+                        level: "reversible" | "read" | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Stored. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description browser_only, invalid_form_key */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "browser_only" | "invalid_form_key";
+                        };
+                    };
+                };
+                /** @description unknown_session, unknown_task */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_session" | "unknown_task";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body, invalid_task_id */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "invalid_task_id";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{team}/board/{task}": {
         parameters: {
             query?: never;
@@ -11966,6 +12876,7 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            autonomy: components["schemas"]["CardLimits"];
                             /** @description The lead and the executors of split work. */
                             delegation: components["schemas"]["Delegation"] | null;
                             /** @description Null for a card that is not for the agent. */
@@ -12376,7 +13287,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The MCP servers of the company with their published texts, for an administrator or an auditor. Servers that the operator published for a team or a person are not here. */
+        /** The MCP servers of the company with their published texts, for an administrator, an operator or an auditor. Servers that the operator published for a team or a person are not here. */
         get: {
             parameters: {
                 query?: never;
@@ -12416,7 +13327,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
-                /** @description forbidden: the caller is not an administrator. invalid_form_key: with the session cookie, a wrong form key. */
+                /** @description forbidden: the caller is not an administrator or an operator. invalid_form_key: with the session cookie, a wrong form key. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -12662,7 +13573,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
-                /** @description forbidden: the caller is not an administrator. invalid_form_key: with the session cookie, a wrong form key. */
+                /** @description forbidden: the caller is not an administrator or an operator. invalid_form_key: with the session cookie, a wrong form key. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -12755,7 +13666,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
-                /** @description forbidden: the caller is not an administrator. invalid_form_key: with the session cookie, a wrong form key. */
+                /** @description forbidden: the caller is not an administrator or an operator. invalid_form_key: with the session cookie, a wrong form key. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -12856,7 +13767,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
-                /** @description forbidden: the caller is not an administrator. invalid_form_key: with the session cookie, a wrong form key. */
+                /** @description forbidden: the caller is not an administrator or an operator. invalid_form_key: with the session cookie, a wrong form key. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -12935,7 +13846,7 @@ export interface paths {
                     content?: never;
                 };
                 401: components["responses"]["Unauthorized"];
-                /** @description forbidden: the caller is not an administrator. invalid_form_key: with the session cookie, a wrong form key. */
+                /** @description forbidden: the caller is not an administrator or an operator. invalid_form_key: with the session cookie, a wrong form key. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -12956,6 +13867,800 @@ export interface paths {
                         "application/json": {
                             /** @enum {string} */
                             error: "mcp_off";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/model-providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The providers of models that administrators keep here. No key comes out. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The providers, by name. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description The installation has the model gateway, which kinds other than openai and every cloud role need. */
+                            gateway: boolean;
+                            /** @description The hub can keep a key. */
+                            vault: boolean;
+                            /** @description The models of the configuration, which do not change here. */
+                            configured: string[];
+                            providers: components["schemas"]["ModelProvider"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden: the caller is not an administrator. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/model-providers/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Add a provider, or change the revision that was read. Its models can be chosen from the next request on. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description The name of the provider. It stands before the names of its models, as in work/claude-x, and does not change. */
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ModelProviderChange"];
+                };
+            };
+            responses: {
+                /** @description Stored. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            revision: number;
+                        };
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden: the caller is not an administrator. invalid_form_key: with the session cookie, a wrong form key. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden" | "invalid_form_key";
+                        };
+                    };
+                };
+                /** @description provider_changed: somebody else added, changed or removed it. no_model_gateway: only the model gateway can reach this kind, and the installation has none. key_closed: the hub has no secret that opens the key. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "provider_changed" | "no_model_gateway" | "key_closed";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body: the JSON does not have the expected shape; invalid: the named setting. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body";
+                        } | {
+                            /** @enum {string} */
+                            error: "invalid";
+                            field: string;
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        post?: never;
+        /** Remove a provider with its key. Work with its models ends as with any model that is no longer offered. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description The name of the provider. It stands before the names of its models, as in work/claude-x, and does not change. */
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Gone. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden: the caller is not an administrator. invalid_form_key: with the session cookie, a wrong form key. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden" | "invalid_form_key";
+                        };
+                    };
+                };
+                /** @description unknown_provider */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_provider";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/model-providers/{name}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask the first model of the body for one short answer. Nothing is stored or counted, but the provider may charge for it. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description The name of the provider. It stands before the names of its models, as in work/claude-x, and does not change. */
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ModelProviderChange"];
+                };
+            };
+            responses: {
+                /** @description Whether the model answered; if not, why. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {boolean} */
+                            ok: true;
+                        } | {
+                            /** @enum {boolean} */
+                            ok: false;
+                            /** @enum {string} */
+                            category: "unreachable" | "unauthorized" | "model_not_found" | "bad_answer" | "timeout";
+                            detail?: string;
+                        };
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden: the caller is not an administrator. invalid_form_key: with the session cookie, a wrong form key. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden" | "invalid_form_key";
+                        };
+                    };
+                };
+                /** @description no_model_gateway: only the model gateway can reach this kind, and the installation has none. key_closed: the hub has no secret that opens the key. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_model_gateway" | "key_closed";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body: the JSON does not have the expected shape; invalid: the named setting. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body";
+                        } | {
+                            /** @enum {string} */
+                            error: "invalid";
+                            field: string;
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sign-in-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How a company signs in: the providers beside the one of the environment, and the settings of the company directory. No secret comes out. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The settings of now. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description The provider of the environment, which does not change here. */
+                            issuer: string;
+                            /** @description The redirect URI to register at every provider. */
+                            callback: string | null;
+                            /** @description The hub can keep a client secret. */
+                            vault: boolean;
+                            providers: components["schemas"]["SignInProvider"][];
+                            directory: components["schemas"]["DirectorySettings"];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden: the caller is not an administrator. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden";
+                        };
+                    };
+                };
+                /** @description no_company_sign_in */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_company_sign_in";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sign-in-providers/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Add a provider of sign-in, or change the revision that was read. Turned off, it signs its people out. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description The name of the provider. It stands in the address of its sign-in and does not change. */
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description The text of its button. */
+                        label: string;
+                        /** @description HTTPS. It never changes: who a person is depends on it. */
+                        issuer: string;
+                        client_id: string;
+                        /** @description As KUMONREN_OIDC_SCOPES. */
+                        scopes?: string;
+                        /** @description As KUMONREN_OIDC_PARAMS. */
+                        params?: string;
+                        /** @description As KUMONREN_OIDC_REQUIRED_CLAIM. */
+                        required_claim?: string;
+                        /** @description False: a new person waits for an administrator. */
+                        admits_everybody: boolean;
+                        enabled: boolean;
+                        /** @description Null keeps the stored one. */
+                        client_secret?: string | null;
+                        /** @description The revision that was read, null for a new provider. */
+                        revision: number | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Stored. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            revision: number;
+                        };
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden: the caller is not an administrator. invalid_form_key: with the session cookie, a wrong form key. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden" | "invalid_form_key";
+                        };
+                    };
+                };
+                /** @description sign_in_settings_changed: somebody else was first. sign_in_name_taken, sign_in_issuer_taken: another provider has it. key_closed: the hub cannot keep or open a client secret. shuts_you_out: the caller signs in there. no_company_sign_in */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "sign_in_settings_changed" | "sign_in_name_taken" | "sign_in_issuer_taken" | "key_closed" | "shuts_you_out" | "no_company_sign_in";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body, or invalid with the name of the field that cannot be used. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "invalid";
+                            field?: string;
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        post?: never;
+        /** Remove a provider with its client secret, and sign its people out. Added again with the same issuer, it knows the same people. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description The name of the provider. It stands in the address of its sign-in and does not change. */
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Gone. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden: the caller is not an administrator. invalid_form_key: with the session cookie, a wrong form key. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden" | "invalid_form_key";
+                        };
+                    };
+                };
+                /** @description unknown_sign_in_setting */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_sign_in_setting";
+                        };
+                    };
+                };
+                /** @description shuts_you_out: the caller signs in there. no_company_sign_in */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "shuts_you_out" | "no_company_sign_in";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/directory-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set what the hub takes from the company directory, in place of the settings of the environment. It holds at once for everybody in the directory. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description Null goes back to the settings of the environment. */
+                        settings: {
+                            /** @description The claim of an ID token that holds what the directory knows a person by. */
+                            claim: string;
+                            /** @description group=scope:role, as in KUMONREN_SCIM_GROUPS. */
+                            role_groups: string[];
+                            /** @description Only their members may work here. Empty: everybody in the directory. */
+                            allowed_groups: string[];
+                        } | null;
+                        /** @description Null while the settings are those of the environment. */
+                        revision: number | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Stored. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden: the caller is not an administrator. invalid_form_key: with the session cookie, a wrong form key. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden" | "invalid_form_key";
+                        };
+                    };
+                };
+                /** @description sign_in_settings_changed: somebody else was first. shuts_you_out: the caller would wait for an administrator. no_company_sign_in */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "sign_in_settings_changed" | "shuts_you_out" | "no_company_sign_in";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body, or invalid with the name of the field that cannot be used. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "invalid";
+                            field?: string;
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/directory-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make one more key with which the company directory comes to /scim/v2. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The key, which only this answer holds. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            key: string;
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden: the caller is not an administrator. invalid_form_key: with the session cookie, a wrong form key. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden" | "invalid_form_key";
+                        };
+                    };
+                };
+                /** @description no_company_sign_in */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_company_sign_in";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/directory-keys/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a key of the company directory. It opens nothing from now on. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description The id of the key. */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Gone. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden: the caller is not an administrator. invalid_form_key: with the session cookie, a wrong form key. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden" | "invalid_form_key";
+                        };
+                    };
+                };
+                /** @description unknown_sign_in_setting */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_sign_in_setting";
+                        };
+                    };
+                };
+                /** @description no_company_sign_in */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_company_sign_in";
                         };
                     };
                 };
@@ -13014,6 +14719,8 @@ export interface paths {
                                 /** @description Whether the definition permits an explicit run. */
                                 can_run_now?: boolean;
                                 script: string | null;
+                                /** @description The thread destination that each run is posted to. */
+                                destination: string | null;
                                 cron?: string;
                                 zone?: string;
                                 /** @description The displayed definition of a managed cron. Absent for other triggers. */
@@ -13077,6 +14784,8 @@ export interface paths {
                         cron?: string | null;
                         /** @description The IANA zone of the clock of cron, such as Europe/Berlin. */
                         zone?: string | null;
+                        /** @description A thread destination of the team, from GET /api/v1/thread-destinations. Needs team, report chat or chat_if_news and no conversation; the result goes there and not to the chat of the person. */
+                        destination?: string | null;
                         /**
                          * @description kept, the default: the result stays in its conversation. chat: it also goes to the chat of the person. chat_if_news: it goes there unless the agent answers that there is nothing to report.
                          * @enum {string}
@@ -13114,7 +14823,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description too_many_triggers, no_sandbox, events_off; for a report to the chat, no_chat or chat_not_linked */
+                /** @description too_many_triggers, no_sandbox, events_off; for a report to the chat, no_chat or chat_not_linked; destination_denied */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -13122,13 +14831,13 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "too_many_triggers" | "no_sandbox" | "events_off" | "no_chat" | "chat_not_linked";
+                            error: "too_many_triggers" | "no_sandbox" | "events_off" | "no_chat" | "chat_not_linked" | "destination_denied";
                         };
                     };
                 };
                 413: components["responses"]["TooLarge"];
                 415: components["responses"]["UnsupportedType"];
-                /** @description invalid_body, invalid_name, invalid_prompt, invalid_time, invalid_expression, unknown_zone, never_starts, invalid_event, invalid_header, invalid_script, invalid_filter, invalid_report */
+                /** @description invalid_body, invalid_name, invalid_prompt, invalid_time, invalid_expression, unknown_zone, never_starts, invalid_event, invalid_header, invalid_script, invalid_filter, invalid_report, invalid_destination */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -13136,7 +14845,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "invalid_body" | "invalid_name" | "invalid_prompt" | "invalid_time" | "invalid_expression" | "unknown_zone" | "never_starts" | "invalid_event" | "invalid_header" | "invalid_script" | "invalid_filter" | "invalid_report";
+                            error: "invalid_body" | "invalid_name" | "invalid_prompt" | "invalid_time" | "invalid_expression" | "unknown_zone" | "never_starts" | "invalid_event" | "invalid_header" | "invalid_script" | "invalid_filter" | "invalid_report" | "invalid_destination";
                         };
                     };
                 };
@@ -13345,7 +15054,7 @@ export interface paths {
                                  * @enum {string}
                                  */
                                 delivery?: "waiting" | "delivered" | "quiet" | "failed";
-                                /** @description Why it is not there: not_sent, waits_for_you, no_chat, chat_not_linked, message_cancelled, taken_back or joined_a_working_turn. */
+                                /** @description Why it is not there: not_sent, waits_for_you, no_chat, chat_not_linked, message_cancelled, taken_back, joined_a_working_turn, thread_joined_a_working_turn or files_unconfirmed. */
                                 delivery_note?: string;
                             }[];
                         };
@@ -18104,6 +19813,160 @@ export interface components {
             /** @description True only for a lead of this team. */
             may_edit: boolean;
         };
+        ModelProviderModel: {
+            /** @description As the provider calls it. */
+            name: string;
+            /** @description As people choose it. */
+            shown_as: string;
+            /** @description The context of the model with its answer. */
+            context_tokens: number | null;
+            /** @description The longest answer. */
+            max_output_tokens: number | null;
+            /** @description Microdollars per million tokens. */
+            input_price: number | null;
+            /** @description Microdollars per million tokens. */
+            output_price: number | null;
+            /** @description Of input that the provider reads from its cache; the input price without it. */
+            cached_input_price: number | null;
+            /** @description Of input that it writes there; the input price without it. */
+            cache_write_price: number | null;
+            /** @description The most tokens of one image. Without it the model sees none. */
+            image_tokens: number | null;
+            /** @description 180 without it. */
+            timeout_seconds: number | null;
+            /** @description What a turn may cost, 2000000 without it. */
+            turn_limit_micro: number | null;
+            /** @description Requests of a turn, 40 without it. */
+            turn_request_limit: number | null;
+            /**
+             * @description guided without it.
+             * @enum {string}
+             */
+            profile: "guided" | "free";
+            /**
+             * @description cache_control marks what the provider should keep; both cache prices are then needed.
+             * @enum {string}
+             */
+            prompt_cache: "" | "cache_control";
+            /** @description A word that the model takes, empty for what it does by itself. */
+            reasoning_effort: string;
+        };
+        SignInProvider: {
+            name: string;
+            /** @description The text of its button. */
+            label: string;
+            issuer: string;
+            client_id: string;
+            /** @description As KUMONREN_OIDC_SCOPES. */
+            scopes: string;
+            /** @description As KUMONREN_OIDC_PARAMS. */
+            params: string;
+            /** @description As KUMONREN_OIDC_REQUIRED_CLAIM. */
+            required_claim: string;
+            /** @description False: a new person waits for an administrator. */
+            admits_everybody: boolean;
+            enabled: boolean;
+            revision: number;
+            /**
+             * @description key_closed: the vault does not open its client secret. in_environment: the environment has this issuer too, and that provider counts.
+             * @enum {string}
+             */
+            state: "ready" | "key_closed" | "invalid" | "in_environment";
+            /** @description With invalid, what cannot be used. */
+            field: string | null;
+        };
+        DirectorySettings: {
+            /** @description The directory has a key or settings. */
+            on: boolean;
+            /** @description The claim of an ID token that holds what the directory knows a person by. */
+            claim: string;
+            /** @description group=scope:role, as in KUMONREN_SCIM_GROUPS. */
+            role_groups: string[];
+            /** @description Only their members may work here. Empty: everybody in the directory. */
+            allowed_groups: string[];
+            /** @description Null while the settings are those of the environment. */
+            revision: number | null;
+            /** @description Keys in the environment, which do not change here. */
+            configured_keys: number;
+            keys: {
+                id: string;
+                created_at: string;
+            }[];
+        };
+        ModelProvider: {
+            name: string;
+            /** @enum {string} */
+            kind: "openai" | "anthropic" | "gemini" | "bedrock" | "azure" | "vertex";
+            /** @description Of openai and azure. */
+            address: string;
+            /** @description Of bedrock and vertex. */
+            region: string;
+            /** @description Of vertex. */
+            project: string;
+            /** @description Null: a key signs in. A role of a cloud account otherwise: empty for the identity that the model gateway runs with, or for bedrock the ARN of a role to take on. */
+            role: string | null;
+            models: components["schemas"]["ModelProviderModel"][];
+            revision: number;
+            /**
+             * @description Whether its models can be chosen now, and why not.
+             * @enum {string}
+             */
+            state: "ready" | "no_gateway" | "key_closed" | "invalid";
+            /** @description The setting that is invalid. */
+            field: string | null;
+        };
+        ModelProviderChange: {
+            /** @enum {string} */
+            kind: "openai" | "anthropic" | "gemini" | "bedrock" | "azure" | "vertex";
+            /** @description Of openai and azure. */
+            address?: string;
+            /** @description Of bedrock and vertex. */
+            region?: string;
+            /** @description Of vertex. */
+            project?: string;
+            /** @description Null: a key signs in. A role of a cloud account otherwise: empty for the identity that the model gateway runs with, or for bedrock the ARN of a role to take on. */
+            role: string | null;
+            /** @description Without it the stored key stays, for the same kind and address alone. */
+            key?: string | null;
+            models: {
+                /** @description As the provider calls it. */
+                name: string;
+                /** @description The context of the model with its answer. */
+                context_tokens: number;
+                /** @description The longest answer. */
+                max_output_tokens: number;
+                /** @description Microdollars per million tokens. */
+                input_price: number;
+                /** @description Microdollars per million tokens. */
+                output_price: number;
+                /** @description Of input that the provider reads from its cache; the input price without it. */
+                cached_input_price?: number | null;
+                /** @description Of input that it writes there; the input price without it. */
+                cache_write_price?: number | null;
+                /** @description The most tokens of one image. Without it the model sees none. */
+                image_tokens?: number | null;
+                /** @description 180 without it. */
+                timeout_seconds?: number | null;
+                /** @description What a turn may cost, 2000000 without it. */
+                turn_limit_micro?: number | null;
+                /** @description Requests of a turn, 40 without it. */
+                turn_request_limit?: number | null;
+                /**
+                 * @description guided without it.
+                 * @enum {string|null}
+                 */
+                profile?: "guided" | "free" | null;
+                /**
+                 * @description cache_control marks what the provider should keep; both cache prices are then needed.
+                 * @enum {string|null}
+                 */
+                prompt_cache?: "" | "cache_control" | null;
+                /** @description A word that the model takes, empty for what it does by itself. */
+                reasoning_effort?: string | null;
+            }[];
+            /** @description The revision that was read, null for a new provider. */
+            revision: number | null;
+        };
         SignIn: {
             address: string;
             username: string;
@@ -18324,6 +20187,28 @@ export interface components {
             /** @description Only on the board of a team: a result without evidence blocks the card. */
             evidence?: boolean;
         };
+        /** @description The limits that meet in a card. The strictest holds. */
+        CardLimits: {
+            /** @enum {string} */
+            installation: "full" | "reversible" | "read";
+            /**
+             * @description Null for no limit, and on a personal board.
+             * @enum {string|null}
+             */
+            team: "reversible" | "read" | null;
+            /**
+             * @description Null for no limit of this card.
+             * @enum {string|null}
+             */
+            card: "reversible" | "read" | null;
+            /**
+             * @description Also under the limit of a card whose run made this one.
+             * @enum {string}
+             */
+            effective: "full" | "reversible" | "read";
+            /** @description The aspects of autonomy that a run of the card asks about, with the settings of the person on a personal board. */
+            asks: ("stuck" | "ask" | "idea" | "plan" | "grow" | "model" | "drop" | "review" | "undo" | "final" | "send" | "machine" | "chat" | "message" | "sched" | "mem" | "skill")[];
+        };
         /** @description Who checks the result of the card, in order. Empty: nobody. */
         CardCheck: {
             by: ("automatic" | "verifier" | "reviewer" | "person")[];
@@ -18392,6 +20277,39 @@ export interface components {
             /** @description The exact destination shown for this event. */
             host: string;
         };
+        SandboxDiagnostics: {
+            /** @enum {string} */
+            state: "absent" | "running" | "changing" | "stopped" | "broken";
+            /** @description False where what runs the sandboxes keeps no such evidence. */
+            recorded: boolean;
+            current: components["schemas"]["SandboxInstance"] | null;
+            previous: components["schemas"]["SandboxInstance"] | null;
+        };
+        SandboxInstance: {
+            /** @enum {string} */
+            phase: "Pending" | "Running" | "Succeeded" | "Failed" | "Unknown";
+            /** @enum {string|null} */
+            reason: "Completed" | "ContainerCannotRun" | "ContainerCreating" | "CrashLoopBackOff" | "CreateContainerConfigError" | "CreateContainerError" | "DeadlineExceeded" | "Error" | "ErrImagePull" | "Evicted" | "ImagePullBackOff" | "InvalidImageName" | "NodeLost" | "OOMKilled" | "OutOfcpu" | "OutOfmemory" | "PodInitializing" | "Preempting" | "RunContainerError" | "Shutdown" | "StartError" | "Terminated" | "UnexpectedAdmissionError" | "Other" | null;
+            /** @description Null where it is not known. */
+            restarts: number | null;
+            container: {
+                /** @enum {string} */
+                state: "unreported" | "waiting" | "running" | "ended";
+                /** @enum {string|null} */
+                reason?: "Completed" | "ContainerCannotRun" | "ContainerCreating" | "CrashLoopBackOff" | "CreateContainerConfigError" | "CreateContainerError" | "DeadlineExceeded" | "Error" | "ErrImagePull" | "Evicted" | "ImagePullBackOff" | "InvalidImageName" | "NodeLost" | "OOMKilled" | "OutOfcpu" | "OutOfmemory" | "PodInitializing" | "Preempting" | "RunContainerError" | "Shutdown" | "StartError" | "Terminated" | "UnexpectedAdmissionError" | "Other" | null;
+                started_at?: string | null;
+                end?: components["schemas"]["SandboxEnd"];
+            };
+            last_end: components["schemas"]["SandboxEnd"] | null;
+        };
+        SandboxEnd: {
+            /** @enum {string|null} */
+            reason: "Completed" | "ContainerCannotRun" | "ContainerCreating" | "CrashLoopBackOff" | "CreateContainerConfigError" | "CreateContainerError" | "DeadlineExceeded" | "Error" | "ErrImagePull" | "Evicted" | "ImagePullBackOff" | "InvalidImageName" | "NodeLost" | "OOMKilled" | "OutOfcpu" | "OutOfmemory" | "PodInitializing" | "Preempting" | "RunContainerError" | "Shutdown" | "StartError" | "Terminated" | "UnexpectedAdmissionError" | "Other" | null;
+            /** @description Null where it is not known. */
+            exit_code: number | null;
+            signal: number | null;
+            finished_at: string | null;
+        };
         SandboxRuntime: {
             /** @description Configured, not a health check. */
             launcher: boolean;
@@ -18425,12 +20343,16 @@ export interface components {
             name: string;
             /** @description Who they are at the provider. */
             subject: string;
+            /** @description The provider. The same subject at another one is somebody else. */
+            issuer?: string;
             /**
              * @description waiting: they asked to come in, and no administrator has answered.
              * @enum {string}
              */
             access: "waiting" | "admitted" | "shut_out";
             administrator: boolean;
+            /** @description Runs the technical side of the installation and names nobody. False for an administrator. */
+            operator: boolean;
             /** @description Reads how the company is managed and changes nothing. False for an administrator. */
             auditor: boolean;
             /** @description RFC 3339: the first sign-in, so also when they asked to come in. */
@@ -19535,7 +21457,7 @@ export interface components {
                 };
             };
         };
-        /** @description Only a company administrator may change quarantine. Browser sessions also require the form key. */
+        /** @description Only a company administrator or operator may change quarantine. Browser sessions also require the form key. */
         QuarantineDenied: {
             headers: {
                 [name: string]: unknown;
@@ -19735,7 +21657,7 @@ export interface components {
                 };
             };
         };
-        /** @description No valid machine credential or the delivery no longer accepts an answer. */
+        /** @description No valid machine credential. */
         MachineDenied: {
             headers: {
                 [name: string]: unknown;

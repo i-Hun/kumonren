@@ -6,18 +6,22 @@
 # KUMONREN_MODEL, its prices and limits. Beside this file make
 #   model-list.yaml      which providers serve the model, from
 #                        models/model-list.example.yaml
-#   provider-keys.env    their keys, one NAME=value a line. Only LiteLLM gets them
+#   provider-keys.env    their keys, one NAME=value a line. Only LiteLLM gets
+#                        them. Make it readable by you only: chmod 600
 # A backup copies neither of the two: keep them yourself.
 services:
   hub:
     environment:
       KUMONREN_MODEL_URL: http://model-gateway:4000/v1
+      # For the providers that an administrator adds in the web interface.
+      KUMONREN_MODEL_GATEWAY_URL: http://model-gateway:4000/v1
     networks: [models]
     depends_on:
       model-gateway:
         condition: service_started
 
-  # Takes the calls of the hub, with its key, and nothing but chat completions.
+  # Takes the calls of the hub, with its key, and nothing but chat completions and
+  # the routes of speech, images and video.
   # Someone else's service, Apache-2.0: github.com/agentgateway/agentgateway.
   model-gateway:
     image: ghcr.io/agentgateway/agentgateway:v1.8.1@sha256:d6298255637ec9712b02287d7eb097dc419dd2093b0946567714b51838b9b695
@@ -58,6 +62,7 @@ services:
       - ${KUMONREN_PROVIDER_KEYS_FILE:-./provider-keys.env}
     volumes:
       - ./models/litellm.yaml:/config/litellm.yaml:ro
+      - ./models/own_keys.py:/config/own_keys.py:ro
       - type: bind
         source: ${KUMONREN_MODEL_LIST_FILE:-./model-list.yaml}
         target: /config/model-list.yaml

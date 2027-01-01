@@ -24,9 +24,9 @@ pub fn read_with(
   still_mine: fn() -> Bool,
   command: fn(Mention, Recipient) -> Option(fn() -> Nil),
 ) -> Nil {
-  case context.rooms {
-    None -> Nil
-    Some(chat) -> {
+  case context.rooms, bot.api.surface == mattermost.on_mattermost {
+    None, _ | _, False -> Nil
+    Some(chat), True -> {
       let _ = {
         use floor <- result.try(
           mattermost.floor(bot.store) |> log.failed("the floor"),
@@ -39,7 +39,7 @@ pub fn read_with(
         let floor_ms = floor - overlap_ms
         let listed = list.map(channels, fn(channel) { channel.listed })
         use Nil <- result.try(
-          rooms.see(context.database, listed)
+          rooms.see(context.database, bot.api.surface, listed)
           |> log.failed("the shared channels"),
         )
         use name <- result.try(
@@ -157,7 +157,14 @@ fn read_room(
           written_ms: post.create_at,
           request:,
           human:,
-          input: fn() { input(chat, root, post, request) },
+          files: fn() {
+            // A list that cannot be read must not refuse a mention without files.
+            case post.has_files {
+              True -> chat.files(post.id)
+              False -> Ok([])
+            }
+          },
+          input: fn(files) { input(chat, root, post, request, files) },
         ),
         command,
       )
@@ -176,11 +183,12 @@ fn input(
   root: String,
   post: Post,
   request: String,
+  files: List(String),
 ) -> Result(String, log.Postponed) {
   use posts <- result.try(
     chat.thread(root) |> from_chat("a thread of the chat"),
   )
-  shared_input.text(posts, root, post, request, fn(user) {
+  shared_input.text(posts, root, post, request, files, fn(user) {
     chat.account(user)
     |> result.map(fn(account) { account.name })
     |> from_chat("an account of the chat")
