@@ -45,6 +45,15 @@ extra() {
     -H 'content-type: application/grpc' -H 'te: trailers' \
     https://127.0.0.1:17670/openshell.v1.OpenShell/ListSandboxes | tr -d '\r' | sed -n 's/^grpc-status: //p')"
   expect "OpenShell without a certificate" 16 "$direct"
+  # The recipe of the image, as the agent runs it: a browser that starts with
+  # `docker run` may not start under the filters of OpenShell.
+  local recipe
+  recipe=$(cat <<'RECIPE'
+cd /tmp && python3 -c 'print(open("/usr/local/share/kumonren/browser.md").read().split("```sh\n")[1].split("```")[0])' | bash
+RECIPE
+  )
+  expect "a browser works" 'sandbox test' \
+    "$(run "$one" 90 "$recipe" | sed 's/ 200$//' | jq -r .output | grep . | tail -1)"
   # The launcher hears the names back from OpenShell, to copy the refusals.
   told "a refusal is logged under the whole name" "sandbox $one denied: "
   docker compose restart openshell >/dev/null 2>&1

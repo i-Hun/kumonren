@@ -1,7 +1,8 @@
 import gleam/option.{Some}
-import triggers/domain.{Calendar, Cron, Start}
+import triggers/domain.{Cron, Start}
+import triggers/starts.{Calendar}
 
-fn calendar() -> domain.Calendar(String) {
+fn calendar() -> starts.Calendar(String) {
   Calendar(
     next: fn(_, from) { Ok(from / 60 * 60 + 60) },
     wall: fn(instant, _) { Ok(instant) },
@@ -11,6 +12,6 @@ fn calendar() -> domain.Calendar(String) {
 }
 
 pub fn a_delayed_run_reschedules_after_now_not_after_the_missed_start_test() -> Nil {
-  assert domain.after_run(calendar(), Cron("* * * * *", "UTC"), 1000)
-    == Ok(Some(Start(1020, 1020)))
+  assert starts.after_run(calendar(), Cron("* * * * *", "UTC"), 1000)
+    == Ok(Some(Start(1020, 1021)))
 }

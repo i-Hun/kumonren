@@ -6,7 +6,7 @@ import gleam/result
 import pog
 import storage
 import triggers/calendar/sql
-import triggers/domain
+import triggers/starts
 
 pub fn wall(
   database: pog.Connection,
@@ -47,11 +47,11 @@ pub fn known(
 }
 
 /// Cron expressions and the clocks of zones.
-pub fn calendar(database: pog.Connection) -> domain.Calendar(storage.Failure) {
-  domain.Calendar(
+pub fn calendar(database: pog.Connection) -> starts.Calendar(storage.Failure) {
+  starts.Calendar(
     next: fn(expression, wall) {
       ffi.cron_next_after(expression, wall)
-      |> result.replace_error(domain.NoMatch)
+      |> result.replace_error(starts.NoMatch)
     },
     wall: fn(instant, zone) { wall(database, instant, zone) },
     instant: fn(wall, zone) { instant(database, wall, zone) },

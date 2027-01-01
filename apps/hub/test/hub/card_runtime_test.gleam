@@ -118,8 +118,9 @@ pub fn a_card_never_buys_a_spare_after_a_temporary_refusal_test() -> Nil {
   let id = create(world, title, support.model)
   let assert #(200, _) = board.act(world, id, "start", board.at(0))
   let #(turn, _) = goal.take(world, title)
+  // The card sleeps and asks the same model again later.
   assert ask(world, turn, support.model)
-    == #(502, "{\"error\":\"outcome_unknown\"}")
+    == #(409, "{\"error\":\"models_cooling\"}")
   assert support.count(sends) == 0
 }
 

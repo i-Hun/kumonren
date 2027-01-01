@@ -19,7 +19,7 @@ On Kubernetes a private host also needs its address in `egress.privateRanges`, s
 
 The `hosts` of a [written agent](quarantine.md) are these rules without `private:`. They narrow the list and never add to it; a private host stays private.
 
-What a sandbox sends over HTTPS is not opened: a rule is a host and a port. Methods and paths are for [keyed requests](keyed-requests.md), which the hub sends itself and which go to port 443 only.
+A rule is a host and a port: it does not filter methods or paths. In Docker the proxy of the sandbox still ends TLS, under an authority of its own, so HTTPS passes through it in clear; it checks the certificate of the host itself. Methods and paths are for [keyed requests](keyed-requests.md), which the hub sends itself and which go to port 443 only.
 
 ## See what a rule matches before you save it
 

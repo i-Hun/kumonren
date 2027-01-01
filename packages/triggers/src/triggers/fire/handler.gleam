@@ -6,8 +6,8 @@ import gleam/list
 import gleam/option.{None}
 import gleam/result
 import pog.{type Connection} as _
-import triggers/domain.{type Calendar}
 import triggers/fire/postgres
+import triggers/starts.{type Calendar}
 
 /// Returns how many runs were added.
 pub fn handle(
@@ -19,11 +19,11 @@ pub fn handle(
   use _ <- result.map(
     list.try_each(due, fn(due) {
       use Nil <- result.try(postgres.add_run(transaction, due.id, due.start))
-      use next <- result.try(case domain.after_run(calendar, due.plan, now) {
+      use next <- result.try(case starts.after_run(calendar, due.plan, now) {
         Ok(next) -> Ok(next)
-        Error(domain.ClockFailed(failure)) -> Error(failure)
+        Error(starts.ClockFailed(failure)) -> Error(failure)
         // Nothing left that the expression or the zone would give.
-        Error(domain.Refused(_)) -> Ok(None)
+        Error(starts.Refused(_)) -> Ok(None)
       })
       postgres.move_on(transaction, due.id, next)
     }),
