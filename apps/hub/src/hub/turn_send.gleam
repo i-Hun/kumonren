@@ -24,10 +24,12 @@ import model_routes
 import models
 import wisp.{type Response}
 
-/// The replies of a provider after which a wait and another send may work.
+/// The failures of a provider after which a wait and another send may work. An
+/// answer that took too long (`timeout`) is not among them: it would take as long
+/// again, and be paid for again.
 const passing = [
-  "http_408", "http_429", "http_500", "http_502", "http_503", "http_504",
-  "http_529",
+  "connect", "connection", "http_408", "http_429", "http_500", "http_502",
+  "http_503", "http_504", "http_529",
 ]
 
 /// The codes that prove another send of this model would fail the same way: the
@@ -174,16 +176,22 @@ pub fn run(
               False
           }
       }
-      case long_wait(primary.asked_ms), may_sleep {
-        Some(wait_ms), True ->
-          case turn_access.still_holds(context, grant) {
-            True -> {
-              let refused = list.append(primary.refused, spare.refused)
-              let failed = model_routes.Failed(..primary, refused:)
-              Some(asleep(context, grant, failed, wait_ms, ended))
-            }
+      // Without an asked wait only a failed send tells that a wait may help.
+      let pause = case long_wait(primary.asked_ms), code {
+        Some(wait_ms), _ -> Some(Asked(wait_ms))
+        None, Some(code) ->
+          case list.contains(passing, code) {
+            True -> Some(Outage)
             False -> None
           }
+        None, None -> None
+      }
+      case pause, may_sleep && turn_access.still_holds(context, grant) {
+        Some(pause), True -> {
+          let refused = list.append(primary.refused, spare.refused)
+          let failed = model_routes.Failed(..primary, refused:)
+          Some(asleep(context, grant, failed, pause, ended))
+        }
         _, _ -> None
       }
     }
@@ -203,6 +211,13 @@ fn watched(
   hub.Context(..context, additional_models: additional)
 }
 
+/// How long a turn sleeps: as long as the provider asked, or through an outage
+/// of unknown length.
+type Pause {
+  Asked(wait_ms: Int)
+  Outage
+}
+
 /// The asked wait, when it is longer than one that is sat out between two sends.
 fn long_wait(asked: Option(Int)) -> Option(Int) {
   use wait_ms <- option.then(asked)
@@ -218,27 +233,33 @@ fn asleep(
   context: Context,
   grant: identity.Grant,
   failed: model_routes.Failed,
-  wait_ms: Int,
+  pause: Pause,
   ended: fn(Response) -> Response,
 ) -> Response {
-  let wait_ms = case failed.open {
-    True ->
-      int.max(wait_ms, model_routes.abandoned_after_ms(context.retry) + 1000)
-    False -> wait_ms
+  let at_least = case failed.open {
+    True -> model_routes.abandoned_after_ms(context.retry) + 1000
+    False -> 0
   }
   let parked = {
     use _ <- result.try(
       model_routes.mark_refused(context.database, failed.refused)
       |> result.replace_error(model_park.NotSaved),
     )
-    model_park.park(context.database, grant.turn_id, wait_ms)
+    case pause {
+      Asked(wait_ms) -> {
+        let wait_ms = int.max(wait_ms, at_least)
+        model_park.park(context.database, grant.turn_id, wait_ms)
+        |> result.replace(wait_ms)
+      }
+      Outage -> model_park.outage(context.database, grant.turn_id, at_least)
+    }
   }
   case parked {
-    Ok(Nil) -> {
+    Ok(wait_ms) -> {
       wisp.log_warning(
-        "provider asks to wait "
+        "the provider cannot answer: the turn sleeps "
         <> int.to_string(wait_ms / 1000)
-        <> " s: the turn sleeps",
+        <> " s",
       )
       reply.problem("models_cooling", 409)
     }
