@@ -24,7 +24,7 @@ add KUMONREN_MAX_OUTPUT_TOKENS 1000
 add KUMONREN_CONTEXT_TOKENS 64000
 add KUMONREN_BUDGET_MICRO 1000000
 add KUMONREN_TURN_LIMIT_MICRO 100000
-add KUMONREN_TURN_REQUEST_LIMIT 12
+add KUMONREN_TURN_REQUEST_LIMIT 1000
 # Hosts at which programs may hear of their turns. This one is the stand-in too.
 add KUMONREN_WEBHOOK_HOSTS provider:8080
 # Agents ask nobody before they change, send or delete something through a tool.

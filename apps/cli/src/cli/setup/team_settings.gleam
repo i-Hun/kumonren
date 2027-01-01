@@ -368,8 +368,8 @@ fn limits(input: Inputs) -> Result(Settings, Problem) {
   ))
   use requests <- result.try(get(
     requests_name,
-    "Model requests per turn [12]",
-    "12",
+    "Model requests per turn [1000]",
+    "1000",
     max_money,
   ))
   // The hub reserves up to max output plus its 1024-token chat template even for an empty input.
