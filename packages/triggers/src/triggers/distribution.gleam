@@ -65,14 +65,15 @@ pub fn capacity(
   }
 }
 
-/// A kept entry is not reinstalled. On apply, serialize its check with removal.
-pub fn kept(
+/// Whether an installed schedule has been removed since. On apply the row of a
+/// present one stays locked, so a removal waits until the update commits.
+pub fn removed(
   database: pog.Connection,
   person: String,
   name: String,
   id: String,
   applying: Bool,
-) -> Result(Nil, Refusal) {
+) -> Result(Bool, Refusal) {
   let present = case applying {
     True ->
       sql.resume_plan(database, id, person)
@@ -82,11 +83,9 @@ pub fn kept(
       manage.distribution_target(database, person, name, Some(id))
       |> result.map(fn(status) { status.0 })
   }
-  use present <- result.try(present |> result.map_error(NotStored))
-  case present {
-    True -> Ok(Nil)
-    False -> Error(NoLongerManaged)
-  }
+  present
+  |> result.map(bool.negate)
+  |> result.map_error(NotStored)
 }
 
 /// Stage a schedule paused. `previous` comes from the caller's installation

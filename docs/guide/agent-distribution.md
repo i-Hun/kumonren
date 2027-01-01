@@ -34,7 +34,7 @@ hub server on "$PERSON_ID" "personal/$PERSON_ID" "$NAME" --reviewed "$DEFINITION
 
 This uses the ordinary [MCP authorization path](operator.md#tools-of-mcp-servers). If the definition has changed, the enable is refused: review the new definition before trying again. `hub server off "$PERSON_ID" "personal/$PERSON_ID" "$NAME"` needs no digest.
 
-One distribution owns only its entries for that person. A subsequent commit must use the same distribution name and repository URL. Unrelated personal content is not adopted or replaced. Removals and renames of managed entries are not supported in v1: the entire update refuses, with nothing written. If a managed schedule was independently deleted, a new revision is also refused rather than silently creating a replacement. If a proposed removal is urgent, pause the old schedule or turn off the old server explicitly; do not infer that a rejected update disabled anything. Person erasure also removes the distribution's managed state.
+One distribution owns only its entries for that person. A subsequent commit must use the same distribution name and repository URL. Unrelated personal content is not adopted or replaced. Removals and renames of managed entries are not supported in v1: the entire update refuses, with nothing written. A managed schedule that the person or their agent removed stays removed: preview lists it as `skip`, and later revisions update everything else without creating it again, even if its definition changed. If a proposed removal is urgent, pause the old schedule or turn off the old server explicitly; do not infer that a rejected update disabled anything. Person erasure also removes the distribution's managed state.
 
 ## Manifest v1
 

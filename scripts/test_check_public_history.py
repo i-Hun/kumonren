@@ -317,7 +317,8 @@ os.execv(real, [real, *args])
                 f"scripts/{check}.py": b""
                 for check in ("test_check_code", "test_ci_select", "test_tool_versions",
                               "test_check_public_history", "test_cli_bundle",
-                              "test_compose_secrets", "check_code", "link_check")
+                              "test_compose_secrets", "test_release_artifacts",
+                              "check_code", "link_check")
             })
         self.git("update-ref", "HEAD", head)
         return subprocess.run(

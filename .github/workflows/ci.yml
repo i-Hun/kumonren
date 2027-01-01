@@ -33,6 +33,7 @@ jobs:
       - run: python3 scripts/test_ci_select.py
       - run: python3 -B scripts/test_cli_bundle.py
       - run: python3 -B scripts/test_compose_secrets.py
+      - run: python3 -B scripts/test_release_artifacts.py
       - name: Check trace privacy and isolation offline
         run: cd test/scenarios/compare_reports && python3 -B -m unittest test_traces
       - name: Check kind upgrade probes offline
@@ -349,6 +350,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: helm lint --strict deploy/helm/kumonren
+      - run: helm package deploy/helm/kumonren --destination "$RUNNER_TEMP" && scripts/check_notices.sh "$RUNNER_TEMP"/kumonren-*.tgz
       - run: deploy/helm/test-egress.sh
       - run: deploy/helm/test-team-setup.sh
       - uses: ./.github/actions/restore-packages

@@ -32,6 +32,7 @@ RUN cd /usr/local/lib/kumonren-lsp \
 COPY deploy/sandbox/run-command.sh /usr/local/bin/run-command.sh
 COPY docs/guide/browser.md /usr/local/share/kumonren/browser.md
 COPY docs/guide/documents.md /usr/local/share/kumonren/documents.md
+COPY LICENSE NOTICE /licenses/
 # OpenShell keeps the files of /sandbox and refuses an image that runs as root.
 USER 10001:10001
 WORKDIR /sandbox
