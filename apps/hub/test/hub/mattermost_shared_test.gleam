@@ -1,6 +1,7 @@
 //// Threads of a channel that a team shares, against a stand-in of Mattermost,
 //// on a real PostgreSQL.
 
+import gleam/dynamic/decode
 import gleam/int
 import gleam/json
 import gleam/list
@@ -9,6 +10,7 @@ import gleam/result
 import gleam/string
 import hub/context.{Context}
 import hub/mattermost/poller
+import hub/mattermost/shared_inbox
 import hub/mattermost_shared_support.{type Shared} as chat
 import hub/mattermost_support.{type Person}
 import hub/mcp/caller
@@ -16,6 +18,7 @@ import hub/support.{type Turn}
 import mattermost
 import mattermost_rooms as rooms
 import people
+import pog
 import sessions
 import tasks
 
@@ -77,6 +80,28 @@ pub fn nothing_is_read_while_sharing_is_off_or_the_channel_is_not_allowed_test()
   assert mattermost_support.drain(shared.hub.reads) == []
   assert chat.sent(shared) == []
   assert chat.entries(shared, person, post.id) == []
+}
+
+/// The names of channels are asked once a minute, and only a new one is written.
+pub fn a_pass_leaves_the_known_channels_alone_test() -> Nil {
+  use shared <- chat.shared
+  let version = fn() {
+    let assert Ok(pog.Returned(rows: [version], ..)) =
+      pog.query("select xmin::text from mattermost.room where room_id = $1")
+      |> pog.parameter(pog.text(shared.room.id))
+      |> pog.returning(decode.at([0], decode.string))
+      |> pog.execute(shared.hub.database)
+    version
+  }
+  let before = version()
+  let context = chat.context(shared, [])
+  let assert [bot] = context.chats
+  poller.pass(context)
+  poller.pass(context)
+  assert !list.contains(mattermost_support.drain(shared.hub.reads), "channels")
+  shared_inbox.refresh(context, bot)
+  assert mattermost_support.drain(shared.hub.reads) == ["channels"]
+  assert version() == before
 }
 
 pub fn a_mention_written_before_the_channel_was_allowed_is_not_answered_test() -> Nil {
