@@ -354,6 +354,7 @@ jobs:
       - run: helm lint --strict deploy/helm/kumonren
       - run: helm package deploy/helm/kumonren --destination "$RUNNER_TEMP" && scripts/check_notices.sh "$RUNNER_TEMP"/kumonren-*.tgz
       - run: deploy/helm/test-egress.sh
+      - run: deploy/helm/test-launcher-account.sh
       - run: deploy/helm/test-team-setup.sh
       - uses: ./.github/actions/restore-packages
         with:
