@@ -182,7 +182,7 @@ pub fn a_call_is_told_by_what_is_known_of_it_test() -> Nil {
   let session = support.fresh("statuses")
   let first = ask(context, session, "Run " <> session)
   let calls =
-    list.map(["tests", "deploy", "mail", "never"], fn(name) {
+    list.map(["tests", "deploy", "mail", "paid", "never"], fn(name) {
       call(name, name, "{}")
     })
   record(context, first, "model", [history.ModelReply("", "", calls)])
@@ -198,6 +198,10 @@ pub fn a_call_is_told_by_what_is_known_of_it_test() -> Nil {
   record(context, first, "mail", [
     history.ToolResult("mail", "not sent: the person denied this call", None),
   ])
+  started(context, first, "paid")
+  record(context, first, "paid", [
+    history.ToolResult("paid", "not sent: the budget is used up", None),
+  ])
   record(context, first, "never", [
     history.ToolResult("never", "прервано", None),
   ])
@@ -212,6 +216,7 @@ pub fn a_call_is_told_by_what_is_known_of_it_test() -> Nil {
     "- tests {}: returned\n"
       <> "- deploy {}: no result, it may or may not have run\n"
       <> "- mail {}: did not run, the person denied it\n"
+      <> "- paid {}: it answered that it was not sent\n"
       <> "- never {}: did not run",
   )
 }

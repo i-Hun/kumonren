@@ -67,7 +67,7 @@ The loop ports the oh-my-pi turn loop: short prompt, few tools. With two reports
 
 While the model writes, the personal agent's answer comes in parts in the turn's event stream. It is temporary: the stored answer counts.
 
-**Conversation.** In the web UI, correct a turn or ask a follow-up. Retries add no message. Cancel or reorder waiting messages before the engine takes them. Read means journaled, not answered. A correction that beats completion keeps the turn open. Stopped or failed turns stay, with their calls; unread corrections queue in order. Another engine can take over an expired claim. [Stalled turns](guide/stalled-turns.md) warn first.
+**Conversation.** In the web UI, correct a turn or ask a follow-up. Retries add no message. Cancel or reorder waiting messages before engine pickup. Read means journaled, not answered. A correction that beats completion keeps the turn open. Stopped or failed turns stay, calls bounded per turn; forks copy only done answers. Unread corrections queue in order. Engines take over expired claims. [Stalled turns](guide/stalled-turns.md) warn first.
 
 **Steering.** A correction never interrupts a running tool. With `KUMONREN_ENGINE_STEER_POLICY=skip` (the default), the engine returns a skipped result for each unstarted call of that reply. With `finish` it runs the remaining batches first. Both put the correction in the next request. Stop, pause and waits for a person still apply. Other settings prevent startup. In Helm: `engine.steerPolicy`.
 

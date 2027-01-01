@@ -207,14 +207,18 @@ def check_teams():
 
 
 def check_conversations():
-    """The model of a follow-up gets the earlier questions whose turns were done."""
+    """The model of a follow-up gets the earlier questions whose turns have ended."""
     both, own = [MARKER, OTHER], [OTHER]
     for first, seen, broken in (
             (row(MARKER, 1), both, 0), (row(MARKER, 1), own, 1),
             # Ended only after the second began: it may be there or not.
             (row(MARKER, 1, final_at=9), both, 0), (row(MARKER, 1, final_at=9), own, 0),
-            # The hub gives only the questions of done turns, see list_exchanges.sql.
-            (row(MARKER, 1, "stopped"), own, 0), (row(MARKER, 1, "stopped"), both, 1)):
+            # A stopped or failed turn stays in its conversation, see list_exchanges.sql.
+            (row(MARKER, 1, "stopped"), both, 0), (row(MARKER, 1, "stopped"), own, 1),
+            (row(MARKER, 1, "failed"), both, 0), (row(MARKER, 1, "failed"), own, 1),
+            # With no end in the journal it cannot be demanded.
+            (row(MARKER, 1, "stopped", final_at=None), both, 0),
+            (row(MARKER, 1, "stopped", final_at=None), own, 0)):
         judge = judged([first, row(OTHER, 5, seen=seen)])
         same(len(judge.rules[ANSWERS]), broken,
              f"broken for {seen} after a {first['state']} turn until {first['final_at']}")

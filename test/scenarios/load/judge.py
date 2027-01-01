@@ -179,8 +179,8 @@ class Judge:
             self.broken(PRIVATE, f"the model of {marker} was given {', '.join(foreign)}")
 
     def conversations(self, turns):
-        """The model of a turn got the questions of the done turns before it. The hub gives
-        no question of a stopped or failed one: list_exchanges.sql of packages/sessions."""
+        """The model of a done turn got the questions of the turns before it that were done,
+        stopped or failed: list_exchanges.sql of packages/sessions."""
         talks = defaultdict(list)
         for marker, row in turns.items():
             talks[self.asked[marker].person, self.asked[marker].name].append((marker, row))
@@ -189,11 +189,12 @@ class Judge:
             for number, (marker, row) in enumerate(talk):
                 if row["state"] != "done":
                     continue
-                done = [found for found in talk[:number] if found[1]["state"] == "done"]
+                ended = [found for found in talk[:number]
+                         if found[1]["state"] in ("done", "stopped", "failed")]
                 demanded = {marker} | {
-                    earlier for earlier, before in done
-                    if before["final_at"] <= row["claimed_at"]}
-                allowed = {marker} | {earlier for earlier, _ in done}
+                    earlier for earlier, before in ended
+                    if before["final_at"] and before["final_at"] <= row["claimed_at"]}
+                allowed = {marker} | {earlier for earlier, _ in ended}
                 seen = set(answer_of(row)[1])
                 if missing := demanded - seen:
                     self.broken(ANSWERS, f"the model of {marker} was not given "
@@ -201,7 +202,7 @@ class Judge:
                 # What is of another conversation is a matter of privacy, see `state`.
                 if extra := (seen & self.asked[marker].earlier) - allowed:
                     self.broken(ANSWERS, f"the model of {marker} was given "
-                                         f"{', '.join(sorted(extra))}, not done before it")
+                                         f"{', '.join(sorted(extra))}, not ended before it")
 
     def money(self, rows, turns, killed, stopped, provider):
         touched = killed | stopped
