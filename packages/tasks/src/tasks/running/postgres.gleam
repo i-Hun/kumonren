@@ -15,9 +15,10 @@ pub fn running(
   database: pog.Connection,
   assignee: String,
   lease_seconds: Int,
+  goals: Bool,
 ) -> Result(List(#(String, String, Option(String))), failure.Error) {
   use returned <- result.map(
-    shared.query(sql.list_running(database, assignee, lease_seconds)),
+    shared.query(sql.list_running(database, assignee, lease_seconds, goals)),
   )
   use row <- list.map(returned.rows)
   let turn = case row.turn_id {

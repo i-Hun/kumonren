@@ -36,6 +36,49 @@ where trigger_id = $1 and slot = $2;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `clear_spent` query
+/// defined in `./src/triggers/runs/sql/clear_spent.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type ClearSpentRow {
+  ClearSpentRow(count: Int)
+}
+
+/// Under the locks, a fresh snapshot also sees a run added before them.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn clear_spent(
+  db: pog.Connection,
+  arg_1: List(String),
+) -> Result(pog.Returned(ClearSpentRow), pog.QueryError) {
+  let decoder = {
+    use count <- decode.field(0, decode.int)
+    decode.success(ClearSpentRow(count:))
+  }
+
+  "-- Under the locks, a fresh snapshot also sees a run added before them.
+with cleared as (
+  update triggers.trigger t
+  set removed_at = coalesce(t.removed_at, now()), prompt = '', script = null
+  where t.id = any($1::text[])
+    and not exists (select 1 from triggers.run r where r.trigger_id = t.id)
+  returning t.id
+), forgotten as (
+  update triggers.conversation_loop l set stop_condition = null
+  from cleared c where l.trigger_id = c.id
+)
+select count(*) as count from cleared;
+"
+  |> pog.query
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// Runs the `delete_old` query
 /// defined in `./src/triggers/runs/sql/delete_old.sql`.
 ///
@@ -291,6 +334,53 @@ join triggers.trigger t on t.id = l.trigger_id
 left join triggers.conversation_loop c on c.trigger_id = l.trigger_id;
 "
   |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `lock_spent` query
+/// defined in `./src/triggers/runs/sql/lock_spent.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type LockSpentRow {
+  LockSpentRow(id: String)
+}
+
+/// Triggers without any run that are of no more use to their person: removed
+/// ones that still hold a text, and single times and loops that ended. A new one
+/// is not taken. Run now waits for the same lock.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn lock_spent(
+  db: pog.Connection,
+  arg_1: Int,
+) -> Result(pog.Returned(LockSpentRow), pog.QueryError) {
+  let decoder = {
+    use id <- decode.field(0, decode.string)
+    decode.success(LockSpentRow(id:))
+  }
+
+  "-- Triggers without any run that are of no more use to their person: removed
+-- ones that still hold a text, and single times and loops that ended. A new one
+-- is not taken. Run now waits for the same lock.
+select t.id
+from triggers.trigger t
+left join triggers.conversation_loop l on l.trigger_id = t.id
+where not exists (select 1 from triggers.run r where r.trigger_id = t.id)
+  and case when t.removed_at is not null
+    then t.prompt <> '' or t.script is not null
+    else t.next_at is null and t.cron is null and t.check_kind is null
+      and (l.trigger_id is null or l.terminal_reason is not null)
+      and t.created_at < now() - make_interval(secs => $1::int)
+  end
+for update of t skip locked;
+"
+  |> pog.query
+  |> pog.parameter(pog.int(arg_1))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

@@ -20,6 +20,7 @@ pub fn read(
     store,
     assignee: shared.agent,
     lease_seconds: shared.lease_seconds,
+    goals: False,
   ))
   let turns = list.filter_map(found, fn(card) { option.to_result(card.2, Nil) })
   use phases <- result.map(

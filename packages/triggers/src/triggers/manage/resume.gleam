@@ -9,6 +9,7 @@ import storage
 import triggers/domain
 import triggers/manage/postgres as manage
 import triggers/manage/sql
+import triggers/starts
 
 /// Why a trigger did not go on.
 pub type NotResumed {
@@ -23,7 +24,7 @@ pub type NotResumed {
 /// was paused starts now. The trigger stays locked until the caller commits.
 pub fn handle(
   transaction: pog.Connection,
-  calendar: domain.Calendar(storage.Failure),
+  calendar: starts.Calendar(storage.Failure),
   person_id: String,
   id: String,
   definition_version: Option(Int),
@@ -49,15 +50,15 @@ pub fn handle(
         False, "", 0 -> Ok(None)
         False, "", at -> {
           let at = int.max(at, now)
-          Ok(Some(domain.Start(at:, wall: at)))
+          Ok(Some(domain.Start(at:, slot: at)))
         }
         False, expression, _ ->
-          domain.following(calendar, expression, row.zone, now)
+          starts.following(calendar, expression, row.zone, now)
           |> result.map(Some)
           |> result.map_error(fn(unplanned) {
             case unplanned {
-              domain.ClockFailed(failure) -> NotWritten(failure)
-              domain.Refused(_) -> NothingToStart
+              starts.ClockFailed(failure) -> NotWritten(failure)
+              starts.Refused(_) -> NothingToStart
             }
           })
       })
