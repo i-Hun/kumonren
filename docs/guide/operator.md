@@ -126,7 +126,7 @@ Amounts are microdollars (millionths of a dollar). Person and team limits can re
 | `KUMONREN_TURN_LIMIT_MICRO` | turn cost |
 | `KUMONREN_TURN_REQUEST_LIMIT` | model requests per turn |
 
-Unset/empty `KUMONREN_DAY_BUDGET_MICRO`: no day limit, as in Helm and team setup. `up.sh` and `install.sh` set 20 dollars a day, practically endless all-time, only without a `.env`; restore keeps the backup's. A day limit counts only requests made while set: added or restored mid-day, it counts later spend.
+Unset/empty `KUMONREN_DAY_BUDGET_MICRO`: no day limit, as in Helm and team setup. `up.sh` and `install.sh` set 1000 dollars a day, practically endless all-time, only without a `.env`; restore keeps the backup's. A day limit counts only requests made while set: added or restored mid-day, it counts later spend.
 
 **Spend** page, or:
 
@@ -152,11 +152,11 @@ Rehearse [backup and restore](../BACKUP.md) before launch. Save `.env` or `kumon
 
 1. [Back up](../BACKUP.md#make-one), then `git pull`.
 2. Compose ([team installs](team-upgrade.md)): `docker compose --project-directory deploy/compose stop hub` (HA: `stop hub hub-a hub-b`), check `ps` shows no hub, then `./deploy/compose/up.sh`.
-3. Kubernetes ([several hubs](replicas.md#upgrade): no stop): `kubectl -n kumonren scale deploy/kumonren-hub --replicas=0`, `kubectl -n kumonren wait --for=delete pod -l app.kubernetes.io/component=hub`, [build and push](install.md#in-kubernetes) a new `TAG`, update `kumonren.yaml`, repeat `helm template`, `helm upgrade`. Keep the Secret.
+3. Kubernetes ([several hubs](replicas.md#upgrade): no stop): `kubectl -n kumonren scale deploy/kumonren-hub --replicas=0`, `kubectl -n kumonren wait --for=delete pod -l app.kubernetes.io/component=hub`, [build and push](install.md#in-kubernetes) a new `TAG`, update `kumonren.yaml`, repeat `helm template`, [apply `deploy/admission`](install.md#in-kubernetes), `helm upgrade`. Keep the Secret.
 
-Migration is automatic. From before configurable autonomy? Set `read` to keep approval questions.
+Migration is automatic. From before configurable autonomy? Set `read` to keep approvals.
 
-Check an old conversation, follow-up and settings.
+Then check an old conversation, follow-up, settings.
 
 ## Troubleshooting
 

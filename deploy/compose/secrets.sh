@@ -51,8 +51,18 @@ record_web_search_choice() {
   [ "$web_pending" != pending ] || write_web_search_marker replace "$1"
 }
 
-prepare_web_search() { # nonempty on a fresh install
-  if [ -n "$1" ]; then
+# An interrupted installer may have saved only its initial web choice.
+# Any other content keeps existing-install defaults.
+env_needs_install_defaults() {
+  [ ! -s .env ] || awk '
+    NR == 1 { marker = ($0 ~ /^KUMONREN_WEB_SEARCH=(off|pending)$/) }
+    NR > 1 { exit }
+    END { exit !(NR == 1 && marker) }
+  ' .env
+}
+
+prepare_web_search() {
+  if [ ! -s .env ]; then
     if [ "${KUMONREN_WEB_SEARCH:-}" = off ]; then
       write_web_search_marker initial off
     else

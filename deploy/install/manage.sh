@@ -83,16 +83,17 @@ write_settings() { # VERSION [INSTALL_RELEASE_DIRECTORY]
     cd "$home" || exit 1
     # Only a new installation gets the open hosts: an update opens nothing.
     new=
-    [ -s .env ] || new=1
     if [ "$#" -eq 2 ]; then
       # The installer handles opt-out even when restarting an older release.
       # shellcheck source=../compose/secrets.sh
       . "$here/secrets.sh" || exit 1
-      prepare_web_search "$new" || fail "could not record the installer web search choice in $home/.env"
+      if env_needs_install_defaults; then new=1; fi
+      prepare_web_search || fail "could not record the installer web search choice in $home/.env"
       # shellcheck source=../compose/secrets.sh
       [ "$2" = "$here" ] || . "$2/secrets.sh" || exit 1
     else
       # Update uses the target release's settings, not its installer choices.
+      [ -s .env ] || new=1
       # shellcheck source=../compose/secrets.sh
       . "$home/releases/$1/secrets.sh" || exit 1
     fi
@@ -117,7 +118,7 @@ write_settings() { # VERSION [INSTALL_RELEASE_DIRECTORY]
       add KUMONREN_MAX_OUTPUT_TOKENS 8000 &&
       add KUMONREN_CONTEXT_TOKENS 128000 &&
       # The day limit first: an interrupted run must not leave an endless budget.
-      { [ -z "$new" ] || add KUMONREN_DAY_BUDGET_MICRO 20000000; } &&
+      { [ -z "$new" ] || add KUMONREN_DAY_BUDGET_MICRO 1000000000; } &&
       { [ -z "$new" ] || add KUMONREN_BUDGET_MICRO 1000000000000; } &&
       add KUMONREN_BUDGET_MICRO 20000000 &&
       add KUMONREN_TURN_LIMIT_MICRO 2000000 &&

@@ -95,6 +95,8 @@ class Machine:
                     "TMPDIR": str(self.work), "KUMONREN_PORT": "54989"}
         self.command("docker", DOCKER)
         self.command("curl", CURL)
+        self.command("cat", '#!/bin/sh\n[ "$*" != "/proc/net/tcp /proc/net/tcp6" ] || exit 0\n'
+                     f'exec "{shutil.which("cat")}" "$@"\n')
         self.command("sleep", "#!/bin/sh\nexit 0\n")
         self.server = self.work / "server"
 
@@ -135,7 +137,10 @@ class Machine:
     def refuse_marker_write(self, tool, choice):
         real = shutil.which(tool)
         if tool == "mv":
-            body = f'''for file do
+            body = f'''remaining=$#
+for file do
+  remaining=$((remaining - 1))
+  [ "$remaining" -gt 0 ] || break
   if [ -f "$file" ] && grep -qx '{MARK}{choice}' "$file"; then exit 1; fi
 done'''
         else:
@@ -162,9 +167,20 @@ class InstallWebSearchTest(unittest.TestCase):
         expected = [] if choice is None else [MARK + choice]
         self.assertEqual([line for line in settings if line.startswith(MARK)], expected)
 
+    def assert_fresh_defaults(self, machine, entry):
+        settings = dict(line.split("=", 1) for line in machine.settings(entry).read_text().splitlines())
+        self.assertEqual(settings.get("KUMONREN_DAY_BUDGET_MICRO"), "1000000000")
+        self.assertEqual(settings.get("KUMONREN_BUDGET_MICRO"), "1000000000000")
+        self.assertIn("github.com", settings.get("SANDBOX_HOSTS", "").split(","))
+        self.assertIn("pypi.org", settings.get("SANDBOX_HOSTS", "").split(","))
+
     @both_installers
     def test_fresh_default_discloses_data_before_publish_and_configures_only_once(self, entry, machine):
+        settings = machine.settings(entry)
+        settings.parent.mkdir(exist_ok=True)
+        settings.touch()
         output = self.assert_install(machine.install(entry))
+        self.assert_fresh_defaults(machine, entry)
         for text in ("search queries", "requested page URLs", "sent to Exa", "docker: publishing web"):
             self.assertIn(text, output)
         self.assertLess(output.index("sent to Exa"), output.index("docker: publishing web"), output)
@@ -177,17 +193,30 @@ class InstallWebSearchTest(unittest.TestCase):
         self.assert_choice(machine, entry, "exa")
         self.assertEqual(machine.mutations(), calls)
 
+    def interrupt_after_marker(self, entry, machine, choice, **env):
+        machine.command("touch", "#!/bin/sh\nexit 1\n")
+        interrupted = machine.install(entry, **env)
+        self.assertNotEqual(interrupted.returncode, 0, interrupted.stdout)
+        self.assertTrue(machine.settings(entry).exists(), "marker was not saved before secrets")
+        self.assertEqual(machine.settings(entry).read_text(), MARK + choice + "\n")
+        (machine.bin / "touch").unlink()
+
     @both_installers
     def test_first_off_survives_interruption_before_secret_settings_and_retry(self, entry, machine):
-        machine.command("touch", "#!/bin/sh\nexit 1\n")
-        interrupted = machine.install(entry, KUMONREN_WEB_SEARCH="off")
-        self.assertNotEqual(interrupted.returncode, 0, interrupted.stdout)
-        self.assertTrue(machine.settings(entry).exists(), "opt-out was not saved before secrets")
-        self.assertEqual(machine.settings(entry).read_text(), MARK + "off\n")
-        (machine.bin / "touch").unlink()
+        self.interrupt_after_marker(entry, machine, "off", KUMONREN_WEB_SEARCH="off")
         self.assert_install(machine.install(entry))
+        self.assert_fresh_defaults(machine, entry)
         self.assert_choice(machine, entry, "off")
         self.assertEqual(machine.mutations(), [])
+
+    @both_installers
+    def test_pending_marker_only_retry_gets_fresh_defaults_without_recreating_marker(self, entry, machine):
+        self.interrupt_after_marker(entry, machine, "pending")
+        machine.refuse_marker_write("mv", "pending")
+        self.assert_install(machine.install(entry))
+        self.assert_fresh_defaults(machine, entry)
+        self.assert_choice(machine, entry, "exa")
+        self.assertEqual(machine.server.read_text(), "true\n")
 
     @both_installers
     def test_preseeded_off_survives_first_start_and_retry(self, entry, machine):
@@ -197,8 +226,23 @@ class InstallWebSearchTest(unittest.TestCase):
         for starts in (1, 2):
             self.assert_install(machine.install(entry))
             self.assertEqual(len(machine.starts()), starts)
+            self.assert_fresh_defaults(machine, entry)
             self.assert_choice(machine, entry, "off")
             self.assertEqual(machine.mutations(), [])
+
+    @both_installers
+    def test_off_with_other_settings_does_not_get_fresh_defaults(self, entry, machine):
+        settings = machine.settings(entry)
+        settings.parent.mkdir(exist_ok=True)
+        settings.write_text(MARK + "off\nSANDBOX_HOSTS=git.example.com\n")
+        self.assert_install(machine.install(entry))
+        lines = settings.read_text().splitlines()
+        self.assertNotIn("KUMONREN_BUDGET_MICRO=1000000000000", lines)
+        self.assertFalse(any(line.startswith("KUMONREN_DAY_BUDGET_MICRO=") for line in lines))
+        self.assertEqual([line for line in lines if line.startswith("SANDBOX_HOSTS=")],
+                         ["SANDBOX_HOSTS=git.example.com"])
+        self.assert_choice(machine, entry, "off")
+        self.assertEqual(machine.mutations(), [])
 
     @both_installers
     def test_fresh_off_aborts_when_atomic_preference_write_fails(self, entry, machine):

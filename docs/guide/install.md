@@ -160,7 +160,7 @@ helm upgrade --install kumonren deploy/helm/kumonren --namespace "$NAMESPACE" -f
 deploy/admission/check.sh "$(kubectl config current-context)" "$NAMESPACE" kumonren
 ```
 
-For upgrades without downtime use [several replicas](replicas.md).
+No-downtime upgrades: [several replicas](replicas.md).
 
 In a second terminal:
 

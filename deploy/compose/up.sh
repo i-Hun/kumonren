@@ -3,10 +3,10 @@
 set -eu
 cd "$(dirname "$0")"
 . ./secrets.sh
-# Only a new .env gets the open hosts: an update opens nothing.
+# Only a new installation gets the open hosts: an update opens nothing.
 new=
-[ -s .env ] || new=1
-prepare_web_search "$new" || {
+if env_needs_install_defaults; then new=1; fi
+prepare_web_search || {
   echo "Web search setup: could not record the installer choice in .env." >&2
   exit 1
 }
@@ -29,11 +29,11 @@ add KUMONREN_INPUT_PRICE 1000000
 add KUMONREN_OUTPUT_PRICE 1000000
 add KUMONREN_MAX_OUTPUT_TOKENS 1000
 add KUMONREN_CONTEXT_TOKENS 64000
-# A new installation stops at 20 dollars a day and has no end in all. Without a
+# A new installation stops at 1000 dollars a day and has no end in all. Without a
 # day limit the budget of all is what stops it. The day limit is written first: a
 # run that ends between the two leaves the small budget below, never an endless one.
 if [ -n "$new" ]; then
-  add KUMONREN_DAY_BUDGET_MICRO 20000000
+  add KUMONREN_DAY_BUDGET_MICRO 1000000000
   add KUMONREN_BUDGET_MICRO 1000000000000
 fi
 add KUMONREN_BUDGET_MICRO 1000000

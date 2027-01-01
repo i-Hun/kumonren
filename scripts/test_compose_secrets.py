@@ -145,7 +145,7 @@ class InterruptedFirstRunTest(unittest.TestCase):
             (compose / "bin/docker").write_text("#!/bin/sh\n")
             (compose / "bin/docker").chmod(0o755)
             after = self.run_twice(compose, compose, ["sh", compose / "up.sh"])
-        self.assertEqual(after, ["KUMONREN_DAY_BUDGET_MICRO=20000000",
+        self.assertEqual(after, ["KUMONREN_DAY_BUDGET_MICRO=1000000000",
                                  "KUMONREN_BUDGET_MICRO=1000000"])
 
     def test_install(self):
@@ -156,7 +156,7 @@ class InterruptedFirstRunTest(unittest.TestCase):
             command = ["bash", "-euc", '. "$1"; home=$2 project=kumonren; write_settings 1',
                        "bash", ROOT / "deploy/install/manage.sh", home]
             after = self.run_twice(home, release, command)
-        self.assertEqual(after, ["KUMONREN_DAY_BUDGET_MICRO=20000000",
+        self.assertEqual(after, ["KUMONREN_DAY_BUDGET_MICRO=1000000000",
                                  "KUMONREN_BUDGET_MICRO=20000000"])
 
 
@@ -196,4 +196,11 @@ class ManageSettingsHostsTest(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    import test_install_web_search
+
+    # CI runs this script directly; include both installer suites there.
+    def load_tests(loader, tests, _pattern):
+        tests.addTests(loader.loadTestsFromModule(test_install_web_search))
+        return tests
+
     unittest.main()
