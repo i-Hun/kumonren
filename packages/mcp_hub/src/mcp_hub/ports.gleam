@@ -94,8 +94,8 @@ pub type Catalog {
     entries: fn() -> Result(List(Entry), StoreError),
     /// The text in use, or nothing when none was published.
     body: fn(Entry) -> Result(Option(String), StoreError),
-    /// Every server of this scope, also those that are switched off.
-    all: fn(String) -> Result(List(#(Entry, Switch)), StoreError),
+    /// Every server of these scopes, also those that are switched off.
+    all: fn(List(String)) -> Result(List(#(Entry, Switch)), StoreError),
     /// Whether this tool of a server, named last, is there for whoever asks.
     offers: fn(String, String) -> Bool,
     /// What a call of each tool needs now, read once for a server. It gets

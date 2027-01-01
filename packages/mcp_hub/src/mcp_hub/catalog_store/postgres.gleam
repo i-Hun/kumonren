@@ -34,7 +34,7 @@ pub fn catalog(database: pog.Connection) -> ports.Catalog {
     database:,
     entries: fn() { entries(database) },
     body: current_text(database, _),
-    all: fn(scope) { all(database, scope) },
+    all: all(database, _),
     offers: fn(_, _) { True },
     modes: fn() { Ok(fn(_, mode) { mode }) },
   )
@@ -112,9 +112,9 @@ fn entries(database: pog.Connection) -> Result(List(Entry), ports.StoreError) {
 
 fn all(
   database: pog.Connection,
-  scope: String,
+  scopes: List(String),
 ) -> Result(List(#(Entry, catalog.Switch)), ports.StoreError) {
-  use returned <- result.map(query(sql.list_scope_servers(database, scope)))
+  use returned <- result.map(query(sql.list_scope_servers(database, scopes)))
   use row <- list.map(returned.rows)
   let entry =
     Entry(name: row.name, scope: row.scope, audience: audience(row.teams))

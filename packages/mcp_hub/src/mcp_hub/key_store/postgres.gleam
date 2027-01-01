@@ -3,6 +3,7 @@
 
 import audit
 import gleam/bool
+import gleam/dict
 import gleam/erlang/process
 import gleam/int
 import gleam/list
@@ -66,6 +67,23 @@ fn connected(
   use returned <- result.map(query(sql.connected_servers(database, person)))
   use row <- list.map(returned.rows)
   #(row.server, row.url)
+}
+
+/// Keys that know the connections of these people, read at once.
+pub fn knowing(
+  keys: ports.Keys,
+  people: List(String),
+) -> Result(ports.Keys, ports.StoreError) {
+  use returned <- result.map(query(sql.connected_people(keys.database, people)))
+  let known = list.group(returned.rows, fn(row) { row.person })
+  let connected = fn(person) {
+    use <- bool.lazy_guard(!list.contains(people, person), fn() {
+      keys.connected(person)
+    })
+    let rows = dict.get(known, person) |> result.unwrap([])
+    Ok(list.map(rows, fn(row) { #(row.server, row.url) }))
+  }
+  ports.Keys(..keys, connected:)
 }
 
 fn find(

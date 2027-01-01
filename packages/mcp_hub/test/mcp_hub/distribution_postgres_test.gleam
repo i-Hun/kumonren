@@ -277,7 +277,7 @@ pub fn a_saved_key_prevents_staging_a_different_endpoint_test() -> Nil {
   let assert Ok(_) = mcp_hub.describe_tool(catalog, [scope], name <> "/first")
 
   let assert Ok(_) = stage(database, name, endpoint, "second", Some(first))
-  let assert Ok(servers) = mcp_hub.servers_of(catalog, keys, scope:)
+  let assert Ok(servers) = mcp_hub.servers_of(catalog, keys, scopes: [scope])
   let assert Ok(saved) = list.find(servers, fn(server) { server.name == name })
   assert saved.key_header == Some("x-key")
   assert saved.switch == mcp_hub.off
@@ -339,7 +339,8 @@ pub fn erasure_removes_the_personal_name_without_touching_other_scopes_test() ->
     == Ok(mcp_hub.Published(1))
   assert mcp_hub.publish_server(catalog, personal, name, body, erasing)
     == Error(mcp_hub.ServerNameTaken)
-  let assert Ok(servers) = mcp_hub.servers_of(catalog, keys, "company")
+  let assert Ok(servers) =
+    mcp_hub.servers_of(catalog, keys, scopes: ["company"])
   let assert Ok(reused) =
     list.find(servers, fn(server) { server.name == unrelated })
   assert reused.key_header == None

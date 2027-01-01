@@ -329,15 +329,12 @@ pub fn only_a_person_who_may_be_written_into_a_rule_is_named_test() -> Nil {
 /// An approved `send` leaves no call behind, so a new level asks about one.
 pub fn a_new_level_previews_send_without_a_call_of_it_test() -> Nil {
   use hub <- full
-  // This fixture has no conversations in view, even if other tests sent calls.
-  let conversations =
-    context.Conversations(..hub.context.conversations, right: fn(_) {
-      Error(rights.NotFound)
-    })
-  let context = Context(..hub.context, conversations:)
+  // Other tests may have sent some.
+  let assert Ok(_) =
+    pog.query("delete from mcp_calls.call where tool = 'send'")
+    |> pog.execute(hub.database)
   use <- in_mode(hub, Full)
-  let draft = Draft(Some(autonomy.Read), [], [], [])
-  let assert Ok(found) = policy_preview.run(context, draft, "local")
+  let found = preview(hub, Draft(Some(autonomy.Read), [], [], []))
   let send = Some(Example("local", None, "send"))
   assert list.any(found.rows, fn(row) { row.example == send && row.changed })
 }
@@ -419,7 +416,8 @@ pub fn a_server_that_the_reader_may_not_see_has_no_name_test() -> Nil {
   use admin <- company_people.with_administrator(database)
   use hub <- full
   let member = company_people.someone(database, "Member").id
-  let team = "team/" <> company_people.team_of(database, admin, member)
+  let team_name = company_people.team_of(database, admin, member)
+  let team = "team/" <> team_name
   let server = support.fresh("own")
   let tool = server <> "/find"
   let assert Ok(_) =
@@ -445,15 +443,15 @@ pub fn a_server_that_the_reader_may_not_see_has_no_name_test() -> Nil {
       plan: None,
       limit: None,
     )
-  // The stand-in gives every conversation to the local user.
-  let conversations =
-    context.Conversations(..hub.context.conversations, right: fn(asked) {
-      case asked == session {
-        True -> Ok(rights.SessionRight(member, Some(team), []))
-        False -> hub.context.conversations.right(asked)
-      }
-    })
-  let context = Context(..hub.context, conversations:)
+  let assert Ok(_) =
+    rights.open_team_session(
+      rights.postgres(database),
+      person: member,
+      team: team_name,
+      name: session,
+      new_id: session,
+    )
+  let context = hub.context
   let call = Example(member, Some(team), tool)
   let row = fn(draft, viewer) {
     let assert Ok(found) = policy_preview.run(context, draft, viewer)
