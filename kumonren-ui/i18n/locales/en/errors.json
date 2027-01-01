@@ -32,6 +32,7 @@
     "chat_not_linked": "Link your chat account first, on the chat page of the menu.",
     "model_not_selected": "Choose a model before sending the first message.",
     "model_no_answer": "The model provider did not answer, also after repeated requests. The failure is temporary: try again later.",
+    "loop_spend_limit": "The spending limit of the loop does not cover the next model request, so the loop has ended. Start a new loop with a higher limit.",
     "model_unavailable": "This model is no longer available. Choose another model to continue.",
     "agent_quarantined": "The agent is quarantined. An administrator has to release it first.",
     "agent_not_available": "This agent is no longer available for this work. Choose another agent.",

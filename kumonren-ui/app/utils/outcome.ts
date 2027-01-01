@@ -82,6 +82,7 @@ export function failedTurnText(code: string): string {
     'agent_quarantined',
     'agent_not_available',
     'delegation_depth',
+    'loop_spend_limit',
   ]
   if ([...worded, 'models_exhausted', 'no_model_route'].includes(code)) return t(`errors.${code}`)
   return t('chat.failedCode', { code })
