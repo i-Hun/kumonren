@@ -17,6 +17,7 @@ import hub/call_standing.{type Standing}
 import hub/context.{type Context, Context}
 import hub/named_approvers
 import hub/person_calls.{type Governed}
+import hub/team_approvers
 import mcp_hub
 import mcp_preview
 import person_autonomy.{type Aspect, Send}
@@ -243,7 +244,7 @@ fn of_catalog(
             True -> []
             False -> [Connection]
           }
-          use mark <- result.map(
+          use mark <- result.try(
             mcp_hub.describe_tool(marked, scopes:, reference: tool)
             |> result.map_error(catalog_stop),
           )
@@ -260,6 +261,12 @@ fn of_catalog(
                   presence,
                   _,
                 )
+              use found <- result.map(team_question(
+                context,
+                example.team,
+                presence,
+                found,
+              ))
               let missing = list.append(unconnected, found.missing)
               Decision(..found, missing:)
             }
@@ -276,7 +283,7 @@ fn of_catalog(
                   option.map(about.turn_limit, fn(_) { [CallCount] })
                     |> option.unwrap([]),
                 ])
-              Decision(Allow, reason, [], missing)
+              Ok(Decision(Allow, reason, [], missing))
             }
           }
         }
@@ -322,6 +329,36 @@ fn question(
     False -> []
   }
   Decision(Ask, reason, approvers, missing)
+}
+
+fn team_question(
+  context: Context,
+  team: Option(String),
+  presence: fn(String) -> Presence,
+  decision: Decision,
+) -> Result(Decision, Unknown) {
+  case team {
+    Some(team) if decision.reason == ByTeam -> {
+      use candidates <- result.map(
+        team_approvers.with_writers(context.database, team, decision.approvers)
+        |> result.replace_error(Unread),
+      )
+      // As in the stored question: use active people if any, otherwise keep
+      // the manual targets, including those who need to sign in again.
+      let approvers = case
+        list.filter(candidates, fn(id) { presence(id) == Here })
+      {
+        [] -> candidates
+        active -> list.sort(active, string.compare)
+      }
+      let missing = case list.all(approvers, fn(id) { presence(id) == Out }) {
+        True -> [NoApprover]
+        False -> []
+      }
+      Decision(..decision, approvers:, missing:)
+    }
+    Some(_) | None -> Ok(decision)
+  }
 }
 
 fn denied(reason: Reason) -> Decision {

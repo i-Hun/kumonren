@@ -1,6 +1,5 @@
-//// The questions that wait for a person in the conversations of others, because
-//// a rule names them for the tool. Their own are on the cards of
-//// their conversations.
+//// The questions that wait for a person in the conversations of others.
+//// Their own are on the cards of their conversations.
 
 import approval_rules.{type Waiting}
 import approvals
@@ -82,7 +81,7 @@ fn string_of(names: List(String)) -> String {
   }
 }
 
-/// The answer of a named approver. To anybody else the question does not exist.
+/// The answer of an eligible approver. To anybody else the question does not exist.
 pub fn answer(
   request: Request,
   context: Context,

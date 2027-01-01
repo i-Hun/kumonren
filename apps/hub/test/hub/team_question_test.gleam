@@ -1,19 +1,35 @@
 //// The agent of a team asks before a critical action, as the agent of a person
 //// does, until a lead turns that off.
 
+import approval_rules
 import approvals
+import audit
 import autonomy_ceiling
+import exception
+import gleam/erlang/process
 import gleam/json
+import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
+import gleam/string
+import history
+import hub/api_session_support as browser
+import hub/approval_api
 import hub/autonomy
 import hub/company_people
+import hub/context.{type Context, Context}
+import hub/delegation_support as turns
+import hub/keyed_get
+import hub/keyed_get_support as keyed
+import hub/keyed_resume_test as resume
 import hub/mcp/tools_support.{type Hub}
 import hub/policy_decision.{Allow, Ask, ByLevel, ByTeam, Decision, Example}
 import hub/policy_preview.{Draft}
 import hub/send_record
 import hub/send_support
 import hub/support.{type Turn, Turn}
+import hub/team_board/due
+import hub/team_board_support.{World} as board
 import people
 import person_autonomy.{ReversibleOnly, Unlimited}
 import rights
@@ -102,13 +118,20 @@ pub fn the_agent_of_a_team_asks_before_a_critical_action_test() -> Nil {
   let assert #(200, _) = tools_support.call(hub, turn(), "c3", "drop", "{}")
   assert tools_support.sends(hub) == 1
   // The switch takes away only this question: a limit still asks.
+  set_asks(hub, team, True)
   let assert Ok(_) = {
     use tx <- storage.transaction(hub.database, fn(failure) { failure })
     let board = "team/" <> team
     autonomy_ceiling.set(tx, board:, task: None, level: ReversibleOnly)
   }
-  assert tools_support.call(hub, turn(), "c6", "drop", "{}")
+  let restricted = turn()
+  assert tools_support.call(hub, restricted, "c6", "drop", "{}")
     == send_support.waiting
+  assert approval_rules.asked_of(
+      hub.database,
+      send_record.request_id(restricted.id, "c6"),
+    )
+    == Ok([people.local_user.id])
   let assert Ok(_) = {
     use tx <- storage.transaction(hub.database, fn(failure) { failure })
     let board = "team/" <> team
@@ -119,17 +142,193 @@ pub fn the_agent_of_a_team_asks_before_a_critical_action_test() -> Nil {
     == send_support.waiting
 }
 
-pub fn the_preview_says_what_the_team_is_asked_test() -> Nil {
-  use hub, _, team, _ <- with_team
+pub fn the_team_preview_matches_the_recorded_answerers_test() -> Nil {
+  use hub, admin, team, turn <- with_team
   let person = people.local_user.id
-  let example = Example(person, Some("team/" <> team), hub.server <> "/drop")
-  let verdict = fn() {
-    let draft = Draft(None, [], [], [example])
+  let member = company_people.someone(hub.database, "Member").id
+  let lead = company_people.someone(hub.database, "Lead").id
+  let disabled = company_people.someone(hub.database, "Disabled").id
+  join(hub, admin, team, member)
+  join(hub, admin, team, lead)
+  join(hub, admin, team, disabled)
+  company_people.lead(hub.database, admin, team, lead)
+  let assert Ok(Nil) =
+    people.disable(hub.context.people, person_id: disabled, by: audit.Engine)
+  let tool = hub.server <> "/drop"
+  let example = Example(person, Some("team/" <> team), tool)
+  let verdict = fn(rules) {
+    let draft = Draft(None, rules, [], [example])
     let assert Ok(found) = policy_preview.run(hub.context, draft, "local")
     let assert [row] = found.rows
-    row.before
+    row
   }
-  assert verdict() == Decision(Ask, ByTeam, [person], [])
+  let restricted = verdict([approval_rules.Rule(tool, [lead])])
+  assert restricted.after == Decision(Ask, policy_decision.ByRule, [lead], [])
+  let preview = verdict([]).before
+  let asked = turn()
+  assert tools_support.call(hub, asked, "drop", "drop", "{}")
+    == send_support.waiting
+  let id = send_record.request_id(asked.id, "drop")
+  let expected = list.sort([person, member, lead], string.compare)
+  let assert Ok(recorded) = approval_rules.asked_of(hub.database, id)
+  assert list.sort(recorded, string.compare) == expected
+  assert Decision(Ask, ByTeam, preview.approvers, []) == preview
+  assert list.sort(preview.approvers, string.compare) == expected
   set_asks(hub, team, False)
-  assert verdict() == Decision(Allow, ByLevel, [], [])
+  assert verdict([]).before == Decision(Allow, ByLevel, [], [])
+  set_asks(hub, team, True)
+
+  let assert Ok(Nil) =
+    approval_rules.put(hub.database, tool:, approvers: [lead], person:)
+  use <- exception.defer(fn() {
+    let assert Ok(True) = approval_rules.remove(hub.database, tool)
+  })
+  let ruled = turn()
+  assert tools_support.call(hub, ruled, "drop", "drop", "{}")
+    == send_support.waiting
+  assert approval_rules.asked_of(
+      hub.database,
+      send_record.request_id(ruled.id, "drop"),
+    )
+    == Ok([lead])
+}
+
+pub fn a_scheduled_team_card_resumes_after_a_member_answers_test() -> Nil {
+  use hub, admin, team, _ <- with_team
+  let #(context, member, member_id) = browser.company(hub.context, "Member")
+  join(hub, admin, team, member_id)
+  let world = World(hub.context, hub.database, admin, team, people.local_user)
+  board.set_default(world)
+  let title = support.fresh("Scheduled")
+  let card = board.added(world, title, "agent")
+  let assert #(200, _) =
+    board.act(world, card, "schedule", [
+      #("revision", json.int(0)),
+      #("start_at", json.int(1)),
+    ])
+  due.pass(hub.context)
+  let #(turn, _) = turns.take(hub.context, title)
+  assert tools_support.call(hub, turn, "drop", "drop", "{}")
+    == send_support.waiting
+  let assert #(200, _) = send_support.wait(hub.context, turn)
+  let assert Ok(Some(waiting)) = approval_api.card(hub.context, turn.id)
+  let question = waiting.question
+  let #(outside, stranger, _) = browser.company(hub.context, "Outside")
+  assert answer(outside, stranger, question) == 404
+  assert !turns.claimable(hub.context, title)
+  assert tools_support.sends(hub) == 0
+
+  assert answer(context, member, question) == 200
+  let #(resumed, _) = turns.take(hub.context, title)
+  assert resumed.id == turn.id
+  let assert #(200, _) = tools_support.call(hub, resumed, "drop", "drop", "{}")
+  assert tools_support.sends(hub) == 1
+  turns.finish(hub.context, resumed, "Removed")
+}
+
+pub fn a_team_member_can_release_a_bodyless_keyed_delete_once_test() -> Nil {
+  use hub, admin, team, _ <- with_team
+  let #(company, member, member_id) = browser.company(hub.context, "Member")
+  join(hub, admin, team, member_id)
+  let assert Ok(grants) =
+    keyed.grants("unused")
+    |> string.replace("[\"GET\"]", "[\"DELETE\",\"PATCH\"]")
+    |> string.replace("team/ops", "team/" <> team)
+    |> keyed_get.parse
+  let sent = process.new_subject()
+  let transport =
+    keyed_get.Client(
+      grants:,
+      resolve: fn(_) { [[93, 184, 216, 34]] },
+      read: fn(_) { Ok("synthetic-token") },
+      send: fn(outgoing: keyed_get.Outgoing) {
+        process.send(sent, outgoing.method)
+        Ok(#(204, None))
+      },
+    )
+  let context =
+    Context(
+      ..hub.context,
+      keyed_get: transport,
+      launcher_token: Some(keyed.launcher),
+    )
+  let world = World(context, hub.database, admin, team, people.local_user)
+  board.set_default(world)
+  let start = fn(title, limit) {
+    let task = board.added(world, title, "agent")
+    case limit {
+      None -> Nil
+      Some(limit) -> {
+        let assert Ok(_) = {
+          use tx <- storage.transaction(hub.database, fn(failure) { failure })
+          autonomy_ceiling.set(
+            tx,
+            board: "team/" <> team,
+            task: Some(task),
+            level: limit,
+          )
+        }
+        Nil
+      }
+    }
+    let assert #(200, _) = board.act(world, task, "start", board.at(0))
+    let #(turn, claim) = turns.take(context, title)
+    #(turn, turns.sandbox_name(claim))
+  }
+  let title = support.fresh("Keyed removal")
+  let #(turn, sandbox) = start(title, None)
+  assert resume.start(context, sandbox, turn, "DELETE", []) == #(202, "")
+  resume.journal(context, turn, "held", [history.CallHeld(resume.call_id)])
+  let assert #(200, _) = send_support.wait(context, turn)
+  let assert Ok(Some(card)) = approval_api.card(context, turn.id)
+  assert process.receive(sent, within: 0) == Error(Nil)
+  assert !turns.claimable(context, title)
+
+  assert answer(company, member, card.question) == 200
+  let #(resumed, _) = turns.take(context, title)
+  assert resumed.id == turn.id
+  resume.journal(context, resumed, "resumed", [
+    history.CallStarted(resume.call_id),
+  ])
+  assert resume.send_prepared(context, sandbox, resumed) == #(200, "204")
+  assert resume.send_prepared(context, sandbox, resumed) == #(200, "204")
+  assert process.receive(sent, within: 0) == Ok("DELETE")
+  assert process.receive(sent, within: 0) == Error(Nil)
+  turns.finish(context, resumed, "Removed")
+
+  set_asks(hub, team, False)
+  let #(unlimited, sandbox) = start(support.fresh("No team question"), None)
+  assert resume.start(context, sandbox, unlimited, "DELETE", [])
+    == #(200, "204")
+  assert approval_api.card(context, unlimited.id) == Ok(None)
+  assert process.receive(sent, within: 0) == Ok("DELETE")
+  turns.finish(context, unlimited, "Removed")
+
+  set_asks(hub, team, True)
+  use method <- list.each(["DELETE", "PATCH"])
+  let #(limited, sandbox) =
+    start(support.fresh("Card limit"), Some(ReversibleOnly))
+  assert resume.start(context, sandbox, limited, method, []) == #(202, "")
+  let assert Ok(Some(card)) = approval_api.card(context, limited.id)
+  assert answer(company, member, card.question) == 404
+  assert approval_rules.asked_of(hub.database, card.question.request_id)
+    == Ok([people.local_user.id])
+  assert process.receive(sent, within: 0) == Error(Nil)
+  turns.finish(context, limited, "Not sent")
+}
+
+fn answer(
+  context: Context,
+  user: browser.Browser,
+  question: approvals.Question,
+) -> Int {
+  let path = "/api/v1/approvals/" <> question.request_id
+  let request =
+    support.post(path, "", support.fresh("answer"), [
+      #("decision", json.string("approve")),
+      #("action_digest", json.string(question.action_digest)),
+    ])
+    |> browser.with_cookie(user.cookie)
+    |> browser.with_key(user.form_key)
+  support.send(context, request).0
 }

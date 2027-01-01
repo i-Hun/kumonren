@@ -18,6 +18,7 @@ import hub/context.{type Context}
 import hub/keyed_get.{
   type Checked, type Failure, type Reply, Denied, NeedsHuman, Reply, Unavailable,
 }
+import hub/keyed_policy
 import hub/keyed_prepared
 import hub/keyed_private
 import hub/record
@@ -120,6 +121,13 @@ pub fn prepare(
     option.is_some(pending),
   ))
   use tx, _ <- command(context.database, scope)
+  use approvers <- result.try(keyed_policy.answerers(
+    context,
+    tx,
+    grant.session_id,
+    scope.right,
+    request,
+  ))
   let id = question_id(scope)
   use permission <- result.try(
     approvals.request(
@@ -129,7 +137,7 @@ pub fn prepare(
       turn_id: grant.turn_id,
       tool: keyed_prepared.tool,
       arguments:,
-      approvers: [person],
+      approvers:,
       ttl_seconds: context.approval_seconds,
     )
     |> result.map_error(refusal),

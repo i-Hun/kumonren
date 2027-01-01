@@ -3,16 +3,24 @@
 //// deletion is critical: the other writes ask in Limited mode, or where the
 //// person set by hand to be asked about what cannot be undone.
 
+import autonomy_ceiling
+import gleam/bool
 import gleam/dict
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/result
 import hub/autonomy
+import hub/call_review
 import hub/ceiling
 import hub/context.{type Context}
-import hub/keyed_get.{type Failure, type Review, HumanYes, Proceed, Unavailable}
+import hub/keyed_get.{
+  type Failure, type Request, type Review, HumanYes, Proceed, Unavailable,
+}
 import hub/person_calls
+import hub/team_approvers
 import person_autonomy.{Final}
+import pog
+import rights.{type SessionRight}
 
 pub fn review(
   context: Context,
@@ -35,6 +43,44 @@ pub fn review(
         False -> Proceed
       }
     }
+  }
+}
+
+/// Only the extra team question widens a bodyless deletion's answerers.
+pub fn answerers(
+  context: Context,
+  transaction: pog.Connection,
+  session_id: String,
+  right: SessionRight,
+  request: Request,
+) -> Result(List(String), Failure) {
+  let principal = [right.person]
+  case right.team, request.method, request.body {
+    Some(team), "DELETE", None -> {
+      use effective <- result.try(
+        ceiling.of_session(context, transaction, session_id)
+        |> result.replace_error(Unavailable),
+      )
+      use <- bool.guard(effective.autonomy != autonomy.Full, Ok(principal))
+      use enabled <- result.try(
+        autonomy_ceiling.team_asks(transaction, team)
+        |> result.replace_error(Unavailable),
+      )
+      use <- bool.guard(!enabled, Ok(principal))
+      use candidates <- result.try(
+        team_approvers.with_writers(transaction, team, principal)
+        |> result.replace_error(Unavailable),
+      )
+      use active <- result.map(
+        call_review.active_humans(transaction, candidates)
+        |> result.replace_error(Unavailable),
+      )
+      case active {
+        [] -> candidates
+        _ -> active
+      }
+    }
+    _, _, _ -> Ok(principal)
   }
 }
 

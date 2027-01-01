@@ -32,6 +32,32 @@ test('a stale removal cannot undo a role change in another tab', async ({ page, 
   await expect(page.getByText(/ removed /)).toBeVisible()
 })
 
+test('a team lead can turn critical confirmations off and back on', async ({ page }) => {
+  const team = `e2e-critical-${Date.now().toString(36)}`
+  await page.goto('/app/')
+  await signIn(page)
+  await createTeam(page, team)
+  await joinTeam(page)
+
+  const role = page.getByRole('combobox', { name: /^Role of / })
+  await role.click()
+  await page.getByRole('option', { name: 'Lead' }).click()
+  await expect(role).toHaveText('Lead')
+  await page.getByRole('link', { name: 'Team home', exact: true }).click()
+
+  const asks = page.getByRole('switch', { name: 'Ask before a critical action' })
+  await expect(asks).toBeEnabled()
+  await expect(asks).toBeChecked()
+  await asks.click()
+  await expect(asks).not.toBeChecked()
+  await page.reload()
+  await expect(asks).toBeEnabled()
+  await expect(asks).not.toBeChecked()
+  await asks.click()
+  await expect(asks).toBeEnabled()
+  await expect(asks).toBeChecked()
+})
+
 // compose.yaml gives the hub the settings of a Mattermost that nobody answers.
 test('a code to link Mattermost is given and the link is taken away', async ({ page }) => {
   await page.goto('/app/')
