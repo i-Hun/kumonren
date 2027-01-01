@@ -13,7 +13,7 @@ import gleam/dict.{type Dict}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
-import gleam/set
+import gleam/set.{type Set}
 import hub/autonomy
 import hub/ceiling
 import hub/context.{type Context, Context}
@@ -31,9 +31,10 @@ pub type Unread {
 }
 
 /// `limit` is the one of the board and its cards, apart from the level of the
-/// installation. Without `own` no settings of a person count.
+/// installation. Without `own` no settings of a person count, and
+/// `asks_critical` says whether a team asks before a critical action.
 pub type Standing {
-  Standing(limit: Level, own: Option(Own))
+  Standing(limit: Level, own: Option(Own), asks_critical: Bool)
 }
 
 pub type Own {
@@ -46,6 +47,8 @@ pub type Standings {
     scopes: Dict(String, List(String)),
     settings: Dict(String, Settings),
     limits: Dict(String, Limits),
+    /// The teams whose agent does not ask before a critical action.
+    unasked: Set(String),
     conversations: Dict(String, Standing),
   )
 }
@@ -79,7 +82,10 @@ pub fn read(
   ))
   use chains <- result.try(chains(context, personal))
   use modes <- read_from(conversation_rule.holding_of(database, chains))
-  let found = Standings(scopes:, settings:, limits:, conversations: dict.new())
+  use unasked <- read_from(autonomy_ceiling.unasked_teams(database))
+  let unasked = set.from_list(unasked)
+  let found =
+    Standings(scopes:, settings:, limits:, unasked:, conversations: dict.new())
   // The limit alone, without the level of the installation.
   let free = Context(..context, autonomy: autonomy.Full)
   let limit = fn(board, asked) {
@@ -112,7 +118,12 @@ pub fn read(
         limit(board, ceiling.of_session(_, database, session)),
       )
       use own <- result.map(own(root, owner, board))
-      #(session, Standing(limit:, own:))
+      // A conversation that a key pays for is a program, which is not asked.
+      let asks_critical =
+        option.map(owner.1, team_asks(found, _))
+        |> option.unwrap(False)
+        && !set.contains(paid, root)
+      #(session, Standing(limit:, own:, asks_critical:))
     }),
   )
   Standings(..found, conversations: dict.from_list(standings))
@@ -120,7 +131,11 @@ pub fn read(
 
 /// Work on no card for this team.
 pub fn of_team(found: Standings, team: String) -> Standing {
-  Standing(limits_of(found, team).board, None)
+  Standing(limits_of(found, team).board, None, team_asks(found, team))
+}
+
+fn team_asks(found: Standings, team: String) -> Bool {
+  !set.contains(found.unasked, team)
 }
 
 /// Of this person in no conversation. No settings are kept for the key of a
@@ -130,7 +145,7 @@ pub fn of_person(found: Standings, person: String) -> Standing {
     Ok(_) -> None
     Error(_) -> Some(Own(Unlimited, settings_of(found, person), None))
   }
-  Standing(Unlimited, own)
+  Standing(Unlimited, own, False)
 }
 
 fn read_from(

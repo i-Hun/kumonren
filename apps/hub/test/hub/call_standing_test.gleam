@@ -36,7 +36,7 @@ fn one_by_one(
   let governed = case governed {
     person_calls.ByPerson(resolved:, ..) ->
       person_calls.ByPerson(resolved, None)
-    person_calls.ByLevel -> governed
+    person_calls.ByLevel(..) -> governed
   }
   #(governed, limited.autonomy)
 }

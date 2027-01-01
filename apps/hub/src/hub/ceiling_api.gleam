@@ -8,6 +8,7 @@ import gleam/dict
 import gleam/dynamic/decode
 import gleam/http.{type Method, Get, Put}
 import gleam/json
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/access
@@ -20,6 +21,7 @@ import hub/task_answer
 import hub/team_board/card_limit
 import people.{type Person}
 import person_autonomy.{type Level, Unlimited}
+import pog
 import rights
 import storage
 import tasks
@@ -32,6 +34,7 @@ pub fn operations() -> List(#(Method, List(String), autonomy_api.Operation)) {
   [
     #(Get, ["teams", "{team}", "autonomy"], read_team),
     #(Put, ["teams", "{team}", "autonomy"], browser(put_team)),
+    #(Put, ["teams", "{team}", "autonomy", "critical"], browser(put_critical)),
     #(Put, card, browser(put_card)),
     #(Put, ["teams", "{team}", ..card], browser(put_card)),
   ]
@@ -47,9 +50,20 @@ fn read_team(
     [team] -> {
       use <- access.require_member(context, person, team)
       let board = "team/" <> team
-      case autonomy_ceiling.of_board(context.database, board) {
+      let read = {
+        use limits <- result.try(autonomy_ceiling.of_board(
+          context.database,
+          board,
+        ))
+        use asks <- result.map(autonomy_ceiling.team_asks(
+          context.database,
+          board,
+        ))
+        #(limits, asks)
+      }
+      case read {
         Error(failure) -> failed(failure)
-        Ok(limits) -> {
+        Ok(#(limits, asks)) -> {
           let installation = autonomy.ceiling(context.autonomy)
           reply.ok(
             [
@@ -62,6 +76,7 @@ fn read_team(
                   limits.board,
                 )),
               ),
+              #("asks_critical", json.bool(asks)),
               #("may_edit", json.bool(leads(context, person, board) == Ok(Nil))),
             ],
             200,
@@ -93,22 +108,61 @@ fn put_team(
   person: Person,
   values: List(String),
 ) -> Response {
+  let name = "autonomy.team_limit_changed"
+  use board <- as_lead(context, person, values, name)
+  use level <- wanted(request)
+  change(context, person, board, None, level, name, board)
+}
+
+/// Whether the agent of the team asks before a critical action.
+fn put_critical(
+  request: Request,
+  context: Context,
+  person: Person,
+  values: List(String),
+) -> Response {
+  let name = "autonomy.team_question_changed"
+  use board <- as_lead(context, person, values, name)
+  use body <- wisp.require_json(request)
+  case decode.run(body, decode.at(["ask"], decode.bool)) {
+    Error(_) -> reply.problem("invalid_body", 422)
+    Ok(asks) -> {
+      let written = {
+        use tx <- storage.transaction(context.database, fn(failure) { failure })
+        use before <- result.try(autonomy_ceiling.set_team_asks(tx, board, asks))
+        let word = fn(asks) {
+          audit.Code(case asks {
+            True -> "ask"
+            False -> "agent"
+          })
+        }
+        let facts = [#("from", word(before)), #("to", word(asks))]
+        record_change(tx, person, name, board, facts)
+      }
+      answer(written)
+    }
+  }
+}
+
+/// Goes on with the board of the team for its lead, and records the refusal of
+/// another member.
+fn as_lead(
+  context: Context,
+  person: Person,
+  values: List(String),
+  name: String,
+  next: fn(String) -> Response,
+) -> Response {
   case values {
     [team] -> {
       use <- access.require_member(context, person, team)
       let board = "team/" <> team
-      let set = fn() {
-        use level <- wanted(request)
-        let name = "autonomy.team_limit_changed"
-        change(context, person, board, None, level, name, board)
-      }
       case leads(context, person, board) {
-        Ok(Nil) -> set()
+        Ok(Nil) -> next(board)
         Error(refusal) ->
           case refusal == rights.TryAgain {
             True -> reply.problem("try_again", 503)
             False -> {
-              let name = "autonomy.team_limit_changed"
               record.keep(
                 context,
                 record.action(
@@ -193,22 +247,34 @@ fn change(
     use tx <- storage.transaction(context.database, fn(failure) { failure })
     use before <- result.try(autonomy_ceiling.set(tx, board:, task:, level:))
     let word = fn(level) { audit.Code(person_autonomy.level_word(level)) }
-    audit.record_action(
-      tx,
-      audit.Action(
-        ..record.action(audit.Person(person.id), None, name, target, audit.Done),
-        facts: dict.from_list([
-          #("from", word(before)),
-          #("to", word(level)),
-          ..case task {
-            // The target of the team is its board.
-            None -> []
-            Some(_) -> [#("board", audit.Code(board))]
-          }
-        ]),
-      ),
-    )
+    let facts = [#("from", word(before)), #("to", word(level))]
+    let of_card = case task {
+      // The target of the team is its board.
+      None -> []
+      Some(_) -> [#("board", audit.Code(board))]
+    }
+    record_change(tx, person, name, target, list.append(facts, of_card))
   }
+  answer(written)
+}
+
+fn record_change(
+  tx: pog.Connection,
+  person: Person,
+  name: String,
+  target: String,
+  facts: List(#(String, audit.Fact)),
+) -> Result(Nil, storage.Failure) {
+  audit.record_action(
+    tx,
+    audit.Action(
+      ..record.action(audit.Person(person.id), None, name, target, audit.Done),
+      facts: dict.from_list(facts),
+    ),
+  )
+}
+
+fn answer(written: Result(Nil, storage.Failure)) -> Response {
   case written {
     Ok(Nil) -> wisp.response(204)
     Error(failure) -> failed(failure)

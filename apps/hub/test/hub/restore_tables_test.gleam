@@ -11,7 +11,7 @@ import pog
 const handled =
   "
 api_keys.program_key approvals.request autonomy.ceiling autonomy.person
-autonomy.tool_rule browser.login directory.access_key erasure.tombstone
+autonomy.tool_rule autonomy.unasked_team browser.login directory.access_key erasure.tombstone
 mattermost.account mattermost.delivered_post mattermost.destination
 mattermost.hold mattermost.link_code mattermost.pending_card mattermost.post
 mattermost.pushed_mention mattermost.restored mattermost.room

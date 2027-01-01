@@ -64,3 +64,43 @@ fn failed(
 ) -> Result(value, storage.Failure) {
   result.map_error(outcome, storage.failure)
 }
+
+pub fn is_unasked_team(
+  database: pog.Connection,
+  team: String,
+) -> Result(Bool, storage.Failure) {
+  use found <- result.map(
+    sql.is_unasked_team(database, team) |> result.map_error(storage.failure),
+  )
+  found.rows != []
+}
+
+pub fn unasked_teams(
+  database: pog.Connection,
+) -> Result(List(String), storage.Failure) {
+  use found <- result.map(
+    sql.unasked_teams(database) |> result.map_error(storage.failure),
+  )
+  list.map(found.rows, fn(row) { row.team })
+}
+
+pub fn set_unasked_team(
+  database: pog.Connection,
+  team: String,
+  unasked: Bool,
+) -> Result(Nil, storage.Failure) {
+  case unasked {
+    True -> sql.put_unasked_team(database, team)
+    False -> sql.drop_unasked_team(database, team)
+  }
+  |> result.replace(Nil)
+  |> result.map_error(storage.failure)
+}
+
+pub fn drop_unasked_teams(
+  database: pog.Connection,
+) -> Result(Int, storage.Failure) {
+  sql.drop_unasked_teams(database)
+  |> result.map(fn(dropped) { dropped.count })
+  |> result.map_error(storage.failure)
+}

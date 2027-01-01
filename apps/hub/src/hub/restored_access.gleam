@@ -3,6 +3,7 @@
 //// again. The settings of the environment are of now, and stay.
 
 import api_keys
+import autonomy_ceiling
 import browser
 import directory_settings
 import gleam/int
@@ -29,6 +30,8 @@ pub type Failure {
   PersonKeysNotDeleted(storage.Failure)
   /// Those of people for websites.
   SignInsNotDeleted(storage.Failure)
+  /// Where the agent of a team does not ask before a critical action.
+  TeamsStillUnasked(storage.Failure)
 }
 
 /// A line for the operator about each kind. Every step may be run again.
@@ -61,8 +64,13 @@ pub fn end(database: pog.Connection) -> Result(List(String), Failure) {
     mcp_hub.forget_all_person_keys(database)
     |> result.map_error(PersonKeysNotDeleted),
   )
-  use sign_ins <- result.map(
+  use sign_ins <- result.try(
     browser.forget_all(database) |> result.map_error(SignInsNotDeleted),
+  )
+  // A lead may have turned the question back on since the backup.
+  use teams <- result.map(
+    autonomy_ceiling.ask_every_team(database)
+    |> result.map_error(TeamsStillUnasked),
   )
   [
     "api keys: " <> int.to_string(program_keys) <> " revoked",
@@ -76,6 +84,7 @@ pub fn end(database: pog.Connection) -> Result(List(String), Failure) {
       <> int.to_string(keys)
       <> " keys of people deleted",
     "website sign-ins: " <> int.to_string(sign_ins) <> " deleted",
+    "team questions: " <> int.to_string(teams) <> " teams ask again",
   ]
 }
 
@@ -103,6 +112,7 @@ pub fn failure_to_string(failure: Failure) -> String {
     | MachinesNotRevoked(failure)
     | PersonKeysNotDeleted(failure)
     | ProvidersNotSwitchedOff(failure)
-    | SignInsNotDeleted(failure) -> string.inspect(failure)
+    | SignInsNotDeleted(failure)
+    | TeamsStillUnasked(failure) -> string.inspect(failure)
   }
 }

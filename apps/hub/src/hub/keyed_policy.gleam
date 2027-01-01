@@ -41,7 +41,7 @@ pub fn review(
 fn asks(governed: person_calls.Governed, method: String) -> Bool {
   let asks = person_calls.asks(governed, "bash", Some(Final))
   case governed {
-    person_calls.ByLevel -> asks
+    person_calls.ByLevel(..) -> asks && method == "DELETE"
     person_calls.ByPerson(resolved:, ..) ->
       asks
       && {

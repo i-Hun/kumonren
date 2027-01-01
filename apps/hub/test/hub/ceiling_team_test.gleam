@@ -235,7 +235,7 @@ pub fn only_a_lead_changes_the_limit_of_a_team_test() -> Nil {
         <> team
         <> ",\"effective\":\""
         <> effective
-        <> "\",\"may_edit\":"
+        <> "\",\"asks_critical\":true,\"may_edit\":"
         <> may_edit
         <> "}",
     )
@@ -266,6 +266,43 @@ pub fn only_a_lead_changes_the_limit_of_a_team_test() -> Nil {
   assert list.all(changes, fn(one) {
     one.action.actor == audit.Person(people.lead_id)
   })
+}
+
+pub fn only_a_lead_lets_the_agent_of_a_team_act_without_a_question_test() -> Nil {
+  use people <- with_people
+  let People(context:, team:, lead:, member:, outsider:, ..) = people
+  let path = "/api/v1/teams/" <> team <> "/autonomy/critical"
+  let set = fn(who: browser.Browser, ask) {
+    browser.ask(who, Put, path)
+    |> browser.with_key(who.form_key)
+    |> simulate.json_body(json.object([#("ask", ask)]))
+    |> support.send(context, _)
+  }
+  let asks = fn() {
+    autonomy_ceiling.team_asks(context.database, "team/" <> team)
+  }
+  let before = log.mark(context.database)
+  assert set(member, json.bool(False)).0 == 403
+  assert set(outsider, json.bool(False)).0 == 404
+  assert set(lead, json.string("no")).0 == 422
+  assert asks() == Ok(True)
+  assert set(lead, json.bool(False)) == #(204, "")
+  assert asks() == Ok(False)
+  let read =
+    support.send(
+      context,
+      browser.ask(member, Get, "/api/v1/teams/" <> team <> "/autonomy"),
+    )
+  assert string.contains(read.1, "\"asks_critical\":false")
+  assert set(lead, json.bool(True)) == #(204, "")
+  assert asks() == Ok(True)
+  let entries =
+    log.targeting(log.after(context.database, before), "team/" <> team)
+    |> list.filter(fn(one) {
+      one.action.name == "autonomy.team_question_changed"
+    })
+  assert list.map(entries, fn(one) { one.action.outcome })
+    == [audit.Denied, audit.Done, audit.Done]
 }
 
 /// Whoever reads the log of the team sees also the limits of its cards.

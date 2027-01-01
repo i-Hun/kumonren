@@ -4,8 +4,8 @@
 
 import api_keys
 import audit
+import autonomy_ceiling
 import autonomy_store
-import gleam/bool
 import gleam/dict
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -38,8 +38,9 @@ pub type Card {
 }
 
 pub type Governed {
-  /// A team, or a conversation that a key pays for: the level alone.
-  ByLevel
+  /// A team, or a conversation that a key pays for: the level, and for a team
+  /// also its question before a critical action.
+  ByLevel(asks_critical: Bool)
   ByPerson(resolved: person_autonomy.Resolved, card: Option(Card))
 }
 
@@ -81,8 +82,18 @@ fn of_with_right(
 ) -> Result(Governed, Unread) {
   use root <- paying_personal(context.database, session_id)
   use right <- result.try(read_right(root) |> result.replace_error(Unread))
-  use <- bool.guard(option.is_some(right.team), Ok(ByLevel))
-  of_personal(context, context.database, right.person, root)
+  case right.team {
+    Some(team) -> of_team(context.database, team)
+    None -> of_personal(context, context.database, right.person, root)
+  }
+}
+
+/// The agent of a team asks before a critical action unless a lead turned that
+/// off. `team` is the scope `team/NAME`.
+pub fn of_team(db: pog.Connection, team: String) -> Result(Governed, Unread) {
+  autonomy_ceiling.team_asks(db, team)
+  |> result.map(ByLevel)
+  |> result.replace_error(Unread)
 }
 
 /// A conversation paid for by a key is governed only by the installation.
@@ -95,7 +106,7 @@ pub fn paying_personal(
     paying_session.of(db, session_id) |> result.replace_error(Unread),
   )
   case api_keys.payer(db, session_id: root) {
-    Ok(Some(_)) -> Ok(ByLevel)
+    Ok(Some(_)) -> Ok(ByLevel(False))
     Ok(None) -> next(root)
     Error(trouble) -> {
       key_session.log(trouble)
@@ -139,7 +150,7 @@ pub fn of_personal(
 /// level holds, the person is asked as without their settings.
 pub fn asks_about(governed: Governed, aspect: Aspect) -> Bool {
   case governed {
-    ByLevel -> False
+    ByLevel(..) -> False
     ByPerson(resolved:, ..) -> person_autonomy.value(resolved, aspect) == AskMe
   }
 }
@@ -147,7 +158,7 @@ pub fn asks_about(governed: Governed, aspect: Aspect) -> Bool {
 /// Whether the agent decides `aspect` because the person lets it.
 pub fn leaves(governed: Governed, aspect: Aspect) -> Bool {
   case governed {
-    ByLevel -> False
+    ByLevel(..) -> False
     ByPerson(resolved:, ..) ->
       person_autonomy.value(resolved, aspect) == AgentDecides
   }
@@ -196,7 +207,7 @@ pub fn lets(
 ) -> Result(Bool, Unread) {
   use governed <- result.map(of_session(context, db, person, session_id))
   case governed {
-    ByLevel -> person_autonomy.mode_value(Limited, aspect) == AgentDecides
+    ByLevel(..) -> person_autonomy.mode_value(Limited, aspect) == AgentDecides
     ByPerson(resolved:, ..) ->
       person_autonomy.value(resolved, aspect) == AgentDecides
   }
@@ -210,7 +221,7 @@ pub fn of_session(
   session_id: String,
 ) -> Result(Governed, Unread) {
   case api_keys.payer(db, session_id:) {
-    Ok(Some(_)) -> Ok(ByLevel)
+    Ok(Some(_)) -> Ok(ByLevel(False))
     Ok(None) -> of_personal(context, db, person, session_id)
     Error(trouble) -> {
       key_session.log(trouble)
@@ -228,7 +239,7 @@ pub fn wants(governed: Governed, tool: String, mark: mcp_hub.Mode) -> Bool {
 /// this. Only a rule of the tool makes them asked about one that reads.
 pub fn asks(governed: Governed, tool: String, changes: Option(Aspect)) -> Bool {
   case governed {
-    ByLevel -> False
+    ByLevel(asks_critical:) -> asks_critical && changes == Some(Final)
     ByPerson(resolved:, ..) ->
       case changes {
         None -> dict.get(resolved.tools, tool) == Ok(AskMe)
@@ -254,8 +265,8 @@ pub fn catalog(
   store: mcp_hub.Catalog,
 ) -> mcp_hub.Catalog {
   case governed {
-    ByLevel -> store
-    ByPerson(..) ->
+    ByLevel(asks_critical: False) -> store
+    ByLevel(asks_critical: True) | ByPerson(..) ->
       autonomy.personal(
         store,
         context.autonomy,
@@ -275,16 +286,17 @@ pub fn mode(
 ) -> Result(mcp_hub.Mode, mcp_hub.CatalogRefusal) {
   case governed {
     // The level of a team or a card, or the person, may ask all the same.
-    ByPerson(..) | ByLevel if mode == mcp_hub.allow -> {
+    ByPerson(..) | ByLevel(..) if mode == mcp_hub.allow -> {
       let store = case governed {
-        ByLevel -> autonomy.catalog(context.database, context.autonomy)
-        ByPerson(..) ->
+        ByLevel(asks_critical: False) ->
+          autonomy.catalog(context.database, context.autonomy)
+        ByLevel(asks_critical: True) | ByPerson(..) ->
           catalog(context, governed, mcp_hub.catalog(context.database))
       }
       mcp_hub.describe_tool(store, scopes:, reference: tool)
       |> result.map(fn(about) { about.mode })
     }
-    ByPerson(..) | ByLevel -> Ok(mode)
+    ByPerson(..) | ByLevel(..) -> Ok(mode)
   }
 }
 
@@ -317,7 +329,7 @@ pub fn noting(
         Error(refusal) -> failed(refusal)
       }
     }
-    ByPerson(card: None, ..) | ByLevel -> next(note(governed, None))
+    ByPerson(card: None, ..) | ByLevel(..) -> next(note(governed, None))
   }
 }
 
@@ -340,7 +352,7 @@ fn note(
             |> result.map_error(unwritten)
           False -> Ok(Nil)
         }
-      ByPerson(..), _ | ByLevel, _ -> Ok(Nil)
+      ByPerson(..), _ | ByLevel(..), _ -> Ok(Nil)
     }
   }
 }

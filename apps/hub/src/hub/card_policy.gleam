@@ -42,7 +42,7 @@ pub fn of(
       ))
       case found {
         ByPerson(resolved:, ..) -> resolved
-        ByLevel -> unlimited(context)
+        ByLevel(..) -> unlimited(context)
       }
     }
   }
@@ -70,7 +70,7 @@ pub fn above(
   use found <- result.try(person_calls.of_session(context, db, person, writer))
   use mine <- result.try(case found {
     ByPerson(resolved:, ..) -> Ok(resolved)
-    ByLevel ->
+    ByLevel(..) ->
       ceiling.of_session(context, db, writer)
       |> result.map(unlimited)
       |> result.replace_error(Unread)

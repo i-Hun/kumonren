@@ -18,6 +18,12 @@ A card that an agent makes while it works on a limited personal card has the sam
 
 The card shows each limit, the one that holds and what its agent asks about. In the API this is the `autonomy` field of the card.
 
+## Critical actions in a team
+
+The agent of a team asks before a critical action, such as a connected tool that deletes, as the agent of a person does. Approval rules name who answers; without one, the person of the conversation does.
+
+A team lead can switch the question off on the team's page, or with `PUT /api/v1/teams/{team}/autonomy/critical` and `{"ask": false}`. The company level, the limits below and named approvers still apply. The action log records who switched it. A restore switches it on again for every team.
+
 ## Set a limit
 
 - **Team:** open the team's page. A team lead changes the limit; members see it. It covers all work of agents in the team, not only cards.

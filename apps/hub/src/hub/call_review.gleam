@@ -53,7 +53,7 @@ pub fn human_policy(
     True,
   )
   case governed {
-    person_calls.ByLevel -> False
+    person_calls.ByLevel(..) -> False
     person_calls.ByPerson(resolved:, ..) ->
       case dict.get(resolved.tools, tool) {
         Ok(value) -> value == AskMe
@@ -206,7 +206,7 @@ fn locked_policy(
     |> result.replace_error(person_calls.Unread),
   )
   case right.team {
-    Some(_) -> Ok(person_calls.ByLevel)
+    Some(team) -> person_calls.of_team(tx, team)
     None -> {
       let person = right.person
       use _ <- result.try(

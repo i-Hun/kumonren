@@ -201,8 +201,15 @@ pub fn a_team_conversation_is_as_before_test() -> Nil {
   assert send_support.content(sent) == "delivered"
 }
 
-pub fn a_team_is_not_told_that_a_tool_waits_test() -> Nil {
+pub fn a_team_is_told_that_a_critical_tool_waits_test() -> Nil {
   use hub <- hub_at(Full, "ask_alone")
+  let #(_, turn) = send_support.claimed(hub.context)
+  let team = tools_support.Hub(..hub, context: of_a_team(hub.context))
+  assert says_that_it_waits(team, turn)
+}
+
+pub fn a_team_is_not_told_that_another_tool_waits_test() -> Nil {
+  use hub <- hub_at(Full, "ask")
   let #(_, turn) = send_support.claimed(hub.context)
   let team = tools_support.Hub(..hub, context: of_a_team(hub.context))
   assert !says_that_it_waits(team, turn)
