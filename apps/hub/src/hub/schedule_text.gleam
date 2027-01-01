@@ -2,6 +2,7 @@
 
 import gleam/bit_array
 import gleam/crypto
+import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
@@ -9,6 +10,8 @@ import gleam/time/calendar
 import gleam/time/timestamp
 import hub/send_record
 import triggers
+
+const finished_listed = 10
 
 /// The same turn and call give the same id, on any hub.
 pub fn id(turn_id: String, call_id: String) -> String {
@@ -25,9 +28,21 @@ fn narrowed(plan: triggers.Plan) -> String {
   }
 }
 
-pub fn lines(triggers: List(triggers.Trigger)) -> String {
+/// What can start and the newest of the finished ones, each list as it came:
+/// the model pays for every prompt here.
+pub fn lines(all: List(triggers.Trigger)) -> String {
   let at = timestamp.to_rfc3339(timestamp.system_time(), calendar.utc_offset)
-  string.join(["It is now " <> at <> ".", ..list.map(triggers, line)], "\n")
+  let #(finished, live) = list.partition(all, triggers.finished)
+  let older = case list.length(finished) - finished_listed {
+    count if count > 0 -> [
+      int.to_string(count) <> " older finished schedules are not listed here.",
+    ]
+    _ -> []
+  }
+  let listed = list.append(live, list.take(finished, finished_listed))
+  ["It is now " <> at <> ".", ..list.map(listed, line)]
+  |> list.append(older)
+  |> string.join("\n")
 }
 
 /// One trigger of a person, in one or two lines.
@@ -44,16 +59,19 @@ pub fn line(trigger: triggers.Trigger) -> String {
         None, None -> "once"
       }
   }
-  let next = case trigger.loop_status, trigger.paused, trigger.next_at {
-    Some(status), _, _ if status != "active" -> ""
-    _, True, _ -> ", paused"
-    _, False, Some(at) ->
+  let over = triggers.finished(trigger)
+  let next = case trigger.next_at {
+    // The status of a loop says why it ended.
+    _ if over && trigger.loop_status != None -> ""
+    _ if over -> ", finished"
+    _ if trigger.paused -> ", paused"
+    Some(at) ->
       ", next "
       <> timestamp.to_rfc3339(
         timestamp.from_unix_seconds(at),
         calendar.utc_offset,
       )
-    _, False, None -> ""
+    None -> ""
   }
   let script = case trigger.script {
     Some(script) -> "\n  script: " <> script

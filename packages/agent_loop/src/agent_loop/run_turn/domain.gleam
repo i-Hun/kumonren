@@ -184,8 +184,17 @@ pub const length_text = "не выполнено: ответ обрезан ли
 pub const cut_reply_text =
   "The output limit cut your last reply. It was not accepted as the final answer. Give a short, self-contained answer or make one tool call."
 
-/// More cut replies in a row end the turn.
-pub const cut_replies_limit = 3
+/// Tells the model that its reply had neither words nor a call. The journal
+/// counts such replies by this text.
+pub const empty_reply_text =
+  "Your last reply was empty. Give a short answer or make one tool call."
+
+/// What the journal holds in place of an empty reply: some providers refuse a
+/// message without text.
+pub const empty_reply_mark = "…"
+
+/// So many unusable replies in a row are asked again.
+pub const unusable_replies_limit = 3
 
 /// Whether the text of an error says that the call may have had an effect.
 pub fn uncertain(content: String) -> Bool {
