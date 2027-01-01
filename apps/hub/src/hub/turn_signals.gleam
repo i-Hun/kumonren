@@ -63,7 +63,7 @@ pub fn supervised(name: Name(Message)) -> supervision.ChildSpecification(Nil) {
   supervision.worker(fn() { start(name, wait_ms: poll_ms) })
 }
 
-fn generation() -> String {
+pub fn generation() -> String {
   crypto.strong_random_bytes(8) |> bit_array.base16_encode
 }
 
