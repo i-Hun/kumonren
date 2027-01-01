@@ -74,7 +74,8 @@ reject '.spec.schedulingGates=[{name:"example.org/wait"}]' placement
 reject '.spec.volumes[0].persistentVolumeClaim.readOnly=true' disk
 reject '.spec.containers[0].volumeMounts[0].readOnly=true' disk
 # What the launcher reaches: its Role names every pod, the policy only sandboxes.
-hub=$(kube get pods -l app.kubernetes.io/component=hub -o name | head -n 1)
+hub=$(kube get pods -l "app.kubernetes.io/instance=$release,app.kubernetes.io/component=hub" \
+  -o jsonpath='{.items[0].metadata.name}') || hub=
 [[ -n $hub ]] || { echo 'no hub pod to check the reach of the launcher with' >&2; exit 1; }
 kept() {
   local answer
@@ -82,5 +83,5 @@ kept() {
   [[ $answer == *"ValidatingAdmissionPolicy '$policy.reach'"* ]] || { echo "$answer" >&2; exit 1; }
   echo "ok: $policy.reach denied $*"
 }
-kept delete "$hub" --dry-run=server --as="$sa"
-kept exec "${hub#pod/}" --as="$sa" -- true
+kept delete pod "$hub" --dry-run=server --as="$sa"
+kept exec "$hub" --as="$sa" -- true

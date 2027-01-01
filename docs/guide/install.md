@@ -135,7 +135,7 @@ mcp:
 EOF
 ```
 
-Install the [admission policy](../../deploy/dev.example.yaml) of the sandboxes first, then the chart, then check the policy. It also keeps the launcher from running commands in, changing or deleting pods and disks that are no sandboxes; apply it again when an upgrade changes it. For gVisor or Kata set `launcher.sandbox.runtimeClassName`:
+Install the [admission policy](../../deploy/dev.example.yaml) of the sandboxes first, then the chart, then check the policy. It also keeps the launcher from running commands in, changing or deleting pods and disks that are no sandboxes. Apply `deploy/admission` again on every upgrade; until then the old rules stay. For gVisor or Kata set `launcher.sandbox.runtimeClassName`:
 
 ```sh run=kubernetes
 helm template kumonren deploy/admission --namespace "$NAMESPACE" \

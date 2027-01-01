@@ -176,11 +176,23 @@ spec:
     - message: only the mark of a launcher
       expression: >-
         request.operation != 'UPDATE' ||
-        (request.name.startsWith({{ printf "%s-launcher-" .Release.Name | mustToJson }}) &&
+        (has(oldObject.metadata.labels) &&
+        'app.kubernetes.io/instance' in oldObject.metadata.labels &&
+        oldObject.metadata.labels['app.kubernetes.io/instance'] == {{ .Release.Name | mustToJson }} &&
+        'app.kubernetes.io/component' in oldObject.metadata.labels &&
+        oldObject.metadata.labels['app.kubernetes.io/component'] == 'launcher' &&
         object.spec == oldObject.spec &&
         object.metadata.labels.all(k, k == 'kumonren.dev/active' ||
           (k in oldObject.metadata.labels && oldObject.metadata.labels[k] == object.metadata.labels[k])) &&
-        oldObject.metadata.labels.all(k, k == 'kumonren.dev/active' || k in object.metadata.labels))
+        oldObject.metadata.labels.all(k, k == 'kumonren.dev/active' || k in object.metadata.labels) &&
+        has(object.metadata.annotations) == has(oldObject.metadata.annotations) &&
+        (!has(object.metadata.annotations) || object.metadata.annotations == oldObject.metadata.annotations) &&
+        has(object.metadata.ownerReferences) == has(oldObject.metadata.ownerReferences) &&
+        (!has(object.metadata.ownerReferences) || object.metadata.ownerReferences == oldObject.metadata.ownerReferences) &&
+        has(object.metadata.finalizers) == has(oldObject.metadata.finalizers) &&
+        (!has(object.metadata.finalizers) || object.metadata.finalizers == oldObject.metadata.finalizers) &&
+        has(object.metadata.generateName) == has(oldObject.metadata.generateName) &&
+        (!has(object.metadata.generateName) || object.metadata.generateName == oldObject.metadata.generateName))
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
