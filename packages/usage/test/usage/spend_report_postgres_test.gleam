@@ -1,9 +1,13 @@
 //// The report of spend that people read, on a real PostgreSQL.
 
+import gleam/dynamic/decode
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/result
 import gleam/string
+import pog
 import spend_report
+import storage
 import usage
 import usage/database
 
@@ -91,4 +95,62 @@ pub fn spend_is_grouped_and_kept_to_one_account_test() -> Nil {
       by: spend_report.ByDay,
     )
     == Ok([])
+}
+
+fn sql(database: pog.Connection, text: String, value: String) -> List(Int) {
+  let assert Ok(found) =
+    pog.query(text)
+    |> pog.parameter(pog.text(value))
+    |> pog.returning(decode.at([0], decode.int))
+    |> pog.execute(database)
+  found.rows
+}
+
+/// A company makes many requests, and a person has few of them.
+pub fn a_report_reads_only_the_requests_that_it_counts_test() -> Nil {
+  use database <- database.with_db
+  let name = database.fresh("many")
+  list.each(
+    [
+      "insert into usage.budget (account, period, limit_micro)
+       values ($1, $1, 1000000) returning 1",
+      "insert into usage.turn (turn_id) values ($1) returning 1",
+      "insert into usage.reservation (request_id, turn_id, account, period,
+         route, request_digest, price_version, maximum_micro, state)
+       select $1 || n, $1, $1, $1, 'chat', 'd', 'v', 5, 'sent'
+       from generate_series(1, 5000) n returning 1",
+      "insert into usage.share (request_id, account)
+       select $1 || n, case when n <= 3 then $1 else 'person/others' end
+       from generate_series(1, 5000) n returning 1",
+    ],
+    sql(database, _, name),
+  )
+  let assert Ok(_) =
+    pog.query("analyze usage.reservation, usage.share") |> pog.execute(database)
+  let read = fn(of, since) {
+    let assert Ok(found) = {
+      use transaction <- storage.transaction(database, fn(failure) { failure })
+      use rows <- result.map(spend_report.read(
+        transaction,
+        period: name,
+        since:,
+        of:,
+        by: spend_report.ByDay,
+      ))
+      let assert [read] =
+        sql(
+          transaction,
+          "select (seq_tup_read + coalesce(idx_tup_fetch, 0))::int
+           from pg_stat_xact_user_tables
+           where schemaname = 'usage' and relname = $1",
+          "reservation",
+        )
+      // The planner looks at a few rows too.
+      #(list.map(rows, fn(row) { row.requests }), read < 10)
+    }
+    found
+  }
+  assert read(Some(name), None) == #([3], True)
+  // Nor does a report of everybody since a day read what was before.
+  assert read(None, Some("2999-01-01")) == #([], True)
 }
