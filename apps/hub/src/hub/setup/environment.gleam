@@ -53,13 +53,31 @@ pub fn effective(values: Dict(String, String), get: Get) -> Get {
         Ok(None) | Error(gateway.NotAReceiver(_)) -> values
       }
   }
-  over(paired(values), get)
+  over(paired(values) |> whole(get), get)
+}
+
+/// A save leaves what was not typed to the environment. When that goes from
+/// there, the stored rest of its service would be a part that no start and no
+/// save accepts, so it waits until the environment has the service again.
+fn whole(values: Dict(String, String), get: Get) -> Dict(String, String) {
+  use values, names <- list.fold(installation.services, values)
+  let set =
+    list.filter(names, fn(name) {
+      option.unwrap(over(values, get)(name), "") != ""
+    })
+  case set == [] || set == names {
+    True -> values
+    False -> dict.drop(values, names)
+  }
 }
 
 /// Each address and the secret that is saved with it.
 const pairs = [
   #("KUMONREN_MATTERMOST_URL", "KUMONREN_MATTERMOST_TOKEN"),
   #("KUMONREN_MODEL_URL", "KUMONREN_MODEL_KEY"),
+  #("KUMONREN_SPEECH_URL", "KUMONREN_SPEECH_KEY"),
+  #("KUMONREN_TRANSCRIPTION_URL", "KUMONREN_TRANSCRIPTION_KEY"),
+  #(langfuse_settings.url_name, langfuse_settings.secret_key_name),
 ]
 
 /// An address saved without its secret is left from when the secret of the
@@ -126,14 +144,20 @@ fn apply(
       process.sleep(1000)
       apply(get, database, seals, left - 1)
     }
-    Error(installation.NotOpened) ->
-      without(get, "another secret sealed them, or a row was changed")
     Error(installation.Unavailable)
     | Error(installation.Changed)
     | Error(installation.Broken(_))
     | Error(installation.NotSealed)
     | Error(installation.NotAllowed(_)) -> without(get, "they are not read")
-    Ok(stored) ->
+    Ok(stored) -> {
+      // Each has the value of the environment until it is stored again.
+      list.each(stored.closed, fn(name) {
+        wisp.log_error(
+          "stored setting "
+          <> name
+          <> " is not used: another secret sealed it, or its row was changed",
+        )
+      })
       use_stored(get, stored.values, fn() {
         case installation.mark_applied(database, stored.revision) {
           Ok(Nil) -> Nil
@@ -143,6 +167,7 @@ fn apply(
             )
         }
       })
+    }
   }
 }
 

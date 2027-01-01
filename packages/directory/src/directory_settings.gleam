@@ -30,6 +30,9 @@ pub const keys = postgres.keys
 
 pub const remove_key = postgres.remove_key
 
+/// How many keys there were. For a restored database.
+pub const remove_every_key = postgres.remove_every_key
+
 /// Its id and the key itself, which nothing shows again.
 pub fn new_key(
   database: pog.Connection,

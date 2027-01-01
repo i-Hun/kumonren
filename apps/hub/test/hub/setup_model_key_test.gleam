@@ -30,8 +30,7 @@ fn setup(
 ) -> flow.Setup {
   flow.Setup(
     environment: inherited(address, "first"),
-    load: fn() { Ok(flow.Stored(dict.from_list(stored), 1, 1)) },
-    store: fn(_) { panic as "not an unconditional save" },
+    load: fn() { Ok(flow.Stored(dict.from_list(stored), [], 1, 1)) },
     store_checked: fn(_, replaced, values) {
       process.send(saved, #(replaced, values))
       Ok(2)
@@ -52,7 +51,8 @@ pub fn an_inherited_key_leaves_its_address_to_the_environment_test() -> Nil {
   let setup = setup([#("KUMONREN_MODEL_URL", address)], saved)
   assert flow.save_model(setup, wanted(address)) == Ok(2)
   let assert Ok(#(replaced, values)) = process.receive(saved, 0)
-  assert replaced == ["KUMONREN_MODEL_URL"]
+  // A stored key that does not open goes too.
+  assert replaced == ["KUMONREN_MODEL_URL", "KUMONREN_MODEL_KEY"]
   assert list.key_find(values, "KUMONREN_MODEL_URL") == Error(Nil)
   let effective =
     environment.effective(
