@@ -128,7 +128,8 @@ pub fn provider(
   let said = fn(claims, subject, verified_email, refresh_token) {
     use Nil <- result.try(admitted(claims, required_claim))
     // Before the person is written: what is learnt here may shut them out.
-    let recorded = seen(directory_key(claims, _, subject), subject)
+    let recorded =
+      seen(directory_key(claims, _, subject:, verified_email:), subject)
     use Nil <- result.map(
       recorded |> result.replace_error(ports.Unanswered("sign-in not recorded")),
     )
@@ -171,7 +172,12 @@ pub fn provider(
     refresh: fn(refresh_token, subject) {
       ffi.oidc_refresh(client(), refresh_token, subject)
       |> result.try(fn(token) {
-        said(token.claims, token.subject, None, token.refresh_token)
+        said(
+          token.claims,
+          token.subject,
+          token.verified_email,
+          token.refresh_token,
+        )
       })
     },
     elsewhere: alone,
@@ -179,14 +185,17 @@ pub fn provider(
 }
 
 /// What a company directory knows this person by: the value of `claim`, which
-/// for `sub` is the subject itself.
+/// for `sub` is the subject itself. An address counts only when the provider says
+/// that it is theirs: some let a person write any.
 pub fn directory_key(
   claims: Dict(String, String),
   claim: String,
-  subject: String,
+  subject subject: String,
+  verified_email verified_email: Option(String),
 ) -> Option(String) {
   case claim {
     "sub" -> Some(subject)
+    "email" -> verified_email
     _ -> dict.get(claims, claim) |> option.from_result
   }
 }

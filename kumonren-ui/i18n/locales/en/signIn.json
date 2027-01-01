@@ -50,7 +50,7 @@
     "fromOperator": "These settings are from the operator. Saving puts yours in their place.",
     "fromHere": "These settings were saved here. Those of the operator are not used.",
     "claim": "Claim with the directory ID",
-    "claimHint": "sub, if the directory sends the same ID that the provider puts into sub.",
+    "claimHint": "The claim of the ID token that holds what the directory sends as externalId: sub, or oid with Entra ID. Choose an ID that people cannot change. email counts only when the provider says that the address is verified.",
     "roleGroups": "Roles from groups",
     "roleGroupsHint": "One per line, such as Engineers=team/platform:member or Admins=company:lead.",
     "allowedGroups": "Only these groups may work here",
