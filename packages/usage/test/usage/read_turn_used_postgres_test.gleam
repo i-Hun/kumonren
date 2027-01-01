@@ -27,13 +27,17 @@ pub fn the_status_line_counts_only_reservations_before_the_request_test() -> Nil
   assert database.settle(store, first, 13) == Ok(usage.Done)
   reserve(released, turn)
   assert database.release(store, released) == Ok(usage.Done)
+  let refused = database.fresh("r")
+  reserve(refused, turn)
+  assert database.mark_sent(store, refused) == Ok(Nil)
+  assert database.refund(store, refused) == Ok(usage.Done)
   reserve(first <> "/2", turn)
   assert database.mark_sent(store, first <> "/2") == Ok(Nil)
   reserve(database.fresh("r"), turn)
   reserve(request, turn)
   reserve(request <> "/2", turn)
   reserve(turn <> "/model-10", turn)
-  assert usage.before_request(database, turn, request) == Ok(#(213, 3))
+  assert usage.before_request(database, turn, request) == Ok(#(213, 4))
   let assert Error(storage.Defect(..)) =
     usage.before_request(database, other, request)
   let assert Error(storage.Defect(..)) =

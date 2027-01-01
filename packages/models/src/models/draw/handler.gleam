@@ -6,7 +6,8 @@ import gleam/bool
 import gleam/crypto
 import gleam/result
 import gleam/string
-import models/flat_price.{type Paid, type Refusal, NoAnswer, Unsendable}
+import models/domain
+import models/flat_price.{type Paid, type Refusal, Unsendable}
 import models/ports
 import models/video
 
@@ -58,7 +59,7 @@ pub fn handle(
     digest: "prompt/" <> digest(prompt),
   )
   use content <- result.try(
-    drawer.send(prompt) |> result.map_error(flat_price.no_answer),
+    drawer.send(prompt) |> result.map_error(flat_price.failure),
   )
   use extension <- result.map(case drawer.made {
     Image -> image(content)
@@ -71,26 +72,26 @@ fn digest(prompt: String) -> String {
   crypto.hash(crypto.Sha256, <<prompt:utf8>>) |> bit_array.base16_encode
 }
 
-fn image(content: BitArray) -> Result(String, Refusal) {
+fn image(content: BitArray) -> Result(String, domain.Failure) {
   use <- bool.guard(
     when: bit_array.byte_size(content) > image_limit,
-    return: Error(NoAnswer("image_too_large")),
+    return: Error(domain.Lost("image_too_large")),
   )
   case content {
     <<0x89, "PNG\r\n":utf8, 0x1A, "\n":utf8, _:bytes>> -> Ok("png")
     <<0xFF, 0xD8, 0xFF, _:bytes>> -> Ok("jpg")
     <<"RIFF":utf8, _:bytes-size(4), "WEBP":utf8, _:bytes>> -> Ok("webp")
-    _ -> Error(NoAnswer("not_an_image"))
+    _ -> Error(domain.Lost("not_an_image"))
   }
 }
 
-fn film(content: BitArray) -> Result(String, Refusal) {
+fn film(content: BitArray) -> Result(String, domain.Failure) {
   use <- bool.guard(
     when: bit_array.byte_size(content) > video.byte_limit,
-    return: Error(NoAnswer("video_too_large")),
+    return: Error(domain.Lost("video_too_large")),
   )
   case video.read(content) {
     Ok(video) -> Ok(video.extension)
-    Error(video.NotAVideo) -> Error(NoAnswer("not_a_video"))
+    Error(video.NotAVideo) -> Error(domain.Lost("not_a_video"))
   }
 }

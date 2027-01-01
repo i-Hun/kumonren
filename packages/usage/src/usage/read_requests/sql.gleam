@@ -106,7 +106,8 @@ pub type OperationsRow {
   )
 }
 
-/// Only reservations count. A held amount is not a known price or an answer.
+/// Only reservations count, a refused one without an amount. A held amount is not
+/// a known price or an answer.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -134,19 +135,25 @@ pub fn operations(
     ))
   }
 
-  "-- Only reservations count. A held amount is not a known price or an answer.
+  "-- Only reservations count, a refused one without an amount. A held amount is not
+-- a known price or an answer.
 select o.request_id, o.purpose, o.source, o.model,
   coalesce((array_agg(c.model_actual order by r.created_at desc, r.request_id desc)
     filter (where c.model_actual is not null))[1], '') as actual_model,
   coalesce(sum(c.cost_micro), -1)::bigint as cost_micro,
-  sum(case when c.cost_micro is null then r.maximum_micro else 0 end)::bigint as held_micro
+  sum(
+    case
+      when c.cost_micro is null and r.state <> 'released' then r.maximum_micro
+      else 0
+    end
+  )::bigint as held_micro
 from usage.model_operation o
 join usage.reservation r on
   split_part(r.request_id, '/', 1) || '/' || split_part(r.request_id, '/', 2) = o.request_id
   -- A request outside a turn is billed under its own name, with its retries.
   or r.turn_id = o.request_id
 left join usage.charge c on c.request_id = r.request_id
-where o.scope = $1 and r.state <> 'released'
+where o.scope = $1 and (r.state <> 'released' or r.sent_at is not null)
 group by o.request_id
 order by o.created_at desc, o.request_id desc limit 50;
 "
@@ -230,8 +237,7 @@ pub type SentOfTurnRow {
   SentOfTurnRow(request_id: String)
 }
 
-/// Runs the `sent_of_turn` query
-/// defined in `./src/usage/read_requests/sql/sent_of_turn.sql`.
+/// Also the sent requests that their provider refused.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -245,9 +251,11 @@ pub fn sent_of_turn(
     decode.success(SentOfTurnRow(request_id:))
   }
 
-  "select request_id
+  "-- Also the sent requests that their provider refused.
+select request_id
 from usage.reservation
-where turn_id = $1 and state in ('sent', 'settled');
+where turn_id = $1
+  and (state in ('sent', 'settled') or (state = 'released' and sent_at is not null));
 "
   |> pog.query
   |> pog.parameter(pog.text(turn_id))

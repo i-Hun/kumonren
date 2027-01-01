@@ -282,7 +282,10 @@ fn failure(
 ) -> Failure {
   case reason {
     models.AlreadyRequested -> already_requested(database, key)
-    models.MeterUnavailable | models.AnswersUnavailable(_) -> Unavailable
+    // The money of the last send is back and no other one went out.
+    models.AlreadyReleased
+    | models.MeterUnavailable
+    | models.AnswersUnavailable(_) -> Unavailable
     models.AdmissionDenied(_) -> AdmissionLost
     models.OutcomeUnknown(..) ->
       case refused_count(database, key) {
@@ -303,7 +306,6 @@ fn failure(
     | models.TurnLimitReached
     | models.TurnRequestsExhausted
     | models.RequestIdReused
-    | models.AlreadyReleased
     | models.MeterRefused(_) -> Refused(reason)
   }
 }

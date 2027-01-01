@@ -3,6 +3,7 @@
 
 import audit
 import gleam/dict
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import pog
 import storage
@@ -11,28 +12,31 @@ import usage/postgres as shared
 import usage/release/sql
 import usage/store
 
-/// The lock order is described at `reserve`.
+/// The lock order is described at `reserve`. `refused` is the code of a send
+/// that cost nothing. Its row keeps `sent_at`, which counts it as a request.
 pub fn release(
   database: pog.Connection,
   request_id: String,
+  refused: Option(String),
 ) -> Result(domain.Step, store.StoreError) {
   storage.transaction(
     database,
     on_failure: shared.store_error,
-    run: fn(transaction) { release_in(transaction, request_id) },
+    run: fn(transaction) { release_in(transaction, request_id, refused) },
   )
 }
 
 fn release_in(
   transaction: pog.Connection,
   request_id: String,
+  refused: Option(String),
 ) -> Result(domain.Step, store.StoreError) {
   use returned <- result.try(
     shared.query(sql.lock_reservation(transaction, request_id)),
   )
   case returned.rows {
     [] -> Error(store.Refused(domain.UnknownRequest))
-    [row] -> decide(transaction, request_id, row)
+    [row] -> decide(transaction, request_id, refused, row)
     _ -> Error(store.StoreDefect(detail: "expected at most one reservation"))
   }
 }
@@ -40,32 +44,46 @@ fn release_in(
 fn decide(
   transaction: pog.Connection,
   request_id: String,
+  refused: Option(String),
   row: sql.LockReservationRow,
 ) -> Result(domain.Step, store.StoreError) {
   use state <- result.try(shared.state(row.state))
   use step <- result.try(
-    domain.release(state)
+    case refused {
+      None -> domain.release(state)
+      Some(_) -> domain.refund(state)
+    }
     |> result.map_error(fn(refusal) { store.Refused(refusal) }),
   )
   case step {
     domain.AlreadyDone -> Ok(domain.AlreadyDone)
-    domain.Apply -> apply(transaction, request_id, row)
+    domain.Apply -> apply(transaction, request_id, refused, row)
   }
 }
 
 fn apply(
   transaction: pog.Connection,
   request_id: String,
+  refused: Option(String),
   row: sql.LockReservationRow,
 ) -> Result(domain.Step, store.StoreError) {
-  use _ <- result.try(shared.record_late_audit(
-    transaction,
-    row.turn_id,
-    "usage.released",
+  let facts =
     dict.from_list([
       #("request_id", audit.Code(request_id)),
       #("maximum_micro", audit.Number(row.maximum_micro)),
-    ]),
+    ])
+  let #(kind, facts) = case refused {
+    None -> #("usage.released", facts)
+    Some(code) -> #(
+      "usage.refused",
+      dict.insert(facts, "code", audit.Code(code)),
+    )
+  }
+  use _ <- result.try(shared.record_late_audit(
+    transaction,
+    row.turn_id,
+    kind,
+    facts,
   ))
   use _ <- result.try(
     shared.query(sql.release_reservation(transaction, request_id)),

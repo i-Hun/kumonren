@@ -18,6 +18,7 @@ pub type Step {
   Sent
   Described(String)
   Settled(cost_micro: Int)
+  Refunded(code: String)
 }
 
 pub fn meter(
@@ -41,6 +42,7 @@ pub fn meter(
       process.send(steps, Settled(used.cost_micro))
       Ok(Nil)
     },
+    refund: fn(_, code) { process.send(steps, Refunded(code)) },
     sent_age_ms: fn(_) { Ok(0) },
   )
 }

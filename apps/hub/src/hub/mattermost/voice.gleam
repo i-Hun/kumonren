@@ -190,6 +190,7 @@ pub fn answer(
         Error(model_media.InvalidRequest as refusal)
         | Error(model_media.TryAgain as refusal)
         | Error(model_media.NotPaid(..) as refusal)
+        | Error(model_media.Unbilled(..) as refusal)
         | Error(model_media.NoAnswer(..) as refusal) -> {
           let _ = log.failed(Error(string.inspect(refusal)), "a spoken answer")
           tell(

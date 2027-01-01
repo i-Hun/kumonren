@@ -61,15 +61,15 @@ fn send(
       #("messages", json.preprocessed_array([message])),
     ])
     |> json.to_string
-  use #(status, _, answer) <- result.try(outbound.send(
+  use reply <- result.try(outbound.send(
     request,
     content_type: "application/json",
     body: bit_array.from_string(body),
     timeout_ms:,
   ))
-  case status {
-    200 -> text(answer)
-    _ -> Error(domain.Refused(status:, wait: domain.NotAsked))
+  case reply {
+    #(200, _, answer) -> text(answer)
+    _ -> Error(outbound.refusal(reply))
   }
 }
 

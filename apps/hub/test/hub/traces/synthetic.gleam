@@ -44,6 +44,13 @@ pub fn released(second: Int, id: String) -> audit.Recorded {
   event(second, "usage.released", [#("request_id", audit.Code(id))])
 }
 
+pub fn refused(second: Int, id: String) -> audit.Recorded {
+  event(second, "usage.refused", [
+    #("request_id", audit.Code(id)),
+    #("code", audit.Code("http_401")),
+  ])
+}
+
 pub fn answered(second: Int, id: String) -> audit.Recorded {
   event(second, "usage.settled", [
     #("request_id", audit.Code(id)),

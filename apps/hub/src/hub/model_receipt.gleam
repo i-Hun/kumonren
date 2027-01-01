@@ -42,7 +42,10 @@ pub fn dispatch_journal(
   use events <- result.try(audit.events(database, turn))
   let local =
     list.filter(events, fn(row) {
-      row.event.kind == "usage.sent" || row.event.kind == "usage.settled"
+      list.contains(
+        ["usage.sent", "usage.settled", "usage.refused"],
+        row.event.kind,
+      )
     })
   billed(database, turn, events, local)
 }

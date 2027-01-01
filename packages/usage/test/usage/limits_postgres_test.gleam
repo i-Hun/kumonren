@@ -203,13 +203,14 @@ pub fn spend_is_reported_by_account_model_and_turn_test() -> Nil {
   let team = database.fresh("team/t")
   let turn = database.fresh("t")
   let model = database.fresh("model")
-  let #(settled, sent, released, reserved) = #(
+  let #(settled, sent, released, reserved, refused) = #(
+    database.fresh("r"),
     database.fresh("r"),
     database.fresh("r"),
     database.fresh("r"),
     database.fresh("r"),
   )
-  list.each([settled, sent, released, reserved], fn(id) {
+  list.each([settled, sent, released, reserved, refused], fn(id) {
     let assert Ok(usage.Done) =
       usage.reserve(
         store,
@@ -251,6 +252,10 @@ pub fn spend_is_reported_by_account_model_and_turn_test() -> Nil {
     )
   let assert Ok(Nil) = database.mark_sent(store, sent)
   let assert Ok(usage.Done) = database.release(store, released)
+  let assert Ok(Nil) = database.mark_sent(store, refused)
+  let assert Ok(usage.Done) = database.refund(store, refused)
+  // The limits of the person and the team have that money again.
+  assert usage.account_spend(database, person, period) == Ok(#(None, 40, 200))
 
   let row = fn(by, key) {
     let assert Ok(rows) = usage.spend(database, by)

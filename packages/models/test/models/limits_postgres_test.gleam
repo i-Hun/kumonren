@@ -122,6 +122,56 @@ pub fn expired_admission_rolls_back_the_mark_and_returns_the_hold_test() -> Nil 
   Nil
 }
 
+/// A refused primary gives its money back. Once its spare is reserved, a repeat
+/// of the request does not buy another answer from the primary.
+pub fn a_refunded_primary_stays_closed_beside_its_spare_test() -> Nil {
+  let database = database()
+  let store = usage.postgres(database)
+  let account = fresh("a")
+  let turn = fresh("t")
+  let assert Ok(Nil) =
+    usage.set_budget(store, account:, period: "all", limit_micro: 100)
+  let id = fresh("r")
+  let unreturned = process.new_subject()
+  let meter =
+    models.guarded_meter(
+      database,
+      fn(_) { Ok(Nil) },
+      fn(_) { Ok([]) },
+      None,
+      fn(_) { Ok(Nil) },
+      fn(_) { Nil },
+      process.send(unreturned, _),
+    )
+  let reserve = fn(id) {
+    meter.reserve(ports.Reserve(
+      id,
+      turn,
+      account,
+      "all",
+      "other",
+      string.repeat("a", 64),
+      "v1",
+      100,
+      1000,
+      8,
+    ))
+  }
+  assert reserve(id) == Ok(Nil)
+  assert meter.mark_sent(id, None) == Ok(Nil)
+  meter.refund(id, "http_503")
+  assert meter.mark_sent(id, None) == Error(ports.AlreadyReleased)
+  // The budget has room for one request only.
+  assert reserve(id <> "/spare") == Ok(Nil)
+  assert meter.mark_sent(id, None) == Error(ports.AlreadyRequested)
+  // A refund that is not possible is reported and leaves the money held.
+  meter.refund(id <> "/spare", "connect")
+  assert process.receive(unreturned, 0) == Ok("NotSent")
+  let assert Ok(Some(usage.Budget(reserved_micro: 100, ..))) =
+    usage.budget(database, account:, period: "all")
+  Nil
+}
+
 fn database() -> pog.Connection {
   let assert Ok(url) = envoy.get("DATABASE_URL")
   let assert Ok(config) = storage.pool(process.new_name("limit_pool"), url, 2)

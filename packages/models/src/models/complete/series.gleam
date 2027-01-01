@@ -143,7 +143,8 @@ pub type Permission {
   Send
   /// Sent too long ago to be in flight still, and without a saved answer.
   Abandoned
-  /// Its money returned before it was sent, so nothing went out under the id.
+  /// Its money returned, because it was not sent or the provider refused it.
+  /// There is no answer under the id.
   Released
 }
 

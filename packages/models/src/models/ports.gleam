@@ -44,8 +44,8 @@ pub type ImageError {
 }
 
 /// No complete answer came. The kind of failure decides whether the same
-/// request may be sent again; the provider may have counted it, so the caller
-/// keeps the maximum.
+/// request may be sent again, and whether the provider may have billed it: then
+/// the caller keeps the maximum.
 pub type Interrupted {
   Interrupted(failure: domain.Failure)
 }
@@ -158,7 +158,7 @@ pub type MeterError {
   AlreadyRequested
   /// The request was paid for, even if its answer could not be saved.
   AlreadySettled
-  /// The reservation was released before it was sent.
+  /// The reservation was released before it was sent, or refunded after.
   AlreadyReleased
   /// The step may or may not be stored. Repeat only with the same request key.
   MeterUnavailable
@@ -166,8 +166,8 @@ pub type MeterError {
   MeterRefused(detail: String)
 }
 
-/// The steps of the money of one request: reserve, mark as sent, settle. Each
-/// may be repeated.
+/// The steps of the money of one request: reserve, mark as sent, settle or
+/// refund. Each may be repeated.
 pub type Meter {
   Meter(
     reserve: fn(Reserve) -> Result(Nil, MeterError),
@@ -175,6 +175,10 @@ pub type Meter {
     /// roll back the send and return the unsent reservation.
     mark_sent: fn(String, Option(fn() -> Bool)) -> Result(Nil, MeterError),
     settle: fn(String, Usage) -> Result(Nil, MeterError),
+    /// Returns the money of a sent request that surely was not billed, with the
+    /// code of its failure. If that fails the money stays held, as after a lost
+    /// answer, and the adapter says so.
+    refund: fn(String, String) -> Nil,
     /// Milliseconds since the request of this id was sent.
     sent_age_ms: fn(String) -> Result(Int, MeterError),
   )

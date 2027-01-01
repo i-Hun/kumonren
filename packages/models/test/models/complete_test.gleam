@@ -74,6 +74,7 @@ fn fake_meter(
       process.send(inbox, "settle")
       settle_result
     },
+    refund: fn(_, _) { Nil },
     sent_age_ms: fn(_) { Ok(0) },
   )
 }
@@ -194,6 +195,7 @@ pub fn each_call_gets_the_exact_values_test() -> Nil {
         assert settled.cost_micro == answer_costs
         Ok(Nil)
       },
+      refund: fn(_, _) { Nil },
       sent_age_ms: fn(_) { Ok(0) },
     )
   let answers =
@@ -262,6 +264,7 @@ pub fn a_saved_answer_is_replayed_without_reserve_or_send_test() -> Nil {
         assert settled.cost_micro == answer_costs
         Ok(Nil)
       },
+      refund: fn(_, _) { Nil },
       sent_age_ms: fn(_) { Ok(0) },
     )
   let answers =
@@ -750,6 +753,7 @@ fn recording_meter(
       process.send(inbox, "settle " <> request_id)
       settle_result
     },
+    refund: fn(_, _) { Nil },
     sent_age_ms: fn(_) { Ok(0) },
   )
 }
@@ -1008,6 +1012,7 @@ pub fn a_refused_second_reserve_sends_nothing_test() -> Nil {
         process.send(inbox, "settle " <> request_id)
         Ok(Nil)
       },
+      refund: fn(_, _) { Nil },
       sent_age_ms: fn(_) { Ok(0) },
     )
   let provider =

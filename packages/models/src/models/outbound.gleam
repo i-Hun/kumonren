@@ -1,14 +1,17 @@
 //// What the adapters of a paid server share: the check of its address and key,
-//// one POST and one GET. None is repeated here: the bridge sends once, follows no
-//// redirect and verifies TLS.
+//// one POST, one GET and what a refusal proves. Nothing is repeated here: the
+//// bridge sends once, follows no redirect and verifies TLS.
 
 import ffi
 import gleam/bit_array
 import gleam/bool
+import gleam/dict
+import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/http
 import gleam/http/request.{type Request}
 import gleam/int
+import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -130,6 +133,13 @@ fn owned(send: fn() -> Nil) -> process.Pid {
     }
   })
 }
+
+/// The longest sleep the BEAM accepts is `2^32 - 1` ms, so a larger number of
+/// seconds cannot be waited for and its `Retry-After` is unreadable.
+const max_retry_after_seconds = 4_294_967
+
+/// Bytes of a refusal that is read. Erlang cannot decode huge numbers.
+const refusal_limit = 100_000
 
 /// Time on top of the timeout of the client before the call is given up.
 pub const grace_ms = 1000
@@ -256,6 +266,71 @@ pub fn get(
       case option.unwrap(stated, size) == size {
         True -> Ok(#(200, body))
         False -> Error(domain.Lost("connection"))
+      }
+    }
+  }
+}
+
+/// What a reply with another status than 200 proves. A header is read only as
+/// `Retry-After`, and no text of the reply is kept.
+pub fn refusal(response: ffi.HttpReply) -> domain.Failure {
+  let #(status, headers, bytes) = response
+  let wait = retry_after(headers)
+  // A refusal of the input, or a gateway that gave up, says so whatever its body
+  // holds.
+  use <- bool.guard(
+    when: list.contains([400, 408, 413, 422, 502, 504], status),
+    return: domain.Refused(status:, wait:),
+  )
+  // A gateway may wrap a partial or billable reply in an error status. Any
+  // other body than a lone refusal proves nothing, but the status and the
+  // wait of the page of a proxy still hold.
+  let is_lone =
+    bit_array.byte_size(bytes) <= refusal_limit
+    && bit_array.to_string(bytes) |> result.map(is_lone_refusal) == Ok(True)
+  case is_lone {
+    True -> domain.Refused(status:, wait:)
+    False -> domain.Unproven(status:, wait:)
+  }
+}
+
+/// A whole number of seconds of `Retry-After` that fits the timer of the BEAM.
+/// Anything else the provider put there, a date or a huge value included, is
+/// unreadable and stops the series.
+fn retry_after(headers: List(#(String, String))) -> domain.Wait {
+  case list.find(headers, fn(header) { header.0 == "retry-after" }) {
+    Error(Nil) -> domain.NotAsked
+    Ok(#(_, value)) ->
+      case int.parse(string.trim(value)) {
+        Ok(seconds) if seconds >= 0 && seconds <= max_retry_after_seconds ->
+          domain.AskedMs(seconds * 1000)
+        _ -> domain.Unreadable
+      }
+  }
+}
+
+/// Accept only an empty body or a lone OpenAI error with scalar details.
+/// Decoding the keys also handles JSON escapes. Unknown fields, nested output,
+/// incomplete JSON and streams are not evidence that nothing was bought.
+fn is_lone_refusal(body: String) -> Bool {
+  case body {
+    "" -> True
+    _ -> {
+      let details = decode.dict(decode.string, decode.optional(decode.string))
+      case json.parse(body, decode.dict(decode.string, details)) {
+        Error(_) -> False
+        Ok(fields) ->
+          case dict.to_list(fields) {
+            [#("error", error)] ->
+              case dict.get(error, "message") {
+                Ok(Some(message)) if message != "" ->
+                  list.all(dict.keys(error), fn(key) {
+                    list.contains(["message", "type", "code", "param"], key)
+                  })
+                _ -> False
+              }
+            _ -> False
+          }
       }
     }
   }

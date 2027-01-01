@@ -72,8 +72,8 @@ pub type Limit {
   Limit(account: String, period: String, limit_micro: Int)
 }
 
-/// What one turn already uses: its money and its requests, both without the
-/// released ones.
+/// What one turn already uses: its money without the released requests, and its
+/// requests without those released before they were sent.
 pub type Turn {
   Turn(used_micro: Int, requests: Int)
 }
@@ -384,11 +384,21 @@ pub fn mark_sent(state: State) -> Result(Nil, Refusal) {
   }
 }
 
-/// A sent request may cost money, so it is never released.
+/// A sent request may cost money, so only `refund` returns it.
 pub fn release(state: State) -> Result(Step, Refusal) {
   case state {
     Reserved -> Ok(Apply)
     Sent -> Error(AlreadySent)
+    Settled -> Error(AlreadySettled)
+    Released -> Ok(AlreadyDone)
+  }
+}
+
+/// For a sent request that its provider surely did not bill.
+pub fn refund(state: State) -> Result(Step, Refusal) {
+  case state {
+    Sent -> Ok(Apply)
+    Reserved -> Error(NotSent)
     Settled -> Error(AlreadySettled)
     Released -> Ok(AlreadyDone)
   }
