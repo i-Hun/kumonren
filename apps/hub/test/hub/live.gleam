@@ -13,10 +13,12 @@ import gleam/int
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/otp/static_supervisor as supervisor
 import gleam/string
 import hub/budget_setting
 import hub/config
 import hub/context.{type Context, Context}
+import hub/drain
 import hub/public_stream
 import hub/router
 import hub/support.{type Turn}
@@ -204,10 +206,25 @@ pub fn watch(context: Context) -> Nil {
 
 /// The hub as `hub.gleam` puts it together. Returns its URL.
 pub fn serve(context: Context) -> String {
+  serve_until_stop(context, counting())
+}
+
+/// Counts the open requests, as the tree of the hub does.
+pub fn counting() -> drain.Open {
+  let open = drain.new()
+  let assert Ok(_) =
+    supervisor.new(supervisor.OneForOne)
+    |> supervisor.add(drain.supervised(open))
+    |> supervisor.start
+  open
+}
+
+/// `serve` with what a stop of this hub waits for.
+pub fn serve_until_stop(context: Context, open: drain.Open) -> String {
   watch(context)
   let context = ffi.share(context)
   wisp_mist.handler(router.handle(_, context), wisp.random_string(64))
-  |> public_stream.mist_handler(context)
+  |> public_stream.mist_handler(context, open)
   |> start
 }
 
