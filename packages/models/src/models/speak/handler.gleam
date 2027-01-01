@@ -52,7 +52,9 @@ pub type Refusal {
   InvalidText
   /// Nothing was sent.
   Unpaid(ports.MeterError)
-  /// The price stays counted, unless the code proves that nothing was billed.
+  /// The server surely billed nothing, so the price went back.
+  Unbilled(code: String)
+  /// It may have been paid; the price stays counted.
   NoSound(code: String)
 }
 
@@ -90,7 +92,11 @@ pub fn handle(
     speaker.send(text)
     |> result.map_error(fn(interrupted) {
       refund.after(meter, request_id, interrupted.failure)
-      NoSound(domain.failure_code(interrupted.failure))
+      let code = domain.failure_code(interrupted.failure)
+      case refund.is_unbilled(interrupted.failure) {
+        True -> Unbilled(code)
+        False -> NoSound(code)
+      }
     }),
   )
   let size = bit_array.byte_size(sound)

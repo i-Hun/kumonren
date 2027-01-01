@@ -80,6 +80,14 @@ pub fn refused(
       wisp.log_warning(noun <> " not paid: " <> detail)
       send_reply.done("not done: this turn may not use " <> tool)
     }
+    model_media.Unbilled(code:) -> {
+      wisp.log_warning(noun <> " refused: " <> code)
+      send_reply.done(
+        "not done: the server did not take the request ("
+        <> code
+        <> "); nothing was charged",
+      )
+    }
     model_media.NoAnswer(code:) -> {
       wisp.log_warning("no " <> noun <> ": " <> code)
       send_reply.done(

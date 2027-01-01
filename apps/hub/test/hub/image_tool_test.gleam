@@ -120,7 +120,8 @@ pub fn a_refused_image_costs_nothing_and_uses_one_request_test() -> Nil {
   let draw = fn() {
     send_support.content(generate(context, turn, "c1", "{\"prompt\":\"a\"}"))
   }
-  assert string.contains(draw(), "(http_401)")
+  assert draw()
+    == "not done: the server did not take the request (http_401); nothing was charged"
   assert usage.turn_used(database, turn.id, "") == Ok(#(0, 1))
   assert draw()
     == "not done: this call was tried before, cost nothing and brought no "

@@ -6,8 +6,9 @@ import gleam/list
 import models/domain
 import models/ports
 
-/// The provider took no request: nothing was read or made.
-const unbilled_statuses = [401, 403, 404]
+/// The provider took no request: nothing was read or made. A 403 is not among
+/// them, because some providers bill for a content that their policy forbids.
+const unbilled_statuses = [401, 404]
 
 /// The same, when the body is a lone refusal. An internal error (500) is not
 /// among them, because a gateway says it also when it lost an answer. Neither

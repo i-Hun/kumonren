@@ -87,7 +87,7 @@ pub fn a_refused_image_costs_nothing_test() -> Nil {
   let paying = media_support.meter(steps, Ok(Nil), Ok(Nil))
   let refused = Error(models.Interrupted(models.Refused(401, models.NotAsked)))
   assert draw(steps, paying, refused, "a fox")
-    == Error(model_media.NoAnswer("http_401"))
+    == Error(model_media.Unbilled("http_401"))
   assert media_support.made(steps)
     == [
       Reserved(price, 100_000),

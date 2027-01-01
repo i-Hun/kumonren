@@ -30,7 +30,9 @@ pub type Refusal {
   TryAgain
   /// Nothing was sent: the turn may not spend, or a defect.
   NotPaid(detail: String)
-  /// The price stays counted, unless the code proves that nothing was billed.
+  /// The server surely billed nothing, so the price went back.
+  Unbilled(code: String)
+  /// It may have been paid; the price stays counted.
   NoAnswer(code: String)
 }
 
@@ -129,6 +131,7 @@ fn flat_refusal(refusal: flat_price.Refusal) -> Refusal {
   case refusal {
     flat_price.Unsendable -> InvalidRequest
     flat_price.Unpaid(error) -> unpaid(error)
+    flat_price.Unbilled(code:) -> Unbilled(code)
     flat_price.NoAnswer(code:) -> NoAnswer(code)
   }
 }
@@ -168,6 +171,7 @@ pub fn speak(
       Ok(Speech(sound:, unsettled: option.map(unsettled, string.inspect)))
     Error(speak_handler.InvalidText) -> Error(InvalidRequest)
     Error(speak_handler.Unpaid(error)) -> Error(unpaid(error))
+    Error(speak_handler.Unbilled(code:)) -> Error(Unbilled(code))
     Error(speak_handler.NoSound(code:)) -> Error(NoAnswer(code))
   }
 }

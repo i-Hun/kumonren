@@ -107,7 +107,7 @@ pub fn a_video_that_was_not_started_costs_nothing_test() -> Nil {
       [media_support.answered(status, body)],
       process.new_subject(),
     )
-  assert film(server, steps, 400) == Error(model_media.NoAnswer(code))
+  assert film(server, steps, 400) == Error(model_media.Unbilled(code))
   assert media_support.made(steps)
     == [Reserved(price, 1_000_000), Sent, Refunded(code)]
   let #(after, _) =

@@ -31,7 +31,9 @@ pub type Refusal {
   Unsendable
   /// Nothing was sent.
   Unpaid(ports.MeterError)
-  /// The price stays counted, unless the code proves that nothing was billed.
+  /// The server surely billed nothing, so the price went back.
+  Unbilled(code: String)
+  /// It may have been paid; the price stays counted.
   NoAnswer(code: String)
 }
 
@@ -67,7 +69,11 @@ pub fn once(
     send()
     |> result.map_error(fn(failure) {
       refund.after(meter, request_id, failure)
-      NoAnswer(domain.failure_code(failure))
+      let code = domain.failure_code(failure)
+      case refund.is_unbilled(failure) {
+        True -> Unbilled(code)
+        False -> NoAnswer(code)
+      }
     }),
   )
   // The journal counts tokens, so one answer stands for one input token.

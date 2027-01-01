@@ -119,7 +119,7 @@ pub fn a_refused_text_costs_nothing_test() -> Nil {
   let steps = process.new_subject()
   let refused = Error(models.Interrupted(models.NotConnected))
   assert speak(meter(steps, Ok(Nil)), fake(refused), "a")
-    == Error(model_media.NoAnswer("connect"))
+    == Error(model_media.Unbilled("connect"))
   assert made(steps) == [Reserved(15), Sent, Refunded("connect")]
 }
 

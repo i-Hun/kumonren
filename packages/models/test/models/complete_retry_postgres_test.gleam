@@ -490,7 +490,7 @@ pub fn refused_requests_cost_nothing_and_still_count_test() -> Nil {
   use database <- with_db
   use failure <- list.each([
     models.Refused(status: 401, wait: models.NotAsked),
-    models.Unproven(status: 403, wait: models.NotAsked),
+    models.Unproven(status: 404, wait: models.NotAsked),
     models.Unusable("tls"),
   ])
   let store = usage.postgres(database)
