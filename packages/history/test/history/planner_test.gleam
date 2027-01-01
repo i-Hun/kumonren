@@ -531,6 +531,8 @@ pub fn a_notice_of_the_engine_is_not_a_message_of_the_person_test() -> Nil {
   assert !list.contains(messages, User(authorship.cut_reply_notice))
   assert !list.contains(messages, User(executor))
   assert !list.contains(messages, User(authorship.empty_reply_notice))
+  assert authorship.own_words(authorship.cut_reply_notice) == ""
+  assert authorship.own_words(authorship.empty_reply_notice) == ""
 }
 
 pub fn repeated_summaries_keep_a_correction_once_test() -> Nil {

@@ -30,7 +30,9 @@ pub const project_context_opening = "Added by the engine to the message above."
 /// The part of a message that its person wrote.
 pub fn own_words(text: String) -> String {
   case
-    string.starts_with(text, executor_notice_opening)
+    text == cut_reply_notice
+    || text == empty_reply_notice
+    || string.starts_with(text, executor_notice_opening)
     || string.starts_with(text, project_context_opening)
   {
     True -> ""
