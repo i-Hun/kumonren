@@ -119,14 +119,14 @@ pub type ListScopeServersRow {
   )
 }
 
-/// Every server of a scope, also those that are switched off.
+/// Every server of these scopes, also those that are switched off.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub fn list_scope_servers(
   db: pog.Connection,
-  scope: String,
+  arg_1: List(String),
 ) -> Result(pog.Returned(ListScopeServersRow), pog.QueryError) {
   let decoder = {
     use name <- decode.field(0, decode.string)
@@ -136,14 +136,14 @@ pub fn list_scope_servers(
     decode.success(ListScopeServersRow(name:, scope:, teams:, enabled:))
   }
 
-  "-- Every server of a scope, also those that are switched off.
+  "-- Every server of these scopes, also those that are switched off.
 select name, scope, coalesce(teams, '{}') as teams, enabled
 from mcp_hub.server
-where scope = $1
+where scope = any($1::text[])
 order by name;
 "
   |> pog.query
-  |> pog.parameter(pog.text(scope))
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

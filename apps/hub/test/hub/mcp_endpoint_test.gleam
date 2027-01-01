@@ -1,6 +1,7 @@
 //// Kumonren as an MCP server, with a key of a program.
 
 import audit
+import gleam/dict
 import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/http.{Delete, Get, Post, Put}
@@ -10,6 +11,7 @@ import gleam/option.{None}
 import gleam/string
 import gleam/time/duration
 import gleam/time/timestamp
+import hub/action_log_support as log
 import hub/budget_setting
 import hub/company_people
 import hub/context.{type Context, Context}
@@ -18,6 +20,7 @@ import hub/model_choice_test
 import hub/send_support
 import hub/support
 import people.{type Person}
+import read_log
 import sessions
 import wisp.{type Request}
 import wisp/simulate
@@ -121,6 +124,49 @@ pub fn the_tools_are_send_read_wait_and_stop_test() -> Nil {
     support.send(context, post(key.secret, rpc("tools/call", params)))
   assert string.contains(unknown, "there is no such tool")
   key_support.revoke(context, key)
+}
+
+/// Who reads a conversation here is in the log as through the API.
+pub fn a_read_is_recorded_with_its_key_test() -> Nil {
+  use context, person <- with_ann
+  let #(one, other) = #(
+    key_support.key(context, person.id),
+    key_support.key(context, person.id),
+  )
+  let mark = log.mark(context.database)
+  let reads = fn() {
+    log.after(context.database, mark)
+    |> log.named(read_log.name)
+    |> list.map(fn(entry) { entry.action })
+  }
+  list.each([one, other], fn(key) {
+    let assert #(False, _) = send(context, key.secret, "orders", "hello")
+    Nil
+  })
+  // Sending gives nothing of the conversation, and neither does a wrong name.
+  let assert #(True, _) =
+    call(context, one.secret, "read", conversation("nothing-here"))
+  assert reads() == []
+  let assert #(False, _) =
+    call(context, one.secret, "read", conversation("orders"))
+  let assert #(False, _) = wait(context, one.secret, "orders", 0)
+  let assert #(False, _) = wait(context, other.secret, "orders", 0)
+  let found = reads()
+  assert list.map(found, fn(action) { action.facts })
+    == [
+      dict.from_list([#("key_id", audit.Code(one.id))]),
+      dict.from_list([#("key_id", audit.Code(other.id))]),
+    ]
+  assert list.all(found, fn(action) {
+    action.actor == audit.Person(person.id)
+    && string.starts_with(action.target, "sessions/")
+  })
+  // The same conversation through the API is the same read.
+  let path = "sessions/orders"
+  assert key_support.read(context, one, path).0 == 200
+  assert reads() == found
+  key_support.revoke(context, one)
+  key_support.revoke(context, other)
 }
 
 pub fn a_program_sends_waits_reads_and_stops_test() -> Nil {

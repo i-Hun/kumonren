@@ -177,12 +177,13 @@ pub type PlanEnd =
 /// The original sentence saved with a turn and compared during replay.
 pub const end_to_string = keep_plan.end_to_string
 
-/// Keep the facts separate so each surface can present them in its language.
+/// Each plan of these turns with its turn, the oldest first. Keep the facts
+/// separate so each surface can present them in its language.
 pub fn plan_ends(
   database: pog.Connection,
-  turn_id: String,
-) -> Result(List(PlanEnd), mcp_calls.Refusal) {
-  postgres.ends(database, turn_id) |> result.map_error(refusal)
+  turn_ids: List(String),
+) -> Result(List(#(String, PlanEnd)), mcp_calls.Refusal) {
+  postgres.ends(database, turn_ids) |> result.map_error(refusal)
 }
 
 fn refusal(error: StoreError) -> mcp_calls.Refusal {

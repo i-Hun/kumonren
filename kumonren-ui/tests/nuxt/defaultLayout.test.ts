@@ -1,11 +1,24 @@
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useTeamProfiles } from '~/composables/useTeamProfiles'
 import DefaultLayout from '~/layouts/default.vue'
+import { useChatStore } from '~/stores/chat'
 import { useConversationsStore } from '~/stores/conversations'
 import { useSessionStore } from '~/stores/session'
-import { hubStandIn, json, listed, page, refused } from '../hubStandIn'
+import {
+  conversation,
+  done,
+  ended,
+  event,
+  hubStandIn,
+  json,
+  listed,
+  openStream,
+  page,
+  refused,
+  turn,
+} from '../hubStandIn'
 
 afterEach(() => {
   useConversationsStore().forget()
@@ -192,4 +205,83 @@ it('does not poll in a tab that was opened in the background', async () => {
   expect(hub.to('GET', '/api/v1/sessions')).toHaveLength(1)
   shown.unmount()
   vi.useRealTimers()
+})
+
+describe('an open conversation', () => {
+  const answer = (text: string) => json(conversation(done(text, { turn_id: text })))
+
+  async function open(routes: Parameters<typeof hubStandIn>[0]) {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    const hub = hubStandIn(routes)
+    vi.stubGlobal('fetch', hub.fetch)
+    useSessionStore().$patch({ status: 'in', person: { id: 'ada', name: 'Ada' }, formKey: 'key-1' })
+    const shown = await mountSuspended(DefaultLayout)
+    const chat = useChatStore()
+    await chat.open({ team: null, name: 'one' })
+    await vi.advanceTimersByTimeAsync(0)
+    const reads = () =>
+      hub.to('GET', '/api/v1/sessions/one').map(({ headers }) => headers.get('x-unattended'))
+    const leave = () => {
+      chat.close()
+      shown.unmount()
+      vi.useRealTimers()
+    }
+    return { hub, chat, reads, leave }
+  }
+
+  it('is read again when the list has news of it, without keeping the session', async () => {
+    const { chat, reads, leave } = await open({
+      'GET /api/v1/sessions': [
+        page([listed('one')]),
+        page([listed('one', { unread: true })]),
+        page([listed('one')]),
+      ],
+      'GET /api/v1/sessions/one': [answer('first'), answer('from the phone')],
+    })
+    expect(reads()).toEqual([null])
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(reads()).toEqual([null, '1'])
+    expect(chat.conversation?.messages[0]?.turn?.turn_id).toBe('from the phone')
+    // No news, no reading.
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(reads()).toHaveLength(2)
+    leave()
+  })
+
+  it('follows a turn that began elsewhere, and nobody counts as present', async () => {
+    const stream = openStream()
+    const running = json(conversation(turn()))
+    const { hub, chat, reads, leave } = await open({
+      'GET /api/v1/sessions': [page([listed('one')]), page([listed('one', { state: 'working' })])],
+      'GET /api/v1/sessions/one': [answer('first'), running, running, answer('last')],
+      'GET /api/v1/turns/t1/events': [stream.answer, ended],
+    })
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(chat.liveTurn?.turn_id).toBe('t1')
+    stream.send(event(1))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(reads()).toEqual([null, '1', '1'])
+    // The events tell the rest: the list asks for no reading of its own.
+    await vi.advanceTimersByTimeAsync(9000)
+    expect(reads()).toHaveLength(3)
+    const [first] = hub.to('GET', '/api/v1/turns/t1/events')
+    expect(first?.headers.get('x-unattended')).toBe('1')
+    // The person acts here: from then on they are present.
+    await chat.refresh()
+    expect(reads().at(-1)).toBeNull()
+    leave()
+  })
+
+  it('is read again when the tab is shown again', async () => {
+    const { chat, reads, leave } = await open({
+      'GET /api/v1/sessions': [page([listed('one')])],
+      'GET /api/v1/sessions/one': [answer('first'), answer('read on the phone')],
+    })
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(reads()).toEqual([null, null])
+    expect(chat.conversation?.messages[0]?.turn?.turn_id).toBe('read on the phone')
+    leave()
+  })
 })

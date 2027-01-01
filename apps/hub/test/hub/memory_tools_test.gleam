@@ -576,8 +576,9 @@ pub fn a_recall_of_the_team_counts_and_one_of_own_records_does_not_test() -> Nil
 
 pub fn an_unknown_history_is_never_clean_test() -> Nil {
   use context, _ <- hub
+  use nowhere <- support.nowhere
   let #(_, turn) = start(context)
-  let blind = Context(..context, history: history.postgres(support.nowhere()))
+  let blind = Context(..context, history: history.postgres(nowhere))
   let text = support.fresh("fact")
   assert remember(blind, turn, "c1", text)
     == #(503, "{\"error\":\"try_again\"}")

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** A skill that the agent offers. Nothing is written without a press. */
+import { useUnattended } from '~/composables/useUnattended'
 import { t } from '~/utils/i18n'
 import type { Offered, Standing } from '~/utils/keepSkill'
 
@@ -11,6 +12,7 @@ const { suggestion, team = null } = defineProps<{
 
 const api = useHub()
 const session = useSessionStore()
+const unattended = useUnattended()
 const heading = useId()
 /** What is under the fields of SKILL.md; its name and description stand above. */
 const instructions = computed(() =>
@@ -48,7 +50,7 @@ async function keep(place: Offered) {
 
 useWhenSignedIn(async () => {
   for (const place of places.value) {
-    const found = await skillStanding(api, place)
+    const found = await skillStanding(api, place, unattended)
     // Whoever may not write in the team may not read its history: a press will say so.
     if (found.ok) standing.value[place.scope] = found
   }

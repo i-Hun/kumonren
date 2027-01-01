@@ -1,9 +1,12 @@
 //// Which conversations a person has, on a real PostgreSQL.
 
+import gleam/dict
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/string
 import rights
 import rights/database
+import rights_of_many
 
 pub fn a_person_sees_only_their_own_rows_test() -> Nil {
   use database <- database.with_db
@@ -39,4 +42,39 @@ pub fn a_person_sees_only_their_own_rows_test() -> Nil {
   assert list.contains(all, #(bob, #(mine, name, None)))
   assert list.contains(all, #(bob, #(of_team, name, Some("team/" <> team))))
   assert list.contains(all, #(cid, #(theirs, name, None)))
+}
+
+pub fn each_conversation_comes_with_its_owner_test() -> Nil {
+  use database <- database.with_db
+  let store = rights.postgres(database)
+  let assert "team/" <> team = database.team_of_ann(store)
+  let #(bob, mine, of_team, nobodys) = #(
+    database.fresh(),
+    database.fresh(),
+    database.fresh(),
+    database.fresh(),
+  )
+  let assert Ok(_) =
+    rights.open_session(store, person: bob, name: mine, new_id: mine)
+  let assert Ok(_) =
+    rights.open_team_session(
+      store,
+      person: bob,
+      team:,
+      name: mine,
+      new_id: of_team,
+    )
+  let assert Ok(found) =
+    rights_of_many.owners(
+      database,
+      sessions: [nobodys, of_team, mine],
+      otherwise: "local",
+    )
+  assert dict.to_list(found) |> list.sort(fn(a, b) { string.compare(a.0, b.0) })
+    == [
+      #(mine, #(bob, None)),
+      #(of_team, #(bob, Some("team/" <> team))),
+      #(nobodys, #("local", None)),
+    ]
+    |> list.sort(fn(a, b) { string.compare(a.0, b.0) })
 }

@@ -84,10 +84,17 @@ pub fn only_a_question_that_the_turn_heard_as_lapsed_is_listed_test() -> Nil {
   let question = database.asked(conn, turn)
   database.expire(conn, question)
   // The turn has not asked again yet, so it did not go on with the default.
-  assert questions.lapsed(conn, turn) == Ok([])
+  assert questions.lapsed(conn, [turn]) == Ok([])
   assert database.asked(conn, turn).state == questions.Lapsed
-  assert questions.lapsed(conn, turn)
-    == Ok([questions.Lapse(question.text, question.fallback)])
+  let other = database.fresh("turn")
+  let second = database.asked(conn, other)
+  database.expire(conn, second)
+  let _ = database.asked(conn, other)
+  assert questions.lapsed(conn, [other, turn])
+    == Ok([
+      #(turn, questions.Lapse(question.text, question.fallback)),
+      #(other, questions.Lapse(second.text, second.fallback)),
+    ])
 }
 
 pub fn an_answer_names_its_turn_and_question_test() -> Nil {

@@ -290,6 +290,7 @@ limit 1;
 ///
 pub type PlanEndsRow {
   PlanEndsRow(
+    turn_id: String,
     list_id: String,
     calls: Int,
     done: Int,
@@ -298,7 +299,7 @@ pub type PlanEndsRow {
   )
 }
 
-/// How far each plan of a turn came, the oldest first. Lines go in order, so the
+/// How far each plan of these turns came, the oldest first. Lines go in order, so the
 /// first one that is not done is the last that was tried.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
@@ -306,20 +307,29 @@ pub type PlanEndsRow {
 ///
 pub fn plan_ends(
   db: pog.Connection,
-  step_turn_id: String,
+  arg_1: List(String),
 ) -> Result(pog.Returned(PlanEndsRow), pog.QueryError) {
   let decoder = {
-    use list_id <- decode.field(0, decode.string)
-    use calls <- decode.field(1, decode.int)
-    use done <- decode.field(2, decode.int)
-    use tool <- decode.field(3, decode.string)
-    use stopped <- decode.field(4, decode.string)
-    decode.success(PlanEndsRow(list_id:, calls:, done:, tool:, stopped:))
+    use turn_id <- decode.field(0, decode.string)
+    use list_id <- decode.field(1, decode.string)
+    use calls <- decode.field(2, decode.int)
+    use done <- decode.field(3, decode.int)
+    use tool <- decode.field(4, decode.string)
+    use stopped <- decode.field(5, decode.string)
+    decode.success(PlanEndsRow(
+      turn_id:,
+      list_id:,
+      calls:,
+      done:,
+      tool:,
+      stopped:,
+    ))
   }
 
-  "-- How far each plan of a turn came, the oldest first. Lines go in order, so the
+  "-- How far each plan of these turns came, the oldest first. Lines go in order, so the
 -- first one that is not done is the last that was tried.
 select
+  step.turn_id,
   step.list_id,
   count(*)::integer as calls,
   count(step.done_at)::integer as done,
@@ -330,12 +340,12 @@ select
   ) as tool,
   coalesce(max(step.stopped), '') as stopped
 from mcp_calls.step
-where step.turn_id = $1
-group by step.list_id
+where step.turn_id = any($1::text[])
+group by step.turn_id, step.list_id
 order by min(step.done_at), step.list_id;
 "
   |> pog.query
-  |> pog.parameter(pog.text(step_turn_id))
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

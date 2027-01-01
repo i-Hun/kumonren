@@ -322,7 +322,7 @@ pub fn every_server_of_a_scope_is_listed_without_its_key_test() -> Nil {
     )
   let assert Ok(Nil) =
     mcp_hub.switch_server(catalog, scope, name, mcp_hub.off, "ada")
-  let assert Ok([server]) = mcp_hub.servers_of(catalog, keys, scope:)
+  let assert Ok([server]) = mcp_hub.servers_of(catalog, keys, scopes: [scope])
   assert server.name == name
   assert server.switch == mcp_hub.off
   assert mcp_hub.teams_of(server.audience) == ["team/sales"]

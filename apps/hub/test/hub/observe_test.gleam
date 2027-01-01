@@ -31,7 +31,8 @@ fn text(context: Context) -> String {
 }
 
 pub fn without_a_database_the_hub_is_alive_but_not_ready_test() -> Nil {
-  let context = context.build(support.nowhere(), support.configuration(), None)
+  use nowhere <- support.nowhere
+  let context = context.build(nowhere, support.configuration(), None)
   assert get(context, "/healthz") == 200
   assert !observe.ready(context.database)
   // Nobody outside the cluster asks the hub whether its database answers.

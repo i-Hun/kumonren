@@ -2,9 +2,7 @@
 //// It asks what a call asks: the rights of the person, the catalog with its
 //// marks, the level of autonomy, the settings of the person and the named approvers.
 
-import api_keys
 import approval_rules.{type Rule}
-import autonomy_store
 import browser
 import gleam/bool
 import gleam/list
@@ -15,14 +13,13 @@ import hub/autonomy.{type Autonomy}
 import hub/autonomy_api
 import hub/browser_approval
 import hub/call_review
-import hub/ceiling
+import hub/call_standing.{type Standing}
 import hub/context.{type Context, Context}
 import hub/named_approvers
 import hub/person_calls.{type Governed}
 import mcp_hub
 import mcp_preview
 import person_autonomy.{type Aspect, Send}
-import rights
 
 pub const send = "send"
 
@@ -105,69 +102,39 @@ pub type Policy {
 }
 
 /// Whose settings hold for a call, and the policy inside the limits of its team
-/// and its card. `conversation` is the one that it was made in: it may have a
-/// mode of its own, follow a card or be paid for by a key.
-pub fn governed(
-  context: Context,
-  policy: Policy,
-  example: Example,
-  conversation: Option(String),
-) -> Result(#(Governed, Policy), Unknown) {
-  let at = Context(..context, autonomy: policy.autonomy)
-  use limited <- result.try(
-    case conversation, example.team {
-      Some(id), _ -> ceiling.of_session(at, context.database, id)
-      None, Some(team) -> ceiling.of_cards(at, context.database, team, [])
-      None, None -> Ok(at)
-    }
-    |> result.replace_error(Unread),
-  )
-  use governed <- result.map(settings(context, policy, example, conversation))
-  #(governed, Policy(..policy, autonomy: limited.autonomy))
-}
-
-fn settings(
-  context: Context,
-  policy: Policy,
-  example: Example,
-  conversation: Option(String),
-) -> Result(Governed, Unknown) {
-  let context = Context(..context, autonomy: policy.autonomy)
-  let person = example.person
-  let key = result.is_ok(api_keys.key_of_principal(person))
-  case conversation, example.team, key {
-    Some(id), _, _ ->
-      person_calls.of(context, id) |> result.replace_error(Unread)
-    None, Some(_), _ | None, None, True -> Ok(person_calls.ByLevel)
-    None, None, False -> {
-      use settings <- result.map(
-        autonomy_store.settings(context.database, person:)
-        |> result.replace_error(Unread),
-      )
-      autonomy_api.level(context)
-      |> person_autonomy.resolve(settings, None)
+/// and its card.
+pub fn governed(policy: Policy, standing: Standing) -> #(Governed, Policy) {
+  let within = person_autonomy.strictest(autonomy.ceiling(policy.autonomy), _)
+  let governed = case standing.own {
+    None -> person_calls.ByLevel
+    Some(own) ->
+      person_autonomy.resolve(within(own.limit), own.settings, own.mode)
       |> person_calls.ByPerson(None)
-    }
   }
+  let autonomy = autonomy.of_ceiling(within(standing.limit))
+  #(governed, Policy(..policy, autonomy:))
 }
 
+/// `scopes` is what the person of the example may use now.
 pub fn decide(
   context: Context,
   policy: Policy,
   governed: Governed,
   presence: fn(String) -> Presence,
+  scopes: List(String),
   example: Example,
 ) -> Result(Decision, Unknown) {
   let person = example.person
   case presence(person) {
     Out -> Ok(denied(ShutOut))
-    Here -> present(context, policy, governed, presence, example)
+    Here -> present(context, policy, governed, presence, scopes, example)
     Away -> {
       use found <- result.map(present(
         context,
         policy,
         governed,
         presence,
+        scopes,
         example,
       ))
       case found.verdict {
@@ -184,17 +151,17 @@ fn present(
   policy: Policy,
   governed: Governed,
   presence: fn(String) -> Presence,
+  scopes: List(String),
   example: Example,
 ) -> Result(Decision, Unknown) {
   let Example(person:, team:, tool:) = example
-  use usable <- result.try(scopes(context, person))
   // As `caller.of_grant`: an agent of a team has the servers of its team and of
   // the company.
   let right = case team {
-    None -> Ok(usable)
+    None -> Ok(scopes)
     Some(team) ->
-      case list.contains(usable, team) {
-        True -> Ok(list.filter(usable, list.contains([team, company], _)))
+      case list.contains(scopes, team) {
+        True -> Ok(list.filter(scopes, list.contains([team, company], _)))
         False -> Error(Nil)
       }
   }
@@ -365,14 +332,6 @@ fn absent(
       mcp_preview.NoTool -> NoTool
     })
   })
-}
-
-pub fn scopes(
-  context: Context,
-  person: String,
-) -> Result(List(String), Unknown) {
-  rights.scopes(rights.postgres(context.database), person:, action: rights.Use)
-  |> result.replace_error(Unread)
 }
 
 pub fn is_browser(tool: String) -> Bool {

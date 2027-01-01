@@ -6,6 +6,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import mcp_hub/catalog.{type Audience, type Switch, Entry}
+import mcp_hub/key_store/postgres as key_store
 import mcp_hub/ports
 import mcp_hub/server_text
 
@@ -39,7 +40,7 @@ pub fn snapshot(
   store: ports.Catalog,
 ) -> Result(ports.Catalog, ports.StoreError) {
   use entries <- result.try(store.entries())
-  use all <- result.try(store.all(scope))
+  use all <- result.try(store.all([scope]))
   use bodies <- result.map(
     list.map(all, fn(found) { found.0 })
     |> list.append(entries, _)
@@ -55,14 +56,17 @@ pub fn snapshot(
       Error(Nil) -> store.body(entry)
     }
   }
-  let of_scope = fn(asked) {
-    case asked == scope {
+  let of_scopes = fn(asked) {
+    case asked == [scope] {
       True -> Ok(all)
       False -> store.all(asked)
     }
   }
-  ports.Catalog(..store, entries: fn() { Ok(entries) }, all: of_scope, body:)
+  ports.Catalog(..store, entries: fn() { Ok(entries) }, all: of_scopes, body:)
 }
+
+/// Keys that know which servers these people connected, read once.
+pub const knowing = key_store.knowing
 
 /// Whether a server in use outside the company has this name.
 pub fn taken(
@@ -83,7 +87,7 @@ pub fn drafted(store: ports.Catalog, changes: List(Change)) -> ports.Catalog {
   }
   let entries = fn() {
     use now <- result.try(store.entries())
-    use all <- result.map(store.all(scope))
+    use all <- result.map(store.all([scope]))
     let added =
       list.filter_map(changes, fn(change) {
         use <- bool.guard(

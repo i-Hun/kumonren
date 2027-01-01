@@ -4,16 +4,18 @@ Administrators and auditors read it in the web interface; `hub audit` of [Run it
 
 ## Reads of private data
 
-A read through the API of conversations and their files, boards, memory, instructions, wiki pages and their sources, schedules and their runs, the files, proposals and curator reports of skills, waiting approvals, the switches of the wiki with its last pages, the facts of a personal wiki that can be shared, notices of turns, stored sign-ins of websites, or the spend by conversation leaves a `data.read` entry with the person and the address that was read, such as `board`. Searches of conversations and memory are recorded the same way, without what was searched for. A read that cannot be recorded is not answered.
+A read through the API of conversations and their files, boards, memory, instructions, wiki pages and their sources, schedules and their runs, the files, proposals and curator reports of skills, waiting approvals, the switches of the wiki with its last pages, the facts of a personal wiki that can be shared, notices of turns, stored sign-ins of websites, or the spend by conversation leaves a `data.read` entry with the person and the address that was read, such as `board`. Searches of conversations and memory are recorded the same way, without what was searched for. A read that cannot be recorded is not answered. The tools `read` and `wait` at `/mcp` are such reads of a conversation too.
 
 Lists of configuration are not recorded: which skills, agents, models, servers, keys and settings there are, with their names and descriptions. The files and the history of a single skill are.
 
 - A conversation is named by its id and never by its name. The name is the id for the local person, so there the entry has its digest.
 - The facts name the `team` whose data was read, or another `scope`, so the log of a team holds these reads. A list of what a person has everywhere, such as their waiting approvals, names no team.
-- The events of a turn leave `turn.read` with the turn, and the log of a team finds it by the conversation of the turn.
+- The events of a turn leave `turn.read` with the turn, one for a person, a turn and an hour, and the log of a team finds it by the conversation of the turn. A refusal leaves one each time.
 - A program with a key reads as the owner of the key, and the fact `key_id` names the key. A lead who opens a conversation of a key of the team is the one who read it, on behalf of the key.
 - An address that is too long for an entry ends with its digest.
 - A page asks again every few seconds, so one entry stands for a person, an address, its facts and an hour.
+- Opening a conversation leaves `conversation.access`. Who only reads it has one for a person, a conversation and an hour. A message, a stop, another change and a refusal leave one each time.
+- `POST /v1/chat/completions` gives whoever asks the answer to their own message, so it leaves `conversation.access` as a message does, and no `data.read`.
 
 ## Connections of sandboxes
 

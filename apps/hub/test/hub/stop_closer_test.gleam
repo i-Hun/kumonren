@@ -54,21 +54,9 @@ pub fn one_pass_closes_every_silent_turn_test() -> Nil {
 }
 
 pub fn a_pass_without_a_database_is_a_refusal_test() -> Nil {
-  let assert Ok(pool) =
-    storage.pool(
-      process.new_name("closed_port"),
-      "postgres://nobody:none@127.0.0.1:1/none",
-      1,
-    )
-  let assert Ok(started) = pog.start(pool)
-  assert stop_closer.pass(context.build(
-      started.data,
-      support.configuration(),
-      None,
-    ))
+  use nowhere <- support.nowhere
+  assert stop_closer.pass(context.build(nowhere, support.configuration(), None))
     == Error(sessions.TryAgain)
-  // A pool that keeps retrying stalls the driver for the tests after this one.
-  process.send_exit(started.pid)
 }
 
 /// Without a pool even the call of the database crashes. The closer goes on and

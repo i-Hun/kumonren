@@ -201,7 +201,8 @@ fn read_conversation(
   person: Person,
   values: List(String),
 ) -> Response {
-  use session_id <- own_conversation(context, person, values)
+  use name <- only(values)
+  use session_id <- access.read_conversation(context, person, None, name)
   use choices <- choices(context, person, session_id)
   case autonomy_store.conversation(context.database, session_id:) {
     Error(failure) -> failed(failure)
@@ -215,7 +216,8 @@ fn put_conversation(
   person: Person,
   values: List(String),
 ) -> Response {
-  use session_id <- own_conversation(context, person, values)
+  use name <- only(values)
+  use session_id <- access.require_conversation(context, person, name)
   use word <- body(request, decode.at(["mode"], decode.optional(decode.string)))
   use choices <- choices(context, person, session_id)
   case word {
@@ -258,15 +260,10 @@ fn choices(
   }
 }
 
-/// Only a personal conversation of the person themselves.
-fn own_conversation(
-  context: Context,
-  person: Person,
-  values: List(String),
-  next: fn(String) -> Response,
-) -> Response {
+/// The name of a personal conversation of the person themselves.
+fn only(values: List(String), next: fn(String) -> Response) -> Response {
   case values {
-    [name] -> access.require_conversation(context, person, name, next)
+    [name] -> next(name)
     _ -> wisp.not_found()
   }
 }

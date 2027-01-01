@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useUnattended } from '~/composables/useUnattended'
 import { t } from '~/utils/i18n'
 import { machineName, machineSeen, type Machine } from '~/utils/machines'
 
@@ -7,19 +8,20 @@ const { name } = defineProps<{ name: string }>()
 
 const api = useHub()
 const toast = useToast()
+const unattended = useUnattended()
 const path = computed(() => ({ params: { path: { name } } }))
 const machines = shallowRef<Machine[]>([])
 /** Empty: none. `undefined`: not read yet, or this conversation cannot have one. */
 const chosen = ref<string>()
 const failed = ref(false)
 
-async function load() {
-  const mine = await outcome(api.GET('/api/v1/machines'))
+async function load(headers: Record<string, string> = {}) {
+  const mine = await outcome(api.GET('/api/v1/machines', { headers }))
   machines.value = mine.ok ? mine.data.machines : []
   failed.value = !mine.ok
   // Most people have none and need no second request.
   if (!machines.value.length) return
-  const here = await outcome(api.GET('/api/v1/sessions/{name}/machine', path.value))
+  const here = await outcome(api.GET('/api/v1/sessions/{name}/machine', { ...path.value, headers }))
   chosen.value = here.ok ? here.data.id : undefined
   failed.value = !here.ok && here.status !== 404
 }
@@ -65,7 +67,7 @@ const items = computed(() => {
   ]
 })
 
-useWhenSignedIn(load)
+useWhenSignedIn(() => load(unattended()))
 </script>
 
 <template>
@@ -75,7 +77,7 @@ useWhenSignedIn(load)
     variant="ghost"
     icon="i-lucide-rotate-cw"
     :label="t('admin.machinesNotRead')"
-    @click="load"
+    @click="load()"
   />
   <UDropdownMenu
     v-else-if="label"

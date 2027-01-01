@@ -95,7 +95,11 @@ pub fn events_resume_with_the_same_browser_session_and_require_audit_test() -> N
   assert status(server, "GET", path, headers) == "200"
   let unavailable =
     serve(Context(..context, record: fn(_) { Error(storage.Unavailable) }))
-  assert status(unavailable, "GET", path, headers) == "503"
+  // The read of a moment ago stands for the hour; a new one needs its entry.
+  assert status(unavailable, "GET", path, headers) == "200"
+  let unread = support.claimed(context, support.fresh("events"))
+  let unread_path = "/api/v1/turns/" <> unread.id <> "/events"
+  assert status(unavailable, "GET", unread_path, headers) == "503"
   let assert Ok(Nil) = people.sign_out(context.people, cookie:)
   assert status(server, "GET", path, headers) == "401"
 }

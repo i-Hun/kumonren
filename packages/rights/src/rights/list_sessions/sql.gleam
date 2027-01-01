@@ -15,7 +15,7 @@ import pog
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type AddressesRow {
-  AddressesRow(person: String, scope: String, name: String)
+  AddressesRow(session_id: String, person: String, scope: String, name: String)
 }
 
 /// Conversations without an owner belong to the local user under their id.
@@ -29,15 +29,16 @@ pub fn addresses(
   arg_2: String,
 ) -> Result(pog.Returned(AddressesRow), pog.QueryError) {
   let decoder = {
-    use person <- decode.field(0, decode.string)
-    use scope <- decode.field(1, decode.string)
-    use name <- decode.field(2, decode.string)
-    decode.success(AddressesRow(person:, scope:, name:))
+    use session_id <- decode.field(0, decode.string)
+    use person <- decode.field(1, decode.string)
+    use scope <- decode.field(2, decode.string)
+    use name <- decode.field(3, decode.string)
+    decode.success(AddressesRow(session_id:, person:, scope:, name:))
   }
 
   "-- Conversations without an owner belong to the local user under their id.
-select coalesce(s.person, $2::text) as person, coalesce(s.team, '') as scope,
-       coalesce(s.name, chosen.id) as name
+select chosen.id as session_id, coalesce(s.person, $2::text) as person,
+       coalesce(s.team, '') as scope, coalesce(s.name, chosen.id) as name
 from unnest($1::text[]) as chosen(id)
 left join rights.session s on s.session_id = chosen.id;
 "

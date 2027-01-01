@@ -3,6 +3,7 @@ import { explicitTeam } from '~/utils/teamSpace'
 
 const session = useSessionStore()
 const conversations = useConversationsStore()
+const chat = useChatStore()
 const route = useRouter().currentRoute
 const team = computed(() => explicitTeam(route.value))
 const { profiles } = useTeamProfiles()
@@ -37,7 +38,9 @@ watch(
 const visible = ref(document.visibilityState === 'visible')
 function readWhenSeen() {
   visible.value = document.visibilityState === 'visible'
-  if (canRead.value && visible.value) void conversations.load()
+  if (!canRead.value || !visible.value) return
+  void conversations.load()
+  void chat.refresh()
 }
 // The list follows the work: often while something runs.
 const runs = computed(() =>
