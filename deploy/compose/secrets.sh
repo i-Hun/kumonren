@@ -6,7 +6,12 @@ own_secrets="POSTGRES_PASSWORD KUMONREN_TOKEN LAUNCHER_TOKEN KUMONREN_ENGINE_TOK
   KUMONREN_MCP_SESSION_KEY KUMONREN_GARAGE_KEY SEARXNG_SECRET KUMONREN_WEBHOOK_SECRET
   KUMONREN_LITELLM_KEY"
 secret() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
-add() { grep -q "^$1=" "${env_file:-.env}" || printf '%s=%s\n' "$1" "$2" >> "${env_file:-.env}"; }
+add() {
+  grep -q "^$1=" "${env_file:-.env}" && return
+  # An open last line would take the new one into its value.
+  [ -z "$(tail -c 1 "${env_file:-.env}")" ] || echo >>"${env_file:-.env}"
+  printf '%s=%s\n' "$1" "$2" >>"${env_file:-.env}"
+}
 # Keeps every value that is there already.
 add_secrets() {
   (umask 077 && touch "${env_file:-.env}") || return
