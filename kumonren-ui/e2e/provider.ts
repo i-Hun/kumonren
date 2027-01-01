@@ -45,9 +45,12 @@ const choice = {
 
 /** The parts of the reply: texts and calls of tools. */
 function script(messages: Message[]): (string | Call)[] {
-  // The engine adds its status line in the role of the user.
+  // The engine adds its status line and its note about an empty reply in the role of the user.
   const lastUser = messages.findLastIndex(
-    (message) => message.role === 'user' && !textOf(message).startsWith('[status line'),
+    (message) =>
+      message.role === 'user' &&
+      !textOf(message).startsWith('[status line') &&
+      !textOf(message).startsWith('Your last reply was empty.'),
   )
   const asked = textOf(messages[lastUser]!)
   const results = messages.slice(lastUser).filter(({ role }) => role === 'tool')
