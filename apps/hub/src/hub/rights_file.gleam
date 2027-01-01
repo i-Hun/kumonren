@@ -11,6 +11,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/set
 import gleam/string
+import hub/restore_policy
 import hub/restore_protections
 import pog
 import rights
@@ -36,6 +37,8 @@ pub type Newer {
     withheld: List(#(String, String, String)),
     /// Absent in older rights files; not an empty current snapshot.
     protections: Option(restore_protections.Marks),
+    /// Absent in older rights files, as `protections`.
+    policy: Option(restore_policy.Marks),
   )
 }
 
@@ -156,9 +159,16 @@ pub fn parse(text: String) -> Result(Newer, FileProblem) {
     all -> list.reverse(all)
   }
   case lines {
+    [first, "protections\t1", "policy\t1", ..rest] if first == header ->
+      parse_body(
+        rest,
+        Some(restore_protections.empty()),
+        Some(restore_policy.empty()),
+        2,
+      )
     [first, "protections\t1", ..rest] if first == header ->
-      parse_body(rest, Some(restore_protections.empty()), 1)
-    [first, ..rest] if first == header -> parse_body(rest, None, 0)
+      parse_body(rest, Some(restore_protections.empty()), None, 1)
+    [first, ..rest] if first == header -> parse_body(rest, None, None, 0)
     _ -> Error(OtherHeader)
   }
 }
@@ -166,6 +176,7 @@ pub fn parse(text: String) -> Result(Newer, FileProblem) {
 fn parse_body(
   lines: List(String),
   protections: Option(restore_protections.Marks),
+  policy: Option(restore_policy.Marks),
   preceding: Int,
 ) -> Result(Newer, FileProblem) {
   case list.reverse(lines) {
@@ -173,7 +184,7 @@ fn parse_body(
       use _ <- result.try(ending(last, list.length(body) + preceding))
       use newer <- result.try(list.try_fold(
         body,
-        Newer([], [], [], [], [], [], [], protections),
+        Newer([], [], [], [], [], [], [], protections, policy),
         entry,
       ))
       once_each(newer)
@@ -239,7 +250,20 @@ fn entry(newer: Newer, line: String) -> Result(Newer, FileProblem) {
         }
         _, _ -> Error(UnknownLine(line))
       }
-    False, fields ->
+    False, ["hosts", ..]
+    | False, ["cap", ..]
+    | False, ["rule", ..]
+    | False, ["provider", ..]
+    | False, ["forgotten", ..]
+    ->
+      case newer.policy {
+        Some(marks) ->
+          restore_policy.read(marks, fields)
+          |> result.map(fn(marks) { Newer(..newer, policy: Some(marks)) })
+          |> result.replace_error(UnknownLine(line))
+        None -> Error(UnknownLine(line))
+      }
+    False, _ ->
       case newer.protections {
         Some(marks) ->
           restore_protections.read(marks, fields)

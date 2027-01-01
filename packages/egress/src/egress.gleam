@@ -31,6 +31,9 @@ pub fn find(
   lists.find(database, scope)
 }
 
+/// Every scope that has a list, with its hosts.
+pub const every = lists.every
+
 /// Keeps the list of `company` or `team/<name>`, or takes it away with `None`.
 /// The caller checks the right to do so, and passes the transaction that also
 /// writes the action log.
