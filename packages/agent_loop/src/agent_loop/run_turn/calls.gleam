@@ -75,25 +75,6 @@ pub fn assistant_count(messages: List(ports.Message)) -> Int {
   })
 }
 
-/// Cut replies without calls at the end of the transcript, with no other reply
-/// between them.
-pub fn cut_replies(messages: List(ports.Message)) -> Int {
-  cut_replies_loop(messages, 0)
-}
-
-fn cut_replies_loop(messages: List(ports.Message), count: Int) -> Int {
-  case messages {
-    [] -> count
-    [ports.Assistant(tool_calls: [], ..), ports.User(text), ..rest]
-      if text == domain.cut_reply_text
-    -> cut_replies_loop(rest, count + 1)
-    [ports.Assistant(..), ..rest] -> cut_replies_loop(rest, 0)
-    [ports.System(_), ..rest]
-    | [ports.User(_), ..rest]
-    | [ports.ToolResult(..), ..rest] -> cut_replies_loop(rest, count)
-  }
-}
-
 /// The ids of all calls that the model has made in these messages.
 pub fn call_ids(messages: List(ports.Message)) -> List(String) {
   list.filter_map(messages, fn(message) {

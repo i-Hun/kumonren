@@ -1,10 +1,11 @@
 import gleam/option.{type Option, None, Some}
 import triggers/create/handler
-import triggers/domain.{type Draft, type Start, Calendar, Once}
+import triggers/domain.{type Draft, type Start, Once}
+import triggers/starts.{Calendar}
 
-fn calendar() -> domain.Calendar(String) {
+fn calendar() -> starts.Calendar(String) {
   Calendar(
-    next: fn(_, _) { Error(domain.NoMatch) },
+    next: fn(_, _) { Error(starts.NoMatch) },
     wall: fn(instant, _) { Ok(instant) },
     instant: fn(wall, _) { Ok(wall) },
     known: fn(_) { Ok(True) },

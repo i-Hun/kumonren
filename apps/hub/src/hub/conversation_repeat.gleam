@@ -3,6 +3,7 @@
 
 import gleam/bit_array
 import gleam/crypto
+import gleam/dict
 import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
@@ -12,20 +13,56 @@ import hub/context.{type Context}
 import hub/loop_judge
 import hub/loop_meter
 import session_erasure
+import session_message
+import session_queue
 import sessions
 import storage
 import trigger_loops.{type Tick}
 import turn_sessions
 import wisp
 
+/// Checks the answered ticks one after another.
 pub fn pass(context: Context, now: Int) -> Nil {
-  case trigger_loops.pending(context.database) {
-    Error(failure) -> unavailable(failure)
-    Ok(ticks) -> list.each(ticks, observe(context, _, now))
+  list.each(answered(context), check(context, _, now))
+}
+
+/// The ticks that need a check now. Many turns work or wait for a person, and
+/// one query for all of them says which do.
+pub fn answered(context: Context) -> List(Tick) {
+  let database = context.database
+  let found = {
+    use ticks <- result.try(trigger_loops.pending(database))
+    use openings <- result.map(session_queue.opening_states(
+      database,
+      list.map(ticks, receipt),
+    ))
+    list.filter(ticks, fn(tick) {
+      case dict.get(openings, receipt(tick)) {
+        Ok(opening) ->
+          !list.contains(
+            ["queued", "running", "waiting", "stopping"],
+            opening.state,
+          )
+        Error(Nil) -> True
+      }
+    })
+  }
+  case found {
+    Ok(ticks) -> ticks
+    Error(failure) -> {
+      unavailable(failure)
+      []
+    }
   }
 }
 
-fn observe(context: Context, tick: Tick, now: Int) -> Nil {
+fn receipt(tick: Tick) -> #(String, Int) {
+  #(tick.session_id, tick.sequence)
+}
+
+/// Ends the tick, or the whole loop, when its turn has ended. It may wait for
+/// the model that judges the stop condition.
+pub fn check(context: Context, tick: Tick, now: Int) -> Nil {
   let stop = fn(reason) {
     report(trigger_loops.resolve(
       context.database,
@@ -34,35 +71,38 @@ fn observe(context: Context, tick: Tick, now: Int) -> Nil {
       now:,
     ))
   }
-  case sessions.read_session(context.turns, session_id: tick.session_id) {
+  let read =
+    session_message.read(
+      context.database,
+      session_id: tick.session_id,
+      sequence: tick.sequence,
+    )
+  case read {
     Error(refusal) ->
-      case refusal == sessions.UnknownSession, refusal == sessions.TryAgain {
-        True, _ -> stop("conversation_gone")
-        False, True -> Nil
-        False, False -> {
+      case refusal == sessions.TryAgain {
+        True -> Nil
+        False -> {
           wisp.log_warning("loop receipt not read: " <> string.inspect(refusal))
           stop("receipt_unreadable")
         }
       }
-    Ok(entries) ->
-      case list.find(entries, fn(entry) { entry.sequence == tick.sequence }) {
-        Error(Nil) -> stop("message_gone")
-        Ok(entry) ->
-          case
-            entry.undone || entry.correction == Some(sessions.Cancelled),
-            entry.turn
-          {
-            True, _ -> stop("message_cancelled")
-            False, None -> Nil
-            False, Some(turn) ->
-              case turn.state {
-                sessions.Running | sessions.Waiting | sessions.Stopping -> Nil
-                sessions.Stopped -> stop("tick_stopped")
-                sessions.Failed(_) if tick.spend_blocked -> stop("spend_limit")
-                sessions.Failed(_) -> stop("tick_failed")
-                sessions.Done(answer, _) ->
-                  complete(context, tick, turn.turn_id, answer, now)
-              }
+    // A message goes only with its conversation.
+    Ok(None) -> stop("conversation_gone")
+    Ok(Some(entry)) ->
+      case
+        entry.undone || entry.correction == Some(sessions.Cancelled),
+        entry.turn
+      {
+        True, _ -> stop("message_cancelled")
+        False, None -> Nil
+        False, Some(turn) ->
+          case turn.state {
+            sessions.Running | sessions.Waiting | sessions.Stopping -> Nil
+            sessions.Stopped -> stop("tick_stopped")
+            sessions.Failed(_) if tick.spend_blocked -> stop("spend_limit")
+            sessions.Failed(_) -> stop("tick_failed")
+            sessions.Done(answer, _) ->
+              complete(context, tick, turn.turn_id, answer, now)
           }
       }
   }
