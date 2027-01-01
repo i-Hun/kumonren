@@ -6,6 +6,7 @@
 //// it stands in the record of the roles and in the action log.
 
 import gleam/bool
+import gleam/function
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -107,7 +108,7 @@ fn retire(store: rights.Store) -> Result(Nil, rights.Refusal) {
 /// Deletes the rows that no grant opens. Those of a grant given meanwhile stay.
 pub fn tidy(database: pog.Connection) -> Option(String) {
   let deleted =
-    locked(database, itself, fn(transaction) {
+    locked(database, function.identity, fn(transaction) {
       use current <- result.try(grant(transaction))
       person_sessions.end_others(
         transaction,
@@ -126,32 +127,27 @@ pub fn tidy(database: pog.Connection) -> Option(String) {
   }
 }
 
-/// One transaction under the company lock, which every change of a role holds,
-/// so no grant is given or taken until `work` is committed; an `Error` commits
-/// nothing. The company is locked before any person, as when a role changes.
+/// One transaction under the company lock, for work that touches nobody but the
+/// local user; an `Error` commits nothing.
 fn locked(
   database: pog.Connection,
   failed: fn(rights.Refusal) -> error,
   work: fn(pog.Connection) -> Result(a, error),
 ) -> Result(a, error) {
-  let local = people.local_user.id
-  use transaction <- storage.transaction(database, on_failure: fn(_) {
-    failed(rights.TryAgain)
-  })
-  use Nil <- result.try(
-    rights.check_locked(
-      transaction,
-      person: local,
-      action: rights.Use,
-      scope: "personal/" <> local,
-    )
-    |> result.map_error(failed),
-  )
+  let lost = failed(rights.TryAgain)
+  use transaction <- storage.transaction(database, on_failure: fn(_) { lost })
+  let local = people.lock_active(transaction, people.local_user.id)
+  use _ <- result.try(result.replace_error(local, lost))
+  use Nil <- result.try(hold_roles(transaction) |> result.map_error(failed))
   work(transaction)
 }
 
-fn itself(refusal: rights.Refusal) -> rights.Refusal {
-  refusal
+/// Every change of a role holds the company lock, so no grant is given or taken
+/// until this transaction ends. Lock a person before, as whoever shuts one out.
+fn hold_roles(transaction: pog.Connection) -> Result(Nil, rights.Refusal) {
+  let person = people.local_user.id
+  let scope = "personal/" <> person
+  rights.check_locked(transaction, person:, action: rights.Use, scope:)
 }
 
 /// Roles from before the company sign-in go, in teams too. Under a grant of
@@ -180,7 +176,7 @@ pub fn withdraw_left_over(
 /// `emergency on` may commit after the look above, so the grant is asked again
 /// under the company lock.
 fn withdraw_ungranted(database: pog.Connection) -> Result(Nil, rights.Refusal) {
-  use transaction <- locked(database, itself)
+  use transaction <- locked(database, function.identity)
   use found <- result.try(grant(transaction))
   use <- bool.guard(found != None, Ok(Nil))
   retire(rights.in_transaction(transaction))
@@ -353,7 +349,8 @@ fn ending_the_emergency(
     Result(people.SignedIn, people.Refusal),
 ) -> Result(people.SignedIn, people.Refusal) {
   use #(answer, ended) <- result.try({
-    use transaction <- locked(database, as_refusal)
+    let lost = as_refusal(rights.TryAgain)
+    use transaction <- storage.transaction(database, on_failure: fn(_) { lost })
     case sign_in(transaction, people.in_transaction(transaction)) {
       // Nothing was decided: nothing of this attempt stays.
       Error(people.TryAgain(_) as failure)
@@ -365,9 +362,12 @@ fn ending_the_emergency(
       | Error(people.AwaitingApproval as refusal)
       | Error(people.UnknownPerson as refusal)
       | Error(people.LocalUser as refusal) -> Ok(#(Error(refusal), False))
-      Ok(signed) ->
+      Ok(signed) -> {
+        let held = hold_roles(transaction) |> result.map_error(as_refusal)
+        use Nil <- result.try(held)
         retired_by(rights.in_transaction(transaction), signed.person.id)
         |> result.map(fn(ended) { #(Ok(signed), ended) })
+      }
     }
   })
   tidy_after(database, ended)

@@ -55,6 +55,34 @@ pub fn a_release_is_ordered_once_test() -> Nil {
   assert list.map(events, fn(event) { event.sequence }) == [1, 2]
 }
 
+pub fn a_refund_says_why_test() -> Nil {
+  use database <- database.with_db
+  let store = usage.postgres(database)
+  let account = database.fresh("a")
+  let period = "2026-12"
+  let turn = database.fresh("t")
+  let id = database.fresh("r")
+  assert usage.set_budget(store, account:, period:, limit_micro: 1000)
+    == Ok(Nil)
+  assert database.reserve(store, id, turn, account, period, 300, 10_000)
+    == Ok(usage.Done)
+  assert database.mark_sent(store, id) == Ok(Nil)
+  assert usage.refund(store, request_id: id, code: "no code")
+    == Error(usage.Invalid("code"))
+  assert usage.refund(store, request_id: id, code: "http_401") == Ok(usage.Done)
+  let assert Ok([_, _, refused]) = audit.events(database, turn)
+  assert refused.event
+    == audit.Event(
+      turn,
+      "usage.refused",
+      dict.from_list([
+        #("request_id", audit.Code(id)),
+        #("maximum_micro", audit.Number(300)),
+        #("code", audit.Code("http_401")),
+      ]),
+    )
+}
+
 /// The price of an admitted request is recorded even when the turn ended
 /// first, but an ended turn admits no new request.
 pub fn an_ended_turn_settles_and_reserves_nothing_test() -> Nil {

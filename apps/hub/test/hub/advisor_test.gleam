@@ -357,6 +357,25 @@ pub fn advisor_counts_timeout_refusal_and_wrong_model_without_fallback_test() ->
   split.finish(context, turn, "Done")
 }
 
+pub fn a_repeat_of_a_question_refused_for_free_ends_the_call_not_the_turn_test() -> Nil {
+  use world <- board.with_world
+  let agent = publish(world)
+  let sent = process.new_subject()
+  let provider =
+    models.provider(fn(request) {
+      process.send(sent, request.route)
+      Error(models.Interrupted(models.Refused(429, models.NotAsked)))
+    })
+  let context = routes(world, provider, provider)
+  setting(world, Some(advisor))
+  let turn = claimed(context, world, support.fresh("refused"))
+  let assert #(200, _) = call(context, turn, agent, "advisor", "c1")
+  let assert #(200, again) = call(context, turn, agent, "advisor", "c1")
+  assert string.contains(again, "cost nothing")
+  assert support.count(sent) == 1
+  split.finish(context, turn, "Done")
+}
+
 pub fn advisor_cannot_use_the_last_request_or_spend_past_the_key_limit_test() -> Nil {
   use world <- board.with_world
   let agent = publish(world)

@@ -1,6 +1,7 @@
 //// Adapter from the usage module to the meter port. The slice decides; this
 //// file only converts its types.
 
+import gleam/bool
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -28,6 +29,7 @@ pub fn meter(store: usage.Store) -> ports.Meter {
       }
     },
     settle: fn(request_id, measured) { settle(store, request_id, measured) },
+    refund: fn(id, code) { refund(store, id, code, fn(_) { Nil }) },
     sent_age_ms: fn(request_id) { sent_age_ms(store, request_id) },
   )
 }
@@ -45,7 +47,7 @@ pub fn meter(store: usage.Store) -> ports.Meter {
 /// reservation is released at once. A new owner of a lost claim that asks under
 /// the same id hears `AlreadyReleased` and passes on to the next one. The answer
 /// stays the refusal of the lock; `unreturned` hears why the money stayed held,
-/// until the maintenance returns it.
+/// until the maintenance returns it, or the operator settles a sent one.
 pub fn guarded_meter(
   database: pog.Connection,
   lock: fn(pog.Connection) -> Result(Nil, ports.MeterError),
@@ -154,10 +156,10 @@ pub fn guarded_with_cap_and_headroom(
         use _ <- result.try(series.check_time(in_time))
         use transaction <- storage.transaction(database, on_failure: failed)
         use _ <- result.try(lock(transaction))
-        use _ <- result.try(mark_sent(
-          usage.admission_in(store, transaction, claimed),
-          id,
-        ))
+        use _ <- result.try(
+          mark_sent(usage.admission_in(store, transaction, claimed), id)
+          |> result.map_error(unless_spare(transaction, id, _)),
+        )
         use _ <- result.try(admitted(transaction))
         series.check_time(in_time)
       }
@@ -182,6 +184,7 @@ pub fn guarded_with_cap_and_headroom(
       outcome
     },
     settle: fn(id, measured) { settle(store, id, measured) },
+    refund: fn(id, code) { refund(store, id, code, unreturned) },
     sent_age_ms: fn(id) {
       // Only an already sent request reaches this check. Even if the spare
       // was removed, its reservation rules out abandoning the primary.
@@ -197,12 +200,44 @@ pub fn guarded_with_cap_and_headroom(
   )
 }
 
+/// A refused primary may have gone on to its spare, which may have answered. So
+/// a repeat does not pass on to another send of the primary, even if the spare
+/// was removed from the settings since.
+fn unless_spare(
+  transaction: pog.Connection,
+  id: String,
+  error: ports.MeterError,
+) -> ports.MeterError {
+  use <- bool.guard(error != ports.AlreadyReleased, error)
+  case usage.has_reservation(transaction, series.spare_id(id)) {
+    Ok(False) -> ports.AlreadyReleased
+    Ok(True) -> ports.AlreadyRequested
+    Error(failure) -> failed(failure)
+  }
+}
+
 fn give_back(
   store: usage.Store,
   request_id: String,
   unreturned: fn(String) -> Nil,
 ) -> Nil {
-  case usage.release(store, request_id:) {
+  returned(usage.release(store, request_id:), unreturned)
+}
+
+fn refund(
+  store: usage.Store,
+  request_id: String,
+  code: String,
+  unreturned: fn(String) -> Nil,
+) -> Nil {
+  returned(usage.refund(store, request_id:, code:), unreturned)
+}
+
+fn returned(
+  outcome: Result(usage.Outcome, usage.Refusal),
+  unreturned: fn(String) -> Nil,
+) -> Nil {
+  case outcome {
     // Another engine with the same id sent it, or it is returned already.
     Ok(usage.Done)
     | Ok(usage.Repeated)

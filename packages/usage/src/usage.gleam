@@ -87,15 +87,8 @@ pub type Spend {
 }
 
 /// A request that is still running, or whose outcome is unknown.
-pub type Unsettled {
-  Unsettled(
-    request_id: String,
-    turn_id: String,
-    route: String,
-    maximum_micro: Int,
-    age_seconds: Int,
-  )
-}
+pub type Unsettled =
+  records.Unsettled
 
 /// A counter that is not explained by its records.
 pub type Drift {
@@ -260,7 +253,20 @@ pub fn release(
   store: Store,
   request_id request_id: String,
 ) -> Result(Outcome, Refusal) {
-  release_handler.Command(request_id:)
+  release_handler.Release(request_id:)
+  |> release_handler.handle(store.database(store), _)
+  |> result.map(outcome)
+  |> result.map_error(store_error_to_refusal)
+}
+
+/// Gives back the money of a sent request that its provider surely did not
+/// bill; `code` says why. The turn has still made the request.
+pub fn refund(
+  store: Store,
+  request_id request_id: String,
+  code code: String,
+) -> Result(Outcome, Refusal) {
+  release_handler.Refund(request_id:, code:)
   |> release_handler.handle(store.database(store), _)
   |> result.map(outcome)
   |> result.map_error(store_error_to_refusal)
@@ -351,20 +357,8 @@ pub fn spend(
 /// `release` returns the money of each.
 pub const unsent = read_unsent_postgres.unsent
 
-/// Every sent request that is not settled, oldest first.
-pub fn unsettled(
-  database: pog.Connection,
-) -> Result(List(Unsettled), storage.Failure) {
-  use rows <- result.map(read_unsettled_postgres.unsettled(database))
-  use entry <- list.map(rows)
-  Unsettled(
-    request_id: entry.request_id,
-    turn_id: entry.turn_id,
-    route: entry.route,
-    maximum_micro: entry.maximum_micro,
-    age_seconds: entry.age_seconds,
-  )
-}
+/// Every sent request that is neither settled nor refunded, oldest first.
+pub const unsettled = read_unsettled_postgres.unsettled
 
 fn outcome(step: domain.Step) -> Outcome {
   case step {

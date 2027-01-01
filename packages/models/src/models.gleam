@@ -208,7 +208,8 @@ pub type Refusal {
   /// The answers store could not be read; `detail` says why. This call sent
   /// nothing.
   AnswersUnavailable(detail: String)
-  /// It may have been paid; the maximum stays counted. `retries` are the
+  /// The maximum stays counted, unless the code proves that nothing was billed,
+  /// such as `http_401` or `connect`. `retries` are the
   /// interrupted attempts that were sent again before this one.
   OutcomeUnknown(code: String, retries: List(String))
 }
@@ -382,7 +383,7 @@ pub type NotTranscribed {
   RecordingTooLong
   /// Nothing was sent.
   NotPaid(Refusal)
-  /// It may have been paid; the price stays counted.
+  /// The price stays counted, unless the code proves that nothing was billed.
   NoTranscript(code: String)
 }
 

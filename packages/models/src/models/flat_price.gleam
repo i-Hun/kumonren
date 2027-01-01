@@ -1,4 +1,5 @@
-//// What the slices with one price per answer share: reserve, send once, settle.
+//// What the slices with one price per answer share: reserve, send once, settle
+//// or refund.
 //// The price is known before anything is sent. A repeat of a request that was
 //// sent is refused, never sent again.
 
@@ -6,6 +7,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import models/domain
 import models/ports
+import models/refund
 
 /// A request, who pays for it and what all requests of the turn may cost.
 pub type Command {
@@ -29,12 +31,14 @@ pub type Refusal {
   Unsendable
   /// Nothing was sent.
   Unpaid(ports.MeterError)
+  /// The server surely billed nothing, so the price went back.
+  Unbilled(code: String)
   /// It may have been paid; the price stays counted.
   NoAnswer(code: String)
 }
 
-/// `send` sends once and checks the answer. What nobody can use is not settled:
-/// what it cost is not known, so the price stays held.
+/// `send` sends once and checks the answer. What nobody can use is `Lost`: what it
+/// cost is not known, so the price stays held.
 pub fn once(
   meter: ports.Meter,
   command: Command,
@@ -42,7 +46,7 @@ pub fn once(
   price_version price_version: String,
   price price: Int,
   digest digest: String,
-  send send: fn() -> Result(answer, Refusal),
+  send send: fn() -> Result(answer, domain.Failure),
 ) -> Result(Paid(answer), Refusal) {
   let Command(request_id:, ..) = command
   use _ <- result.try(
@@ -61,7 +65,17 @@ pub fn once(
     |> result.try(fn(_) { meter.mark_sent(request_id, None) })
     |> result.map_error(Unpaid),
   )
-  use answer <- result.map(send())
+  use answer <- result.map(
+    send()
+    |> result.map_error(fn(failure) {
+      refund.after(meter, request_id, failure)
+      let code = domain.failure_code(failure)
+      case refund.is_unbilled(failure) {
+        True -> Unbilled(code)
+        False -> NoAnswer(code)
+      }
+    }),
+  )
   // The journal counts tokens, so one answer stands for one input token.
   let used =
     ports.Usage(
@@ -79,6 +93,6 @@ pub fn once(
 }
 
 /// For the `send` of `once`.
-pub fn no_answer(interrupted: ports.Interrupted) -> Refusal {
-  NoAnswer(domain.failure_code(interrupted.failure))
+pub fn failure(interrupted: ports.Interrupted) -> domain.Failure {
+  interrupted.failure
 }

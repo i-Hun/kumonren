@@ -9,6 +9,7 @@ import gleam/erlang/process.{type Pid, type Subject}
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import models
 import models/domain
 import models/ports
@@ -207,18 +208,31 @@ type Scenario {
   Scenario(temporary: List(models.Failure), last: Last)
 }
 
-/// What the series of sends must leave counted, worked out from the names of
-/// the steps alone: every interrupted attempt keeps its maximum, a complete
-/// answer replaces the maximum of its own attempt with the real price.
-fn held_micro(scenario: Scenario, maximum_micro: Int) -> Int {
-  let temporary = list.length(scenario.temporary)
-  let held = { temporary + 1 } * maximum_micro
-  let earlier = temporary * maximum_micro
-  case temporary >= 3, scenario.last {
-    True, Answered | True, Failed(_) -> 3 * maximum_micro
-    False, Answered -> earlier
-    False, Failed(_) -> held
+/// The failures of this file after which nothing can have been paid.
+fn is_free(failure: models.Failure) -> Bool {
+  case failure {
+    models.NotConnected | models.Unusable(_) -> True
+    models.Refused(status:, ..) -> list.contains([401, 429, 503, 529], status)
+    models.ContextOverflow | models.Unproven(..) | models.Lost(_) -> False
   }
+}
+
+/// How the sends of a whole series fail, in their order.
+fn failures(scenario: Scenario) -> List(models.Failure) {
+  case scenario.last {
+    Answered -> scenario.temporary
+    Failed(failure) -> list.append(scenario.temporary, [failure])
+  }
+  |> list.take(3)
+}
+
+/// What the series of sends must leave counted, worked out from the names of
+/// the steps alone: an attempt that may have been paid keeps its maximum, a
+/// refused one gives it back, and a complete answer replaces the maximum of its
+/// own attempt with the real price.
+fn held_micro(scenario: Scenario, maximum_micro: Int) -> Int {
+  maximum_micro
+  * list.count(failures(scenario), fn(failure) { !is_free(failure) })
 }
 
 fn settled_micro(scenario: Scenario, cost_micro: Int) -> Int {
@@ -463,10 +477,84 @@ pub fn the_third_refusal_ends_the_series_test() -> Nil {
   assert budget_of(database, account)
     == Some(usage.Budget(
       limit_micro: limit_micro,
-      reserved_micro: 3 * maximum_micro,
+      // Only an internal error may hide an answer that was made.
+      reserved_micro: maximum_micro,
       settled_micro: 0,
     ))
   assert drift_of(database, account) == []
+}
+
+/// A provider that takes no request cannot use up the budget, but the turn
+/// runs out of requests.
+pub fn refused_requests_cost_nothing_and_still_count_test() -> Nil {
+  use database <- with_db
+  use failure <- list.each([
+    models.Refused(status: 401, wait: models.NotAsked),
+    models.Unproven(status: 404, wait: models.NotAsked),
+    models.Unusable("tls"),
+  ])
+  let store = usage.postgres(database)
+  let route = allowed_route()
+  let limit_micro = maximum(route)
+  let account = fresh("a")
+  let turn = fresh("t")
+  assert usage.set_budget(store, account:, period:, limit_micro:) == Ok(Nil)
+  let send = fn() {
+    complete_on(
+      models.meter(store),
+      models.postgres(database),
+      models.provider(fn(_) { Error(models.Interrupted(failure:)) }),
+      route,
+      fresh("r"),
+      account,
+      turn,
+    )
+  }
+  list.each(list.repeat(Nil, turn_request_limit), fn(_) {
+    assert send() == Error(models.OutcomeUnknown(code(failure), []))
+  })
+  assert send() == Error(models.TurnRequestsExhausted)
+  assert budget_of(database, account)
+    == Some(usage.Budget(limit_micro:, reserved_micro: 0, settled_micro: 0))
+  assert drift_of(database, account) == []
+}
+
+/// Nothing was paid under the refused id, so a repeat of the request goes on to
+/// the next one at once.
+pub fn a_repeat_passes_over_a_refused_send_test() -> Nil {
+  use database <- with_db
+  let store = usage.postgres(database)
+  let route = allowed_route()
+  let account = fresh("a")
+  let request_id = fresh("r")
+  let turn = fresh("t")
+  let limit_micro = maximum(route)
+  assert usage.set_budget(store, account:, period:, limit_micro:) == Ok(Nil)
+  let replies = process.new_subject()
+  process.send(replies, Error(refused(401, models.NotAsked)))
+  process.send(replies, Ok(answer()))
+  let seen = process.new_subject()
+  let call = fn() {
+    complete_on(
+      models.meter(store),
+      models.postgres(database),
+      scripted(replies, seen),
+      route,
+      request_id,
+      account,
+      turn,
+    )
+  }
+  assert call() == Error(models.OutcomeUnknown("http_401", []))
+  let assert Ok(done) = call()
+  assert done.retries == ["released"]
+  assert seen_ids(seen) == [request_id, request_id <> "/2"]
+  // The next repeat reads the saved answer.
+  let assert Ok(again) = call()
+  assert again.output == done.output
+  assert seen_ids(seen) == []
+  let assert Some(budget) = budget_of(database, account)
+  assert budget.reserved_micro == 0
 }
 
 /// A lost settlement reply is not lost money: the real price is counted and
@@ -497,6 +585,7 @@ pub fn a_lost_settlement_reply_is_counted_at_the_real_price_test() -> Nil {
           Error(error) -> Error(error)
         }
       },
+      refund: inner.refund,
       sent_age_ms: inner.sent_age_ms,
     )
   let provider = models.provider(fn(_request) { Ok(answer()) })
@@ -566,8 +655,8 @@ fn attempt_count(scenario: Scenario) -> Int {
   }
 }
 
-/// Every port call of the handler is counted as two gates: before the call and
-/// after it.
+/// Every port call of the handler but a refund is counted as two gates: before
+/// the call and after it.
 fn steps_count(scenario: Scenario) -> Int {
   let base = attempt_count(scenario) * 6
   case list.length(scenario.temporary) < 3, scenario.last {
@@ -705,6 +794,7 @@ fn observed_meter(
       gate(steps, ack)
       result
     },
+    refund: inner.refund,
     sent_age_ms: inner.sent_age_ms,
   )
 }
@@ -740,36 +830,44 @@ fn check_cut(
   let limit_micro = 10 * maximum_micro
   assert cut.drift == []
   let total = list.length(cut.sends)
-  assert total <= 3
   assert distinct(cut.sends)
-  // Before `mark_sent` of the first attempt is stored, nothing was sent and
-  // the repeat finishes the series; after it, the repeat is refused.
-  let expected = case point <= 2 {
-    True -> expected_result_of(scenario, cost_micro)
-    False ->
-      case scenario.temporary, scenario.last {
-        [], Answered if point >= 6 ->
-          Ok(
-            models.Completion(
-              route: "model-a",
-              model: "model-a",
-              output: "hi",
-              billing: models.Charged(cost_micro: cost_micro),
-              save_failure: None,
-              retries: [],
-            ),
-          )
-        _, Answered | _, Failed(_) -> Error(models.AlreadyRequested)
-      }
+  // Each attempt has six gates. The repeat passes over the attempts before the
+  // cut that gave their money back, and stops at any other that was sent.
+  let passed = list.take(failures(scenario), point / 6)
+  let released = list.map(passed, fn(_) { "released" })
+  // Until `mark_sent` is stored nothing was sent under the id of the cut.
+  let goes_on = list.all(passed, is_free) && point % 6 <= 2
+  let is_saved =
+    list.all(passed, is_free) && point / 6 > list.length(scenario.temporary)
+  let expected = case goes_on || is_saved {
+    False -> Error(models.AlreadyRequested)
+    True ->
+      expected_result_of(scenario, cost_micro)
+      |> result.map(fn(done) {
+        let retries = case is_saved {
+          True -> released
+          False -> list.append(released, done.retries)
+        }
+        models.Completion(..done, retries:)
+      })
+      |> result.map_error(fn(refusal) {
+        let assert models.OutcomeUnknown(code:, retries:) = refusal
+        models.OutcomeUnknown(code:, retries: list.append(released, retries))
+      })
   }
   assert cut.result == expected
+  let free = list.count(_, is_free)
+  let returned = case goes_on && !is_saved {
+    True -> free(passed) + free(failures(scenario))
+    False -> free(passed)
+  }
   let assert Some(budget) = cut.budget
   assert budget.limit_micro == limit_micro
   let settled = budget.settled_micro
   let settled_count = settled / cost_micro
   assert settled == settled_count * cost_micro
   assert settled_count <= total
-  let counted = settled + { total - settled_count } * maximum_micro
+  let counted = settled + { total - settled_count - returned } * maximum_micro
   assert budget.reserved_micro + budget.settled_micro >= counted
 }
 

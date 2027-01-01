@@ -22,6 +22,7 @@ type Step {
   Reserved(maximum_micro: Int, turn_limit_micro: Int)
   Sent
   Settled(seconds: Int, cost_micro: Int)
+  Refunded(code: String)
 }
 
 fn meter(
@@ -45,6 +46,7 @@ fn meter(
       process.send(steps, Settled(used.input_tokens, used.cost_micro))
       settling
     },
+    refund: fn(_, code) { process.send(steps, Refunded(code)) },
     sent_age_ms: fn(_) { Ok(0) },
   )
 }
@@ -155,6 +157,18 @@ pub fn nothing_is_sent_without_money_test() -> Nil {
     == Error(models.NotPaid(models.PersonLimitReached))
   assert made(steps) == [Reserved(1000, 1000)]
   assert process.receive(heard, within: 0) == Error(Nil)
+}
+
+pub fn a_refused_recording_costs_nothing_test() -> Nil {
+  let steps = process.new_subject()
+  let refused = Error(models.Interrupted(models.Refused(401, models.NotAsked)))
+  assert ask(
+      meter(steps, Ok(Nil), Ok(Nil)),
+      fake(refused, process.new_subject()),
+      wav(second),
+    )
+    == Error(models.NoTranscript("http_401"))
+  assert made(steps) == [Reserved(1000, 1000), Sent, Refunded("http_401")]
 }
 
 pub fn without_an_answer_the_price_stays_held_test() -> Nil {

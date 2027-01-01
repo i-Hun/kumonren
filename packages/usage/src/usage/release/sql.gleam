@@ -7,7 +7,7 @@
 import gleam/dynamic/decode
 import pog
 
-/// Returns the hold of a reservation that is not sent.
+/// Returns the hold of a reservation that costs nothing.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -20,7 +20,7 @@ pub fn drop_hold(
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
-  "-- Returns the hold of a reservation that is not sent.
+  "-- Returns the hold of a reservation that costs nothing.
 update usage.budget
 set reserved_micro = reserved_micro - $3
 where account = $1 and period = $2;

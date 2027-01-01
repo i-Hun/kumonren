@@ -53,7 +53,12 @@ pub fn sender(
       use id <- result.try(start(videos, model, prompt, until))
       let video =
         request.set_path(videos, videos.path <> "/" <> uri.percent_encode(id))
+      // From here on the server may make and bill the video, so no failure of a
+      // look proves that it was free.
       wait(video, until, poll_ms, unknown_looks)
+      |> result.map_error(fn(failure) {
+        domain.Lost(domain.failure_code(failure))
+      })
     }
     |> result.map_error(ports.Interrupted)
   }
@@ -72,21 +77,21 @@ fn start(
       #("prompt", json.string(prompt)),
     ])
     |> json.to_string
-  use #(status, _, answer) <- result.try(outbound.send(
+  use reply <- result.try(outbound.send(
     videos,
     content_type: "application/json",
     body: bit_array.from_string(body),
     timeout_ms: left(until),
   ))
-  case status {
-    200 | 201 | 202 -> {
+  case reply {
+    #(200, _, answer) | #(201, _, answer) | #(202, _, answer) -> {
       use id <- result.try(read(answer, decode.at(["id"], decode.string)))
       case id == "." || id == ".." || string.length(id) > id_limit || id == "" {
         True -> Error(domain.Lost("invalid_reply"))
         False -> Ok(id)
       }
     }
-    _ -> Error(domain.Refused(status:, wait: domain.NotAsked))
+    _ -> Error(outbound.refusal(reply))
   }
 }
 

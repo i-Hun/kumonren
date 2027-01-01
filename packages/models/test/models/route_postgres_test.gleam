@@ -12,6 +12,7 @@ import models/input
 import models/ports
 import pog
 import storage
+import usage
 
 fn with_db(run: fn(pog.Connection) -> Nil) -> Nil {
   let assert Ok(url) = envoy.get("DATABASE_URL")
@@ -40,6 +41,40 @@ pub fn a_skip_or_a_refused_send_marks_a_request_as_touched_test() -> Nil {
   let assert Ok(False) =
     model_routes.touched(db, other, model_routes.send_ids(other, 0))
   Nil
+}
+
+/// A chain may leave a model whose sends were all refused for free.
+pub fn a_send_whose_money_returned_does_not_bind_the_request_test() -> Nil {
+  use db <- with_db
+  let id = "returned-" <> int.to_string(int.random(1_000_000_000))
+  let store = usage.postgres(db)
+  let assert Ok(Nil) =
+    usage.set_budget(store, account: id, period: "all", limit_micro: 1000)
+  let send = fn(send_id) {
+    let assert Ok(usage.Done) =
+      usage.reserve(
+        store,
+        request_id: send_id,
+        turn_id: id,
+        account: id,
+        period: "all",
+        route: "a",
+        request_digest: "digest",
+        price_version: "test-1",
+        maximum_micro: 10,
+        turn_limit_micro: 1000,
+        turn_request_limit: 10,
+        shares: [],
+      )
+    assert usage.mark_sent(store, request_id: send_id) == Ok(Nil)
+  }
+  assert model_routes.claimed(db, id) == Ok(False)
+  send(id)
+  assert model_routes.claimed(db, id) == Ok(True)
+  assert usage.refund(store, request_id: id, code: "connect") == Ok(usage.Done)
+  assert model_routes.claimed(db, id) == Ok(False)
+  send(id <> "/2")
+  assert model_routes.claimed(db, id) == Ok(True)
 }
 
 pub fn old_marks_are_forgotten_and_young_ones_stay_test() -> Nil {

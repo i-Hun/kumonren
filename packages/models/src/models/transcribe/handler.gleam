@@ -10,6 +10,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import models/domain
 import models/ports
+import models/refund
 import models/transcribe/ogg
 
 /// Bytes in a second of the WAV format that is taken, 16 000 samples a
@@ -78,7 +79,7 @@ pub type Refusal {
   TooLong
   /// Nothing was sent.
   Unpaid(ports.MeterError)
-  /// It may have been paid; the price stays counted.
+  /// The price stays counted, unless the code proves that nothing was billed.
   NoText(code: String)
 }
 
@@ -116,6 +117,7 @@ pub fn handle(
   use text <- result.try(
     transcriber.send(recording)
     |> result.map_error(fn(interrupted) {
+      refund.after(meter, request_id, interrupted.failure)
       NoText(domain.failure_code(interrupted.failure))
     }),
   )

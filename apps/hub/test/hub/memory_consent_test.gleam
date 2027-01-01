@@ -52,8 +52,37 @@ pub fn what_remember_answers_is_not_from_outside_test() -> Nil {
   assert !after("remember", "remembered, id: m-1")
 }
 
-pub fn what_schedule_answers_is_not_from_outside_test() -> Nil {
-  assert !after("schedule", "scheduled, id: 1")
+fn scheduled(arguments: String, content: String) -> Bool {
+  let call = ToolCall(id: "c", name: "schedule", arguments:)
+  let reply = ModelReply(text: "", reasoning: "", tool_calls: [call])
+  memory_consent.outside([Said(reply), result("c", content)])
+}
+
+const empty_list = "It is now 2026-12-24T10:00:00Z."
+
+const stored = "\n1f \"Disk\": once\n  prompt: Look at the disk."
+
+pub fn what_a_change_of_schedules_answers_is_not_from_outside_test() -> Nil {
+  assert !scheduled("{\"action\":\"add\"}", "scheduled, id: 1")
+  assert !scheduled("{\"action\":\"add\"}", "not scheduled: too_many_triggers")
+  assert !scheduled("{\"action\":\"remove\",\"id\":\"1\"}", "removed")
+  assert !scheduled("{\"action\":\"list\"}", empty_list)
+}
+
+/// A stored prompt or script can have been written without a question, after
+/// something from outside.
+pub fn a_list_with_stored_schedules_is_from_outside_test() -> Nil {
+  assert scheduled("{\"action\":\"list\"}", empty_list <> stored)
+}
+
+pub fn a_schedule_call_that_cannot_be_read_is_from_outside_test() -> Nil {
+  use arguments <- list.each([
+    "{}",
+    "{\"action\":1}",
+    "list",
+    "{\"action\":\"x\"}",
+  ])
+  assert scheduled(arguments, empty_list <> stored)
 }
 
 pub fn what_conversation_mode_answers_is_not_from_outside_test() -> Nil {

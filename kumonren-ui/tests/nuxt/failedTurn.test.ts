@@ -74,6 +74,17 @@ it('counts completed steps in Russian without changing model names', async () =>
   }
 })
 
+it('tells a refused model call from one without a known outcome', async () => {
+  const step = (outcome: 'refused' | 'unknown') =>
+    ({ kind: 'model_call', model: 'm-1', outcome, spare: false }) as const
+  const props = { turn: turn({ steps: [step('refused'), step('unknown')] }) }
+  const shown = await mountSuspended(TurnSteps, { props })
+  const notes = shown.findAll('li').map((line) => line.text())
+  expect(notes[0]).toContain('Refused, nothing was charged')
+  expect(notes[1]).toContain('The outcome is unknown')
+  shown.unmount()
+})
+
 it('marks the request that waits with the hand, in the list of steps', async () => {
   const steps = [{ kind: 'approval' as const, event: 'asked' as const, tool: 'send', person: null }]
   const hand = async (state: 'waiting' | 'done') => {

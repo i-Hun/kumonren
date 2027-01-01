@@ -210,6 +210,16 @@ pub fn a_change_that_stopped_half_way_is_finished_test() -> Nil {
     Ok(Nil)
   }
   assert crowd.members(world, staff) == 0
+  // With five minutes between the attempts the job outlasts a weekend.
+  let assert Ok(stored) =
+    pog.query(
+      "select max_attempts from jobs.oban_jobs
+       where queue = 'directory_settle' order by id desc limit 1",
+    )
+    |> pog.returning(decode.at([0], decode.int))
+    |> pog.execute(world.database)
+  let assert [attempts] = stored.rows
+  assert attempts * 5 > 60 * 24 * 2
   crowd.jobs_bring(world, fn() { crowd.members(world, staff) == 130 })
 }
 

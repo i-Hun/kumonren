@@ -14,6 +14,7 @@ import hub/support.{type Turn, Turn}
 import hub/turn_progress_test
 import hub/video_setting
 import hub/video_support
+import models
 import pog
 import sessions
 import usage
@@ -28,7 +29,7 @@ type Slow {
     session: String,
     turn: Turn,
     /// Who waits for the server, one for each request that was paid.
-    asked: Subject(Subject(Nil)),
+    asked: Subject(Subject(Result(BitArray, models.Interrupted))),
   )
 }
 
@@ -98,7 +99,7 @@ pub fn a_video_outlives_the_claim_that_paid_for_it_test() -> Nil {
   // The same call again waits, instead of asking for a second payment.
   let second = film(slow, next)
   assert process.receive(second, within: 1500) == Error(Nil)
-  process.send(go, Nil)
+  process.send(go, Ok(video_support.mp4))
   let assert Ok(answer) = process.receive(second, within: 5000)
   let assert Ok([file]) = files.list(slow.database, session_id: slow.session)
   assert string.starts_with(
@@ -109,6 +110,18 @@ pub fn a_video_outlives_the_claim_that_paid_for_it_test() -> Nil {
   assert process.receive(slow.asked, within: 0) == Error(Nil)
   assert usage.turn_used(slow.database, slow.turn.id, "")
     == Ok(#(video_support.film_price, 1))
+}
+
+pub fn a_video_that_was_refused_is_not_waited_for_test() -> Nil {
+  use slow <- slow
+  let _first = film(slow, slow.turn)
+  let assert Ok(go) = process.receive(slow.asked, within: 5000)
+  let second = film(slow, taken_over(slow))
+  assert process.receive(second, within: 500) == Error(Nil)
+  let refusal = models.Refused(429, models.NotAsked)
+  process.send(go, Error(models.Interrupted(refusal)))
+  let assert Ok(answer) = process.receive(second, within: 5000)
+  assert string.contains(send_support.content(answer), "cost nothing")
 }
 
 pub fn a_stopped_turn_neither_waits_for_a_video_nor_keeps_it_test() -> Nil {
@@ -123,7 +136,7 @@ pub fn a_stopped_turn_neither_waits_for_a_video_nor_keeps_it_test() -> Nil {
       session_id: slow.session,
       turn_id: slow.turn.id,
     )
-  process.send(go, Nil)
+  process.send(go, Ok(video_support.mp4))
   list.each([first, second], fn(answers) {
     let assert Ok(#(409, body)) = process.receive(answers, within: 5000)
     assert string.contains(body, "turn_stopped")

@@ -66,6 +66,31 @@ pub fn a_replay_works_on_an_exhausted_request_limit_test() -> Nil {
   assert reserve(id, 2) == Ok(usage.Repeated)
 }
 
+/// A refused request costs the turn no money, but one of its requests.
+pub fn a_refunded_request_is_counted_without_money_test() -> Nil {
+  use database <- database.with_db
+  let store = usage.postgres(database)
+  let account = database.fresh("a")
+  let turn = database.fresh("t")
+  assert usage.set_budget(store, account:, period:, limit_micro: 100) == Ok(Nil)
+  let reserve = fn(id) {
+    database.reserve_counted(store, id, turn, account, period, 100, 100, 2)
+  }
+  list.each([database.fresh("r"), database.fresh("r")], fn(id) {
+    assert reserve(id) == Ok(usage.Done)
+    assert database.refund(store, id) == Error(usage.NotSent)
+    assert database.mark_sent(store, id) == Ok(Nil)
+    assert database.refund(store, id) == Ok(usage.Done)
+    assert database.refund(store, id) == Ok(usage.Repeated)
+    assert database.settle(store, id, 10) == Error(usage.AlreadyReleased)
+  })
+  assert reserve(database.fresh("r")) == Error(usage.TurnRequestsExhausted)
+  assert usage.turn_used(database, turn, "") == Ok(#(0, 2))
+  let assert Some(budget) = database.budget(database, account, period)
+  assert budget.reserved_micro == 0
+  assert database.drift_for(database, account) == []
+}
+
 pub fn only_a_released_request_is_not_counted_test() -> Nil {
   use database <- database.with_db
   let store = usage.postgres(database)

@@ -48,6 +48,30 @@ fn waits(
   string.contains(body, "\"waiting\"")
 }
 
+fn schedule_waits(owner: Owner, turn: Turn) -> Bool {
+  waits(owner, turn, "schedule", [
+    #("action", json.string("add")),
+    #("name", json.string(support.fresh("disk"))),
+    #("prompt", json.string("Look at the disk.")),
+    #("cron", json.string("0 9 * * *")),
+    #("zone", json.string("Europe/Berlin")),
+  ])
+}
+
+fn loop_waits(owner: Owner, turn: Turn) -> Bool {
+  let limits = [
+    #("max_ticks", json.int(3)),
+    #("spend_micro", json.int(100_000)),
+    #("interval_seconds", json.int(60)),
+  ]
+  waits(owner, turn, "schedule", [
+    #("action", json.string("add")),
+    #("name", json.string(support.fresh("disk"))),
+    #("prompt", json.string("Look at the disk.")),
+    #("loop", json.object(limits)),
+  ])
+}
+
 fn removal_waits(owner: Owner, turn: Turn) -> Bool {
   let draft =
     triggers.draft(
@@ -97,10 +121,21 @@ fn tool_ran(owner: Owner, turn: Turn) -> Nil {
   Nil
 }
 
-/// A removal, a memory and a question to the person, each in a turn of its
-/// own: a question holds its turn.
+/// Whether a schedule, a memory and a question to the person wait, each in a
+/// turn of its own: a question holds its turn.
 fn asked(owner: Owner, outside: Bool) -> List(Bool) {
-  use waits <- list.map([removal_waits, memory_waits, question_waits])
+  let ask = waiting(owner, outside, _)
+  let schedules = list.map([schedule_waits, loop_waits, removal_waits], ask)
+  // The same setting decides about each of them.
+  let assert [schedules] = list.unique(schedules)
+  [schedules, ask(memory_waits), ask(question_waits)]
+}
+
+fn waiting(
+  owner: Owner,
+  outside: Bool,
+  waits: fn(Owner, Turn) -> Bool,
+) -> Bool {
   let #(_, turn) = board.chat(owner)
   case outside {
     True -> tool_ran(owner, turn)
@@ -157,7 +192,7 @@ pub fn what_went_without_a_question_is_in_the_action_log_test() -> Nil {
   let start = action_log_support.mark(owner.context.database)
   assert !memory_waits(owner, turn)
   tool_ran(owner, turn)
-  assert !removal_waits(owner, turn)
+  assert !schedule_waits(owner, turn)
   let entries =
     action_log_support.after(owner.context.database, start)
     |> action_log_support.named("agent.unasked")

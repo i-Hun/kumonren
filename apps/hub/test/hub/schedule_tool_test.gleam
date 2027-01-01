@@ -8,6 +8,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
+import hub/action_log_support
 import hub/api_session_support as browser
 import hub/autonomy
 import hub/context.{type Context, Context}
@@ -32,6 +33,12 @@ fn hub(run: fn(Context, pog.Connection) -> Nil) -> Nil {
     )
   support.drain(context)
   run(context, database)
+}
+
+/// The company asks about new schedules, whatever the person chose.
+fn asking(run: fn(Context, pog.Connection) -> Nil) -> Nil {
+  use context, database <- hub
+  run(Context(..context, autonomy: autonomy.Read), database)
 }
 
 fn start(context: Context) -> #(String, Turn) {
@@ -102,8 +109,7 @@ fn loop_call(
 }
 
 pub fn invalid_loops_are_refused_before_asking_test() -> Nil {
-  use context, database <- hub
-  let context = Context(..context, autonomy: autonomy.Read)
+  use context, database <- asking
   let #(session, turn) = start(context)
   let name = support.fresh("guarded-loop")
   let fixed = [#("interval_seconds", json.int(60))]
@@ -131,8 +137,51 @@ pub fn invalid_loops_are_refused_before_asking_test() -> Nil {
   assert use_tool(context, turn, "valid", valid) == send_support.waiting
 }
 
-pub fn approved_loop_is_kept_here_once_and_can_be_removed_test() -> Nil {
+/// What the agent made without a question is in the action log, and a repeat of
+/// the call makes nothing new.
+pub fn a_schedule_and_a_loop_are_made_at_once_and_can_be_removed_test() -> Nil {
   use context, database <- hub
+  let #(session, turn) = start(context)
+  let loop = loop_call(_, [#("interval_seconds", json.int(60))], [])
+  use #(call_id, fields) <- list.each([
+    #("timed", daily(_, [])),
+    #("loop", loop),
+  ])
+  let name = support.fresh(call_id)
+  let mark = action_log_support.mark(database)
+  let answer =
+    send_support.content(use_tool(context, turn, call_id, fields(name)))
+  let assert [trigger] = named(database, name)
+  assert answer == "scheduled, id: " <> trigger.id
+  assert send_support.cards(context, session) == []
+  assert send_support.content(use_tool(context, turn, call_id, fields(name)))
+    == answer
+  assert named(database, name) == [trigger]
+  let logged = fn(name) {
+    action_log_support.after(database, mark)
+    |> action_log_support.named(name)
+    |> list.map(fn(one) { one.action.target })
+  }
+  assert logged("trigger.create") == ["trigger/" <> trigger.id]
+  let assert [_] = logged("agent.unasked")
+  assert remove(context, turn, "remove-" <> call_id, trigger.id) == "removed"
+  assert named(database, name) == []
+}
+
+/// Nobody reads the arguments first, so what a person could not see is refused.
+pub fn hidden_characters_make_no_schedule_test() -> Nil {
+  use context, database <- hub
+  let #(_, turn) = start(context)
+  let name = support.fresh("hidden") <> "\u{200B}"
+  assert string.contains(
+    send_support.content(use_tool(context, turn, "c1", daily(name, []))),
+    "invisible",
+  )
+  assert named(database, name) == []
+}
+
+pub fn an_approved_loop_is_kept_here_once_test() -> Nil {
+  use context, database <- asking
   let #(session, turn) = start(context)
   let name = support.fresh("bounded-loop")
   let call =
@@ -163,8 +212,6 @@ pub fn approved_loop_is_kept_here_once_and_can_be_removed_test() -> Nil {
     |> send_support.content
   let entry = trigger.id <> " \"" <> name <> "\": loop active, next "
   assert string.contains(listed, entry)
-  assert remove(context, resumed, "remove", trigger.id) == "removed"
-  assert named(database, name) == []
 }
 
 fn named(database: pog.Connection, name: String) -> List(triggers.Trigger) {
@@ -191,7 +238,7 @@ fn pending_card(
 }
 
 pub fn a_timed_add_spends_the_human_yes_on_the_shown_arguments_once_test() -> Nil {
-  use context, database <- hub
+  use context, database <- asking
   let #(session, turn) = start(context)
   let name = support.fresh("disk")
   let call = daily(name, [#("here", json.bool(True))])
@@ -225,12 +272,10 @@ pub fn a_timed_add_spends_the_human_yes_on_the_shown_arguments_once_test() -> Ni
     use_tool(context, resumed, "c2", [#("action", json.string("list"))])
     |> send_support.content
   assert string.contains(listed, trigger.id <> " \"" <> name <> "\": cron ")
-  assert remove(context, resumed, "c3", trigger.id) == "removed"
 }
 
 pub fn what_cannot_be_kept_is_refused_and_nobody_is_asked_test() -> Nil {
-  use context, database <- hub
-  let context = Context(..context, autonomy: autonomy.Read)
+  use context, database <- asking
   let #(session, turn) = start(context)
   let name = support.fresh("bad")
   let answer = fn(call_id, more) {
@@ -256,7 +301,7 @@ pub fn what_cannot_be_kept_is_refused_and_nobody_is_asked_test() -> Nil {
 }
 
 pub fn a_denied_loop_has_no_automatic_approver_or_schedule_test() -> Nil {
-  use context, database <- hub
+  use context, database <- asking
   assert approval_rules.put(
       database,
       tool: "schedule",
@@ -352,7 +397,7 @@ fn future_schedule() -> triggers.Draft {
   )
 }
 
-pub fn an_approved_schedule_cannot_exceed_the_limit_test() -> Nil {
+pub fn no_schedule_exceeds_the_limit_test() -> Nil {
   use owner <- board.with_owner
   let #(session, turn) = board.chat(owner)
   let draft = future_schedule()
@@ -380,15 +425,29 @@ pub fn an_approved_schedule_cannot_exceed_the_limit_test() -> Nil {
   let #(resumed, _) = turns.take(context, session)
   assert send_support.content(use_tool(context, resumed, "full", call))
     == "not scheduled: too_many_triggers"
+  // Nor can one that the agent makes at once.
+  board.allow(owner, person_autonomy.Sched)
+  let context = Context(..context, autonomy: autonomy.Full)
+  assert send_support.content(use_tool(context, resumed, "at-once", call))
+    == "not scheduled: too_many_triggers"
   let assert Ok(kept) = triggers.of_person(context.database, owner.id)
   assert !list.any(kept, fn(trigger) { trigger.name == "One too many" })
 }
 
-pub fn requiring_a_person_for_a_schedule_is_not_a_card_decision_test() -> Nil {
+pub fn only_a_schedule_that_the_agent_decided_is_a_card_decision_test() -> Nil {
   use owner, card, turn <- on_card
+  let context = owner.context
   board.allow(owner, person_autonomy.Sched)
-  assert use_tool(owner.context, turn, "held", daily("Later", []))
+  let made = use_tool(context, turn, "made", daily("Later", []))
+  let assert "scheduled, id: " <> id = send_support.content(made)
+  assert use_tool(context, turn, "made", daily("Later", [])) == made
+  let assert Ok([kept]) = triggers.of_person(context.database, owner.id)
+  assert kept.id == id
+  assert schedule_decisions(owner, card) == 1
+
+  board.ask_about(owner, person_autonomy.Sched)
+  assert use_tool(context, turn, "held", daily("Held", []))
     == send_support.waiting
-  assert triggers.of_person(owner.context.database, owner.id) == Ok([])
-  assert schedule_decisions(owner, card) == 0
+  assert triggers.of_person(context.database, owner.id) == Ok([kept])
+  assert schedule_decisions(owner, card) == 1
 }

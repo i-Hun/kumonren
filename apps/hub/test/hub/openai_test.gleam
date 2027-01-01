@@ -22,7 +22,7 @@ import session_queue
 import sessions
 import shellout
 
-fn ask(
+pub fn ask(
   server: String,
   token: String,
   headers: List(String),
@@ -62,12 +62,12 @@ fn curl(url: String, token: String, more: List(String)) -> Subject(String) {
   answers
 }
 
-fn answer(answers: Subject(String)) -> String {
+pub fn answer(answers: Subject(String)) -> String {
   let assert Ok(output) = process.receive(answers, within: 25_000)
   output
 }
 
-fn request(
+pub fn request(
   text: String,
   more: List(#(String, json.Json)),
 ) -> List(#(String, json.Json)) {
@@ -83,12 +83,12 @@ fn request(
   ]
 }
 
-fn stream() -> List(#(String, json.Json)) {
+pub fn stream() -> List(#(String, json.Json)) {
   [#("stream", json.bool(True))]
 }
 
 /// The turn of the message with this text, once the hub has stored it.
-fn claimed(context: Context, text: String, left: Int) -> Turn {
+pub fn claimed(context: Context, text: String, left: Int) -> Turn {
   assert left > 0
   let key = support.fresh("claim")
   case support.claim(context, key) {
@@ -109,7 +109,7 @@ fn claimed(context: Context, text: String, left: Int) -> Turn {
   }
 }
 
-fn finish(server: String, turn: Turn, text: String) -> Nil {
+pub fn finish(server: String, turn: Turn, text: String) -> Nil {
   let text = json.object([#("text", json.string(text))]) |> json.to_string
   let assert #(200, _) =
     live.engine(server, turn, "finish", [
@@ -120,7 +120,7 @@ fn finish(server: String, turn: Turn, text: String) -> Nil {
 }
 
 /// The content of every chunk of a stream, in order.
-fn deltas(output: String) -> List(String) {
+pub fn deltas(output: String) -> List(String) {
   let content = decode.at(["delta", "content"], decode.string)
   let decoder = decode.field("choices", decode.list(content), decode.success)
   string.split(output, "\n")
