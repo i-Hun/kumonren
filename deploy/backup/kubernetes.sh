@@ -130,11 +130,21 @@ open_database() {
 }
 
 # The address of the database in its pod, which has it as a setting or in a file.
-# Without one the client would use its own defaults, so nothing runs then.
+# Without one the client would use its own defaults, so nothing runs then. Its
+# password goes by the environment: anybody may read the arguments of a process.
 # shellcheck disable=SC2016 # the pod knows the address
 address='url="${DATABASE_URL:-}"
 [ -n "$url" ] || url="$(cat "${DATABASE_URL_FILE:-}")" || exit 1
 [ -n "$url" ] || { echo "the address of the database is empty" >&2; exit 1; }
+login="${url#*://}" login="${login%%/*}"
+case "$login" in
+  *:*@*)
+    login="${login%%@*}"
+    url="${url%%://*}://${login%%:*}@${url#*@}"
+    PGPASSWORD="$(printf "%b" "$(printf %s "${login#*:}" |
+      sed "s/\\\\/&&/g; s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\\\x\1/g")")"
+    export PGPASSWORD ;;
+esac
 '
 
 # The index of the memory engine `postgres` is built again from the records.
