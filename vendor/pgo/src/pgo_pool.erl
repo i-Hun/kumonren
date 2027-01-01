@@ -103,6 +103,14 @@ normalize_pool_config(PoolConfig) when is_list(PoolConfig) ->
 normalize_pool_config(PoolConfig) ->
     maps:map(fun normalize_pool_config_value/2, PoolConfig).
 
+%% Kumonren: crash and supervisor reports print the settings of a pool, so the
+%% password is kept in a fun, which they do not look into.
+normalize_pool_config_value(password, V) ->
+    Password = case is_binary(V) of
+        true -> binary_to_list(V);
+        false -> V
+    end,
+    fun() -> Password end;
 normalize_pool_config_value(_, V) when is_binary(V) ->
     binary_to_list(V);
 normalize_pool_config_value(_, V) ->
