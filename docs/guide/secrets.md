@@ -56,6 +56,24 @@ vault write auth/kubernetes/role/kumonren-engine policies=kumonren-engine token_
 
 Make the same for the other roles, with the paths of the table: for the hub `hub engine launcher database`.
 
+## Change the sealing secret
+
+`KUMONREN_MCP_SECRET` seals what the database keeps: keys of MCP servers and of model providers, client secrets of sign-in providers, website passwords, and the secrets that a personal installation stored in the web. Without it nothing opens them, so never overwrite it. `KUMONREN_MCP_SECRET_PREVIOUS` opens too and seals nothing. Make a new secret (`openssl rand -hex 32`), then [set and apply](operator.md#commands-and-settings) each step and wait until every hub runs with it:
+
+| | `KUMONREN_MCP_SECRET` | `KUMONREN_MCP_SECRET_PREVIOUS` |
+|---|---|---|
+| 1. Every hub can open both. With a single hub, skip this | old | new |
+| 2. Swap them: from now on the new one seals | new | old |
+| 3. Run `hub server reseal`. Repeat until the answer has no `Left` | new | old |
+| 4. Remove the previous one | new | |
+
+- A line with `Left` names what the new secret does not open yet: it was in use, or neither secret opens it. Run the command again, then enter that key again.
+- Do not run it while a hub still has the settings of step 1: that hub seals with the old secret.
+- A request with a body that waits for a yes ([keyed requests](keyed-requests.md)) is not sealed again. Answer it before step 4, or have it asked again.
+- Keep the old secret as long as the backups from before step 4. A [restore](../BACKUP.md#what-is-copied) needs the secret of its backup.
+
+If the old secret is lost, enter everything again. The pages of model providers, sign-in and setup say what cannot be read.
+
 ## Restore
 
 A restore reads the address of the database in a temporary pod before anything is installed. That pod signs in as a Job of the migrations does. Keep in the store, or make again before you restore:
