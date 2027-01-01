@@ -28,7 +28,7 @@ pub fn remembering(
     Driver(
       ..driver,
       stop: fn(name) {
-        let mark = book.mark(history, name)
+        let mark = book.mark(history)
         // What cannot be read is not kept; the stop goes on.
         let before = driver.diagnose(name)
         use Nil <- result.map(driver.stop(name))

@@ -201,7 +201,11 @@ fn reclaim_scripts(
   use mailbox <- list.try_each(due)
   case launcher.clear_mailbox(mailbox.sandbox_name, mailbox.path) {
     Ok(Nil) -> sessions.script_mailboxes.forget(database, mailbox)
-    Error(error) -> {
+    // Nothing is wrong: it waits until somebody starts the sandbox.
+    Error(SandboxNotAbsent("stopped")) -> Ok(Nil)
+    Error(SandboxNotAbsent(_) as error)
+    | Error(LookFailed(_) as error)
+    | Error(ClearUnconfirmed(..) as error) -> {
       wisp.log_warning(
         "script mailbox of turn "
         <> mailbox.turn_id
