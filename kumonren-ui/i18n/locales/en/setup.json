@@ -8,6 +8,7 @@
     "signInNotChecked": "The setup wizard did not test signing in.",
     "intro": "Connect the model that your agent uses. The hub restarts to apply a change.",
     "notHere": "This installation is not set up here.",
+    "unreadable": "Some stored secrets cannot be read, because KUMONREN_MCP_SECRET is not the one that sealed them: {names}. Until you enter each again, with the address and the other settings of its service, the hub runs as if that service were not set up here.",
     "modelSection": "Model",
     "chatSection": "Chat (optional)",
     "transcriptionSection": "Transcription (optional)",

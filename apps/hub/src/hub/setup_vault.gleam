@@ -14,7 +14,7 @@ pub type NoVault {
 }
 
 /// A sealed value is bound to the name of its setting.
-const sealed_for = "installation-setting"
+pub const sealed_for = "installation-setting"
 
 pub fn seals(
   get: fn(String) -> Option(String),

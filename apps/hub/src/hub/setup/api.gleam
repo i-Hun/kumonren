@@ -97,6 +97,7 @@ fn show(setup: Setup) -> Response {
           #("connected", json.bool(flow.connected(stored, get))),
           #("revision", json.int(stored.revision)),
           #("live", json.bool(stored.applied >= stored.revision)),
+          #("unreadable", json.array(stored.closed, json.string)),
           #("model", json.object(model)),
           #("key_set", json.bool(text("KUMONREN_MODEL_KEY") != "")),
           #(
@@ -372,9 +373,10 @@ fn chat_decoder() -> Decoder(draft.Chat) {
   }
   case kind {
     "none" -> decode.success(draft.AllOff)
-    "mattermost" if off -> decode.success(draft.Off(draft.mattermost_names))
-    "slack" if off -> decode.success(draft.Off(draft.slack_names))
-    "telegram" if off -> decode.success(draft.Off(draft.telegram_names))
+    "mattermost" if off ->
+      decode.success(draft.Off(installation.mattermost_names))
+    "slack" if off -> decode.success(draft.Off(installation.slack_names))
+    "telegram" if off -> decode.success(draft.Off(installation.telegram_names))
     "mattermost" -> chosen(draft.Mattermost(url:, token:))
     "slack" -> chosen(draft.Slack(app_token:, bot_token:))
     "telegram" -> chosen(draft.Telegram(token:))

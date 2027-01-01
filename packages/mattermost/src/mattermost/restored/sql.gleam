@@ -7,6 +7,26 @@
 import gleam/dynamic/decode
 import pog
 
+/// A channel that was closed after the backup must not be read again.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn close_every_room(
+  db: pog.Connection,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- A channel that was closed after the backup must not be read again.
+update mattermost.room
+set allowed_since_ms = null, team_id = null, files = false, approval = false
+where allowed_since_ms is not null;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// Nothing is delivered for a post from before the restore.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
@@ -37,6 +57,24 @@ pub fn drop_every_account(
 
   "-- A link that was removed after the backup must not come back.
 delete from mattermost.account;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Its sender may have answered the question since.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn drop_every_card(
+  db: pog.Connection,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Its sender may have answered the question since.
+delete from mattermost.pending_card;
 "
   |> pog.query
   |> pog.returning(decoder)
@@ -81,6 +119,24 @@ delete from mattermost.delivered_post;
   |> pog.execute(db)
 }
 
+/// A thread that was removed after the backup must not get output again.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn drop_every_destination(
+  db: pog.Connection,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- A thread that was removed after the backup must not get output again.
+delete from mattermost.destination;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// The posts that waited are older than the floor.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
@@ -93,6 +149,42 @@ pub fn drop_every_hold(
 
   "-- The posts that waited are older than the floor.
 delete from mattermost.hold;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A mention that waited in the backup may have been answered since.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn drop_every_mention(
+  db: pog.Connection,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- A mention that waited in the backup may have been answered since.
+delete from mattermost.pushed_mention;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Posts of groups that the bot may have left since.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn drop_every_recent_post(
+  db: pog.Connection,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Posts of groups that the bot may have left since.
+delete from mattermost.telegram_recent;
 "
   |> pog.query
   |> pog.returning(decoder)
