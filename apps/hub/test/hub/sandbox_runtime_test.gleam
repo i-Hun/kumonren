@@ -101,6 +101,8 @@ pub fn only_admins_see_the_newest_safe_runtime_events_test() -> Nil {
   })
   let hosts =
     list.drop(denials, list.length(unsafe))
+    // Events of other tests are older.
+    |> list.take(2)
     |> list.map(openapi.at(_, ["host"]))
   assert hosts == [Text("loop.example.org"), Text("mirror.example.org")]
   list.each(
