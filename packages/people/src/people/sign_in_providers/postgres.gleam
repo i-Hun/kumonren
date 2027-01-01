@@ -98,6 +98,15 @@ pub fn remove(
   sql.remove_provider(database, name) |> any
 }
 
+/// The names of those that were on.
+pub fn switch_all_off(
+  database: pog.Connection,
+) -> Result(List(String), storage.Failure) {
+  sql.switch_all_off(database)
+  |> result.map(fn(off) { list.map(off.rows, fn(row) { row.name }) })
+  |> result.map_error(storage.failure)
+}
+
 /// Whether the secret was still the one of `before`.
 pub fn replace_secret(
   database: pog.Connection,

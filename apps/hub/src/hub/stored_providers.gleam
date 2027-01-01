@@ -19,7 +19,7 @@ type Get =
   fn(String) -> Option(String)
 
 /// A secret is sealed as that of nobody, bound to the name of the provider.
-const sealed_for = "sign-in-provider"
+pub const sealed_for = "sign-in-provider"
 
 /// Why a provider signs nobody in now.
 pub type NotServed {
@@ -103,27 +103,6 @@ pub fn open(vault: mcp_hub.Vault, stored: Stored) -> Result(String, NotServed) {
     stored.sealed_secret,
   )
   |> result.replace_error(KeyClosed)
-}
-
-/// The same secret under the vault of now, `None` when it already is.
-pub fn sealed_again(
-  vault: mcp_hub.Vault,
-  stored: Stored,
-) -> Result(Option(Stored), NotServed) {
-  let current =
-    mcp_vault.site_password_is_current(
-      vault,
-      sealed_for,
-      stored.name,
-      stored.sealed_secret,
-    )
-  case current {
-    True -> Ok(None)
-    False ->
-      open(vault, stored)
-      |> result.try(seal(vault, stored, _))
-      |> result.map(Some)
-  }
 }
 
 /// The settings of a provider that can be used now.

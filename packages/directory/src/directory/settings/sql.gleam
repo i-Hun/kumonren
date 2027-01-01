@@ -141,6 +141,24 @@ pub fn read_settings(
   |> pog.execute(db)
 }
 
+/// One that was removed after the backup must not work again.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn remove_every_key(
+  db: pog.Connection,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- One that was removed after the backup must not work again.
+delete from directory.access_key;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `remove_key` query
 /// defined in `./src/directory/settings/sql/remove_key.sql`.
 ///

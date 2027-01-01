@@ -22,6 +22,7 @@ const setup = {
   connected: true,
   revision: 0,
   live: true,
+  unreadable: [],
   model,
   key_set: true,
   chat: { kind: 'mattermost', url: 'https://chat.example', token_set: true },

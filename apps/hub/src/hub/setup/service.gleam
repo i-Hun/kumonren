@@ -38,12 +38,13 @@ fn backed_by(
     load: fn() {
       installation.load(database, seals)
       |> result.map(fn(stored) {
-        flow.Stored(stored.values, stored.revision, stored.applied)
+        flow.Stored(
+          values: stored.values,
+          closed: stored.closed,
+          revision: stored.revision,
+          applied: stored.applied,
+        )
       })
-      |> result.replace_error(flow.StoreDown)
-    },
-    store: fn(values) {
-      installation.save(database, seals, replaced: [], values:)
       |> result.replace_error(flow.StoreDown)
     },
     store_checked: fn(revision, replaced, values) {
@@ -59,7 +60,6 @@ fn backed_by(
           installation.Changed -> flow.StoreChanged
           installation.NotAllowed(_)
           | installation.NotSealed
-          | installation.NotOpened
           | installation.Unavailable
           | installation.Broken(_) -> flow.StoreFailed
         }

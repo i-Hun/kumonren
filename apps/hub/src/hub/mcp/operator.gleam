@@ -15,8 +15,8 @@ import hub/company
 import hub/gateway
 import hub/mcp/reviewed
 import hub/mcp/settings
-import hub/provider_reseal
 import hub/record
+import hub/reseal
 import mcp_calls
 import mcp_hub
 import mcp_vault
@@ -146,8 +146,8 @@ pub fn run(
         mcp_vault.reseal_keys(database, vault, airflows.resealed)
         |> result.map_error(fn(stopped) { NotResealed(stopped.reason) }),
       )
-      provider_reseal.with_sites(database, vault)
-      |> result.map(fn(sites) { keys <> "\n" <> sites })
+      reseal.run(database, vault)
+      |> result.map(fn(others) { keys <> "\n" <> others })
       |> result.map_error(fn(failure) { NotResealed(string.inspect(failure)) })
     }
     ReadServer(url:, key:) -> {

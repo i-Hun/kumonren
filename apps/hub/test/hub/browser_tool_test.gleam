@@ -18,7 +18,6 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/autonomy
-import hub/browser_reseal
 import hub/browser_setup.{Browser}
 import hub/browser_tool
 import hub/company_people
@@ -27,6 +26,7 @@ import hub/delegation_support as turns
 import hub/policy_decision
 import hub/policy_examples
 import hub/policy_preview
+import hub/reseal
 import hub/send_support
 import hub/shut_out
 import hub/support.{type Turn}
@@ -446,7 +446,7 @@ pub fn a_changed_secret_seals_the_site_passwords_again_test() -> Nil {
     mcp_vault.seal_site_password(before, person, origin, password)
   let assert Ok(Nil) =
     browser.save(database, person:, origin:, username: "ann", sealed:)
-  let assert Ok(report) = browser_reseal.run(database, both)
+  let assert Ok(report) = reseal.run(database, both)
   assert string.starts_with(report, "Site passwords sealed again: ")
   let assert Ok(Some(stored)) = browser.find(database, person:, origin:)
   assert mcp_vault.open_site_password(after, person, origin, stored.sealed)

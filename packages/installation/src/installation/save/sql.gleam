@@ -17,8 +17,8 @@ pub type WriteRow {
   WriteRow(revision: Int)
 }
 
-/// Advances the revision before writing settings. A conditional save that loses
-/// the comparison changes nothing.
+/// Advances the revision before writing settings. A save that loses the
+/// comparison changes nothing.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -29,19 +29,18 @@ pub fn write(
   arg_2: List(String),
   arg_3: List(String),
   arg_4: List(Bool),
-  arg_5: Bool,
-  arg_6: Int,
+  arg_5: Int,
 ) -> Result(pog.Returned(WriteRow), pog.QueryError) {
   let decoder = {
     use revision <- decode.field(0, decode.int)
     decode.success(WriteRow(revision:))
   }
 
-  "-- Advances the revision before writing settings. A conditional save that loses
--- the comparison changes nothing.
+  "-- Advances the revision before writing settings. A save that loses the
+-- comparison changes nothing.
 with advanced as (
   update installation.state set revision = revision + 1
-  where not $5::boolean or revision = $6::bigint
+  where revision = $5::bigint
   returning revision
 ), removed as (
   delete from installation.setting
@@ -60,8 +59,7 @@ select revision from advanced;
   |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_2))
   |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_3))
   |> pog.parameter(pog.array(fn(value) { pog.bool(value) }, arg_4))
-  |> pog.parameter(pog.bool(arg_5))
-  |> pog.parameter(pog.int(arg_6))
+  |> pog.parameter(pog.int(arg_5))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

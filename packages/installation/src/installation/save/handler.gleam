@@ -16,11 +16,13 @@ pub type Failure {
 pub fn handle(
   database: Connection,
   seals: Seals,
+  revision: Int,
   replaced: List(String),
   values: List(#(String, String)),
 ) -> Result(Int, Failure) {
   use rows <- result.try(prepare(seals, replaced, values))
-  postgres.write(database, replaced, rows) |> result.map_error(NotStored)
+  postgres.write(database, revision, replaced, rows)
+  |> result.map_error(NotStored)
 }
 
 /// An empty value means that the setting is off, and is no secret.
