@@ -22,6 +22,8 @@ import pog
 import rights
 import wisp.{type Request, type Response}
 
+const read_action = "shared_chats.read"
+
 const change_action = "shared_chats.changed"
 
 pub fn show(
@@ -30,7 +32,7 @@ pub fn show(
   person: Person,
   _values: List(String),
 ) -> Response {
-  use <- permitted(context, person, role_guard.reviewer)
+  use <- permitted(context, person, read_action, role_guard.reviewer)
   let found = {
     use known <- result.try(refresh(context))
     use enabled <- result.try(rooms.is_sharing(context.database))
@@ -98,7 +100,7 @@ pub fn switch(
   person: Person,
   _values: List(String),
 ) -> Response {
-  use <- permitted(context, person, role_guard.administrator)
+  use <- permitted(context, person, change_action, role_guard.administrator)
   use body <- wisp.require_json(request)
   case decode.run(body, decode.at(["enabled"], decode.bool)) {
     Error(_) -> reply.problem("invalid_body", 422)
@@ -116,7 +118,7 @@ pub fn put_channel(
   person: Person,
   values: List(String),
 ) -> Response {
-  use <- permitted(context, person, role_guard.administrator)
+  use <- permitted(context, person, change_action, role_guard.administrator)
   use body <- wisp.require_json(request)
   let decoder = {
     use allowed <- decode.field("allowed", decode.bool)
@@ -226,11 +228,12 @@ fn known_team(
 fn permitted(
   context: Context,
   person: Person,
+  action: String,
   guard: fn(Context, Person, String, String, fn() -> Response) -> Response,
   next: fn() -> Response,
 ) -> Response {
   case context.rooms, context.pushed_rooms {
     None, [] -> wisp.response(404)
-    _, _ -> guard(context, person, change_action, "shared_chats", next)
+    _, _ -> guard(context, person, action, "shared_chats", next)
   }
 }

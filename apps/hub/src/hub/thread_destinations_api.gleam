@@ -23,6 +23,8 @@ import people.{type Person}
 import rights
 import wisp.{type Request, type Response}
 
+const read_action = "thread_destinations.read"
+
 const change_action = "thread_destinations.changed"
 
 pub fn index(
@@ -33,7 +35,7 @@ pub fn index(
 ) -> Response {
   case wisp.get_query(request) |> list.key_find("team") {
     Error(Nil) -> {
-      use <- permitted(context, person, role_guard.reviewer)
+      use <- permitted(context, person, read_action, role_guard.reviewer)
       listed(context, None)
     }
     Ok(team) ->
@@ -48,7 +50,7 @@ pub fn index(
         | Error(rights.LastAdministrator)
         | Error(rights.AdministratorExists)
         | Error(rights.Failed(..)) -> {
-          use <- permitted(context, person, role_guard.reviewer)
+          use <- permitted(context, person, read_action, role_guard.reviewer)
           listed(context, Some(team))
         }
       }
@@ -83,7 +85,7 @@ pub fn create(
   person: Person,
   _values: List(String),
 ) -> Response {
-  use <- permitted(context, person, role_guard.administrator)
+  use <- permitted(context, person, change_action, role_guard.administrator)
   use body <- wisp.require_json(request)
   let decoder = {
     use channel <- decode.field("channel", decode.string)
@@ -139,7 +141,7 @@ pub fn remove(
   person: Person,
   values: List(String),
 ) -> Response {
-  use <- permitted(context, person, role_guard.administrator)
+  use <- permitted(context, person, change_action, role_guard.administrator)
   case values {
     [id] ->
       case destinations.remove(context.database, id) {
@@ -186,8 +188,9 @@ fn known_team(
 fn permitted(
   context: Context,
   person: Person,
+  action: String,
   guard: fn(Context, Person, String, String, fn() -> Response) -> Response,
   next: fn() -> Response,
 ) -> Response {
-  guard(context, person, change_action, "thread_destinations", next)
+  guard(context, person, action, "thread_destinations", next)
 }

@@ -3,7 +3,7 @@
 
 import audit
 import files
-import gleam/http.{Get, Post}
+import gleam/http.{Get, Post, Put}
 import gleam/json
 import gleam/option.{None, Some}
 import gleam/string
@@ -43,22 +43,21 @@ pub fn a_refusal_is_in_the_action_log_test() -> Nil {
   let before = log.mark(setup.context.database)
   let denied = #(403, "{\"error\":\"denied\"}")
   assert chat.add_as(setup, bo, "root1", setup.world.team) == denied
-  assert public.call(
-      Context(..setup.context, pushed_rooms: [rooms.Telegram]),
-      bo,
-      Get,
-      "shared-chats",
-      [],
-      simulate.request(Get, "/"),
-    )
-    == denied
-  let entries = log.after(setup.context.database, before)
-  let entry = fn(target, name) {
-    assert log.who(log.targeting(entries, target))
-      == [#(name, audit.Person(bo.id), None, audit.Denied)]
+  assert chat.listed(setup, bo, None) == denied
+  let context = Context(..setup.context, pushed_rooms: [rooms.Telegram])
+  let shared_chats = fn(method, body) {
+    simulate.request(method, "/")
+    |> simulate.json_body(body)
+    |> public.call(context, bo, method, "shared-chats", [], _)
   }
-  entry("thread_destinations", "thread_destinations.changed")
-  entry("shared_chats", "shared_chats.changed")
+  assert shared_chats(Get, json.null()) == denied
+  assert shared_chats(Put, json.null()) == denied
+  let entries = log.after(setup.context.database, before)
+  let entry = fn(name) { #(name, audit.Person(bo.id), None, audit.Denied) }
+  assert log.who(log.targeting(entries, "thread_destinations"))
+    == [entry("thread_destinations.changed"), entry("thread_destinations.read")]
+  assert log.who(log.targeting(entries, "shared_chats"))
+    == [entry("shared_chats.read"), entry("shared_chats.changed")]
 }
 
 pub fn a_destination_needs_a_listed_room_a_root_and_a_team_test() -> Nil {
