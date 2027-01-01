@@ -23,11 +23,23 @@ fn granted(
   database: pog.Connection,
   answer: fn() -> Result(ports.Confirmed, ports.ProviderError),
 ) -> Granted {
+  granted_at(database, test_database.issuer, answer)
+}
+
+fn granted_at(
+  database: pog.Connection,
+  issuer: String,
+  answer: fn() -> Result(ports.Confirmed, ports.ProviderError),
+) -> Granted {
   // What another test left would keep every question back.
   let assert Ok(_) = sql.forget_silence(database)
   let store = people.postgres(database)
   let asked = process.new_subject()
-  let provider = test_database.provider(asked, test_database.fresh(), answer)
+  let provider =
+    ports.Provider(
+      ..test_database.provider(asked, test_database.fresh(), answer),
+      issuer:,
+    )
   let assert Ok(people.SignedIn(person:, cookie:)) =
     test_database.sign_in(store, provider)
   let assert Ok(Nil) = test_database.give(store, provider, person.id)
@@ -117,6 +129,27 @@ pub fn after_silence_nobody_asks_again_at_once_test() -> Nil {
   let assert Ok(people.NoAnswer(_)) =
     away.may_start(ada.store, Some(ada.provider), ada.id)
   assert process.receive(ada.asked, 0) == Ok("refresh-token")
+  let assert Ok(_) = sql.forget_silence(database)
+  Nil
+}
+
+pub fn a_silent_provider_stops_no_question_to_another_one_test() -> Nil {
+  use database <- test_database.with_db
+  let pat = granted_at(database, "https://partner.example", silence)
+  let pia =
+    granted_at(database, "https://partner.example", fn() { yes("refresh-2") })
+  let ann = granted(database, fn() { yes("refresh-2") })
+  list.each([pat, pia, ann], fn(person) {
+    test_database.age_word(database, person.id, 5000.0)
+  })
+  let start = fn(person: Granted) {
+    away.may_start(person.store, Some(person.provider), person.id)
+  }
+  assert start(pat) == Ok(people.NoAnswer("timeout"))
+  let assert Ok(people.NoAnswer(_)) = start(pia)
+  assert process.receive(pia.asked, 0) == Error(Nil)
+  assert start(ann) == Ok(people.MayStart)
+  assert process.receive(ann.asked, 0) == Ok("refresh-token")
   let assert Ok(_) = sql.forget_silence(database)
   Nil
 }
