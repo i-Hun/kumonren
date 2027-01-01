@@ -114,32 +114,48 @@ where t.board_id = any($1::text[]) and t.assignee = $2 and t.status = 'running';
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type ListRunningRow {
-  ListRunningRow(board_id: String, task_id: String)
+  ListRunningRow(board_id: String, task_id: String, turn_id: String)
 }
 
-/// The running tasks of one assignee on every board, oldest first.
+/// The running tasks of one assignee on every board, oldest first. `turn_id` is
+/// the turn of its run. It is empty where the task has to be looked at whatever
+/// a turn does: none is bound, a review limits the run, or less than half of a
+/// lease of $2 seconds is left.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub fn list_running(
   db: pog.Connection,
-  assignee: String,
+  t_assignee: String,
+  arg_2: Int,
 ) -> Result(pog.Returned(ListRunningRow), pog.QueryError) {
   let decoder = {
     use board_id <- decode.field(0, decode.string)
     use task_id <- decode.field(1, decode.string)
-    decode.success(ListRunningRow(board_id:, task_id:))
+    use turn_id <- decode.field(2, decode.string)
+    decode.success(ListRunningRow(board_id:, task_id:, turn_id:))
   }
 
-  "-- The running tasks of one assignee on every board, oldest first.
-select board_id, task_id
-from tasks.task
-where status = 'running' and assignee = $1
-order by created_at, task_id;
+  "-- The running tasks of one assignee on every board, oldest first. `turn_id` is
+-- the turn of its run. It is empty where the task has to be looked at whatever
+-- a turn does: none is bound, a review limits the run, or less than half of a
+-- lease of $2 seconds is left.
+select t.board_id, t.task_id,
+  case
+    when t.agent_review
+      or t.lease_until < clock_timestamp() + $2::int * interval '1 second' / 2
+    then ''
+    else coalesce(r.turn_id, '')
+  end as turn_id
+from tasks.task t
+left join tasks.thread_run r on r.task_id = t.task_id and r.claim_no = t.claim_no
+where t.status = 'running' and t.assignee = $1
+order by t.created_at, t.task_id;
 "
   |> pog.query
-  |> pog.parameter(pog.text(assignee))
+  |> pog.parameter(pog.text(t_assignee))
+  |> pog.parameter(pog.int(arg_2))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

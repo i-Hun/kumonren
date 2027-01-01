@@ -28,6 +28,8 @@
     "modelNotSelected": "Choose a model for this card before starting it.",
     "modelNoAnswer": "The model provider did not answer, also after repeated requests. The failure is temporary: run the card again later.",
     "modelRetired": "The model for this card is no longer available. Choose another model.",
-    "quarantined": "the agent is quarantined"
+    "quarantined": "the agent is quarantined",
+    "partStopped": "The task that split off this part ended or ran out of time before the part was done. Unblock the card to run it again.",
+    "agentGone": "The agent that this part was given to is not available."
   }
 }

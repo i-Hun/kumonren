@@ -26,13 +26,21 @@ export function rememberedPackOwners(locale?: string): Set<string> {
   return owners
 }
 
-export function rememberPackChoice(pack: InstalledPack, owner: string, selected: boolean) {
-  if (selected) pack.owners.add(owner)
-  else pack.owners.delete(owner)
+export function rememberPackChoice(pack: InstalledPack, owner: string) {
+  pack.owners.add(owner)
   try {
-    if (selected) localStorage.setItem(prefix + owner, pack.locale)
-    else localStorage.removeItem(prefix + owner)
+    localStorage.setItem(prefix + owner, pack.locale)
   } catch {
     // Keep the choice in the current SPA if it cannot be kept across reloads.
+  }
+}
+
+/** Works without a pack too: the choice may wait for one that could not be read. */
+export function forgetPackChoice(pack: InstalledPack | null, owner: string) {
+  pack?.owners.delete(owner)
+  try {
+    localStorage.removeItem(prefix + owner)
+  } catch {
+    // Nothing was kept if this browser blocks local storage.
   }
 }
