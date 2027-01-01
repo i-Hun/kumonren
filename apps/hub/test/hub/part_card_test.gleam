@@ -15,6 +15,7 @@ import hub/context.{type Context, Context}
 import hub/delegation_support as turns
 import hub/send_support
 import hub/split_parts
+import hub/steering_postgres_test as inbox
 import hub/stuck_support.{type Owner, Owner} as board
 import hub/support.{type Turn}
 import hub/team_board/personal
@@ -230,14 +231,26 @@ pub fn a_part_that_no_engine_took_in_time_says_so_test() -> Nil {
   assert block_code(owner, card) == "part_stopped"
 }
 
-/// The lead stops a part and goes on with it, unless its owner did so first.
+/// The lead stops a part and goes on with it, unless its owner did so first. It
+/// may read of the stop, which closes the call, before the board sees it.
 pub fn a_part_that_its_lead_stopped_waits_for_either_of_them_test() -> Nil {
   use owner <- with_owner
-  use answered <- list.each([False, True])
+  use #(answered, polled) <- list.each([
+    #(False, False),
+    #(False, True),
+    #(True, False),
+    #(True, True),
+  ])
   let context = owner.context
   let part = part(owner, "")
   assert string.contains(control(context, part, "stop"), "stopping")
   let assert Ok(_) = sessions.confirm_stop(context.turns, part.turn.id, 1)
+  case polled {
+    True -> {
+      assert inbox.pending(context, part.lead) != []
+    }
+    False -> Nil
+  }
   passes(context)
   assert board.card(owner, part.card).status == tasks.Blocked
   assert block_code(owner, part.card) == "run_stopped"
@@ -351,4 +364,28 @@ pub fn a_lead_leaves_a_result_that_its_person_answered_test() -> Nil {
     "send_back" -> press(owner, part.card, "cancel", [])
     _ -> Nil
   }
+}
+
+/// The hub was gone between the claim of the card and its message.
+pub fn only_the_split_sends_the_first_message_of_a_part_test() -> Nil {
+  use owner <- with_owner
+  let context = owner.context
+  let #(_, lead) = board.chat(owner)
+  let title = support.fresh("Part")
+  let crash =
+    Context(..context, accept_with_choice: fn(_, _, _, _, _) {
+      Error(sessions.TryAgain)
+    })
+  let #(id, _) = turns.background(crash, lead, "split", turns.part(title, ""))
+  let card = board.card(owner, id)
+  assert #(card.status, card.claim_no) == #(tasks.Running, 1)
+  personal.dispatch(context)
+  assert !turns.claimable(context, title)
+  split_parts.pass(context)
+  let #(turn, _) = turns.take(context, title)
+  turns.finish(context, turn, "The result")
+  passes(context)
+  let card = board.card(owner, id)
+  assert #(card.status, card.claim_no) == #(tasks.Done, 1)
+  stop_lead(owner, lead)
 }

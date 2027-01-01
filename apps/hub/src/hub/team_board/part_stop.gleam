@@ -12,7 +12,8 @@ import sessions
 import tasks
 
 /// While the split goes on, its lead or the owner stopped the part, and the
-/// lead may still continue it. Else the split took the part with it.
+/// lead may still continue it, also where the call is closed because all of its
+/// parts have ended. Else the split took the part with it.
 pub fn reason(
   context: Context,
   session_id: String,
@@ -24,7 +25,7 @@ pub fn reason(
   use live <- result.map(case split {
     None -> Ok(True)
     Some(split) ->
-      split_guard.may_work(context, split)
+      split_guard.may_work(context, delegation.Split(..split, closed: False))
       |> result.replace_error(shared.Turn(sessions.TryAgain))
   })
   case live {
