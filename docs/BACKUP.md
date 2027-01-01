@@ -74,9 +74,9 @@ Restore checks the backup, loads and migrates the database, restores objects and
 - Memory index: rebuilt.
 - Content deleted since the backup.
 - Rights that the newer `rights.tsv` no longer holds. The restore gives no new ones.
-- Retirement, stricter autonomy and withheld keys from newer rights files.
+- From newer rights files: retirement, withheld keys, removed model providers, deleted memory; stricter autonomy, hosts, spending limits, approvals.
 
-**Limit:** Changes after the export are unknown, older files omit protections, older releases refuse withheld keys; `--without-rights` compares nothing. Before admitting users check limits, hosts, directory groups, approval rules, model providers and a personal setup's chat bots.
+**Limit:** Changes after the export are unknown, older files omit protections, older releases refuse newer files; `--without-rights` compares nothing. Before admitting users check directory groups and chat bots.
 
 ## Two moments
 

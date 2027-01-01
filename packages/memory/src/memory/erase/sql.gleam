@@ -47,6 +47,37 @@ for share;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `deleted_ids` query
+/// defined in `./src/memory/erase/sql/deleted_ids.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type DeletedIdsRow {
+  DeletedIdsRow(record_id: String)
+}
+
+/// The records that somebody deleted, for a restore to delete them again.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn deleted_ids(
+  db: pog.Connection,
+) -> Result(pog.Returned(DeletedIdsRow), pog.QueryError) {
+  let decoder = {
+    use record_id <- decode.field(0, decode.string)
+    decode.success(DeletedIdsRow(record_id:))
+  }
+
+  "-- The records that somebody deleted, for a restore to delete them again.
+select record_id from memory.deleted_record order by record_id;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `erase_records` query
 /// defined in `./src/memory/erase/sql/erase_records.sql`.
 ///
@@ -57,7 +88,7 @@ pub type EraseRecordsRow {
   EraseRecordsRow(record_id: String)
 }
 
-/// The id of a record that an agent wrote is kept: it is not written again.
+/// The ids are kept, as for one deleted record.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -71,15 +102,15 @@ pub fn erase_records(
     decode.success(EraseRecordsRow(record_id:))
   }
 
-  "-- The id of a record that an agent wrote is kept: it is not written again.
+  "-- The ids are kept, as for one deleted record.
 with gone as (
   delete from memory.record
   where record_id = any($1::text[])
-  returning record_id, turn_id
+  returning record_id
 ),
 kept as (
   insert into memory.deleted_record (record_id)
-  select record_id from gone where turn_id is not null
+  select record_id from gone
   on conflict (record_id) do nothing
 )
 select record_id from gone;
