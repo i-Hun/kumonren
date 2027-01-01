@@ -29,11 +29,12 @@ const refused = "the certificate of the server is not valid"
 
 pub fn a_server_of_a_named_authority_is_read_test() -> Nil {
   use directory <- with_certificates
+  use nowhere <- support.nowhere
   let port = serve(directory)
   let read = fn(host, authorities) {
     let assert Ok(vault) = mcp_hub.vault(string.repeat("s", 32))
     operator.run(
-      support.nowhere(),
+      nowhere,
       fn() { Ok(vault) },
       fn() { settings.authorities(env(authorities)) },
       operator.Airflows(sign_in: fn(_) { None }, resealed: fn(token) { token }),
@@ -59,9 +60,10 @@ pub fn a_server_of_a_named_authority_is_read_test() -> Nil {
 /// The provider at which people sign in for a server is often the company's too.
 pub fn a_provider_of_a_named_authority_is_asked_test() -> Nil {
   use directory <- with_certificates
+  use nowhere <- support.nowhere
   let url = address("localhost", serve(directory))
   let assert Ok(vault) = mcp_hub.vault(string.repeat("s", 32))
-  let keys = mcp_hub.keys(support.nowhere(), vault, mcp_hub.ask_provider)
+  let keys = mcp_hub.keys(nowhere, vault, mcp_hub.ask_provider)
   let assert Error(_) = keys.ask(url, [])
   let assert Error(_) = keys.web(url, None)
   let assert Ok(ours) = settings.authorities(env(directory <> "/ca.crt"))

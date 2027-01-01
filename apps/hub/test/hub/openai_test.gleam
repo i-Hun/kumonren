@@ -18,7 +18,6 @@ import hub/openai_wire.{Message} as wire
 import hub/support.{type Turn, Turn}
 import models
 import people
-import pog
 import session_queue
 import sessions
 import shellout
@@ -430,9 +429,8 @@ pub fn an_answer_is_given_only_once_its_parts_were_read_test() -> Nil {
     sessions.read_session(context.turns, session_id: conversation)
   let asked = watch.Asked(api_caller.TokenHolder, conversation, first.sequence)
   // The journal cannot be read just now: nothing is told, and nothing ends.
-  let pool = process.new_name("no_database")
-  let assert Ok(_) = pog.default_config(pool) |> pog.port(1) |> pog.start
-  let unread = Context(..context, database: pog.named_connection(pool))
+  use nowhere <- support.nowhere
+  let unread = Context(..context, database: nowhere)
   let assert #(_, [], None) = watch.step(unread, asked, watch.start)
   let assert #(_, ["Two."], Some(watch.Answered)) =
     watch.step(context, asked, watch.start)
