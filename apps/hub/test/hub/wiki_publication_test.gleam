@@ -15,6 +15,7 @@ import hub/sql
 import hub/support
 import hub/wiki_collector
 import hub/wiki_publisher
+import hub/wiki_queue_support as queue
 import hub/wiki_reach
 import models
 import pog
@@ -60,6 +61,7 @@ fn provider(answer: fn(String) -> String) -> models.Provider {
 
 fn project(run: fn(Project) -> Nil) -> Nil {
   use db <- support.with_database
+  queue.only_this_test(db)
   use admin <- company_people.with_administrator(db)
   let selections = process.new_subject()
   let select =

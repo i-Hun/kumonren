@@ -11,6 +11,7 @@ import hub/api_session_support as browser
 import hub/context.{type Context}
 import hub/support
 import hub/wiki_collector
+import hub/wiki_queue_support as queue
 import models
 import skill_hub
 import wiki
@@ -27,6 +28,7 @@ const published_text = "Orion shipped last March."
 
 pub fn only_default_evidence_reaches_the_model_after_upgrade_test() -> Nil {
   use db <- support.with_database
+  queue.only_this_test(db)
   let calls = process.new_subject()
   let provider =
     models.provider(fn(request) {

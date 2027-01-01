@@ -17,6 +17,7 @@ import hub/erase
 import hub/support
 import hub/wiki_collector
 import hub/wiki_model
+import hub/wiki_queue_support as queue
 import memory
 import model_erasure
 import models
@@ -84,6 +85,7 @@ fn world(
   run: fn(Context, session.Browser, String, Subject(String)) -> Nil,
 ) -> Nil {
   use database <- support.with_database
+  queue.only_this_test(database)
   let calls = process.new_subject()
   let hub = support.hub(database, Some(provider(calls, fn() { Nil })))
   let #(hub, browser, person) = session.company(hub, "Private reader")
