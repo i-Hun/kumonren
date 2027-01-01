@@ -29,7 +29,7 @@ pub fn restoring_without_rights_also_forgets_the_selected_machine_test() -> Nil 
 
   let assert Ok(_) = operator.run(database, Restored(None))
   assert poll().0 == 401
-  assert session_machines.selected(database, owner, session) == Ok(False)
+  assert session_machines.chosen(database, owner, session) == Ok(None)
   let assert Ok(report) = operator.run(database, Restored(None))
   assert string.contains(report, "machine credentials: 0 revoked")
 

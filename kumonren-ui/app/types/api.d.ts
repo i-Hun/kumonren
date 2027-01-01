@@ -1787,6 +1787,8 @@ export interface paths {
                                 id: string;
                                 /** @description What the person called it. Empty if nothing. */
                                 name: string;
+                                /** @description When its connector asked for work last, to the minute. null: never. */
+                                seen_at: string | null;
                             }[];
                         };
                     };
@@ -1905,7 +1907,60 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** The own machine selected for a private conversation with the personal agent. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Name of the conversation. */
+                    name: components["parameters"]["Name"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The selection. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description Registration id. Empty if none is selected. */
+                            id: string;
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description No such private conversation with the personal agent of this person. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_session";
+                        };
+                    };
+                };
+                /** @description Invalid conversation name. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_session_id";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
         /** Select an own machine for an existing private conversation with the personal agent. The settings of the person and the policy of the machine decide whether a command waits for approval. */
         put: {
             parameters: {
@@ -1985,7 +2040,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Poll for a command over verified HTTPS. A proposal expires after 30 seconds and can be delivered only once. Stop on any error; do not retry or follow redirects. */
+        /** Poll for a command over verified HTTPS: every second for a minute after a command, otherwise every five seconds. A proposal expires after 30 seconds and can be delivered only once. Stop on any error; do not retry or follow redirects. */
         post: {
             parameters: {
                 query?: never;
@@ -2044,7 +2099,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Answer once within 120 seconds of delivery. After 409 poll again; stop on any other error. Never retry the command or the report. */
+        /** Answer once within 120 seconds of delivery. The hub keeps one answer, so repeat the report while there is no reply or a 5xx. After 409 poll again; stop on any other error. Never repeat the command. */
         post: {
             parameters: {
                 query?: never;

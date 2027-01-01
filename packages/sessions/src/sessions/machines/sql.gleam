@@ -99,6 +99,43 @@ where exists (select 1 from sessions.machine old
   |> pog.execute(db)
 }
 
+/// A row you get from running the `chosen_machine` query
+/// defined in `./src/sessions/machines/sql/chosen_machine.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type ChosenMachineRow {
+  ChosenMachineRow(machine_id: String)
+}
+
+/// Runs the `chosen_machine` query
+/// defined in `./src/sessions/machines/sql/chosen_machine.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn chosen_machine(
+  db: pog.Connection,
+  m_person_id: String,
+  arg_2: String,
+) -> Result(pog.Returned(ChosenMachineRow), pog.QueryError) {
+  let decoder = {
+    use machine_id <- decode.field(0, decode.string)
+    decode.success(ChosenMachineRow(machine_id:))
+  }
+
+  "select m.machine_id from sessions.machine_choice c
+join sessions.machine m on m.machine_id = c.machine_id
+where m.person_id = $1 and c.session_id = $2;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(m_person_id))
+  |> pog.parameter(pog.text(arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// Runs the `clear_choice` query
 /// defined in `./src/sessions/machines/sql/clear_choice.sql`.
 ///
@@ -213,11 +250,10 @@ where d.delivery_id = $1 and d.delivered and d.answer is null
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type ListMachinesRow {
-  ListMachinesRow(machine_id: String, name: String)
+  ListMachinesRow(machine_id: String, name: String, seen_at: Int)
 }
 
-/// Runs the `list_machines` query
-/// defined in `./src/sessions/machines/sql/list_machines.sql`.
+/// seen_at 0: its connector has never asked.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -229,10 +265,13 @@ pub fn list_machines(
   let decoder = {
     use machine_id <- decode.field(0, decode.string)
     use name <- decode.field(1, decode.string)
-    decode.success(ListMachinesRow(machine_id:, name:))
+    use seen_at <- decode.field(2, decode.int)
+    decode.success(ListMachinesRow(machine_id:, name:, seen_at:))
   }
 
-  "select machine_id, name from sessions.machine where person_id = $1 order by name, machine_id;
+  "-- seen_at 0: its connector has never asked.
+select machine_id, name, coalesce(extract(epoch from seen_at), 0)::bigint as seen_at
+from sessions.machine where person_id = $1 order by name, machine_id;
 "
   |> pog.query
   |> pog.parameter(pog.text(person_id))
@@ -269,6 +308,66 @@ pub fn lock_machine(
 "
   |> pog.query
   |> pog.parameter(pog.text(credential_hash))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `look` query
+/// defined in `./src/sessions/machines/sql/look.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type LookRow {
+  LookRow(waiting: Bool, unseen: Bool)
+}
+
+/// What a connector asks every few seconds. It locks no row.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn look(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(LookRow), pog.QueryError) {
+  let decoder = {
+    use waiting <- decode.field(0, decode.bool)
+    use unseen <- decode.field(1, decode.bool)
+    decode.success(LookRow(waiting:, unseen:))
+  }
+
+  "-- What a connector asks every few seconds. It locks no row.
+select exists (
+    select 1 from sessions.machine_choice c
+    join sessions.machine_call d on d.choice_id = c.choice_id
+    where c.machine_id = m.machine_id and not d.delivered and d.deadline > clock_timestamp()
+  ) as waiting,
+  m.seen_at is null or m.seen_at < clock_timestamp() - interval '1 minute' as unseen
+from sessions.machine m where m.credential_hash = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Runs the `mark_seen` query
+/// defined in `./src/sessions/machines/sql/mark_seen.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn mark_seen(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "update sessions.machine set seen_at = clock_timestamp() where credential_hash = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -431,43 +530,6 @@ delete from sessions.machine where person_id = $1;
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
-  |> pog.returning(decoder)
-  |> pog.execute(db)
-}
-
-/// A row you get from running the `selected_machine` query
-/// defined in `./src/sessions/machines/sql/selected_machine.sql`.
-///
-/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
-/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
-///
-pub type SelectedMachineRow {
-  SelectedMachineRow(choice_id: String)
-}
-
-/// Runs the `selected_machine` query
-/// defined in `./src/sessions/machines/sql/selected_machine.sql`.
-///
-/// > 🐿️ This function was generated automatically using v4.7.0 of
-/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
-///
-pub fn selected_machine(
-  db: pog.Connection,
-  m_person_id: String,
-  arg_2: String,
-) -> Result(pog.Returned(SelectedMachineRow), pog.QueryError) {
-  let decoder = {
-    use choice_id <- decode.field(0, decode.string)
-    decode.success(SelectedMachineRow(choice_id:))
-  }
-
-  "select c.choice_id from sessions.machine_choice c
-join sessions.machine m on m.machine_id = c.machine_id
-where m.person_id = $1 and c.session_id = $2;
-"
-  |> pog.query
-  |> pog.parameter(pog.text(m_person_id))
-  |> pog.parameter(pog.text(arg_2))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
