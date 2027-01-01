@@ -46,6 +46,7 @@ fn context(
 ) -> Context {
   let assert Ok(ceiling) = sandbox.hosts(ceiling)
   Context(
+    counted: fn(work) { work() },
     start: fn(_, _) { panic as "unexpected start" },
     stop: fn(_) { panic as "unexpected stop" },
     remove: fn(_) { panic as "unexpected remove" },

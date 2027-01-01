@@ -74,6 +74,10 @@ type Area {
   Conversations
   Approvals
   Installation
+  People
+  Agents
+  Voice
+  Places
   /// Whatever no other area takes, so also an operation that nobody calls.
   Rest
 }
@@ -104,7 +108,10 @@ fn area(path: String) -> Area {
     | "/api/v1/background"
     | "/api/v1/instructions" -> Roles
     "/api/v1/teams/{team}/keys" -> Keys
-    "/api/v1/teams/{team}/sandbox-hosts" -> Rest
+    "/api/v1/thread-destinations" <> _
+    | "/api/v1/autonomy" <> _
+    | "/api/v1/sandbox-hosts"
+    | "/api/v1/teams/{team}/sandbox-hosts" -> Places
     "/api/v1/teams/" <> _ -> Teams
     "/api/v1/skills/{name}/access" | "/api/v1/skill-proposals" <> _ -> Sharing
     "/api/v1/skill-curator/" <> _ -> Curator
@@ -117,6 +124,9 @@ fn area(path: String) -> Area {
     | "/api/v1/approval-rules"
     | "/api/v1/policy-preview" -> Approvals
     "/api/v1/session-search" | "/api/v1/sessions" <> _ -> Conversations
+    "/api/v1/people" <> _ | "/api/v1/sandbox" -> People
+    "/api/v1/agent" <> _ | "/api/v1/written-agents" -> Agents
+    "/api/v1/dictation" | "/api/v1/speech" | "/api/v1/audit" -> Voice
     _ -> Rest
   }
 }
@@ -213,6 +223,22 @@ pub fn every_other_operation_answers_as_described_test() -> Nil {
   walk(Rest)
 }
 
+pub fn every_operation_on_people_answers_as_described_test() -> Nil {
+  walk(People)
+}
+
+pub fn every_operation_on_agents_answers_as_described_test() -> Nil {
+  walk(Agents)
+}
+
+pub fn every_operation_on_voice_and_audit_answers_as_described_test() -> Nil {
+  walk(Voice)
+}
+
+pub fn every_operation_on_places_of_work_answers_as_described_test() -> Nil {
+  walk(Places)
+}
+
 fn walk(wanted: Area) -> Nil {
   let operations =
     openapi.documented_operations(openapi.document())
@@ -251,7 +277,8 @@ fn walk(wanted: Area) -> Nil {
         "/api/v1/setup/status" -> openapi_setup_calls.team_status(of)
         _ -> openapi_setup_calls.setup_operation(of)
       }
-    Conversations | Rest -> other_operation(of)
+    Conversations | People | Agents | Voice | Places | Rest ->
+      other_operation(of)
   }
 }
 

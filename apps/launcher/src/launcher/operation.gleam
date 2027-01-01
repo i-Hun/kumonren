@@ -11,6 +11,9 @@ import gleam/json.{type Json}
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import launcher/action.{
+  type Action, Command, Finished, Start, State, Stop, Unknown, WaitForSilence,
+} as actions
 import sandbox.{type Refusal}
 import wisp
 
@@ -33,16 +36,8 @@ pub type Access {
   )
 }
 
-/// What is asked of the sandbox. The hub gets its name.
-pub type Action {
-  Command
-  Start
-  Stop
-  State
-}
-
 /// Why there is no result. `Denied` and `Unavailable` come from the hub: the
-/// driver was not called, or the hub did not take its end.
+/// driver was not called.
 pub type Failure {
   Denied
   Unavailable
@@ -62,12 +57,6 @@ pub type Operation {
   )
 }
 
-type Completion {
-  Finished
-  WaitForSilence
-  Unknown
-}
-
 /// How long the hub may take to answer. A busy one refuses only after two to
 /// four seconds, and an answer that comes after that is lost, so whoever has the
 /// time waits longer. The engine gives a state request five seconds, and it has
@@ -81,16 +70,17 @@ fn callback_ms(action: Action) -> Int {
   }
 }
 
-/// The first pause between two withdrawals. Each next one is twice as long.
+/// The first pause between two reports. Each next one is twice as long.
 const first_pause_ms = 1000
 
 const longest_pause_ms = 30_000
 
-/// A hub that is silent for longer is not just busy.
-const withdraw_ms = 300_000
+/// Longer than an upgrade of the hub, which first waits for its open requests.
+/// The hub closes by itself what it never hears about.
+const report_ms = 3_600_000
 
-/// Nobody waits for the answer to a withdrawal.
-const withdraw_callback_ms = 10_000
+/// Nobody waits for the answer to these reports.
+const report_callback_ms = 10_000
 
 /// Stop usually takes a moment. This bounds polling, never the admission.
 const observe_ms = 60_000
@@ -112,10 +102,12 @@ pub fn anything() -> Allowance {
 
 /// Calls `driver` once, after the hub has admitted it. The operation stays open
 /// at the hub while the work may still go on, also when the caller is gone.
-/// Scoped commands can call back under this exact admission.
+/// Scoped commands can call back under this exact admission. `counted` runs all
+/// work of a turn, its report to the hub too.
 pub fn run(
   access: Access,
   action: Action,
+  counted: fn(fn() -> Nil) -> Nil,
   state: fn(String) -> Result(sandbox.State, Refusal),
   driver: fn(Allowance, Option(Operation)) -> Result(a, Refusal),
 ) -> Result(a, Failure) {
@@ -136,21 +128,24 @@ pub fn run(
           send:,
         )
       use reply <- independent
+      use <- counted
       case admit(operation) {
         Error(NotAdmitted) -> process.send(reply, Error(Denied))
         Error(NotKnown) -> {
           // The engine does not wait for the withdrawal.
           process.send(reply, Error(Unavailable))
-          withdraw(operation, first_pause_ms, ffi.monotonic_ms() + withdraw_ms)
+          report(operation, Withdrawn, report_callback_ms, fn() { Nil })
         }
         Ok(allowed) -> {
           let outcome = driver(allowed, Some(operation))
           let answer = result.map_error(outcome, Driver)
-          case completion(action, outcome) {
-            Finished -> {
-              let settled = result.try(finish(operation), fn(_) { answer })
-              process.send(reply, settled)
-            }
+          case actions.completion(action, outcome) {
+            // The result is known. A hub that is away for longer holds up the
+            // next turn, not this answer.
+            Finished ->
+              report(operation, Ended, callback_ms(action), fn() {
+                process.send(reply, answer)
+              })
             Unknown -> {
               held(operation)
               process.send(reply, answer)
@@ -185,67 +180,14 @@ fn independent(
   answer
 }
 
-fn completion(action: Action, outcome: Result(a, Refusal)) -> Completion {
-  case action {
-    State -> Finished
-    Command ->
-      case outcome {
-        Ok(_)
-        | Error(sandbox.InvalidName)
-        | Error(sandbox.InvalidCommand)
-        | Error(sandbox.NotRunning)
-        | Error(sandbox.UnknownImage)
-        | Error(sandbox.UnknownSize)
-        | Error(sandbox.OtherImage)
-        | Error(sandbox.OtherSize) -> Finished
-        Error(sandbox.Unavailable(_))
-        | Error(sandbox.NotReady)
-        | Error(sandbox.Failed(_)) -> WaitForSilence
-      }
-    Start ->
-      case outcome {
-        // NotReady ends a polling attempt, not a driver call with a lost reply.
-        Ok(_)
-        | Error(sandbox.InvalidName)
-        | Error(sandbox.NotReady)
-        | Error(sandbox.UnknownImage)
-        | Error(sandbox.UnknownSize)
-        | Error(sandbox.OtherImage)
-        | Error(sandbox.OtherSize) -> Finished
-        // A lost change may still reach the driver *after* a state read.
-        Error(sandbox.InvalidCommand)
-        | Error(sandbox.Unavailable(_))
-        | Error(sandbox.NotRunning)
-        | Error(sandbox.Failed(_)) -> Unknown
-      }
-    Stop ->
-      case outcome {
-        Ok(_) -> WaitForSilence
-        Error(sandbox.InvalidName) -> Finished
-        // As for a start.
-        Error(sandbox.InvalidCommand)
-        | Error(sandbox.Unavailable(_))
-        | Error(sandbox.NotRunning)
-        | Error(sandbox.NotReady)
-        | Error(sandbox.UnknownImage)
-        | Error(sandbox.UnknownSize)
-        | Error(sandbox.OtherImage)
-        | Error(sandbox.OtherSize)
-        | Error(sandbox.Failed(_)) -> Unknown
-      }
-  }
-}
-
 fn observe(
   operation: Operation,
   state: fn(String) -> Result(sandbox.State, Refusal),
   deadline: Int,
 ) -> Nil {
   case state(operation.name) {
-    Ok(sandbox.Stopped) | Ok(sandbox.Absent) -> {
-      let _ = finish(operation)
-      Nil
-    }
+    Ok(sandbox.Stopped) | Ok(sandbox.Absent) ->
+      report(operation, Ended, report_callback_ms, fn() { Nil })
     Ok(sandbox.Running)
     | Ok(sandbox.Changing)
     | Ok(sandbox.Broken)
@@ -290,26 +232,78 @@ fn admit(operation: Operation) -> Result(Allowance, NoAdmission) {
   }
 }
 
-/// The driver was not called and never will be, so an open admission would only
-/// hold the sandbox for nothing. Asking twice is safe: after the first
-/// withdrawal the hub refuses a late admission.
-fn withdraw(operation: Operation, pause: Int, deadline: Int) -> Nil {
-  case post(operation, "withdraw", proof(operation), withdraw_callback_ms) {
-    Ok(#(204, _)) -> Nil
+/// What closes the operation at the hub. Both may be repeated.
+type Report {
+  /// The driver was not called and never will be, so an open admission would
+  /// only hold the sandbox for nothing. The hub refuses a late admission then.
+  Withdrawn
+  Ended
+}
+
+/// Repeats the report until the hub has taken it. `tried` runs after the first
+/// try, whatever came of it.
+fn report(
+  operation: Operation,
+  report: Report,
+  timeout_ms: Int,
+  tried: fn() -> Nil,
+) -> Nil {
+  let over = told(operation, report, timeout_ms)
+  tried()
+  case over {
+    True -> Nil
+    False ->
+      repeat(operation, report, first_pause_ms, ffi.monotonic_ms() + report_ms)
+  }
+}
+
+fn repeat(
+  operation: Operation,
+  report: Report,
+  pause: Int,
+  deadline: Int,
+) -> Nil {
+  case ffi.monotonic_ms() + pause < deadline {
+    False -> held(operation)
+    True -> {
+      process.sleep(pause)
+      case told(operation, report, report_callback_ms) {
+        True -> Nil
+        False ->
+          repeat(
+            operation,
+            report,
+            int.min(pause * 2, longest_pause_ms),
+            deadline,
+          )
+      }
+    }
+  }
+}
+
+/// Whether the hub gave its last answer.
+fn told(operation: Operation, report: Report, timeout_ms: Int) -> Bool {
+  let #(answer, closed_before) = case report {
+    Withdrawn -> #(
+      post(operation, "withdraw", proof(operation), timeout_ms),
+      False,
+    )
+    // Refused when it is not open: the answer to an earlier try was lost.
+    Ended -> #(post(operation, "finish", [], timeout_ms), True)
+  }
+  case answer {
+    Ok(#(204, _)) -> True
+    Ok(#(409, _)) if closed_before -> True
     // Another answer will not come, also not from a hub without this route.
     Ok(#(401, _))
     | Ok(#(403, _))
     | Ok(#(404, _))
     | Ok(#(409, _))
-    | Ok(#(422, _)) -> held(operation)
-    Ok(_) | Error(_) ->
-      case ffi.monotonic_ms() + pause < deadline {
-        False -> held(operation)
-        True -> {
-          process.sleep(pause)
-          withdraw(operation, int.min(pause * 2, longest_pause_ms), deadline)
-        }
-      }
+    | Ok(#(422, _)) -> {
+      held(operation)
+      True
+    }
+    Ok(_) | Error(_) -> False
   }
 }
 
@@ -357,16 +351,6 @@ fn allowance() -> decode.Decoder(Allowance) {
   use image <- optional("image", decode.string)
   use size <- optional("size", decode.string)
   decode.success(Allowance(hosts, image, size))
-}
-
-fn finish(operation: Operation) -> Result(Nil, Failure) {
-  case post(operation, "finish", [], callback_ms(operation.action)) {
-    Ok(#(204, _)) -> Ok(Nil)
-    Ok(_) | Error(_) -> {
-      held(operation)
-      Error(Unavailable)
-    }
-  }
 }
 
 fn post(

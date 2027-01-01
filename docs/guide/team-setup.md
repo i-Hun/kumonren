@@ -52,7 +52,7 @@ deploy/compose/team-up.sh --images my-team "$HOME/kumonren-team"
 deploy/compose/team-up.sh my-team "$HOME/kumonren-team"
 ```
 
-In a bundle, use its `team-up.sh`. Add `--pull` before the project name to fetch missing images. `KUMONREN_IMAGE_MIRROR` maps images (including OpenShell runtime images) to `MIRROR/SOURCE_REGISTRY/REPOSITORY`. Application images default to `MIRROR/ghcr.io/i-hun` with a mirror; `KUMONREN_REGISTRY` overrides that prefix. Mirror the exact tags and digests; there is no public fallback. See [install](install.md) for operations and backups. After startup, [verify sign-in](#complete-and-check-sign-in).
+In a bundle, use its `team-up.sh`. Add `--pull` before the project name to fetch missing images. `KUMONREN_IMAGE_MIRROR` maps images (including OpenShell runtime images) to `MIRROR/SOURCE_REGISTRY/REPOSITORY`. Application images default to `MIRROR/ghcr.io/i-hun` with a mirror; `KUMONREN_REGISTRY` overrides that prefix. Mirror the exact tags and digests; there is no public fallback. See [upgrade](team-upgrade.md) for backups, upgrades and the way back. After startup, [verify sign-in](#complete-and-check-sign-in).
 
 ## Review Helm inputs, then install explicitly
 

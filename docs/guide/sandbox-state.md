@@ -8,6 +8,8 @@ No output, command, file or message of a program is shown. A reason that Kumonre
 
 A command that used too much memory may be stopped on its own while the sandbox keeps running. Nothing shows here then.
 
+When the launcher dies during a command, nobody knows whether that still runs, and new messages for this sandbox wait. About 15 minutes after the command began Kumonren stops the sandbox and goes on: the files stay, programs that ran there end. The audit log has it as `sandbox.stop`.
+
 A command on a host over SSH and OpenShell record no details. The sandboxes that a team agent makes for one turn are not shown.
 
 Programs use `GET /api/v1/sandbox` with a person's sign-in, and `GET /api/v1/people/{id}/sandbox` with an administrator's. Each reading, your own too, is in the audit log as `sandbox.diagnostics`, a refused one as well, without what was read.
