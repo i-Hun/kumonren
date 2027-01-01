@@ -201,7 +201,7 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
     decisions.supervised(
       sandbox.decisions(driver, _),
       refused: fn(name, host, line) { reports.add(refused, name, host, line) },
-      passed: fn(name, host, line) { reports.add(passed, name, host, line) },
+      passed: fn(name, host) { reports.add(passed, name, host, host) },
     ),
   )
   |> with_gate(config, driver, book, refused:, passed:)

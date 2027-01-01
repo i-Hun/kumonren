@@ -17,6 +17,6 @@ Lists of configuration are not recorded: which skills, agents, models, servers, 
 
 ## Connections of sandboxes
 
-A connection to a host that a sandbox was refused leaves a `sandbox.network` entry with the sandbox and the host. One that was let through leaves a `sandbox.connect` entry. Either is written once an hour for one sandbox and host: it says that the host was refused or reached, not how often. The hour is counted by each process of the launcher alone, so after a restart or with several of them there can be more entries. A launcher that has too many at once warns in its own log that some are missing. A host that is no plain name is written as its digest. The `ssh` driver has no proxy and records neither.
+A connection to a host that a sandbox was refused leaves a `sandbox.network` entry with the sandbox and the host. One that was let through leaves a `sandbox.connect` entry. Either is written once an hour for one sandbox and host: it says that the host was refused or reached, not how often. The hour is counted by each process of the launcher alone, so after a restart or with several of them there can be more entries. A launcher that has too many at once says in its own log which sandbox misses some. A host that is no plain name is written as its digest. The `ssh` driver has no proxy and records neither.
 
 The entries of both kinds are kept and exported like the others.

@@ -66,14 +66,9 @@ pub fn stand(
     |> supervisor.start
     |> result.map_error(NotListening)
   }
-  // On a stop: a command that runs keeps its connection, and new ones go to the
-  // next launcher. So do those of its sandbox, which needs the list for them.
   let finish = fn(leave: fn() -> Nil) {
     ffi.on_sigterm(fn() {
-      // Before the next launcher works: this one cannot see the commands there.
-      retire()
-      leave()
-      metrics.until_zero(tally, key, within_ms: config.drain_seconds * 1000)
+      stop(tally, retire, leave, within_ms: config.drain_seconds * 1000)
     })
     |> result.map_error(StopNotTrapped)
   }
@@ -116,6 +111,21 @@ pub fn stand(
   process.register(process.self(), working)
   |> result.replace(handed)
   |> result.replace_error(NameTaken)
+}
+
+/// A command that runs keeps its connection, and new ones go to the next
+/// launcher once `leave` is done. So do those of its sandbox, which needs the
+/// list for them.
+pub fn stop(
+  tally: Tally,
+  retire: fn() -> Nil,
+  leave: fn() -> Nil,
+  within_ms within_ms: Int,
+) -> Nil {
+  // Before the next launcher works: this one cannot see the commands there.
+  retire()
+  leave()
+  metrics.until_zero(tally, key, within_ms:)
 }
 
 fn note(book: hosts.Book, config: Config) -> String {

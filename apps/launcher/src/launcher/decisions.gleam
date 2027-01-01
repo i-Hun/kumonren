@@ -5,12 +5,10 @@
 
 import gleam/erlang/process.{type Subject}
 import gleam/list
-import gleam/option.{Some}
 import gleam/otp/actor
 import gleam/otp/supervision
-import gleam/result
 import gleam/string
-import gleam/uri
+import launcher/connect_request
 import sandbox.{type Decision, type Refusal, type Seen}
 import wisp
 
@@ -20,16 +18,21 @@ const every_ms = 5000
 pub type Read =
   fn(Seen) -> Result(#(List(Decision), Seen), Refusal)
 
-/// Where a sandbox, the host of its connection and the whole line about it go.
-/// It never waits.
-pub type Tell =
+/// Where a sandbox, the host of its refused connection and the whole line about
+/// it go. It never waits.
+pub type Refused =
   fn(String, String, String) -> Nil
+
+/// The same for a connection that was let through, without the line: that has
+/// the whole address of a request.
+pub type Passed =
+  fn(String, String) -> Nil
 
 /// Looks every five seconds and writes warnings to the log.
 pub fn supervised(
   read: Read,
-  refused refused: Tell,
-  passed passed: Tell,
+  refused refused: Refused,
+  passed passed: Passed,
 ) -> supervision.ChildSpecification(Nil) {
   supervision.worker(fn() {
     start(read, wisp.log_warning, refused:, passed:, period_ms: every_ms)
@@ -41,8 +44,8 @@ pub fn supervised(
 pub fn start(
   read: Read,
   write: fn(String) -> Nil,
-  refused refused: Tell,
-  passed passed: Tell,
+  refused refused: Refused,
+  passed passed: Passed,
   period_ms period_ms: Int,
 ) -> actor.StartResult(Nil) {
   actor.new_with_initialiser(1000, fn(tick: Subject(Nil)) {
@@ -62,18 +65,18 @@ pub fn start(
 fn pass(
   read: Read,
   write: fn(String) -> Nil,
-  refused: Tell,
-  passed: Tell,
+  refused: Refused,
+  passed: Passed,
   seen: Seen,
 ) -> Seen {
   case read(seen) {
     Ok(#(decisions, next)) -> {
       list.each(decisions, fn(decision) {
-        let tell = case decision.refused {
-          True -> refused
-          False -> passed
+        let host = host(decision.text)
+        case decision.refused {
+          True -> refused(decision.sandbox, host, decision.text)
+          False -> passed(decision.sandbox, host)
         }
-        tell(decision.sandbox, host(decision.text), decision.text)
       })
       next
     }
@@ -84,36 +87,22 @@ fn pass(
   }
 }
 
-/// The host of a line such as `... -> example.com:443 [policy:- ...]`, with
-/// the port unless it is 443, or of one with the address of a request, such as
-/// `... GET http://example.com/ [policy:- ...]`.
+/// The host of a line, with the port unless it is 443. A line is such as
+/// `NET:OPEN [MED] DENIED curl(64) -> example.com:443 [policy:- ...]` or
+/// `HTTP:GET [MED] DENIED curl(64) -> GET http://example.com/x [policy:- ...]`.
+/// Either may come without the program and its arrow.
 pub fn host(text: String) -> String {
-  case string.split_once(text, "-> ") {
-    Ok(#(_, after)) -> {
-      let word = case string.split_once(after, " ") {
-        Ok(#(word, _)) -> word
-        Error(Nil) -> after
-      }
+  let words = case string.split_once(text, "-> ") {
+    Ok(#(_, after)) -> string.split(after, " ")
+    Error(Nil) -> string.split(text, " ") |> list.drop(3)
+  }
+  case string.starts_with(text, "HTTP:"), words {
+    True, [_method, address, ..] -> connect_request.host_of(address)
+    False, [word, ..] ->
       case string.split_once(word, ":") {
         Ok(#(host, "443")) -> host
         Ok(_) | Error(Nil) -> word
       }
-    }
-    Error(Nil) ->
-      string.split(text, " ")
-      |> list.find_map(asked)
-      |> result.unwrap("unknown")
-  }
-}
-
-/// The word is no address.
-type NoAddress {
-  NoAddress
-}
-
-fn asked(word: String) -> Result(String, NoAddress) {
-  case uri.parse(word) {
-    Ok(uri.Uri(host: Some(host), ..)) if host != "" -> Ok(host)
-    Ok(_) | Error(Nil) -> Error(NoAddress)
+    True, _ | False, [] -> "unknown"
   }
 }

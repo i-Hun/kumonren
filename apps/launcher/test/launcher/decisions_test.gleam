@@ -1,5 +1,6 @@
 import gleam/dict
-import gleam/erlang/process.{type Subject}
+import gleam/erlang/process
+import gleam/list
 import launcher/decisions
 import launcher/report
 import launcher/reports
@@ -16,12 +17,6 @@ fn once(
       False -> Ok(#([], seen))
     }
   }
-}
-
-fn to(
-  subject: Subject(#(String, String)),
-) -> fn(String, String, String) -> Nil {
-  fn(sandbox, host, _) { process.send(subject, #(sandbox, host)) }
 }
 
 pub fn each_decision_goes_to_its_own_queue_once_test() -> Nil {
@@ -46,8 +41,8 @@ pub fn each_decision_goes_to_its_own_queue_once_test() -> Nil {
     decisions.start(
       read,
       fn(_) { Nil },
-      refused: to(refused),
-      passed: to(passed),
+      refused: fn(sandbox, host, _) { process.send(refused, #(sandbox, host)) },
+      passed: fn(sandbox, host) { process.send(passed, #(sandbox, host)) },
       period_ms: 5,
     )
   assert process.receive(refused, 1000) == Ok(#("one", "mirror.example.com"))
@@ -87,7 +82,7 @@ pub fn a_loop_of_refused_connections_is_one_report_test() -> Nil {
       refused: fn(sandbox, host, line) {
         reports.add(queue, sandbox, host, line)
       },
-      passed: fn(_, _, _) { Nil },
+      passed: fn(_, _) { Nil },
       period_ms: 5,
     )
   let assert Ok(#("one", "b.org", answer)) = process.receive(asked, 1000)
@@ -108,13 +103,12 @@ pub fn a_silent_gateway_is_asked_again_for_the_same_test() -> Nil {
     process.send(asked, seen)
     Error(sandbox.Unavailable("lost"))
   }
-  let silent = fn(_, _, _) { Nil }
   let assert Ok(_) =
     decisions.start(
       read,
       process.send(log, _),
-      refused: silent,
-      passed: silent,
+      refused: fn(_, _, _) { Nil },
+      passed: fn(_, _) { Nil },
       period_ms: 5,
     )
   assert process.receive(asked, 1000) == Ok(sandbox.nothing_seen())
@@ -123,13 +117,21 @@ pub fn a_silent_gateway_is_asked_again_for_the_same_test() -> Nil {
     == Ok("decisions of sandboxes not read: Unavailable(\"lost\")")
 }
 
+/// The lines of OpenShell 0.1.11, with the program and without.
 pub fn the_host_is_read_from_both_kinds_of_lines_test() -> Nil {
-  let host = decisions.host
-  assert host("NET:OPEN [MED] DENIED /usr/bin/curl(64) -> a.org:443 [x]")
-    == "a.org"
-  assert host("NET:OPEN [MED] DENIED /usr/bin/ssh(64) -> a.org:22 [x]")
-    == "a.org:22"
-  assert host("HTTP:GET [MED] DENIED GET http://me:secret@a.org/x?k=1 [x]")
-    == "a.org"
-  assert host("NET:OPEN [MED] DENIED") == "unknown"
+  use #(line, host) <- list.each([
+    #("NET:OPEN [MED] DENIED /usr/bin/curl(64) -> a.org:443 [x]", "a.org"),
+    #("NET:OPEN [MED] DENIED /usr/bin/ssh(64) -> a.org:22 [x]", "a.org:22"),
+    #("NET:FAIL [MED] DENIED a.org:80 [reason:no https://b.org/]", "a.org:80"),
+    #("HTTP:GET [MED] DENIED curl(88) -> GET http://a.org/x [x]", "a.org:80"),
+    #(
+      "HTTP:GET [MED] DENIED curl(88) -> GET http://a.org:8080/ [x]",
+      "a.org:8080",
+    ),
+    #("HTTP:PUT [INFO] ALLOWED curl(88) -> PUT https://a.org/x|y [x]", "a.org"),
+    #("HTTP:GET [MED] DENIED GET http://me:secret@a.org/x?k=1 [x]", "a.org:80"),
+    #("NET:OPEN [MED] DENIED", "unknown"),
+    #("HTTP:GET [MED] DENIED", "unknown"),
+  ])
+  assert #(line, decisions.host(line)) == #(line, host)
 }

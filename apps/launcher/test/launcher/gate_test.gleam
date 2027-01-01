@@ -245,7 +245,7 @@ pub fn every_refusal_of_the_gate_is_told_with_the_sandbox_test() -> Nil {
     #(
       "GET http://Plain.example.com/a HTTP/1.1\r\n\r\n",
       "403",
-      "plain.example.com",
+      "plain.example.com:80",
     ),
     #("nonsense\r\n\r\n", "403", "invalid-request"),
     #(string.repeat("a", 9000), "431", "head-too-large"),
@@ -341,9 +341,6 @@ pub fn nothing_but_a_tunnel_is_read_test() -> Nil {
   assert asks("CONNECT a.org:443 HTTP/1.1\r\n") == None
   assert asks("CONNECT A.org:8443 HTTP/1.1\r\n\r\n")
     == Some(Ok(#("a.org:8443", <<>>)))
-  // Nothing of a password goes on.
-  assert asks("GET http://me:secret@A.org:80/x?k=1 HTTP/1.1\r\n\r\n")
-    == Some(Error(connect_request.NotATunnel("a.org")))
   assert asks("CONNECT :443 HTTP/1.1\r\n\r\n")
     == Some(Error(connect_request.NotATunnel("invalid-request")))
   assert asks("CONNECT " <> string.repeat("a", 254) <> ":22 HTTP/1.1\r\n\r\n")
@@ -351,6 +348,27 @@ pub fn nothing_but_a_tunnel_is_read_test() -> Nil {
   use port <- list.each(["0", "08443", "+22", "65536", "https", ""])
   assert asks("CONNECT a.org:" <> port <> " HTTP/1.1\r\n\r\n")
     == Some(Error(connect_request.NotATunnel("a.org")))
+}
+
+pub fn a_request_without_a_tunnel_is_told_with_its_host_and_port_test() -> Nil {
+  use #(address, told) <- list.each([
+    #("http://a.org", "a.org:80"),
+    #("http://A.org:8080/x", "a.org:8080"),
+    #("https://a.org/x", "a.org"),
+    #("http://a.org:443/", "a.org"),
+    #("http://a.org:08080/", "a.org"),
+    #("http://[::1]:8080/", "[::1]:8080"),
+    #("http://a.org#@b.org/", "a.org:80"),
+    // Nothing of a password goes on.
+    #("http://me:secret@a.org:80/x?k=1", "a.org:80"),
+    #("http://me:secret@x@a.org/", "a.org:80"),
+    #("http://", "invalid-request"),
+    #("http://:80/", "invalid-request"),
+    #("/x", "invalid-request"),
+  ])
+  let asked = "GET " <> address <> " HTTP/1.1\r\n\r\n"
+  assert #(address, connect_request.read(bit_array.from_string(asked)))
+    == #(address, Some(Error(connect_request.NotATunnel(told))))
 }
 
 pub fn a_host_with_control_characters_is_no_tunnel_test() -> Nil {

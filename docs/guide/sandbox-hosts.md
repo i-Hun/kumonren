@@ -37,7 +37,7 @@ The log of the launcher names the sandbox and the host, once an hour for the two
 
 | Line | Meaning |
 |---|---|
-| `denied` | No rule allows the host, or its address is private and may not be |
+| `denied` | No rule allows the host, or its address is private and may not be. With OpenShell also a name that does not resolve: the line then has `DNS resolution` in its reason, and no rule helps |
 | `not reached`, on Kubernetes | The host is allowed, but the connection failed: look at the host and the network, not at the rules |
 
 On Kubernetes the proxy behind the launcher, `deployment/kumonren-egress`, logs why it refused an address. A host that no rule allows never gets there.
