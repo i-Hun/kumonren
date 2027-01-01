@@ -92,6 +92,14 @@ pub fn list(
   )
 }
 
+/// Nothing starts it any more but its person by hand.
+pub fn finished(trigger: Stored) -> Bool {
+  case trigger.loop_status {
+    Some(status) -> status != "active"
+    None -> trigger.next_at == None && domain.checked_by(trigger.plan) == None
+  }
+}
+
 /// False when the person has no such trigger.
 pub fn remove(
   database: pog.Connection,
@@ -214,7 +222,7 @@ pub fn revise_cron(
   zone: String,
   start: Option(domain.Start),
 ) -> Result(Bool, storage.Failure) {
-  let #(at, wall) = domain.start_times(start)
+  let #(at, slot) = domain.start_times(start)
   use revised <- result.try(
     changed(sql.revise_cron(
       tx,
@@ -225,7 +233,7 @@ pub fn revise_cron(
       expression,
       zone,
       at,
-      wall,
+      slot,
     )),
   )
   case revised {
@@ -240,9 +248,9 @@ pub fn resume(
   id: String,
   start: Option(domain.Start),
 ) -> Result(Bool, storage.Failure) {
-  let #(at, wall) = domain.start_times(start)
+  let #(at, slot) = domain.start_times(start)
   changed(
-    storage.write(database, sql.resume_trigger(_, id, person_id, at, wall)),
+    storage.write(database, sql.resume_trigger(_, id, person_id, at, slot)),
   )
 }
 
