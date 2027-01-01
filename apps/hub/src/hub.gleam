@@ -293,14 +293,11 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
   let open = drain.new()
   let wisp =
     wisp_mist.handler(
-      fn(request) {
-        use <- drain.counted(open)
-        router.handle(request, context)
-      },
+      router.handle(_, context),
       cookies.signing_key(config.access_token),
     )
   let http =
-    public_stream.mist_handler(wisp, context)
+    public_stream.mist_handler(wisp, context, open)
     |> mist.new
     |> mist.bind(config.bind)
     |> mist.port(config.port)

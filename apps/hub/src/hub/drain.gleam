@@ -1,7 +1,7 @@
 //// Lets the requests that are open end before the hub does. A model request of
 //// a turn may take minutes: its answer is paid, and another hub cannot tell for
-//// long whether it still comes. An event stream needs no such care, because its
-//// reader goes on at another hub.
+//// long whether it still comes. An event stream of a turn needs no such care,
+//// because its reader goes on at another hub.
 
 import exception
 import ffi
