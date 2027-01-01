@@ -280,6 +280,7 @@ fn refusal_text(
     | sessions.InvalidLease
     | sessions.InvalidSequence
     | sessions.EmptyAnswer
+    | sessions.SharedConversation
     | sessions.TurnIdReused
     | sessions.UnknownMessage
     | sessions.UnknownTurn

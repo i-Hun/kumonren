@@ -23,7 +23,8 @@ pub const thread_limit = 100
 /// What the shared channels need from a chat, beside `mattermost.Api`.
 pub type Rooms {
   Rooms(
-    channels: fn() -> Result(List(Shareable), ApiFailure),
+    /// Those that can be shared, with the names that people see.
+    channels: fn() -> Result(List(Listed), ApiFailure),
     /// The username of the bot, which a mention names.
     name: fn() -> Result(String, ApiFailure),
     account: fn(String) -> Result(Account, ApiFailure),
@@ -62,13 +63,7 @@ pub type Post {
 pub fn mattermost(url: String, token: String) -> Rooms {
   let base = url <> "/api/v4"
   Rooms(
-    channels: listing.shareable(
-      base,
-      token,
-      fn(id, name, private, last_post_at) {
-        Shareable(Listed(id, name, private), last_post_at)
-      },
-    ),
+    channels: listing.shareable(base, token, Listed),
     name: fn() { rest.me_name(base, token) },
     account: rest.account(base, token, _, Account),
     posts: fn(room, since) { rest.since(base, token, room, since, Post) },
@@ -197,11 +192,6 @@ pub fn telegram_thread(
     0,
     False,
   )
-}
-
-/// A public or private channel and the cursor reported by the chat.
-pub type Shareable {
-  Shareable(listed: Listed, last_post_at: Int)
 }
 
 /// A channel as the chat reports it.

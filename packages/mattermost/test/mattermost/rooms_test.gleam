@@ -1,3 +1,4 @@
+import gleam/dict
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
@@ -6,6 +7,7 @@ import mattermost/database
 import mattermost/push
 import mattermost/rooms/http
 import mattermost_rooms as rooms
+import mattermost_threads
 
 pub fn a_mention_is_the_exact_username_test() -> Nil {
   let says = rooms.mentions(_, "kumonren")
@@ -117,4 +119,17 @@ pub fn a_post_says_whether_it_has_files_test() -> Nil {
     <> "}}"
   let build = fn(_, _, _, _, _, _, _, _, has_files) { has_files }
   assert json.parse(body, http.posts(build)) == Ok([False, False, True])
+}
+
+pub fn only_a_shared_conversation_has_a_channel_test() -> Nil {
+  use _, connection <- database.with_store
+  let room = database.fresh()
+  let session = database.fresh()
+  let assert Ok(Nil) =
+    rooms.see(connection, mattermost.on_mattermost, [
+      rooms.Listed(room, "offers", False),
+    ])
+  let assert Ok(_) = rooms.thread(connection, room, "root", "ann", session)
+  assert mattermost_threads.channels(connection, [session, database.fresh()])
+    == Ok(dict.from_list([#(session, "offers")]))
 }

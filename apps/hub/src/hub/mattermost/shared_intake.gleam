@@ -257,7 +257,7 @@ fn accept(
         shared_files.Refused(reason) -> Ok(Turned(reason))
         shared_files.Read(lines) -> {
           use text <- result.try(mention.input(lines))
-          submit(context, session_id, key, text, person)
+          submit(context, session_id, key, text, mention.request, person)
         }
       }
     }
@@ -290,9 +290,11 @@ fn submit(
   session_id: String,
   key: String,
   text: String,
+  request: String,
   person: Recipient,
 ) -> Result(Submitted, log.Postponed) {
-  let choice = message_intake.Choice(message_intake.SharedThread, None, None)
+  let choice =
+    message_intake.Choice(message_intake.SharedThread(request), None, None)
   case context.accept_with_choice(session_id, key, text, person.id, choice) {
     Ok(receipt) -> Ok(Accepted(receipt.sequence))
     Error(reason) ->

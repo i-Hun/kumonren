@@ -108,12 +108,14 @@ pub fn context(shared: Shared, posts: List(rooms.Post)) -> Context {
     process.send(hub.sent, Sent(channel, text))
     Ok(Nil)
   }
-  let context = mattermost_support.with_mattermost(hub, [], [], send)
   let room = mattermost_support.newer(shared.room)
-  let listed = rooms.Listed(room.id, room.name, room.kind == "P")
+  let context = mattermost_support.with_mattermost(hub, [room], [], send)
   let chat =
     rooms.Rooms(
-      channels: fn() { Ok([rooms.Shareable(listed, room.last_post_at)]) },
+      channels: fn() {
+        process.send(hub.reads, "channels")
+        Ok([rooms.Listed(room.id, room.name, room.kind == "P")])
+      },
       name: fn() { Ok(bot_name) },
       account: fn(user) {
         Ok(rooms.Account(user, bot: string.starts_with(user, "robot")))

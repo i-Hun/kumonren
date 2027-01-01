@@ -190,6 +190,14 @@ pub fn thread_of(
   }
 }
 
+pub fn channels_of(
+  database: pog.Connection,
+  session_ids: List(String),
+) -> Result(List(#(String, String)), Failure) {
+  use found <- result.map(shared.query(sql.channels_of(database, session_ids)))
+  list.map(found.rows, fn(row) { #(row.session_id, row.name) })
+}
+
 pub fn set_approval(
   database: pog.Connection,
   room_id: String,

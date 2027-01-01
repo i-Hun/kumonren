@@ -2,7 +2,7 @@
 
 import gleam/bool
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/context.{type Mattermost}
@@ -54,9 +54,7 @@ pub fn result_text_while(
     mattermost.sent_parts(bot.store, message.post_id)
     |> log.failed("the parts of a result"),
   )
-  let parts = mattermost.messages(bot.api.surface, text)
-  let count = list.length(parts)
-  parts
+  mattermost.messages(bot.api.surface, text)
   |> list.index_map(fn(part, index) { #(index + 1, part) })
   |> list.drop(gone)
   |> list.try_fold(True, fn(going, next) {
@@ -71,6 +69,7 @@ pub fn result_text_while(
         message,
         next.1,
         [],
+        None,
         still_mine,
         fn() {
           mattermost_notice.sending_part(bot.store, message.post_id, next.0)
@@ -82,13 +81,9 @@ pub fn result_text_while(
         },
       ),
     )
-    case next.0 < count {
-      False -> Ok(True)
-      True ->
-        mattermost.part_sent(bot.store, message.post_id, next.0)
-        |> log.failed("the parts of a result")
-        |> result.replace(True)
-    }
+    mattermost.part_sent(bot.store, message.post_id, next.0)
+    |> log.failed("the parts of a result")
+    |> result.replace(True)
   })
 }
 
@@ -113,6 +108,7 @@ pub fn card(
       message,
       text,
       buttons,
+      Some(mattermost_notice.card(id, digest)),
       still_mine,
       fn() {
         mattermost_notice.sending_card(
@@ -144,6 +140,7 @@ fn send(
   message: Message,
   text: String,
   buttons: List(mattermost.Attachment),
+  card: Option(mattermost.Card),
   still_mine: fn() -> Bool,
   intend: fn() -> Result(Bool, log.Postponed),
   withdraw: fn() -> Result(Nil, log.Postponed),
@@ -160,22 +157,25 @@ fn send(
   case bot.api.send(message.channel_id, text, buttons) {
     Ok(Nil) -> Ok(Nil)
     Error(failure) -> {
-      let not_taken = mattermost_notice.surely_not_sent(failure)
-      use Nil <- result.try(case shared && not_taken {
-        True -> withdraw()
-        False -> Ok(Nil)
-      })
+      let next = mattermost_notice.next(bot.api.surface, failure, once: shared)
+      use Nil <- result.try(
+        case shared && next != mattermost_notice.CountsAsSent {
+          True -> withdraw()
+          False -> Ok(Nil)
+        },
+      )
       // It goes out when the account writes, so there is nothing to log.
       use <- bool.guard(
         failure == mattermost.outside_window,
         Error(log.Waiting),
       )
-      let logged =
+      let _ =
         Error(mattermost.api_failure_to_string(failure))
         |> log.failed("a result")
-      case shared && !not_taken {
-        True -> Ok(Nil)
-        False -> logged
+      case next {
+        mattermost_notice.CountsAsSent -> Ok(Nil)
+        mattermost_notice.Later -> Error(log.NotTaken(card:, for_good: False))
+        mattermost_notice.Never -> Error(log.NotTaken(card:, for_good: True))
       }
     }
   }
