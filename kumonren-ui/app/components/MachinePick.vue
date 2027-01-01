@@ -81,7 +81,12 @@ useWhenSignedIn(load)
     v-else-if="label"
     :items="items"
     :content="{ align: 'start', side: 'top' }"
-    :ui="{ content: 'w-80', itemLabel: 'whitespace-normal wrap-anywhere', label: 'text-muted' }"
+    :ui="{
+      content: 'w-80',
+      itemLabel: 'whitespace-normal wrap-anywhere',
+      itemDescription: 'whitespace-normal',
+      label: 'text-muted',
+    }"
     @update:open="$event && load()"
   >
     <UButton

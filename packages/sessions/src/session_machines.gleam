@@ -271,13 +271,11 @@ pub fn claim(
   case found.rows {
     [] -> Error(Denied)
     [machine, ..] -> {
-      use Nil <- result.try(case machine.unseen {
-        True ->
-          storage.write(db, sql.mark_seen(_, hash))
-          |> result.replace(Nil)
-          |> result.replace_error(Unavailable)
+      // Only shown to the person, so a failure does not end the claim.
+      let _ = case machine.unseen {
+        True -> storage.write(db, sql.mark_seen(_, hash)) |> result.replace(Nil)
         False -> Ok(Nil)
-      })
+      }
       case machine.waiting {
         True -> deliver(db, credential)
         False -> Ok(None)

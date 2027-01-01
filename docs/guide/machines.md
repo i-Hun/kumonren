@@ -43,7 +43,7 @@ git log *
 git diff --stat *
 ```
 
-An option can write a file or start another program, so a word that starts with `-` asks unless the line names it before the `*`.
+An option can write a file or start another program, so a word that starts with `-` asks unless the line names it before the `*`. So `git log *` asks for `git log -5`.
 
 A line `*` allows any command. `machine install` starts with it, so that at first the hub alone decides. Replace it to be stricter than the hub. The policy never removes a question of the hub: a listed command runs without one only if **Autonomy** in the hub also lets it, as [below](#run-and-decide). Without a policy file the hub decides alone. A file that cannot be read asks about everything. The hub's record says that its settings did not ask, also where the policy then did.
 
@@ -51,7 +51,7 @@ The account that runs the commands can change its own policy, and an allowed com
 
 ## Choose the machine
 
-Open a private conversation with your personal agent, or send its first message. Press the button with the laptop below the message box and choose the machine. The button shows the name of the chosen one, the list when each machine was last seen, to the minute. It appears once you have registered a machine. **No machine** takes the choice back. A change holds from the next answer on.
+Open a private conversation with your personal agent, or send its first message. Press the button with the laptop below the message box and choose the machine. The button shows the name of the chosen one, the list when each machine was last seen, to the minute. It appears once you have registered a machine. **No machine** takes the choice back. A change holds at once: the next command of a running answer goes to the new machine, and the result of a command that the old one already took is lost. Only the first choice waits for the next answer, because the agent gets the tool when it starts one.
 
 ## Run and decide
 
@@ -79,4 +79,4 @@ To keep the registration and only end the use in one conversation, choose **No m
 
 Remove the copy of the credential on the machine too. If your account is disabled or its content erased, all your registrations and selections end. A restore ends them for everyone. Register and choose again before using the machine.
 
-Unclaimed commands expire after 30 seconds. The hub accepts results for up to two minutes after delivery. Until then the connector repeats a report that the hub does not answer, for example while it restarts. Neither Stop nor revocation recalls a delivered command. After Stop the hub drops its result, and the connector goes on. If the command times out or the worker dies, the client disconnects without a result. When the delivery expires, the hub reports an unknown outcome. The engine skips later calls in that reply and never redelivers the command. Inspect the machine and any remaining processes before asking again.
+Unclaimed commands expire after 30 seconds. The hub accepts results for up to two minutes after delivery. Until then the connector repeats a report that the hub does not answer, for example while one of several hubs restarts. With a single hub the restart also ends the wait of the agent, which then reads an unknown outcome. Neither Stop nor revocation recalls a delivered command. After Stop the hub drops its result, and the connector goes on. If the command times out or the worker dies, the client disconnects without a result. When the delivery expires, the hub reports an unknown outcome. The engine skips later calls in that reply and never redelivers the command. Inspect the machine and any remaining processes before asking again.

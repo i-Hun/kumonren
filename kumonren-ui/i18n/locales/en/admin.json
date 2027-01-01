@@ -543,7 +543,7 @@
     "noMachines": "No machine is registered.",
     "machineUnnamed": "Machine without a name",
     "machineNone": "No machine",
-    "machineHere": "Where the agent can run commands. Only in this conversation, from its next answer on.",
+    "machineHere": "Where the agent can run commands. Only in this conversation, and at once: also for the next command of a running answer.",
     "machineInConversation": "Machine in this conversation: {name}",
     "machineSeen": "Last seen {time}",
     "machineNeverSeen": "Has not connected yet",
