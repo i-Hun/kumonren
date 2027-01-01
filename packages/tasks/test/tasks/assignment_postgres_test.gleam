@@ -214,7 +214,12 @@ pub fn running_tasks_of_an_assignee_on_all_boards_oldest_first_test() -> Nil {
   let first = start(True)
   let _ = start(False)
   let second = start(True)
-  let running = assignments.running(store, assignee:, lease_seconds: _)
+  let running = assignments.running(
+    store,
+    assignee:,
+    lease_seconds: _,
+    goals: False,
+  )
   assert running(60) == Ok([first, second])
   // The turn of a run is named while the lease of its task is long.
   let turn = database.fresh("turn")

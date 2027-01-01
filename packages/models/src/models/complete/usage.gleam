@@ -357,6 +357,8 @@ fn meter_error(refusal: usage.Refusal) -> ports.MeterError {
     usage.Invalid(field:) -> ports.MeterRefused(detail: "invalid " <> field)
     usage.UnknownBudget -> ports.MeterRefused(detail: "unknown budget")
     usage.BudgetExhausted -> ports.BudgetExhausted
+    usage.LimitReached(account:) if account == usage.installation ->
+      ports.BudgetExhausted
     usage.LimitReached(account: "person/" <> _) -> ports.PersonLimitReached
     usage.LimitReached(account: "team/" <> _) -> ports.TeamLimitReached
     usage.LimitReached(account: "key/" <> _) -> ports.KeyLimitReached

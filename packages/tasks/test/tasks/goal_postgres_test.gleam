@@ -3,6 +3,7 @@
 import gleam/list
 import gleam/option.{None, Some}
 import pog
+import task_assignments
 import task_goals
 import tasks
 import tasks/database
@@ -137,6 +138,54 @@ fn with_card(
   let task = database.fresh("goal")
   let assert Ok(_) = database.create(store, "team/" <> task, task, [])
   run(connection, task_goals.postgres(connection), task, store)
+}
+
+pub fn the_running_goals_are_listed_without_the_other_running_cards_test() -> Nil {
+  use _, goals, task, store <- with_card
+  let plain = database.fresh("plain")
+  let assert Ok(_) = database.create(store, "team/" <> plain, plain, [])
+  let waiting = database.fresh("waiting")
+  let assert Ok(_) = database.create(store, "team/" <> waiting, waiting, [])
+  list.each([task, waiting], fn(id) {
+    assert task_goals.set_goal(goals, id, Some(goal(task_goals.Judge)))
+      == Ok(Nil)
+  })
+  let assignee = database.fresh("agent")
+  let worker = Some(assignee)
+  list.each([task, plain, waiting], fn(id) {
+    assert database.assign(
+        store,
+        "team/" <> id,
+        id,
+        0,
+        worker,
+        task_assignments.no_review,
+      )
+      == Ok(tasks.Applied)
+  })
+  let start = fn(id) {
+    let assert Ok(_) =
+      tasks.claim(
+        store,
+        board_id: "team/" <> id,
+        task_id: id,
+        worker_id: "agent/bo",
+        claim_key: id,
+        ttl_seconds: 60,
+        assignee: worker,
+      )
+  }
+  let _ = start(task)
+  let _ = start(plain)
+  let running = task_assignments.running(
+    store,
+    assignee:,
+    lease_seconds: 60,
+    goals: _,
+  )
+  assert running(True) == Ok([#("team/" <> task, task, None)])
+  let assert Ok([_, _]) = running(False)
+  Nil
 }
 
 /// Also when the hub died before it removed the schedule.

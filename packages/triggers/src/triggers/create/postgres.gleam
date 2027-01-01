@@ -61,7 +61,7 @@ pub fn add(
     )
     domain.Event(only: None, ..) | domain.Once(_) | domain.Cron(..) -> #("", [])
   }
-  let #(at, wall) = domain.start_times(start)
+  let #(at, slot) = domain.start_times(start)
   storage.write(database, sql.add_trigger(
     _,
     id,
@@ -73,7 +73,7 @@ pub fn add(
     cron,
     zone,
     at,
-    wall,
+    slot,
     kind,
     header,
     case kind {
