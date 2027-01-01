@@ -100,7 +100,7 @@ pub fn run(
         use Nil <- result.try(active(snapshot, person, False))
         use base <- result.try(read_base(snapshot, target, distribution))
         use changes <- result.try(plan(base, distribution))
-        use Nil <- result.map(
+        use changes <- result.map(
           review.check(snapshot, person, changes, now, False)
           |> result.map_error(review_refused),
         )
@@ -205,7 +205,8 @@ fn plan(
   )
   Ok(
     list.map(distribution.entries, fn(entry) {
-      Change(entry, list.find(managed, matches(entry, _)) |> option.from_result)
+      let old = list.find(managed, matches(entry, _)) |> option.from_result
+      Change(entry, old, removed: False)
     }),
   )
 }
@@ -240,7 +241,7 @@ fn apply(
         Ok(applied("Already installed", distribution.name, revision(base))),
       )
       use changes <- result.try(plan(base, distribution))
-      use Nil <- result.try(
+      use changes <- result.try(
         review.check(transaction, target.person, changes, now, True)
         |> result.map_error(review_refused),
       )
@@ -248,6 +249,9 @@ fn apply(
         list.try_map(changes, fn(change) {
           case change.old {
             Some(old) if old.digest == change.entry.digest -> Ok(old)
+            // The receipt keeps the removed schedule, so it is not added again.
+            Some(old) if change.removed ->
+              Ok(ledger.Entry(..old, digest: change.entry.digest))
             old -> {
               let kind = manifest.kind(change.entry)
               let name = change.entry.name
