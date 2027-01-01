@@ -168,6 +168,24 @@ pub fn the_token_of_another_turn_is_refused_test() -> Nil {
   assert support.states(context, session) == [sessions.Running]
 }
 
+/// A good token on another turn has an engine behind it, so a stranger who was
+/// refused before does not hide it.
+pub fn each_token_of_another_turn_is_in_the_log_test() -> Nil {
+  use database <- support.with_database
+  let context = support.hub(database, None)
+  let turn = support.claimed(context, support.fresh("s"))
+  let other = support.claimed(context, support.fresh("s"))
+  let start = action_log_support.mark(database)
+  list.each(["forged", other.token, other.token, "forged"], fn(token) {
+    support.call(context, turn, token, "renew", "k", [])
+  })
+  let entries =
+    action_log_support.after(database, start)
+    |> action_log_support.targeting("engine/turn")
+  assert action_log_support.who(entries)
+    == list.repeat(#("token.refused", audit.Anonymous, None, audit.Denied), 3)
+}
+
 pub fn only_the_engine_claims_test() -> Nil {
   use database <- support.with_database
   let context = support.hub(database, None)
@@ -370,12 +388,14 @@ pub fn an_interrupted_call_is_shown_at_its_maximum_test() -> Nil {
 /// send would not help. `sends` counts what the provider got.
 pub fn only_a_proven_failure_says_the_model_is_unavailable_test() -> Nil {
   let unknown = #(502, "{\"error\":\"outcome_unknown\"}")
+  // The provider may answer later: the turn sleeps.
+  let asleep = #(409, "{\"error\":\"models_cooling\"}")
   let unavailable = #(409, "{\"error\":\"model_unavailable\"}")
   use #(failure, expected, sends) <- list.each([
-    #(models.Lost("connection"), unknown, 3),
-    #(models.Refused(504, models.NotAsked), unknown, 3),
+    #(models.Lost("connection"), asleep, 3),
+    #(models.Refused(504, models.NotAsked), asleep, 3),
     // A page of a proxy instead of the answer of the provider.
-    #(models.Unproven(503, models.NotAsked), unknown, 3),
+    #(models.Unproven(503, models.NotAsked), asleep, 3),
     #(models.Lost("invalid_reply"), unknown, 1),
     #(models.Lost("partial_reply"), unknown, 1),
     #(models.Lost("reply_too_large"), unknown, 1),

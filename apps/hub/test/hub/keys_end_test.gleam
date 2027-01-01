@@ -9,6 +9,7 @@ import gleam/http.{Delete, Put}
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
+import hub/action_log_support as log
 import hub/company_people
 import hub/context.{type Context, Context}
 import hub/key_support
@@ -141,6 +142,22 @@ pub fn a_key_ends_with_the_access_of_its_owner_test() -> Nil {
   let assert Ok(Nil) =
     people.disable(context.people, person_id: ann.id, by: audit.Installation)
   assert say(context) == refused
+}
+
+/// The key was let in, so each refusal to begin counts.
+pub fn each_refusal_to_begin_is_in_the_log_test() -> Nil {
+  use context, ann <- with_ann
+  let key = key_support.key(context, ann.id)
+  let context =
+    Context(..context, may_start: fn(_) { Error(people.NotSignedIn) })
+  let start = log.mark(context.database)
+  list.each(["r-1", "r-2"], fn(request) {
+    assert key_support.say(context, key, "orders", request)
+      == key_support.problem("person_not_active", 401)
+  })
+  let entries = log.targeting(log.after(context.database, start), "api")
+  assert log.who(entries)
+    == list.repeat(#("key.refused", audit.Anonymous, None, audit.Denied), 2)
 }
 
 /// Whoever changes keys through the API changes only their own.

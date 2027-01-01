@@ -260,7 +260,9 @@ fn continue_work(action: String) -> Nil {
   let elsewhere = chat(env, person, support.model)
   assert act(elsewhere, "checkout", task).0 != 200
   let resume = act(second, action, task)
-  assert ask_model(second) == #(502, "{\"error\":\"outcome_unknown\"}")
+  // The primary named no wait, so the turn sleeps. A bought spare would answer
+  // 200.
+  assert ask_model(second) == #(409, "{\"error\":\"models_cooling\"}")
   assert resume.0 == 200
   let assert [running] = cards(second)
   assert running.claim_no == 1

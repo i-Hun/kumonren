@@ -215,9 +215,7 @@ pub fn without_its_form_key_nothing_is_changed_test() -> Nil {
       action_log_support.after(database, start),
       "api",
     ))
-  assert list.length(refusals) == 4 * list.length(by_browser)
-  assert list.unique(refusals)
-    == [#("form.refused", audit.Anonymous, None, audit.Denied)]
+  assert refusals == [#("form.refused", audit.Anonymous, None, audit.Denied)]
 }
 
 pub fn a_refused_form_key_has_no_effect_test() -> Nil {
@@ -293,9 +291,7 @@ pub fn a_cookie_that_we_never_gave_is_nobody_test() -> Nil {
       action_log_support.after(database, start),
       "api",
     ))
-  assert list.length(refusals) == 2 * list.length(tampered)
-  assert list.unique(refusals)
-    == [#("token.refused", audit.Anonymous, None, audit.Denied)]
+  assert refusals == [#("token.refused", audit.Anonymous, None, audit.Denied)]
 }
 
 fn sign_out(browser: Browser) -> Request {

@@ -32,6 +32,7 @@ import registry/move_label/handler as move_label_handler
 import registry/postgres as registry_postgres
 import registry/read_history/handler as read_history_handler
 import registry/read_history/postgres as history_postgres
+import registry/read_labelled_many/handler as read_labelled_many_handler
 import registry/read_version/handler as read_version_handler
 import registry/save_draft/handler as save_draft_handler
 import registry/skill_scopes/sql as scope_sql
@@ -312,6 +313,32 @@ pub fn list_labelled(
     ),
   )
   |> answer(list.map(_, listed(_, kind)))
+}
+
+/// `read_version` under a label for many records of one kind in one query. A
+/// record that it would not find is not in the list.
+pub fn read_labelled_many(
+  store: Store,
+  scopes scopes: List(String),
+  kind kind: Kind,
+  records records: List(#(String, String)),
+  label label: String,
+) -> Result(List(#(Record, Version, String)), Refusal) {
+  read_labelled_many_handler.handle(
+    registry_store.connection(store),
+    read_labelled_many_handler.Command(
+      scopes:,
+      kind: kind_to_domain(kind),
+      records:,
+      label:,
+    ),
+  )
+  |> answer(
+    list.map(_, fn(found) {
+      let #(record, version) = listed(found.0, kind)
+      #(record, version, found.1)
+    }),
+  )
 }
 
 /// The newest version of every record of one kind in `scopes`, in any state and

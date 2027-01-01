@@ -5,6 +5,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
+import limit_windows
 import pog
 import spend_report
 import storage
@@ -95,6 +96,41 @@ pub fn spend_is_grouped_and_kept_to_one_account_test() -> Nil {
       by: spend_report.ByDay,
     )
     == Ok([])
+}
+
+/// The share that a limit of the installation adds is not one more who pays.
+pub fn spend_by_account_leaves_out_the_installation_test() -> Nil {
+  use database <- database.with_db
+  let store = usage.postgres(database)
+  let account = database.fresh("a")
+  let assert Ok(Nil) =
+    usage.set_budget(store, account:, period: "all", limit_micro: 1_000_000)
+  let limit = fn(micro) {
+    usage.set_limit(
+      store,
+      account: usage.installation,
+      period: limit_windows.day,
+      limit_micro: micro,
+    )
+  }
+  let unrecorded = fn(rows: List(usage.Spend)) {
+    case list.find(rows, fn(row) { row.key == "not recorded" }) {
+      Ok(row) -> row.requests
+      Error(Nil) -> 0
+    }
+  }
+  let assert Ok(before) = usage.spend(database, usage.ByAccount)
+  // So large that it stops no other test of this database.
+  let assert Ok(Nil) = limit(Some(usage.max_micro))
+  let request = database.fresh("r")
+  let reserved = database.reserve_shared(store, request, account, [], 100)
+  let assert Ok(Nil) = limit(None)
+  assert reserved == Ok(usage.Done)
+  let assert Ok(Nil) = database.mark_sent(store, request)
+
+  let assert Ok(after) = usage.spend(database, usage.ByAccount)
+  assert !list.any(after, fn(row) { row.key == usage.installation })
+  assert unrecorded(after) == unrecorded(before) + 1
 }
 
 fn sql(database: pog.Connection, text: String, value: String) -> List(Int) {

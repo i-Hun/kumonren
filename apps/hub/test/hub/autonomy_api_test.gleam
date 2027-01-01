@@ -258,3 +258,27 @@ pub fn erasure_takes_the_settings_of_the_person_test() -> Nil {
   let assert Ok(settings) = autonomy_store.settings(database, person: id)
   assert settings.mode == person_autonomy.default_mode
 }
+
+/// Whoever has a working token or key cannot be a stranger, so each of their
+/// refusals counts.
+pub fn a_refused_token_or_key_is_in_the_log_every_time_test() -> Nil {
+  use database <- support.with_database
+  let context = support.hub(database, None)
+  let owner = company_people.someone(database, "Ann")
+  let key = key_support.key(context, owner.id)
+  let token =
+    simulate.request(Get, "/api/v1/autonomy")
+    |> simulate.header("authorization", "Bearer " <> support.access_token)
+  let program = key_support.request(key, Get, "autonomy")
+  let start = log.mark(database)
+  list.each([token, token, program, program], send(context, _))
+  let entries = log.targeting(log.after(database, start), "api")
+  let denied = fn(name) { #(name, audit.Anonymous, None, audit.Denied) }
+  assert log.who(entries)
+    == [
+      denied("autonomy.refused"),
+      denied("autonomy.refused"),
+      denied("key.refused"),
+      denied("key.refused"),
+    ]
+}

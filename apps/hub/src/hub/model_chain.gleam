@@ -64,7 +64,7 @@ pub type Waiting {
 pub type Halt {
   Refused(models.Refusal)
   Stopped(Response)
-  Cooling
+  Cooling(wait_ms: Int)
   Exhausted
   NoRoute
 }
@@ -379,7 +379,7 @@ fn exhausted(run: Run) -> Result(models.Completion, Halt) {
   case list.sort(run.waits, int.compare), run.capped {
     [soonest, ..], _ ->
       case run.ask.waiting {
-        Later -> Error(Cooling)
+        Later -> Error(Cooling(soonest))
         Park ->
           case
             model_park.park(
@@ -388,7 +388,7 @@ fn exhausted(run: Run) -> Result(models.Completion, Halt) {
               soonest,
             )
           {
-            Ok(Nil) -> Error(Cooling)
+            Ok(Nil) -> Error(Cooling(soonest))
             Error(model_park.Exhausted) -> Error(Exhausted)
             Error(model_park.NotSaved) ->
               Error(Stopped(reply.problem("try_again", 503)))

@@ -252,6 +252,7 @@ pub fn a_restored_database_is_safe_to_run_test() -> Nil {
     == Ok(
       "rights: 0 roles withdrawn or lowered, 0 shares taken back, 0 people disabled, 0 agents quarantined again, 0 wiki withdrawals done again, 0 keys withheld again\n"
       <> "protections: reconciled with the rights file\n"
+      <> "settings: 0 host lists narrowed, 0 spending limits lowered, 0 approval rules restored, 0 model providers removed, 0 deleted memory records deleted again\n"
       <> "sign-in: 0 browser sessions ended, 0 people have to sign in again\n"
       <> "api keys: 0 revoked\n"
       <> "machine credentials: 0 revoked\n"

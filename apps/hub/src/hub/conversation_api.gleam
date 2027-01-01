@@ -145,7 +145,7 @@ fn branch(caller: Caller) -> Operation {
       }
       api_caller.TokenHolder -> reply.problem("browser_required", 403)
       api_caller.Program(..) ->
-        api_caller.key_denied(context, "api", "not_for_keys")
+        api_caller.not_for_keys(context)
         |> api_caller.answer
     }
   }
