@@ -13,54 +13,133 @@ pub fn size(rows: Int, columns: Int) -> Size {
   Size(int.clamp(rows, 1, 40), int.clamp(columns, 1, 120))
 }
 
+const least_columns = 24
+
 pub fn usable(size: Size) -> Bool {
-  size.rows >= 6 && size.columns >= 24
+  size.rows >= 6 && size.columns >= least_columns
 }
 
 pub fn page(size: Size) -> Int {
   int.max(1, size.rows - 4)
 }
 
-pub opaque type Buffer {
-  Buffer(complete: List(String), tail: String)
+/// Where a question of `rows` rows opens, in rows from the newest; the caller
+/// clamps it. A longer one than the page is read from its first row, and the
+/// rows before it can say why the last answer was not sent. A shorter one gets
+/// only as many of them as leave all of it on the screen.
+pub fn question_offset(size: Size, rows: Int) -> Int {
+  let page = page(size)
+  let before = int.min(2, page / 4)
+  let before = case rows > page {
+    True -> before
+    False -> int.min(before, page - rows)
+  }
+  rows + before - page
 }
 
-const kept_rows = 120
+/// Lines of text, newest first, each as the rows that hold it, newest first.
+/// A row leaves nothing out, so a line can be wrapped again from its rows.
+pub opaque type Buffer {
+  Buffer(columns: Int, complete: List(List(String)), tail: List(String))
+}
 
-pub fn empty() -> Buffer {
-  Buffer([], "")
+/// Older lines than these are dropped; a line is never shortened.
+pub const kept_lines = 2000
+
+pub fn empty(size: Size) -> Buffer {
+  Buffer(width(size), [], [""])
+}
+
+/// Leave the terminal's final column unused. A window too narrow for a frame
+/// shows no rows.
+fn width(size: Size) -> Int {
+  int.max(size.columns, least_columns) - 1
 }
 
 pub fn rows(buffer: Buffer) -> List(String) {
   case buffer.tail {
-    "" -> buffer.complete
-    tail -> [tail, ..buffer.complete]
+    [""] -> list.flatten(buffer.complete)
+    tail -> list.flatten([tail, ..buffer.complete])
   }
 }
 
 pub fn append(buffer: Buffer, text: String) -> Buffer {
-  let chunk = string.slice(text, 0, 4096)
-  let chunk = case string.code_unit_size(chunk) < string.code_unit_size(text) {
-    True -> {
-      case string.ends_with(text, "\n") {
-        True -> chunk <> "…\n"
-        False -> chunk <> "…"
-      }
-    }
-    False -> chunk
+  let Buffer(columns:, complete:, tail:) = buffer
+  // Only the last row can change, so a long reply is not wrapped anew.
+  let #(row, earlier) = case tail {
+    [] -> #("", [])
+    [row, ..earlier] -> #(row, earlier)
   }
-  case string.split(chunk, "\n") {
+  case string.split(text, "\n") {
     [] -> buffer
-    [first, ..rest] ->
-      collect(buffer.complete, clip(buffer.tail <> first, 512), rest)
+    [first, ..rest] -> {
+      let tail = list.append(wrap(row <> first, columns), earlier)
+      collect(columns, complete, tail, rest)
+    }
   }
 }
 
-fn collect(complete: List(String), tail: String, rest: List(String)) -> Buffer {
+fn collect(
+  columns: Int,
+  complete: List(List(String)),
+  tail: List(String),
+  rest: List(String),
+) -> Buffer {
   case rest {
-    [] -> Buffer(list.take(complete, kept_rows), tail)
-    [next, ..rest] -> collect([tail, ..complete], clip(next, 512), rest)
+    [] -> Buffer(columns, list.take(complete, kept_lines), tail)
+    [next, ..rest] ->
+      collect(columns, [tail, ..complete], wrap(next, columns), rest)
   }
+}
+
+pub fn resize(buffer: Buffer, size: Size) -> Buffer {
+  let columns = width(size)
+  let again = fn(rows) { wrap(string.concat(list.reverse(rows)), columns) }
+  case columns == buffer.columns {
+    True -> buffer
+    False ->
+      Buffer(columns, list.map(buffer.complete, again), again(buffer.tail))
+  }
+}
+
+/// The rows of one line, newest first. Together they hold all its visible text.
+fn wrap(line: String, columns: Int) -> List(String) {
+  let #(rows, row, _) =
+    string.to_graphemes(line)
+    |> list.flat_map(cells(_, columns))
+    |> list.fold(#([], [], columns), fn(wrapped, cell) {
+      let #(rows, row, left) = wrapped
+      let #(text, width) = cell
+      case width <= left {
+        True -> #(rows, [text, ..row], left - width)
+        False -> #([joined(row), ..rows], [text], columns - width)
+      }
+    })
+  [joined(row), ..rows]
+}
+
+/// Marks stay with their letter, unless together they are wider than a row.
+fn cells(grapheme: String, columns: Int) -> List(#(String, Int)) {
+  let parts =
+    string.to_utf_codepoints(grapheme)
+    |> list.filter_map(fn(point) {
+      let code = string.utf_codepoint_to_int(point)
+      case visible(code) {
+        True -> Ok(#(string.from_utf_codepoints([point]), reserved(code)))
+        False -> Error(Nil)
+      }
+    })
+  let width = list.fold(parts, 0, fn(sum, part) { sum + part.1 })
+  case parts {
+    [_, _, ..] if width <= columns -> [
+      #(string.concat(list.map(parts, fn(part) { part.0 })), width),
+    ]
+    _ -> parts
+  }
+}
+
+fn joined(reversed: List(String)) -> String {
+  reversed |> list.reverse |> string.concat
 }
 
 /// Controls and bidi formatting can neither move the cursor nor form a label.
@@ -73,8 +152,16 @@ pub fn visible(code: Int) -> Bool {
   && !{ code >= 0x2066 && code <= 0x2069 }
 }
 
-/// Reserve two cells per non-ASCII code point to avoid relying on a terminal's
-/// ambiguous-width or emoji rules. Leave the terminal's final column unused.
+/// No character below U+1100 is wide. From there on two cells are reserved for
+/// each code point, to avoid relying on a terminal's emoji rules.
+fn reserved(code: Int) -> Int {
+  case code < 0x1100 {
+    True -> 1
+    False -> 2
+  }
+}
+
+/// For a label of one row. Text that must be read in full is wrapped instead.
 pub fn clip(text: String, columns: Int) -> String {
   clipping(<<text:utf8>>, columns, [])
 }
@@ -83,13 +170,10 @@ fn clipping(text: BitArray, left: Int, kept: List(#(String, Int))) -> String {
   case text {
     <<code:utf8_codepoint, rest:bits>> -> {
       let value = string.utf_codepoint_to_int(code)
-      case visible(value), value < 127 {
-        False, _ -> clipping(rest, left, kept)
-        True, ascii -> {
-          let width = case ascii {
-            True -> 1
-            False -> 2
-          }
+      case visible(value) {
+        False -> clipping(rest, left, kept)
+        True -> {
+          let width = reserved(value)
           case left >= width {
             True ->
               clipping(rest, left - width, [
@@ -101,20 +185,20 @@ fn clipping(text: BitArray, left: Int, kept: List(#(String, Int))) -> String {
         }
       }
     }
-    _ -> joined(kept)
+    _ -> text_of(kept)
   }
 }
 
 fn ellipsis(left: Int, kept: List(#(String, Int))) -> String {
   case left, kept {
-    left, _ if left >= 2 -> joined(kept) <> "…"
+    left, _ if left >= 2 -> text_of(kept) <> "…"
     _, [#(_, width), ..rest] -> ellipsis(left + width, rest)
     _, [] -> ""
   }
 }
 
-fn joined(kept: List(#(String, Int))) -> String {
-  list.fold(kept, [], fn(parts, token) { [token.0, ..parts] }) |> string.concat
+fn text_of(kept: List(#(String, Int))) -> String {
+  joined(list.map(kept, fn(token) { token.0 }))
 }
 
 pub fn frame(
@@ -135,12 +219,31 @@ pub fn frame(
       let body = list.append(page, blank)
       let header = [
         "Kumonren | " <> title,
-        "/list /open /new /cards /chat /quit",
+        position(list.length(newest), offset, height)
+          <> "/list /open /new /cards /chat /quit",
       ]
       list.append(header, body)
       |> list.index_map(fn(text, index) { row(size, index + 1, text) })
       |> list.append([row(size, size.rows - 1, prompt), input(size, draft)])
       |> string.concat
+    }
+  }
+}
+
+/// Says that there is more to read than the rows on the screen.
+fn position(all: Int, offset: Int, height: Int) -> String {
+  case all > height {
+    False -> ""
+    True -> {
+      let last = all - offset
+      let first = int.max(1, last - height + 1)
+      "Rows "
+      <> int.to_string(first)
+      <> "-"
+      <> int.to_string(last)
+      <> " of "
+      <> int.to_string(all)
+      <> " | "
     }
   }
 }
