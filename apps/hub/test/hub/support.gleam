@@ -97,6 +97,7 @@ pub fn without_database(
     },
     conversations: nobody_owns(),
     record: fn(_) { Ok(Nil) },
+    refused_before: fn(_, _, _) { Ok(False) },
     kept_providers: fn() { Ok([]) },
   )
 }

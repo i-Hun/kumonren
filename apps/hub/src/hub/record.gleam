@@ -11,7 +11,6 @@ import gleam/string
 import hub/context.{type Context}
 import hub/reply
 import people
-import read_log
 import storage
 import wisp.{type Request, type Response}
 
@@ -64,9 +63,8 @@ pub fn session_target(owner: String, session_id: String) -> String {
 /// target and an hour of this hub: it says that somebody was refused, not how
 /// often.
 pub fn refused(context: Context, name: String, target: String) -> Nil {
-  let facts = [#("hub", context.instance)]
   let entry = action(audit.Anonymous, None, name, target, audit.Denied)
-  case read_log.refused(context.database, name, target, facts) {
+  case context.refused_before(name, target, context.instance) {
     Ok(True) -> Nil
     Ok(False)
     | Error(storage.Unavailable)
