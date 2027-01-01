@@ -221,10 +221,7 @@ fn resize(
       let transcript = tui_render.resize(state.transcript, size)
       let keys = tui_keys.hide(state.keys)
       let state = State(..state, size:, keys:, transcript:, panel:)
-      schedule(terminal, case tui_keys.prompt(keys) {
-        "" -> at(state, state.offset)
-        _ -> at_question(state)
-      })
+      schedule(terminal, placed(state, state.offset))
     }
   }
 }
@@ -318,8 +315,8 @@ fn show(state: State, display: Display) -> State {
         keys: tui_keys.scope_settled(state.keys),
         panel: None,
         notice: text,
-        offset: 0,
       )
+      |> placed(0)
     chat_screen.Panel(title, rows) -> {
       let text =
         list.take(rows, tui_render.kept_lines)
@@ -362,13 +359,18 @@ fn scroll(state: State, direction: Int) -> State {
   at(state, state.offset + direction * tui_render.page(state.size))
 }
 
-/// A question longer than the screen is read from its first row. The rows
-/// before it can say why the last answer was not sent.
+/// An open question stays at its start, whatever `offset` was wanted.
+fn placed(state: State, offset: Int) -> State {
+  case tui_keys.prompt(state.keys) {
+    "" -> at(state, offset)
+    _ -> at_question(state)
+  }
+}
+
 fn at_question(state: State) -> State {
   let question = tui_render.append(tui_render.empty(state.size), state.said)
-  let page = tui_render.page(state.size)
-  let before = int.min(2, page / 4)
-  at(state, list.length(tui_render.rows(question)) + before - page)
+  let rows = list.length(tui_render.rows(question))
+  at(state, tui_render.question_offset(state.size, rows))
 }
 
 /// Rows from the newest of the transcript, or from the first of a panel.

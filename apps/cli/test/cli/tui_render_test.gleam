@@ -1,4 +1,5 @@
 import cli/tui_render
+import gleam/int
 import gleam/list
 import gleam/string
 
@@ -62,6 +63,17 @@ pub fn wide_letters_and_marks_fit_their_row_and_stay_whole_test() -> Nil {
   let marks = "e" <> string.repeat("\u{301}", 30)
   assert string.concat(rows(marks)) == marks
   assert rows("a\u{1b}[2J\u{202e}b") == ["a[2Jb"]
+}
+
+pub fn a_question_that_fits_the_page_opens_with_all_its_rows_test() -> Nil {
+  // A page of 20 rows, with two earlier rows of context.
+  let size = tui_render.size(24, 80)
+  let offset = fn(rows) { int.max(0, tui_render.question_offset(size, rows)) }
+  assert offset(17) == 0
+  assert offset(19) == 0
+  assert offset(20) == 0
+  // A longer one is read from its first row, below the context.
+  assert offset(21) == 3
 }
 
 pub fn a_frame_says_where_in_a_long_text_it_is_test() -> Nil {

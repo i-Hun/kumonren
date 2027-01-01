@@ -23,6 +23,20 @@ pub fn page(size: Size) -> Int {
   int.max(1, size.rows - 4)
 }
 
+/// Where a question of `rows` rows opens, in rows from the newest; the caller
+/// clamps it. A longer one than the page is read from its first row, and the
+/// rows before it can say why the last answer was not sent. A shorter one gets
+/// only as many of them as leave all of it on the screen.
+pub fn question_offset(size: Size, rows: Int) -> Int {
+  let page = page(size)
+  let before = int.min(2, page / 4)
+  let before = case rows > page {
+    True -> before
+    False -> int.min(before, page - rows)
+  }
+  rows + before - page
+}
+
 /// Lines of text, newest first, each as the rows that hold it, newest first.
 /// A row leaves nothing out, so a line can be wrapped again from its rows.
 pub opaque type Buffer {

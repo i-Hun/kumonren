@@ -59,6 +59,8 @@ class Hub(http.server.ThreadingHTTPServer):
         self.release_switch = threading.Event()
         self.waiting_reads = 0
         self.waiting_poll = threading.Event()
+        self.card_requested = threading.Event()
+        self.release_card = threading.Event()
         self.sent_text = "send report"
 
     def env(self):
@@ -130,6 +132,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # A later read is the waiter's liveness poll.
                 if hub.waiting_reads >= 4:
                     hub.waiting_poll.set()
+                # The follow read is the last one before the prompt.
+                if hub.mode == "long-refused" and hub.waiting_reads == 3:
+                    hub.card_requested.set()
+                    if not hub.release_card.wait(WAIT):
+                        return self.reply(503, {"error": "card_not_released"})
         return self.reply(200, {"messages": messages})
 
     def do_POST(self):
@@ -195,6 +202,7 @@ def fixture(mode):
             yield hub
         finally:
             hub.release_switch.set()
+            hub.release_card.set()
             hub.shutdown()
             thread.join()
 
@@ -482,6 +490,26 @@ def long_approval():
             tty.finish()
 
 
+def long_refused():
+    refused = b"Wait for the current turn to end."
+    with fixture("long-refused") as hub:
+        hub.phase = "waiting"
+        with Terminal(hub, "--tui", "work", "--team", "ops", size=(24, 80)) as tty:
+            tty.expect(b"Team history")
+            assert hub.card_requested.wait(WAIT), "card GET did not start"
+            tty.send(b"/new scratch\r")
+            tty.expect("Opening conversation…".encode())
+            hub.release_card.set()
+            tty.expect(refused)
+            start = tty.data.rfind(b"\x1b[1;1H", 0, tty.at)
+            frame = tty.data[start:tty.at]
+            assert b"Tool: publish_report" in frame, frame
+            tty.send(b"/quit\r")
+            tty.expect(LEAVE)
+            tty.finish()
+            assert not any(method == "POST" for method, *_ in hub.seen), hub.seen
+
+
 def restoration():
     with fixture("error") as hub, Terminal(hub, "--tui", "personal") as tty:
         tty.expect(ENTER)
@@ -527,7 +555,7 @@ if __name__ == "__main__":
     cases = {fn.__name__: fn for fn in (
         enter, tui, switch_success, switch_split_paste, switch_failure,
         approval_opens_hidden, approval_becomes_hidden, approval_split_paste,
-        long_approval, restoration, line, non_tty,
+        long_approval, long_refused, restoration, line, non_tty,
     )}
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("case", nargs="?", choices=cases)
