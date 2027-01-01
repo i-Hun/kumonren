@@ -10,6 +10,8 @@ export KUMONREN_PLATFORM=compose KUMONREN_BACKUP_DIR=/srv/kumonren-backups KUMON
 
 A release bundle has the same files without `deploy/compose/` and `deploy/`: `compose.yaml`, `team.yaml`, `team-up.sh` and `backup/`.
 
+Back up and restore with a checkout or bundle whose backup scripts know these variables: older ones work on the installation of `up.sh` only. If the version you run now is older, run both the backup and the restore scripts from the new one, by their path there.
+
 ## Back up, then upgrade
 
 1. Make a [backup](../BACKUP.md) of the running version and see that both commands succeed:
@@ -38,7 +40,7 @@ Nothing undoes a migration, so the old version starts on the data of the backup.
    docker image inspect --format '{{.Id}}' $(deploy/compose/team-up.sh --images my-team "$HOME/kumonren-team")
    ```
 
-2. Remove the installation with its data, and every sandbox of this computer:
+2. Remove the installation with its data, and every sandbox of this computer. A personal installation here shares them and the directory of OpenShell:
 
    ```sh
    docker compose --profile web down --volumes
