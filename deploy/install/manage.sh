@@ -113,7 +113,7 @@ write_settings() { # VERSION
       add KUMONREN_TURN_LIMIT_MICRO 2000000 &&
       add KUMONREN_TURN_REQUEST_LIMIT 1000 &&
       { [ -z "$new" ] || add SANDBOX_HOSTS "$code_hosts"; } &&
-      { [ -z "$new" ] || add KUMONREN_WEB_SEARCH pending; }
+      { [ -z "$new" ] || choose_web_search; }
   )
 }
 

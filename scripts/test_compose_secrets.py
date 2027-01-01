@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import unittest.mock
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -98,6 +99,8 @@ class ComposeUpHostsTest(unittest.TestCase):
                 done = subprocess.run(["sh", compose / "up.sh"], env=environ,
                                       capture_output=True, text=True, timeout=60)
                 self.assertEqual(done.returncode, 0, done.stderr)
+                if not files:
+                    self.output = done.stdout
                 files.append((compose / ".env").read_text())
             self.calls = (work / "calls").read_text().splitlines()
             sent = work / "sent"
@@ -112,6 +115,18 @@ class ComposeUpHostsTest(unittest.TestCase):
         self.assertIn("run server publish local company web /dev/stdin", publish)
         self.assertIn("run server on local company web", on)
         self.assertIn("https://mcp.exa.ai/mcp", self.sent)
+
+    def test_web_search_can_be_kept_off_before_the_first_run(self):
+        with unittest.mock.patch.dict(os.environ, KUMONREN_WEB_SEARCH="off"):
+            after = self.up(None)[0]
+        self.assertIn("KUMONREN_WEB_SEARCH=off", after.splitlines())
+        self.assertEqual([c for c in self.calls if "run server" in c], [])
+
+    def test_new_installation_is_told_where_queries_go_before_anything_runs(self):
+        self.up(None)
+        told = self.output.index("Web search will be on, through Exa")
+        self.assertIn("KUMONREN_WEB_SEARCH=off", self.output[told:])
+        self.assertLess(told, self.output.index("Agents search the web through Exa"))
 
     def test_existing_env_gets_no_web_search(self):
         after = self.up("KUMONREN_MODEL=own-model\n")[0]

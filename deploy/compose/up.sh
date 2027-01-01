@@ -47,8 +47,8 @@ add KUMONREN_AUTONOMY full
 # listed host. What was refused is in: docker compose logs launcher
 [ -z "$new" ] || add SANDBOX_HOSTS "$code_hosts"
 add SANDBOX_HOSTS ""
-# A new installation searches the web; see below.
-[ -z "$new" ] || add KUMONREN_WEB_SEARCH pending
+# A new installation searches the web, unless it is told not to; see below.
+[ -z "$new" ] || choose_web_search
 # The stand-in knows only the demo that compares two reports. With a model of
 # your own this is the personal agent.
 # As Compose reads it: the last line, without its quotes.

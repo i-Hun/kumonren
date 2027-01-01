@@ -25,6 +25,19 @@ add_secrets() {
   done
 }
 
+# For a new .env only: says before anything runs where the queries will go.
+# KUMONREN_WEB_SEARCH=off keeps search off, also in an unattended installation.
+choose_web_search() {
+  if [ "${KUMONREN_WEB_SEARCH:-}" = off ]; then
+    add KUMONREN_WEB_SEARCH off
+    return
+  fi
+  add KUMONREN_WEB_SEARCH pending
+  echo "Web search will be on, through Exa, a company outside that sees what agents" \
+    "ask for. To keep it off, set KUMONREN_WEB_SEARCH=off in .env before the hub" \
+    "starts, or run with KUMONREN_WEB_SEARCH=off."
+}
+
 # Switches web search through Exa on, which needs no key: once, for a .env that
 # says `pending`, so that whoever switches it off later is not overruled. The
 # arguments are the text of the server and the command that runs Compose.

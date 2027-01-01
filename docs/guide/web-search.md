@@ -6,7 +6,7 @@ Agents search the web and read pages through an MCP server, so every call is in 
 
 [Exa](https://exa.ai) is a search service of another company, which sees every query and every address that is read. It needs no key and none of the three services of SearXNG. Without a key it answers within limits of its own and refuses some addresses of hosting providers; the agent then reads that the server refused, with the HTTP status.
 
-On one computer `up.sh` switches it on when it creates `.env`, and `kumonren install` when it installs. To keep queries from Exa, switch the server `web` off on the Connections page, or:
+On one computer `up.sh` switches it on when it creates `.env`, and `kumonren install` when it installs. To install with search off, set `KUMONREN_WEB_SEARCH=off` for that first run. To keep queries from Exa later, switch the server `web` off on the Connections page, or:
 
 ```sh
 ./deploy/compose/web.sh off   # exa switches it on again
