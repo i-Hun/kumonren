@@ -11,6 +11,8 @@ import gleam/string
 import hub/context.{type Context}
 import hub/reply
 import people
+import read_log
+import storage
 import wisp.{type Request, type Response}
 
 /// An entry without facts.
@@ -57,9 +59,26 @@ pub fn session_target(owner: String, session_id: String) -> String {
   }
 }
 
-/// A request without the right token or form key.
+/// A request without the right token or form key. Anybody can send such ones
+/// without end, so one entry stands for a name, a target and an hour of this
+/// hub: it says that somebody was refused, not how often.
 pub fn refused(context: Context, name: String, target: String) -> Nil {
-  keep(context, action(audit.Anonymous, None, name, target, audit.Denied))
+  let facts = [#("hub", context.instance)]
+  let entry = action(audit.Anonymous, None, name, target, audit.Denied)
+  case read_log.refused(context.database, name, target, facts) {
+    Ok(True) -> Nil
+    Ok(False)
+    | Error(storage.Unavailable)
+    | Error(storage.Constraint(..))
+    | Error(storage.Defect(..)) ->
+      keep(
+        context,
+        audit.Action(
+          ..entry,
+          facts: dict.from_list([#("hub", audit.Code(context.instance))]),
+        ),
+      )
+  }
 }
 
 /// `reply.has_token`, with the refusal recorded under a fixed target.

@@ -427,6 +427,19 @@ pub fn the_operator_sees_the_facts_of_a_change_test() -> Nil {
   assert string.contains(text, "member=" <> member <> " role=member")
 }
 
+/// Anybody can send requests without a token, so they must not fill the log.
+pub fn a_stranger_is_in_the_log_once_an_hour_test() -> Nil {
+  use database <- support.with_database
+  let context = support.hub(database, None)
+  let claim = support.post("/internal/v1/turns/claim", "wrong", "k", [])
+  let start = log.mark(database)
+  list.each(list.repeat(claim, 20), fn(request) {
+    let assert #(401, _) = support.send(context, request)
+  })
+  assert list.length(log.targeting(log.after(database, start), "engine/claim"))
+    == 1
+}
+
 pub fn the_operator_reads_the_log_test() -> Nil {
   use database <- support.with_database
   let context = support.hub(database, None)
