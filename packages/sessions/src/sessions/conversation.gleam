@@ -1,4 +1,4 @@
-//// The working copy of the successful exchanges before a turn. The owning
+//// The working copy of the ended exchanges before a turn. The owning
 //// session and the upper bound both come from the turn, never the engine.
 
 import gleam/list
@@ -21,6 +21,9 @@ pub type Conversation {
     /// A person asked to summarise the exchanges through this one, and the
     /// summary does not cover it yet.
     compact: Option(Int),
+    /// Those of `exchanges` whose turn ended without an answer: the sequence,
+    /// the turn and the code of its failure, "" when the person stopped it.
+    unfinished: List(#(Int, String, String)),
   )
 }
 
@@ -71,10 +74,10 @@ pub fn read(
 ) -> Result(Conversation, storage.Failure) {
   use place <- result.try(latest(database, turn_id))
   case place {
-    None -> Ok(Conversation(None, [], [], None))
+    None -> Ok(Conversation(None, [], [], None, []))
     // No message lies before the turn.
     Some(Place(position:, summary:, ..)) if position <= 1 ->
-      Ok(Conversation(summary, [], [], None))
+      Ok(Conversation(summary, [], [], None, []))
     Some(Place(session_id:, position:, through:, summary:, compact:)) -> {
       use rows <- result.map(
         sql.list_exchanges(database, session_id, through, position)
@@ -99,6 +102,12 @@ pub fn read(
           |> list.last
           |> result.map(fn(row) { row.sequence })
           |> option.from_result
+        }),
+        list.filter_map(open, fn(row) {
+          case row.unfinished_turn {
+            "" -> Error(Nil)
+            turn -> Ok(#(row.sequence, turn, row.failure_code))
+          }
         }),
       )
     }
