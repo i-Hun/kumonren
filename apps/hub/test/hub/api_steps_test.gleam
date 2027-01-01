@@ -157,6 +157,21 @@ pub fn a_model_call_without_an_answer_is_told_test() -> Nil {
   assert steps(read(context, session)) == sent_thrice("unknown")
 }
 
+pub fn a_refused_model_call_is_told_as_refused_test() -> Nil {
+  let refusing =
+    models.provider(fn(_) {
+      Error(models.Interrupted(models.Refused(401, models.NotAsked)))
+    })
+  use database <- support.with_database
+  let context = support.hub(database, Some(refusing))
+  let session = support.fresh("s")
+  let turn = support.claimed(context, session)
+  let _ = model_call(context, turn, "model-1")
+  assert steps(read(context, session)) == model("refused")
+  stop(context, session, turn)
+  assert steps(read(context, session)) == model("refused")
+}
+
 pub fn documents_and_decisions_are_told_test() -> Nil {
   use database <- support.with_database
   // Only the agent that compares reports reads documents.

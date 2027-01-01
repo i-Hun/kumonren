@@ -59,20 +59,37 @@ fn target(
           }
         _ -> Error(NotATunnel(unreadable))
       }
-    [_, address, "HTTP/1." <> _] ->
-      case string.split_once(address, "://") {
-        Ok(#(_, after)) -> {
-          let authority = after |> before("/") |> before("?")
-          // Never the name or the password in front of a host.
-          let host = case string.split(authority, "@") {
-            [_, host] -> host
-            _ -> authority
-          }
-          Error(NotATunnel(named(before(host, ":"))))
-        }
-        Error(Nil) -> Error(NotATunnel(unreadable))
-      }
+    [_, address, "HTTP/1." <> _] -> Error(NotATunnel(host_of(address)))
     _ -> Error(NotATunnel(unreadable))
+  }
+}
+
+/// The host in the address of a request, such as `http://example.com:8080/x`,
+/// with the port unless that is 443, or `unreadable`.
+pub fn host_of(address: String) -> String {
+  case string.split_once(address, "://") {
+    Error(Nil) -> unreadable
+    Ok(#(scheme, after)) -> {
+      let authority = after |> before("/") |> before("?") |> before("#")
+      // Never the name or the password in front of a host.
+      let place = string.split(authority, "@") |> list.last |> result.unwrap("")
+      case string.split(place, ":"), string.lowercase(scheme) {
+        [host], "https" -> named(host)
+        [host], _ -> with_port(host, "80")
+        [host, port], _ -> with_port(host, port)
+        // An IPv6 address, as it was written.
+        _, _ -> named(place)
+      }
+    }
+  }
+}
+
+fn with_port(host: String, port: String) -> String {
+  let host = named(host)
+  case port_of(port) {
+    Ok(443) | Error(NoPort) -> host
+    Ok(_) if host == unreadable -> host
+    Ok(_) -> host <> ":" <> port
   }
 }
 

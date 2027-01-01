@@ -174,7 +174,7 @@ pub fn resume(
   use <- bool.guard(
     card.assignee != Some("agent")
       || card.assignment_no != 0
-      || card.review_required
+      || card.agent_review
       || card.parents != []
       || card.created_text_digest != None
       || card.body == ""
@@ -187,12 +187,9 @@ pub fn resume(
   // A board pass may already have released the card. An expired lease is
   // closed by claim itself, including one that expires while we hold the lock.
   use _ <- result.try(case current.status {
-    domain.Done if kind == CompletedAttempt -> {
-      use reopened <- result.try(
-        checked(sql.reopen_done(tx, board, task, session, turn, starter)),
-      )
-      bool.guard(reopened.count != 1, Error(tasks.StaleClaim), fn() { Ok(Nil) })
-    }
+    domain.Done | domain.Review if kind == CompletedAttempt ->
+      reopen(tx, previous)
+    domain.Blocked if kind == StoppedAttempt -> reopen(tx, previous)
     domain.Ready if kind == StoppedAttempt -> Ok(Nil)
     domain.Running if kind == StoppedAttempt ->
       tasks.release(store, board, task, current.claim_no)
@@ -223,15 +220,8 @@ pub fn resume(
   use _ <- result.try(case kind {
     StoppedAttempt -> Ok(Nil)
     CompletedAttempt -> {
-      use kept <- result.try(
-        checked(sql.keep_resume_model(
-          tx,
-          task,
-          current.claim_no,
-          lease.claim_no,
-        )),
-      )
-      bool.guard(kept.count != 1, Error(tasks.StaleClaim), fn() { Ok(Nil) })
+      let claimed = lease.claim_no
+      one(sql.keep_resume_model(tx, task, current.claim_no, claimed))
     }
   })
   let attempt = domain.Attempt(board, task, lease.claim_no)
@@ -255,6 +245,19 @@ pub fn resume(
   option.to_result(moved, tasks.StaleClaim)
 }
 
+fn reopen(tx: pog.Connection, run: Run) -> Result(Nil, tasks.Refusal) {
+  let Run(board, task, _, session, turn, starter) = run
+  one(sql.reopen(tx, board, task, session, turn, starter))
+}
+
+/// The card moved meanwhile unless this changed exactly one row.
+fn one(
+  outcome: Result(pog.Returned(a), pog.QueryError),
+) -> Result(Nil, tasks.Refusal) {
+  use changed <- result.try(checked(outcome))
+  bool.guard(changed.count != 1, Error(tasks.StaleClaim), fn() { Ok(Nil) })
+}
+
 fn move(
   tx: pog.Connection,
   origin: Run,
@@ -264,19 +267,16 @@ fn move(
   read: Option(List(String)),
 ) -> Result(Option(Run), tasks.Refusal) {
   use <- bool.guard(previous == claim && turn == Some(origin.turn_id), Ok(None))
-  use moved <- result.try(
-    checked(sql.move_run(
-      tx,
-      origin.task,
-      previous,
-      claim,
-      origin.turn_id,
-      read == None,
-      option.unwrap(read, []),
-    )),
-  )
-  use <- bool.guard(moved.count != 1, Error(tasks.StaleClaim))
-  Ok(Some(Run(..origin, claim_no: claim)))
+  one(sql.move_run(
+    tx,
+    origin.task,
+    previous,
+    claim,
+    origin.turn_id,
+    read == None,
+    option.unwrap(read, []),
+  ))
+  |> result.replace(Some(Run(..origin, claim_no: claim)))
 }
 
 /// A personal turn can work on several cards. The turn claim itself is checked

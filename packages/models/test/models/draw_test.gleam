@@ -82,6 +82,21 @@ pub fn what_is_no_image_stays_held_and_is_not_given_test() -> Nil {
   assert !list.contains(media_support.made(steps), Settled(price))
 }
 
+pub fn a_refused_image_costs_nothing_test() -> Nil {
+  let steps = process.new_subject()
+  let paying = media_support.meter(steps, Ok(Nil), Ok(Nil))
+  let refused = Error(models.Interrupted(models.Refused(401, models.NotAsked)))
+  assert draw(steps, paying, refused, "a fox")
+    == Error(model_media.Unbilled("http_401"))
+  assert media_support.made(steps)
+    == [
+      Reserved(price, 100_000),
+      Sent,
+      Described("a fox"),
+      media_support.Refunded("http_401"),
+    ]
+}
+
 pub fn an_empty_or_endless_description_costs_nothing_test() -> Nil {
   let steps = process.new_subject()
   let paying = media_support.meter(steps, Ok(Nil), Ok(Nil))

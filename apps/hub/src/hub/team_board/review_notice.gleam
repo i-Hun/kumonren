@@ -9,7 +9,7 @@ import task_assignments.{type Attempted, type Review, Review}
 import tasks
 
 pub fn of(reason: String) -> Option(tasks.SystemNotice) {
-  option.map(code(reason), tasks.ReviewNotice)
+  option.map(code(reason), tasks.HubNotice)
 }
 
 fn code(reason: String) -> Option(String) {

@@ -1,6 +1,7 @@
 //// Conversation lists, titles, removal, and what their person has seen.
 //// The caller knows whose the sessions are: this checks no right.
 
+import gleam/dict.{type Dict}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -36,6 +37,19 @@ pub const title_text = conversation_title.text
 
 /// Returns `False` if there is no such session. Joins the caller's transaction.
 pub const rename = conversation_list.rename
+
+/// Calls a conversation by the first line of a text. Joins the caller's
+/// transaction.
+pub fn name_by(
+  transaction: pog.Connection,
+  session_id: String,
+  text: String,
+) -> Result(Nil, storage.Failure) {
+  case title(conversation_title.of_message(text)) {
+    None -> Ok(Nil)
+    Some(title) -> rename(transaction, session_id, title) |> result.replace(Nil)
+  }
+}
 
 /// Only hides: text stays and running turns go on. A new message brings the
 /// conversation back. Returns `False` if there is no such session.
@@ -82,6 +96,16 @@ pub fn read(
       seen_mark: session.seen_mark,
     )
   })
+}
+
+/// What each of these turns is now, in one query without their texts. A turn
+/// that does not exist is not in the answer.
+pub fn phases(
+  database: pog.Connection,
+  turn_ids: List(String),
+) -> Result(Dict(String, Phase), storage.Failure) {
+  use found <- result.map(postgres.phases(database, turn_ids))
+  dict.from_list(found) |> dict.map_values(fn(_, found) { phase(found) })
 }
 
 /// The seconds that each turn has taken, until now for an open one.

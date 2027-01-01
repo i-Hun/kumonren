@@ -82,6 +82,7 @@ fn run(
       },
       mark_sent: fn(_, _) { Ok(Nil) },
       settle: fn(_, _) { Ok(Nil) },
+      refund: fn(_, _) { Nil },
       sent_age_ms: fn(_) { Ok(0) },
     )
   let answers =

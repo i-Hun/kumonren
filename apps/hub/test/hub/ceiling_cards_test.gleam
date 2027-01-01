@@ -1,7 +1,6 @@
 //// How the cards end that a limited card led to: a person accepts them, as
 //// their calls wait for one.
 
-import audit
 import autonomy_ceiling
 import delegation
 import gleam/erlang/process
@@ -18,8 +17,6 @@ import hub/stuck_support.{type Owner, Owner} as board
 import hub/support.{type Turn}
 import hub/team_board/personal
 import hub/team_board/settle
-import hub/team_board/shared
-import hub/team_board/start
 import hub/team_board/stuck_state
 import hub/team_board_support.{World} as team
 import person_autonomy.{type Level, ReversibleOnly, Unlimited, Yolo}
@@ -175,9 +172,10 @@ pub fn a_part_that_runs_again_keeps_the_limit_of_its_lead_test() -> Nil {
   let assert Ok(_) = sessions.stop_turn(context.turns, session, first.id)
   let assert Ok(_) = sessions.confirm_stop(context.turns, first.id, 1)
   settle.pass(context)
-  let found = board.card(owner, part)
-  let mine = shared.personal(context, owner.id, audit.Person(owner.id))
-  let assert Ok(_) = start.run(mine, owner.id, found, found.claim_no)
+  let id = "person/" <> owner.id
+  let assert Ok(_) =
+    tasks.unblock(context.tasks, board_id: id, task_id: part, claim_no: 1)
+  personal.dispatch(context)
   let #(again, _) = turns.take(context, title)
   assert send_support.send(context, again, "c1", send_support.arguments)
     == send_support.waiting

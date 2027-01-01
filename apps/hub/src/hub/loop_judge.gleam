@@ -84,6 +84,7 @@ fn model_refused(refusal: sessions.Refusal) -> Judgement {
     | sessions.OtherAgent
     | sessions.ModelUnavailable
     | sessions.AgentQuarantined
+    | sessions.SharedConversation
     | sessions.TurnIdReused
     | sessions.UnknownMessage
     | sessions.UnknownTurn
@@ -181,8 +182,10 @@ fn pending_send(context: Context, request_id: String) -> Judgement {
           list.find(reservations, fn(one) { one.request_id == id })
         })
       case latest {
-        Ok(reservation) if reservation.state == "sent" ->
-          sent_send(context, reservation.request_id)
+        // A sender that got its money back may pause before the next send.
+        Ok(reservation)
+          if reservation.state == "sent" || reservation.state == "released"
+        -> sent_send(context, reservation.request_id)
         // Reserved for a repeat that is about to go out.
         Ok(reservation) if reservation.state == "reserved" -> Pending
         Ok(reservation) -> finished_send(context, reservation.request_id)

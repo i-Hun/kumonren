@@ -19,7 +19,11 @@ import hub/split_task_test
 import hub/steering_postgres_test as inbox
 import hub/support.{type Turn}
 import hub/team_board_support as board
+import people
 import sessions
+import task_assignments
+import task_priority
+import tasks
 
 fn background(parts: List(delegation.Work)) -> String {
   string.replace(
@@ -432,4 +436,75 @@ pub fn a_quarantine_after_a_result_was_read_does_not_hold_back_the_others_test()
     delegation.find(world.database, lead.turn.id, "work")
   assert stored.closed
   split.finish(context, lead.turn, "Both")
+}
+
+/// Its agent was withdrawn, or its model removed, before its first message. The
+/// lead does not wait for that part, and the other one starts. The card may be
+/// claimed already, by a hub that went before it sent the message.
+pub fn a_part_that_can_never_start_is_a_failed_result_test() -> Nil {
+  use world <- board.with_world
+  let agent = "company/" <> support.fresh("gone")
+  use #(agent, model, claimed, code) <- list.each([
+    #(agent, None, False, "agent_gone"),
+    #(agent, Some(support.model), True, "agent_gone"),
+    #("", Some("retired"), False, "model_unavailable"),
+  ])
+  let lead = split.lead(world)
+  let call = support.fresh("call")
+  let gone = split.part(support.fresh("Gone"), agent)
+  let good = split.part(support.fresh("Good"), "")
+  split_task_test.store(world, lead, [gone, good], 3600, True, call)
+  let id = delegation.task_id(lead.turn.id, call, 0)
+  case model {
+    None -> Nil
+    Some(_) -> {
+      let assert Ok(_) =
+        tasks.create_card(
+          world.context.tasks,
+          board_id: "team/" <> world.team,
+          task_id: id,
+          title: gone.title,
+          body: gone.instructions,
+          acceptance: task_assignments.no_review,
+          parents: [],
+          assignee: Some("agent"),
+          model:,
+          chat_model: None,
+          priority: task_priority.normal,
+        )
+      Nil
+    }
+  }
+  case claimed {
+    False -> Nil
+    True -> {
+      let assert Ok(_) =
+        tasks.claim(
+          world.context.tasks,
+          board_id: "team/" <> world.team,
+          task_id: id,
+          worker_id: "agent/" <> people.local_user.id,
+          claim_key: support.fresh("claim"),
+          ttl_seconds: 60,
+          assignee: Some("agent"),
+        )
+      Nil
+    }
+  }
+  split_parts.pass(world.context)
+  split_parts.pass(world.context)
+  let card = board.read(world, id)
+  assert board.text(card, ["task", "status"]) == "blocked"
+  assert board.text(card, ["task", "block", "code"]) == code
+  let notes = received(world.context, lead.turn)
+  assert list.any(notes, fn(note) {
+    string.contains(note, id)
+    && string.contains(note, "stopped without a result")
+  })
+  let #(worker, _) = split.take(world.context, good.title)
+  split.finish(world.context, worker, "Good result")
+  split_parts.pass(world.context)
+  let assert Ok(Some(stored)) =
+    delegation.find(world.database, lead.turn.id, call)
+  assert stored.closed
 }

@@ -2,7 +2,11 @@ import { defineStore } from 'pinia'
 import type { Person, SignInWay } from '~/types/chat'
 import { outcome, problemText, type Failure, type Outcome } from '~/utils/outcome'
 import { browserLanguage, setInterfaceLocale, t, type Language } from '~/utils/i18n'
-import { rememberPackChoice, useLanguagePack } from '~/composables/useLanguagePack'
+import {
+  forgetPackChoice,
+  rememberPackChoice,
+  useLanguagePack,
+} from '~/composables/useLanguagePack'
 import { useChatStore } from '~/stores/chat'
 import { useConversationsStore } from '~/stores/conversations'
 
@@ -126,14 +130,14 @@ export const useSessionStore = defineStore('session', () => {
     const scope = owner.value
     if (scope === null || savingLanguage.value) return
     if (pack.value?.locale === choice) {
-      rememberPackChoice(pack.value, scope, true)
+      rememberPackChoice(pack.value, scope)
       languageFailure.value = undefined
       return
     }
     if (choice !== 'en' && choice !== 'ru') return
     if (status.value === 'out') {
       // A signed-out visitor cannot change the next person's profile.
-      if (pack.value) rememberPackChoice(pack.value, scope, false)
+      forgetPackChoice(pack.value, scope)
       applyLanguagePreference(choice)
       return
     }
@@ -150,7 +154,7 @@ export const useSessionStore = defineStore('session', () => {
     if (requestEpoch !== ownerEpoch) return
     savingLanguage.value = false
     if (answer.ok) {
-      if (pack.value) rememberPackChoice(pack.value, scope, false)
+      forgetPackChoice(pack.value, scope)
       applyLanguagePreference(choice)
     } else if (answer.status === 401) await expired()
     else if (answer.code === 'invalid_form_key') await load()

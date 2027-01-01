@@ -11,12 +11,13 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/access
-import hub/context.{type Context}
+import hub/context.{type Context, type Mattermost}
 import hub/mattermost/home
 import hub/mattermost/log
 import hub/message_intake
 import hub/thread_admission
 import mattermost
+import mattermost_notice
 import pog
 import rights
 import sessions
@@ -31,7 +32,7 @@ pub const ask_for_silence =
   "\n\nIf there is nothing to report, answer with exactly: " <> nothing
 
 /// How long a result that the chat does not take is sent again.
-pub const gives_up_after_seconds = 21_600
+const gives_up_after_seconds = 21_600
 
 const prefix = "run-"
 
@@ -339,14 +340,26 @@ pub fn record(
   |> log.failed("the delivery of a run")
 }
 
-/// A send that did not work. `True` when it has not worked for so long that it
-/// is given up.
-pub fn not_sent(context: Context, run: Run) -> Bool {
-  let seconds =
-    triggers.failing(context.database, run.trigger_id, run.slot, "not_sent")
-    |> log.failed("the delivery of a run")
-  case seconds {
-    Ok(seconds) -> seconds > gives_up_after_seconds
-    Error(_) -> False
+/// Whether what did not go is given up: the chat will never take it, or has not
+/// for too long. A send that waits for something else is not.
+pub fn given_up(
+  context: Context,
+  bot: Mattermost,
+  message: mattermost.Message,
+  run: Option(Run),
+  postponed: log.Postponed,
+) -> Result(Bool, log.Postponed) {
+  case postponed {
+    log.NotTaken(for_good: True, ..) -> Ok(True)
+    log.NotTaken(card:, for_good: False) -> {
+      use Nil <- result.try(case run {
+        Some(run) -> record(context, run, triggers.Pending("not_sent"))
+        None -> Ok(Nil)
+      })
+      mattermost_notice.not_taken(bot.store, message.post_id, card)
+      |> log.failed("a result")
+      |> result.map(fn(seconds) { seconds > gives_up_after_seconds })
+    }
+    log.Waiting | log.Elsewhere | log.NoAnswer | log.StepFailed(..) -> Ok(False)
   }
 }

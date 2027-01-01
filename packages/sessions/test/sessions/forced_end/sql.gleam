@@ -53,6 +53,27 @@ where turn_id = $1 and claim_key is not null;
   |> pog.execute(db)
 }
 
+/// As if the connector had asked last two minutes earlier.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn age_machine(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- As if the connector had asked last two minutes earlier.
+update sessions.machine set seen_at = seen_at - interval '2 minutes'
+where machine_id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// As if the operation had been admitted an hour ago.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
@@ -181,6 +202,37 @@ where turn_id = $1 and claim_key is not null;
 "
   |> pog.query
   |> pog.parameter(pog.text(turn_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// As if so many seconds had passed since the turn ended and its mailboxes were
+/// last taken.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn pass_time(
+  db: pog.Connection,
+  turn_id: String,
+  arg_2: Float,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- As if so many seconds had passed since the turn ended and its mailboxes were
+-- last taken.
+with ended as (
+  update sessions.turn
+  set finished_at = finished_at - make_interval(secs => $2)
+  where turn_id = $1
+)
+update sessions.script_mailbox
+set next_attempt_at = next_attempt_at - make_interval(secs => $2)
+where turn_id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.parameter(pog.float(arg_2))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

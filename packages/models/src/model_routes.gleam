@@ -154,7 +154,7 @@ fn last(
 }
 
 /// A repeat of a refused send finds its mark and goes on to the next id, as for
-/// a reservation returned before its send. Its money stays counted.
+/// a reservation whose money was returned.
 pub fn passing_refused(meter: ports.Meter, db: pog.Connection) -> ports.Meter {
   ports.Meter(..meter, mark_sent: fn(id, in_time) {
     case postgres.is_refused(db, id) {
@@ -173,8 +173,6 @@ pub fn route_id(request_id: String, position: Int) -> String {
   }
 }
 
-/// Whether a send of the route may have made an answer: it was reserved and
-/// not refused. Such a route owns the request and is never passed over.
 /// The places of a chain that a model can hold under one request id.
 pub const slots = [0, ..series.numbers]
 
@@ -183,6 +181,9 @@ pub fn send_ids(request_id: String, slot: Int) -> List(String) {
   list.map(series.numbers, series.attempt_id(route_id(request_id, slot), _))
 }
 
+/// Whether a send of the route may have made an answer: it was reserved, not
+/// refused, and its money did not return. Such a route owns the request and is
+/// never passed over.
 pub fn claimed(
   db: pog.Connection,
   route_id: String,
@@ -196,10 +197,11 @@ fn claimed_from(
   number: Int,
 ) -> Result(Bool, storage.Failure) {
   let id = series.attempt_id(route_id, number)
-  use found <- result.try(usage.has_reservation(db, id))
-  use <- bool.guard(!found, Ok(False))
+  use found <- result.try(usage.series_reservations(db, [id]))
+  use <- bool.guard(found == [], Ok(False))
   use refused <- result.try(postgres.is_refused(db, id))
-  case refused {
+  let returned = list.any(found, fn(sent) { sent.state == "released" })
+  case refused || returned {
     True -> claimed_from(db, route_id, number + 1)
     False -> Ok(True)
   }

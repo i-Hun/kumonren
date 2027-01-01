@@ -198,6 +198,10 @@ fn await(context: Context, call: Call, id: String, name: String) -> Response {
     Error(refusal) -> unread(refusal, "video")
     Ok(#(_, Some(file))) -> send_reply.done(done(file, "video"))
     Ok(#(_, None)) -> {
+      use <- bool.lazy_guard(is_returned(context, id), fn() {
+        let refusal = model_media.NotPaid("already_released")
+        refused(refusal, "video", call.tool)
+      })
       let meter = context.meter(call.grant, context.answer_route)
       case meter.sent_age_ms(id) {
         Error(_) -> reply.problem("try_again", 503)
@@ -218,6 +222,15 @@ fn await(context: Context, call: Call, id: String, name: String) -> Response {
         }
       }
     }
+  }
+}
+
+/// Whether the server refused the request and its money is back. Then no video
+/// will come. A failure to look leaves it open.
+fn is_returned(context: Context, id: String) -> Bool {
+  case usage.series_reservations(context.database, [id]) {
+    Ok(found) -> list.any(found, fn(sent) { sent.state == "released" })
+    Error(_) -> False
   }
 }
 

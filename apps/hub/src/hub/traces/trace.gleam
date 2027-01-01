@@ -178,7 +178,10 @@ fn model_calls(
 ) -> Result(List(ModelCall), Problem) {
   use ends <- result.try(
     list.filter(money, fn(item) {
-      item.event.kind == "usage.settled" || item.event.kind == "usage.released"
+      list.contains(
+        ["usage.settled", "usage.released", "usage.refused"],
+        item.event.kind,
+      )
     })
     |> list.try_map(fn(item) {
       use id <- result.try(fact(item.event, "request_id", steps.code))
@@ -213,7 +216,7 @@ fn model_calls(
 
 fn price(event: audit.Event) -> Result(ModelOutcome, Problem) {
   case event.kind {
-    "usage.released" -> Ok(Released)
+    "usage.released" | "usage.refused" -> Ok(Released)
     _ -> {
       use model <- result.try(fact(event, "model_actual", steps.code))
       use input_tokens <- result.try(fact(event, "input_tokens", number))

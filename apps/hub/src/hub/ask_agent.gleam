@@ -321,6 +321,11 @@ fn refused(
 ) -> Response {
   case refusal {
     models.OutcomeUnknown(..) | models.AlreadyRequested -> send_reply.unknown()
+    models.AlreadyReleased ->
+      send_reply.done(
+        "no answer: this call was tried before, cost nothing and brought no "
+        <> "answer. Make a new call to ask again",
+      )
     models.ContextRefused ->
       send_reply.done("no answer: question exceeds the model context")
     models.BudgetExhausted
@@ -337,7 +342,6 @@ fn refused(
     | models.UnknownImage as refusal
     | models.ImagesUnavailable(_) as refusal
     | models.RequestIdReused as refusal
-    | models.AlreadyReleased as refusal
     | models.MeterUnavailable as refusal
     | models.MeterRefused(_) as refusal
     | models.AnswersUnavailable(_) as refusal ->

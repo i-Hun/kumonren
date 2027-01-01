@@ -122,6 +122,7 @@ fn sessions_down(reason: sessions.Refusal) -> storage.Failure {
     | sessions.OtherAgent
     | sessions.ModelUnavailable
     | sessions.AgentQuarantined
+    | sessions.SharedConversation
     | sessions.TurnIdReused
     | sessions.UnknownMessage
     | sessions.UnknownTurn

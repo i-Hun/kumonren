@@ -8,6 +8,7 @@ import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
+import hub/card_model
 import hub/context.{type Context}
 import hub/purpose
 import hub/split_guard
@@ -22,11 +23,14 @@ import skill_hub
 import storage
 import task_assignments
 import task_models
+import task_personal
 import task_priority
 import tasks
 
 pub type Failure {
   Unread
+  /// The agent of the part is not there for the lead any more.
+  AgentGone
   BoardProblem(shared.Problem)
   AgentTaken
   AgentProblem(registry.Refusal)
@@ -88,15 +92,19 @@ pub fn begin(
   count: Int,
 ) -> Result(Nil, Failure) {
   use _ <- result.try(
-    split_rights.resume(context, split, part) |> result.replace_error(Unread),
+    split_rights.resume(context, split, part)
+    |> result.map_error(fn(stop) {
+      case stop {
+        split_rights.Refused(_) -> AgentGone
+        split_rights.Unknown -> Unread
+      }
+    }),
   )
   let board = board(context, split.person, split.team)
   use task <- result.try(
     task(board, split, part, count) |> result.map_error(BoardProblem),
   )
-  let unstarted = task.claim_no == 0 && task.status != tasks.Cancelled
-  let unsent = task.claim_no == 1 && task.status == tasks.Running
-  use <- bool.guard(!unstarted && !unsent, Ok(Nil))
+  use <- bool.guard(!unopened(task), Ok(Nil))
   use _ <- result.try(choose_agent(context, split, part))
   let started = start.run(board, split.person, task, 0)
   // Keep a blocked executor from preventing its siblings from starting.
@@ -105,6 +113,69 @@ pub fn begin(
     Ok(Nil),
   )
   started |> result.replace(Nil) |> result.map_error(BoardProblem)
+}
+
+/// `begin` for the board pass. The lead of a background call is not told why a
+/// part did not start: one that never can is blocked, and so has ended.
+pub fn recover(
+  context: Context,
+  split: Split,
+  part: Part,
+  count: Int,
+) -> Result(Nil, Failure) {
+  let begun = begin(context, split, part, count)
+  let gone = begun == Error(AgentGone)
+  let model_gone =
+    begun == Error(BoardProblem(shared.Turn(sessions.ModelUnavailable)))
+  use <- bool.guard(!split.background || { !gone && !model_gone }, begun)
+  let board = board(context, split.person, split.team)
+  let id = part.task_id
+  let blocked = {
+    use task <- result.try(task(board, split, part, count))
+    use <- bool.guard(!unopened(task), Ok(Nil))
+    use _ <- result.try(
+      case task.claim_no {
+        0 ->
+          tasks.claim(
+            board.store,
+            board_id: shared.id(board),
+            task_id: id,
+            worker_id: shared.agent <> "/" <> split.person,
+            claim_key: "never-" <> id,
+            ttl_seconds: shared.lease_seconds,
+            assignee: Some(shared.agent),
+          )
+          |> result.replace(Nil)
+        _ -> Ok(Nil)
+      }
+      |> shared.refusable,
+    )
+    let #(note, notice) = case gone {
+      True -> card_model.agent_gone()
+      False -> #(
+        card_model.note(task.model),
+        Some(card_model.notice(task.model)),
+      )
+    }
+    // Refused if another hub has sent the message meanwhile.
+    task_personal.failed(
+      context.database,
+      shared.id(board),
+      id,
+      1,
+      task_personal.CannotStart,
+      note,
+      notice,
+    )
+    |> shared.refusable
+  }
+  result.map_error(blocked, BoardProblem)
+}
+
+/// Neither started nor settled. The claim may be there without its message.
+fn unopened(task: tasks.Task) -> Bool {
+  { task.claim_no == 0 && task.status != tasks.Cancelled }
+  || { task.claim_no == 1 && task.status == tasks.Running }
 }
 
 /// Where the cards of a split of this person and team are.

@@ -1787,6 +1787,8 @@ export interface paths {
                                 id: string;
                                 /** @description What the person called it. Empty if nothing. */
                                 name: string;
+                                /** @description When its connector asked for work last, to the minute. null: never. */
+                                seen_at: string | null;
                             }[];
                         };
                     };
@@ -1905,7 +1907,60 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** The own machine selected for a private conversation with the personal agent. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Name of the conversation. */
+                    name: components["parameters"]["Name"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The selection. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description Registration id. Empty if none is selected. */
+                            id: string;
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description No such private conversation with the personal agent of this person. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_session";
+                        };
+                    };
+                };
+                /** @description Invalid conversation name. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_session_id";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
         /** Select an own machine for an existing private conversation with the personal agent. The settings of the person and the policy of the machine decide whether a command waits for approval. */
         put: {
             parameters: {
@@ -1985,7 +2040,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Poll for a command over verified HTTPS. A proposal expires after 30 seconds and can be delivered only once. Stop on any error; do not retry or follow redirects. */
+        /** Poll for a command over verified HTTPS: every second for a minute after a command, otherwise every five seconds. A proposal expires after 30 seconds and can be delivered only once. Stop on any error; do not retry or follow redirects. */
         post: {
             parameters: {
                 query?: never;
@@ -2044,7 +2099,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Answer once within 120 seconds of delivery. After 409 poll again; stop on any other error. Never retry the command or the report. */
+        /** Answer once within 120 seconds of delivery. The hub keeps one answer, so repeat the report while there is no reply or a 5xx. After 409 poll again; stop on any other error. Never repeat the command. */
         post: {
             parameters: {
                 query?: never;
@@ -3676,7 +3731,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description idempotency_key_reused, turn_refused, other_agent, agent_quarantined, limit_reached, model_not_selected, model_unavailable */
+                /** @description idempotency_key_reused, turn_refused, other_agent, agent_quarantined, limit_reached, model_not_selected, model_unavailable, not_allowed */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -3684,7 +3739,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "idempotency_key_reused" | "turn_refused" | "other_agent" | "agent_quarantined" | "limit_reached" | "model_not_selected" | "model_unavailable";
+                            error: "idempotency_key_reused" | "turn_refused" | "other_agent" | "agent_quarantined" | "limit_reached" | "model_not_selected" | "model_unavailable" | "not_allowed";
                         };
                     };
                 };
@@ -3741,6 +3796,8 @@ export interface paths {
                     content: {
                         "application/json": {
                             session_id: string;
+                            /** @description The chat channel whose shared thread this conversation belongs to. Everybody there reads the answers, so messages come only from that thread: a message, a retry, a file or a change of settings is refused (409 not_allowed). Null for any other conversation. */
+                            channel: string | null;
                             /** @description The agent that people chose, as scope/name. */
                             agent: string | null;
                             /** @description The current model, even if no longer offered. Null before the first message or if the model is unknown. If unavailable, history stays readable but new messages are refused (409 model_unavailable) until you choose an offered model in settings. */
@@ -4108,7 +4165,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description no_sandbox, no_room_for_files, limit_reached */
+                /** @description no_sandbox, no_room_for_files, limit_reached, not_allowed */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -4116,7 +4173,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "no_sandbox" | "no_room_for_files" | "limit_reached";
+                            error: "no_sandbox" | "no_room_for_files" | "limit_reached" | "not_allowed";
                         };
                     };
                 };
@@ -4316,7 +4373,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description message_taken */
+                /** @description message_taken, not_allowed */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -4324,7 +4381,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "message_taken";
+                            error: "message_taken" | "not_allowed";
                         };
                     };
                 };
@@ -4396,7 +4453,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description message_taken, queue_changed */
+                /** @description message_taken, queue_changed, not_allowed */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -4404,7 +4461,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "message_taken" | "queue_changed";
+                            error: "message_taken" | "queue_changed" | "not_allowed";
                         };
                     };
                 };
@@ -4482,7 +4539,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description turn_running, model_unavailable, other_agent */
+                /** @description turn_running, model_unavailable, other_agent, not_allowed */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -4490,7 +4547,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "turn_running" | "model_unavailable" | "other_agent";
+                            error: "turn_running" | "model_unavailable" | "other_agent" | "not_allowed";
                         };
                     };
                 };
@@ -4625,7 +4682,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description nothing_to_undo, turn_running */
+                /** @description nothing_to_undo, turn_running, not_allowed */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -4633,7 +4690,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "nothing_to_undo" | "turn_running";
+                            error: "nothing_to_undo" | "turn_running" | "not_allowed";
                         };
                     };
                 };
@@ -4712,7 +4769,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description nothing_to_undo, turn_running, idempotency_key_reused, turn_refused, no_sandbox, other_agent, agent_quarantined, limit_reached, model_not_selected, model_unavailable */
+                /** @description nothing_to_undo, turn_running, idempotency_key_reused, turn_refused, no_sandbox, other_agent, agent_quarantined, limit_reached, model_not_selected, model_unavailable, not_allowed */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -4720,7 +4777,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "nothing_to_undo" | "turn_running" | "idempotency_key_reused" | "turn_refused" | "no_sandbox" | "other_agent" | "agent_quarantined" | "limit_reached" | "model_not_selected" | "model_unavailable";
+                            error: "nothing_to_undo" | "turn_running" | "idempotency_key_reused" | "turn_refused" | "no_sandbox" | "other_agent" | "agent_quarantined" | "limit_reached" | "model_not_selected" | "model_unavailable" | "not_allowed";
                         };
                     };
                 };
@@ -5053,7 +5110,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description nothing_to_compact, turn_running */
+                /** @description nothing_to_compact, turn_running, not_allowed */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -5061,7 +5118,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "nothing_to_compact" | "turn_running";
+                            error: "nothing_to_compact" | "turn_running" | "not_allowed";
                         };
                     };
                 };
@@ -5535,6 +5592,8 @@ export interface paths {
                     content: {
                         "application/json": {
                             session_id: string;
+                            /** @description The chat channel whose shared thread this conversation belongs to. Everybody there reads the answers, so messages come only from that thread: a message, a retry, a file or a change of settings is refused (409 not_allowed). Null for any other conversation. */
+                            channel: string | null;
                             /** @description The agent that people chose, as scope/name. */
                             agent: string | null;
                             /** @description The current model, even if no longer offered. Null before the first message or if the model is unknown. If unavailable, history stays readable but new messages are refused (409 model_unavailable) until you choose an offered model in settings. */
@@ -20453,6 +20512,8 @@ export interface components {
             team: string | null;
             /** @description What the person called it, else the beginning of the first message. */
             title: string;
+            /** @description The chat channel whose shared thread it belongs to, else null. It takes messages only from that thread. */
+            channel: string | null;
             /** @description RFC 3339, UTC. */
             last_message_at: string;
             /** @description scope/name of the chosen agent, null for the agent that everybody has. */
@@ -20653,7 +20714,7 @@ export interface components {
             kind: "model_call";
             model: string;
             /** @enum {string} */
-            outcome: "answered" | "not_yet" | "unknown" | "not_sent";
+            outcome: "answered" | "not_yet" | "unknown" | "not_sent" | "refused";
             /** @description Whether it was asked in place of the model of the turn: the spare, or another model of a chain. */
             spare: boolean;
         } | {
@@ -20770,7 +20831,7 @@ export interface components {
                  * @description Which of its own notices the hub wrote as the note. Null for written words.
                  * @enum {string|null}
                  */
-                code: "model_not_selected" | "model_unavailable" | "model_no_answer" | "agent_needs_input" | "run_stopped" | "conversation_used" | "conversation_not_opened" | "conversation_deleted" | "failed_after_actions" | "restored" | "agent_quarantined" | "card_files_not_copied" | "review_deadline" | "review_budget" | "review_unauthorized" | "review_attempt_limit" | "review_repeated_failure" | "review_missing_agent_submission" | "review_missing_submission" | "review_agent_quarantined" | "review_conversation_owned" | "review_missing_reviewer" | "review_invalid_evidence" | "review_missing_answer" | "review_missing_reviewer_turn" | "review_missing_verification" | "review_missing_evidence" | "review_missing_worker_turn" | "review_conversation_used" | "review_model_unavailable" | "review_stopped" | "review_reviewer_failed" | "review_reviewer_unavailable" | "review_stale_pin" | "review_stale_revision" | "review_too_long" | "review_self" | "review_model_not_selected" | null;
+                code: "model_not_selected" | "model_unavailable" | "model_no_answer" | "agent_needs_input" | "run_stopped" | "conversation_used" | "conversation_not_opened" | "conversation_deleted" | "failed_after_actions" | "restored" | "agent_quarantined" | "part_stopped" | "agent_gone" | "card_files_not_copied" | "review_deadline" | "review_budget" | "review_unauthorized" | "review_attempt_limit" | "review_repeated_failure" | "review_missing_agent_submission" | "review_missing_submission" | "review_agent_quarantined" | "review_conversation_owned" | "review_missing_reviewer" | "review_invalid_evidence" | "review_missing_answer" | "review_missing_reviewer_turn" | "review_missing_verification" | "review_missing_evidence" | "review_missing_worker_turn" | "review_conversation_used" | "review_model_unavailable" | "review_stopped" | "review_reviewer_failed" | "review_reviewer_unavailable" | "review_stale_pin" | "review_stale_revision" | "review_too_long" | "review_self" | "review_model_not_selected" | null;
             } | null;
             comment_count: number;
             /** @description The effective model. An attempt keeps the model it started with. */
@@ -20811,7 +20872,7 @@ export interface components {
                  * @description Which of its own notices the hub wrote as the note. Null for written words.
                  * @enum {string|null}
                  */
-                code: "model_not_selected" | "model_unavailable" | "model_no_answer" | "agent_needs_input" | "run_stopped" | "conversation_used" | "conversation_not_opened" | "conversation_deleted" | "failed_after_actions" | "restored" | "agent_quarantined" | "card_files_not_copied" | "review_deadline" | "review_budget" | "review_unauthorized" | "review_attempt_limit" | "review_repeated_failure" | "review_missing_agent_submission" | "review_missing_submission" | "review_agent_quarantined" | "review_conversation_owned" | "review_missing_reviewer" | "review_invalid_evidence" | "review_missing_answer" | "review_missing_reviewer_turn" | "review_missing_verification" | "review_missing_evidence" | "review_missing_worker_turn" | "review_conversation_used" | "review_model_unavailable" | "review_stopped" | "review_reviewer_failed" | "review_reviewer_unavailable" | "review_stale_pin" | "review_stale_revision" | "review_too_long" | "review_self" | "review_model_not_selected" | null;
+                code: "model_not_selected" | "model_unavailable" | "model_no_answer" | "agent_needs_input" | "run_stopped" | "conversation_used" | "conversation_not_opened" | "conversation_deleted" | "failed_after_actions" | "restored" | "agent_quarantined" | "part_stopped" | "agent_gone" | "card_files_not_copied" | "review_deadline" | "review_budget" | "review_unauthorized" | "review_attempt_limit" | "review_repeated_failure" | "review_missing_agent_submission" | "review_missing_submission" | "review_agent_quarantined" | "review_conversation_owned" | "review_missing_reviewer" | "review_invalid_evidence" | "review_missing_answer" | "review_missing_reviewer_turn" | "review_missing_verification" | "review_missing_evidence" | "review_missing_worker_turn" | "review_conversation_used" | "review_model_unavailable" | "review_stopped" | "review_reviewer_failed" | "review_reviewer_unavailable" | "review_stale_pin" | "review_stale_revision" | "review_too_long" | "review_self" | "review_model_not_selected" | null;
             } | null;
             body: string;
             comment_count: number;
@@ -20916,7 +20977,7 @@ export interface components {
              * @description Which of its own notices the hub wrote as the note. Null for written words.
              * @enum {string|null}
              */
-            note_code: "model_not_selected" | "model_unavailable" | "model_no_answer" | "agent_needs_input" | "run_stopped" | "conversation_used" | "conversation_not_opened" | "conversation_deleted" | "failed_after_actions" | "restored" | "agent_quarantined" | "card_files_not_copied" | "review_deadline" | "review_budget" | "review_unauthorized" | "review_attempt_limit" | "review_repeated_failure" | "review_missing_agent_submission" | "review_missing_submission" | "review_agent_quarantined" | "review_conversation_owned" | "review_missing_reviewer" | "review_invalid_evidence" | "review_missing_answer" | "review_missing_reviewer_turn" | "review_missing_verification" | "review_missing_evidence" | "review_missing_worker_turn" | "review_conversation_used" | "review_model_unavailable" | "review_stopped" | "review_reviewer_failed" | "review_reviewer_unavailable" | "review_stale_pin" | "review_stale_revision" | "review_too_long" | "review_self" | "review_model_not_selected" | null;
+            note_code: "model_not_selected" | "model_unavailable" | "model_no_answer" | "agent_needs_input" | "run_stopped" | "conversation_used" | "conversation_not_opened" | "conversation_deleted" | "failed_after_actions" | "restored" | "agent_quarantined" | "part_stopped" | "agent_gone" | "card_files_not_copied" | "review_deadline" | "review_budget" | "review_unauthorized" | "review_attempt_limit" | "review_repeated_failure" | "review_missing_agent_submission" | "review_missing_submission" | "review_agent_quarantined" | "review_conversation_owned" | "review_missing_reviewer" | "review_invalid_evidence" | "review_missing_answer" | "review_missing_reviewer_turn" | "review_missing_verification" | "review_missing_evidence" | "review_missing_worker_turn" | "review_conversation_used" | "review_model_unavailable" | "review_stopped" | "review_reviewer_failed" | "review_reviewer_unavailable" | "review_stale_pin" | "review_stale_revision" | "review_too_long" | "review_self" | "review_model_not_selected" | null;
             /** @enum {string|null} */
             answer: "accepted" | "sent_back" | "unblocked" | null;
             /** @description The model fixed at the start of this attempt, if recorded. */
@@ -21079,7 +21140,7 @@ export interface components {
                  * @description Which of its own notices the hub wrote as the note. Null for written words.
                  * @enum {string|null}
                  */
-                code: "model_not_selected" | "model_unavailable" | "model_no_answer" | "agent_needs_input" | "run_stopped" | "conversation_used" | "conversation_not_opened" | "conversation_deleted" | "failed_after_actions" | "restored" | "agent_quarantined" | "card_files_not_copied" | "review_deadline" | "review_budget" | "review_unauthorized" | "review_attempt_limit" | "review_repeated_failure" | "review_missing_agent_submission" | "review_missing_submission" | "review_agent_quarantined" | "review_conversation_owned" | "review_missing_reviewer" | "review_invalid_evidence" | "review_missing_answer" | "review_missing_reviewer_turn" | "review_missing_verification" | "review_missing_evidence" | "review_missing_worker_turn" | "review_conversation_used" | "review_model_unavailable" | "review_stopped" | "review_reviewer_failed" | "review_reviewer_unavailable" | "review_stale_pin" | "review_stale_revision" | "review_too_long" | "review_self" | "review_model_not_selected" | null;
+                code: "model_not_selected" | "model_unavailable" | "model_no_answer" | "agent_needs_input" | "run_stopped" | "conversation_used" | "conversation_not_opened" | "conversation_deleted" | "failed_after_actions" | "restored" | "agent_quarantined" | "part_stopped" | "agent_gone" | "card_files_not_copied" | "review_deadline" | "review_budget" | "review_unauthorized" | "review_attempt_limit" | "review_repeated_failure" | "review_missing_agent_submission" | "review_missing_submission" | "review_agent_quarantined" | "review_conversation_owned" | "review_missing_reviewer" | "review_invalid_evidence" | "review_missing_answer" | "review_missing_reviewer_turn" | "review_missing_verification" | "review_missing_evidence" | "review_missing_worker_turn" | "review_conversation_used" | "review_model_unavailable" | "review_stopped" | "review_reviewer_failed" | "review_reviewer_unavailable" | "review_stale_pin" | "review_stale_revision" | "review_too_long" | "review_self" | "review_model_not_selected" | null;
             } | null;
         };
         Connection: {

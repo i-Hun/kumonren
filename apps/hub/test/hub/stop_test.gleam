@@ -367,5 +367,6 @@ pub fn a_refused_request_is_not_repeated_after_stop_test() -> Nil {
   let assert #(200, _) = confirm(context, turn)
   assert support.states(context, session) == [sessions.Stopped]
   let #(_, body) = support.read(context, session)
-  assert string.contains(body, "\"settled_micro\":0,\"held_micro\":3039")
+  // The refusal cost nothing.
+  assert string.contains(body, "\"settled_micro\":0,\"held_micro\":0")
 }

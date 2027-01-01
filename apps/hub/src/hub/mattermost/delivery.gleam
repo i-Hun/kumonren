@@ -28,6 +28,7 @@ import mattermost.{type Message}
 import mattermost_rooms as rooms
 import people.{type Language}
 import rights
+import session_message
 import sessions
 import triggers
 
@@ -85,40 +86,39 @@ fn personal(
     True -> {
       let state = fn(run, turn, text) {
         let spoken = voice.was_spoken(text)
-        turn_state(context, bot, message, run, turn, spoken, still_mine)
+        let sent =
+          turn_state(context, bot, message, run, turn, spoken, still_mine)
+        use postponed <- result.try_recover(sent)
+        not_sent(context, bot, message, run, postponed)
       }
-      use entries <- result.try(
-        sessions.read_session(context.turns, session_id: message.session_id)
-        |> log.failed("a session"),
+      use entry <- result.try(
+        session_message.read(
+          context.database,
+          session_id: message.session_id,
+          sequence: message.sequence,
+        )
+        |> log.failed("a message of a session"),
       )
-      case
-        list.find(entries, fn(entry) { entry.sequence == message.sequence })
-      {
+      case entry {
         // The person took the message back before its answer was sent.
-        Ok(sessions.Entry(undone: True, ..)) ->
+        Some(sessions.Entry(undone: True, ..)) ->
           dropped(context, bot, message, run, "taken_back")
-        Ok(sessions.Entry(turn: Some(turn), text:, ..)) -> {
+        Some(sessions.Entry(turn: Some(turn), text:, ..)) -> {
           use run <- result.try(joined.heard(context, message, run))
           state(run, turn, text)
         }
-        Ok(sessions.Entry(
-          turn: None,
-          correction: Some(sessions.Read),
-          text:,
-          ..,
-        )) -> {
-          let turn = joined.turn(context, bot, message, run, entries)
-          use turn <- result.try(turn)
+        Some(sessions.Entry(correction: Some(sessions.Read), text:, ..)) -> {
+          use turn <- result.try(joined.turn(context, bot, message, run))
           case turn {
             Some(turn) -> state(run, turn, text)
             None -> dropped(context, bot, message, run, "joined_a_working_turn")
           }
         }
-        Ok(sessions.Entry(turn: None, correction: Some(sessions.Cancelled), ..)) ->
+        Some(sessions.Entry(correction: Some(sessions.Cancelled), ..)) ->
           dropped(context, bot, message, run, "message_cancelled")
-        Ok(sessions.Entry(turn: None, correction: Some(sessions.Unread), ..))
-        | Ok(sessions.Entry(turn: None, correction: None, ..)) -> Ok(Nil)
-        Error(Nil) -> log.missing("a message of a session")
+        Some(sessions.Entry(correction: Some(sessions.Unread), ..))
+        | Some(sessions.Entry(correction: None, ..)) -> Ok(Nil)
+        None -> log.missing("a message of a session")
       }
     }
   }
@@ -300,58 +300,75 @@ fn finish(
   still_mine: fn() -> Bool,
 ) -> Result(Nil, log.Postponed) {
   let text = recipient.limit(language, text)
-  case outbox.result_text(bot, message, text, still_mine) {
-    Ok(Nil) -> {
-      // The chat already took it. Do not send it again if recording fails.
-      let _ = case run {
-        Some(run) -> run_delivery.record(context, run, triggers.Delivered)
-        None -> Ok(Nil)
-      }
-      use Nil <- result.try(note_card.show(
-        context,
-        bot,
-        message,
-        turn,
-        language,
-        still_mine,
-      ))
-      use _ <- result.map(done(bot, message))
-      attachments.send(context, bot, message, turn.turn_id, language, fn() {
-        still_theirs(context, bot, message, run) == Ok(True)
-      })
-    }
-    Error(postponed) ->
-      case run {
-        Some(run) -> not_sent(context, bot, message, run, postponed)
-        None -> Error(postponed)
-      }
+  use Nil <- result.try(outbox.result_text(bot, message, text, still_mine))
+  use Nil <- result.try(note_card.show(
+    context,
+    bot,
+    message,
+    turn,
+    language,
+    still_mine,
+  ))
+  // Before the post is done: after a restart the files come again, not never.
+  use Nil <- result.try(
+    attachments.send(context, bot, message, turn.turn_id, language, fn() {
+      still_mine() && still_theirs(context, bot, message, run) == Ok(True)
+    }),
+  )
+  use <- bool.guard(!still_mine(), Error(log.Elsewhere))
+  // The chat already took it. Do not send it again if recording fails.
+  let _ = case run {
+    Some(run) -> run_delivery.record(context, run, triggers.Delivered)
+    None -> Ok(Nil)
   }
+  done(bot, message)
 }
 
-/// The person sees on the run that its result is not there.
+/// A later pass sends it again, unless it is given up. Then it is only on the web:
+/// a card alone, as the answer of its turn still comes here, or the answer, and
+/// the person sees on a run that its result is not in the chat.
 fn not_sent(
   context: Context,
   bot: Mattermost,
   message: Message,
-  run: run_delivery.Run,
+  run: Option(run_delivery.Run),
   postponed: log.Postponed,
 ) -> Result(Nil, log.Postponed) {
+  let waits_for_you = fn() {
+    case run {
+      Some(run) ->
+        run_delivery.record(context, run, triggers.Pending("waits_for_you"))
+      None -> Ok(Nil)
+    }
+  }
+  use over <- result.try(run_delivery.given_up(
+    context,
+    bot,
+    message,
+    run,
+    postponed,
+  ))
   case postponed {
+    log.NotTaken(card: Some(card), ..) if over -> {
+      use Nil <- result.try(waits_for_you())
+      // As if it was shown, so it is not sent again.
+      mattermost.card_sent(
+        bot.store,
+        message.post_id,
+        card.approval_id,
+        card.action_digest,
+      )
+      |> log.failed("a card")
+    }
+    log.NotTaken(card: None, ..) if over ->
+      dropped(context, bot, message, run, "not_sent")
     // It is sent when the person writes, however long that takes.
     log.Waiting -> {
-      use Nil <- result.try(run_delivery.record(
-        context,
-        run,
-        triggers.Pending("waits_for_you"),
-      ))
+      use Nil <- result.try(waits_for_you())
       Error(postponed)
     }
-    log.Elsewhere -> Error(postponed)
-    log.StepFailed(..) | log.NoAnswer ->
-      case run_delivery.not_sent(context, run) {
-        True -> dropped(context, bot, message, Some(run), "not_sent")
-        False -> Error(postponed)
-      }
+    log.NotTaken(..) | log.Elsewhere | log.NoAnswer | log.StepFailed(..) ->
+      Error(postponed)
   }
 }
 

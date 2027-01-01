@@ -481,7 +481,9 @@ launcher:
   # labels of pods, which the Role then gives. A command that ran on a lost
   # launcher has an unknown outcome, and the model is told so.
   replicas: 1
-  # With several launchers: how long a stopping one waits for its commands.
+  # With several launchers: how long a stopping one waits for its commands. Keep it
+  # at 630 or less: the next one stops no sandbox for 11 minutes, and after that
+  # it may stop one whose command still runs on the old launcher.
   drainSeconds: 630
   # The most that any sandbox may reach, such as [pypi.org,
   # "*.pythonhosted.org", "git.example.com:8443", "private:wiki.example.com"].

@@ -342,10 +342,6 @@ pub fn deliver(
   runs.set_delivery(database, trigger_id, slot, state, note)
 }
 
-/// A send that did not work, for this code. Returns for how many seconds sends
-/// of this run have not worked.
-pub const failing = runs.failing
-
 /// Name, report and team of a trigger, also of one that was removed.
 pub const reported = runs.reported
 

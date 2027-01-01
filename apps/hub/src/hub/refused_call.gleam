@@ -9,7 +9,8 @@
 //// - If the reservation or its mark was stored and only the reply was lost, the
 ////   repeat finds it under the same key: a stored reservation is used again, and
 ////   a request that is marked sent gets `already_requested` until its send would
-////   be too old to be on its way.
+////   be too old to be on its way. One that the provider refused without a bill is
+////   passed over at once, and the turn has one request less.
 //// - An attempt before may have been sent. The hub goes on to the next attempt
 ////   only after a refusal that made no answer (`models/complete/retry`), or when
 ////   that send is too old. A repeat meets the same

@@ -115,6 +115,7 @@ pub fn routes() -> List(Route) {
     Route(Get, ["machines"], Answer(machine_api.index)),
     Route(Post, ["machines"], Answer(machine_api.register)),
     Route(Delete, ["machines", "{id}"], Answer(machine_api.revoke)),
+    Route(Get, ["sessions", "{name}", "machine"], Answer(machine_api.selected)),
     Route(Put, ["sessions", "{name}", "machine"], Answer(machine_api.select)),
     Route(Post, ["machine", "claim"], WithoutSession(machine_api.claim)),
     Route(Post, ["machine", "complete"], WithoutSession(machine_api.complete)),

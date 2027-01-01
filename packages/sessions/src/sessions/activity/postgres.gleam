@@ -49,7 +49,7 @@ fn session(
   case deciding {
     Error(Nil) -> Error(storage.Defect("a session without a row"))
     Ok(row) -> {
-      use phase <- result.map(phase(row))
+      use phase <- result.map(phase(row.state, row.stop_requested, row.waiting))
       Session(
         session_id: row.session_id,
         turn_ids: list.map(rows, fn(row) { row.turn_id }),
@@ -61,10 +61,26 @@ fn session(
   }
 }
 
-fn phase(row: sql.ReadActivityRow) -> Result(Phase, storage.Failure) {
-  case row.state {
+pub fn phases(
+  database: pog.Connection,
+  turn_ids: List(String),
+) -> Result(List(#(String, Phase)), storage.Failure) {
+  use found <- result.try(
+    sql.turn_phases(database, turn_ids) |> result.map_error(storage.failure),
+  )
+  use row <- list.try_map(found.rows)
+  use phase <- result.map(phase(row.state, row.stop_requested, row.waiting))
+  #(row.turn_id, phase)
+}
+
+fn phase(
+  state: String,
+  stop_requested: Bool,
+  waiting: Bool,
+) -> Result(Phase, storage.Failure) {
+  case state {
     "running" ->
-      case row.stop_requested, row.waiting {
+      case stop_requested, waiting {
         True, _ -> Ok(Stopping)
         False, True -> Ok(Waiting)
         False, False -> Ok(Running)

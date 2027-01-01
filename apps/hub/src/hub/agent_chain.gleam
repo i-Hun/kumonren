@@ -250,7 +250,8 @@ fn executor_address(
 }
 
 /// Validate the completed attempt's exact pin, not the latest publication's
-/// powers. The caller holds the session, split and publication fences.
+/// powers. The caller holds the session, split and publication fences. The pass
+/// closes a call whose parts have all ended, and a continuation opens it again.
 pub fn completed(
   context: Context,
   split: Split,
@@ -258,7 +259,8 @@ pub fn completed(
   written: Option(String),
 ) -> Result(Int, Refusal) {
   use live <- result.try(
-    split_guard.may_work(context, split) |> result.replace_error(Unknown),
+    split_guard.may_work(context, delegation.Split(..split, closed: False))
+    |> result.replace_error(Unknown),
   )
   use <- bool.guard(!live, Error(Denied))
   use standing <- result.try(owner(context, part.session_id))

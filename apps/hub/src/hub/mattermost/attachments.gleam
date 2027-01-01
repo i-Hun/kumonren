@@ -169,9 +169,10 @@ fn keep(
   })
 }
 
-/// Posts the files that the agent handed over in the turn, after its answer. It
-/// is one attempt: a file that does not get there is named, and it stays in the
-/// conversation. `allowed` is asked before each call, since an upload takes time.
+/// Posts the files that the agent handed over in the turn, after its answer. A
+/// list that cannot be read leaves them for a later pass. Each file is tried
+/// once: one that does not get there is named, and it stays in the conversation.
+/// `allowed` is asked before each call, since an upload takes time.
 pub fn send(
   context: Context,
   bot: Mattermost,
@@ -179,9 +180,8 @@ pub fn send(
   turn_id: String,
   language: Language,
   allowed: fn() -> Bool,
-) -> Nil {
-  // The answer is there already: a list that cannot be read is no files.
-  let given = of_turn(context, message, turn_id) |> result.unwrap([])
+) -> Result(Nil, log.Postponed) {
+  use given <- result.map(of_turn(context, message, turn_id))
   let missing = post_files(context, bot, message, given, allowed)
   let _ = case missing {
     [] -> Ok(Nil)

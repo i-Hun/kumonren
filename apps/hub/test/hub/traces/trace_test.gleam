@@ -162,6 +162,14 @@ pub fn nothing_ends_before_it_starts_test() -> Nil {
   assert call.ended == synthetic.at(10)
 }
 
+pub fn a_refused_request_ends_when_its_money_went_back_test() -> Nil {
+  let built =
+    build(done([synthetic.reserved(10, "r"), synthetic.refused(12, "r")]), [])
+  let assert [call] = built.model_calls
+  assert call.outcome == Released
+  assert call.ended == synthetic.at(12)
+}
+
 /// The history of these calls has event N at second 100 + N.
 fn tool(
   events: List(history.Event),
