@@ -115,7 +115,7 @@ describe('the page of model providers', () => {
           output_price: 2000000,
           timeout_seconds: 180,
           turn_limit_micro: 2000000,
-          turn_request_limit: 40,
+          turn_request_limit: 1000,
           profile: 'free',
           prompt_cache: '',
           reasoning_effort: '',
