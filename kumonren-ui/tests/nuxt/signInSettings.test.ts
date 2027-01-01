@@ -160,6 +160,32 @@ describe('the page of sign-in', () => {
   })
 })
 
+describe('the form of the directory', () => {
+  const typed = (page: VueWrapper, name: string) =>
+    page.get<HTMLTextAreaElement>(`textarea[name="${name}"]`).element.value
+  const directory = { ...found.directory, on: true }
+
+  it('keeps what was typed while a key is made, and takes other settings in', async () => {
+    const key = { id: '0123456789abcdef', created_at: '2026-12-31T10:00:00Z' }
+    const { page } = await open({
+      'GET /api/v1/sign-in-settings': [
+        json(found),
+        json({ ...found, directory: { ...directory, keys: [key] } }),
+        json({ ...found, directory: { ...directory, revision: 7, allowed_groups: ['staff'] } }),
+      ],
+      'POST /api/v1/directory-keys': [json({ id: key.id, key: 'directory_abc' }, 201)],
+      'PUT /api/v1/directory-settings': [json({}, 200)],
+    })
+    await page.get('textarea[name="allowed-groups"]').setValue(' Staff ')
+    await press(page, 'Make a key')
+    expect(page.text()).toContain('It is not shown again')
+    expect(typed(page, 'allowed-groups')).toBe(' Staff ')
+    await page.get('form').trigger('submit')
+    await flushPromises()
+    expect(typed(page, 'allowed-groups')).toBe('staff')
+  })
+})
+
 describe('the choice of a provider', () => {
   const ways = {
     kind: 'company',

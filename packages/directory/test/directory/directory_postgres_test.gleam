@@ -1,7 +1,7 @@
 //// The module through its public file on a real PostgreSQL. `DATABASE_URL`
 //// must point at a disposable database with every migration applied.
 
-import directory.{NewGroup, NewUser, Search}
+import directory.{NewGroup, NewUser, Page, Search}
 import envoy
 import gleam/erlang/process
 import gleam/int
@@ -141,14 +141,14 @@ pub fn a_group_keeps_its_members_until_they_are_removed_test() -> Nil {
   let assert Ok(group) =
     directory.create_group(copy, NewGroup(name, Some("g-1"), [ann, bob, ann]))
   assert group.members == [ann, bob]
-  assert directory.group_names(copy, ann) == Ok([name])
+  assert directory.group_names(copy, [ann]) == Ok([#(ann, name)])
   let assert Ok(found) = directory.group(copy, group.id)
   assert list.sort(found.members, string.compare)
     == list.sort([ann, bob], string.compare)
 
   let assert Ok(_) =
     directory.replace_group(copy, group.id, NewGroup(name, None, [bob]))
-  assert directory.group_names(copy, ann) == Ok([])
+  assert directory.group_names(copy, [ann]) == Ok([])
   let assert Ok(_) = directory.remove_user(copy, bob)
   let assert Ok(left) = directory.group(copy, group.id)
   assert left.members == []
@@ -169,6 +169,56 @@ pub fn an_unknown_member_prevents_a_group_from_being_created_test() -> Nil {
   assert directory.create_group(copy, group)
     == Error(directory.Invalid("members"))
   assert directory.groups(copy, Search("", name, "")) == Ok([])
+
+  // Neither may one come to a group that is there, nor one who was removed.
+  let assert Ok(made) =
+    directory.create_group(copy, NewGroup(..group, members: [member.id]))
+  assert directory.replace_group(copy, made.id, group)
+    == Error(directory.Invalid("members"))
+  let assert Ok(_) = directory.remove_user(copy, member.id)
+  assert directory.replace_group(
+      copy,
+      made.id,
+      NewGroup(..group, members: [member.id]),
+    )
+    == Error(directory.Invalid("members"))
+}
+
+pub fn a_list_comes_in_pages_with_the_number_of_all_test() -> Nil {
+  use copy <- with_copy
+  let users =
+    list.map(["ann", "bob", "cid"], fn(name) {
+      let new = NewUser(unique(name), None, name, True)
+      let assert Ok(made) = directory.create_user(copy, new, subject: None)
+      made
+    })
+  let assert [_, bob, cid] = users
+  let all = directory.everything
+  let assert Ok(#([], total)) = directory.list_users(copy, all, Page(0, 0))
+  assert directory.list_users(copy, all, Page(total - 2, 5))
+    == Ok(#([bob, cid], total))
+  assert directory.list_users(copy, all, Page(total, 5)) == Ok(#([], total))
+  assert directory.list_users(
+      copy,
+      Search(..all, name: bob.user_name),
+      Page(0, 5),
+    )
+    == Ok(#([bob], 1))
+
+  let groups =
+    list.map(["a", "b"], fn(name) {
+      let new = NewGroup(unique(name), None, [bob.id])
+      let assert Ok(made) = directory.create_group(copy, new)
+      made
+    })
+  let assert [_, last] = groups
+  let assert Ok(#([], total)) =
+    directory.list_groups(copy, all, Page(0, 0), members: True)
+  let end = Page(total - 1, 5)
+  assert directory.list_groups(copy, all, end, members: True)
+    == Ok(#([last], total))
+  assert directory.list_groups(copy, all, end, members: False)
+    == Ok(#([directory.Group(..last, members: [])], total))
 }
 
 pub fn a_name_belongs_to_one_group_test() -> Nil {
@@ -201,7 +251,8 @@ pub fn a_caller_rollback_discards_directory_writes_test() -> Nil {
     let assert Ok(made) = directory.create_user(copy, new, subject: None)
     let assert Ok(_) =
       directory.create_group(copy, NewGroup(group_name, None, [made.id]))
-    assert directory.group_names(copy, made.id) == Ok([group_name])
+    assert directory.group_names(copy, [made.id])
+      == Ok([#(made.id, group_name)])
   })
   rolled_back(database, fn(copy) {
     assert directory.users(copy, Search("", user_name, "")) == Ok([])
@@ -215,7 +266,9 @@ pub fn a_subject_is_learnt_once_and_names_one_person_test() -> Nil {
   let new = NewUser(unique("ann"), Some(lookup), "Ann", True)
   let assert Ok(made) = directory.create_user(copy, new, subject: None)
   let subject = unique("sub")
+  assert directory.is_news(copy, lookup:, subject:) == Ok(True)
   let assert Ok(Some(learnt)) = directory.learn_subject(copy, lookup:, subject:)
+  assert directory.is_news(copy, lookup:, subject:) == Ok(False)
   assert learnt.user.subject == Some(subject)
   assert learnt.before == None
   assert directory.learn_subject(copy, lookup:, subject:) == Ok(None)
@@ -226,6 +279,10 @@ pub fn a_subject_is_learnt_once_and_names_one_person_test() -> Nil {
   let other = unique("oid")
   let new = NewUser(unique("bob"), Some(other), "Bob", True)
   let assert Ok(_) = directory.create_user(copy, new, subject: None)
+  assert directory.is_news(copy, lookup: other, subject:) == Ok(True)
+  assert directory.is_news(copy, lookup: unique("x"), subject:) == Ok(True)
+  assert directory.is_news(copy, lookup: unique("x"), subject: unique("s"))
+    == Ok(False)
   let assert Ok(Some(_)) =
     directory.learn_subject(copy, lookup: other, subject:)
   let assert Ok(first) = directory.user(copy, made.id)

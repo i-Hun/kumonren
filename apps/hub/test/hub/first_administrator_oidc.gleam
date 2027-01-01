@@ -168,17 +168,18 @@ fn provider_reply(
       json_reply(json.object([#("keys", json.preprocessed_array([]))]))
     Post, ["token"] -> {
       let #(mode, fields) = posted_code(incoming)
-      case mode {
-        "redirect" ->
+      case int.parse(mode), mode {
+        Ok(number), _ -> json_reply(refreshed(number, fields, base))
+        _, "redirect" ->
           response.new(307)
           |> response.set_header("location", base <> "/redirected-token")
           |> response.set_body(mist.Bytes(bytes_tree.from_string("")))
-        _ -> json_reply(token(mode, fields, base))
+        _, _ -> json_reply(token(mode, fields, base, refresh_token(1, fields)))
       }
     }
     Post, ["redirected-token"] -> {
       let #(_, fields) = posted_code(incoming)
-      json_reply(token("HS256", fields, base))
+      json_reply(token("HS256", fields, base, refresh_token(1, fields)))
     }
     _, _ ->
       response.new(404)
@@ -192,20 +193,42 @@ fn json_reply(body: Json) -> response.Response(mist.ResponseData) {
   |> response.set_body(mist.Bytes(bytes_tree.from_string(json.to_string(body))))
 }
 
+/// Each answer brings a refresh token with the next number. The name of the
+/// person tells which one the hub came with.
+fn refreshed(number: Int, fields: String, base: String) -> Json {
+  let name = json.string("Refresh " <> int.to_string(number))
+  let named =
+    string.drop_end(fields, 1) <> ",\"name\":" <> json.to_string(name) <> "}"
+  token("HS256", named, base, refresh_token(number + 1, fields))
+}
+
+fn refresh_token(number: Int, fields: String) -> String {
+  int.to_string(number) <> "." <> base64(fields)
+}
+
+/// The code of a sign-in, or the refresh token, which has a number in place of
+/// the algorithm.
 fn posted_code(
   incoming: request.Request(mist.Connection),
 ) -> #(String, String) {
   let assert Ok(read) = mist.read_body(incoming, 10_000)
   let assert Ok(text) = bit_array.to_string(read.body)
   let assert Ok(form) = uri.parse_query(text)
-  let assert Ok(code) = list.key_find(form, "code")
+  let assert Ok(code) =
+    list.key_find(form, "code")
+    |> result.lazy_or(fn() { list.key_find(form, "refresh_token") })
   let assert Ok(#(mode, fields)) = string.split_once(code, ".")
   let assert Ok(fields) = bit_array.base64_url_decode(fields)
   let assert Ok(fields) = bit_array.to_string(fields)
   #(mode, fields)
 }
 
-fn token(algorithm: String, fields: String, base: String) -> Json {
+fn token(
+  algorithm: String,
+  fields: String,
+  base: String,
+  refresh: String,
+) -> Json {
   let without_opening_brace = string.drop_start(fields, 1)
   let #(now, _) =
     timestamp.system_time() |> timestamp.to_unix_seconds_and_nanoseconds
@@ -239,6 +262,7 @@ fn token(algorithm: String, fields: String, base: String) -> Json {
     #("id_token", json.string(input <> "." <> signature)),
     #("access_token", json.string("unused")),
     #("token_type", json.string("Bearer")),
+    #("refresh_token", json.string(refresh)),
     // The response body is not a substitute for claims inside the ID token.
     ..signed(email)
   ])

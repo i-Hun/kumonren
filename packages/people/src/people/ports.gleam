@@ -105,7 +105,7 @@ pub type Confirmed {
   )
 }
 
-/// Only `Denied` says something about the person.
+/// Only `Denied` says something against the person.
 pub type ProviderError {
   /// The provider said no.
   Denied(detail: String)
@@ -113,7 +113,13 @@ pub type ProviderError {
   Untrusted(detail: String)
   /// It gave no answer.
   Unanswered(detail: String)
+  /// It confirmed the person, and the hub could not do what follows from that.
+  /// The old refresh token may be spent, so the new one has to be kept.
+  Unrecorded(refresh_token: Option(String))
 }
+
+/// The detail of `Unrecorded`.
+pub const unrecorded = "sign-in not recorded"
 
 /// A provider where the people of a company sign in.
 pub type Provider {
