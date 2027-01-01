@@ -43,7 +43,7 @@ test('a team lead can turn critical confirmations off and back on', async ({ pag
   await role.click()
   await page.getByRole('option', { name: 'Lead' }).click()
   await expect(role).toHaveText('Lead')
-  await page.getByRole('link', { name: 'Team home', exact: true }).click()
+  await page.getByRole('main').getByRole('link', { name: 'Team home', exact: true }).click()
 
   const asks = page.getByRole('switch', { name: 'Ask before a critical action' })
   await expect(asks).toBeEnabled()
