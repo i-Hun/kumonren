@@ -19,15 +19,7 @@ You need Docker 28 with Compose, on Linux 6.2 or newer.
 
 Open <http://127.0.0.1:4000/app/> and sign in with `KUMONREN_TOKEN` of `deploy/compose/.env`. The hub listens on this computer only.
 
-This report demo has no memory. For a personal agent, after `up.sh`:
-
-```sh
-cd deploy/compose
-docker compose -f compose.yaml -f personal.yaml up --detach --wait hub engine
-cd ../..
-```
-
-`-f` replaces `COMPOSE_FILE`: add your other overlays. `up.sh` restores the demo.
+Without a model of your own this is a demo that compares two reports and has no memory. Put a [model](operator.md#models) into `deploy/compose/.env` and run `up.sh` again: it is then your personal agent.
 
 ## Object storage
 

@@ -35,6 +35,13 @@ add KUMONREN_AUTONOMY full
 # public addresses, list them here: SANDBOX_HOSTS=pypi.org,files.pythonhosted.org
 # What was refused is in: docker compose logs launcher
 add SANDBOX_HOSTS ""
+# The stand-in knows only the demo that compares two reports. With a model of
+# your own this is the personal agent.
+model=${KUMONREN_MODEL:-$(sed -n 's/^KUMONREN_MODEL=//p' .env)}
+if [ "$model" != synthetic-model ]; then
+  add KUMONREN_REPORT_A ""
+  add KUMONREN_REPORT_B ""
+fi
 docker build -f ../sandbox.Dockerfile -t kumonren-sandbox ../..
 docker compose up --build --detach --wait hub engine provider launcher mcp-gateway
 echo "Kumonren hub: http://127.0.0.1:4000 (token: KUMONREN_TOKEN in $(pwd)/.env)"
