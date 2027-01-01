@@ -14744,6 +14744,8 @@ export interface paths {
                                 paused: boolean;
                                 /** @description Whether the definition permits an explicit run. */
                                 can_run_now?: boolean;
+                                /** @description Only for a loop of a conversation: "active", or the code of why it ended. */
+                                loop?: string;
                                 script: string | null;
                                 /** @description The thread destination that each run is posted to. */
                                 destination: string | null;

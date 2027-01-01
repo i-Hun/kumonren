@@ -4,12 +4,14 @@ import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/json
 import gleam/option.{None, Some}
+import gleam/string
 import hub/context.{type Context, Context}
 import hub/loop_judge
 import hub/support
 import hub/trigger_loop
 import model_erasure
 import models
+import pog
 import sessions
 import storage
 import trigger_loops
@@ -126,6 +128,175 @@ pub fn a_paid_judgement_without_a_saved_verdict_is_terminal_after_restart_test()
   assert ask(Context(..restarted, answers: broken))
     == loop_judge.Failed("judge_not_saved")
   assert ask(restarted) == loop_judge.Failed("judge_outcome_unknown")
+  assert process.receive(sends, within: 0) == Ok("loop-judge-" <> tick.id)
+  assert process.receive(sends, within: 0) == Error(Nil)
+}
+
+/// One millisecond between sends, so a repeat costs the test no real wait.
+fn quick(context: Context) -> Context {
+  let assert Ok(retry) =
+    models.retry_policy(
+      max_attempts: 3,
+      first_pause_ms: 1,
+      send_ms: 60_000,
+      window_ms: 620_000,
+    )
+  Context(..context, retry:)
+}
+
+const limited = models.Refused(429, models.NotAsked)
+
+fn judge(
+  context: Context,
+  session: String,
+  turn_id: String,
+) -> loop_judge.Judgement {
+  loop_judge.ask(context, session, turn_id, "Delivered", "Delivered", fn() {
+    True
+  })
+}
+
+/// Refuses the first send for the rate, then runs `then` for every next one.
+fn limited_once(
+  sends: process.Subject(String),
+  then: fn(models.Request) -> Result(models.Answer, models.Interrupted),
+) -> models.Provider {
+  models.provider(fn(request) {
+    process.send(sends, request.request_id)
+    case string.ends_with(request.request_id, "/2") {
+      False -> Error(models.Interrupted(limited))
+      True -> then(request)
+    }
+  })
+}
+
+fn aged(context: Context, request_id: String, seconds: Int) -> Nil {
+  let assert Ok(_) =
+    pog.query(
+      "update usage.reservation
+       set sent_at = sent_at - make_interval(secs => $2) where request_id = $1",
+    )
+    |> pog.parameter(pog.text(request_id))
+    |> pog.parameter(pog.int(seconds))
+    |> pog.execute(context.database)
+  Nil
+}
+
+pub fn a_rate_refusal_is_sent_again_and_its_saved_answer_replayed_test() -> Nil {
+  use context, session, tick <- with_tick
+  let sends = process.new_subject()
+  let provider = limited_once(sends, fn(request) { Ok(stop(request.route)) })
+  let hub = quick(Context(..context, provider: Some(provider)))
+  let first = "loop-judge-" <> tick.id
+  assert judge(hub, session, tick.id) == loop_judge.Stop
+  assert process.receive(sends, within: 0) == Ok(first)
+  assert process.receive(sends, within: 0) == Ok(first <> "/2")
+  // Young and old first sends alike: the answer of the second is replayed.
+  assert judge(hub, session, tick.id) == loop_judge.Stop
+  aged(context, first, 3600)
+  assert judge(hub, session, tick.id) == loop_judge.Stop
+  assert process.receive(sends, within: 0) == Error(Nil)
+}
+
+pub fn another_hub_waits_for_the_latest_send_of_the_series_test() -> Nil {
+  use context, session, tick <- with_tick
+  let first = "loop-judge-" <> tick.id
+  let sends = process.new_subject()
+  let waiting = process.new_subject()
+  let provider =
+    limited_once(sends, fn(request) {
+      let resume = process.new_subject()
+      process.send(waiting, resume)
+      let assert Ok(Nil) = process.receive(resume, within: 5000)
+      Ok(stop(request.route))
+    })
+  let hub = quick(Context(..context, provider: Some(provider)))
+  let outcome = process.new_subject()
+  process.spawn_unlinked(fn() {
+    process.send(outcome, judge(hub, session, tick.id))
+  })
+  let assert Ok(resume) = process.receive(waiting, within: 5000)
+  aged(context, first, 3600)
+  assert judge(hub, session, tick.id) == loop_judge.Pending
+  // Also between the reservation of a repeat and its send.
+  let assert Ok(_) =
+    pog.query(
+      "update usage.reservation set state = 'reserved', sent_at = null
+       where request_id = $1",
+    )
+    |> pog.parameter(pog.text(first <> "/2"))
+    |> pog.execute(context.database)
+  assert judge(hub, session, tick.id) == loop_judge.Pending
+  process.send(resume, Nil)
+  let assert Ok(_) = process.receive(outcome, within: 5000)
+  Nil
+}
+
+/// The sender may still sit out the pause that the refusal asked for.
+pub fn the_pause_between_sends_is_not_taken_for_abandonment_test() -> Nil {
+  use context, session, tick <- with_tick
+  let first = "loop-judge-" <> tick.id
+  let waiting = process.new_subject()
+  let provider =
+    models.provider(fn(request) {
+      let resume = process.new_subject()
+      process.send(waiting, resume)
+      let assert Ok(Nil) = process.receive(resume, within: 5000)
+      Ok(stop(request.route))
+    })
+  let hub = quick(Context(..context, provider: Some(provider)))
+  let outcome = process.new_subject()
+  process.spawn_unlinked(fn() {
+    process.send(outcome, judge(hub, session, tick.id))
+  })
+  let assert Ok(resume) = process.receive(waiting, within: 5000)
+  // Just past one send (60 s) and its margin (5 s).
+  aged(context, first, 68)
+  assert judge(hub, session, tick.id) == loop_judge.Pending
+  process.send(resume, Nil)
+  assert process.receive(outcome, within: 5000) == Ok(loop_judge.Stop)
+}
+
+pub fn a_lost_answer_is_sent_only_once_test() -> Nil {
+  use context, session, tick <- with_tick
+  let sends = process.new_subject()
+  let provider =
+    models.provider(fn(request) {
+      process.send(sends, request.request_id)
+      Error(models.Interrupted(models.Lost("timeout")))
+    })
+  let hub = quick(Context(..context, provider: Some(provider)))
+  assert judge(hub, session, tick.id)
+    == loop_judge.Failed("judge_provider_failed")
+  aged(context, "loop-judge-" <> tick.id, 3600)
+  assert judge(hub, session, tick.id)
+    == loop_judge.Failed("judge_outcome_unknown")
+  assert process.receive(sends, within: 0) == Ok("loop-judge-" <> tick.id)
+  assert process.receive(sends, within: 0) == Error(Nil)
+}
+
+pub fn a_loop_that_stopped_during_the_pause_gets_no_repeat_test() -> Nil {
+  use context, session, tick <- with_tick
+  let sends = process.new_subject()
+  let stopped = process.new_subject()
+  let provider =
+    models.provider(fn(request) {
+      process.send(sends, request.request_id)
+      process.send(stopped, Nil)
+      Error(models.Interrupted(limited))
+    })
+  let hub = quick(Context(..context, provider: Some(provider)))
+  let go_on = fn() {
+    case process.receive(stopped, within: 0) {
+      Error(Nil) -> True
+      Ok(Nil) -> {
+        process.send(stopped, Nil)
+        False
+      }
+    }
+  }
+  assert loop_judge.ask(hub, session, tick.id, "Delivered", "Delivered", go_on)
+    == loop_judge.Failed("judge_provider_failed")
   assert process.receive(sends, within: 0) == Ok("loop-judge-" <> tick.id)
   assert process.receive(sends, within: 0) == Error(Nil)
 }

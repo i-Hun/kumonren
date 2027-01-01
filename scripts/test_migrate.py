@@ -1,16 +1,23 @@
-"""Check migration checksum continuity without a database or network."""
+"""Check migration checksum continuity and waiting for locks.
+
+Needs no database, except the test of a real lock: that needs psql and DATABASE_URL
+of a server where the role may create databases.
+"""
 
 import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from urllib.parse import urlsplit, urlunsplit
 
 
 ROOT = Path(__file__).resolve().parents[1]
+SERVER = os.environ.get("DATABASE_URL")
 NAME = "0086_history__erasure.sql"
 LEGACY = "030a0f48ca1376b94e5ebdbcae8a433f6d7d2968e9516ed3050c7dafd8ebe3e2"
 
@@ -165,6 +172,91 @@ class MigrationChecksumTest(unittest.TestCase):
             name: {"checksum": digest(contents), "applied": digest(contents)}
             for name, contents in ordinary.items()
         })
+
+    def refusing(self, times, error):
+        """psql fails so often, then it works. Pauses take no time and are counted."""
+        psql = self.work / "psql"
+        psql.rename(self.work / "working-psql")
+        psql.write_text(f"""#!/bin/sh
+case "$*" in *name=*) ;; *) exit 0 ;; esac
+echo try >>"{self.work}/tries"
+[ "$(wc -l <"{self.work}/tries")" -gt {times} ] && exec "{self.work}/working-psql" "$@"
+echo 'psql:file.sql:1: ERROR:  {error}' >&2
+exit 3
+""")
+        psql.chmod(0o700)
+        (self.work / "sleep").write_text(f'#!/bin/sh\necho "$1" >>"{self.work}/pauses"\n')
+        (self.work / "sleep").chmod(0o700)
+        (self.migrations / "9001_scenario__example.sql").write_text("select 1;\n")
+
+    def lines(self, name):
+        path = self.work / name
+        return path.read_text().splitlines() if path.exists() else []
+
+    LOCKED = "55P03: canceling statement due to lock timeout"
+
+    def test_a_file_that_gets_no_lock_is_tried_again(self):
+        self.refusing(2, self.LOCKED)
+        result = self.run_migrations()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "applied 9001_scenario__example.sql\n")
+        self.assertEqual(len(self.lines("tries")), 3)
+        self.assertEqual(len(self.lines("pauses")), 2)
+
+    def test_waiting_for_a_lock_ends(self):
+        self.refusing(1000, self.LOCKED)
+        result = self.run_migrations()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(self.LOCKED, result.stderr)
+        self.assertIn("9001_scenario__example.sql got no lock", result.stderr)
+        self.assertEqual(self.state.read_text(), "{}")
+
+    def test_another_failure_is_not_repeated(self):
+        self.refusing(1000, "42601: syntax error")
+        result = self.run_migrations()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("42601: syntax error", result.stderr)
+        self.assertEqual(len(self.lines("tries")), 1)
+
+
+@unittest.skipUnless(SERVER and shutil.which("psql"), "needs psql and DATABASE_URL")
+class MigrationLockTest(unittest.TestCase):
+    def setUp(self):
+        name = f"migrate_{os.getpid()}"
+        self.url = urlunsplit(urlsplit(SERVER)._replace(path=f"/{name}"))
+        self.psql(SERVER, f"create database {name}")
+        self.addCleanup(self.psql, SERVER, f"drop database {name} with (force)")
+        self.migrations = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+    def psql(self, url, sql):
+        return subprocess.run(["psql", url, "-XqAt", "-v", "ON_ERROR_STOP=1", "-c", sql],
+                              check=True, capture_output=True, text=True).stdout
+
+    def migrate(self):
+        return subprocess.Popen(
+            ["sh", str(ROOT / "scripts/migrate.sh"), str(self.migrations)],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            env=dict(os.environ, DATABASE_URL=self.url))
+
+    def test_readers_do_not_queue_behind_a_waiting_migration(self):
+        (self.migrations / "9001_scenario__one.sql").write_text(
+            "do $$ begin raise warning 'told'; end $$;\ncreate table public.one (id int);\n")
+        self.assertRegex(self.migrate().communicate(timeout=20)[0],
+                         r"(?s)told.*applied 9001_scenario__one.sql\n$")
+        # A backup holds such a lock on every table until it ends.
+        with subprocess.Popen(["psql", self.url, "-Xq"], stdin=subprocess.PIPE, text=True) as backup:
+            backup.stdin.write("begin;\nlock table public.one in access share mode;\n")
+            backup.stdin.flush()
+            (self.migrations / "9002_scenario__two.sql").write_text(
+                "alter table public.one add column two int;\n")
+            waits = "select count(*) from pg_locks where not granted"
+            migration = self.migrate()
+            while self.psql(self.url, waits) == "0\n":
+                self.assertIsNone(migration.poll())
+            # The hub gives a query five seconds.
+            self.psql(self.url, "set statement_timeout = '5s'; select count(two.*) from public.one two")
+            backup.stdin.write("commit;\n")
+        self.assertRegex(migration.communicate(timeout=30)[0], r"applied 9002_scenario__two.sql\n$")
 
 
 if __name__ == "__main__":

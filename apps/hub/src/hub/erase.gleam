@@ -70,7 +70,7 @@ pub fn failure_to_string(failure: Failure) -> String {
   }
 }
 
-/// One conversation, with the parts that its turns split off. `by` is who asked.
+/// One conversation with its helpers, and theirs. `by` is who asked.
 pub fn conversation(
   database: pog.Connection,
   turns: sessions.TurnStore,
