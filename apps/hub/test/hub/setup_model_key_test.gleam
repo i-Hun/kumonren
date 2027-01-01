@@ -31,7 +31,6 @@ fn setup(
   flow.Setup(
     environment: inherited(address, "first"),
     load: fn() { Ok(flow.Stored(dict.from_list(stored), [], 1, 1)) },
-    store: fn(_) { panic as "not an unconditional save" },
     store_checked: fn(_, replaced, values) {
       process.send(saved, #(replaced, values))
       Ok(2)

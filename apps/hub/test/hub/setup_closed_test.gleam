@@ -48,10 +48,12 @@ fn setup(database: pog.Connection, secret: String) -> flow.Setup {
 fn with_stored(run: fn(pog.Connection) -> Nil) -> Nil {
   use database <- support.with_database
   let save = fn(values) {
+    let assert Ok(before) = installation.load(database, seals("o"))
     let assert Ok(_) =
-      installation.save(
+      installation.save_if_current(
         database,
         seals("o"),
+        revision: before.revision,
         replaced: installation.names(),
         values:,
       )

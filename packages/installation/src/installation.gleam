@@ -9,7 +9,6 @@ import installation/load/postgres as load_postgres
 import installation/ports
 import installation/reseal/postgres as reseal_postgres
 import installation/save/handler as save_handler
-import installation/save/postgres as save_postgres
 import pog
 
 /// The vault of the caller.
@@ -47,18 +46,8 @@ pub const chat_names = domain.chat_names
 pub const names = domain.names
 
 /// Stores `values` and drops those of `replaced` that are not among them, at
-/// once. Gives the revision of this save.
-pub fn save(
-  database: pog.Connection,
-  seals: Seals,
-  replaced replaced: List(String),
-  values values: List(#(String, String)),
-) -> Result(Int, Failure) {
-  save_handler.handle(database, seals, replaced, values)
-  |> result.map_error(save_failure)
-}
-
-/// Saves only against the revision observed before checking the new settings.
+/// once, only against the revision observed before checking the new settings.
+/// Gives the revision of this save.
 pub fn save_if_current(
   database: pog.Connection,
   seals: Seals,
@@ -66,20 +55,14 @@ pub fn save_if_current(
   replaced replaced: List(String),
   values values: List(#(String, String)),
 ) -> Result(Int, Failure) {
-  use rows <- result.try(
-    save_handler.prepare(seals, replaced, values)
-    |> result.map_error(save_failure),
-  )
-  save_postgres.write_if_current(database, revision, replaced, rows)
-  |> result.map_error(store_failure)
-}
-
-fn save_failure(failure: save_handler.Failure) -> Failure {
-  case failure {
-    save_handler.NotAllowed(name) -> NotAllowed(name)
-    save_handler.NotSealed -> NotSealed
-    save_handler.NotStored(error) -> store_failure(error)
-  }
+  save_handler.handle(database, seals, revision, replaced, values)
+  |> result.map_error(fn(failure) {
+    case failure {
+      save_handler.NotAllowed(name) -> NotAllowed(name)
+      save_handler.NotSealed -> NotSealed
+      save_handler.NotStored(error) -> store_failure(error)
+    }
+  })
 }
 
 pub fn load(database: pog.Connection, seals: Seals) -> Result(Stored, Failure) {

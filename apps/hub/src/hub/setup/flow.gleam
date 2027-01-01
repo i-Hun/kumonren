@@ -44,7 +44,6 @@ pub type Setup {
   Setup(
     environment: Get,
     load: fn() -> Result(Stored, StoreDown),
-    store: fn(List(#(String, String))) -> Result(Int, StoreDown),
     /// Saves only on this revision, and drops the stored values of the names.
     store_checked: fn(Int, List(String), List(#(String, String))) ->
       Result(Int, CheckedStoreFailure),

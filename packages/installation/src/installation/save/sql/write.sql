@@ -1,8 +1,8 @@
--- Advances the revision before writing settings. A conditional save that loses
--- the comparison changes nothing.
+-- Advances the revision before writing settings. A save that loses the
+-- comparison changes nothing.
 with advanced as (
   update installation.state set revision = revision + 1
-  where not $5::boolean or revision = $6::bigint
+  where revision = $5::bigint
   returning revision
 ), removed as (
   delete from installation.setting

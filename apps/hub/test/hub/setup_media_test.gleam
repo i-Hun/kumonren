@@ -57,7 +57,13 @@ pub fn personal_media_choices_are_sealed_and_used_by_both_adapters_test() -> Nil
           dict.to_list(before.values)
           |> list.filter(fn(pair) { list.contains(names, pair.0) })
         let assert Ok(_) =
-          installation.save(database, seals, replaced: names, values:)
+          installation.save_if_current(
+            database,
+            seals,
+            revision: current.revision,
+            replaced: names,
+            values:,
+          )
         Nil
       }
     }

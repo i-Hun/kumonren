@@ -32,14 +32,20 @@ fn seals() -> installation.Seals {
 /// One test, because the store is one for the installation.
 pub fn save_replace_and_apply_test() -> Nil {
   use database <- with_db
-  let save = fn(replaced, values) {
-    let assert Ok(revision) =
-      installation.save(database, seals(), replaced:, values:)
-    revision
-  }
   let load = fn() {
     let assert Ok(found) = installation.load(database, seals())
     found
+  }
+  let save = fn(replaced, values) {
+    let assert Ok(revision) =
+      installation.save_if_current(
+        database,
+        seals(),
+        revision: load().revision,
+        replaced:,
+        values:,
+      )
+    revision
   }
   let first = save([], [#("KUMONREN_MODEL", "a"), #("KUMONREN_MODEL_KEY", "k")])
   let before = load()
@@ -54,9 +60,10 @@ pub fn save_replace_and_apply_test() -> Nil {
       seal: fn(_, _) { Error(installation.unsealable) },
       open: fn(_, value) { Ok(value) },
     )
-  assert installation.save(
+  assert installation.save_if_current(
       database,
       broken,
+      revision: first,
       replaced: ["KUMONREN_MODEL"],
       values: [#("KUMONREN_MODEL_KEY", "new")],
     )
@@ -148,16 +155,6 @@ pub fn save_replace_and_apply_test() -> Nil {
   let assert Ok(after_disable) = installation.load(database, without_key)
   assert after_disable.values
     == dict.from_list([#("KUMONREN_MODEL", "b"), ..disabled])
-  // Saves at the same time each get their own revision.
-  let done = process.new_subject()
-  list.each([1, 2, 3, 4], fn(_) {
-    process.spawn(fn() {
-      process.send(done, save([], [#("KUMONREN_MODEL", "c")]))
-    })
-  })
-  let revisions =
-    list.filter_map([1, 2, 3, 4], fn(_) { process.receive(done, 5000) })
-  assert list.length(list.unique(revisions)) == 4
   let _ = save(installation.names(), [])
   assert installation.keep_latest(database, "1.2.3") == Ok(Nil)
   assert installation.latest(database) == Ok("1.2.3")
