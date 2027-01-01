@@ -6,6 +6,7 @@ import gleam/option.{None}
 import gleam/string
 import hub/api_session_support
 import hub/context.{type Context}
+import hub/key_support
 import hub/openapi.{type Operation}
 import hub/openapi_broken as broken
 import hub/openapi_calls
@@ -130,10 +131,14 @@ pub fn machine_operation(of: Operation) -> Nil {
       let shown = try(200, request)
       assert string.contains(shown.1, id)
       assert string.contains(shown.1, "\"name\":\"Laptop of Ann\"")
+      assert string.contains(shown.1, "\"seen_at\":null")
+      assert support.send(context, claim(credential)).0 == 204
+      let seen = try(200, request)
+      assert string.contains(seen.1, "\"seen_at\":\"20")
       assert !string.contains(shown.1, credential)
       let named_id = support.text_of(laptop, "id")
       assert support.send(context, revoke(named_id)).0 == 204
-      openapi_calls.covered(of, [shown, ..failures(of, context, request)])
+      openapi_calls.covered(of, [shown, seen, ..failures(of, context, request)])
     }
     Delete, "/api/v1/machines/{id}" -> {
       let failures = failures(of, context, revoke(id))
@@ -143,6 +148,31 @@ pub fn machine_operation(of: Operation) -> Nil {
         revoked,
         try(404, revoke("unknown")),
         ..failures
+      ])
+    }
+    Get, "/api/v1/sessions/{name}/machine" -> {
+      let read = fn(name) {
+        openapi_calls.get("/api/v1/sessions/" <> name <> "/machine")
+      }
+      let key = key_support.key(context, people.local_user.id)
+      assert key_support.say(context, key, "orders", "orders").0 == 202
+      let unknown = try(404, read(key_support.full(key, "orders")))
+      key_support.revoke(context, key)
+      let name = support.fresh("s")
+      let request = read(name)
+      assert support.message(context, name, "Hello").0 == 202
+      let none = try(200, request)
+      assert support.send(context, selection(name, id)).0 == 204
+      let chosen = try(200, request)
+      assert support.text_of(chosen.1, "id") == id
+      let defect = broken.owner_fails(context, rights.Failed("synthetic"))
+      openapi_calls.covered(of, [
+        unknown,
+        none,
+        chosen,
+        try(422, read("a.b")),
+        openapi_calls.expect(defect, of, 500, request),
+        ..failures(of, context, request)
       ])
     }
     Put, "/api/v1/sessions/{name}/machine" -> {

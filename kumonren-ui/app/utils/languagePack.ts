@@ -90,24 +90,24 @@ function validate(value: unknown, english: unknown): Pack | null {
   return { locale: value.locale, name: value.name, messages }
 }
 
-async function readBody(response: Response): Promise<string> {
-  if (!response.body) return ''
+/** Nothing for a file over the limit. */
+async function readBody(response: Response): Promise<Blob> {
+  const chunks: Uint8Array<ArrayBuffer>[] = []
+  if (!response.body) return new Blob()
   const reader = response.body.getReader()
   let done = false
   try {
-    if (Number(response.headers.get('Content-Length')) > maxBytes) return ''
-    const decoder = new TextDecoder('utf-8', { fatal: true })
+    if (Number(response.headers.get('Content-Length')) > maxBytes) return new Blob()
     let bytes = 0
-    let text = ''
     for (;;) {
       const chunk = await reader.read()
       if (chunk.done) {
         done = true
-        return text + decoder.decode()
+        return new Blob(chunks)
       }
       bytes += chunk.value.byteLength
-      if (bytes > maxBytes) return ''
-      text += decoder.decode(chunk.value, { stream: true })
+      if (bytes > maxBytes) return new Blob()
+      chunks.push(chunk.value)
     }
   } finally {
     if (!done) void reader.cancel().catch(() => {})
@@ -115,7 +115,12 @@ async function readBody(response: Response): Promise<string> {
   }
 }
 
-export async function fetchLanguagePack(baseURL: string, english: unknown): Promise<Pack | null> {
+/** `null`: there is no valid pack. `undefined`: it could not be read this time. */
+export async function fetchLanguagePack(
+  baseURL: string,
+  english: unknown,
+): Promise<Pack | null | undefined> {
+  let file: ArrayBuffer
   try {
     const origin = window.location.origin
     const url = new URL('language-pack.json', new URL(baseURL, origin))
@@ -129,10 +134,14 @@ export async function fetchLanguagePack(baseURL: string, english: unknown): Prom
     })
     if (!response.ok) {
       void response.body?.cancel().catch(() => {})
-      return null
+      return response.status === 404 ? null : undefined
     }
-    const text = await readBody(response)
-    return text ? validate(JSON.parse(text), english) : null
+    file = await (await readBody(response)).arrayBuffer()
+  } catch {
+    return undefined
+  }
+  try {
+    return validate(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(file)), english)
   } catch {
     // Optional operator data. Do not expose the file or parser errors in the console.
     return null

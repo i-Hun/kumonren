@@ -19,6 +19,7 @@ import hub/split_rights
 import hub/split_start
 import hub/team_board/shared
 import hub/tool_call_id
+import session_activity
 import session_task.{ExecutorObservation}
 import sessions
 import storage
@@ -182,11 +183,9 @@ fn outcome(split: Split, found: Found) -> String {
         False -> "failed " <> code
       }
     Some(sessions.Stopped) -> "stopped"
-    Some(sessions.Stopping) | None ->
-      case split.expired {
-        True -> late
-        False -> "stopped"
-      }
+    Some(sessions.Stopping) | None if split.expired -> late
+    Some(sessions.Stopping) -> "stopped"
+    None -> "stopped without a result"
     Some(sessions.Running) | Some(sessions.Waiting) -> late
   }
 }
@@ -225,10 +224,10 @@ fn close(context: Context, split: Split) -> Result(Nil, Unread) {
 }
 
 fn settle(context: Context, split: Split) -> Result(Nil, Unread) {
-  use lead <- result.try(split_guard.lead_turn(context, split))
+  use lead <- result.try(split_guard.lead_phase(context, split))
   use seen <- result.try(found(context, split))
-  let state = option.map(lead, fn(turn) { turn.state })
-  let live = state == Some(sessions.Running) || state == Some(sessions.Waiting)
+  let waits = lead == Some(session_activity.Waiting)
+  let live = waits || lead == Some(session_activity.Running)
   use allowed <- result.try(case live {
     False -> Ok(False)
     True ->
@@ -245,10 +244,7 @@ fn settle(context: Context, split: Split) -> Result(Nil, Unread) {
       True -> {
         // The lead waits for this call: it wakes once the parts have ended.
         use now <- result.try(found(context, split))
-        use <- bool.guard(
-          !all_ended(now) || state != Some(sessions.Waiting),
-          Ok(Nil),
-        )
+        use <- bool.guard(!all_ended(now) || !waits, Ok(Nil))
         use _ <- result.try(wake(context, split))
         close(context, split)
       }
@@ -266,7 +262,7 @@ fn settle(context: Context, split: Split) -> Result(Nil, Unread) {
       }
     }
     False ->
-      case state == Some(sessions.Waiting) && complete {
+      case waits && complete {
         True -> wake(context, split)
         False -> Ok(Nil)
       }
@@ -289,9 +285,11 @@ fn recover(
           item.turn == None && item.part.instructions != ""
         })
       use <- bool.guard(pending == [], Ok(seen))
-      // A withdrawn specialist blocks every unsent opening, not collection.
+      // The lead of a foreground call hears at once of a specialist that was
+      // withdrawn, and nothing else starts. What runs is still collected.
       use <- bool.lazy_guard(
-        list.try_each(pending, fn(item) {
+        !split.background
+          && list.try_each(pending, fn(item) {
           split_rights.resume(context, split, item.part)
         })
           != Ok(Nil),
@@ -300,7 +298,7 @@ fn recover(
       let count = list.length(seen)
       let attempted =
         list.filter_map(pending, fn(item) {
-          split_start.begin(context, split, item.part, count)
+          split_start.recover(context, split, item.part, count)
           |> result.replace(item.part)
           |> result.map_error(fn(detail) {
             wisp.log_warning("split: " <> string.inspect(detail))

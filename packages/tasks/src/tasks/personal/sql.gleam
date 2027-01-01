@@ -44,6 +44,7 @@ pub type DispatchableRow {
     task_id: String,
     claim_no: Int,
     status: String,
+    returned: Bool,
   )
 }
 
@@ -61,12 +62,22 @@ pub fn dispatchable(
     use task_id <- decode.field(1, decode.string)
     use claim_no <- decode.field(2, decode.int)
     use status <- decode.field(3, decode.string)
-    decode.success(DispatchableRow(board_id:, task_id:, claim_no:, status:))
+    use returned <- decode.field(4, decode.bool)
+    decode.success(DispatchableRow(
+      board_id:,
+      task_id:,
+      claim_no:,
+      status:,
+      returned:,
+    ))
   }
 
   "-- A restart after the claim reuses its deterministic opening. A turn
 -- that was already bound never gets a second opening, even after erasure.
-select t.board_id, t.task_id, t.claim_no, t.status
+select t.board_id, t.task_id, t.claim_no, t.status,
+  -- The owner once put the card back to work: the retries after it are theirs too.
+  exists (select 1 from tasks.claim a where a.task_id = t.task_id
+    and a.owner_answer in ('unblocked', 'sent_back')) as returned
 from tasks.task t left join tasks.claim c on c.task_id = t.task_id and c.claim_no = t.claim_no
 left join tasks.board_model b on b.board_id = t.board_id
 where t.board_id like 'person/%' and t.assignee = 'agent'
@@ -75,7 +86,9 @@ where t.board_id like 'person/%' and t.assignee = 'agent'
     or coalesce(c.owner_answer, '') = 'sent_back'))
   and not exists (select 1 from tasks.plan_card p where p.task_id = t.task_id and p.held)
   and (
-  (t.status = 'ready' and coalesce(t.card_model, b.model, t.chat_model) is not null)
+  -- An erased card has no work left.
+  (t.status = 'ready' and not (t.title = '[erased]' and t.body = '')
+    and coalesce(t.card_model, b.model, t.chat_model) is not null)
   or (t.status = 'running' and not c.opened and c.worker_id = 'agent/' || substr(t.board_id, 8))
 )
 -- A card waits until its time.
@@ -138,7 +151,8 @@ returning (select count(*) from tasks.claim earlier
   |> pog.execute(db)
 }
 
-/// The card is locked by binding. A stale opening must roll back its inbox write.
+/// The card is locked by binding. A stale opening, also one with the text of a
+/// card that was erased since, must roll back its inbox write.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -153,11 +167,13 @@ pub fn mark_opened(
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
-  "-- The card is locked by binding. A stale opening must roll back its inbox write.
+  "-- The card is locked by binding. A stale opening, also one with the text of a
+-- card that was erased since, must roll back its inbox write.
 update tasks.claim c set opened = true from tasks.task t
 where t.task_id = $1 and t.claim_no = $2 and t.status = 'running'
   and t.assignee = 'agent' and t.board_id = 'person/' || $3
   and c.task_id = t.task_id and c.claim_no = t.claim_no and not c.opened
+  and not (t.title = '[erased]' and t.body = '')
   and c.worker_id = 'agent/' || $3
   and exists (select 1 from tasks.thread_run r where r.task_id = c.task_id
               and r.claim_no = c.claim_no and r.session_id = $4 and r.turn_id = $5);
@@ -326,7 +342,18 @@ returning r.task_id, r.claim_no, r.session_id, r.turn_id;
   |> pog.execute(db)
 }
 
-/// Only the very same still-running, bound attempt may bridge a hub outage.
+/// A row you get from running the `renew` query
+/// defined in `./src/tasks/personal/sql/renew.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type RenewRow {
+  RenewRow(task_id: String)
+}
+
+/// Only the very same still-running, bound attempt may bridge a hub outage. The
+/// lease is written again only when less than half of it is left.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -335,21 +362,34 @@ pub fn renew(
   db: pog.Connection,
   t_ask_id: String,
   t_claim_no: Int,
-  arg_3: String,
+  r_turn_id: String,
   arg_4: Int,
-) -> Result(pog.Returned(Nil), pog.QueryError) {
-  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+) -> Result(pog.Returned(RenewRow), pog.QueryError) {
+  let decoder = {
+    use task_id <- decode.field(0, decode.string)
+    decode.success(RenewRow(task_id:))
+  }
 
-  "-- Only the very same still-running, bound attempt may bridge a hub outage.
-update tasks.task t set lease_until = clock_timestamp() + $4::int * interval '1 second'
-from tasks.thread_run r where t.task_id = $1 and t.status = 'running'
-  and t.claim_no = $2 and t.assignee = 'agent' and t.board_id = 'person/' || r.starter
-  and r.task_id = t.task_id and r.claim_no = t.claim_no and r.turn_id = $3;
+  "-- Only the very same still-running, bound attempt may bridge a hub outage. The
+-- lease is written again only when less than half of it is left.
+with run as (
+  select t.task_id, t.lease_until
+  from tasks.task t join tasks.thread_run r
+    on r.task_id = t.task_id and r.claim_no = t.claim_no
+  where t.task_id = $1 and t.status = 'running'
+    and t.claim_no = $2 and t.assignee = 'agent' and t.board_id = 'person/' || r.starter
+    and r.turn_id = $3
+), renewed as (
+  update tasks.task t set lease_until = clock_timestamp() + $4::int * interval '1 second'
+  from run where t.task_id = run.task_id and t.status = 'running' and t.claim_no = $2
+    and run.lease_until < clock_timestamp() + $4::int * interval '1 second' / 2
+)
+select task_id from run;
 "
   |> pog.query
   |> pog.parameter(pog.text(t_ask_id))
   |> pog.parameter(pog.int(t_claim_no))
-  |> pog.parameter(pog.text(arg_3))
+  |> pog.parameter(pog.text(r_turn_id))
   |> pog.parameter(pog.int(arg_4))
   |> pog.returning(decoder)
   |> pog.execute(db)

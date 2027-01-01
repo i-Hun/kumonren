@@ -8,6 +8,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import gleam/time/timestamp.{type Timestamp}
 import pog
 import session_activity
 import sessions/machines/sql
@@ -24,9 +25,10 @@ pub type Failure {
   Unavailable
 }
 
-/// The name is empty where the owner gave none.
+/// The name is empty where the owner gave none. `seen_at` is when its connector
+/// asked last, to the minute, and `None` until it does.
 pub type Registered {
-  Registered(id: String, name: String)
+  Registered(id: String, name: String, seen_at: Option(Timestamp))
 }
 
 /// A command on its way to the machine of `owner`, and the call that wants it.
@@ -92,7 +94,13 @@ pub fn list(
   use found <- result.map(
     sql.list_machines(db, owner) |> result.replace_error(Unavailable),
   )
-  list.map(found.rows, fn(row) { Registered(row.machine_id, row.name) })
+  list.map(found.rows, fn(row) {
+    let seen_at = case row.seen_at {
+      0 -> None
+      seconds -> Some(timestamp.from_unix_seconds(seconds))
+    }
+    Registered(row.machine_id, row.name, seen_at)
+  })
 }
 
 pub fn revoke(
@@ -137,16 +145,19 @@ pub fn select(
   }
 }
 
-pub fn selected(
+/// The machine of this conversation, if its owner selected one.
+pub fn chosen(
   db: pog.Connection,
   owner: String,
   session: String,
-) -> Result(Bool, Failure) {
+) -> Result(Option(String), Failure) {
   use found <- result.map(
-    sql.selected_machine(db, owner, session)
+    sql.chosen_machine(db, owner, session)
     |> result.replace_error(Unavailable),
   )
-  found.count == 1
+  list.first(found.rows)
+  |> result.map(fn(row) { row.machine_id })
+  |> option.from_result
 }
 
 /// Lock the session before the turn. Read the inbox in a fresh snapshot so
@@ -247,8 +258,34 @@ fn pending(
   }
 }
 
-/// Commit the transition before any command bytes can leave the hub.
+/// A connector asks every few seconds, mostly for nothing. Only work takes the
+/// locks of a delivery.
 pub fn claim(
+  db: pog.Connection,
+  credential: String,
+) -> Result(Option(Delivery), Failure) {
+  let hash = store.digest(credential)
+  use found <- result.try(
+    sql.look(db, hash) |> result.replace_error(Unavailable),
+  )
+  case found.rows {
+    [] -> Error(Denied)
+    [machine, ..] -> {
+      // Only shown to the person, so a failure does not end the claim.
+      let _ = case machine.unseen {
+        True -> storage.write(db, sql.mark_seen(_, hash)) |> result.replace(Nil)
+        False -> Ok(Nil)
+      }
+      case machine.waiting {
+        True -> deliver(db, credential)
+        False -> Ok(None)
+      }
+    }
+  }
+}
+
+/// Commit the transition before any command bytes can leave the hub.
+fn deliver(
   db: pog.Connection,
   credential: String,
 ) -> Result(Option(Delivery), Failure) {

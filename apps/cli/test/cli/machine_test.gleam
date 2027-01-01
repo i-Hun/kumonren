@@ -166,11 +166,17 @@ pub fn lost_workers_stop_polling_without_reporting_a_completion_test() -> Nil {
     })
   list.each([died, timed_out], fn(outcome) {
     assert outcome == local.Unknown
-    let result = machine.complete("id", outcome, post)
+    let result = machine.complete("id", outcome, local.deadline(5000), post)
     assert process.receive(sent, 0) == Error(Nil)
     assert result == Error(exit.Refused)
   })
-  assert machine.complete("id", local.Known("known", True), post) == Ok(Nil)
+  assert machine.complete(
+      "id",
+      local.Known("known", True),
+      local.deadline(5000),
+      post,
+    )
+    == Ok(Nil)
   let assert Ok(body) = process.receive(sent, 0)
   assert string.contains(body, "\"result\":\"known\"")
 }
@@ -178,7 +184,8 @@ pub fn lost_workers_stop_polling_without_reporting_a_completion_test() -> Nil {
 /// After Stop the hub wants no answer any more. Only 401 is about the credential.
 pub fn a_stale_delivery_is_no_refused_credential_test() -> Nil {
   let complete = fn(status) {
-    machine.complete("id", local.Known("known", True), fn(_) {
+    let known = local.Known("known", True)
+    machine.complete("id", known, local.deadline(0), fn(_) {
       Ok(#(status, [], <<>>))
     })
   }
@@ -186,10 +193,38 @@ pub fn a_stale_delivery_is_no_refused_credential_test() -> Nil {
   assert complete(401) == Error(exit.NotSignedIn)
   assert complete(503) == Error(exit.Refused)
   let closed =
-    machine.complete("id", local.Known("known", False), fn(_) {
-      Ok(#(409, [], <<>>))
-    })
+    machine.complete(
+      "id",
+      local.Known("known", False),
+      local.deadline(5000),
+      fn(_) { Ok(#(409, [], <<>>)) },
+    )
   assert closed == Error(exit.Refused)
+}
+
+/// The hub keeps one answer, so a second report of it changes nothing.
+pub fn a_result_outlives_a_restart_of_the_hub_test() -> Nil {
+  let replies = process.new_subject()
+  let report = fn(answers, until) {
+    list.each(answers, process.send(replies, _))
+    machine.complete("id", local.Known("known", True), until, fn(body) {
+      assert string.contains(body, "\"result\":\"known\"")
+      let assert Ok(reply) = process.receive(replies, 0)
+      reply
+    })
+  }
+  let status = fn(code) { Ok(#(code, [], <<>>)) }
+  let lost = Error(ffi.HttpTimeout)
+  assert report([lost, status(502), status(204)], local.deadline(20_000))
+    == Ok(Nil)
+  // The first report arrived, its reply did not.
+  assert report([lost, status(409)], local.deadline(20_000)) == Ok(Nil)
+  // Only the hub can refuse for good. After the delivery nobody waits.
+  assert report([status(503), status(401)], local.deadline(20_000))
+    == Error(exit.NotSignedIn)
+  assert report([status(422)], local.deadline(20_000)) == Error(exit.Refused)
+  assert report([lost], local.deadline(0)) == Error(exit.NoAnswer)
+  assert process.receive(replies, 0) == Error(Nil)
 }
 
 // Run the same reader as `machine` in a real controlling terminal. Standard

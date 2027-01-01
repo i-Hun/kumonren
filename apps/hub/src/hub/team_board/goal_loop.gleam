@@ -50,9 +50,15 @@ pub fn start(
 pub fn pass(context: Context) -> Nil {
   due.pass(context)
   let store = context.board_store(audit.Engine)
-  case task_assignments.running(store, assignee: shared.agent) {
+  let found =
+    task_assignments.running(
+      store,
+      assignee: shared.agent,
+      lease_seconds: shared.lease_seconds,
+    )
+  case found {
     Ok(found) -> {
-      use #(board_id, task_id) <- list.each(found)
+      use #(board_id, task_id, _) <- list.each(found)
       case board_id {
         "team/" <> team -> report(task_id, look(context, team, task_id))
         _ -> Nil

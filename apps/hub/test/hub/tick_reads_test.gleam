@@ -1,4 +1,5 @@
 import delegation
+import gleam/dynamic/decode
 import gleam/int
 import gleam/json
 import gleam/list
@@ -17,6 +18,7 @@ import hub/split_start
 import hub/statement_counter
 import hub/steering_postgres_test as inbox
 import hub/support
+import hub/team_board/settle
 import hub/team_board/shared
 import jobs
 import pog
@@ -198,6 +200,74 @@ fn recovery_split(
     )
   let assert Ok(group) = delegation.add(db, new, parts)
   #(context, lead, group)
+}
+
+pub fn a_part_and_its_pass_read_no_message_of_the_lead_test() -> Nil {
+  use db, heard <- statement_counter.with_database
+  let #(context, lead, group) = recovery_split(db)
+  assert split_parts.refresh(context, lead.id) == Ok(Nil)
+  let assert [first, _] = group.parts
+  let #(worker, _) = split.take(context, first.title)
+  let statements =
+    statement_counter.statements(heard, fn() {
+      let assert #(200, _) =
+        support.call(context, worker, worker.token, "renew", "beat", [])
+      assert split_parts.refresh(context, lead.id) == Ok(Nil)
+    })
+  assert count_reads(statements, ["from sessions.turn"]) > 0
+  assert count_reads(statements, ["from sessions.message m left join"]) == 0
+  let assert Ok(_) =
+    sessions.stop_turn(context.turns, group.lead_session_id, lead.id)
+  let assert Ok(_) = sessions.confirm_stop(context.turns, lead.id, 1)
+  assert split_parts.refresh(context, lead.id) == Ok(Nil)
+}
+
+/// Everything else about a running card waits until its turn has ended.
+pub fn a_pass_opens_only_the_cards_whose_turn_ended_test() -> Nil {
+  use db, heard <- statement_counter.with_database
+  let #(context, lead, group) = recovery_split(db)
+  let opened = fn() {
+    statement_counter.statements(heard, fn() { settle.pass(context) })
+    |> count_reads(["where task.board_id = $1 and task.task_id = $2"])
+  }
+  // Other tests may have left cards that a pass opens each time.
+  settle.pass(context)
+  let others = opened()
+  assert split_parts.refresh(context, lead.id) == Ok(Nil)
+  let assert [first, second] = group.parts
+  let #(worker, _) = split.take(context, first.title)
+  assert opened() == others
+  // Half of the lease of one card has passed.
+  let left =
+    "select (extract(epoch from lease_until - clock_timestamp()) / 3600)::int from tasks.task where task_id = $1"
+  let hours = fn(task) {
+    let assert Ok(pog.Returned(_, [hours])) =
+      pog.query(left)
+      |> pog.parameter(pog.text(task))
+      |> pog.returning(decode.at([0], decode.int))
+      |> pog.execute(db)
+    hours
+  }
+  let assert Ok(_) =
+    pog.query(
+      "update tasks.task set lease_until = clock_timestamp() + interval '11 hours' where task_id = $1",
+    )
+    |> pog.parameter(pog.text(first.task_id))
+    |> pog.execute(db)
+  assert opened() > others
+  assert hours(first.task_id) == 24
+  split.finish(context, worker, "The result")
+  settle.pass(context)
+  let board = split_start.board(context, group.person, group.team)
+  let status = fn(part: delegation.Part) {
+    let assert Ok(card) = shared.get(board, part.task_id)
+    card.status
+  }
+  assert #(status(first), status(second)) == #(tasks.Done, tasks.Running)
+  let assert Ok(_) =
+    sessions.stop_turn(context.turns, group.lead_session_id, lead.id)
+  let assert Ok(_) = sessions.confirm_stop(context.turns, lead.id, 1)
+  assert split_parts.refresh(context, lead.id) == Ok(Nil)
 }
 
 pub fn a_recovery_tick_does_not_reread_newly_opened_parts_test() -> Nil {

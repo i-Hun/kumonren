@@ -98,14 +98,15 @@ fn called(card: Card) -> List(String) {
     ]
     False -> []
   }
-  list.append(
-    [
-      "Tool: " <> line(card.tool),
-      "Arguments: " <> line(card.arguments),
-      "Until: " <> line(card.expires_at),
-    ],
+  // The arguments may be longer than a screen, so what matters comes before.
+  list.flatten([
+    ["Tool: " <> line(card.tool)],
     earlier,
-  )
+    [
+      "Until: " <> line(card.expires_at),
+      "Arguments: " <> line(card.arguments),
+    ],
+  ])
 }
 
 pub fn card(card: Card, place: Place) -> String {

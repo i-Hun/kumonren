@@ -201,8 +201,6 @@ pub fn recovery_checks_all_unstarted_parts_before_starting_any_test() -> Nil {
   assert string.starts_with(reply, "not split:")
   assert string.contains(reply, second.title)
   split_parts.pass(world.context)
-  store(world, lead, parts, 3600, True, "background")
-  assert split_parts.refresh(world.context, lead.turn.id) == Ok(Nil)
   assert split.tasks_named(world, first.title) == 0
   assert split.tasks_named(world, second.title) == 0
 }

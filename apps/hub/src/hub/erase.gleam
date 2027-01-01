@@ -16,6 +16,7 @@ import gleam/set
 import gleam/string
 import history
 import hub/browser_tool
+import hub/conversation_tree.{Tree}
 import hub/loop_meter
 import hub/person_answers
 import hub/person_content
@@ -77,29 +78,28 @@ pub fn conversation(
   session_id: String,
   by by: audit.Actor,
 ) -> Result(Nil, Failure) {
-  use parts <- result.try(stored(delegation.parts_of(database, [session_id])))
-  let ids = [session_id, ..list.map(parts, fn(part) { part.1 })]
-  use Nil <- result.try(stop(database, turns, ids))
-  use transaction <- storage.transaction(database, on_failure: NotStored)
-  // Read again: under the lock no further part is made.
-  use Nil <- result.try(stored(session_erasure.lock(transaction, ids)))
-  use parts <- result.try(
-    stored(delegation.parts_of(transaction, [session_id])),
+  use owner <- result.try(
+    rights.session_owner(rights.postgres(database), session_id:)
+    |> person_answers.or_local
+    |> result.map_error(refused),
   )
-  let ids = [session_id, ..list.map(parts, fn(part) { part.1 })]
+  let tree = fn(from) { conversation_tree.of(from, session_id, owner) }
+  use Tree(sessions:, ..) <- result.try(stored(tree(database)))
+  use Nil <- result.try(stop(database, turns, sessions))
+  use transaction <- storage.transaction(database, on_failure: NotStored)
+  use Nil <- result.try(stored(session_erasure.lock(transaction, sessions)))
+  // Read again: under the lock no further part is made.
+  use Tree(sessions: ids, cards:) <- result.try(stored(tree(transaction)))
   use unfinished <- result.try(
     stored(session_erasure.unfinished(transaction, ids)),
   )
   use <- bool.guard(unfinished != [], Error(Busy))
-  use owner <- result.try(
-    rights.session_owner(rights.in_transaction(transaction), session_id:)
-    |> person_answers.or_local
-    |> result.map_error(refused),
+  use disks <- result.try(stored(content(transaction, ids, cards)))
+  // The cards are locked now. A run that began meanwhile has their text.
+  use begun <- result.try(
+    stored(task_erasure.own_runs(transaction, cards, owner)),
   )
-  use disks <- result.try(
-    content(transaction, ids, list.map(parts, fn(part) { part.0 }))
-    |> stored,
-  )
+  use <- bool.guard(begun != [], Error(Busy))
   use Nil <- result.try(
     stored(erasure.record(transaction, erasure.Conversation(session_id), disks:)),
   )
