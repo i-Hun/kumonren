@@ -235,7 +235,10 @@ fn excerpts(
     let #(steering, progress) = acc
     case row.0.event {
       Said(ModelReply(text, _, _)) -> #(steering, [text, ..progress])
-      Said(User(text)) if text != history.cut_reply_notice -> #(
+      Said(User(text))
+        if text != history.cut_reply_notice
+        && text != history.empty_reply_notice
+      -> #(
         [history.own_words(text), ..steering],
         progress,
       )

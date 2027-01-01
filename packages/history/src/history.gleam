@@ -371,6 +371,9 @@ pub fn own_words(text: String) -> String {
 /// The notice about a reply that the output limit cut.
 pub const cut_reply_notice = authorship.cut_reply_notice
 
+/// The notice about an empty reply.
+pub const empty_reply_notice = authorship.empty_reply_notice
+
 /// JSON bytes without quotes, also used for `summary_bytes`.
 pub const escaped_bytes = size.escaped_bytes
 

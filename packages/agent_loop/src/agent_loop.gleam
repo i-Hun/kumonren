@@ -598,3 +598,6 @@ pub const sandbox_failure_to_string = sandbox_handler.failure_to_string
 
 /// The notice about a cut reply, journaled as a message of the user.
 pub const cut_reply_text = turn.cut_reply_text
+
+/// The notice about an empty reply, journaled the same way.
+pub const empty_reply_text = turn.empty_reply_text

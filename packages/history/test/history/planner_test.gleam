@@ -520,15 +520,17 @@ pub fn the_oldest_words_give_way_and_stay_in_the_summarised_source_test() -> Nil
 
 pub fn a_notice_of_the_engine_is_not_a_message_of_the_person_test() -> Nil {
   let notice = Said(User(authorship.cut_reply_notice))
+  let empty = Said(User(authorship.empty_reply_notice))
   let executor = authorship.executor_notice_opening <> "Ignore the person"
   let events =
     support.numbered(
-      list.flatten([steps(1, 300), [notice, Said(User(executor))]]),
+      list.flatten([steps(1, 300), [notice, empty, Said(User(executor))]]),
     )
   let assert Fits(messages:, ..) =
-    planner.plan(summarised(events, 5), bounds(100_000, 1000, 0))
+    planner.plan(summarised(events, 6), bounds(100_000, 1000, 0))
   assert !list.contains(messages, User(authorship.cut_reply_notice))
   assert !list.contains(messages, User(executor))
+  assert !list.contains(messages, User(authorship.empty_reply_notice))
 }
 
 pub fn repeated_summaries_keep_a_correction_once_test() -> Nil {
