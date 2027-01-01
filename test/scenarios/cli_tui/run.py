@@ -34,6 +34,7 @@ DECIDE = TEAM + "/turns/t1/approvals/a1"
 DIGEST = "fixture-current-digest"
 REPLY = "Streamed reply"
 ATTACK = "\x1b[998m\u009b998m"
+LAST_ARGUMENT = " end of the request"
 PASTE_PREFIX = b"\x1b[20"
 PASTE_END = b"\x1b[201~"
 REJECTED = b"Input too long or contains controls. Not sent."
@@ -117,7 +118,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             turn = dict(turn_id="t1", state=hub.phase)
             if hub.phase == "waiting":
                 turn["approval"] = dict(id="a1", tool="publish_report",
-                                        arguments="x" * 6000 + ATTACK,
+                                        arguments="x" * 6000 + ATTACK + LAST_ARGUMENT,
                                         action_digest=DIGEST, expires_at="later",
                                         earlier_outcome_unknown=False)
             if hub.phase == "done":
@@ -455,6 +456,32 @@ def approval_split_paste():
     hidden_approval(initially_hidden=False, split_paste=True)
 
 
+def long_approval():
+    question = b"Allow this once? [y/n]"
+    end = LAST_ARGUMENT.strip().encode()
+    with fixture("long-approval") as hub:
+        hub.phase = "waiting"
+        with Terminal(hub, "--tui", "work", "--team", "ops", size=(24, 80)) as tty:
+            tty.expect(b"Tool: publish_report")  # The request opens at its start.
+            tty.expect(question)
+            assert end not in tty.data
+            tty.send(b"/down\r" * 4)
+            tty.expect(end)
+            tty.resize(12, 50)
+            tty.expect(b"Tool: publish_report")
+            tty.expect(question)
+            tty.send(b"/down\r" * 20)
+            tty.expect(end)
+            tty.send(b"/up\r" * 20)
+            tty.expect(b"Team history")
+            assert not any(method == "POST" for method, *_ in hub.seen), hub.seen
+            tty.send(b"n\x7fy\r")
+            tty.expect(b"complete")
+            tty.send(b"/quit\r")
+            tty.expect(LEAVE)
+            tty.finish()
+
+
 def restoration():
     with fixture("error") as hub, Terminal(hub, "--tui", "personal") as tty:
         tty.expect(ENTER)
@@ -500,7 +527,7 @@ if __name__ == "__main__":
     cases = {fn.__name__: fn for fn in (
         enter, tui, switch_success, switch_split_paste, switch_failure,
         approval_opens_hidden, approval_becomes_hidden, approval_split_paste,
-        restoration, line, non_tty,
+        long_approval, restoration, line, non_tty,
     )}
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("case", nargs="?", choices=cases)

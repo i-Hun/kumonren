@@ -14,6 +14,7 @@ import gleam/io
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import gleam/string
 
 pub const available = ffi.terminal_present
 
@@ -35,7 +36,7 @@ type Event {
 }
 
 type Panel {
-  Panel(title: String, rows: List(String))
+  Panel(title: String, text: Buffer)
 }
 
 type State {
@@ -43,6 +44,8 @@ type State {
     size: Size,
     title: String,
     transcript: Buffer,
+    /// The text that came last, which a question is about.
+    said: String,
     panel: Option(Panel),
     keys: Keys,
     notice: String,
@@ -110,11 +113,13 @@ fn run_screen(
     Terminal(events, selector, process.receive_forever(ready), dimensions)
   let reader = process.spawn_unlinked(fn() { read_keys(read, events) })
   let _ = process.send_after(events, 150, Resize)
+  let size = measure(terminal)
   let state =
     State(
-      measure(terminal),
+      size,
       "Opening chat…",
-      tui_render.empty(),
+      tui_render.empty(size),
+      "",
       None,
       tui_keys.new(),
       "",
@@ -209,7 +214,17 @@ fn resize(
     True -> Ok(state)
     False -> {
       use Nil <- result.map(ffi.write_terminal("\u{1b}[2J"))
-      schedule(terminal, State(..state, size:, keys: tui_keys.hide(state.keys)))
+      let panel =
+        option.map(state.panel, fn(panel) {
+          Panel(..panel, text: tui_render.resize(panel.text, size))
+        })
+      let transcript = tui_render.resize(state.transcript, size)
+      let keys = tui_keys.hide(state.keys)
+      let state = State(..state, size:, keys:, transcript:, panel:)
+      schedule(terminal, case tui_keys.prompt(keys) {
+        "" -> at(state, state.offset)
+        _ -> at_question(state)
+      })
     }
   }
 }
@@ -245,12 +260,8 @@ fn paint(state: State) -> Result(Nil, ffi.TerminalFailure) {
   let #(title, rows, offset) = case state.panel {
     None -> #(state.title, tui_render.rows(state.transcript), state.offset)
     Some(panel) -> {
-      let rows =
-        panel.rows
-        |> list.drop(state.offset)
-        |> list.take(tui_render.page(state.size))
-        |> list.reverse
-      #(panel.title, rows, 0)
+      let rows = tui_render.rows(panel.text)
+      #(panel.title, rows, furthest(state, rows) - state.offset)
     }
   }
   let prompt = case tui_keys.prompt(state.keys), state.notice {
@@ -276,7 +287,11 @@ fn show(state: State, display: Display) -> State {
       case state.panel {
         Some(_) -> State(..state, notice: tui_render.clip(text, 120))
         None ->
-          State(..state, transcript: tui_render.append(state.transcript, text))
+          State(
+            ..state,
+            transcript: tui_render.append(state.transcript, text),
+            said: text,
+          )
       }
     chat_screen.Conversation(place, messages) -> {
       let title =
@@ -289,9 +304,8 @@ fn show(state: State, display: Display) -> State {
       State(
         ..state,
         title:,
-        transcript: list.fold(messages, tui_render.empty(), fn(buffer, text) {
-          tui_render.append(buffer, text <> "\n")
-        }),
+        transcript: lines(state.size, messages),
+        said: "",
         panel: None,
         keys: tui_keys.scope_settled(state.keys),
         notice: "",
@@ -307,8 +321,11 @@ fn show(state: State, display: Display) -> State {
         offset: 0,
       )
     chat_screen.Panel(title, rows) -> {
-      let rows = rows |> list.take(120) |> list.map(tui_render.clip(_, 512))
-      State(..state, panel: Some(Panel(title, rows)), notice: "", offset: 0)
+      let text =
+        list.take(rows, tui_render.kept_lines)
+        |> list.map(string.replace(_, "\n", " "))
+        |> lines(state.size, _)
+      State(..state, panel: Some(Panel(title, text)), notice: "", offset: 0)
     }
     chat_screen.Transcript -> State(..state, panel: None, notice: "", offset: 0)
     chat_screen.Question(prompt, answers) ->
@@ -317,8 +334,8 @@ fn show(state: State, display: Display) -> State {
         panel: None,
         keys: tui_keys.question(state.keys, prompt, answers),
         notice: "",
-        offset: 0,
       )
+      |> at_question
     chat_screen.QuestionEnded ->
       State(
         ..state,
@@ -331,16 +348,39 @@ fn show(state: State, display: Display) -> State {
   }
 }
 
+fn lines(size: Size, texts: List(String)) -> Buffer {
+  list.fold(texts, tui_render.empty(size), fn(buffer, text) {
+    tui_render.append(buffer, text <> "\n")
+  })
+}
+
 fn scroll(state: State, direction: Int) -> State {
-  let #(length, direction) = case state.panel {
-    None -> #(list.length(tui_render.rows(state.transcript)), 0 - direction)
-    Some(panel) -> #(list.length(panel.rows), direction)
+  let direction = case state.panel {
+    None -> 0 - direction
+    Some(_) -> direction
   }
-  let offset =
-    int.clamp(
-      state.offset + direction * tui_render.page(state.size),
-      0,
-      int.max(0, length - tui_render.page(state.size)),
-    )
-  State(..state, offset:)
+  at(state, state.offset + direction * tui_render.page(state.size))
+}
+
+/// A question longer than the screen is read from its first row. The rows
+/// before it can say why the last answer was not sent.
+fn at_question(state: State) -> State {
+  let question = tui_render.append(tui_render.empty(state.size), state.said)
+  let page = tui_render.page(state.size)
+  let before = int.min(2, page / 4)
+  at(state, list.length(tui_render.rows(question)) + before - page)
+}
+
+/// Rows from the newest of the transcript, or from the first of a panel.
+fn at(state: State, offset: Int) -> State {
+  let text = case state.panel {
+    None -> state.transcript
+    Some(panel) -> panel.text
+  }
+  let furthest = furthest(state, tui_render.rows(text))
+  State(..state, offset: int.clamp(offset, 0, furthest))
+}
+
+fn furthest(state: State, rows: List(String)) -> Int {
+  int.max(0, list.length(rows) - tui_render.page(state.size))
 }
