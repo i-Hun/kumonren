@@ -134,13 +134,13 @@ pub fn model(
   Draft(..draft, values:, replaced:)
 }
 
-pub const mattermost_names = [
-  "KUMONREN_MATTERMOST_URL", "KUMONREN_MATTERMOST_TOKEN",
-]
-
-pub const slack_names = ["KUMONREN_SLACK_APP_TOKEN", "KUMONREN_SLACK_BOT_TOKEN"]
-
-pub const telegram_names = ["KUMONREN_TELEGRAM_TOKEN"]
+fn chat_names() -> List(String) {
+  list.flatten([
+    installation.mattermost_names,
+    installation.slack_names,
+    installation.telegram_names,
+  ])
+}
 
 /// What a write does: the settings it gives, `None` for a credential that keeps
 /// coming from where it came, and the names whose stored value goes.
@@ -221,12 +221,12 @@ fn changed(
     Alone(one) -> {
       use change <- result.map(changed(get, environment, stored, one))
       let others =
-        list.filter(installation.chat_names, fn(name) {
+        list.filter(chat_names(), fn(name) {
           result.is_error(list.key_find(change.chosen, name))
         })
       Change(..change, chosen: list.append(change.chosen, off(others)))
     }
-    AllOff -> Ok(Change(off(installation.chat_names), []))
+    AllOff -> Ok(Change(off(chat_names()), []))
     Off(names:) -> Ok(Change(off(names), []))
     Mattermost(url:, token: typed) -> {
       use url <- result.try(filled(url, "KUMONREN_MATTERMOST_URL"))

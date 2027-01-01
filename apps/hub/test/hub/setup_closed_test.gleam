@@ -3,17 +3,20 @@
 
 import exception
 import gleam/dict
+import gleam/erlang/process
 import gleam/http.{Get}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/api_session_support
+import hub/config
 import hub/mcp/operator
 import hub/mcp/settings
 import hub/openapi
 import hub/setup/draft
 import hub/setup/environment
 import hub/setup/flow
+import hub/setup/media_settings.{Choice, Provider}
 import hub/setup/service
 import hub/setup_support
 import hub/setup_vault
@@ -24,6 +27,8 @@ import mcp_vault
 import pog
 
 const address = "https://stored.example/v1"
+
+const voice_address = "https://api.openai.com/v1"
 
 fn under(secret: String) -> fn(String) -> Option(String) {
   environment.over(
@@ -44,31 +49,75 @@ fn setup(database: pog.Connection, secret: String) -> flow.Setup {
   })
 }
 
-/// A model, a bot and a voice, stored under the old secret.
+const model = [
+  #("KUMONREN_MODEL", "stored-model"),
+  #("KUMONREN_MODEL_URL", address),
+  #("KUMONREN_MODEL_KEY", "stored-key"),
+]
+
+const telegram = [#("KUMONREN_TELEGRAM_TOKEN", "1:stored")]
+
+/// As the web stores them: each with all its settings.
+const voices = [
+  #("KUMONREN_SPEECH_URL", voice_address),
+  #("KUMONREN_SPEECH_KEY", "stored-voice"),
+  #("KUMONREN_SPEECH_MODEL", "m"),
+  #("KUMONREN_SPEECH_VOICE", "v"),
+  #("KUMONREN_SPEECH_PRICE", "1"),
+  #("KUMONREN_TRANSCRIPTION_URL", voice_address),
+  #("KUMONREN_TRANSCRIPTION_KEY", "stored-ear"),
+  #("KUMONREN_TRANSCRIPTION_MODEL", "m"),
+  #("KUMONREN_TRANSCRIPTION_PRICE", "1"),
+]
+
+fn store(
+  database: pog.Connection,
+  secret: String,
+  replaced: List(String),
+  values: List(#(String, String)),
+) -> Nil {
+  let assert Ok(before) = installation.load(database, seals(secret))
+  let assert Ok(_) =
+    installation.save_if_current(
+      database,
+      seals(secret),
+      revision: before.revision,
+      replaced:,
+      values:,
+    )
+  Nil
+}
+
+/// A model, a bot and both voices, stored under the old secret.
 fn with_stored(run: fn(pog.Connection) -> Nil) -> Nil {
   use database <- support.with_database
-  let save = fn(values) {
-    let assert Ok(before) = installation.load(database, seals("o"))
-    let assert Ok(_) =
-      installation.save_if_current(
-        database,
-        seals("o"),
-        revision: before.revision,
-        replaced: installation.names(),
-        values:,
-      )
-    Nil
-  }
-  use <- exception.defer(fn() { save([]) })
-  save([
-    #("KUMONREN_MODEL", "stored-model"),
-    #("KUMONREN_MODEL_URL", address),
-    #("KUMONREN_MODEL_KEY", "stored-key"),
-    #("KUMONREN_TELEGRAM_TOKEN", "1:stored"),
-    #("KUMONREN_SPEECH_URL", address),
-    #("KUMONREN_SPEECH_KEY", "stored-voice"),
-  ])
+  use <- exception.defer(fn() { store(database, "o", installation.names(), []) })
+  let values = list.flatten([model, telegram, voices])
+  store(database, "o", installation.names(), values)
   run(database)
+}
+
+/// What the hub starts with, which has to be what is stored.
+fn started(
+  database: pog.Connection,
+  environment: fn(String) -> Option(String),
+  secret: String,
+) -> config.Config {
+  let assert Ok(stored) = installation.load(database, seals(secret))
+  let applied = process.new_subject()
+  let assert Ok(found) =
+    environment.use_stored(environment, stored.values, fn() {
+      process.send(applied, Nil)
+    })
+  assert process.receive(applied, 0) == Ok(Nil)
+  found
+}
+
+fn voice(service: media_settings.Service) -> media_settings.Choice {
+  Choice(
+    service,
+    Some(Provider(voice_address, "m", Some("typed-voice"), "v", 1)),
+  )
 }
 
 pub fn the_stored_settings_follow_the_secret_test() -> Nil {
@@ -103,7 +152,7 @@ pub fn the_stored_settings_follow_the_secret_test() -> Nil {
   )
   assert string.contains(
     reseal(vault),
-    "Settings of the installation sealed again: 3.",
+    "Settings of the installation sealed again: 4.",
   )
   assert installation.load(database, seals("n")) == Ok(before)
   assert string.contains(
@@ -131,25 +180,28 @@ pub fn what_does_not_open_is_named_and_stored_again_test() -> Nil {
         openapi.Text("KUMONREN_MODEL_KEY"),
         openapi.Text("KUMONREN_SPEECH_KEY"),
         openapi.Text("KUMONREN_TELEGRAM_TOKEN"),
+        openapi.Text("KUMONREN_TRANSCRIPTION_KEY"),
       ]),
       openapi.Flag(False),
     )
 
-  // A key of the environment never goes to an address that lost its own.
+  // Nothing of a closed service stands beside what the environment has of it.
   let assert Ok(#(stored, _)) = flow.read(setup)
-  let effective =
-    environment.effective(
-      stored.values,
-      environment.over(
-        dict.from_list([
-          #("KUMONREN_SPEECH_URL", "https://environment.example/v1"),
-          #("KUMONREN_SPEECH_KEY", "environment"),
-        ]),
-        under("n"),
-      ),
+  let inherited =
+    environment.over(
+      dict.from_list([
+        #("KUMONREN_SPEECH_URL", "https://environment.example/v1"),
+        #("KUMONREN_SPEECH_KEY", "environment"),
+        #("KUMONREN_SPEECH_MODEL", "environment-model"),
+        #("KUMONREN_SPEECH_VOICE", "environment-voice"),
+        #("KUMONREN_SPEECH_PRICE", "2"),
+      ]),
+      under("n"),
     )
-  assert effective("KUMONREN_SPEECH_URL")
-    == Some("https://environment.example/v1")
+  let effective = environment.effective(stored.values, inherited)
+  list.each(list.append(model, voices), fn(one) {
+    assert effective(one.0) == inherited(one.0)
+  })
 
   let assert Ok(_) =
     flow.save_model(
@@ -165,10 +217,80 @@ pub fn what_does_not_open_is_named_and_stored_again_test() -> Nil {
   let assert Ok(_) = flow.save_chat(setup, draft.AllOff)
   assert unreadable()
     == #(
-      openapi.Array([openapi.Text("KUMONREN_SPEECH_KEY")]),
+      openapi.Array([
+        openapi.Text("KUMONREN_SPEECH_KEY"),
+        openapi.Text("KUMONREN_TRANSCRIPTION_KEY"),
+      ]),
       openapi.Flag(True),
     )
   let assert Ok(saved) = installation.load(database, seals("n"))
   assert dict.get(saved.values, "KUMONREN_MODEL_KEY") == Ok("typed")
   assert list.contains(saved.closed, "KUMONREN_SPEECH_KEY")
+}
+
+/// One voice that does not open holds back neither the start nor a save of
+/// anything else, whatever is repaired first.
+pub fn voices_that_do_not_open_hold_nothing_back_test() -> Nil {
+  use database <- with_stored
+  let saves = [
+    fn(setup) {
+      flow.save_model(setup, draft.Model(address, "m", Some("k"), None, []))
+    },
+    flow.save_chat(_, draft.Telegram(Some("2:typed"))),
+    flow.save_media(_, voice(media_settings.Speech)),
+    flow.save_media(_, voice(media_settings.Transcription)),
+  ]
+  use order <- list.each(list.permutations(saves))
+  store(database, "o", installation.names(), voices)
+  store(database, "n", [], list.append(model, telegram))
+  let before = started(database, under("n"), "n")
+  assert before.model == "stored-model"
+  assert list.length(before.chats) == 1
+  assert before.media.speaker == None
+  assert before.media.transcriber == None
+  list.each(order, fn(save) {
+    let assert Ok(_) = save(setup(database, "n"))
+    started(database, under("n"), "n")
+  })
+  let after = started(database, under("n"), "n")
+  assert after.model == "m"
+  assert after.media.speaker != None
+  assert after.media.transcriber != None
+  let assert Ok(stored) = installation.load(database, seals("n"))
+  assert stored.closed == []
+}
+
+/// What was chosen for a service of the environment waits for it when the
+/// service goes from there.
+pub fn a_voice_chosen_for_the_environment_goes_with_it_test() -> Nil {
+  use database <- with_stored
+  store(database, "o", installation.names(), list.append(model, telegram))
+  let with_voice =
+    environment.over(dict.from_list(list.take(voices, 5)), under("o"))
+  let other =
+    Choice(
+      media_settings.Speech,
+      Some(Provider(voice_address, "other", None, "another", 1)),
+    )
+  let chosen =
+    flow.Setup(..setup(database, "o"), environment: with_voice)
+    |> flow.save_media(other)
+  let assert Ok(_) = chosen
+  let assert Some(speaker) = started(database, with_voice, "o").media.speaker
+  assert speaker.model == "other"
+
+  // Compose passes an empty value for a setting that is removed.
+  let removed =
+    environment.over(
+      dict.from_list(list.map(list.take(voices, 5), fn(one) { #(one.0, "") })),
+      under("o"),
+    )
+  use without <- list.each([under("o"), removed])
+  let found = started(database, without, "o")
+  assert found.model == "stored-model"
+  assert list.length(found.chats) == 1
+  assert found.media.speaker == None
+  let setup = flow.Setup(..setup(database, "o"), environment: without)
+  let assert Ok(_) = flow.save_chat(setup, draft.Telegram(Some("2:typed")))
+  Nil
 }

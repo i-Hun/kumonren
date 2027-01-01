@@ -47,7 +47,7 @@ async function apply(revision: number, access: AbortSignal) {
         />
         <p v-else-if="!setup" class="text-muted">{{ t('setup.notHere') }}</p>
         <ErrorNote
-          v-if="setup?.unreadable.length"
+          v-if="setup?.unreadable?.length"
           :text="t('setup.unreadable', { names: setup.unreadable.join(', ') })"
         />
       </section>

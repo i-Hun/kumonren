@@ -9,7 +9,8 @@ import installation/ports.{type Seals, type StoreError}
 import pog.{type Connection} as _
 
 /// `closed` names the settings that do not open: another secret sealed them, or
-/// a row was changed by hand. They have no value, as if they were not stored.
+/// a row was changed by hand. Their services have no values, as if they were not
+/// stored: the rest of one would stand beside an address and a secret of others.
 pub type Stored {
   Stored(
     values: Dict(String, String),
@@ -35,7 +36,7 @@ type Closed {
   Closed(name: String)
 }
 
-/// The values that open, and the names of the others.
+/// The values of the services that open, and the names of what does not.
 pub fn opened_values(
   seals: Seals,
   rows: List(Row),
@@ -45,10 +46,12 @@ pub fn opened_values(
     |> list.filter(fn(row) { domain.allowed(row.name) })
     |> list.map(open(seals, _))
     |> result.partition
-  #(
-    dict.from_list(values),
-    list.reverse(closed) |> list.map(fn(one) { one.name }),
-  )
+  let closed = list.reverse(closed) |> list.map(fn(one) { one.name })
+  let of_closed =
+    list.filter(domain.services, fn(names) {
+      list.any(closed, list.contains(names, _))
+    })
+  #(dict.drop(dict.from_list(values), list.flatten(of_closed)), closed)
 }
 
 fn open(seals: Seals, row: Row) -> Result(#(String, String), Closed) {

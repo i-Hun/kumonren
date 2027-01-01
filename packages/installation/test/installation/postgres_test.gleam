@@ -121,11 +121,7 @@ pub fn save_replace_and_apply_test() -> Nil {
       open: fn(_, _) { Error(installation.unsealable) },
     )
   let assert Ok(locked) = installation.load(database, without_key)
-  assert locked.values
-    == dict.from_list([
-      #("KUMONREN_MODEL", "b"),
-      #("KUMONREN_LANGFUSE_URL", "https://traces.example.test"),
-    ])
+  assert locked.values == dict.from_list([#("KUMONREN_MODEL", "b")])
   assert locked.closed
     == ["KUMONREN_LANGFUSE_PUBLIC_KEY", "KUMONREN_LANGFUSE_SECRET_KEY"]
   // Sealed again it is the same save, and only what was read is replaced.

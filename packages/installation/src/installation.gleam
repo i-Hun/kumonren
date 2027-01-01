@@ -38,11 +38,14 @@ pub type Failure {
   Broken(detail: String)
 }
 
-pub const model_names = domain.model_names
+pub const mattermost_names = domain.mattermost_names
 
-pub const chat_names = domain.chat_names
+pub const slack_names = domain.slack_names
 
-/// Every name that may be stored.
+pub const telegram_names = domain.telegram_names
+
+pub const services = domain.services
+
 pub const names = domain.names
 
 /// Stores `values` and drops those of `replaced` that are not among them, at

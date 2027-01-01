@@ -53,7 +53,22 @@ pub fn effective(values: Dict(String, String), get: Get) -> Get {
         Ok(None) | Error(gateway.NotAReceiver(_)) -> values
       }
   }
-  over(paired(values), get)
+  over(paired(values) |> whole(get), get)
+}
+
+/// A save leaves what was not typed to the environment. When that goes from
+/// there, the stored rest of its service would be a part that no start and no
+/// save accepts, so it waits until the environment has the service again.
+fn whole(values: Dict(String, String), get: Get) -> Dict(String, String) {
+  use values, names <- list.fold(installation.services, values)
+  let set =
+    list.filter(names, fn(name) {
+      option.unwrap(over(values, get)(name), "") != ""
+    })
+  case set == [] || set == names {
+    True -> values
+    False -> dict.drop(values, names)
+  }
 }
 
 /// Each address and the secret that is saved with it.
@@ -66,8 +81,8 @@ const pairs = [
 ]
 
 /// An address saved without its secret is left from when the secret of the
-/// environment went to it, or its own secret does not open. Both may have
-/// changed in the environment since, so both are read from there.
+/// environment went to it. Both may have changed there since, so both are read
+/// from there.
 fn paired(values: Dict(String, String)) -> Dict(String, String) {
   use values, #(address, secret) <- list.fold(pairs, values)
   case dict.get(values, address), dict.has_key(values, secret) {

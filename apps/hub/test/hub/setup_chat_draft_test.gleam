@@ -9,6 +9,7 @@ import gleam/string
 import hub/setup/draft
 import hub/setup/environment
 import hub/setup_support
+import installation
 
 const address = "https://chat.example.com"
 
@@ -115,7 +116,7 @@ pub fn an_inherited_pair_keeps_its_source_beside_the_other_chats_test() -> Nil {
         "KUMONREN_SLACK_BOT_TOKEN",
       ]),
     )
-  assert change(draft.Off(draft.telegram_names))
+  assert change(draft.Off(installation.telegram_names))
     == Ok(#([#("KUMONREN_TELEGRAM_TOKEN", "")], []))
   // The names of the environment lose what is stored, also what does not open.
   let pair = [mattermost_url, "KUMONREN_MATTERMOST_TOKEN"]

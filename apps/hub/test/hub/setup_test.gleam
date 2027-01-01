@@ -19,6 +19,7 @@ import hub/setup/flow
 import hub/setup/updates
 import hub/setup_support
 import hub/support
+import installation
 import model_probe
 import people
 import pog
@@ -180,7 +181,7 @@ pub fn a_chat_is_set_beside_the_others_and_turned_off_alone_test() -> Nil {
   let assert Ok(values) = process.receive(saved, 0)
   assert list.key_find(values, "KUMONREN_TELEGRAM_TOKEN") == Ok("1:abc")
   assert list.key_find(values, "KUMONREN_SLACK_BOT_TOKEN") == Error(Nil)
-  assert flow.save_chat(setup, draft.Off(draft.slack_names)) == Ok(1)
+  assert flow.save_chat(setup, draft.Off(installation.slack_names)) == Ok(1)
   assert process.receive(saved, 0)
     == Ok([#("KUMONREN_SLACK_APP_TOKEN", ""), #("KUMONREN_SLACK_BOT_TOKEN", "")])
   assert flow.save_chat(setup, draft.AllOff) == Ok(1)
