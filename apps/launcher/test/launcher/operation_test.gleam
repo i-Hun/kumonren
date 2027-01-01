@@ -1,15 +1,19 @@
 //// The router, a controllable driver and a hub speaking real HTTP.
 
+import gleam/dict
 import gleam/erlang/process.{type Subject}
 import gleam/http.{type Method, Get, Post, Put}
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/otp/static_supervisor as supervisor
 import identity
 import launcher/keyed_get
 import launcher/operation.{Allowance}
 import launcher/operation_fixture.{type Event, Admit, Driver, Finish, Withdraw} as fixture
+import launcher/replicas
 import launcher/router.{type Context, Context}
+import metrics
 import sandbox
 import wisp
 import wisp/simulate
@@ -27,6 +31,7 @@ fn driver(
 
 fn context(events: Subject(Event), admit: Int, finish: Int) -> Context {
   Context(
+    counted: fn(work) { work() },
     token: fixture.token,
     hub_url: fixture.hub(events, admit, finish),
     start: fn(_, _) { driver(events, "start", Nil) },
@@ -156,14 +161,40 @@ pub fn a_finished_operation_releases_its_own_id_test() -> Nil {
   assert fixture.take(events) == Finish(id)
 }
 
-pub fn a_lost_finish_is_not_success_or_a_reason_to_repeat_the_command_test() -> Nil {
+/// Runs a command whose end the hub answers like this, one after another. The
+/// last answer ends the repeats.
+fn reports_its_end(answers: List(Int)) -> Nil {
   let events = process.new_subject()
-  let context = context(events, 204, 503)
-  assert call(context, Post, "/commands") == 503
+  let tally = metrics.tally()
+  let assert Ok(_) =
+    supervisor.new(supervisor.OneForOne)
+    |> supervisor.add(metrics.supervised(tally))
+    |> supervisor.start
+  let context =
+    Context(
+      ..context(events, 204, 204),
+      hub_url: fixture.hub_that_finishes(events, in_order(answers)),
+      counted: replicas.counted(tally, _),
+    )
+  // The result is known, whatever the hub says about the end.
+  assert call(context, Post, "/commands") == 200
   let assert Admit(id, "command", "current") = fixture.take(events)
   assert fixture.take(events) == Driver("command")
-  assert fixture.take(events) == Finish(id)
-  assert process.receive(events, within: 0) == Error(Nil)
+  list.index_map(answers, fn(_, earlier) {
+    // A launcher that stops waits for a report that was not taken yet.
+    assert earlier == 0 || metrics.read(tally) == dict.from_list([#("open", 1)])
+    assert process.receive(events, within: 5000) == Ok(Finish(id))
+  })
+  assert process.receive(events, within: 1500) == Error(Nil)
+  assert metrics.read(tally) == dict.from_list([#("open", 0)])
+}
+
+pub fn the_launcher_repeats_the_end_of_a_command_until_the_hub_answers_test() -> Nil {
+  reports_its_end([503, 500, 204])
+}
+
+pub fn an_end_that_the_hub_knows_already_is_not_repeated_test() -> Nil {
+  reports_its_end([503, 409])
 }
 
 pub fn a_slow_start_then_success_leaves_no_hold_for_the_next_session_test() -> Nil {
