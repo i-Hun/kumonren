@@ -5,6 +5,7 @@ import gleam/json
 import gleam/option.{Some}
 import gleam/string
 import hub/delegation_support as turns
+import hub/goal_support as goal
 import hub/send_support
 import hub/support.{type Turn}
 import hub/team_board/due
@@ -63,6 +64,52 @@ pub fn the_first_block_declaration_survives_later_calls_and_replay_test() -> Nil
   let assert Some(block) = card.block
   assert block.note == reason
   assert board.status(world, child) == "todo"
+}
+
+pub fn the_result_precheck_reads_only_the_live_cards_exact_turn_test() -> Nil {
+  use world <- board.with_world
+  let #(id, criterion) = goal.started(world, [goal.command()])
+  let #(turn, _) = goal.take(world, criterion)
+  let assert #(200, claim) = support.claim(world.context, turn.claim_key)
+  assert string.contains(claim, "\"check\":{\"command\":\"make test\"")
+  assert string.contains(claim, "\"card_blocked\"")
+  let before = precheck(world, turn)
+  let assert #(200, _) = declare(world, turn, "no-access", "No access")
+  let owner = "team/" <> world.team
+  assert task_endings.declared_block(world.database, owner, id, turn.id)
+    == Ok(Some("No access"))
+  assert precheck(world, turn) == #(200, "{\"blocked\":true}")
+  assert before == #(200, "{\"blocked\":false}")
+
+  let #(_, other_criterion) = goal.started(world, [goal.command()])
+  let #(other, _) = goal.take(world, other_criterion)
+  assert precheck(world, other) == #(200, "{\"blocked\":false}")
+  goal.finish(world, other, "Done", goal.exited(0, "green"))
+
+  let assert #(200, _) =
+    support.call(world.context, turn, turn.token, "release", "release", [])
+  let #(reclaimed, _) = goal.take(world, criterion)
+  assert reclaimed.id == turn.id
+  assert precheck(world, turn) == #(409, "{\"error\":\"claim_lost\"}")
+  assert precheck(world, reclaimed) == #(200, "{\"blocked\":true}")
+  goal.finish(world, reclaimed, "Done with what I could do", [])
+  goal.pass(world)
+  assert board.status(world, id) == "blocked"
+
+  let assert #(200, _) =
+    board.act(world, id, "unblock", board.at(board.revision(world, id)))
+  let assert #(200, _) =
+    board.act(world, id, "start", board.at(board.revision(world, id)))
+  let #(next, _) = goal.take(world, criterion)
+  assert next.id != turn.id
+  assert precheck(world, next) == #(200, "{\"blocked\":false}")
+  goal.finish(world, next, "Done", goal.exited(0, "green"))
+  goal.pass(world)
+  assert board.status(world, id) == "review"
+}
+
+fn precheck(world: board.World, turn: Turn) -> #(Int, String) {
+  support.call(world.context, turn, turn.token, "pre-check", "pre-check", [])
 }
 
 pub fn a_personal_card_that_the_agent_gave_up_is_blocked_test() -> Nil {

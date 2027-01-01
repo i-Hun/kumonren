@@ -1,15 +1,17 @@
 //// The commands that a turn runs outside the model, in its sandbox: the check
 //// of a goal after the model and the script of a trigger before it
 
-import agent_loop
+import agent_loop.{type PortError}
+import engine/card_tools
 import engine/checkpoint
 import engine/commands
-import engine/hub_client.{type Check, type Checked, type Turn}
+import engine/hub_client.{type Check, type Checked, type Send, type Turn}
 import engine/launcher.{type Launcher}
 import engine/sandbox
 import gleam/bool
 import gleam/int
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/string
 
 /// The characters of the output of a command that the hub keeps.
@@ -48,16 +50,23 @@ pub fn run(
   }
 }
 
-/// Runs the check of the goal, if the turn has one.
+/// Runs the check of the goal, unless the agent declared the card blocked.
 pub fn check(
+  send: Send,
   turn: Turn,
   launcher: Launcher,
   door: commands.Commands,
   prefix: String,
-) -> Option(Checked) {
-  use check <- option.then(turn.check)
-  keep(turn, launcher, door)
-  command(check, launcher, door, prefix)
+) -> Result(Option(Checked), PortError) {
+  case turn.check {
+    None -> Ok(None)
+    Some(check) -> {
+      use blocked <- result.map(card_tools.result_blocked(send, turn))
+      use <- bool.guard(blocked, None)
+      keep(turn, launcher, door)
+      command(check, launcher, door, prefix)
+    }
+  }
 }
 
 /// Both commands may change files, also before any tool of the model has.

@@ -1,7 +1,8 @@
 //// What the agent says about the end of its card while its turn still runs.
 
 import gleam/list
-import gleam/option.{type Option}
+import gleam/option.{type Option, None, Some}
+import gleam/result
 import pog
 import tasks
 import tasks/postgres as shared
@@ -20,6 +21,25 @@ pub fn declare_blocked(
 ) -> Result(Bool, tasks.Refusal) {
   shared.query(sql.declare_block(tx, board, task, claim_no, turn_id, reason))
   |> tasks.answered(fn(saved) { saved.rows != [] })
+}
+
+/// Whether the one live card of this team turn has a declaration for it.
+pub fn live_block(
+  tx: pog.Connection,
+  board board: String,
+  session_id session_id: String,
+  turn_id turn_id: String,
+  starter starter: String,
+) -> Result(Option(Bool), tasks.Refusal) {
+  use rows <- result.try(
+    shared.query(sql.live_block(tx, board, session_id, turn_id, starter))
+    |> tasks.answered(fn(found) { found.rows }),
+  )
+  case rows {
+    [] -> Ok(None)
+    [row] -> Ok(Some(row.blocked))
+    [_, _, ..] -> Error(tasks.StaleClaim)
+  }
 }
 
 /// The reason that the agent gave in this turn.
