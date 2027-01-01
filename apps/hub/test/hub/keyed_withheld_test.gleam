@@ -17,6 +17,7 @@ import hub/person_content
 import hub/rights_file
 import hub/support
 import identity
+import people
 import simplifile
 import storage
 
@@ -96,6 +97,68 @@ pub fn a_key_taken_from_an_agent_is_refused_from_the_next_request_test() -> Nil 
   assert ask(written) == 200
 }
 
+/// Nobody published the agent that answers a person who chose no other.
+pub fn a_key_can_be_taken_from_the_own_agent_of_a_person_test() -> Nil {
+  use hub, name, turn, _ <- fixture.personal
+  assert egress.set(hub.database, egress.company, None) == Ok(Nil)
+  let person = people.local_user.id
+  let place = support.fresh("grants")
+  let assert Ok(Nil) = simplifile.write(fixture.grants("unread"), to: place)
+  use <- exception.defer(fn() {
+    assert simplifile.delete(place) == Ok(Nil)
+  })
+  let run = fn(word, address) {
+    keyed_operator.run(hub.database, fn(_) { Some(place) }, [
+      word,
+      "health",
+      address,
+    ])
+  }
+  let ask = fn(turn) {
+    let id = fixture.admit(hub, name, turn, "command")
+    let launcher = fixture.launcher
+    let host = fixture.host
+    let reply = fixture.callback(hub, launcher, turn, id, name, host, "/status")
+    assert fixture.finish(hub, id) == 204
+    reply.0
+  }
+  let agent = support.fresh("a")
+  agent_support.publish(
+    hub.database,
+    "company",
+    agent,
+    1,
+    "tools: [sandbox]\n",
+    "Do it.",
+  )
+  let assert Ok(grant) =
+    identity.verify_turn_token(hub.turn_key, hub.clock, turn.token, turn.id)
+  let named =
+    identity.Grant(
+      ..grant,
+      written_agent: Some("company/" <> agent <> ":1"),
+      tools: ["sandbox"],
+    )
+  let assert Ok(token) =
+    identity.issue_turn_token(hub.turn_key, hub.clock, named, 60)
+  let written = support.Turn(..turn, token:)
+  let own = "personal/" <> person
+  use <- exception.defer(fn() {
+    let key = agent_keys.Withheld("health", "personal", person)
+    let assert Ok(_) = agent_keys.allow(hub.database, key)
+    Nil
+  })
+  assert ask(turn) == 200
+  assert run("withhold", own) == Ok("health " <> own)
+  assert ask(turn) == 403
+  // Another agent that the person chose is another agent.
+  assert ask(written) == 200
+  assert run("allow", own) == Ok("health " <> own)
+  assert ask(turn) == 200
+  let nobody = "personal/" <> support.fresh("p")
+  assert run("withhold", nobody) == Error(keyed_operator.NoSuchAgent(nobody))
+}
+
 /// A grant takes keys that the action log does not: they are told by digest.
 pub fn every_key_of_a_grant_can_be_withheld_test() -> Nil {
   use database <- support.with_database
@@ -136,8 +199,10 @@ pub fn a_withheld_key_survives_a_restore_and_goes_with_its_person_test() -> Nil 
   let person = support.fresh("p")
   let kept = agent_keys.Withheld(support.fresh("key"), "company", "reports")
   let own = agent_keys.Withheld(kept.key, "personal/" <> person, "mine")
+  let default = agent_keys.Withheld(kept.key, "personal", person)
   assert agent_keys.withhold(database, kept) == Ok(True)
   assert agent_keys.withhold(database, own) == Ok(True)
+  assert agent_keys.withhold(database, default) == Ok(True)
   let assert Ok(lines) = rights_file.marks(database)
   let assert Ok(newer) = rights_file.parse(rights_file.write(lines))
   assert list.contains(newer.withheld, #(kept.key, kept.scope, kept.name))
@@ -159,6 +224,7 @@ pub fn a_withheld_key_survives_a_restore_and_goes_with_its_person_test() -> Nil 
     person_content.erase(transaction, person)
   }
   assert agent_keys.of(database, [#(own.scope, own.name)]) == Ok([])
+  assert agent_keys.of(database, [#(default.scope, person)]) == Ok([])
   assert agent_keys.allow(database, kept) == Ok(True)
 }
 

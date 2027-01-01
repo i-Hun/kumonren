@@ -376,7 +376,7 @@ pub fn erasure_removes_work_but_keeps_links_across_calls_test() -> Nil {
 }
 
 fn blank(part: delegation.Part) -> delegation.Part {
-  delegation.Part(..part, title: "", instructions: "", agent: "")
+  delegation.Part(..part, title: "", instructions: "")
 }
 
 pub fn a_conversation_knows_the_split_it_works_for_test() -> Nil {

@@ -17,7 +17,7 @@ pub type Allowance {
     hosts: Option(List(String)),
     image: Option(String),
     size: Option(String),
-    /// Scope and name of the written agent and all its leads.
+    /// Scope and name of the agent and all its leads.
     agents: List(#(String, String)),
   )
 }

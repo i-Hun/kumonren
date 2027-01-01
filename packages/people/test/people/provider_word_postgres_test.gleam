@@ -9,6 +9,7 @@ import people
 import people/ports
 import people/test_database
 import people/test_database/sql
+import pog
 
 pub fn many_requests_ask_the_provider_once_test() -> Nil {
   use database <- test_database.with_db
@@ -228,4 +229,43 @@ pub fn nobody_and_the_local_user_test() -> Nil {
       by: audit.Installation,
     )
     == Error(people.LocalUser)
+}
+
+/// The person signs out while the provider answers for their session, and that
+/// deletion is not visible yet. Nobody is vouched for through the session.
+pub fn a_session_that_ends_meanwhile_vouches_for_nobody_test() -> Nil {
+  use database <- test_database.with_db
+  let store = people.postgres(database)
+  let subject = test_database.fresh()
+  let asked = process.new_subject()
+  let first =
+    test_database.provider(asked, subject, fn() {
+      Ok(test_database.word(subject))
+    })
+  let assert Ok(people.SignedIn(cookie:, person:)) =
+    test_database.sign_in(store, first)
+  test_database.age(database, cookie, 1000.0, 0.0, 901.0)
+  test_database.age_word(database, person.id, 40_000.0)
+  let ended = process.new_subject()
+  let leaving =
+    test_database.provider(asked, subject, fn() {
+      let deleted = process.new_subject()
+      process.spawn(fn() {
+        let assert Ok(Nil) =
+          pog.transaction(database, fn(transaction) {
+            let joined = people.in_transaction(transaction)
+            let assert Ok(Nil) = people.sign_out(joined, cookie:)
+            process.send(deleted, Nil)
+            process.sleep(500)
+            Ok(Nil)
+          })
+        process.send(ended, Nil)
+      })
+      let assert Ok(Nil) = process.receive(deleted, 5000)
+      Ok(test_database.word(subject))
+    })
+  assert people.resume_session(store, Some(leaving), cookie:, unattended: False)
+    == Error(people.NotSignedIn)
+  let assert Ok(Nil) = process.receive(ended, 5000)
+  assert people.is_active(store, person_id: person.id) == Ok(False)
 }
