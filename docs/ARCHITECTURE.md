@@ -45,7 +45,7 @@ Run `gleam export erlang-shipment` in `apps/engine`, then `python3 test/scenario
 | Model | Tools | A proposal, never a permission |
 | Engine | Launcher | A sandbox key and the signed turn token, never the administrator token |
 | Launcher | Hub | `LAUNCHER_TOKEN` to admit and finish sandbox operations |
-| Sandbox | Anything | Nothing by default. Listed hosts, narrowed per team, through a proxy |
+| Sandbox | Anything | Closed by default; new Compose lists [code, package hosts](guide/sandbox-hosts.md). Proxied, narrowed per team |
 | Tool result, page, file | Model | Data that may be hostile; it can never widen rights |
 
 Personal fields are removed where data enters the model request, not in the answer. Once a provider has the data, a check of the answer protects nothing.
