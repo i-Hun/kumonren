@@ -45,7 +45,7 @@
     "inEnvironment": "The operator set the same provider as the main one, which is used instead.",
     "directory": "Company directory",
     "directoryHint": "The directory sends people and groups over SCIM. It knows the people of the main provider.",
-    "directoryOff": "The directory is not connected. Make a key and enter it there together with this address.",
+    "directoryOff": "The directory is not connected. First save the claim below, then make a key and enter it there together with this address.",
     "address": "Address for the directory",
     "fromOperator": "These settings are from the operator. Saving puts yours in their place.",
     "fromHere": "These settings were saved here. Those of the operator are not used.",
