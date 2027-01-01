@@ -2,10 +2,10 @@
 //// the hub: the key of a turn may not delete. A turn with an open sandbox
 //// operation is removed but not marked, so that what a late driver call brings
 //// back is removed again. It also removes what an erasure left and
-//// the disks of closed cards, and clears terminal turns' exact script mailboxes.
+//// the disks of closed cards, clears terminal turns' exact script mailboxes and
+//// frees a sandbox whose launcher never told the end of its work.
 
 import agent_loop
-import audit
 import erasure
 import ffi
 import gleam/bool
@@ -17,11 +17,10 @@ import gleam/otp/actor
 import gleam/otp/supervision
 import gleam/result
 import gleam/string
-import hub/person_answers
-import hub/record
+import hub/sandbox_by_hub
 import hub/sandbox_look.{Box, Report}
+import hub/stuck_sandbox
 import pog
-import rights
 import session_sandboxes
 import sessions
 import storage
@@ -54,14 +53,17 @@ pub type Launcher {
   Launcher(
     remove: Remove,
     clear_mailbox: fn(String, String) -> Result(Nil, ClearError),
+    stop: stuck_sandbox.Stop,
   )
 }
 
 /// The launcher, asked with its own token.
 pub fn launcher(url: String, token: String) -> Launcher {
-  Launcher(remove: remove(url, token, _), clear_mailbox: fn(name, path) {
-    clear(Box(url, token, name), path)
-  })
+  Launcher(
+    remove: remove(url, token, _),
+    clear_mailbox: fn(name, path) { clear(Box(url, token, name), path) },
+    stop: fn(name) { stuck_sandbox.stop(Box(url, token, name)) },
+  )
 }
 
 fn remove(
@@ -159,11 +161,24 @@ pub fn pass(
   let remove = launcher.remove
   use Nil <- result.try(erased(database, remove))
   use Nil <- result.try(closed_cards(database, remove))
+  use Nil <- result.try(ended(database, remove))
+  stuck_sandbox.free(database, launcher.stop)
+}
+
+fn ended(
+  database: pog.Connection,
+  remove: Remove,
+) -> Result(Nil, storage.Failure) {
   use ended <- result.try(session_sandboxes.ended(database))
   list.try_each(ended, fn(sandbox) {
     case remove(sandbox.name), sandbox.mark_removed {
       Ok(Nil), Some(mark) ->
-        mark(record_removal(_, sandbox.session_id, sandbox.turn_id))
+        mark(sandbox_by_hub.done(
+          _,
+          "sandbox.remove",
+          sandbox.session_id,
+          sandbox.turn_id,
+        ))
       Ok(Nil), None -> Ok(Nil)
       Error(error), _ -> {
         wisp.log_warning(
@@ -241,41 +256,6 @@ fn closed_cards(
       Ok(Nil)
     }
   }
-}
-
-/// The hub removed it itself, for the owner of the session.
-fn record_removal(
-  transaction: pog.Connection,
-  session_id: String,
-  turn_id: String,
-) -> Result(Nil, storage.Failure) {
-  use owner <- result.try(
-    rights.session_owner(rights.in_transaction(transaction), session_id:)
-    |> person_answers.or_local
-    |> result.map_error(fn(refusal) {
-      case refusal {
-        rights.TryAgain -> storage.Unavailable
-        rights.Invalid(_)
-        | rights.NotFound
-        | rights.Denied
-        | rights.TeamExists
-        | rights.RoleChanged
-        | rights.LastAdministrator
-        | rights.AdministratorExists
-        | rights.Failed(_) -> storage.Defect(string.inspect(refusal))
-      }
-    }),
-  )
-  audit.record_action(
-    transaction,
-    record.action(
-      audit.Installation,
-      Some(owner),
-      "sandbox.remove",
-      "turn/" <> turn_id,
-      audit.Done,
-    ),
-  )
 }
 
 fn report(outcome: Result(Nil, storage.Failure)) -> Nil {
