@@ -9,11 +9,15 @@
 set -eu
 [ -z "${DATABASE_URL_FILE:-}" ] || DATABASE_URL="$(cat "$DATABASE_URL_FILE")"
 # The password goes by the environment: anybody may read the arguments of a process.
-login="${DATABASE_URL:-}"
-login="${login#*://}"
-login="${login%%[/?]*}"
+login=''
+case "${DATABASE_URL:-}" in
+*://*)
+  login="${DATABASE_URL#*://}"
+  login="${login%%[/?]*}"
+  ;;
+esac
 case "$login" in
-*:*@*)
+*:?*@*)
   login="${login%%@*}"
   DATABASE_URL="${DATABASE_URL%%://*}://${login%%:*}@${DATABASE_URL#*@}"
   # The address writes some bytes as % and two digits.

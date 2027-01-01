@@ -117,6 +117,8 @@ class MigrationChecksumTest(unittest.TestCase):
             "postgres://db/kumonren": ("postgres://db/kumonren", "kept"),
             "postgres://db/kumonren?options=a:b@c": ("postgres://db/kumonren?options=a:b@c", "kept"),
             "postgres://me@db/kumonren": ("postgres://me@db/kumonren", "kept"),
+            "postgres://me:@db/kumonren": ("postgres://me:@db/kumonren", "kept"),
+            "host=db password=a:b@c": ("host=db password=a:b@c", "kept"),
             "postgres://me:word@db:5432/kumonren?sslmode=require":
                 ("postgres://me@db:5432/kumonren?sslmode=require", "word"),
             "postgres://me:a%3Ab%40%25\\c%2fd%C3%a9 'e@db/kumonren":
