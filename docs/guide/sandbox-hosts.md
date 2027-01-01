@@ -30,3 +30,14 @@ hub preview-hosts '*.example.com,private:wiki.example.com' files.example.com wik
 ```
 
 For each rule it prints which hosts match it: those that you gave and those that sandboxes asked for lately, refused or let through, as [the action log](action-log.md) holds them. Hosts that no rule matches come last. It reads the rules as the launcher does, and says which one is wrong.
+
+## When a sandbox does not reach a host
+
+The log of the launcher names the sandbox and the host, once an hour for the two:
+
+| Line | Meaning |
+|---|---|
+| `denied` | No rule allows the host, or its address is private and may not be |
+| `not reached`, on Kubernetes | The host is allowed, but the connection failed: look at the host and the network, not at the rules |
+
+On Kubernetes the proxy behind the launcher, `deployment/kumonren-egress`, logs why it refused an address. A host that no rule allows never gets there.
