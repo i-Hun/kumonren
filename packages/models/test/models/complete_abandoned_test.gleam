@@ -105,6 +105,16 @@ fn complete(
   answers: ports.Answers,
   refusals: Int,
 ) -> Result(handler.Completion, handler.Refusal) {
+  complete_under(inbox, meter, answers, refusals, fn(policy) { policy })
+}
+
+fn complete_under(
+  inbox: Subject(String),
+  meter: ports.Meter,
+  answers: ports.Answers,
+  refusals: Int,
+  limited: fn(retry.Policy) -> retry.Policy,
+) -> Result(handler.Completion, handler.Refusal) {
   let assert Ok(policy) =
     retry.policy(
       max_attempts: 3,
@@ -134,7 +144,7 @@ fn complete(
     meter,
     answers,
     provider,
-    policy,
+    limited(policy),
     ports.Timer(now_ms: fn() { 0 }, sleep: fn(_) { Nil }),
     allowed_route(),
     series.Command(
@@ -380,4 +390,36 @@ pub fn abandoned_ids_do_not_use_up_the_attempts_test() -> Nil {
       list.contains(["send r/3", "send r/4", "send r/5"], call)
     })
     == ["send r/3", "send r/4", "send r/5"]
+}
+
+pub fn refusals_only_never_follows_an_abandoned_send_test() -> Nil {
+  let inbox = process.new_subject()
+  let meter = meter(inbox, [#("r", longest_send_ms + 1)])
+  assert complete_under(
+      inbox,
+      meter,
+      answers(inbox, []),
+      0,
+      retry.refusals_only,
+    )
+    == Error(handler.AlreadyRequested)
+  let calls = calls(inbox)
+  assert !list.contains(calls, "reserve r/2")
+  assert !list.contains(calls, "send r/2")
+}
+
+/// The later id was bought after refusals; its answer is not lost, also while
+/// the first send still looks young.
+pub fn refusals_only_replays_the_answer_of_a_later_id_test() -> Nil {
+  use age <- list.each([10, longest_send_ms + 1])
+  let inbox = process.new_subject()
+  let meter = meter(inbox, [#("r", age)])
+  let answers = answers(inbox, [#("r/3", saved(domain.digest(input)))])
+  let assert Ok(done) =
+    complete_under(inbox, meter, answers, 0, retry.refusals_only)
+  assert done.output == "hi"
+  assert list.filter(calls(inbox), fn(call) {
+      call == "settle r/3" || call == "send r" || call == "reserve r"
+    })
+    == ["settle r/3"]
 }

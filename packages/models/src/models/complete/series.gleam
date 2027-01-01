@@ -117,6 +117,27 @@ pub fn save(
   )
 }
 
+/// The answer to replay, with its send id. A caller that does not follow
+/// abandoned sends would never come to that of a repeat, so it looks first.
+pub fn saved_answer(
+  policy: retry.Policy,
+  answers: ports.Answers,
+  request_id: String,
+) -> Result(Option(#(String, ports.SavedAnswer)), ports.AnswerError) {
+  let ids = case retry.only_refusals(policy) {
+    True -> list.map(numbers, attempt_id(request_id, _))
+    False -> [request_id]
+  }
+  list.try_fold(ids, None, fn(found, id) {
+    case found {
+      Some(_) -> Ok(found)
+      None ->
+        answers.find(id)
+        |> result.map(option.map(_, fn(saved) { #(id, saved) }))
+    }
+  })
+}
+
 /// What to do with a reserved request.
 pub type Permission {
   Send

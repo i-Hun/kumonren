@@ -38,6 +38,9 @@
 
 -define(MESSAGE_HEADER_SIZE, 5).
 
+%% Kumonren: how long a ping waits for its answer.
+-define(PING_TIMEOUT, 5000).
+
 % pgsql extended query states.
 %% -type extended_query_mode() :: all | batch | {cursor, non_neg_integer()}.
 -type extended_query_loop_state() ::
@@ -72,12 +75,14 @@ extended_query(Socket, Query, Parameters, DecodeOptions, _Timings) ->
     DecodeFun = proplists:get_value(decode_fun, DecodeOptions, undefined),
     extended_query(Socket, Query, Parameters, DecodeOptions, DecodeFun, []).
 
+%% Kumonren: with a timeout. A server that vanished closes no connection, and
+%% nobody else watches one that no client holds.
 -spec ping(#conn{}) -> ok | {error, term()}.
 ping(Conn=#conn{socket=Socket,
                 socket_module=SocketModule}) ->
     _ = setopts(SocketModule, Socket, [{active, false}]),
     SocketModule:send(Socket, pgo_protocol:encode_sync_message()),
-    flush_until_ready_for_query(ok, Conn).
+    flush_until_ready_for_query(ok, Conn, ?PING_TIMEOUT).
 
 close(undefined) ->
     ok;
@@ -577,19 +582,22 @@ receive_loop0(Message, _LoopState, _Fun, _Acc0, _DecodeOptions, Conn=#conn{socke
     Error = {error, {unexpected_message, Message}},
     flush_until_ready_for_query(Error, Conn).
 
+flush_until_ready_for_query(Result, Conn) ->
+    flush_until_ready_for_query(Result, Conn, infinity).
+
 flush_until_ready_for_query(Result, Conn=#conn{owner=Pid,
                                                socket=Socket,
                                                socket_module=SocketModule,
-                                               parameters=Parameters}) ->
-    case receive_message(SocketModule, Socket, Conn, []) of
+                                               parameters=Parameters}, Timeout) ->
+    case receive_message(SocketModule, Socket, Conn, [], Timeout) of
         {ok, #parameter_status{name=Name, value=Value}} ->
             gen_statem:cast(Pid, {set_parameter, Name, Value}),
-            flush_until_ready_for_query(Result, Conn#conn{parameters=Parameters#{Name => Value}});
+            flush_until_ready_for_query(Result, Conn#conn{parameters=Parameters#{Name => Value}}, Timeout);
         {ok, #ready_for_query{}} ->
             _ = setopts(SocketModule, Socket, [{active, once}]),
             Result;
         {ok, _OtherMessage} ->
-            flush_until_ready_for_query(Result, Conn);
+            flush_until_ready_for_query(Result, Conn, Timeout);
         {error, _} = ReceiveError ->
             ReceiveError
     end.
@@ -599,14 +607,17 @@ flush_until_ready_for_query(Result, Conn=#conn{owner=Pid,
 %% notices are broadcast to subscribers.
 %%
 receive_message(SocketModule, Socket, Pool, DecodeOpts) ->
-    Result0 = case SocketModule:recv(Socket, ?MESSAGE_HEADER_SIZE) of
+    receive_message(SocketModule, Socket, Pool, DecodeOpts, infinity).
+
+receive_message(SocketModule, Socket, Pool, DecodeOpts, Timeout) ->
+    Result0 = case SocketModule:recv(Socket, ?MESSAGE_HEADER_SIZE, Timeout) of
                   {ok, <<Code:8/integer, Size:32/integer>>} ->
                       Payload = Size - 4,
                       case Payload of
                           0 ->
                               pgo_protocol:decode_message(Code, <<>>, Pool, DecodeOpts);
                           _ ->
-                              case SocketModule:recv(Socket, Payload) of
+                              case SocketModule:recv(Socket, Payload, Timeout) of
                                   {ok, Rest} ->
                                       pgo_protocol:decode_message(Code, Rest, Pool, DecodeOpts);
                                   {error, _} = ErrorRecvPacket ->
@@ -618,9 +629,9 @@ receive_message(SocketModule, Socket, Pool, DecodeOpts) ->
               end,
     case Result0 of
         {ok, #notification_response{} = _Notification} ->
-            receive_message(SocketModule, Socket, Pool, DecodeOpts);
+            receive_message(SocketModule, Socket, Pool, DecodeOpts, Timeout);
         {ok, #notice_response{} = _Notice} ->
-            receive_message(SocketModule, Socket, Pool, DecodeOpts);
+            receive_message(SocketModule, Socket, Pool, DecodeOpts, Timeout);
         _ ->
             Result0
     end.

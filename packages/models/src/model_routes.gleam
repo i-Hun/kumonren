@@ -253,6 +253,12 @@ pub fn once(policy: retry.Policy) -> retry.Policy {
   retry.once(policy)
 }
 
+/// The same limits for a caller that sends again only after an explicit
+/// refusal.
+pub fn refusals_only(policy: retry.Policy) -> retry.Policy {
+  retry.refusals_only(policy)
+}
+
 /// The same limits for a caller that waits `window_ms`.
 pub fn waiting(policy: retry.Policy, window_ms: Int) -> retry.Policy {
   retry.waiting(policy, window_ms)

@@ -1,9 +1,7 @@
 //// A sandbox program asks for one call at a time. Only the engine contacts
 //// the hub, by the ordinary tool route and with a stable child call ID.
 
-import agent_loop.{
-  type SandboxOutput, type ToolCall, type ToolReport, type TurnTool,
-}
+import agent_loop.{type ToolCall, type ToolReport, type TurnTool}
 import engine/call_files
 import engine/commands.{type Commands}
 import engine/hub_client.{type Send, type Turn}
@@ -11,6 +9,9 @@ import engine/launcher.{type Launcher}
 import engine/sandbox
 import engine/script_mailbox.{
   type Cursor, type Mailbox, type Problem, InFlight, Waiting,
+}
+import engine/script_outcome.{
+  type Outcome, Finished, NeedsPerson, Stopped, Unknown,
 }
 import engine/send_tool
 import engine/sending
@@ -28,8 +29,6 @@ import gleam/string
 pub const name = "run_script"
 
 pub const cleanup_pending = "\n[the program may still be running in the sandbox]"
-
-const shown = 30_000
 
 const reused = "not sent: this call was made before with other arguments"
 
@@ -51,13 +50,6 @@ pub fn offered(turn: Turn) -> List(TurnTool) {
 
 type Program {
   Program(send: Send, turn: Turn, box: Mailbox, id: String)
-}
-
-type Outcome {
-  Finished(made: Int, output: SandboxOutput)
-  NeedsPerson
-  Stopped(made: Int, why: String)
-  Unknown(made: Int, why: String)
 }
 
 /// Only the first dispatch enters this path and starts a program.
@@ -104,7 +96,14 @@ pub fn resume(
   let program = Program(send:, turn:, box:, id: call.id)
   let outcome = case script_mailbox.attach(box) {
     Ok(cursor) -> recover(program, cursor)
-    Error(problem) -> stopped(0, problem)
+    Error(problem) -> {
+      // The sandbox may have stopped: this read may start it again.
+      let started = fn(command, seconds) {
+        sandbox.run(launcher, door, command, seconds)
+      }
+      let files = script_mailbox.Mailbox(..box, run: started)
+      script_outcome.lost(script_mailbox.left_at(files), problem_text(problem))
+    }
   }
   [report(program, door, outcome)]
 }
@@ -317,33 +316,9 @@ fn clear(box: Mailbox, door: Commands) -> Bool {
 }
 
 fn report(program: Program, door: Commands, outcome: Outcome) -> ToolReport {
-  case outcome {
-    NeedsPerson -> agent_loop.needs_human(program.id)
-    Finished(made, output) -> {
-      let #(success, text) = finished(made, output)
-      completed(program, door, success, text)
-    }
-    Stopped(made, why) ->
-      completed(
-        program,
-        door,
-        False,
-        "stopped: " <> why <> "\n[" <> calls(made) <> "]" <> effects,
-      )
-    Unknown(made, why) ->
-      completed(
-        program,
-        door,
-        False,
-        "the call outcome is unknown: "
-          <> why
-          <> "\n[the program stopped at call "
-          <> int.to_string(made + 1)
-          <> "; "
-          <> int.to_string(made)
-          <> " before it]"
-          <> effects,
-      )
+  case script_outcome.text(outcome) {
+    None -> agent_loop.needs_human(program.id)
+    Some(#(success, text)) -> completed(program, door, success, text)
   }
 }
 
@@ -359,41 +334,3 @@ fn completed(
     False, _ -> agent_loop.errored(program.id, text <> cleanup_pending)
   }
 }
-
-fn finished(made: Int, output: SandboxOutput) -> #(Bool, String) {
-  let cut =
-    string.length(output.text) > shown || output.extent != agent_loop.whole
-  let printed = case cut {
-    True ->
-      string.slice(output.text, 0, shown)
-      <> "\n[not all output is shown: print less]"
-    False -> output.text
-  }
-  let text = printed <> "\n[" <> calls(made) <> "]"
-  case output.exit_code, output.ending {
-    0, ending if ending == agent_loop.exited -> #(True, text)
-    code, ending -> {
-      let why = case ending == agent_loop.timed_out {
-        True ->
-          "\n[the program ran for more than "
-          <> int.to_string(script_mailbox.seconds)
-          <> " seconds]"
-        False -> ""
-      }
-      #(
-        False,
-        text <> "\n[exit code " <> int.to_string(code) <> "]" <> why <> effects,
-      )
-    }
-  }
-}
-
-fn calls(made: Int) -> String {
-  case made {
-    1 -> "1 tool call"
-    _ -> int.to_string(made) <> " tool calls"
-  }
-}
-
-const effects =
-  " Earlier calls may have had effects; check what happened before starting a new program."

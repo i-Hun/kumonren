@@ -1,7 +1,9 @@
 //// A conversation loop uses the real trigger scheduler and inbox.
 
 import autonomy_store
+import gleam/dynamic/decode
 import gleam/erlang/process
+import gleam/http
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
@@ -18,6 +20,7 @@ import session_queue
 import sessions
 import storage
 import triggers
+import wisp/simulate
 
 fn with_hub(run: fn(Context, String, Turn) -> Nil) -> Nil {
   use database <- support.with_database
@@ -352,4 +355,34 @@ pub fn withdrawal_of_the_exact_queued_message_stops_the_loop_test() -> Nil {
   trigger_loop.pass(context, now: at + 100)
   assert list.length(entries(context, session)) == 2
   assert scheduled(context, id).loop_status == Some("message_cancelled")
+}
+
+pub fn the_list_of_schedules_says_how_a_loop_stands_test() -> Nil {
+  use context, session, opening <- with_hub
+  let #(id, opening) = start(context, session, opening, fixed(2))
+  let listed = fn() {
+    let assert #(200, body) =
+      simulate.request(http.Get, "/api/v1/triggers")
+      |> simulate.header("authorization", "Bearer " <> support.access_token)
+      |> support.send(context, _)
+    let entry = {
+      use id <- decode.field("id", decode.string)
+      use loop <- decode.optional_field("loop", "", decode.string)
+      decode.success(#(id, loop))
+    }
+    let assert Ok(found) =
+      json.parse(body, decode.at(["triggers"], decode.list(entry)))
+    list.key_find(found, id)
+  }
+  assert listed() == Ok("active")
+  finish(context, opening, "Initial message")
+  trigger_loop.pass(context, now: now() + 2)
+  let assert [_, tick] = entries(context, session)
+  let turn = claim(context, tick)
+  let assert #(200, _) =
+    support.call(context, turn, turn.token, "fail", "fail", [
+      #("code", json.string("model_error")),
+    ])
+  trigger_loop.pass(context, now: now() + 20)
+  assert listed() == Ok("tick_failed")
 }

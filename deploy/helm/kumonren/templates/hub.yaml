@@ -136,6 +136,26 @@ spec:
             - {name: mcp-gateway-config, mountPath: /config}
           resources:
             {{- toYaml .Values.mcp.resources | nindent 12 }}
+        # Sends the calls of MCP tools to their servers, only after a yes of the hub.
+        # A sidecar: Kubernetes stops it after the hub, whose open calls need it. No
+        # probe: the hub would wait for it, and it waits for the file of the hub.
+        - name: mcp-gateway
+          restartPolicy: Always
+          image: {{ .Values.images.mcpGateway | quote }}
+          {{- include "kumonren.container" . | nindent 10 }}
+            runAsUser: 10001
+          args: [-f, /gateway/config.json]
+          env:
+            # Without one the gateway makes a key and writes it into its configuration.
+            - name: SESSION_KEY
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMONREN_MCP_SESSION_KEY}
+            - {name: IPV6_ENABLED, value: "false"}
+          volumeMounts:
+            - {name: mcp-gateway-certificates, mountPath: /certificates, readOnly: true}
+            - {name: mcp-gateway-config, mountPath: /gateway, readOnly: true}
+          resources:
+            {{- toYaml .Values.mcp.resources | nindent 12 }}
         {{- end }}
       {{- end }}
       containers:
@@ -326,25 +346,6 @@ spec:
             failureThreshold: 6
           resources:
             {{- toYaml .Values.hub.resources | nindent 12 }}
-        {{- if (.Values.mcp).enabled }}
-        # Sends the calls of MCP tools to their servers, only after a yes of the hub.
-        - name: mcp-gateway
-          image: {{ .Values.images.mcpGateway | quote }}
-          {{- include "kumonren.container" . | nindent 10 }}
-            runAsUser: 10001
-          args: [-f, /gateway/config.json]
-          env:
-            # Without one the gateway makes a key and writes it into its configuration.
-            - name: SESSION_KEY
-              valueFrom:
-                secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMONREN_MCP_SESSION_KEY}
-            - {name: IPV6_ENABLED, value: "false"}
-          volumeMounts:
-            - {name: mcp-gateway-certificates, mountPath: /certificates, readOnly: true}
-            - {name: mcp-gateway-config, mountPath: /gateway, readOnly: true}
-          resources:
-            {{- toYaml .Values.mcp.resources | nindent 12 }}
-        {{- end }}
       {{- if or .Values.hub.reportsConfigMap .Values.hub.sandboxGrantsSecret .Values.hub.extraCertificates (.Values.mcp).enabled $vault }}
       volumes:
         {{- with .Values.hub.reportsConfigMap }}
