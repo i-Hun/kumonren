@@ -122,7 +122,7 @@ pub fn model(
         #("KUMONREN_PRICE_VERSION", price_version),
         #(
           "KUMONREN_TURN_REQUEST_LIMIT",
-          current("KUMONREN_TURN_REQUEST_LIMIT", "40"),
+          current("KUMONREN_TURN_REQUEST_LIMIT", "1000"),
         ),
       ],
       key,

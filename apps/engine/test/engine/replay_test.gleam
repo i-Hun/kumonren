@@ -161,7 +161,7 @@ pub fn opening_saves_only_the_model_profile_limits_and_tools_test() -> Nil {
       personal_script.claimed.model,
       profile,
       reports,
-      100,
+      10_000,
       0,
       0,
       expected,
