@@ -8,7 +8,6 @@ import subprocess
 import tempfile
 import unittest
 
-
 ROOT = Path(__file__).resolve().parents[1]
 MARK = "KUMONREN_WEB_SEARCH="
 
@@ -350,9 +349,10 @@ class InstallWebSearchTest(unittest.TestCase):
             self.assertEqual(len(machine.mutations()), 1)
 
     @both_installers
-    def test_multiline_data_does_not_authorize_setup_or_get_rewritten(self, entry, machine):
+    def test_ambiguous_env_does_not_authorize_setup_or_get_rewritten(self, entry, machine):
         multiline = f"KUMONREN_UNRELATED='before\n{MARK}pending\nafter'\n"
-        for contents in (multiline, f"{MARK}pending\n{multiline}"):
+        later = (multiline, f" {MARK}off\n", f"\u00a0{MARK}off\n", "NOTE='mentions KUMONREN_WEB_SEARCH'\n")
+        for contents in (multiline, *(f"{MARK}pending\n{line}" for line in later)):
             for option in ("off", ""):
                 with self.subTest(contents=contents, option=option), tempfile.TemporaryDirectory(dir=machine.work) as work:
                     attempt = Machine(work)
@@ -360,8 +360,8 @@ class InstallWebSearchTest(unittest.TestCase):
                     settings.parent.mkdir(exist_ok=True)
                     settings.write_text(contents)
                     self.assert_install(attempt.install(entry, KUMONREN_WEB_SEARCH=option))
-                    self.assertTrue(settings.read_text().startswith(contents))
                     self.assertEqual(attempt.publications(), [])
+                    self.assertTrue(settings.read_text().startswith(contents))
 
     def test_update_and_status_do_not_consume_pending_installer_setup(self):
         with tempfile.TemporaryDirectory(dir=ROOT) as work:

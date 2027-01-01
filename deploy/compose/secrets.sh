@@ -26,13 +26,13 @@ add_secrets() {
 }
 
 # The installer writes this exact first line before any other settings.
-# A later assignment-looking line may be data inside a multiline value.
+# Any later mention makes the choice ambiguous; do not parse Compose dotenv.
 web_search_pending() {
   [ -f .env ] || return 0
   awk '
-    NR == 1 { marker = ($0 == "KUMONREN_WEB_SEARCH=pending"); next }
-    /^[[:space:]]*(export[[:space:]]+)?KUMONREN_WEB_SEARCH[[:space:]]*[:=]/ { ambiguous = 1 }
-    END { if (marker && !ambiguous) print "pending" }
+    NR == 1 { if ($0 != "KUMONREN_WEB_SEARCH=pending") exit; pending = 1; next }
+    /KUMONREN_WEB_SEARCH/ { pending = 0; exit }
+    END { if (pending) print "pending" }
   ' .env
 }
 
