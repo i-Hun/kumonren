@@ -201,7 +201,6 @@ pub fn a_restored_database_is_safe_to_run_test() -> Nil {
   assert string.contains(report, "1 people disabled")
   assert trigger_wakes.open(database) == Ok([])
   assert browser.list(database, ann) == Ok([])
-  assert string.contains(report, "website sign-ins: ")
   assert !string.contains(report, "website sign-ins: 0 deleted")
   let disabled = log.named(log.after(database, start), "person.disabled")
   assert log.who(log.targeting(disabled, "person/" <> bob))
@@ -251,17 +250,18 @@ pub fn a_restored_database_is_safe_to_run_test() -> Nil {
       <> "api keys: 0 revoked\n"
       <> "machine credentials: 0 revoked\n"
       <> "notifications: 0 addresses switched off\n"
-      <> "triggers: 0 paused\n"
-      <> "wakes: 0 ended\n"
+      <> "directory keys: 0 deleted\n"
+      <> "sign-in providers: 0 switched off\n"
+      <> "mcp servers: 0 switched off, 0 keys of people deleted\n"
+      <> "website sign-ins: 0 deleted\n"
+      <> "triggers: 0 paused\nwakes: 0 ended\n"
       <> "approvals: 0 cancelled\n"
       <> "cards: 0 blocked\n"
       <> "turns: 0 ended\n"
       <> "sandbox operations: 0 finished\n"
       <> "erasures: 0 done again\n"
       <> "team wiki: 0 links wait for their owner to confirm\n"
-      <> "mattermost: 0 link codes deleted, 0 accounts unlinked, 0 posts closed\n"
-      <> "mcp servers: 0 switched off, 0 keys of people deleted\n"
-      <> "website sign-ins: 0 deleted\n"
+      <> "mattermost: 0 link codes deleted, 0 accounts unlinked, 0 posts closed, 0 shared channels closed, 0 threads for output removed\n"
       <> "memory index: to be built again",
     )
   assert now(database) == after

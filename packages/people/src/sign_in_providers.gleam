@@ -40,6 +40,10 @@ pub fn save(
 
 pub const remove = postgres.remove
 
+/// The names of those that were on, for a restored database. It signs nobody
+/// out: `people.sign_everyone_out` does.
+pub const switch_all_off = postgres.switch_all_off
+
 /// Whether the secret was still the one of `before`.
 pub fn replace_secret(
   database: pog.Connection,

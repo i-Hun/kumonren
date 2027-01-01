@@ -59,18 +59,21 @@ Restore checks the backup, loads, migrates and secures the database, restores ob
 
 - Browser sessions, company sign-ins and background grants.
 - User, engine, launcher and turn tokens; program keys and addresses.
+- Directory keys made in the web: [make new ones](guide/sign-in-settings.md#the-directory). Those of the environment stay.
+- Sign-in providers added in the web: off. Check, then turn on. The provider of the environment stays; without an administrator there, use the [emergency account](guide/emergency.md#use).
+- Shared chat channels and threads for team output: add them again. Waiting mentions are dropped.
 - [Machine registrations and selections](guide/machines.md#register-and-select).
 - Triggers: paused.
 - Website sign-ins: store them again.
-- Open or unused approvals; every chat link and link code: link again.
-- Every MCP server: off, as it may have been switched off since. Check its old text and key, then `server on`. People connect their accounts again.
-- Unfinished turns and queued messages: they fail with `restored`. The agent's ready and running cards: blocked; unsent card messages are dropped. Check what was done, then ask again or unblock.
+- Open or unused approvals, chat links and link codes: link again.
+- MCP servers: off. Check the old text and key, then `server on`. People connect accounts again.
+- Unfinished turns and queued messages: they fail with `restored`. The agent's ready and running cards: blocked; unsent card messages are dropped. Check, then ask again or unblock.
 - Memory index: rebuilt.
 - Content deleted since the backup.
 - Rights that the newer `rights.tsv` no longer holds. The restore gives no new ones.
 - Retirement, stricter autonomy and withheld keys from newer rights files.
 
-**Limit:** Changes after export are unknown. Older files omit these protections, older releases refuse withheld keys; `--without-rights` compares nothing. Check settings before admitting users.
+**Limit:** Changes after export are unknown. Older files omit these protections, older releases refuse withheld keys; `--without-rights` compares nothing. Before admitting users check limits, hosts, directory groups and model providers.
 
 ## Two moments
 
