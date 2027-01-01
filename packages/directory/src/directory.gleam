@@ -104,6 +104,30 @@ pub fn users(store: Store, search: Search) -> Result(List(User), Refusal) {
   |> result.map_error(database_refused)
 }
 
+/// A part of a list: so many after the ones that are skipped.
+pub type Page {
+  Page(skip: Int, take: Int)
+}
+
+/// One page, and how many there are on all pages.
+pub fn list_users(
+  store: Store,
+  search: Search,
+  page: Page,
+) -> Result(#(List(User), Int), Refusal) {
+  let search = to_search(search)
+  {
+    use found <- result.try(adapter.page_of_users(
+      store.transaction,
+      search,
+      to_page(page),
+    ))
+    use total <- result.map(adapter.count_users(store.transaction, search))
+    #(list.map(found, user_of), total)
+  }
+  |> result.map_error(database_refused)
+}
+
 /// Those of them that the directory has now.
 pub fn users_of(
   store: Store,
@@ -235,6 +259,30 @@ pub fn groups(store: Store, search: Search) -> Result(List(Group), Refusal) {
   |> result.map_error(database_refused)
 }
 
+/// As `list_users`. Without `members` every group looks empty.
+pub fn list_groups(
+  store: Store,
+  search: Search,
+  page: Page,
+  members members: Bool,
+) -> Result(#(List(Group), Int), Refusal) {
+  let search = to_search(search)
+  {
+    use found <- result.try(adapter.page_of_groups(
+      store.transaction,
+      search,
+      to_page(page),
+      members:,
+    ))
+    use total <- result.map(adapter.count_groups(store.transaction, search))
+    #(list.map(found, group_of), total)
+  }
+  |> result.map_error(database_refused)
+}
+
+/// Who came to the group and who went.
+pub const difference = domain.difference
+
 pub fn group(store: Store, id id: String) -> Result(Group, Refusal) {
   use found <- result.try(groups(store, Search(..everything, id:)))
   case found {
@@ -318,6 +366,11 @@ fn user_of(user: domain.User) -> User {
 fn group_of(group: domain.Group) -> Group {
   let domain.Group(id:, name:, external_id:, members:) = group
   Group(id:, name:, external_id:, members:)
+}
+
+fn to_page(page: Page) -> adapter.Page {
+  let Page(skip:, take:) = page
+  adapter.Page(skip:, take:)
 }
 
 fn to_search(search: Search) -> adapter.Search {

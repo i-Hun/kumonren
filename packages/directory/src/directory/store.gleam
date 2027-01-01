@@ -3,6 +3,7 @@
 
 import directory/domain.{type Group, type User}
 import directory/sql
+import gleam/bool
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -25,6 +26,13 @@ pub type Search {
   Search(id: String, name: String, external_id: String)
 }
 
+/// A part of a list: so many after the ones that are skipped.
+pub type Page {
+  Page(skip: Int, take: Int)
+}
+
+const whole = Page(skip: 0, take: 2_147_483_647)
+
 pub fn lock(transaction: Connection) -> Result(Nil, Failure) {
   sql.lock_directory(transaction) |> done
 }
@@ -33,12 +41,32 @@ pub fn users(
   transaction: Connection,
   search: Search,
 ) -> Result(List(User), Failure) {
+  page_of_users(transaction, search, whole)
+}
+
+pub fn page_of_users(
+  transaction: Connection,
+  search: Search,
+  page: Page,
+) -> Result(List(User), Failure) {
   let Search(id:, name:, external_id:) = search
   let ids = case id {
     "" -> []
     id -> [id]
   }
-  found_users(transaction, ids, name, external_id)
+  found_users(transaction, ids, name, external_id, page)
+}
+
+/// On all pages.
+pub fn count_users(
+  transaction: Connection,
+  search: Search,
+) -> Result(Int, Failure) {
+  let Search(id:, name:, external_id:) = search
+  use found <- result.map(
+    sql.count_users(transaction, id, name, external_id) |> query,
+  )
+  list.fold(found.rows, 0, fn(total, row) { total + row.total })
 }
 
 /// Those of them that the directory has now.
@@ -48,7 +76,7 @@ pub fn users_of(
 ) -> Result(List(User), Failure) {
   case ids {
     [] -> Ok([])
-    ids -> found_users(transaction, ids, "", "")
+    ids -> found_users(transaction, ids, "", "", whole)
   }
 }
 
@@ -57,9 +85,11 @@ fn found_users(
   ids: List(String),
   name: String,
   external_id: String,
+  page: Page,
 ) -> Result(List(User), Failure) {
+  let Page(skip:, take:) = page
   use found <- result.map(
-    sql.find_users(transaction, ids, name, external_id) |> query,
+    sql.find_users(transaction, ids, name, external_id, skip, take) |> query,
   )
   use row <- list.map(found.rows)
   domain.User(
@@ -171,9 +201,21 @@ pub fn groups(
   transaction: Connection,
   search: Search,
 ) -> Result(List(Group), Failure) {
+  page_of_groups(transaction, search, whole, members: True)
+}
+
+/// Without `members` every group looks empty.
+pub fn page_of_groups(
+  transaction: Connection,
+  search: Search,
+  page: Page,
+  members members: Bool,
+) -> Result(List(Group), Failure) {
   let Search(id:, name:, external_id:) = search
+  let Page(skip:, take:) = page
   use found <- result.map(
-    sql.find_groups(transaction, id, name, external_id) |> query,
+    sql.find_groups(transaction, id, name, external_id, skip, take, members)
+    |> query,
   )
   use row <- list.map(found.rows)
   domain.Group(
@@ -185,19 +227,46 @@ pub fn groups(
   )
 }
 
+/// On all pages.
+pub fn count_groups(
+  transaction: Connection,
+  search: Search,
+) -> Result(Int, Failure) {
+  let Search(id:, name:, external_id:) = search
+  use found <- result.map(
+    sql.count_groups(transaction, id, name, external_id) |> query,
+  )
+  list.fold(found.rows, 0, fn(total, row) { total + row.total })
+}
+
+/// Whether the directory has each of these users now.
+pub fn has_users(
+  transaction: Connection,
+  ids: List(String),
+) -> Result(Bool, Failure) {
+  use <- bool.guard(ids == [], Ok(True))
+  use found <- result.map(sql.count_unknown(transaction, ids) |> query)
+  list.all(found.rows, fn(row) { row.unknown == 0 })
+}
+
+/// Of its members only the difference is written.
 pub fn save_group(
   transaction: Connection,
   group: Group,
+  joined joined: List(String),
+  left left: List(String),
 ) -> Result(Nil, Failure) {
   let external_id = option.unwrap(group.external_id, "")
   use Nil <- result.try(
     sql.save_group(transaction, group.id, group.name, external_id) |> done,
   )
-  use Nil <- result.try(sql.empty_group(transaction, group.id) |> done)
-  case group.members {
+  use Nil <- result.try(case left {
     [] -> Ok(Nil)
-    members ->
-      sql.add_members(transaction, group.id, string.join(members, " ")) |> done
+    left -> sql.drop_members(transaction, group.id, left) |> done
+  })
+  case joined {
+    [] -> Ok(Nil)
+    joined -> sql.add_members(transaction, group.id, joined) |> done
   }
 }
 

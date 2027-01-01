@@ -471,6 +471,40 @@ pub fn a_directory_finds_what_it_sent_test() -> Nil {
   assert send(context, Post, "Users", "{").0 == 400
 }
 
+/// A provider sends thousands of changes of one large group.
+pub fn a_change_of_a_group_writes_only_who_came_and_went_test() -> Nil {
+  use context, engineers, _ <- with_directory
+  let user = fn() { add(context, api_session_support.fresh_subject()) }
+  let #(stays, leaves, comes) = #(user(), user(), user())
+  let group_id = group(context, engineers, [stays, leaves])
+  let written = fn() {
+    let assert Ok(found) =
+      pog.query(
+        "select entry_id || ' ' || xmin::text from directory.membership
+        where group_id = $1",
+      )
+      |> pog.parameter(pog.text(group_id))
+      |> pog.returning(decode.at([0], decode.string))
+      |> pog.execute(context.database)
+    list.map(found.rows, fn(row) {
+      let assert Ok(written) = string.split_once(row, " ")
+      written
+    })
+  }
+  let before = list.key_find(written(), stays)
+  let change =
+    "{\"Operations\":[{\"op\":\"add\",\"path\":\"members\",\"value\":[{\"value\":\""
+    <> comes
+    <> "\"}]},{\"op\":\"remove\",\"path\":\"members\",\"value\":[{\"value\":\""
+    <> leaves
+    <> "\"}]}]}"
+  assert send(context, Patch, "Groups/" <> group_id, change).0 == 200
+  let after = written()
+  assert list.key_find(after, stays) == before
+  assert list.map(after, fn(row) { row.0 }) |> list.sort(string.compare)
+    == list.sort([stays, comes], string.compare)
+}
+
 /// A provider that gives each application another subject: the directory knows
 /// people by a claim, and the sign-in says who that is.
 pub fn a_put_that_leaves_attributes_out_lets_nobody_in_test() -> Nil {

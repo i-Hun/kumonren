@@ -50,14 +50,17 @@ pub fn handle(
       case request.method, path {
         Get, ["ServiceProviderConfig"] ->
           answer(200, scim_reply.config_json(page_limit))
-        Get, ["Users"] | Get, ["Users", _] | Delete, ["Users", _] ->
-          users(request, context, path, "")
+        Get, ["Users"]
+        | Get, ["Users", _]
+        | Get, ["Groups"]
+        | Get, ["Groups", _]
+        -> read(request, context, path)
+        Delete, ["Users", _] -> users(request, context, path, "")
         Post, ["Users"] | Put, ["Users", _] | Patch, ["Users", _] -> {
           use body <- wisp.require_string_body(request)
           users(request, context, path, body)
         }
-        Get, ["Groups"] | Get, ["Groups", _] | Delete, ["Groups", _] ->
-          groups(request, context, path, "")
+        Delete, ["Groups", _] -> groups(request, context, path, "")
         Post, ["Groups"] | Put, ["Groups", _] | Patch, ["Groups", _] -> {
           use body <- wisp.require_string_body(request)
           groups(request, context, path, body)
@@ -68,6 +71,44 @@ pub fn handle(
   }
 }
 
+/// Reading waits for no change of the copy and holds up none.
+fn read(request: Request, context: Context, path: List(String)) -> Response {
+  let copy = directory.postgres(context.database)
+  let members = shows_members(request)
+  let group_json = scim_reply.group_json(_, members:)
+  let page = scim_reply.page_asked(wisp.get_query(request), limit: page_limit)
+  let listed = fn(found: #(List(a), Int), json) {
+    scim_reply.page_json(list.map(found.0, json), page.skip, total: found.1)
+  }
+  let found = case path {
+    ["Users"] -> {
+      use search <- result.try(search(request, "username"))
+      directory.list_users(copy, search, page)
+      |> result.map(listed(_, scim_reply.user_json))
+      |> copied
+    }
+    ["Groups"] -> {
+      use search <- result.try(search(request, "displayname"))
+      directory.list_groups(copy, search, page, members:)
+      |> result.map(listed(_, group_json))
+      |> copied
+    }
+    ["Users", id] ->
+      directory.user(copy, id) |> result.map(scim_reply.user_json) |> copied
+    ["Groups", id] ->
+      directory.group(copy, id) |> result.map(group_json) |> copied
+    _ -> Error(Sync(directory_sync.Copy(directory.NotFound)))
+  }
+  case found {
+    Ok(body) -> answer(200, body)
+    Error(stop) -> refuse(stop)
+  }
+}
+
+fn shows_members(request: Request) -> Bool {
+  list.key_find(wisp.get_query(request), "excludedAttributes") != Ok("members")
+}
+
 fn users(
   request: Request,
   context: Context,
@@ -76,15 +117,6 @@ fn users(
 ) -> Response {
   use transaction, copy, scim <- change(context)
   case request.method, path {
-    Get, ["Users"] -> {
-      use search <- result.try(search(request, "username"))
-      use found <- result.map(directory.users(copy, search) |> copied)
-      listed(request, list.map(found, scim_reply.user_json))
-    }
-    Get, ["Users", id] -> {
-      use found <- result.map(directory.user(copy, id) |> copied)
-      shown(200, scim_reply.user_json(found), Shut([]))
-    }
     Post, ["Users"] -> {
       use new <- result.try(scim_wire.user(body) |> result.map_error(Unread))
       use user <- result.try(
@@ -152,21 +184,9 @@ fn groups(
   path: List(String),
   body: String,
 ) -> Response {
-  let members =
-    list.key_find(wisp.get_query(request), "excludedAttributes")
-    != Ok("members")
-  let json = scim_reply.group_json(_, members:)
+  let json = scim_reply.group_json(_, members: shows_members(request))
   use transaction, copy, scim <- change(context)
   case request.method, path {
-    Get, ["Groups"] -> {
-      use search <- result.try(search(request, "displayname"))
-      use found <- result.map(directory.groups(copy, search) |> copied)
-      listed(request, list.map(found, json))
-    }
-    Get, ["Groups", id] -> {
-      use found <- result.map(directory.group(copy, id) |> copied)
-      shown(200, json(found), Shut([]))
-    }
     Post, ["Groups"] -> {
       use new <- result.try(scim_wire.group(body) |> result.map_error(Unread))
       use group <- result.try(directory.create_group(copy, new) |> copied)
@@ -307,11 +327,6 @@ fn search(
       }
     }
   }
-}
-
-fn listed(request: Request, all: List(Json)) -> Done {
-  let query = wisp.get_query(request)
-  shown(200, scim_reply.page(query, all, limit: page_limit), Shut([]))
 }
 
 fn shown(status: Int, body: Json, left: Left) -> Done {

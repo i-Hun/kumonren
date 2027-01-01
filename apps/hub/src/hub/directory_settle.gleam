@@ -66,17 +66,14 @@ pub fn group_changed(
     option.map(group, fn(group) { string.lowercase(group.name) })
   }
   let #(old, new) = #(members(before), members(after))
-  let changed = case counts(before) || counts(after) {
-    False -> []
-    True ->
-      case name(before) == name(after) {
-        False -> list.unique(list.append(old, new))
-        True ->
-          list.append(
-            list.filter(old, fn(id) { !list.contains(new, id) }),
-            list.filter(new, fn(id) { !list.contains(old, id) }),
-          )
-      }
+  let change = directory.difference(old, new)
+  let changed = case
+    counts(before) || counts(after),
+    name(before) == name(after)
+  {
+    False, _ -> []
+    True, True -> list.append(change.left, change.joined)
+    True, False -> list.append(change.left, new)
   }
   case list.length(changed) > step_size {
     True ->

@@ -8,7 +8,7 @@ import envoy
 import gleam/dynamic/decode
 import gleam/erlang/atom
 import gleam/erlang/process
-import gleam/http.{Post, Put}
+import gleam/http.{Get, Post, Put}
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -302,6 +302,48 @@ fn eventually(holds: fn() -> Bool, tries: Int) -> Bool {
       eventually(holds, tries - 1)
     }
   }
+}
+
+/// A directory lists its people while somebody changes them.
+pub fn reading_over_scim_waits_for_nobody_test() -> Nil {
+  use world <- fixture.world
+  let staff = staff(world, 2)
+  let assert #(201, body) =
+    fixture.send(world, world.admin, Post, "directory-keys", None)
+  let key = support.text_of(body, "key")
+  let finish = meanwhile(hold_directory, fn(_) { Nil })
+  let read = process.new_subject()
+  process.spawn(fn() {
+    use database <- support.with_database
+    let context =
+      Context(
+        ..world.context,
+        database:,
+        people: people.postgres(database),
+        record: fn(_) { Ok(Nil) },
+      )
+    list.map(
+      ["Users?count=1", "Groups?count=1", "Users/" <> first(staff)],
+      fn(path) {
+        let answer =
+          simulate.request(Get, "/scim/v2/" <> path)
+          |> simulate.header("authorization", "Bearer " <> key)
+          |> router.handle(context)
+        #(answer.status, simulate.read_body(answer))
+      },
+    )
+    |> process.send(read, _)
+  })
+  let answers = process.receive(read, 2000)
+  finish()
+  let assert Ok([#(200, users), #(200, groups), #(200, _)]) = answers
+  assert string.contains(users, "\"itemsPerPage\":1")
+  assert string.contains(groups, "\"itemsPerPage\":1")
+}
+
+fn first(staff: Staff) -> String {
+  let assert [id, ..] = staff.users
+  id
 }
 
 /// A group of more people than one step takes: its members get the role at once,

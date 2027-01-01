@@ -1,7 +1,7 @@
 //// The module through its public file on a real PostgreSQL. `DATABASE_URL`
 //// must point at a disposable database with every migration applied.
 
-import directory.{NewGroup, NewUser, Search}
+import directory.{NewGroup, NewUser, Page, Search}
 import envoy
 import gleam/erlang/process
 import gleam/int
@@ -169,6 +169,56 @@ pub fn an_unknown_member_prevents_a_group_from_being_created_test() -> Nil {
   assert directory.create_group(copy, group)
     == Error(directory.Invalid("members"))
   assert directory.groups(copy, Search("", name, "")) == Ok([])
+
+  // Neither may one come to a group that is there, nor one who was removed.
+  let assert Ok(made) =
+    directory.create_group(copy, NewGroup(..group, members: [member.id]))
+  assert directory.replace_group(copy, made.id, group)
+    == Error(directory.Invalid("members"))
+  let assert Ok(_) = directory.remove_user(copy, member.id)
+  assert directory.replace_group(
+      copy,
+      made.id,
+      NewGroup(..group, members: [member.id]),
+    )
+    == Error(directory.Invalid("members"))
+}
+
+pub fn a_list_comes_in_pages_with_the_number_of_all_test() -> Nil {
+  use copy <- with_copy
+  let users =
+    list.map(["ann", "bob", "cid"], fn(name) {
+      let new = NewUser(unique(name), None, name, True)
+      let assert Ok(made) = directory.create_user(copy, new, subject: None)
+      made
+    })
+  let assert [_, bob, cid] = users
+  let all = directory.everything
+  let assert Ok(#([], total)) = directory.list_users(copy, all, Page(0, 0))
+  assert directory.list_users(copy, all, Page(total - 2, 5))
+    == Ok(#([bob, cid], total))
+  assert directory.list_users(copy, all, Page(total, 5)) == Ok(#([], total))
+  assert directory.list_users(
+      copy,
+      Search(..all, name: bob.user_name),
+      Page(0, 5),
+    )
+    == Ok(#([bob], 1))
+
+  let groups =
+    list.map(["a", "b"], fn(name) {
+      let new = NewGroup(unique(name), None, [bob.id])
+      let assert Ok(made) = directory.create_group(copy, new)
+      made
+    })
+  let assert [_, last] = groups
+  let assert Ok(#([], total)) =
+    directory.list_groups(copy, all, Page(0, 0), members: True)
+  let end = Page(total - 1, 5)
+  assert directory.list_groups(copy, all, end, members: True)
+    == Ok(#([last], total))
+  assert directory.list_groups(copy, all, end, members: False)
+    == Ok(#([directory.Group(..last, members: [])], total))
 }
 
 pub fn a_name_belongs_to_one_group_test() -> Nil {
