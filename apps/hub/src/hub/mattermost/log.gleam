@@ -12,6 +12,8 @@ pub type Postponed {
   NoAnswer
   /// It waits for something that is not a failure, so the log says nothing.
   Waiting
+  /// The chat did not take a message. The reason is in the log.
+  NotTaken(for_good: Bool)
   /// Another hub has the message, so there is nothing to record.
   Elsewhere
 }

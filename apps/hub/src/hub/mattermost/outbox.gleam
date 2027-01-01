@@ -160,22 +160,25 @@ fn send(
   case bot.api.send(message.channel_id, text, buttons) {
     Ok(Nil) -> Ok(Nil)
     Error(failure) -> {
-      let not_taken = mattermost_notice.surely_not_sent(failure)
-      use Nil <- result.try(case shared && not_taken {
-        True -> withdraw()
-        False -> Ok(Nil)
-      })
+      let next = mattermost_notice.next(bot.api.surface, failure, once: shared)
+      use Nil <- result.try(
+        case shared && next != mattermost_notice.CountsAsSent {
+          True -> withdraw()
+          False -> Ok(Nil)
+        },
+      )
       // It goes out when the account writes, so there is nothing to log.
       use <- bool.guard(
         failure == mattermost.outside_window,
         Error(log.Waiting),
       )
-      let logged =
+      let _ =
         Error(mattermost.api_failure_to_string(failure))
         |> log.failed("a result")
-      case shared && !not_taken {
-        True -> Ok(Nil)
-        False -> logged
+      case next {
+        mattermost_notice.CountsAsSent -> Ok(Nil)
+        mattermost_notice.Later -> Error(log.NotTaken(for_good: False))
+        mattermost_notice.Never -> Error(log.NotTaken(for_good: True))
       }
     }
   }

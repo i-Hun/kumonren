@@ -182,7 +182,10 @@ fn done_turn(
     Ok(False) -> ended(context, bot, message, run, "destination_denied")
     // Another hub has it now.
     Error(log.Elsewhere) -> Error(log.Elsewhere)
-    Error(log.Waiting as postponed)
+    Error(log.NotTaken(for_good: True)) ->
+      ended(context, bot, message, run, "not_sent")
+    Error(log.NotTaken(for_good: False) as postponed)
+    | Error(log.Waiting as postponed)
     | Error(log.NoAnswer as postponed)
     | Error(log.StepFailed(..) as postponed) ->
       case run_delivery.not_sent(context, run) {

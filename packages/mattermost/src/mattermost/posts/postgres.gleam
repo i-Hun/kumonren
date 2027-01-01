@@ -172,6 +172,20 @@ pub fn card_sent(
   |> result.replace(Nil)
 }
 
+/// The seconds since the chat last took something of this post or, when it took
+/// nothing, since it first did not.
+pub fn not_taken(store: Store, post_id: String) -> Result(Int, Failure) {
+  use returned <- result.map(
+    shared.query(
+      storage.write(store.database, sql.not_taken(_, post_id, store.surface)),
+    ),
+  )
+  case returned.rows {
+    [row, ..] -> row.seconds
+    [] -> 0
+  }
+}
+
 /// 0 for a post that is not there.
 pub fn sent_parts(store: Store, post_id: String) -> Result(Int, Failure) {
   use returned <- result.map(

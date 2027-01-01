@@ -2,7 +2,9 @@ import gleam/list
 import gleam/option.{None, Some}
 import mattermost
 import mattermost/database
+import mattermost/database/sql
 import mattermost/ports
+import mattermost_notice
 
 fn mine(store: mattermost.Store, post: String) -> List(mattermost.Message) {
   let assert Ok(pending) = mattermost.pending(store)
@@ -61,4 +63,19 @@ pub fn a_cursor_only_moves_forward_test() -> Nil {
   assert mattermost.move_cursor(store, channel, 20) == Ok(Nil)
   assert mattermost.move_cursor(store, channel, 10) == Ok(Nil)
   assert mattermost.cursor(store, channel) == Ok(20)
+}
+
+pub fn the_time_without_a_send_starts_again_after_one_that_went_test() -> Nil {
+  use store, connection <- database.with_store
+  let post = database.fresh()
+  let assert Ok(Nil) = mattermost.accepted(store, post, "c", "u", "p", "s", 1)
+  assert mattermost_notice.not_taken(store, post) == Ok(0)
+  let assert Ok(_) = sql.age_failure(connection, post)
+  let assert Ok(seconds) = mattermost_notice.not_taken(store, post)
+  assert seconds >= 3600
+  let assert Ok(Nil) = mattermost.part_sent(store, post, 1)
+  assert mattermost_notice.not_taken(store, post) == Ok(0)
+  let assert Ok(_) = sql.age_failure(connection, post)
+  let assert Ok(Nil) = mattermost.card_sent(store, post, "id", "digest")
+  assert mattermost_notice.not_taken(store, post) == Ok(0)
 }

@@ -19,6 +19,7 @@ import mattermost
 import mattermost_notice
 import mattermost_rooms as rooms
 import mist
+import pog
 import sessions
 
 type Chat {
@@ -139,8 +140,9 @@ fn lost(_text: String) -> Result(Nil, mattermost.ApiFailure) {
   Error(mattermost_notice.no_reply(ffi.HttpTimeout))
 }
 
+/// The chat asks to slow down.
 fn refused(_text: String) -> Result(Nil, mattermost.ApiFailure) {
-  Error(mattermost.refused(400))
+  Error(mattermost.refused(429))
 }
 
 /// The second of three messages fails with `failure`.
@@ -246,6 +248,53 @@ pub fn a_refused_card_is_shown_again_in_a_thread_test() -> Nil {
   waiting(chat)
   let assert [card] = pass(chat, refused)
   assert pass(chat, ok) == [card]
+  assert pass(chat, ok) == []
+}
+
+fn gone(_text: String) -> Result(Nil, mattermost.ApiFailure) {
+  Error(mattermost.refused(403))
+}
+
+fn closes_at_a_final_refusal(
+  place: fn(mattermost.Surface, fn(Chat) -> Nil) -> Nil,
+  asked: fn(Chat) -> Nil,
+) -> Nil {
+  use chat <- place(mattermost.on_mattermost)
+  asked(chat)
+  let assert [_] = pass(chat, gone)
+  assert pass(chat, gone) == []
+  assert pass(chat, ok) == []
+}
+
+pub fn an_answer_that_the_chat_refuses_for_good_is_sent_once_test() -> Nil {
+  let answered = fn(chat) { answered(chat, "the answer") }
+  closes_at_a_final_refusal(in_thread, answered)
+  closes_at_a_final_refusal(direct, answered)
+}
+
+pub fn a_card_that_the_chat_refuses_for_good_is_sent_once_test() -> Nil {
+  closes_at_a_final_refusal(in_thread, waiting)
+  closes_at_a_final_refusal(direct, waiting)
+}
+
+pub fn a_chat_that_takes_nothing_for_six_hours_is_given_up_test() -> Nil {
+  use chat <- direct(mattermost.on_mattermost)
+  answered(chat, "the answer")
+  let age = fn(hours) {
+    let assert Ok(pog.Returned(count: 1, ..)) =
+      pog.query(
+        "update mattermost.post set failing_since = failing_since - make_interval(hours => $1) where channel_id = $2 and done_at is null",
+      )
+      |> pog.parameter(pog.int(hours))
+      |> pog.parameter(pog.text(chat.person.channel.id))
+      |> pog.execute(chat.hub.database)
+    Nil
+  }
+  let assert [first] = pass(chat, refused)
+  age(5)
+  assert pass(chat, refused) == [first]
+  age(2)
+  assert pass(chat, refused) == [first]
   assert pass(chat, ok) == []
 }
 

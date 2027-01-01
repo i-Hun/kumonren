@@ -25,6 +25,7 @@ import hub/mattermost/voice
 import hub/run_delivery
 import hub/shared_thread
 import mattermost.{type Message}
+import mattermost_notice
 import mattermost_rooms as rooms
 import people.{type Language}
 import rights
@@ -86,7 +87,10 @@ fn personal(
     True -> {
       let state = fn(run, turn, text) {
         let spoken = voice.was_spoken(text)
-        turn_state(context, bot, message, run, turn, spoken, still_mine)
+        let sent =
+          turn_state(context, bot, message, run, turn, spoken, still_mine)
+        use postponed <- result.try_recover(sent)
+        not_sent(context, bot, message, run, postponed)
       }
       use entry <- result.try(
         session_message.read(
@@ -297,58 +301,60 @@ fn finish(
   still_mine: fn() -> Bool,
 ) -> Result(Nil, log.Postponed) {
   let text = recipient.limit(language, text)
-  case outbox.result_text(bot, message, text, still_mine) {
-    Ok(Nil) -> {
-      // The chat already took it. Do not send it again if recording fails.
-      let _ = case run {
-        Some(run) -> run_delivery.record(context, run, triggers.Delivered)
-        None -> Ok(Nil)
-      }
-      use Nil <- result.try(note_card.show(
-        context,
-        bot,
-        message,
-        turn,
-        language,
-        still_mine,
-      ))
-      use _ <- result.map(done(bot, message))
-      attachments.send(context, bot, message, turn.turn_id, language, fn() {
-        still_theirs(context, bot, message, run) == Ok(True)
-      })
-    }
-    Error(postponed) ->
-      case run {
-        Some(run) -> not_sent(context, bot, message, run, postponed)
-        None -> Error(postponed)
-      }
+  use Nil <- result.try(outbox.result_text(bot, message, text, still_mine))
+  // The chat already took it. Do not send it again if recording fails.
+  let _ = case run {
+    Some(run) -> run_delivery.record(context, run, triggers.Delivered)
+    None -> Ok(Nil)
   }
+  use Nil <- result.try(note_card.show(
+    context,
+    bot,
+    message,
+    turn,
+    language,
+    still_mine,
+  ))
+  use _ <- result.map(done(bot, message))
+  attachments.send(context, bot, message, turn.turn_id, language, fn() {
+    still_theirs(context, bot, message, run) == Ok(True)
+  })
 }
 
-/// The person sees on the run that its result is not there.
+/// A later pass sends it again, unless the chat will not take it or has taken
+/// nothing for too long. Then the answer is only on the web, and the person sees
+/// on a run that its result is not in the chat.
 fn not_sent(
   context: Context,
   bot: Mattermost,
   message: Message,
-  run: run_delivery.Run,
+  run: Option(run_delivery.Run),
   postponed: log.Postponed,
 ) -> Result(Nil, log.Postponed) {
-  case postponed {
+  let given_up = case postponed, run {
+    log.NotTaken(for_good: True), _ -> Ok(True)
+    log.NotTaken(for_good: False), Some(run) ->
+      Ok(run_delivery.not_sent(context, run))
+    log.NotTaken(for_good: False), None ->
+      mattermost_notice.not_taken(bot.store, message.post_id)
+      |> log.failed("a result")
+      |> result.map(fn(seconds) {
+        seconds > run_delivery.gives_up_after_seconds
+      })
     // It is sent when the person writes, however long that takes.
-    log.Waiting -> {
-      use Nil <- result.try(run_delivery.record(
-        context,
-        run,
-        triggers.Pending("waits_for_you"),
-      ))
-      Error(postponed)
-    }
-    log.Elsewhere -> Error(postponed)
-    log.StepFailed(..) | log.NoAnswer ->
-      case run_delivery.not_sent(context, run) {
-        True -> dropped(context, bot, message, Some(run), "not_sent")
-        False -> Error(postponed)
-      }
+    log.Waiting, Some(run) ->
+      run_delivery.record(context, run, triggers.Pending("waits_for_you"))
+      |> result.replace(False)
+    log.Waiting, None
+    | log.Elsewhere, _
+    | log.StepFailed(..), _
+    | log.NoAnswer, _
+    -> Ok(False)
+  }
+  case given_up {
+    Ok(True) -> dropped(context, bot, message, run, "not_sent")
+    Ok(False) -> Error(postponed)
+    Error(failure) -> Error(failure)
   }
 }
 

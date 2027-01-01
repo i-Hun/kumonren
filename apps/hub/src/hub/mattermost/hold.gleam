@@ -11,6 +11,7 @@ import hub/context.{type Context, type Mattermost}
 import hub/mattermost/log
 import hub/mattermost/recipient.{type Recipient}
 import mattermost.{type Channel, type Post}
+import mattermost_notice
 import people
 
 /// The longest that a start waits for a provider that gives no answer.
@@ -149,14 +150,19 @@ fn say_once(
   text: String,
 ) -> Result(Decision, log.Postponed) {
   use <- bool.guard(held.wait != mattermost.begun, Error(log.Waiting))
-  let said =
-    bot.api.send(channel.id, text, [])
-    |> result.map_error(mattermost.api_failure_to_string)
-    |> log.failed("a reply")
-  case said {
+  case bot.api.send(channel.id, text, []) {
     Ok(Nil) -> Nil
-    // The person knows nothing yet: the next pass says it again.
-    Error(_) -> release(bot, channel.id)
+    Error(failure) -> {
+      let _ =
+        Error(mattermost.api_failure_to_string(failure))
+        |> log.failed("a reply")
+      case mattermost_notice.next(bot.api.surface, failure, once: False) {
+        mattermost_notice.Never -> Nil
+        // The person knows nothing yet: the next pass says it again.
+        mattermost_notice.Later | mattermost_notice.CountsAsSent ->
+          release(bot, channel.id)
+      }
+    }
   }
   Error(log.Waiting)
 }

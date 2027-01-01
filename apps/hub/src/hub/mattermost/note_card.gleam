@@ -65,17 +65,19 @@ fn send(
       cards.shown(context.database, session, turn_id)
       |> log.failed("a card that waits")
     Error(failure) -> {
-      let logged =
+      let _ =
         Error(mattermost.api_failure_to_string(failure)) |> log.failed("a card")
-      case mattermost_notice.surely_not_sent(failure) {
-        False -> Ok(Nil)
-        True -> {
-          use Nil <- result.try(
-            cards.unsent(context.database, session, turn_id)
-            |> log.failed("a card that waits"),
-          )
-          logged
-        }
+      let forget = fn(change, for_good) {
+        use Nil <- result.try(
+          change(context.database, session, turn_id)
+          |> log.failed("a card that waits"),
+        )
+        Error(log.NotTaken(for_good:))
+      }
+      case mattermost_notice.next(bot.api.surface, failure, once: True) {
+        mattermost_notice.CountsAsSent -> Ok(Nil)
+        mattermost_notice.Later -> forget(cards.unsent, False)
+        mattermost_notice.Never -> forget(cards.drop_turn, True)
       }
     }
   }
