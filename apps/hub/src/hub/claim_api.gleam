@@ -357,3 +357,26 @@ fn offered(
     False -> tools
   }
 }
+
+/// Keeps the turn with its engine for another lease. A turn may outlast its
+/// token, so the answer brings a new one with the same rights.
+pub fn renew(request: Request, context: Context, turn_id: String) -> Response {
+  use grant <- turn_access.require_turn_or_shared(request, context, turn_id)
+  use _ <- turn_access.require_key(request)
+  use _ <- turn_access.require_claim(context, grant)
+  case
+    identity.issue_turn_token(
+      context.turn_key,
+      context.clock,
+      grant:,
+      lifetime_seconds: context.turn_seconds,
+    )
+  {
+    Error(refusal) -> reply.defect("turn token: " <> string.inspect(refusal))
+    Ok(token) ->
+      reply.ok(
+        [#("state", json.string("running")), #("token", json.string(token))],
+        200,
+      )
+  }
+}
