@@ -56,10 +56,9 @@ pub type Attempted {
   )
 }
 
-/// Changes who a `todo` or `ready` task is for and whether its result is
-/// accepted by a person. `seen` is the `assignment_no` that the caller saw.
-/// Values that the task already has are `Repeated`; else another number than
-/// `seen` is `NotAllowed`, so that a late retry never undoes a newer assignment.
+/// Changes who a `todo` or `ready` task is for and whether a person accepts its
+/// result. Values that the task already has are `Repeated`; else a `seen` other
+/// than its `assignment_no` is `NotAllowed`: a late retry undoes nothing newer.
 pub fn assign(
   store: tasks.Store,
   board_id board_id: String,
@@ -117,8 +116,7 @@ pub fn attempts(
   |> tasks.answered(list.map(_, attempted))
 }
 
-/// Board and task ids of the `running` tasks of an assignee, all and the oldest
-/// first, and the turn of each where only the end of that turn concerns it.
+/// The `running` tasks of an assignee, oldest first, with a turn where one counts.
 pub fn running(
   store: tasks.Store,
   assignee assignee: String,
@@ -330,6 +328,7 @@ pub fn stop_review(
   task: tasks.Task,
   seen: Review,
   reason: String,
+  to_person to_person: Bool,
 ) -> Result(Nil, tasks.Refusal) {
   use status <- result.try(case task.status {
     tasks.Review -> Ok("review")
@@ -359,6 +358,7 @@ pub fn stop_review(
       verification_turn,
       review_session,
       review_turn,
+      to_person,
     ))
     |> tasks.answered(fn(found) { found.count }),
   )

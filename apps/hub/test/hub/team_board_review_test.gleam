@@ -396,6 +396,42 @@ pub fn human_return_replays_only_against_its_own_revision_test() -> Nil {
   assert board.act(world, id, "start", board.at(2)).0 == 409
 }
 
+/// A reviewer that answers in another form must not leave a card that nobody
+/// can move: the person takes it over.
+pub fn a_card_whose_review_stops_goes_to_the_person_test() -> Nil {
+  use #(world, id) <- stopped_by_the_reviewer
+  assert board.act(world, id, "accept", board.at(1)).0 == 200
+  assert board.status(world, id) == "done"
+}
+
+pub fn the_person_may_return_a_card_whose_review_stopped_test() -> Nil {
+  use #(world, id) <- stopped_by_the_reviewer
+  assert board.act(
+      world,
+      id,
+      "send_back",
+      list.append(board.at(1), [#("note", json.string("Again"))]),
+    ).0
+    == 200
+  assert board.status(world, id) == "ready"
+  assert !string.contains(board.read(world, id), "review_stop")
+}
+
+fn stopped_by_the_reviewer(run: fn(#(World, String)) -> Nil) -> Nil {
+  use world <- board.with_world
+  let world = autonomous(world)
+  let #(id, worker) = start(world, 3)
+  board.complete(world, worker, result)
+  settle.pass(world.context)
+  let #(review, header) = take(world, id, 1)
+  answer(world, review, header <> "\n**Approve**")
+  settle.pass(world.context)
+  settle.pass(world.context)
+  assert board.status(world, id) == "review"
+  assert string.contains(board.read(world, id), "review_stop")
+  run(#(world, id))
+}
+
 pub fn repeated_failure_stops_before_the_attempt_limit_test() -> Nil {
   use world <- board.with_world
   let world = autonomous(world)

@@ -32,10 +32,7 @@ pub fn answer(
   })
   use #(row, current) <- result.try(shared.lock(transaction, board_id, task_id))
   use <- bool.guard(
-    answer == domain.Accepted
-      && {
-      row.review_stop != None || row.agent_review != option.is_some(proof)
-    },
+    answer == domain.Accepted && row.agent_review != option.is_some(proof),
     Error(failure.Refused(domain.NotAllowed)),
   )
   use _ <- result.try(case proof {
@@ -73,6 +70,12 @@ pub fn answer(
     domain.Unchanged -> Ok(domain.AlreadyDone)
     domain.MoveTo(status) -> {
       use _ <- result.try(shared.set_status(transaction, task_id, status))
+      use _ <- result.try(case answer {
+        domain.SentBack ->
+          shared.query(sql.clear_stop(transaction, task_id))
+          |> result.replace(Nil)
+        domain.Accepted | domain.Unblocked -> Ok(Nil)
+      })
       // An earlier answer stays: a returned card keeps what it was told.
       use _ <- result.try(
         case restored && { claim_no == 0 || claim.answer != None } {

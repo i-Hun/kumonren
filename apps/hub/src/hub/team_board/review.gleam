@@ -45,6 +45,7 @@ pub fn step(board: Board, task: tasks.Task) -> Result(Nil, Problem) {
       task,
       review,
       reason,
+      to_person: review_notice.unjudged(reason),
     )
     |> shared.refusable
   }
