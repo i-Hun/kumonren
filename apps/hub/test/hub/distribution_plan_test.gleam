@@ -12,25 +12,30 @@ import pog
 import storage
 import triggers
 
-pub fn a_new_revision_cannot_keep_an_independently_removed_schedule_test() -> Nil {
+pub fn a_schedule_the_person_removed_stays_removed_across_updates_test() -> Nil {
   use database <- support.with_database
   let owner = fixture.person(database)
   let kit = fixture.kit()
   let original = fixture.preview(database, owner, fixture.first, kit)
   let assert Ok(_) =
     fixture.apply(database, owner, fixture.first, kit, original)
-  let changed = fixture.Kit(..kit, instructions: "Record decisions.")
-  let approved = fixture.preview(database, owner, fixture.second, changed)
   let assert Ok([schedule]) = triggers.of_person(database, owner)
   assert triggers.remove(database, owner, schedule.id) == Ok(True)
-  let before = ledger.find(database, owner)
-  let refused = review(database, owner, fixture.second, fixture.files(changed))
-  let assert Error(agent_distribution.Resource("schedule", "weekday-notes", _)) =
-    refused
-  let assert Error(agent_distribution.Resource("schedule", "weekday-notes", _)) =
-    fixture.apply(database, owner, fixture.second, changed, approved)
-  assert ledger.find(database, owner) == before
-  assert triggers.of_person(database, owner) == Ok([])
+
+  // The first update changes the removed schedule, the second one keeps it.
+  let changed = fixture.Kit(..kit, prompt: "Record decisions.")
+  list.each([#(fixture.second, changed), #(fixture.third, changed)], fn(update) {
+    let #(commit, kit) = update
+    let assert Ok(report) = review(database, owner, commit, fixture.files(kit))
+    assert string.contains(report, "skip schedule/weekday-notes")
+    assert string.contains(report, "(removed; will not be created again)")
+    let approved = fixture.preview(database, owner, commit, kit)
+    let assert Ok(_) = fixture.apply(database, owner, commit, kit, approved)
+    assert triggers.of_person(database, owner) == Ok([])
+  })
+  let assert Ok(Some(state)) = ledger.find(database, owner)
+  assert state.commit == fixture.third
+  assert state.revision == 3
 }
 
 pub fn new_schedules_share_one_quota_in_preview_and_apply_test() -> Nil {
