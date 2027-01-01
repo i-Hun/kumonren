@@ -2,7 +2,9 @@
 //// it removed it, so that a start does not lose how one before it ended. The
 //// book is in memory and holds the newest ones only. A look from before the
 //// sandbox was removed is not written after it: the writer takes a `mark`
-//// before it looks.
+//// before it looks. One count of all removals serves for that, because one per
+//// name would grow for ever. So the removal of another sandbox in that moment
+//// loses an end, which is better than showing one that was forgotten.
 
 import gleam/dict.{type Dict}
 import gleam/erlang/process.{type Subject}
@@ -10,7 +12,6 @@ import gleam/list
 import gleam/option.{type Option}
 import gleam/otp/actor
 import gleam/otp/supervision.{type ChildSpecification}
-import gleam/result
 import sandbox/domain.{type Name}
 import sandbox/words.{type Instance}
 
@@ -29,15 +30,15 @@ pub type Kept {
 }
 
 pub type Message {
-  Mark(Name, reply: Subject(Int))
+  Mark(reply: Subject(Int))
   Keep(Name, Kept, since: Int)
   Forget(Name)
   Ask(Name, reply: Subject(Option(Kept)))
 }
 
-/// Newest first in `order`. `removed` counts the removals of each sandbox.
+/// Newest first in `order`. `removals` counts those of all sandboxes.
 type State {
-  State(kept: Dict(Name, Kept), order: List(Name), removed: Dict(Name, Int))
+  State(kept: Dict(Name, Kept), order: List(Name), removals: Int)
 }
 
 /// Makes an atom, so call it once for a launcher and never in a loop.
@@ -46,11 +47,11 @@ pub fn new() -> Book {
 }
 
 /// Taken before a look whose instance may be kept.
-pub fn mark(book: Book, name: Name) -> Int {
-  process.call(process.named_subject(book.name), answer_ms, Mark(name, _))
+pub fn mark(book: Book) -> Int {
+  process.call(process.named_subject(book.name), answer_ms, Mark)
 }
 
-/// Not kept when the sandbox was removed since the `mark`.
+/// Not kept when a sandbox was removed since the `mark`.
 pub fn keep(book: Book, name: Name, kept: Kept, since mark: Int) -> Nil {
   process.send(process.named_subject(book.name), Keep(name, kept, mark))
 }
@@ -65,7 +66,7 @@ pub fn last(book: Book, name: Name) -> Option(Kept) {
 
 pub fn supervised(book: Book) -> ChildSpecification(Nil) {
   supervision.worker(fn() {
-    actor.new(State(dict.new(), [], dict.new()))
+    actor.new(State(dict.new(), [], 0))
     |> actor.on_message(handle)
     |> actor.named(book.name)
     |> actor.start
@@ -79,14 +80,13 @@ pub fn supervised(book: Book) -> ChildSpecification(Nil) {
 }
 
 fn handle(state: State, message: Message) -> actor.Next(State, Message) {
-  let removals = fn(name) { dict.get(state.removed, name) |> result.unwrap(0) }
   case message {
-    Mark(name, reply) -> {
-      process.send(reply, removals(name))
+    Mark(reply) -> {
+      process.send(reply, state.removals)
       actor.continue(state)
     }
     Keep(name, instance, mark) ->
-      case mark == removals(name) {
+      case mark == state.removals {
         False -> actor.continue(state)
         True -> {
           let others = list.filter(state.order, fn(one) { one != name })
@@ -99,7 +99,7 @@ fn handle(state: State, message: Message) -> actor.Next(State, Message) {
       actor.continue(State(
         kept: dict.delete(state.kept, name),
         order: list.filter(state.order, fn(one) { one != name }),
-        removed: dict.insert(state.removed, name, removals(name) + 1),
+        removals: state.removals + 1,
       ))
     Ask(name, reply) -> {
       process.send(reply, dict.get(state.kept, name) |> option.from_result)

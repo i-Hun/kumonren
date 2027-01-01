@@ -112,8 +112,8 @@ Set the company limit with `KUMONREN_AUTONOMY` (`hub.autonomy` in Helm): `revers
 Allow [sandbox hosts](sandbox-hosts.md) with `SANDBOX_HOSTS` (`.env`) or `launcher.hosts` (chart). [Keyed requests](keyed-requests.md) require a grant. Check refusals:
 
 ```sh
-docker compose --project-directory deploy/compose logs launcher    # one computer
-kubectl --namespace kumonren logs deployment/kumonren-egress          # Kubernetes
+docker compose --project-directory deploy/compose logs launcher    # Compose
+kubectl --namespace kumonren logs -l app.kubernetes.io/component=launcher --tail=-1    # Kubernetes
 ```
 
 ## Limits and spend
