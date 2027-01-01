@@ -10,6 +10,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import hub/company.{type Scim}
 import hub/context.{type Context, Context}
 import hub/directory_settle
 import hub/directory_sync
@@ -58,7 +59,8 @@ pub fn save(
       audit.record_action(transaction, noted) |> result.map_error(failed),
     )
     use Nil <- result.try(
-      directory_settle.promise(transaction) |> result.map_error(failed),
+      directory_settle.promise(transaction, directory_settle.Everybody)
+      |> result.map_error(failed),
     )
     use now <- result.try(
       sign_in_ways.directory(Context(..context, database: transaction))
@@ -66,7 +68,7 @@ pub fn save(
     )
     use shut <- result.try(case now {
       Some(scim) if scim.issuer == person.issuer ->
-        directory_word.recheck(transaction, scim, person.subject)
+        follow_own(transaction, scim, person.subject)
         |> result.map_error(stopped)
       Some(_) | None -> Ok([])
     })
@@ -80,7 +82,26 @@ pub fn save(
     Ok(shut)
   })
   list.each(shut, directory_sync.forget_keys(context.database, _))
-  directory_settle.begin(context)
+  directory_settle.begin(context, directory_settle.Everybody)
+}
+
+/// What is to follow for the one who saves, before the answer to them. Without a
+/// list of groups a word of the provider changes nothing for somebody whom the
+/// directory holds, but a change of the settings does.
+fn follow_own(
+  transaction: pog.Connection,
+  scim: Scim,
+  subject: String,
+) -> Result(List(String), directory_sync.Stop) {
+  use own <- result.try(
+    directory.signing_in(directory.postgres(transaction), subject:)
+    |> result.map_error(directory_sync.Copy),
+  )
+  case own {
+    Some(user) ->
+      directory_sync.follow(transaction, scim, [user], released: None)
+    None -> directory_word.recheck(transaction, scim, subject)
+  }
 }
 
 fn write(

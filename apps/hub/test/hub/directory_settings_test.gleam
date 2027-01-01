@@ -2,6 +2,7 @@
 //// company, and gives the directory its keys.
 
 import audit
+import directory
 import directory_settings
 import gleam/dynamic/decode
 import gleam/http.{Delete, Get, Post, Put}
@@ -63,7 +64,7 @@ fn new_key(world: World) -> #(String, String) {
   #(support.text_of(body, "id"), support.text_of(body, "key"))
 }
 
-fn directory(
+fn over_scim(
   world: World,
   key: String,
   path: String,
@@ -83,7 +84,7 @@ fn directory(
 
 fn add_user(world: World, key: String, subject: String) -> String {
   let #(status, body) =
-    directory(
+    over_scim(
       world,
       key,
       "Users",
@@ -95,7 +96,7 @@ fn add_user(world: World, key: String, subject: String) -> String {
 
 fn add_group(world: World, key: String, name: String, user: String) -> Nil {
   let #(status, body) =
-    directory(
+    over_scim(
       world,
       key,
       "Groups",
@@ -111,22 +112,22 @@ fn add_group(world: World, key: String, name: String, user: String) -> Nil {
 
 pub fn the_directory_works_with_keys_of_the_web_test() -> Nil {
   use world <- fixture.world
-  assert directory(world, "", "Users", "").0 == 404
+  assert over_scim(world, "", "Users", "").0 == 404
   assert !shown(world, "on", decode.bool)
   let before = log.mark(world.database)
   let #(id, key) = new_key(world)
   let #(next, second) = new_key(world)
   assert shown(world, "on", decode.bool)
   // Both hold while the directory changes from one to the other.
-  assert directory(world, key, "Users", "").0 == 200
-  assert directory(world, second, "Users", "").0 == 200
-  assert directory(world, "", "Users", "").0 == 401
-  assert directory(world, id, "Users", "").0 == 401
+  assert over_scim(world, key, "Users", "").0 == 200
+  assert over_scim(world, second, "Users", "").0 == 200
+  assert over_scim(world, "", "Users", "").0 == 401
+  assert over_scim(world, id, "Users", "").0 == 401
   let one = "directory-keys/" <> id
   assert fixture.send(world, world.admin, Delete, one, None).0 == 204
   assert fixture.send(world, world.admin, Delete, one, None).0 == 404
-  assert directory(world, key, "Users", "").0 == 401
-  assert directory(world, second, "Users", "").0 == 200
+  assert over_scim(world, key, "Users", "").0 == 401
+  assert over_scim(world, second, "Users", "").0 == 200
 
   let #(_, body) =
     fixture.send(world, world.admin, Get, "sign-in-settings", None)
@@ -158,7 +159,7 @@ pub fn a_key_of_the_environment_keeps_working_test() -> Nil {
   assert shown(world, "configured_keys", decode.int) == 1
   assert save(world, world.admin, settings([], []), None).0 == 204
   assert shown(world, "role_groups", decode.list(decode.string)) == []
-  assert directory(world, "of-the-environment", "Users", "").0 == 200
+  assert over_scim(world, "of-the-environment", "Users", "").0 == 200
   // Back to the environment.
   assert save(world, world.admin, json.null(), None).0 == 204
   assert shown(world, "role_groups", decode.list(decode.string)) == []
@@ -237,6 +238,27 @@ pub fn a_mistyped_list_does_not_lock_the_door_for_good_test() -> Nil {
   let assert Ok(admin) =
     list.find(everybody, fn(listed) { listed.person.id == world.admin_id })
   assert admin.status == people.MustSignIn
+}
+
+/// The directory says that they left, and an administrator let them in by hand.
+/// Saving the settings makes the word of the directory count again, also without
+/// a list of groups.
+pub fn who_left_by_the_directory_does_not_shut_themselves_out_test() -> Nil {
+  use world <- fixture.world
+  let #(_, key) = new_key(world)
+  let own = add_user(world, key, world.subject)
+  let copy = directory.postgres(world.database)
+  let assert Ok(_) =
+    directory.replace_user(
+      copy,
+      id: own,
+      user: directory.NewUser(world.subject, None, "Admin", False),
+      subject: Some(world.subject),
+    )
+  assert save(world, world.admin, settings([], []), None)
+    == #(409, "{\"error\":\"shuts_you_out\"}")
+  assert revision(world) == None
+  assert fixture.status_of(world, world.admin.cookie) == 200
 }
 
 /// Nobody but the people of the directory is set aside by a list, and new ones

@@ -29,6 +29,9 @@ pub type Stop {
   Rights(rights.Refusal)
   Keys(api_keys.Trouble)
   Database(storage.Failure)
+  /// Somebody has not what the directory says after many rounds: others change it
+  /// too.
+  StillBehind
 }
 
 /// What the directory does to the access of a person.
@@ -269,7 +272,7 @@ pub fn is_temporary(stop: Stop) -> Bool {
     Rights(refusal) -> refusal == rights.TryAgain
     Database(failure) -> failure == storage.Unavailable
     Keys(trouble) -> trouble == api_keys.TryAgain
-    People(people.TryAgain(_)) -> True
+    People(people.TryAgain(_)) | StillBehind -> True
     People(people.NotSignedIn)
     | People(people.AttemptRefused)
     | People(people.ProviderRefused(_))

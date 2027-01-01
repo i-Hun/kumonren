@@ -362,6 +362,7 @@ fn refuse(stop: Stop) -> Response {
     | Sync(directory_sync.Rights(_))
     | Sync(directory_sync.Keys(_))
     | Sync(directory_sync.Database(_))
+    | Sync(directory_sync.StillBehind)
     | Database(storage.Constraint(_))
     | Database(storage.Defect(_)) -> defect(string.inspect(stop))
   }

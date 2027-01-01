@@ -1,10 +1,11 @@
-//// After a change of the directory that concerns many people, everybody gets what
-//// it says now. This goes in steps with a transaction each, so that nobody waits
-//// for all of them. Who is left is read from the state itself, and a job that is
-//// stored with the change goes on until nobody is: after a stop half-way too.
+//// After a change of the directory that concerns many people, they get what it
+//// says now. This goes in steps with a transaction each, so that nobody waits for
+//// all of them. Who of them is left is read from the state itself, and a job that
+//// is stored with the change goes on until nobody is: after a stop half-way too.
 
 import directory.{type Group}
 import gleam/bit_array
+import gleam/bool
 import gleam/crypto
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -12,7 +13,7 @@ import gleam/result
 import gleam/string
 import hub/company.{type Scim}
 import hub/context.{type Context, Context}
-import hub/directory_sync.{type Stop, Copy, Database}
+import hub/directory_sync.{type Stop, Copy, Database, StillBehind}
 import hub/sign_in_ways
 import jobs
 import pog
@@ -29,13 +30,28 @@ const lease_seconds = 300
 /// So many people wait for each other at most.
 const step_size = 100
 
+/// The last administrator keeps the role until somebody else has it, so somebody
+/// may be behind after a round who was not before it.
+const rounds = 5
+
 /// What a change leaves to do after its commit.
 pub type Left {
   /// These people were shut out. They are all whom the change concerned.
   Shut(people: List(String))
   /// It concerns too many people for one transaction.
-  Many
+  Many(users: List(String))
 }
+
+/// Whom a change concerns. Nobody else is touched: what an administrator changed
+/// by hand stands until the directory says something about that person.
+pub type Concerned {
+  Everybody
+  /// Their ids in the directory.
+  These(users: List(String))
+}
+
+/// No id looks like this.
+const everybody = "*"
 
 /// In the transaction of the change: those whose place in a group that gives a
 /// role or admits is another one now. That is who joined or left, and everybody
@@ -77,7 +93,9 @@ pub fn group_changed(
   }
   case list.length(changed) > step_size {
     True ->
-      promise(transaction) |> result.replace(Many) |> result.map_error(Database)
+      promise(transaction, These(changed))
+      |> result.replace(Many(changed))
+      |> result.map_error(Database)
     False -> {
       use users <- result.try(
         directory.users_of(directory.postgres(transaction), ids: changed)
@@ -93,15 +111,22 @@ pub fn after_commit(context: Context, left: Left) -> Nil {
   case left {
     Shut(people) ->
       list.each(people, directory_sync.forget_keys(context.database, _))
-    Many -> begin(context)
+    Many(users) -> begin(context, These(users))
   }
 }
 
 /// In the transaction of the change. Call `begin` after the commit: the job is
 /// for what is left then.
-pub fn promise(transaction: pog.Connection) -> Result(Nil, storage.Failure) {
+pub fn promise(
+  transaction: pog.Connection,
+  concerned: Concerned,
+) -> Result(Nil, storage.Failure) {
+  let payload = case concerned {
+    Everybody -> everybody
+    These(users) -> string.join(users, " ")
+  }
   let key = crypto.strong_random_bytes(16) |> bit_array.base16_encode
-  case jobs.enqueue(transaction, queue:, key:, payload: "", attempts:) {
+  case jobs.enqueue(transaction, queue:, key:, payload:, attempts:) {
     Ok(_) -> Ok(Nil)
     Error(jobs.NotEnqueued(jobs.TryAgain)) -> Error(storage.Unavailable)
     Error(jobs.InvalidJob as refusal)
@@ -112,7 +137,11 @@ pub fn promise(transaction: pog.Connection) -> Result(Nil, storage.Failure) {
 }
 
 /// Those who lose something come first.
-pub fn run(context: Context) -> Result(Nil, Stop) {
+fn run(
+  context: Context,
+  concerned: Concerned,
+  rounds: Int,
+) -> Result(Nil, Stop) {
   let database = context.database
   use scim <- result.try(
     sign_in_ways.directory(context) |> result.map_error(Database),
@@ -120,12 +149,22 @@ pub fn run(context: Context) -> Result(Nil, Stop) {
   case scim {
     None -> Ok(Nil)
     Some(scim) -> {
+      let copy = directory.postgres(database)
       use users <- result.try(
-        directory.users(directory.postgres(database), directory.everything)
+        case concerned {
+          Everybody -> directory.users(copy, directory.everything)
+          These(ids) -> directory.users_of(copy, ids:)
+        }
         |> result.map_error(Copy),
       )
       use behind <- result.try(directory_sync.behind(database, scim, users))
-      list.map(behind, fn(user) { user.id }) |> in_steps(context, _, step_size)
+      use <- bool.guard(behind == [], Ok(Nil))
+      use <- bool.guard(rounds == 0, Error(StillBehind))
+      use Nil <- result.try(
+        list.map(behind, fn(user) { user.id })
+        |> in_steps(context, _, step_size),
+      )
+      run(context, concerned, rounds - 1)
     }
   }
 }
@@ -180,8 +219,12 @@ fn step(context: Context, ids: List(String)) -> Result(Nil, Stop) {
 }
 
 pub fn worker(context: Context) -> jobs.Worker {
-  use _ <- jobs.worker(queue:, lease_seconds:, idle_ms: 5000)
-  case run(context) {
+  use claim <- jobs.worker(queue:, lease_seconds:, idle_ms: 5000)
+  let concerned = case claim.payload == everybody {
+    True -> Everybody
+    False -> These(string.split(claim.payload, " "))
+  }
+  case run(context, concerned, rounds) {
     Ok(Nil) -> jobs.done
     Error(stop) -> jobs.retry(logged(stop))
   }
@@ -189,8 +232,8 @@ pub fn worker(context: Context) -> jobs.Worker {
 
 /// For a request that has made the change: it is stored, and the job does what
 /// this cannot.
-pub fn begin(context: Context) -> Nil {
-  case run(context) {
+pub fn begin(context: Context, concerned: Concerned) -> Nil {
+  case run(context, concerned, rounds) {
     Ok(Nil) -> Nil
     Error(stop) -> {
       logged(stop)
