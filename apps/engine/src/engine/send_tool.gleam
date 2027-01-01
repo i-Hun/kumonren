@@ -1,7 +1,9 @@
 //// The hub route for individual tool dispatches and approval readback.
 
 import agent_loop.{type ToolCall}
+import engine/http_reply.{type Reply}
 import engine/hub_client.{type Send, type Turn}
+import engine/hub_repeat
 import engine/tools
 import gleam/dynamic/decode.{type Decoder}
 import gleam/json
@@ -89,13 +91,26 @@ pub fn request(
   call: ToolCall,
   whole whole: Bool,
 ) -> Answer {
-  request_with(send, turn, call, whole, False)
+  request_with(send, turn, call, whole, answer(), fn(reply) { reply })
 }
 
-/// The program records uncertainty before a single attempt, including after
-/// approval. An unclear reply must not go through the generic retry path.
+/// A call of a program, repeated like one of the model: the hub keeps a record
+/// for each call ID and never sends the call twice. The answer stays whole.
 pub fn script_request(send: Send, turn: Turn, call: ToolCall) -> Answer {
-  request_with(send, turn, call, True, True)
+  let judged = fn(reply) {
+    case reply {
+      Ok(#(status, _)) if status >= 500 && status != 502 && status != 503 ->
+        Ok(#(200, "{}"))
+      Ok(_) | Error(_) -> reply
+    }
+  }
+  // An internal error may come after the call was made, and so may a reply that
+  // cannot be read: the program must not take either for a refusal.
+  let answer = request_with(send, turn, call, True, script_answer(), judged)
+  case answer == Failed("error: invalid_reply") {
+    True -> Failed(unknown_text)
+    False -> answer
+  }
 }
 
 fn request_with(
@@ -103,7 +118,8 @@ fn request_with(
   turn: Turn,
   call: ToolCall,
   whole: Bool,
-  single: Bool,
+  decoder: Decoder(Answer),
+  judged: fn(Reply) -> Reply,
 ) -> Answer {
   let body = [
     #("call_id", json.string(call.id)),
@@ -113,38 +129,24 @@ fn request_with(
   ]
   let key = "send-" <> tools.digest(call.id)
   let once =
-    single
-    || call.name == "machine_command"
-    || string.starts_with(call.name, "browser_")
+    call.name == "machine_command" || string.starts_with(call.name, "browser_")
+  let sent =
+    hub_client.Call(
+      hub_client.path(turn, "send"),
+      turn.token,
+      key,
+      json.to_string(json.object(body)),
+      hub_client.timeout_ms,
+    )
+  let ask = fn() { send(sent) |> judged |> hub_client.decode_reply(decoder) }
   let reply = case once {
-    True -> {
-      let reply =
-        send(hub_client.Call(
-          hub_client.path(turn, "send"),
-          turn.token,
-          key,
-          json.to_string(json.object(body)),
-          hub_client.timeout_ms,
-        ))
-      case reply {
-        Ok(#(status, _)) if single && status >= 500 ->
-          Error(agent_loop.unavailable())
-        _ -> {
-          let decoder = case single {
-            True -> script_answer()
-            False -> answer()
-          }
-          hub_client.decode_reply(reply, decoder)
-        }
-      }
-    }
-    False -> hub_client.post(send, turn, "send", key, body, answer())
+    True -> ask()
+    False -> hub_repeat.while_unclear(ask, turn.claim_seconds)
   }
   case reply {
     Ok(answer) -> answer
     Error(error) ->
       case agent_loop.denied_code(error) {
-        Some("invalid_reply") if single -> Failed(unknown_text)
         Some(code) -> Failed("error: " <> code)
         None -> Failed(unknown_text)
       }

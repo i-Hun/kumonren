@@ -43,3 +43,10 @@ if error=$(team --set-string hub.signIn.firstAdministrator=123 2>&1); then
   exit 1
 fi
 expect "$error" 'set only one of hub.signIn.firstAdministrator and hub.signIn.firstAdministratorEmail'
+
+# The gateway of MCP is a sidecar, so it outlives the hub that still serves calls.
+reject "$plain" '- name: mcp-gateway'
+manifest=$(hub --set mcp.enabled=true)
+before=$(printf '%s\n' "$manifest" | sed -n '/^      initContainers:/,/^      containers:/p')
+expect "$(printf '%s\n' "$before" | grep -A1 'name: mcp-gateway$')" 'restartPolicy: Always'
+reject "$(printf '%s\n' "$manifest" | sed -n '/^      containers:/,/^      volumes:/p')" '- name: mcp-gateway'

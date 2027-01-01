@@ -66,8 +66,58 @@ pub fn a_new_claim_attaches_before_the_first_child_is_in_flight_test_() -> Slow 
   assert fixture.shell(directory, "cat prefix.log") == Ok("ran\n")
 }
 
-pub fn a_lost_hub_reply_is_not_retried_by_the_same_engine_test() -> Nil {
-  stops_on_unclear_reply(fake_hub.no_reply)
+pub fn a_busy_hub_is_asked_again_for_the_same_call_test_() -> Slow {
+  use <- Timeout(20)
+  asks_again(Ok(#(503, "{\"error\":\"try_again\"}")))
+}
+
+pub fn a_lost_hub_reply_is_asked_again_for_the_same_call_test_() -> Slow {
+  use <- Timeout(20)
+  asks_again(fake_hub.no_reply)
+}
+
+/// The hub keeps a record for each call ID, so this never sends a call twice.
+fn asks_again(reply: fake_hub.Reply) -> Nil {
+  use fake <- fixture.home
+  let calls = fake_hub.counter()
+  let hub =
+    fixture.hub(program, fn(call) {
+      case calls() {
+        1 -> reply
+        _ -> fixture.answered(fixture.field(call, "call_id"))
+      }
+    })
+  assert fixture.run(hub, fake) == turn.Answered
+  assert list.map(fixture.sent(hub), fn(call) { call.0 })
+    == ["call/1", "call/1", "call/2"]
+  assert string.contains(fixture.told(hub), "result: call/2")
+}
+
+pub fn an_internal_error_of_the_hub_is_not_repeated_test() -> Nil {
+  stops_on_unclear_reply(Ok(#(500, "{\"error\":\"internal\"}")))
+}
+
+pub fn a_program_lost_while_it_waited_says_what_it_had_done_test_() -> Slow {
+  use <- Timeout(20)
+  use fake, directory <- fixture.home_with_directory
+  let calls = fake_hub.counter()
+  let hub =
+    fixture.hub(program, fn(_) {
+      case calls() {
+        1 -> fixture.answered("first")
+        _ -> fixture.waiting
+      }
+    })
+  assert fixture.run(hub, fake) == turn.Waiting
+  // As after a stop of the sandbox: the files stay, the processes do not.
+  let assert Ok(_) = fixture.cancel(directory)
+  assert fixture.run_claim(hub.send, fake.launcher, "later-claim")
+    == turn.Answered
+  let told = fixture.told(hub)
+  assert string.contains(told, "the program was lost")
+  assert string.contains(told, "call 2 waited for a person and was not sent")
+  assert string.contains(told, "[1 tool call]")
+  assert !string.contains(told, "0 tool calls")
 }
 
 pub fn an_unrecognized_hub_state_is_not_a_tool_answer_test() -> Nil {

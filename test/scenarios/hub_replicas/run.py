@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Two hubs serve turns together, and no turn fails while they are replaced.
+One of them outlives an outage of the database.
 
 From the repository root, with Python 3.12, psql and DATABASE_URL of a dedicated,
 migrated, local database (postgres://user:password@127.0.0.1:5432/db):
@@ -14,7 +15,8 @@ ready hub, and a stopping one gets new connections for a moment longer.
 
 upgrade: each hub in turn gets a successor and then SIGTERM. No turn may fail and
 no model request may be sent twice. crash: SIGKILL, for the leader too. No turn
-may fail, and a request whose answer the hub took along is sent again.
+may fail, and a request whose answer the hub took along is sent again. outage: the
+database is away. The hub that led ends, the other one leads and serves after it.
 
 This says nothing about throughput: see test/scenarios/load/capacity.py.
 """
@@ -32,6 +34,7 @@ import time
 from collections import Counter
 from contextlib import ExitStack
 from pathlib import Path
+from urllib.parse import urlsplit
 
 sys.path.insert(1, str(Path(__file__).resolve().parents[1] / "turn_signals"))
 
@@ -46,6 +49,8 @@ PEOPLE = 6  # Conversations with an open turn all the time.
 ENGINES = 2
 ANSWER_SECONDS = 8  # Longer than a stopping hub waits in any case.
 SETTLE_SECONDS = 5
+# The pool of a hub then waits up to eight seconds before it connects again.
+OUTAGE_SECONDS = 12
 # Kubernetes tells the proxies of its nodes only after a moment.
 ENDPOINT_SECONDS = 1
 IDLE_SECONDS = 10
@@ -123,11 +128,42 @@ class Service:
             writer.close()
             return
         hub.connections += 1
-        try:
-            await asyncio.gather(copy(reader, there), copy(back, writer))
-        finally:
-            there.close()
+        await joined(reader, writer, back, there)
+
+
+class Database:
+    """Stands between the hubs and PostgreSQL, so that it can be away for them."""
+
+    def __init__(self, pg):
+        self.address = pg["PGHOST"], pg["PGPORT"]
+        self.away = False
+        self.writers = set()
+
+    async def connected(self, reader, writer):
+        if self.away:
             writer.close()
+            return
+        back, there = await asyncio.open_connection(*self.address)
+        self.writers |= {writer, there}
+        try:
+            await joined(reader, writer, back, there)
+        finally:
+            self.writers -= {writer, there}
+
+    async def outage(self):
+        self.away = True
+        for writer in list(self.writers):
+            writer.close()
+        await asyncio.sleep(OUTAGE_SECONDS)
+        self.away = False
+
+
+async def joined(reader, writer, back, there):
+    try:
+        await asyncio.gather(copy(reader, there), copy(back, writer))
+    finally:
+        there.close()
+        writer.close()
 
 
 async def copy(reader, writer):
@@ -256,20 +292,41 @@ async def phase(run, pg, name, sign, once):
           f"again, the slowest turn {slowest:.0f} s", flush=True)
 
 
+async def outage(run, pg, database):
+    epoch = int(sql(pg, "select epoch from jobs.leadership"))
+    pair = list(run.service.hubs)
+    await database.outage()
+    await led(pg, epoch)
+    await asyncio.sleep(SETTLE_SECONDS)
+    left = [hub for hub in pair if hub.child.poll() is None]
+    check(len(left) == 1, f"{len(left)} of two hubs are left after an outage")
+    run.service.hubs[:] = left
+    run.asking, run.done = True, []
+    people = asyncio.gather(*(run.person(number) for number in range(PEOPLE)))
+    await asyncio.sleep(SETTLE_SECONDS)
+    run.asking = False
+    await people
+    print(f"outage: {left[0].name} leads, {len(run.done)} turns done after it", flush=True)
+
+
 async def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--only", choices=("upgrade", "crash"))
+    parser.add_argument("--only", choices=("upgrade", "crash", "outage"))
     only = parser.parse_args().only
     url = os.environ.get("DATABASE_URL", "")
     pg = local.database(url)
-    model, service = Model(), Service()
+    model, service, database = Model(), Service(), Database(pg)
     token, engine_key = secrets.token_hex(32), secrets.token_hex(32)
     async with await serve(model.handle, local.HOST, 0) as provider, \
-            await asyncio.start_server(service.connected, local.HOST, 0) as front:
+            await asyncio.start_server(service.connected, local.HOST, 0) as front, \
+            await asyncio.start_server(database.connected, local.HOST, 0) as relay:
+        login = urlsplit(url).netloc.rpartition("@")[0]
+        there = f"{login}@{local.address(relay).removeprefix('http://')}"
         settings = {name: value for name, value in SETTINGS.items() if name.startswith("KUMONREN_")
                     and not name.startswith("KUMONREN_OIDC_") and name != "KUMONREN_PUBLIC_URL"}
         settings |= {
-            "BIND": local.HOST, "DATABASE_URL": url, "KUMONREN_TOKEN": token,
+            "BIND": local.HOST, "KUMONREN_TOKEN": token,
+            "DATABASE_URL": urlsplit(url)._replace(netloc=there).geturl(),
             "KUMONREN_ENGINE_TOKEN": engine_key, "KUMONREN_TURN_KEY": secrets.token_hex(32),
             "KUMONREN_MODEL_URL": local.address(provider) + "/v1", "KUMONREN_MODEL_KEY": model.key,
             "KUMONREN_S3_URL": local.address(provider), "KUMONREN_S3_BUCKET": "signals",
@@ -289,10 +346,12 @@ async def main():
             for _ in range(ENGINES):
                 cleanup.enter_context(local.shipment("engine", engine))
             await idle(service)
-            if only != "crash":
+            if only in (None, "upgrade"):
                 await phase(run, pg, "upgrade", signal.SIGTERM, once=True)
-            if only != "upgrade":
+            if only in (None, "crash"):
                 await phase(run, pg, "crash", signal.SIGKILL, once=False)
+            if only in (None, "outage"):
+                await outage(run, pg, database)
 
 
 if __name__ == "__main__":

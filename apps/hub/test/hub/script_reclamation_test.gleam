@@ -14,6 +14,7 @@ import gleam/string
 import hub/context.{type Context}
 import hub/question_support
 import hub/sandbox_reaper
+import hub/script_keeper
 import hub/send_support
 import hub/support.{type Turn}
 import hub/turn_progress_test as journal
@@ -61,6 +62,43 @@ pub fn stop_after_wait_clears_only_the_old_scripts_on_a_reused_disk_test() -> Ni
   assert cleared == Ok(False)
   assert simplifile.is_directory(live) == Ok(False)
   assert simplifile.is_directory(old) == Ok(True)
+}
+
+pub fn only_the_sandbox_of_a_waiting_program_is_kept_awake_test() -> Nil {
+  use database <- support.with_database
+  let name = support.fresh("mailbox")
+  let context = support.hub(database, None) |> support.in_sandbox(name)
+  support.drain(context)
+  let session = support.fresh("parked")
+  let turn = support.claimed(context, session)
+  journal.write(context, turn, "script", journal.start("run_script", "{}"))
+  let touched = process.new_subject()
+  let touches = fn() {
+    assert script_keeper.pass(database, fn(sandbox) {
+        process.send(touched, sandbox)
+        Ok(Nil)
+      })
+      == Ok(Nil)
+    received(touched, []) |> list.filter(fn(sandbox) { sandbox == name })
+  }
+  // A turn that works touches its sandbox itself.
+  assert touches() == []
+  wait(context, turn)
+  assert touches() == [name]
+  assert touches() == [name]
+  assert sessions.stop_turn(context.turns, session, turn.id)
+    == Ok(sessions.StoppedNow)
+  assert touches() == []
+}
+
+fn received(
+  subject: process.Subject(String),
+  so_far: List(String),
+) -> List(String) {
+  case process.receive(subject, 0) {
+    Ok(value) -> received(subject, [value, ..so_far])
+    Error(Nil) -> so_far
+  }
 }
 
 pub fn a_long_assistant_call_identity_is_kept_exactly_test() -> Nil {
