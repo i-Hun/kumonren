@@ -1,16 +1,22 @@
 //// An open page reads its conversation again at each step of a turn, so a long
-//// one must not cost more statements than a short one.
+//// one must cost hardly more statements than a short one.
 
+import audit
+import gleam/dict
+import gleam/int
 import gleam/json
 import gleam/list
 import gleam/option.{None}
 import gleam/string
 import hub/context.{type Context}
 import hub/delegation_support as turns
+import hub/reply_text
 import hub/send_record
 import hub/statement_counter
 import hub/support
 import pog
+import storage
+import turn_journals
 
 /// A turn with a tool call of this name whose answer tells of a question that
 /// nobody answered and of a plan that a person allowed.
@@ -44,6 +50,7 @@ fn done(context: Context, session: String, name: String) -> Nil {
       #("events", json.preprocessed_array(events)),
     ])
   facts(context.database, turn.id, name)
+  shown(context.database, turn.id)
   turns.finish(context, turn, "answer-" <> name)
 }
 
@@ -71,6 +78,26 @@ fn facts(database: pog.Connection, turn: String, name: String) -> Nil {
   Nil
 }
 
+/// The parts in which the answer was shown on its way.
+fn shown(database: pog.Connection, turn: String) -> Nil {
+  let assert Ok(Nil) = {
+    use transaction <- storage.transaction(database, fn(failure) { failure })
+    use part <- list.try_each([1, 2, 3])
+    let facts = dict.from_list([#(reply_text.part_fact, audit.Number(part))])
+    audit.record(transaction, audit.Event(turn, reply_text.kind, facts))
+  }
+  // No step tells of them, so they are not read.
+  let assert Ok(journals) = turn_journals.read(database, [turn])
+  let assert Ok(journal) = dict.get(journals, turn)
+  assert list.all(journal.events, fn(event) { event.kind != reply_text.kind })
+}
+
+fn numbers(from: Int, to: Int) -> List(String) {
+  int.range(from:, to: to + 1, with: [], run: list.prepend)
+  |> list.reverse
+  |> list.map(int.to_string)
+}
+
 pub fn a_long_conversation_costs_no_more_statements_test() -> Nil {
   use database, heard <- statement_counter.with_database
   let context = support.hub(database, None)
@@ -86,22 +113,24 @@ pub fn a_long_conversation_costs_no_more_statements_test() -> Nil {
       })
     #(body, list.length(own))
   }
-  list.each(["1", "2"], done(context, session, _))
+  list.each(numbers(1, 2), done(context, session, _))
   // The first read of an hour is recorded.
   let _ = read()
   let #(_, short) = read()
-  let names = ["3", "4", "5", "6", "7", "8", "9"]
-  list.each(names, done(context, session, _))
+  list.each(numbers(3, 20), done(context, session, _))
+  let #(_, chunk) = read()
+  assert chunk == short
+  // The next twenty turns are one more query of the history and of the journals.
+  list.each(numbers(21, 23), done(context, session, _))
   let #(body, long) = read()
-  assert long == short
+  assert long == short + 2
   // Each turn keeps its own steps and notes.
   let assert [_, ..turns] = string.split(body, "\"sequence\":")
-  assert list.length(turns) == 9
-  use #(turn, name) <- list.each(list.zip(turns, ["1", "2", ..names]))
+  assert list.length(turns) == 23
+  use #(turn, name) <- list.each(list.zip(turns, numbers(1, 23)))
   use own <- list.each(["tool-", "result-", "question-"])
   assert list.length(string.split(turn, own)) > 1
-  assert list.all(string.split(turn, own) |> list.drop(1), string.starts_with(
-    _,
-    name,
-  ))
+  use found <- list.each(string.split(turn, own) |> list.drop(1))
+  assert string.starts_with(found, name <> "\"")
+    || string.starts_with(found, name <> "\\")
 }

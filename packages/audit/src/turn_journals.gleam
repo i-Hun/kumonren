@@ -11,13 +11,16 @@ import storage
 
 pub type Journal {
   Journal(
+    /// Without `reply.text`, the parts of the answer on its way.
     events: List(audit.Event),
     /// Money that was recorded after the final event.
     late: List(audit.Event),
   )
 }
 
-/// By turn id. A turn without events is not in it.
+/// By turn id, without the events `reply.text`: a long answer has hundreds and a
+/// turn did nothing with them. A turn without other events is not in it. The
+/// caller bounds the number of turns.
 pub fn read(
   database: pog.Connection,
   turn_ids: List(String),

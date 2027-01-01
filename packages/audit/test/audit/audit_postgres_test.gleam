@@ -337,9 +337,11 @@ pub fn late_events_of_an_ended_turn_are_numbered_test() -> Nil {
   assert journal(database, turn_id) == [#(1, "end")]
 }
 
-pub fn many_turns_are_read_as_each_alone_test() -> Nil {
+pub fn many_turns_are_read_as_each_alone_without_text_test() -> Nil {
   use database <- with_db
   let #(ended, open) = #(fresh_turn(), fresh_turn())
+  let part = one_fact("text_part", audit.Number(1))
+  assert record(database, event(ended, "reply.text", part)) == Ok(Nil)
   assert record_number(database, open, 1) == Ok(Nil)
   assert record_number(database, ended, 2) == Ok(Nil)
   assert end(database, ended, "end") == Ok(Nil)
@@ -351,6 +353,7 @@ pub fn many_turns_are_read_as_each_alone_test() -> Nil {
   let assert Ok(events) = audit.events(database, turn)
   let assert Ok(late) = audit.late_events(database, turn)
   let plain = list.map(_, fn(row: audit.Recorded) { row.event })
+  let events = list.filter(events, fn(row) { row.event.kind != "reply.text" })
   assert dict.get(found, turn)
     == Ok(turn_journals.Journal(plain(events), plain(late)))
 }

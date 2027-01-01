@@ -60,7 +60,7 @@ pub fn read_late(
   })
 }
 
-/// The events of each of these turns, and the money recorded after its final
+/// The events of each of these turns but `reply.text`, and the money recorded after its final
 /// event, both in order. An unknown turn is absent.
 pub fn read_many(
   database: pog.Connection,

@@ -73,22 +73,30 @@ type Phase {
   Ended
 }
 
-/// How many turns one query of the history takes. What their tools returned is
-/// long, and a query has five seconds.
-const turns_at_once = 100
+/// How many turns one query of the history or of the journals takes. What their
+/// tools returned is long, and a query has five seconds.
+const turns_at_once = 20
 
-/// One trace for every turn of these messages, by turn id.
+/// One trace for every turn of these messages, by turn id. Of the turns that are
+/// done only the traces stay in memory, not the rows.
 pub fn read(
+  context: Context,
+  turns: List(sessions.Turn),
+) -> Result(Dict(String, Trace), Response) {
+  list.sized_chunk(turns, turns_at_once)
+  |> list.try_fold(dict.new(), fn(found, turns) {
+    traces(context, turns) |> result.map(dict.merge(found, _))
+  })
+}
+
+fn traces(
   context: Context,
   turns: List(sessions.Turn),
 ) -> Result(Dict(String, Trace), Response) {
   let ids = list.map(turns, fn(turn) { turn.turn_id })
   // The history first: a result that appears meanwhile only shows up later.
   use recorded <- result.try(
-    list.sized_chunk(ids, turns_at_once)
-    |> list.try_fold(dict.new(), fn(found, ids) {
-      history.steps(context.history, ids) |> result.map(dict.merge(found, _))
-    })
+    history.steps(context.history, ids)
     |> result.map_error(fn(refusal) {
       case refusal == history.TryAgain {
         True -> reply.problem("try_again", 503)
