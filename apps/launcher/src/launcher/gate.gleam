@@ -5,8 +5,8 @@
 //// those through. The gate takes nothing but `CONNECT host:port` and sends a
 //// request of its own, so no header of a sandbox gets there. It relays nothing
 //// of a caller before Smokescreen agreed, and closes a tunnel once its host
-//// leaves the list. Every refusal is told with the sandbox, and every tunnel that
-//// was opened.
+//// leaves the list. Every refusal is told with the sandbox, every tunnel that was
+//// opened, and every allowed host that was not reached.
 
 import exception
 import gleam/bit_array
@@ -60,6 +60,8 @@ pub type Rules {
     refused: fn(String, String) -> Nil,
     /// Hears the sandbox and the host of a tunnel that was opened.
     passed: fn(String, String) -> Nil,
+    /// Hears the sandbox and the host that it may reach and did not.
+    missed: fn(String, String) -> Nil,
   )
 }
 
@@ -276,7 +278,10 @@ fn open(
 ) -> Next {
   let Upstream(host: proxy, port:) = upstream(host)
   case behind.greet(proxy, port, host) {
-    Error(behind.NoTunnel) -> refuse(connection, "502 Bad Gateway")
+    Error(behind.NoTunnel) -> {
+      rules.missed(sandbox, host)
+      refuse(connection, "502 Bad Gateway")
+    }
     Ok(#(socket, behind.Agreed(answer))) -> {
       rules.passed(sandbox, host)
       let tunnel = State(..state, stage: Tunnel(socket, sandbox, host))
@@ -302,12 +307,25 @@ fn open(
     }
     Ok(#(socket, behind.Denied(answer))) -> {
       rules.refused(sandbox, host)
-      let answer = behind.remaining(socket, answer)
-      let _ = glisten.send(connection, bytes_tree.from_bit_array(answer))
-      let _ = mug.shutdown(socket)
-      glisten.stop()
+      turned_down(socket, answer, connection)
+    }
+    Ok(#(socket, behind.Missed(answer))) -> {
+      rules.missed(sandbox, host)
+      turned_down(socket, answer, connection)
     }
   }
+}
+
+/// Passes on why there is no tunnel.
+fn turned_down(
+  socket: mug.Socket,
+  answer: BitArray,
+  connection: Connection(Signal),
+) -> Next {
+  let answer = behind.remaining(socket, answer)
+  let _ = glisten.send(connection, bytes_tree.from_bit_array(answer))
+  let _ = mug.shutdown(socket)
+  glisten.stop()
 }
 
 /// Copies what comes from behind. At its end the process of the connection
