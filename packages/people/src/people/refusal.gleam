@@ -22,6 +22,7 @@ pub fn provider(error: ports.ProviderError) -> Refusal {
   case error {
     ports.Denied(detail:) | ports.Untrusted(detail:) -> ProviderRefused(detail:)
     ports.Unanswered(detail:) -> TryAgain("provider: " <> detail)
+    ports.Unrecorded(_) -> TryAgain(ports.unrecorded)
   }
 }
 

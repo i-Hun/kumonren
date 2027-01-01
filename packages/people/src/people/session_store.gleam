@@ -31,12 +31,15 @@ pub fn ask_provider(
   |> database.changed(yes: ports.ThisRequest, no: ports.AnotherRequest)
 }
 
-/// The provider gave no answer: the next request may ask again.
+/// Nobody was confirmed: the next request may ask again, with `new_token` when
+/// the provider has given one.
 pub fn stop_asking(
   scope: database.Scope,
   id: String,
+  new_token: Option(BitArray),
 ) -> Result(Nil, StoreError) {
-  storage.write(database.connection(scope), sql.stop_asking(_, id))
+  let token = option.unwrap(new_token, <<>>)
+  storage.write(database.connection(scope), sql.stop_asking(_, id, token))
   |> database.done
 }
 

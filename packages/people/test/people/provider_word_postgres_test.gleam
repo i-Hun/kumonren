@@ -89,6 +89,36 @@ pub fn a_silent_provider_keeps_the_session_for_later_test() -> Nil {
   Nil
 }
 
+/// The provider has put a new token in place of the old one, and the hub could
+/// not write down what it said. The session is not confirmed, and it asks again
+/// with the new token.
+pub fn a_word_that_is_not_recorded_keeps_the_new_token_test() -> Nil {
+  use database <- test_database.with_db
+  let store = people.postgres(database)
+  let subject = test_database.fresh()
+  let asked = process.new_subject()
+  let answers = process.new_subject()
+  process.send(answers, Error(ports.Unrecorded(Some("refresh-2"))))
+  process.send(answers, Error(ports.Unrecorded(None)))
+  process.send(answers, Ok(test_database.word(subject)))
+  let provider =
+    test_database.provider(asked, subject, fn() {
+      let assert Ok(answer) = process.receive(answers, 0)
+      answer
+    })
+  let assert Ok(people.SignedIn(cookie:, ..)) =
+    test_database.sign_in(store, provider)
+  test_database.age(database, cookie, 1000.0, 0.0, 901.0)
+  let resume = fn() {
+    people.resume_session(store, Some(provider), cookie:, unattended: False)
+  }
+  assert resume() == Error(people.TryAgain("sign-in not recorded"))
+  assert resume() == Error(people.TryAgain("sign-in not recorded"))
+  let assert Ok(_) = resume()
+  assert list.map([1, 2, 3], fn(_) { process.receive(asked, 0) })
+    == [Ok("refresh-token"), Ok("refresh-2"), Ok("refresh-2")]
+}
+
 pub fn a_refresh_that_never_completes_gives_waiters_try_again_test() -> Nil {
   use database <- test_database.with_db
   let store = people.postgres(database)

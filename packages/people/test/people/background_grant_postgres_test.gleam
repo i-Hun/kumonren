@@ -133,6 +133,30 @@ pub fn after_silence_nobody_asks_again_at_once_test() -> Nil {
   Nil
 }
 
+/// New work waits for a word that is written down, and nobody else has to wait.
+pub fn a_word_that_is_not_recorded_keeps_the_new_grant_test() -> Nil {
+  use database <- test_database.with_db
+  let answers = process.new_subject()
+  process.send(answers, Error(ports.Unrecorded(Some("refresh-2"))))
+  process.send(answers, yes("refresh-3"))
+  let ada =
+    granted(database, fn() {
+      let assert Ok(answer) = process.receive(answers, 0)
+      answer
+    })
+  let bob = granted(database, fn() { yes("refresh-2") })
+  test_database.age_word(database, ada.id, 5000.0)
+  test_database.age_word(database, bob.id, 5000.0)
+  let start = fn(person: Granted) {
+    away.may_start(person.store, Some(person.provider), person.id)
+  }
+  assert start(ada) == Ok(people.NoAnswer("sign-in not recorded"))
+  assert start(bob) == Ok(people.MayStart)
+  assert start(ada) == Ok(people.MayStart)
+  assert process.receive(ada.asked, 0) == Ok("refresh-token")
+  assert process.receive(ada.asked, 0) == Ok("refresh-2")
+}
+
 pub fn a_silent_provider_stops_no_question_to_another_one_test() -> Nil {
   use database <- test_database.with_db
   let pat = granted_at(database, "https://partner.example", silence)

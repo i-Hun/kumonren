@@ -131,7 +131,7 @@ pub fn provider(
     let recorded =
       seen(directory_key(claims, _, subject:, verified_email:), subject)
     use Nil <- result.map(
-      recorded |> result.replace_error(ports.Unanswered("sign-in not recorded")),
+      recorded |> result.replace_error(ports.Unrecorded(refresh_token:)),
     )
     ports.Confirmed(
       subject:,
@@ -282,7 +282,7 @@ fn alone(_issuer: String) -> Result(Option(ports.Provider), ports.StoreError) {
 pub fn returned(error: String) -> ports.ProviderError {
   case refused(error) {
     ports.Denied(_) as denied -> denied
-    ports.Untrusted(_) | ports.Unanswered(_) ->
+    ports.Untrusted(_) | ports.Unanswered(_) | ports.Unrecorded(_) ->
       case error {
         "invalid_request"
         | "unauthorized_client"

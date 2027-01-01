@@ -1,10 +1,12 @@
 import audit
 import exception
 import gleam/erlang/process
+import gleam/http.{Get}
 import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{None, Some}
-import hub/api_session_support
+import gleam/string
+import hub/api_session_support.{Browser}
 import hub/context.{type Context, Context}
 import hub/first_administrator_oidc as oidc
 import hub/router
@@ -13,6 +15,7 @@ import people
 import pog
 import rights
 import sign_in_providers
+import wisp/simulate
 
 const email = oidc.email
 
@@ -205,6 +208,42 @@ fn listed(database: pog.Connection, subject: String) -> people.Listed {
   let assert Ok(person) =
     list.find(everybody, fn(item) { item.person.subject == subject })
   person
+}
+
+/// The directory of the company could not take in the word of the provider. The
+/// provider has given a new refresh token by then, and may accept no older one.
+pub fn a_word_that_is_not_recorded_keeps_the_new_refresh_token_test() -> Nil {
+  use database <- support.with_database
+  use #(context, settings) <- oidc.company_sign_in(database, [])
+  let recorded = process.new_subject()
+  list.each([Ok(Nil), Error(people.Unrecorded), Ok(Nil)], process.send(
+    recorded,
+    _,
+  ))
+  let provider =
+    people.observed_provider(settings, seen: fn(_, _) {
+      let assert Ok(answer) = process.receive(recorded, 0)
+      answer
+    })
+  let door = people.Everybody(first_administrator: None)
+  let context = Context(..context, company: Some(provider), door:)
+  let signed = oidc.sign_in(context, support.fresh("rotated"), [], "HS256")
+  let assert Some(cookie) = api_session_support.session_of(signed)
+  let assert Ok(_) =
+    pog.query(
+      "update people.browser_session
+      set confirmed_at = clock_timestamp() - interval '16 minutes'",
+    )
+    |> pog.execute(database)
+  let me = fn() {
+    let answer =
+      api_session_support.ask(Browser(cookie, ""), Get, "/api/v1/me")
+      |> router.handle(context)
+    #(answer.status, simulate.read_body(answer))
+  }
+  assert me().0 == 503
+  let #(status, body) = me()
+  assert status == 200 && string.contains(body, "Refresh 2") as body
 }
 
 /// A provider of the web UI has no process under the supervisor of the hub. The

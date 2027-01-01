@@ -123,6 +123,21 @@ pub fn renew(
   }
 }
 
+/// The new token without the word of the provider: the next question may come at
+/// once.
+pub fn keep_token(
+  scope: database.Scope,
+  person_id: String,
+  sealed: BitArray,
+) -> Result(Nil, StoreError) {
+  storage.write(database.connection(scope), sql.renew_grant(
+    _,
+    person_id,
+    sealed,
+  ))
+  |> database.done
+}
+
 /// A refusal takes away the current grant and word, not a replacement grant.
 pub fn refuse(
   scope: database.Scope,

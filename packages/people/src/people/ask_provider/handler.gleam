@@ -197,16 +197,22 @@ fn refresh(
   sealed: BitArray,
   token: String,
 ) -> Result(Asked, Refusal) {
+  // A provider that sends no new token lets the old one be used again.
+  let renewed = fn(new_token) {
+    vault.seal(provider.vault, person.id, option.unwrap(new_token, token))
+    |> result.replace_error(Store(ports.StoreDefect("not sealed")))
+  }
   case provider.refresh(token, person.subject) {
     Ok(ports.Confirmed(refresh_token:, ..)) -> {
-      // A provider that sends no new token lets the old one be used again.
-      let token = option.unwrap(refresh_token, token)
-      use renewed <- result.try(
-        vault.seal(provider.vault, person.id, token)
-        |> result.replace_error(Store(ports.StoreDefect("not sealed"))),
-      )
+      use renewed <- result.try(renewed(refresh_token))
       postgres.renew(store, person.id, renewed)
       |> result.replace(Answered)
+      |> result.map_error(Store)
+    }
+    Error(ports.Unrecorded(refresh_token:)) -> {
+      use renewed <- result.try(renewed(refresh_token))
+      postgres.keep_token(store, person.id, renewed)
+      |> result.replace(Silent(ports.unrecorded))
       |> result.map_error(Store)
     }
     // After an answer that cannot be trusted the token may be spent.

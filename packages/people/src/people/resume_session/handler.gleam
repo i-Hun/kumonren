@@ -103,15 +103,15 @@ fn refresh(
   unattended: Bool,
 ) -> Result(Person, Refusal) {
   let id = secret.digest(secret)
+  // A provider that sends no new token lets the old one be used again.
+  let renewed = fn(new_token) {
+    secret.seal(secret, option.unwrap(new_token, token))
+    |> result.replace_error(Broken("not sealed"))
+  }
   case provider.refresh(token, session.person.subject) {
     Ok(ports.Confirmed(subject:, name:, refresh_token:, ..)) -> {
       let name = domain.shown_name(name, subject)
-      // A provider that sends no new token lets the old one be used again.
-      let token = option.unwrap(refresh_token, token)
-      use sealed <- result.try(
-        secret.seal(secret, token)
-        |> result.replace_error(Broken("not sealed")),
-      )
+      use sealed <- result.try(renewed(refresh_token))
       use confirmation <- result.try(
         session_store.confirm(
           store,
@@ -131,9 +131,17 @@ fn refresh(
       ended(session_store.refuse(store, id))
     Error(ports.Unanswered(detail:)) -> {
       use _ <- result.try(
-        session_store.stop_asking(store, id) |> result.map_error(broken),
+        session_store.stop_asking(store, id, None) |> result.map_error(broken),
       )
       Error(TryAgain("provider: " <> detail))
+    }
+    Error(ports.Unrecorded(refresh_token:)) -> {
+      use sealed <- result.try(renewed(refresh_token))
+      use _ <- result.try(
+        session_store.stop_asking(store, id, Some(sealed))
+        |> result.map_error(broken),
+      )
+      Error(TryAgain(ports.unrecorded))
     }
   }
 }
