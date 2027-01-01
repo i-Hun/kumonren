@@ -20,6 +20,7 @@ import hub/question_support
 import hub/send_support
 import hub/steering_postgres_test as steering
 import hub/support
+import hub/team_board/attempt_turn
 import hub/team_board/due
 import hub/team_board/settle
 import hub/team_board/shared
@@ -387,11 +388,11 @@ pub fn a_thread_answer_wakes_the_held_call_without_a_dispatch_pass_test() -> Nil
   question_support.waits(context, turn, args)
   let private = shared.personal(context, owner.id, audit.Engine)
   let assert Ok(Some(#(_, held, []))) =
-    shared.turn_with_cycles(private, owner.id, 1, id)
+    attempt_turn.turn_with_cycles(private, owner.id, 1, id)
   assert held.turn_id == turn.id
   assert held.state == sessions.Waiting
-  assert shared.turn_with_cycles(private, "another", 1, id) == Ok(None)
-  assert shared.turn_with_cycles(private, owner.id, 2, id)
+  assert attempt_turn.turn_with_cycles(private, "another", 1, id) == Ok(None)
+  assert attempt_turn.turn_with_cycles(private, owner.id, 2, id)
     == Error(shared.Refused(tasks.UnknownTask))
   settle.pass(context)
   due.pass(context)

@@ -23,7 +23,6 @@ import hub/team_board/shared.{type Board, type Problem}
 import rights
 import storage
 import task_assignments
-import task_goals
 import task_models
 import task_priority.{type Priority}
 import tasks
@@ -190,10 +189,13 @@ fn personal(
   wanted: New,
   priority: Priority,
 ) -> Result(tasks.Outcome, Problem) {
+  // A goal is checked on the card of the agent; a classic plan is for teams.
   use <- bool.guard(
-    wanted.plan != None,
+    wanted.plan == Some(None)
+      || { evidence.automatic(wanted.body) && wanted.plan != None },
     Error(shared.Refused(tasks.Invalid("plan"))),
   )
+  use _ <- result.try(planning.goal_of_the_agent(wanted.assignee, wanted.plan))
   use _ <- result.try(action.check_assignee(board, wanted.assignee))
   let create = fn(acceptance) {
     fn(store) {
@@ -264,15 +266,18 @@ fn personal(
     False -> card_model.validate(board.context, wanted.model)
   }
   case valid {
-    Ok(Nil) ->
-      result_check.create(
+    Ok(Nil) -> {
+      use outcome <- result.try(result_check.create(
         board,
         person,
         task_id,
         wanted.check,
         None,
         create(ordinary),
-      )
+      ))
+      planning.plan_new(board, task_id, wanted.plan, outcome)
+      |> result.replace(outcome)
+    }
     Error(reason) -> replay(ordinary, reason) |> shared.refusable
   }
 }
@@ -284,19 +289,7 @@ fn team_card(
   wanted: New,
   priority: Priority,
 ) -> Result(tasks.Outcome, Problem) {
-  use _ <- result.try(case wanted.plan {
-    None -> Ok(Nil)
-    Some(goal) -> {
-      use <- bool.guard(
-        wanted.assignee != Some(shared.agent),
-        Error(shared.Refused(tasks.Invalid("plan"))),
-      )
-      case goal {
-        Some(goal) -> task_goals.check_goal(goal) |> shared.refusable
-        None -> Ok(Nil)
-      }
-    }
-  })
+  use _ <- result.try(planning.goal_of_the_agent(wanted.assignee, wanted.plan))
   let automatic = evidence.automatic(wanted.body)
   let ordinary = result_check.acceptance(board, wanted.assignee, wanted.check)
   use #(acceptance, reviewed) <- result.try(case shared.get(board, task_id) {
@@ -361,36 +354,6 @@ fn team_card(
       },
     ),
   )
-  plan_new(board, task_id, wanted.plan, outcome) |> result.replace(outcome)
-}
-
-/// A repeat writes the plan only if the first call did not, and only while the
-/// card has not started.
-fn plan_new(
-  board: Board,
-  task_id: String,
-  plan: Option(Option(task_goals.Goal)),
-  outcome: tasks.Outcome,
-) -> Result(Nil, Problem) {
-  let goals = shared.goals(board.context)
-  case plan {
-    Some(Some(goal)) -> {
-      use now <- result.try(task_goals.plan(goals, task_id) |> shared.refusable)
-      use <- bool.guard(outcome == tasks.Repeated && now.goal != None, Ok(Nil))
-      case task_goals.set_goal(goals, task_id, Some(goal)) {
-        Error(tasks.NotAllowed) if outcome == tasks.Repeated -> Ok(Nil)
-        Ok(Nil) -> Ok(Nil)
-        Error(tasks.NotAllowed as refusal)
-        | Error(tasks.Invalid(..) as refusal)
-        | Error(tasks.UnknownTask as refusal)
-        | Error(tasks.IdReused as refusal)
-        | Error(tasks.Cycle as refusal)
-        | Error(tasks.StaleClaim as refusal)
-        | Error(tasks.ClaimKeyReused as refusal)
-        | Error(tasks.TryAgain as refusal)
-        | Error(tasks.Failed(..) as refusal) -> Error(shared.Refused(refusal))
-      }
-    }
-    Some(None) | None -> Ok(Nil)
-  }
+  planning.plan_new(board, task_id, wanted.plan, outcome)
+  |> result.replace(outcome)
 }

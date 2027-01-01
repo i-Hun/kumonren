@@ -17,6 +17,7 @@ import hub/card_model
 import hub/context.{type Context}
 import hub/task_evidence as evidence
 import hub/team_board/attempt_end
+import hub/team_board/attempt_turn
 import hub/team_board/card_limit
 import hub/team_board/cycles
 import hub/team_board/declared
@@ -80,7 +81,12 @@ fn running(
     |> result.map(fn(attempt) { #(attempt, shared.worker(attempt)) })
   case latest {
     Ok(#(attempt, Agent(person:, origin:))) -> {
-      use found <- result.try(shared.turn(board, person, origin, task.task_id))
+      use found <- result.try(attempt_turn.turn(
+        board,
+        person,
+        origin,
+        task.task_id,
+      ))
       case found {
         None if board.owner != None ->
           personal.missing(board, task) |> result.replace(None)
@@ -125,7 +131,7 @@ fn follow(
     case reason {
       None -> go_on()
       Some(note) -> {
-        use _ <- result.try(shared.stop_turn(
+        use _ <- result.try(attempt_turn.stop_turn(
           board.context,
           run.session_id,
           sessions.Turn(run.turn_id, state),
@@ -148,7 +154,9 @@ fn follow(
   use <- bool.lazy_guard(board.owner != None && !part, fn() {
     let follow = fn() {
       personal.follow(board, task, run, state, fn(stored) {
-        finish(board, task, attempt, run, stored)
+        attempt_end.unless_goal(board, task, attempt, fn() {
+          finish(board, task, attempt, run, stored)
+        })
       })
     }
     case state {
@@ -159,12 +167,9 @@ fn follow(
   case state {
     sessions.Done(answer:, ..) -> {
       use <- declared.or_block(board, task, attempt, run.turn_id)
-      // The result of a goal is checked first, by `team_board/goal_loop`.
-      use goal <- result.try(shared.is_goal(board, task_id))
-      case goal {
-        True -> attempt_end.keep_lease(board, task_id, attempt.claim_no)
-        False -> finish(board, task, attempt, run, answer)
-      }
+      attempt_end.unless_goal(board, task, attempt, fn() {
+        finish(board, task, attempt, run, answer)
+      })
     }
     sessions.Failed(code:) -> {
       use claim_no <- end

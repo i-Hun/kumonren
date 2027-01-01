@@ -15,6 +15,7 @@ import hub/conversation_activity.{type Ask}
 import hub/conversation_rule
 import hub/task_json
 import hub/task_thread_api
+import hub/team_board/attempt_turn
 import hub/team_board/card_check
 import hub/team_board/cycles
 import hub/team_board/delegation_view
@@ -112,7 +113,7 @@ pub fn detail(
   use latest <- result.try(case shared.latest_run(attempts) {
     None -> Ok(None)
     Some(#(starter, origin)) -> {
-      use found <- result.map(shared.turn(board, starter, origin, task_id))
+      use found <- result.map(attempt_turn.turn(board, starter, origin, task_id))
       option.map(found, fn(found) {
         #(starter, shared.conversation_name(origin, task_id), found.1)
       })

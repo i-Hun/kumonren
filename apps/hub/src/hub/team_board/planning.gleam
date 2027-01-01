@@ -162,3 +162,54 @@ pub fn wait(
   use <- bool.guard(task.claim_no != 0, Ok(Nil))
   schedule(board, person, task, 0, Some(at)) |> result.replace(Nil)
 }
+
+/// Only a card of the agent has a plan.
+pub fn goal_of_the_agent(
+  assignee: Option(String),
+  plan: Option(Option(task_goals.Goal)),
+) -> Result(Nil, Problem) {
+  case plan {
+    None -> Ok(Nil)
+    Some(goal) -> {
+      use <- bool.guard(
+        assignee != Some(shared.agent),
+        Error(shared.Refused(tasks.Invalid("plan"))),
+      )
+      case goal {
+        Some(goal) -> task_goals.check_goal(goal) |> shared.refusable
+        None -> Ok(Nil)
+      }
+    }
+  }
+}
+
+/// A repeat writes the plan only if the first call did not, and only while the
+/// card has not started.
+pub fn plan_new(
+  board: Board,
+  task_id: String,
+  plan: Option(Option(task_goals.Goal)),
+  outcome: tasks.Outcome,
+) -> Result(Nil, Problem) {
+  let goals = shared.goals(board.context)
+  case plan {
+    Some(Some(goal)) -> {
+      use now <- result.try(task_goals.plan(goals, task_id) |> shared.refusable)
+      use <- bool.guard(outcome == tasks.Repeated && now.goal != None, Ok(Nil))
+      case task_goals.set_goal(goals, task_id, Some(goal)) {
+        Error(tasks.NotAllowed) if outcome == tasks.Repeated -> Ok(Nil)
+        Ok(Nil) -> Ok(Nil)
+        Error(tasks.NotAllowed as refusal)
+        | Error(tasks.Invalid(..) as refusal)
+        | Error(tasks.UnknownTask as refusal)
+        | Error(tasks.IdReused as refusal)
+        | Error(tasks.Cycle as refusal)
+        | Error(tasks.StaleClaim as refusal)
+        | Error(tasks.ClaimKeyReused as refusal)
+        | Error(tasks.TryAgain as refusal)
+        | Error(tasks.Failed(..) as refusal) -> Error(shared.Refused(refusal))
+      }
+    }
+    Some(None) | None -> Ok(Nil)
+  }
+}

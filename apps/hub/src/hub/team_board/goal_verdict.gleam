@@ -8,6 +8,7 @@ import gleam/result
 import gleam/string
 import history
 import hub/task_evidence as evidence
+import hub/team_board/attempt_end
 import hub/team_board/cycles
 import hub/team_board/judge
 import hub/team_board/judge_actions
@@ -201,4 +202,33 @@ pub fn message(run: Run, number: Int, judged: Judged) -> String {
       <> evidence,
     32_000,
   )
+}
+
+/// Ends the attempt of the goal and blocks its card.
+pub fn block(
+  run: Run,
+  reason: tasks.BlockReason,
+  note: String,
+) -> Result(Nil, Problem) {
+  block_noticed(run, reason, note, None)
+}
+
+pub fn block_noticed(
+  run: Run,
+  reason: tasks.BlockReason,
+  note: String,
+  notice: Option(tasks.SystemNotice),
+) -> Result(Nil, Problem) {
+  attempt_end.end_attempt(run.board, run.task, run.attempt, fn(claim_no) {
+    tasks.block_noticed(
+      run.board.store,
+      shared.id(run.board),
+      run.task.task_id,
+      claim_no,
+      reason,
+      settle.clip(note, 2000),
+      notice,
+    )
+  })
+  |> result.replace(Nil)
 }

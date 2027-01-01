@@ -63,8 +63,12 @@ fn command(
   case latest {
     None -> Ok(None)
     Some(#(key, sequence)) -> {
-      use ours <- result.try(case right.team, sequence {
-        Some(board), Some(sent) if key.cycle_no > 1 -> {
+      let board = case right.team {
+        Some(team) -> team
+        None -> "person/" <> right.person
+      }
+      use ours <- result.try(case sequence {
+        Some(sent) if key.cycle_no > 1 -> {
           use reason <- result.try_recover(task_delivery.resume_cycle(
             context.database,
             board,
@@ -84,8 +88,8 @@ fn command(
             False -> Error(reason)
           }
         }
-        _, _ if key.cycle_no > 1 -> Ok(False)
-        _, _ -> {
+        _ if key.cycle_no > 1 -> Ok(False)
+        _ -> {
           // The first turn can be claimed before start records its receipt.
           use opening <- result.map(
             session_task.opening(context.database, session_id, 1)

@@ -9,6 +9,7 @@ import gleam/result
 import hub/record
 import hub/task_evidence as evidence
 import hub/team_board/attempt_end
+import hub/team_board/attempt_turn
 import hub/team_board/personal
 import hub/team_board/planning
 import hub/team_board/result_check
@@ -269,7 +270,11 @@ fn release(
   revision: Int,
 ) -> Result(tasks.Outcome, Problem) {
   use attempts <- result.try(shared.attempts(board, task.task_id))
-  use active <- result.try(shared.has_active_turn(board, task.task_id, attempts))
+  use active <- result.try(attempt_turn.has_active_turn(
+    board,
+    task.task_id,
+    attempts,
+  ))
   use <- bool.guard(
     active && task.claim_no == revision,
     Error(shared.Refused(tasks.NotAllowed)),
@@ -292,7 +297,13 @@ fn release(
       ))
       use _ <- result.map(case shared.worker(attempt) {
         shared.Agent(person:, origin:) ->
-          shared.stop_revision(board, person, origin, task.task_id, revision)
+          attempt_turn.stop_revision(
+            board,
+            person,
+            origin,
+            task.task_id,
+            revision,
+          )
         shared.Person(..) -> Ok(Nil)
       })
       outcome
@@ -318,7 +329,7 @@ fn stop(
       use attempts <- result.try(shared.attempts(board, task.task_id))
       case shared.latest_run(attempts) {
         Some(#(person, origin)) -> {
-          use found <- result.try(shared.turn(
+          use found <- result.try(attempt_turn.turn(
             board,
             person,
             origin,
@@ -332,7 +343,7 @@ fn stop(
             })
           case found {
             Some(True) -> {
-              use _ <- result.map(shared.stop_revision(
+              use _ <- result.map(attempt_turn.stop_revision(
                 board,
                 person,
                 origin,
@@ -389,7 +400,7 @@ fn cancel(board: Board, task: tasks.Task) -> Result(tasks.Outcome, Problem) {
   let review_result = review.cancel(board, task)
   use attempts <- result.try(shared.attempts(board, task_id))
   let stopped = case shared.latest_run(attempts) {
-    Some(#(person, origin)) -> shared.stop(board, person, origin, task_id)
+    Some(#(person, origin)) -> attempt_turn.stop(board, person, origin, task_id)
     None -> Ok(Nil)
   }
   case review_result {
