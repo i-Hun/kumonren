@@ -6,7 +6,7 @@ Install from your checkout. CI runs the `run=` blocks with [guide.py](../../scri
 git clone https://github.com/i-Hun/kumonren && cd kumonren
 ```
 
-A first install answers from a stand-in model. To use a real one, see [Models](operator.md#models) and [media](media-models.md).
+A first install answers from a stand-in model. For a real one, see [Models](operator.md#models) and [media](media-models.md).
 
 ## On one computer
 
@@ -19,9 +19,7 @@ You need Docker 28 with Compose, on Linux 6.2 or newer.
 
 Open <http://127.0.0.1:4000/app/> and sign in with `KUMONREN_TOKEN` of `deploy/compose/.env`. The hub listens on this computer only.
 
-Without a model of your own this is a demo that compares two reports and has no memory. Put a [model](operator.md#models) into `deploy/compose/.env` and run `up.sh` again: it is then your personal agent.
-
-Agents of a new installation search the web through Exa, a company outside that sees what they ask for: [Web search](web-search.md) switches it off or keeps it on your own computer.
+Without a model of your own this is a demo that compares two reports and has no memory. Put a [model](operator.md#models) into `deploy/compose/.env` and run `up.sh` again: it is then your personal agent. New installations [search the web through Exa](web-search.md), another company.
 
 ## Object storage
 
@@ -50,12 +48,12 @@ In the address write `#`, `%`, `@`, `:`, `/` or `?` of a login as `%` and two he
 You need:
 
 - Kubernetes 1.32 or newer, with a network plugin that enforces NetworkPolicy. Only the kubelet can limit the processes of a sandbox, with `podPidsLimit`;
-- rights of a cluster administrator for sandbox admission, or [a restricted namespace](#in-a-restricted-namespace) without sandboxes;
+- a cluster administrator's rights for sandbox admission, or [a restricted namespace](#in-a-restricted-namespace) without sandboxes;
 - an empty PostgreSQL 18 database, and [an S3 bucket or a directory in an existing one](object-storage.md);
 - an OpenAI-compatible model endpoint and a registry that the cluster can pull from;
 - Docker, kubectl, Helm, jq and OpenSSL on your computer.
 
-Say where everything is. Prices are [microdollars per million tokens](operator.md#limits-and-spend); the two limits are in microdollars.
+Prices are [microdollars per million tokens](operator.md#limits-and-spend); the two limits are in microdollars.
 
 ```sh
 export NAMESPACE=kumonren REPO=registry.example/kumonren TAG="$(git rev-parse --short=12 HEAD)"
