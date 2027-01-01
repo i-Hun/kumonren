@@ -54,35 +54,35 @@ pub fn answerers(
   grant: identity.Grant,
   right: SessionRight,
   request: Request,
-) -> Result(List(String), Failure) {
-  let principal = [right.person]
+) -> Result(team_approvers.Candidates, Failure) {
+  let principal = Ok(team_approvers.Candidates([right.person], None))
   case right.team, request.method, request.body {
     Some(team), "DELETE", None -> {
       use effective <- result.try(
         ceiling.of_session(context, transaction, grant.session_id)
         |> result.replace_error(Unavailable),
       )
-      use <- bool.guard(effective.autonomy != autonomy.Full, Ok(principal))
+      use <- bool.guard(effective.autonomy != autonomy.Full, principal)
       use enabled <- result.try(
         autonomy_ceiling.team_asks(transaction, team)
         |> result.replace_error(Unavailable),
       )
-      use <- bool.guard(!enabled, Ok(principal))
+      use <- bool.guard(!enabled, principal)
       let turn = team_approvers.Turn(grant.session_id, grant.turn_id)
       use candidates <- result.try(
-        team_approvers.for_card(transaction, team, turn, principal)
+        team_approvers.on_behalf_of(transaction, team, turn, right.person)
         |> result.replace_error(Unavailable),
       )
       use active <- result.map(
-        call_review.active_humans(transaction, candidates)
+        call_review.active_humans(transaction, candidates.people)
         |> result.replace_error(Unavailable),
       )
       case active {
         [] -> candidates
-        _ -> active
+        _ -> team_approvers.Candidates(..candidates, people: active)
       }
     }
-    _, _, _ -> Ok(principal)
+    _, _, _ -> principal
   }
 }
 

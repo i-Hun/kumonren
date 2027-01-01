@@ -20,7 +20,7 @@ The card shows each limit, the one that holds and what its agent asks about. In 
 
 ## Critical actions in a team
 
-The agent of a team asks before a critical action, such as a connected tool that deletes. In a team conversation, only its owner answers the extra question. On a shared team card, a member or lead who can act on the card can also answer. When an approval rule names people, they answer instead.
+The agent of a team asks before a critical action, such as a connected tool that deletes. In a team conversation, only its owner answers the extra question. On a shared team card, a member or lead asked on behalf of the card can also answer while they can still act on that card. When an approval rule names people, they answer instead.
 
 Existing teams ask after an upgrade too. An unattended card waits for an eligible answer; if the question expires, the action does not happen.
 

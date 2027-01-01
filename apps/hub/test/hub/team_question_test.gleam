@@ -7,7 +7,6 @@ import audit
 import autonomy_ceiling
 import exception
 import gleam/erlang/process
-import gleam/http.{Get}
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
@@ -32,6 +31,7 @@ import hub/send_support
 import hub/support.{type Turn}
 import hub/team_board/due
 import hub/team_board_support.{World} as board
+import hub/team_question_support as questions
 import people
 import person_autonomy.{ReversibleOnly, Unlimited}
 import rights
@@ -101,7 +101,7 @@ pub fn the_agent_of_a_team_asks_before_a_critical_action_test() -> Nil {
     == send_support.waiting
   let assert #(200, _) = send_support.wait(hub.context, asked)
   let assert Ok(Some(card)) = approval_api.card(hub.context, asked.id)
-  assert inbox(company, member) == "{\"approvals\":[]}"
+  assert questions.inbox(company, member) == "{\"approvals\":[]}"
   assert approval_rules.asked_of(hub.database, card.question.request_id)
     == Ok([people.local_user.id])
 
@@ -183,9 +183,12 @@ pub fn a_scheduled_team_card_resumes_after_a_member_answers_test() -> Nil {
   use hub, admin, team, _ <- with_team
   let person = people.local_user.id
   let #(context, member, member_id) = browser.company(hub.context, "Member")
+  let #(withdrawn_context, withdrawn, withdrawn_id) =
+    browser.company(hub.context, "Departing member")
   let lead = company_people.someone(hub.database, "Lead").id
   let disabled = company_people.someone(hub.database, "Disabled").id
   join(hub, admin, team, member_id)
+  join(hub, admin, team, withdrawn_id)
   join(hub, admin, team, lead)
   join(hub, admin, team, disabled)
   company_people.lead(hub.database, admin, team, lead)
@@ -208,17 +211,36 @@ pub fn a_scheduled_team_card_resumes_after_a_member_answers_test() -> Nil {
   let assert #(200, _) = send_support.wait(hub.context, turn)
   let assert Ok(Some(waiting)) = approval_api.card(hub.context, turn.id)
   let question = waiting.question
-  let expected = list.sort([person, member_id, lead], string.compare)
+  let expected =
+    list.sort([person, member_id, withdrawn_id, lead], string.compare)
   assert approval_rules.asked_of(hub.database, question.request_id)
     == Ok(expected)
   assert recent_critical(hub, team) == Decision(Ask, ByTeam, expected, [])
-  assert string.contains(inbox(context, member), question.request_id)
+  assert string.contains(questions.inbox(context, member), question.request_id)
   let #(outside, stranger, _) = browser.company(hub.context, "Outside")
-  assert answer(outside, stranger, question) == 404
+  assert questions.answer(outside, stranger, question) == 404
   assert !turns.claimable(hub.context, title)
   assert tools_support.sends(hub) == 0
 
-  assert answer(context, member, question) == 200
+  assert string.contains(
+    questions.inbox(withdrawn_context, withdrawn),
+    question.request_id,
+  )
+  questions.withdraw(hub.database, admin, team, withdrawn_id)
+  assert questions.inbox(withdrawn_context, withdrawn) == "{\"approvals\":[]}"
+  assert questions.answer(withdrawn_context, withdrawn, question) == 404
+  let assert Ok(#(_, session)) = approval_api.owner_of(hub.context, turn.id)
+  let to =
+    approval_api.Answer(withdrawn_id, session, turn.id, question.request_id)
+  assert approval_api.settle(
+      hub.context,
+      to,
+      approvals.Approve,
+      question.action_digest,
+    )
+    == Error(approval_api.Question(approvals.NotAnApprover))
+
+  assert questions.answer(context, member, question) == 200
   let #(resumed, _) = turns.take(hub.context, title)
   assert resumed.id == turn.id
   let assert #(200, _) = tools_support.call(hub, resumed, "drop", "drop", "{}")
@@ -229,7 +251,10 @@ pub fn a_scheduled_team_card_resumes_after_a_member_answers_test() -> Nil {
 pub fn a_team_member_can_release_a_bodyless_keyed_delete_once_test() -> Nil {
   use hub, admin, team, _ <- with_team
   let #(company, member, member_id) = browser.company(hub.context, "Member")
+  let #(departing, withdrawn, withdrawn_id) =
+    browser.company(hub.context, "Departing member")
   join(hub, admin, team, member_id)
+  join(hub, admin, team, withdrawn_id)
   let assert Ok(grants) =
     keyed.grants("unused")
     |> string.replace("[\"GET\"]", "[\"DELETE\",\"PATCH\"]")
@@ -258,7 +283,7 @@ pub fn a_team_member_can_release_a_bodyless_keyed_delete_once_test() -> Nil {
   resume.journal(context, chat, "held", [history.CallHeld(resume.call_id)])
   let assert #(200, _) = send_support.wait(context, chat)
   let assert Ok(Some(waiting)) = approval_api.card(context, chat.id)
-  assert inbox(company, member) == "{\"approvals\":[]}"
+  assert questions.inbox(company, member) == "{\"approvals\":[]}"
   assert approval_rules.asked_of(hub.database, waiting.question.request_id)
     == Ok([people.local_user.id])
   assert process.receive(sent, within: 0) == Error(Nil)
@@ -294,8 +319,15 @@ pub fn a_team_member_can_release_a_bodyless_keyed_delete_once_test() -> Nil {
   let assert Ok(Some(card)) = approval_api.card(context, turn.id)
   assert process.receive(sent, within: 0) == Error(Nil)
   assert !turns.claimable(context, title)
+  assert string.contains(
+    questions.inbox(departing, withdrawn),
+    card.question.request_id,
+  )
+  questions.withdraw(hub.database, admin, team, withdrawn_id)
+  assert questions.inbox(departing, withdrawn) == "{\"approvals\":[]}"
+  assert questions.answer(departing, withdrawn, card.question) == 404
 
-  assert answer(company, member, card.question) == 200
+  assert questions.answer(company, member, card.question) == 200
   let #(resumed, _) = turns.take(context, title)
   assert resumed.id == turn.id
   resume.journal(context, resumed, "resumed", [
@@ -321,7 +353,7 @@ pub fn a_team_member_can_release_a_bodyless_keyed_delete_once_test() -> Nil {
     start(support.fresh("Card limit"), Some(ReversibleOnly))
   assert resume.start(context, sandbox, limited, method, []) == #(202, "")
   let assert Ok(Some(card)) = approval_api.card(context, limited.id)
-  assert answer(company, member, card.question) == 404
+  assert questions.answer(company, member, card.question) == 404
   assert approval_rules.asked_of(hub.database, card.question.request_id)
     == Ok([people.local_user.id])
   assert process.receive(sent, within: 0) == Error(Nil)
@@ -344,26 +376,4 @@ fn recent_critical(hub: Hub, team: String) -> Decision {
   let assert [row] =
     list.filter(found.rows, fn(row) { row.example == Some(example) })
   row.before
-}
-
-fn inbox(context: Context, user: browser.Browser) -> String {
-  let assert #(200, body) =
-    support.send(context, browser.ask(user, Get, "/api/v1/approvals"))
-  body
-}
-
-fn answer(
-  context: Context,
-  user: browser.Browser,
-  question: approvals.Question,
-) -> Int {
-  let path = "/api/v1/approvals/" <> question.request_id
-  let request =
-    support.post(path, "", support.fresh("answer"), [
-      #("decision", json.string("approve")),
-      #("action_digest", json.string(question.action_digest)),
-    ])
-    |> browser.with_cookie(user.cookie)
-    |> browser.with_key(user.form_key)
-  support.send(context, request).0
 }

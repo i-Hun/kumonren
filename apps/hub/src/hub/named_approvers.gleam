@@ -98,9 +98,9 @@ fn open(
     sessions.lock_claim(tx, grant.session_id, grant.turn_id, grant.claim_number)
     |> result.replace_error(Refused(approvals.TryAgain)),
   )
-  use #(approvers, coverage) <- result.try(case tool {
+  use #(candidates, coverage) <- result.try(case tool {
     // Skill changes ask the skill owner, not the reviewers of outside tools.
-    "skills" -> Ok(#([person], None))
+    "skills" -> Ok(#(team_approvers.Candidates([person], None), None))
     _ -> {
       use _ <- result.try(approval_rules.hold(tx) |> result.map_error(failed))
       use rules <- result.try(
@@ -115,11 +115,12 @@ fn open(
         None -> asking
       }
       use named <- result.try(allowers(rules, governed, person))
-      team_approvers.widened(context, tx, grant, rules, governed, named)
+      team_approvers.widened(context, tx, grant, rules, governed, named, person)
       |> result.map_error(Refused)
-      |> result.map(fn(approvers) { #(approvers, coverage) })
+      |> result.map(fn(candidates) { #(candidates, coverage) })
     }
   })
+  let approvers = candidates.people
   use humans <- result.try(
     case tool {
       "skills" -> Ok([person])
@@ -155,7 +156,7 @@ fn open(
     }
   })
   approvals.request(
-    approvals.requesting(tx),
+    team_approvers.requesting(tx, candidates, targets),
     mode: approvals.AlwaysAsk,
     request_id:,
     turn_id: grant.turn_id,

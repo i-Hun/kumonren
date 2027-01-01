@@ -1,6 +1,5 @@
 //// The side of the person: the card of a waiting turn and their answer.
 
-import approval_rules
 import approvals
 import audit
 import gleam/dict
@@ -19,6 +18,7 @@ import hub/mcp/caller
 import hub/named_approvers
 import hub/record
 import hub/reply
+import hub/team_approvers
 import sessions
 import storage
 import turn_sessions
@@ -103,12 +103,13 @@ fn waits_for(
   context: Context,
   question: approvals.Question,
 ) -> Result(List(String), approvals.Refusal) {
-  use approvers <- result.try(
-    approval_rules.asked_of(context.database, question.request_id)
-    |> result.map_error(named_approvers.refusal),
-  )
-  use owner <- result.try(owner_of(context, question.turn_id))
-  case list.contains(approvers, owner.0) {
+  use #(owner, session) <- result.try(owner_of(context, question.turn_id))
+  use approvers <- result.try(team_approvers.recipients(
+    context.database,
+    question,
+    session,
+  ))
+  case list.contains(approvers, owner) {
     True -> Ok([])
     False ->
       named_approvers.names(context, approvers)
@@ -272,6 +273,11 @@ fn settle_answer(
       Some(question) if question.turn_id == to.turn_id -> Ok(question)
       _ -> Error(refused(approvals.UnknownRequest))
     })
+    let turn = team_approvers.Turn(to.session_id, to.turn_id)
+    use _ <- result.try(
+      team_approvers.check_answer(tx, question, turn, to.person)
+      |> result.map_error(refused),
+    )
     let private =
       question.tool == keyed_prepared.tool
       && keyed_prepared.is_private(question.arguments)

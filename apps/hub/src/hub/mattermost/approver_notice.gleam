@@ -16,6 +16,7 @@ import hub/mattermost/home
 import hub/mattermost/log
 import hub/mattermost/recipient
 import hub/named_approvers
+import hub/team_approvers
 import mattermost
 import mattermost_notice
 import sessions
@@ -33,7 +34,7 @@ pub fn tell(
     use rules <- result.try(
       named_approvers.rules(context) |> log.failed("the approval rules"),
     )
-    // Without a rule every question is for the person of the conversation.
+    // Keep the notice pass limited to installations using approval rules.
     use <- bool.guard(rules == [], Ok(Nil))
     use waiting <- result.map(
       approval_rules.all_waiting(context.database)
@@ -52,13 +53,23 @@ fn question(
   asked: Asked,
   still_mine: fn() -> Bool,
 ) -> Result(Nil, log.Postponed) {
-  use #(owner, _) <- result.try(
+  use #(owner, session) <- result.try(
     approval_api.owner_of(context, asked.turn_id)
     |> log.failed("the owner of a question"),
   )
+  let turn = team_approvers.Turn(session, asked.turn_id)
+  use current <- result.try(
+    team_approvers.current(
+      context.database,
+      asked.request_id,
+      turn,
+      asked.approvers,
+    )
+    |> log.failed("the approvers of a question"),
+  )
   // The person of the conversation has the card there.
   let others =
-    list.filter(asked.approvers, fn(one) {
+    list.filter(current, fn(one) {
       one != owner && one != approval_rules.automatic
     })
   let untold = list.filter(others, fn(one) { !told(bot, asked, one) })

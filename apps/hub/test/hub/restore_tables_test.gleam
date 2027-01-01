@@ -34,7 +34,7 @@ usage.cap
 const as_it_was =
   "
 agent_distribution.installation api_keys.owner_minute api_keys.session
-approvals.private_pending approvals.send audit.action
+approvals.card_scope approvals.private_pending approvals.send audit.action
 audit.event audit.forwarding audit.late_event audit.turn_counter
 audit.turn_export autonomy.change autonomy.conversation autonomy.difference
 delegation.attempt delegation.command delegation.consultation delegation.part
