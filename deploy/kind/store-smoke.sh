@@ -89,8 +89,10 @@ for name in hub engine migrate; do kube create serviceaccount "kumonren-$name" >
 
 kube create configmap store-authorities --from-file="$dir/ca.crt" >/dev/null
 kube patch secret kumonren --type=merge -p "$(jq -c '{stringData: .}' <<<"$places")" >/dev/null
+# A Job of the migrations signs in with a role of its own. A restore leaves them in
+# a container of the hub, which signs in as the hub.
 helm upgrade kumonren ../helm/kumonren --kube-context kind-kumonren --namespace kumonren \
-  --reuse-values --wait --timeout 4m \
+  --reuse-values --wait --timeout 4m --set migrate.mode=job \
   --set vault.address=https://openbao.store.svc:8200 --set vault.authorities=store-authorities \
   --set vault.hub.role=kumonren-hub --set vault.hub.serviceAccount=kumonren-hub \
   --set vault.engine.role=kumonren-engine --set vault.engine.serviceAccount=kumonren-engine \
