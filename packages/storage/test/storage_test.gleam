@@ -1,6 +1,7 @@
 import ffi
 import gleam/erlang/process
 import gleam/int
+import gleam/option.{Some}
 import gleam/result
 import gleeunit
 import pog
@@ -35,6 +36,41 @@ pub fn stale_writer_cannot_report_a_permanent_sql_defect_test() -> Nil {
       message: "stale_epoch",
     ))
     == storage.Unavailable
+}
+
+fn address(url: String) -> pog.Config {
+  let assert Ok(config) = storage.pool(process.new_name("address"), url, 1)
+  config
+}
+
+/// A generated password of a managed database often has such characters, and
+/// the address writes them as `%` and two digits, as for `psql`.
+pub fn an_encoded_login_is_decoded_test() -> Nil {
+  let config =
+    address("postgres://app%40corp:a%25b%23c%3Fd%2F@db:5433/kumonren%2Done")
+  assert config.user == "app@corp"
+  assert config.password == Some("a%b#c?d/")
+  assert config.host == "db"
+  assert config.port == 5433
+  assert config.database == "kumonren-one"
+}
+
+pub fn the_tls_modes_of_libpq_are_read_test() -> Nil {
+  let mode = fn(query) { address("postgres://a:b@db/c" <> query).ssl }
+  assert mode("") == pog.SslDisabled
+  assert mode("?connect_timeout=5") == pog.SslDisabled
+  assert mode("?sslmode=disable") == pog.SslDisabled
+  assert mode("?sslmode=allow") == pog.SslDisabled
+  assert mode("?sslmode=prefer") == pog.SslUnverified
+  assert mode("?sslmode=require&connect_timeout=5") == pog.SslUnverified
+  assert mode("?sslmode=verify-ca") == pog.SslVerified
+  assert mode("?sslmode=verify-full") == pog.SslVerified
+  assert storage.pool(
+      process.new_name("address"),
+      "postgres://a:b@db/c?sslmode=sometimes",
+      1,
+    )
+    == Error(storage.InvalidDatabaseUrl)
 }
 
 pub fn wrong_sql_is_a_defect_test() -> Nil {

@@ -3,9 +3,11 @@
 
 import ffi
 import gleam/erlang/process.{type Name}
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import gleam/uri
 import pog
 import storage/sql
 
@@ -41,14 +43,55 @@ pub fn pool(
   url: String,
   size: Int,
 ) -> Result(pog.Config, PoolError) {
-  pog.url_config(name, url)
+  address(name, url)
   |> result.map(fn(config) {
     config
     |> pog.pool_size(size)
     |> pog.queue_target(queue_target_ms)
     |> pog.queue_interval(queue_interval_ms)
   })
-  |> result.replace_error(InvalidDatabaseUrl)
+}
+
+/// The driver takes the login as the address writes it, and knows neither all
+/// modes of `sslmode` nor other parameters, so both are read here. A mode that
+/// may go on without TLS is read as one that does or does not use it: the
+/// driver cannot try both.
+fn address(
+  name: Name(pog.Message),
+  url: String,
+) -> Result(pog.Config, PoolError) {
+  use parsed <- result.try(
+    uri.parse(url) |> result.replace_error(InvalidDatabaseUrl),
+  )
+  use ssl <- result.try(tls(parsed.query))
+  let bare = uri.to_string(uri.Uri(..parsed, query: None, fragment: None))
+  use config <- result.map(
+    pog.url_config(name, bare) |> result.replace_error(InvalidDatabaseUrl),
+  )
+  pog.Config(
+    ..config,
+    ssl:,
+    user: decoded(config.user),
+    password: option.map(config.password, decoded),
+    database: decoded(config.database),
+  )
+}
+
+fn tls(query: Option(String)) -> Result(pog.Ssl, PoolError) {
+  use parameters <- result.try(
+    uri.parse_query(option.unwrap(query, ""))
+    |> result.replace_error(InvalidDatabaseUrl),
+  )
+  case list.key_find(parameters, "sslmode") {
+    Error(Nil) | Ok("disable") | Ok("allow") -> Ok(pog.SslDisabled)
+    Ok("prefer") | Ok("require") -> Ok(pog.SslUnverified)
+    Ok("verify-ca") | Ok("verify-full") -> Ok(pog.SslVerified)
+    Ok(_) -> Error(InvalidDatabaseUrl)
+  }
+}
+
+fn decoded(part: String) -> String {
+  uri.percent_decode(part) |> result.unwrap(part)
 }
 
 /// The driver refuses a caller of a pool without connections only at the third
@@ -62,13 +105,12 @@ pub fn fail_fast_pool(
   url: String,
   size: Int,
 ) -> Result(pog.Config, PoolError) {
-  pog.url_config(name, url)
+  address(name, url)
   |> result.map(fn(config) {
     config
     |> pog.pool_size(size)
     |> pog.queue_interval(fail_fast_interval_ms)
   })
-  |> result.replace_error(InvalidDatabaseUrl)
 }
 
 /// A lost connection and a refusal of the moment, such as a deadlock, are
