@@ -8,6 +8,7 @@ import gleam/dynamic/decode
 import gleam/erlang/process.{type Pid, type Subject}
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/otp/actor
 import gleam/uri
 import glisten
 import glisten/transport
@@ -52,14 +53,7 @@ pub fn connection_closed_while_held_is_not_used_again_test() -> Nil {
 /// first to ask an idle one, and no caller is there to give up for it.
 pub fn connection_to_a_silent_server_is_replaced_test() -> Nil {
   let answering = process.new_subject()
-  let assert Ok(url) = envoy.get("DATABASE_URL")
-  let assert Ok(url) = uri.parse(url)
-  let assert Some(host) = url.host
-  let port = relay(host, option.unwrap(url.port, 5432), answering)
-  let url = uri.Uri(..url, host: Some("127.0.0.1"), port: Some(port))
-  let name = process.new_name("silent_pool")
-  let assert Ok(pool) = storage.fail_fast_pool(name, uri.to_string(url), 1)
-  let assert Ok(started) = pog.start(pool)
+  let started = pool_behind_relay(answering, mute: 0)
   assert ready_within(started.data, seconds: 5)
 
   // The connection stays open and says nothing any more. New ones work.
@@ -69,6 +63,49 @@ pub fn connection_to_a_silent_server_is_replaced_test() -> Nil {
   assert !observe.ready(started.data)
   assert ready_within(started.data, seconds: 10)
   process.send_exit(started.pid)
+}
+
+/// A machine that loses its power while somebody signs in, or a new one that
+/// takes connections before it can answer.
+pub fn a_sign_in_without_an_answer_is_given_up_test() -> Nil {
+  let started = pool_behind_relay(process.new_subject(), mute: 1)
+  process.sleep(1000)
+  assert !observe.ready(started.data)
+  assert ready_within(started.data, seconds: 10)
+  process.send_exit(started.pid)
+}
+
+/// A pool of one connection to a relay that answers none of its first `mute`
+/// clients.
+fn pool_behind_relay(
+  answering: Subject(Pid),
+  mute mute: Int,
+) -> actor.Started(pog.Connection) {
+  let assert Ok(url) = envoy.get("DATABASE_URL")
+  let assert Ok(url) = uri.parse(url)
+  let assert Some(host) = url.host
+  let clients = clients()
+  let port =
+    relay(host, option.unwrap(url.port, 5432), answering, fn() {
+      process.call(clients, 1000, fn(reply) { reply }) > mute
+    })
+  let url = uri.Uri(..url, host: Some("127.0.0.1"), port: Some(port))
+  let name = process.new_name("silent_pool")
+  let assert Ok(pool) = storage.fail_fast_pool(name, uri.to_string(url), 1)
+  let assert Ok(started) = pog.start(pool)
+  started
+}
+
+/// Counts the clients of a relay: the first one is told 1.
+fn clients() -> Subject(Subject(Int)) {
+  let assert Ok(counter) =
+    actor.new(1)
+    |> actor.on_message(fn(count, reply) {
+      process.send(reply, count)
+      actor.continue(count + 1)
+    })
+    |> actor.start
+  counter.data
 }
 
 fn ready_within(database: pog.Connection, seconds seconds: Int) -> Bool {
@@ -93,17 +130,26 @@ fn silence(answering: Subject(Pid)) -> Nil {
 }
 
 /// Stands between the pool and PostgreSQL. Tells for each connection the process
-/// that brings the answers back.
-fn relay(host: String, port: Int, answering: Subject(Pid)) -> Int {
+/// that brings the answers back, if this client gets any.
+fn relay(
+  host: String,
+  port: Int,
+  answering: Subject(Pid),
+  is_answered: fn() -> Bool,
+) -> Int {
   let listener = process.new_name("silent_relay")
   let assert Ok(_) =
     glisten.new(
       fn(client: glisten.Connection(Nil)) {
         let assert Ok(server) = mug.connect(mug.new(host, port:))
-        process.send(
-          answering,
-          process.spawn_unlinked(fn() { answers(server, client) }),
-        )
+        case is_answered() {
+          True ->
+            process.send(
+              answering,
+              process.spawn_unlinked(fn() { answers(server, client) }),
+            )
+          False -> Nil
+        }
         #(server, None)
       },
       fn(server, message, _) {

@@ -40,6 +40,8 @@
 
 %% Kumonren: how long a ping waits for its answer.
 -define(PING_TIMEOUT, 5000).
+%% Kumonren: of each step until a new connection can be used.
+-define(OPEN_TIMEOUT, 5000).
 
 % pgsql extended query states.
 %% -type extended_query_mode() :: all | batch | {cursor, non_neg_integer()}.
@@ -110,7 +112,7 @@ open(Pool, PoolConfig) ->
     IncludeStatementDefault = maps:get(include_statement_span_attribute, PoolConfig, true),
     QueueDefault = maps:get(queue, PoolConfig, true),
     DefaultDecodeOpts = maps:get(decode_opts, PoolConfig, []),
-    case gen_tcp:connect(ConnectHost, ConnectPort, SockOpts ++ [binary, {packet, raw}, {active, false}]) of
+    case gen_tcp:connect(ConnectHost, ConnectPort, SockOpts ++ [binary, {packet, raw}, {active, false}], ?OPEN_TIMEOUT) of
         {ok, Socket} ->
             Conn = #conn{pool=Pool,
                          owner=self(),
@@ -131,7 +133,15 @@ open(Pool, PoolConfig) ->
                                            _ ->    gen_tcp
                                        end,
                          decode_opts=DefaultDecodeOpts},
-            setup(Conn, PoolConfig);
+            %% Kumonren: the process lives on and tries again, so it closes what
+            %% it cannot use.
+            case setup(Conn, PoolConfig) of
+                {ok, _} = Ready ->
+                    Ready;
+                Failed ->
+                    _ = gen_tcp:close(Socket),
+                    Failed
+            end;
         {error, _} = ConnectError ->
             ConnectError
     end.
@@ -153,11 +163,11 @@ setup_ssl(Conn=#conn{socket=Socket}, Options) ->
     SSLRequestMessage = pgo_protocol:encode_ssl_request_message(),
     case gen_tcp:send(Socket, SSLRequestMessage) of
         ok ->
-            case gen_tcp:recv(Socket, 1) of
+            case gen_tcp:recv(Socket, 1, ?OPEN_TIMEOUT) of
                 {ok, <<$S>>} ->
                     % upgrade socket.
                     SSLOptions = maps:get(ssl_options, Options, []),
-                    case ssl:connect(Socket, [binary, {packet, raw}, {active, false} | SSLOptions]) of
+                    case ssl:connect(Socket, [binary, {packet, raw}, {active, false} | SSLOptions], ?OPEN_TIMEOUT) of
                         {ok, SSLSocket} ->
                             setup_startup(Conn#conn{socket=SSLSocket}, Options);
                         {error, _} = SSLConnectErr ->
@@ -165,7 +175,9 @@ setup_ssl(Conn=#conn{socket=Socket}, Options) ->
                     end;
                 {ok, <<$N>>} ->
                     % server is unwilling
-                    {error, ssl_refused}
+                    {error, ssl_refused};
+                {error, _} = ReceiveError ->
+                    ReceiveError
             end;
         {error, _} = SendSSLRequestError ->
             SendSSLRequestError
@@ -186,7 +198,7 @@ setup_startup(Conn=#conn{socket_module=SocketModule,
                                              | ConnectionParams1]),
     case SocketModule:send(Socket, StartupMessage) of
         ok ->
-            case receive_message(SocketModule, Socket, Pool, [no_reload_types]) of
+            case receive_message(SocketModule, Socket, Pool, [no_reload_types], ?OPEN_TIMEOUT) of
                 {ok, #error_response{fields = Fields}} ->
                     {error, {pgo_error, Fields}};
                 {ok, #authentication_ok{}} ->
@@ -266,7 +278,7 @@ scram_client_first(Nonce, #conn{socket_module=SocketModule,
     SaslInitialResponse = [<<"SCRAM-SHA-256">>, 0, <<ClientFirstSize:32/integer>>, ClientFirst],
     case SocketModule:send(Socket, pgo_protocol:encode_scram_response_message(SaslInitialResponse)) of
         ok ->
-            receive_message(SocketModule, Socket, Pool, []);
+            receive_message(SocketModule, Socket, Pool, [], ?OPEN_TIMEOUT);
         {error, _} = SendError ->
             SendError
     end.
@@ -281,7 +293,7 @@ scram_client_final(Nonce, ServerFirst, #conn{socket_module=SocketModule,
     {ClientFinalMessage, ServerProof} = pgo_scram:get_client_final(ServerFirstParts, Nonce, User, Password),
     case SocketModule:send(Socket, pgo_protocol:encode_scram_response_message(ClientFinalMessage)) of
         ok ->
-            {receive_message(SocketModule, Socket, Pool, []), ServerProof};
+            {receive_message(SocketModule, Socket, Pool, [], ?OPEN_TIMEOUT), ServerProof};
         {error, _} = SendError ->
             SendError
     end.
@@ -303,7 +315,7 @@ setup_authenticate_password(Conn=#conn{socket_module=SocketModule,
     Message = pgo_protocol:encode_password_message(Password),
     case SocketModule:send(Socket, Message) of
         ok ->
-            case receive_message(SocketModule, Socket, Pool, []) of
+            case receive_message(SocketModule, Socket, Pool, [], ?OPEN_TIMEOUT) of
                 {ok, #error_response{fields = Fields}} ->
                     {error, {pgo_error, Fields}};
                 {ok, #authentication_ok{}} ->
@@ -320,7 +332,7 @@ setup_finish(Conn=#conn{owner=Pid,
                         socket=Socket,
                         pool=Pool,
                         parameters=Parameters}) ->
-    case receive_message(SocketModule, Socket, Pool, []) of
+    case receive_message(SocketModule, Socket, Pool, [], ?OPEN_TIMEOUT) of
         {ok, #parameter_status{name=Name, value=Value}} ->
             gen_statem:cast(Pid, {set_parameter, Name, Value}),
             setup_finish(Conn#conn{parameters=Parameters#{Name => Value}});
