@@ -3,6 +3,7 @@
 
 import gleam/bool
 import gleam/json
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/access
@@ -10,6 +11,7 @@ import hub/context.{type Context}
 import hub/loop_meter
 import hub/loop_verdict
 import hub/model_choice
+import hub/model_retry
 import hub/stored_model
 import model_routes
 import models
@@ -123,7 +125,8 @@ fn complete(
           loop_meter.judge(context.database, session_id, turn_id),
           context.answers,
           provider,
-          model_routes.once(context.retry),
+          // An abandoned send may already be paid: only a refusal is repeated.
+          model_routes.refusals_only(model_retry.holding(context.retry)),
           context.timer,
           context.route,
           spare: None,
@@ -137,8 +140,7 @@ fn complete(
           turn_limit_micro: context.turn_limit_micro,
           turn_request_limit: context.turn_request_limit,
           show: None,
-          // An abandoned send may already be paid. Do not reserve a new id.
-          go_on: fn() { False },
+          go_on:,
         )
       case completion {
         Ok(done) if done.model != done.route -> Failed("model_mismatch")
@@ -169,20 +171,38 @@ fn checked(
   }
 }
 
+/// The series is where its latest send is: an earlier one was refused.
 fn pending_send(context: Context, request_id: String) -> Judgement {
   let database = context.database
-  case usage.series_reservations(database, [request_id]) {
-    Ok([reservation]) if reservation.state == "sent" -> {
-      let store = usage.postgres(database)
-      let abandoned_after = model_routes.abandoned_after_ms(context.retry)
-      case usage.sent_age_ms(store, request_id:) {
-        Ok(age) if age <= abandoned_after -> Pending
-        Ok(_) -> finished_send(context, request_id)
-        Error(refusal) -> age_refused(refusal)
+  let ids = model_routes.send_ids(request_id, 0)
+  case usage.series_reservations(database, ids) {
+    Ok(reservations) -> {
+      let latest =
+        list.find_map(list.reverse(ids), fn(id) {
+          list.find(reservations, fn(one) { one.request_id == id })
+        })
+      case latest {
+        Ok(reservation) if reservation.state == "sent" ->
+          sent_send(context, reservation.request_id)
+        // Reserved for a repeat that is about to go out.
+        Ok(reservation) if reservation.state == "reserved" -> Pending
+        Ok(reservation) -> finished_send(context, reservation.request_id)
+        Error(Nil) -> finished_send(context, request_id)
       }
     }
-    Ok(_) -> finished_send(context, request_id)
     Error(failure) -> storage_failed(failure)
+  }
+}
+
+fn sent_send(context: Context, request_id: String) -> Judgement {
+  let store = usage.postgres(context.database)
+  // A refused send may be followed by the pause before the next one.
+  let abandoned_after =
+    model_routes.abandoned_after_ms(context.retry) + model_retry.hold_ms
+  case usage.sent_age_ms(store, request_id:) {
+    Ok(age) if age <= abandoned_after -> Pending
+    Ok(_) -> finished_send(context, request_id)
+    Error(refusal) -> age_refused(refusal)
   }
 }
 

@@ -77,17 +77,17 @@ Team threads allowed at `/app/mattermost` can receive schedule and card results.
 
 **Spend** (`/app/spend`) estimates costs from token counts and company prices, by conversation, model, day or month, for any span, with CSV export. Leads see their team. Daily or monthly limits reset in UTC. At 80% of a limit, the menu and start page warn you.
 
-Choose a team under **Spend** to compare **Task outcomes**. Leads and administrators can compare two closed UTC months. Choose an earlier baseline from before adoption yourself. Reads are logged. The comparison shows neither individual performance nor what caused a change.
+Choose a team under **Spend** to compare **Task outcomes**. Leads and administrators can compare two closed UTC months. Choose an earlier pre-adoption baseline yourself. Reads are logged. The comparison shows neither individual performance nor what caused a change.
 
-A task counts once, when it reaches done. Older completions without a recorded date and imported history are unavailable. Human tasks count by final worker; agent tasks by who started the final attempt. Agent completions include automatic finishes. Only explicit acceptances count towards review figures. First pass means no send-back; returns count every send-back on those tasks. Times include waiting from creation to completion or acceptance.
+A task counts once, when it reaches done. Older completions without a recorded date and imported history are unavailable. Human tasks count by final worker; agent tasks by who started the final attempt. Agent completions include automatic finishes. Only explicit acceptances count towards review figures. First pass means no send-back; returns count every send-back. Times include waiting from creation to completion or acceptance.
 
 Estimated cost divides settled charges for accepted tasks by their count, including earlier attempts, goal cycles and judges, not later chat or held amounts. Missing links and unsettled requests can understate it. Each group needs three distinct people, checked separately for human work, agent completions, acceptances and contributing spend.
 
 ## Schedules and events
 
-**Schedules and events** (`/app/schedules`) runs your agent with your rights and limits: once, by cron in a time zone, or on an event. Results can go to chat. View past runs, pause or remove schedules, and see event addresses and secrets once. In a personal conversation, ask your agent to list, cancel, or start loops with run and spending limits, fixed or adaptive intervals, and an optional stop condition.
+**Schedules and events** (`/app/schedules`) runs your agent with your rights and limits: once, by cron in a time zone, or on an event. Results can go to chat. View past runs, pause or remove schedules, see event addresses and secrets once. In a personal conversation, ask your agent to list, cancel, or start loops with run and spending limits, fixed or adaptive intervals, and an optional stop condition. Schedules shows whether a loop runs and why it ended.
 
-**Review every pull request.** Connect the forge in **Your accounts** and allow **Work while you are away**. Create an event trigger specifying what to review and where to reply (in the pull request). Set **Only when this field** as follows:
+**Review every pull request.** Connect the forge in **Your accounts** and allow **Work while you are away**. Create an event trigger saying what to review and to reply in the pull request. Set **Only when this field**:
 
 | Forge | Check | Field, values | In the forge |
 |---|---|---|---|

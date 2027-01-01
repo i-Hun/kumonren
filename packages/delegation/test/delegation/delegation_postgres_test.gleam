@@ -375,6 +375,57 @@ pub fn erasure_removes_work_but_keeps_links_across_calls_test() -> Nil {
   })
 }
 
+fn links(parts: List(delegation.Part)) -> List(#(String, String)) {
+  list.map(parts, fn(part) { #(part.task_id, part.session_id) })
+  |> list.sort(fn(one, other) { string.compare(one.0, other.0) })
+}
+
+fn below(
+  database: pog.Connection,
+  session_id: String,
+) -> List(#(String, String)) {
+  let assert Ok(found) = delegation.parts_of(database, [session_id])
+  list.sort(found, fn(one, other) { string.compare(one.0, other.0) })
+}
+
+pub fn the_parts_of_a_conversation_reach_down_to_the_last_level_test() -> Nil {
+  use database <- with_db
+  let split_of = fn(lead_session_id) {
+    let turn = fresh("turn")
+    let new = delegation.New(..new(turn, 600), lead_session_id:)
+    let assert Ok(split) =
+      delegation.add(database, new, parts(turn, "first", 2))
+    assert delegation.close(database, turn, "first") == Ok(Nil)
+    split.parts
+  }
+  let root = fresh("root")
+  let assert [first, second] = split_of(root)
+  let assert [nested, other] = split_of(second.session_id)
+  let deepest = split_of(nested.session_id)
+  let _unrelated = split_of(fresh("elsewhere"))
+  assert below(database, root)
+    == links([first, second, nested, other, ..deepest])
+  assert below(database, second.session_id) == links([nested, other, ..deepest])
+  assert below(database, first.session_id) == []
+}
+
+pub fn a_circle_of_splits_ends_test() -> Nil {
+  use database <- with_db
+  let one = fresh("one")
+  let two = fresh("two")
+  let lead = fn(lead_session_id, session_id) {
+    let turn = fresh("turn")
+    let new = delegation.New(..new(turn, 600), lead_session_id:)
+    let assert [part] = parts(turn, "first", 1)
+    let part = delegation.Part(..part, session_id:)
+    let assert Ok(_) = delegation.add(database, new, [part])
+    part
+  }
+  let circle = [lead(one, two), lead(two, one)]
+  assert below(database, one) == links(circle)
+  assert below(database, two) == links(circle)
+}
+
 fn blank(part: delegation.Part) -> delegation.Part {
   delegation.Part(..part, title: "", instructions: "")
 }

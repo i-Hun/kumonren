@@ -89,14 +89,17 @@ pub fn start(
 }
 
 pub fn attach(box: Mailbox) -> Result(Cursor, Problem) {
+  read_cursor(box, "evidence || exit 80\n")
+}
+
+/// Where a lost program stood: its files outlive its processes.
+pub fn left_at(box: Mailbox) -> Result(Cursor, Problem) {
+  read_cursor(box, "")
+}
+
+fn read_cursor(box: Mailbox, check: String) -> Result(Cursor, Problem) {
   use text <- result.try(
-    query(
-      box,
-      "evidence || exit 80
-regular cursor || exit 83
-head -c 180 -- cursor",
-      [],
-    ),
+    query(box, check <> "regular cursor || exit 83\nhead -c 180 -- cursor", []),
   )
   case string.split(text, " ") {
     [number, bytes, phase, hash] -> {
@@ -119,12 +122,9 @@ head -c 180 -- cursor",
 }
 
 fn check_hash(hash: String) -> Result(Nil, Problem) {
-  case bit_array.base16_decode(hash) {
-    Ok(bytes) ->
-      bool.guard(bit_array.byte_size(bytes) != 32, Error(Invalid), fn() {
-        Ok(Nil)
-      })
-    Error(Nil) -> Error(Invalid)
+  case bit_array.base16_decode(hash) |> result.map(bit_array.byte_size) {
+    Ok(32) -> Ok(Nil)
+    _ -> Error(Invalid)
   }
 }
 

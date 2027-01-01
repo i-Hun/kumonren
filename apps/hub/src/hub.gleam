@@ -349,13 +349,14 @@ fn work(
 ) -> Result(Nil, StartFailure) {
   {
     use _ <- result.try(
-      budget_setting.write(context.database, config)
+      budget_setting.write_when_connected(context.database, config)
       |> result.map_error(BudgetNotSet),
     )
     leader.start(context, config, retention) |> result.map_error(TreeNotStarted)
   }
   |> result.map_error(fn(failure) {
-    wisp.log_error("hub cannot lead: " <> start_failure_to_string(failure))
+    // The logger would not write it before the hub halts.
+    io.println_error("hub cannot lead: " <> start_failure_to_string(failure))
     failure
   })
 }
