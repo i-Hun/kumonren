@@ -476,6 +476,15 @@ metrics:
 # pod <release>-egress.
 launcher:
   enabled: false
+  # false: an administrator creates the ServiceAccount, Role and RoleBinding
+  # <release>-launcher, for an installer that may not. The names are fixed, because
+  # the admission policy applies to this account only. Print them for each release:
+  #   helm template <release> deploy/helm/kumonren -n <namespace> -f kumonren.yaml \
+  #     --set launcher.createAccount=true --show-only templates/launcher.yaml |
+  #     yq 'select(.kind == "ServiceAccount" or .kind == "Role" or .kind == "RoleBinding")'
+  # If the chart created them before, the upgrade with false deletes them, and the
+  # administrator has to apply them again right after it.
+  createAccount: true
   # One launcher works, the others wait and take over in about 15 seconds when it
   # is gone, at once in an upgrade. Several need the rights to a Lease and to the
   # labels of pods, which the Role then gives. A command that ran on a lost

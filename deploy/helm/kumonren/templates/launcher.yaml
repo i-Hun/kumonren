@@ -1,6 +1,7 @@
 {{- if .Values.launcher.enabled }}
 {{- $several := gt (int .Values.launcher.replicas) 1 }}
 {{- $vault := include "kumonren.vaultWay" (list . "launcher") }}
+{{- if .Values.launcher.createAccount }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -61,6 +62,7 @@ subjects:
     name: {{ .Release.Name }}-launcher
     namespace: {{ .Release.Namespace }}
 ---
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
