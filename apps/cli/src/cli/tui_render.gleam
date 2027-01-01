@@ -138,10 +138,10 @@ pub fn visible(code: Int) -> Bool {
   && !{ code >= 0x2066 && code <= 0x2069 }
 }
 
-/// Reserve two cells per non-ASCII code point to avoid relying on a terminal's
-/// ambiguous-width or emoji rules.
+/// No character below U+1100 is wide. From there on two cells are reserved for
+/// each code point, to avoid relying on a terminal's emoji rules.
 fn reserved(code: Int) -> Int {
-  case code < 127 {
+  case code < 0x1100 {
     True -> 1
     False -> 2
   }

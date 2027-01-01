@@ -55,7 +55,9 @@ pub fn wide_letters_and_marks_fit_their_row_and_stay_whole_test() -> Nil {
   }
   assert rows(string.repeat("猫", 12)) == [string.repeat("猫", 11), "猫"]
   let letters = string.repeat("x", 21)
-  assert rows(letters <> "e\u{301}!") == [letters, "e\u{301}!"]
+  assert rows(letters <> "e\u{301}!") == [letters <> "e\u{301}", "!"]
+  let russian = string.repeat("ж", 23)
+  assert rows(russian) == [russian]
   // More marks than a row reserves space for are still all there.
   let marks = "e" <> string.repeat("\u{301}", 30)
   assert string.concat(rows(marks)) == marks
