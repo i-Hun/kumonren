@@ -373,7 +373,7 @@ pub fn close(
 }
 
 /// The task and the conversation of every part that the turns of these
-/// conversations made.
+/// conversations made, and of the parts below those, however deep.
 pub const parts_of = postgres.parts_of
 
 /// The conversations that led to each of these parts, given by its task or its
