@@ -1,7 +1,6 @@
 //// Publication scopes for a personal or team conversation. These rules also
 //// apply inside message intake, where there is no engine or HTTP context.
 
-import gleam/bool
 import gleam/dict
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -12,6 +11,7 @@ import pog
 import registry
 import rights
 import sessions
+import skill_batch
 import skill_hub
 
 pub const in_use = "production"
@@ -45,29 +45,49 @@ pub fn agent(
   scope: String,
   name: String,
 ) -> Result(skill_hub.Skill, skill_hub.Refusal) {
-  let denied = Error(skill_hub.Refused(registry.NotFound))
-  use <- bool.guard(!vouched(scope, right.person, right.team), denied)
-  use <- bool.guard(
-    case right.team {
-      None -> False
-      Some(team) -> !list.contains(right.scopes, team)
-    },
-    denied,
-  )
-  let working = for_conversation(right.scopes, right.team)
-  let scopes = case scope {
-    "company" -> working
-    _ -> targeted(working)
+  use found <- result.try(agents(store, right, [#(scope, name)]))
+  one(found, #(scope, name))
+}
+
+/// `agent` for many agents, given as scope and name, with a fixed number of
+/// queries. Take each answer out with `one`.
+pub fn agents(
+  store: skill_hub.Store,
+  right: rights.SessionRight,
+  wanted: List(#(String, String)),
+) -> Result(Agents, skill_hub.Refusal) {
+  let in_team = case right.team {
+    None -> True
+    Some(team) -> list.contains(right.scopes, team)
   }
-  use found <- result.try(skill_hub.read_skill(
+  let wanted =
+    list.filter(wanted, fn(agent) {
+      in_team && vouched(agent.0, right.person, right.team)
+    })
+  let working = for_conversation(right.scopes, right.team)
+  // The company's own agents need no share; others need a targeted one.
+  skill_batch.read(
     store,
-    scopes:,
-    scope:,
-    name:,
+    own: working,
+    sharing: targeted(working),
+    wanted:,
     label: in_use,
-  ))
-  use <- bool.guard(!found.agent, denied)
-  Ok(found)
+  )
+}
+
+pub type Agents =
+  dict.Dict(#(String, String), Result(skill_hub.Skill, skill_hub.Refusal))
+
+pub fn one(
+  found: Agents,
+  wanted: #(String, String),
+) -> Result(skill_hub.Skill, skill_hub.Refusal) {
+  let denied = Error(skill_hub.Refused(registry.NotFound))
+  use skill <- result.try(dict.get(found, wanted) |> result.unwrap(denied))
+  case skill.agent {
+    True -> Ok(skill)
+    False -> denied
+  }
 }
 
 /// Locking intake has already resolved any competing first choice. Check the

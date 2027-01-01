@@ -244,6 +244,8 @@ pub type Context {
     event_secret: Option(String),
     account: String,
     period: String,
+    /// Names this start of the hub, see `record.refused`.
+    instance: String,
     /// Counts errors of the model for the operator.
     model_failed: fn(observe.ModelError, Int) -> Nil,
   )
@@ -298,6 +300,7 @@ pub fn build(
     input_tokens: config.input_tokens,
     journal: audit.postgres(database),
     watcher: process.new_name("turn_watcher"),
+    instance: turn_signals.generation(),
     signals: process.new_name("turn_signals"),
     tasks: tasks.postgres(database),
     board_store:,

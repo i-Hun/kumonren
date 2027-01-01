@@ -1,6 +1,6 @@
-//// The reads of private data in the action log, and who opened a conversation. A
-//// page asks again every few seconds, so one entry stands for a person, what they
-//// read or opened and an hour.
+//// The entries of the action log that stand for an hour: the reads of private
+//// data, who opened a conversation and what was refused without a login. A page
+//// asks again every few seconds, and a stranger as often as they like.
 
 import audit/domain
 import audit/find_read/sql
@@ -50,6 +50,25 @@ pub fn streamed(
   within_hour(database, stream, person, target, [])
 }
 
+/// Whether the log has this refusal of somebody without a login since an hour
+/// ago, with the same facts.
+pub fn refused(
+  database: pog.Connection,
+  name: String,
+  target: String,
+  facts: List(#(String, String)),
+) -> Result(Bool, storage.Failure) {
+  use found <- result.map(
+    sql.read_refused_within_hour(database, target, name, object(facts))
+    |> result.map_error(storage.failure),
+  )
+  found.rows != []
+}
+
+fn object(facts: List(#(String, String))) -> json.Json {
+  json.object(list.map(facts, pair.map_second(_, json.string)))
+}
+
 fn within_hour(
   database: pog.Connection,
   name: String,
@@ -58,7 +77,7 @@ fn within_hour(
   facts: List(#(String, String)),
 ) -> Result(Bool, storage.Failure) {
   let actor = domain.actor_to_text(domain.Person(person))
-  let facts = json.object(list.map(facts, pair.map_second(_, json.string)))
+  let facts = object(facts)
   use found <- result.map(
     sql.read_within_hour(database, actor, target, facts, name)
     |> result.map_error(storage.failure),

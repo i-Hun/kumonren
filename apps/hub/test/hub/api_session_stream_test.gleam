@@ -98,8 +98,7 @@ pub fn a_browser_opens_the_stream_with_its_session_test() -> Nil {
       action_log_support.after(database, start),
       "api/events",
     ))
-  assert refusals
-    == list.repeat(#("token.refused", audit.Anonymous, None, audit.Denied), 5)
+  assert refusals == [#("token.refused", audit.Anonymous, None, audit.Denied)]
 }
 
 pub fn a_write_to_the_stream_needs_the_form_key_test() -> Nil {
