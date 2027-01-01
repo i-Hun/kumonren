@@ -9,7 +9,8 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/company.{type Scim}
-import hub/context.{type Context}
+import hub/context.{type Context, Context}
+import hub/directory_settle.{type Left, Shut}
 import hub/directory_sync
 import hub/record
 import hub/scim_reply
@@ -30,9 +31,9 @@ type Stop {
   Database(storage.Failure)
 }
 
-/// An answer, and who was shut out on the way to it.
+/// An answer, and what it leaves to do after the commit.
 type Done {
-  Done(status: Int, body: Option(Json), shut: List(String))
+  Done(status: Int, body: Option(Json), left: Left)
 }
 
 pub fn handle(
@@ -49,17 +50,20 @@ pub fn handle(
       case request.method, path {
         Get, ["ServiceProviderConfig"] ->
           answer(200, scim_reply.config_json(page_limit))
-        Get, ["Users"] | Get, ["Users", _] | Delete, ["Users", _] ->
-          users(request, context, scim, path, "")
+        Get, ["Users"]
+        | Get, ["Users", _]
+        | Get, ["Groups"]
+        | Get, ["Groups", _]
+        -> read(request, context, path)
+        Delete, ["Users", _] -> users(request, context, path, "")
         Post, ["Users"] | Put, ["Users", _] | Patch, ["Users", _] -> {
           use body <- wisp.require_string_body(request)
-          users(request, context, scim, path, body)
+          users(request, context, path, body)
         }
-        Get, ["Groups"] | Get, ["Groups", _] | Delete, ["Groups", _] ->
-          groups(request, context, scim, path, "")
+        Delete, ["Groups", _] -> groups(request, context, path, "")
         Post, ["Groups"] | Put, ["Groups", _] | Patch, ["Groups", _] -> {
           use body <- wisp.require_string_body(request)
-          groups(request, context, scim, path, body)
+          groups(request, context, path, body)
         }
         _, _ -> problem(404, None, "there is no such resource")
       }
@@ -67,32 +71,60 @@ pub fn handle(
   }
 }
 
+/// Reading waits for no change of the copy and holds up none.
+fn read(request: Request, context: Context, path: List(String)) -> Response {
+  let copy = directory.postgres(context.database)
+  let members = shows_members(request)
+  let group_json = scim_reply.group_json(_, members:)
+  let page = scim_reply.page_asked(wisp.get_query(request), limit: page_limit)
+  let listed = fn(found: #(List(a), Int), json) {
+    scim_reply.page_json(list.map(found.0, json), page.skip, total: found.1)
+  }
+  let found = case path {
+    ["Users"] -> {
+      use search <- result.try(search(request, "username"))
+      directory.list_users(copy, search, page)
+      |> result.map(listed(_, scim_reply.user_json))
+      |> copied
+    }
+    ["Groups"] -> {
+      use search <- result.try(search(request, "displayname"))
+      directory.list_groups(copy, search, page, members:)
+      |> result.map(listed(_, group_json))
+      |> copied
+    }
+    ["Users", id] ->
+      directory.user(copy, id) |> result.map(scim_reply.user_json) |> copied
+    ["Groups", id] ->
+      directory.group(copy, id) |> result.map(group_json) |> copied
+    _ -> Error(Sync(directory_sync.Copy(directory.NotFound)))
+  }
+  case found {
+    Ok(body) -> answer(200, body)
+    Error(stop) -> refuse(stop)
+  }
+}
+
+fn shows_members(request: Request) -> Bool {
+  list.key_find(wisp.get_query(request), "excludedAttributes") != Ok("members")
+}
+
 fn users(
   request: Request,
   context: Context,
-  scim: Scim,
   path: List(String),
   body: String,
 ) -> Response {
-  use transaction, copy <- change(context)
+  use transaction, copy, scim <- change(context)
   case request.method, path {
-    Get, ["Users"] -> {
-      use search <- result.try(search(request, "username"))
-      use found <- result.map(directory.users(copy, search) |> copied)
-      listed(request, list.map(found, scim_reply.user_json))
-    }
-    Get, ["Users", id] -> {
-      use found <- result.map(directory.user(copy, id) |> copied)
-      shown(200, scim_reply.user_json(found), [])
-    }
     Post, ["Users"] -> {
       use new <- result.try(scim_wire.user(body) |> result.map_error(Unread))
       use user <- result.try(
         directory.create_user(copy, new, subject: subject(scim, new))
         |> copied,
       )
-      use shut <- result.map(follow(transaction, scim, user))
-      shown(201, scim_reply.user_json(user), shut)
+      use left <- result.map(follow(transaction, scim, [user], None))
+      shown(201, scim_reply.user_json(user), left)
     }
     Put, ["Users", id] -> {
       use old <- result.try(directory.user(copy, id) |> copied)
@@ -112,8 +144,8 @@ fn users(
     }
     _, ["Users", id] -> {
       use user <- result.try(directory.remove_user(copy, id) |> copied)
-      use shut <- result.map(follow(transaction, scim, user))
-      Done(204, None, shut)
+      use left <- result.map(follow(transaction, scim, [user], None))
+      Done(204, None, left)
     }
     _, _ -> Error(Sync(directory_sync.Copy(directory.NotFound)))
   }
@@ -130,14 +162,12 @@ fn replace(
     directory.replace_user(copy, old.id, new, subject: subject(scim, new))
     |> copied,
   )
-  use Nil <- result.try(case old.subject {
-    Some(before) if old.subject != user.subject ->
-      directory_sync.release(transaction, scim, before)
-      |> result.map_error(Sync)
-    _ -> Ok(Nil)
-  })
-  use shut <- result.map(follow(transaction, scim, user))
-  shown(200, scim_reply.user_json(user), shut)
+  let released = case old.subject == user.subject {
+    True -> None
+    False -> old.subject
+  }
+  use left <- result.map(follow(transaction, scim, [user], released))
+  shown(200, scim_reply.user_json(user), left)
 }
 
 /// With the claim `sub` the directory itself names the subject.
@@ -151,49 +181,34 @@ fn subject(scim: Scim, user: directory.NewUser) -> Option(String) {
 fn groups(
   request: Request,
   context: Context,
-  scim: Scim,
   path: List(String),
   body: String,
 ) -> Response {
-  let members =
-    list.key_find(wisp.get_query(request), "excludedAttributes")
-    != Ok("members")
-  let json = scim_reply.group_json(_, members:)
-  use transaction, copy <- change(context)
+  let json = scim_reply.group_json(_, members: shows_members(request))
+  use transaction, copy, scim <- change(context)
   case request.method, path {
-    Get, ["Groups"] -> {
-      use search <- result.try(search(request, "displayname"))
-      use found <- result.map(directory.groups(copy, search) |> copied)
-      listed(request, list.map(found, json))
-    }
-    Get, ["Groups", id] -> {
-      use found <- result.map(directory.group(copy, id) |> copied)
-      shown(200, json(found), [])
-    }
     Post, ["Groups"] -> {
       use new <- result.try(scim_wire.group(body) |> result.map_error(Unread))
       use group <- result.try(directory.create_group(copy, new) |> copied)
-      use shut <- result.map(members_follow(
+      use left <- result.map(members_follow(
         transaction,
-        copy,
         scim,
         None,
         Some(group),
       ))
-      shown(201, json(group), shut)
+      shown(201, json(group), left)
     }
     Put, ["Groups", id] -> {
       use new <- result.try(scim_wire.group(body) |> result.map_error(Unread))
       use old <- result.try(directory.group(copy, id) |> copied)
       use group <- result.try(directory.replace_group(copy, id, new) |> copied)
-      use shut <- result.map(members_follow(
+      use left <- result.map(members_follow(
         transaction,
-        copy,
         scim,
         Some(old),
         Some(group),
       ))
-      shown(200, json(group), shut)
+      shown(200, json(group), left)
     }
     Patch, ["Groups", id] -> {
       use old <- result.try(directory.group(copy, id) |> copied)
@@ -203,88 +218,47 @@ fn groups(
         |> result.map_error(Unread),
       )
       use group <- result.try(directory.replace_group(copy, id, new) |> copied)
-      use shut <- result.map(members_follow(
+      use left <- result.map(members_follow(
         transaction,
-        copy,
         scim,
         Some(old),
         Some(group),
       ))
-      shown(200, json(group), shut)
+      shown(200, json(group), left)
     }
     _, ["Groups", id] -> {
       use group <- result.try(directory.remove_group(copy, id) |> copied)
-      use shut <- result.map(members_follow(
+      use left <- result.map(members_follow(
         transaction,
-        copy,
         scim,
         Some(group),
         None,
       ))
-      Done(204, None, shut)
+      Done(204, None, left)
     }
     _, _ -> Error(Sync(directory_sync.Copy(directory.NotFound)))
   }
 }
 
-/// Those whose place in a group that gives a role or admits has changed: who
-/// joined or left, and everybody after a change of the name.
 fn members_follow(
   transaction: pog.Connection,
-  copy: directory.Store,
   scim: Scim,
   before: Option(Group),
   after: Option(Group),
-) -> Result(List(String), Stop) {
-  let counts = fn(group: Option(Group)) {
-    case group {
-      Some(group) -> {
-        let name = string.lowercase(group.name)
-        list.contains(scim.allowed, name)
-        || result.is_ok(list.key_find(scim.groups, name))
-      }
-      None -> False
-    }
-  }
-  let members = fn(group: Option(Group)) {
-    case group {
-      Some(group) -> group.members
-      None -> []
-    }
-  }
-  let name = fn(group: Option(Group)) {
-    option.map(group, fn(group) { string.lowercase(group.name) })
-  }
-  let #(old, new) = #(members(before), members(after))
-  let changed = case counts(before) || counts(after) {
-    False -> []
-    True ->
-      case name(before) == name(after) {
-        False -> list.unique(list.append(old, new))
-        True ->
-          list.append(
-            list.filter(old, fn(id) { !list.contains(new, id) }),
-            list.filter(new, fn(id) { !list.contains(old, id) }),
-          )
-      }
-  }
-  use shut <- result.map(
-    // Whoever was removed has left every group, so each member is there.
-    list.try_map(changed, fn(id) {
-      directory.user(copy, id)
-      |> copied
-      |> result.try(follow(transaction, scim, _))
-    }),
-  )
-  list.flatten(shut)
+) -> Result(Left, Stop) {
+  directory_settle.group_changed(transaction, scim, before, after)
+  |> result.map_error(Sync)
 }
 
 fn follow(
   transaction: pog.Connection,
   scim: Scim,
-  user: User,
-) -> Result(List(String), Stop) {
-  directory_sync.follow(transaction, scim, user) |> result.map_error(Sync)
+  users: List(User),
+  released: Option(String),
+) -> Result(Left, Stop) {
+  directory_sync.follow(transaction, scim, users, released:)
+  |> result.map(Shut)
+  |> result.map_error(Sync)
 }
 
 fn copied(result: Result(value, directory.Refusal)) -> Result(value, Stop) {
@@ -292,10 +266,10 @@ fn copied(result: Result(value, directory.Refusal)) -> Result(value, Stop) {
 }
 
 /// The change to the copy and what follows from it are one transaction, one at
-/// a time. A large group takes longer than an ordinary transaction may.
+/// a time, unless it concerns many people.
 fn change(
   context: Context,
-  work: fn(pog.Connection, directory.Store) -> Result(Done, Stop),
+  work: fn(pog.Connection, directory.Store, Scim) -> Result(Done, Stop),
 ) -> Response {
   let done = {
     use transaction <- storage.long_transaction(
@@ -304,11 +278,20 @@ fn change(
     )
     let copy = directory.postgres(transaction)
     use Nil <- result.try(directory.lock(copy) |> copied)
-    work(transaction, copy)
+    // Whoever had the lock may have changed the settings.
+    use scim <- result.try(
+      sign_in_ways.directory(Context(..context, database: transaction))
+      |> result.map_error(Database),
+    )
+    use scim <- result.try(option.to_result(
+      scim,
+      Sync(directory_sync.Copy(directory.NotFound)),
+    ))
+    work(transaction, copy, scim)
   }
   case done {
-    Ok(Done(status:, body:, shut:)) -> {
-      list.each(shut, directory_sync.forget_keys(context.database, _))
+    Ok(Done(status:, body:, left:)) -> {
+      directory_settle.after_commit(context, left)
       case body {
         Some(body) -> answer(status, body)
         None -> wisp.response(status)
@@ -346,13 +329,8 @@ fn search(
   }
 }
 
-fn listed(request: Request, all: List(Json)) -> Done {
-  let query = wisp.get_query(request)
-  shown(200, scim_reply.page(query, all, limit: page_limit), [])
-}
-
-fn shown(status: Int, body: Json, shut: List(String)) -> Done {
-  Done(status, Some(body), shut)
+fn shown(status: Int, body: Json, left: Left) -> Done {
+  Done(status, Some(body), left)
 }
 
 fn answer(status: Int, body: Json) -> Response {
@@ -384,6 +362,7 @@ fn refuse(stop: Stop) -> Response {
     | Sync(directory_sync.Rights(_))
     | Sync(directory_sync.Keys(_))
     | Sync(directory_sync.Database(_))
+    | Sync(directory_sync.StillBehind)
     | Database(storage.Constraint(_))
     | Database(storage.Defect(_)) -> defect(string.inspect(stop))
   }

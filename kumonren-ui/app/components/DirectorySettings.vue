@@ -8,12 +8,14 @@ const emit = defineEmits<{ changed: [] }>()
 const api = useHub()
 
 const form = reactive({ claim: '', groups: '', allowed: '' })
+// A new key loads the directory again. What was typed stays until the settings
+// themselves are other ones.
 watch(
-  () => directory,
-  ({ claim, role_groups, allowed_groups }) => {
-    form.claim = claim
-    form.groups = role_groups.join('\n')
-    form.allowed = allowed_groups.join('\n')
+  () => directory.revision,
+  () => {
+    form.claim = directory.claim
+    form.groups = directory.role_groups.join('\n')
+    form.allowed = directory.allowed_groups.join('\n')
   },
   { immediate: true },
 )

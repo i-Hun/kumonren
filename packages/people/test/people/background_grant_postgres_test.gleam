@@ -23,11 +23,23 @@ fn granted(
   database: pog.Connection,
   answer: fn() -> Result(ports.Confirmed, ports.ProviderError),
 ) -> Granted {
+  granted_at(database, test_database.issuer, answer)
+}
+
+fn granted_at(
+  database: pog.Connection,
+  issuer: String,
+  answer: fn() -> Result(ports.Confirmed, ports.ProviderError),
+) -> Granted {
   // What another test left would keep every question back.
   let assert Ok(_) = sql.forget_silence(database)
   let store = people.postgres(database)
   let asked = process.new_subject()
-  let provider = test_database.provider(asked, test_database.fresh(), answer)
+  let provider =
+    ports.Provider(
+      ..test_database.provider(asked, test_database.fresh(), answer),
+      issuer:,
+    )
   let assert Ok(people.SignedIn(person:, cookie:)) =
     test_database.sign_in(store, provider)
   let assert Ok(Nil) = test_database.give(store, provider, person.id)
@@ -117,6 +129,83 @@ pub fn after_silence_nobody_asks_again_at_once_test() -> Nil {
   let assert Ok(people.NoAnswer(_)) =
     away.may_start(ada.store, Some(ada.provider), ada.id)
   assert process.receive(ada.asked, 0) == Ok("refresh-token")
+  let assert Ok(_) = sql.forget_silence(database)
+  Nil
+}
+
+/// New work waits for a word that is written down, and nobody else has to wait.
+pub fn a_word_that_is_not_recorded_keeps_the_new_grant_test() -> Nil {
+  use database <- test_database.with_db
+  let answers = process.new_subject()
+  process.send(answers, Error(ports.Unrecorded(Some("refresh-2"))))
+  process.send(answers, yes("refresh-3"))
+  let ada =
+    granted(database, fn() {
+      let assert Ok(answer) = process.receive(answers, 0)
+      answer
+    })
+  let bob = granted(database, fn() { yes("refresh-2") })
+  test_database.age_word(database, ada.id, 5000.0)
+  test_database.age_word(database, bob.id, 5000.0)
+  let start = fn(person: Granted) {
+    away.may_start(person.store, Some(person.provider), person.id)
+  }
+  assert start(ada) == Ok(people.NoAnswer("sign-in not recorded"))
+  assert start(bob) == Ok(people.MayStart)
+  assert start(ada) == Ok(people.MayStart)
+  assert process.receive(ada.asked, 0) == Ok("refresh-token")
+  assert process.receive(ada.asked, 0) == Ok("refresh-2")
+}
+
+/// The answer comes so late that others asked meanwhile. One of them got a new
+/// token, and the next one still waits for an answer to it.
+pub fn a_late_answer_does_not_replace_a_newer_grant_test() -> Nil {
+  use database <- test_database.with_db
+  let answers = process.new_subject()
+  let ada =
+    granted(database, fn() {
+      let assert Ok(answer) = process.receive(answers, 0)
+      answer
+    })
+  let start = fn(provider) { away.may_start(ada.store, Some(provider), ada.id) }
+  let late =
+    test_database.provider(process.new_subject(), "subject", fn() {
+      test_database.age_question(database, ada.id, 61.0, 61.0)
+      process.send(answers, yes("newer"))
+      assert start(ada.provider) == Ok(people.MayStart)
+      test_database.age_word(database, ada.id, 5000.0)
+      process.send(answers, silence())
+      assert start(ada.provider) == Ok(people.NoAnswer("timeout"))
+      Error(ports.Unrecorded(Some("late")))
+    })
+  test_database.age_word(database, ada.id, 5000.0)
+  assert start(late) == Ok(people.NoAnswer("sign-in not recorded"))
+  test_database.age_question(database, ada.id, 61.0, 61.0)
+  process.send(answers, yes("last"))
+  assert start(ada.provider) == Ok(people.MayStart)
+  assert list.map([1, 2, 3], fn(_) { process.receive(ada.asked, 0) })
+    == [Ok("refresh-token"), Ok("newer"), Ok("newer")]
+  let assert Ok(_) = sql.forget_silence(database)
+  Nil
+}
+
+pub fn a_silent_provider_stops_no_question_to_another_one_test() -> Nil {
+  use database <- test_database.with_db
+  let pat = granted_at(database, "https://partner.example", silence)
+  let pia =
+    granted_at(database, "https://partner.example", fn() { yes("refresh-2") })
+  let ann = granted(database, fn() { yes("refresh-2") })
+  list.each([pat, pia, ann], fn(person) {
+    test_database.age_word(database, person.id, 5000.0)
+  })
+  let start = fn(person: Granted) {
+    away.may_start(person.store, Some(person.provider), person.id)
+  }
+  assert start(pat) == Ok(people.NoAnswer("timeout"))
+  let assert Ok(people.NoAnswer(_)) = start(pia)
+  assert process.receive(pia.asked, 0) == Error(Nil)
+  assert start(ann) == Ok(people.MayStart)
+  assert process.receive(ann.asked, 0) == Ok("refresh-token")
   let assert Ok(_) = sql.forget_silence(database)
   Nil
 }

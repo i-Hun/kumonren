@@ -55,3 +55,47 @@ returning
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
+
+/// A row you get from running the `find_expected` query
+/// defined in `./src/people/expect_person/sql/find_expected.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type FindExpectedRow {
+  FindExpectedRow(id: String, subject: String, disabled: Bool, admitted: Bool)
+}
+
+/// The people of these subjects who are here already. Nobody is locked.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn find_expected(
+  db: pog.Connection,
+  issuer: String,
+  arg_2: List(String),
+) -> Result(pog.Returned(FindExpectedRow), pog.QueryError) {
+  let decoder = {
+    use id <- decode.field(0, decode.string)
+    use subject <- decode.field(1, decode.string)
+    use disabled <- decode.field(2, decode.bool)
+    use admitted <- decode.field(3, decode.bool)
+    decode.success(FindExpectedRow(id:, subject:, disabled:, admitted:))
+  }
+
+  "-- The people of these subjects who are here already. Nobody is locked.
+select
+  id,
+  subject,
+  disabled_at is not null as disabled,
+  admitted_at is not null as admitted
+from people.person
+where issuer = $1 and subject = any($2::text[]);
+"
+  |> pog.query
+  |> pog.parameter(pog.text(issuer))
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}

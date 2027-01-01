@@ -18,6 +18,8 @@ pub const lose = grant_store.lose
 
 pub const renew = grant_store.renew
 
+pub const keep_token = grant_store.keep_token
+
 pub const refuse = grant_store.refuse
 
 pub const silent = grant_store.silent

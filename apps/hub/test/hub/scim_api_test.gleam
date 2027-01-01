@@ -14,10 +14,10 @@ import gleam/result
 import gleam/string
 import gleam/uri
 import hub/api_session_support.{Browser}
-import hub/company.{Scim}
+import hub/company.{type Scim, Scim}
 import hub/company_people
 import hub/context.{type Context, Context}
-import hub/directory_sync
+import hub/directory_word
 import hub/key_support
 import hub/support
 import people
@@ -157,6 +157,21 @@ fn team_of(context: Context, group_name: String) -> String {
 fn key_state(context: Context, id: String) -> api_keys.State {
   let assert Ok(Some(#(_, state))) = api_keys.find(context.database, key_id: id)
   state
+}
+
+/// The sign-in provider says that the directory calls this subject `claim`.
+fn word(
+  context: Context,
+  scim: Scim,
+  claim: option.Option(String),
+  subject: String,
+) -> Result(Nil, people.Unrecorded) {
+  directory_word.seen(
+    context.database,
+    fn(_) { Ok(Some(scim)) },
+    fn(_) { claim },
+    subject,
+  )
 }
 
 pub fn without_the_setting_there_is_no_such_address_test() -> Nil {
@@ -370,10 +385,8 @@ pub fn the_provider_word_brings_the_list_up_to_date_test() -> Nil {
   // The list is set afterwards, and the directory changes nothing.
   let context = listed(context, support.fresh("Staff"))
   let assert Some(scim) = context.scim
-  let assert Ok(Nil) =
-    directory_sync.seen(context.database, scim, Some(held), held)
-  let assert Ok(Nil) =
-    directory_sync.seen(context.database, scim, option.None, unknown)
+  let assert Ok(Nil) = word(context, scim, Some(held), held)
+  let assert Ok(Nil) = word(context, scim, option.None, unknown)
   assert me(context, first).0 == 401
   assert me(context, second).0 == 401
 }
@@ -458,6 +471,40 @@ pub fn a_directory_finds_what_it_sent_test() -> Nil {
   assert send(context, Post, "Users", "{").0 == 400
 }
 
+/// A provider sends thousands of changes of one large group.
+pub fn a_change_of_a_group_writes_only_who_came_and_went_test() -> Nil {
+  use context, engineers, _ <- with_directory
+  let user = fn() { add(context, api_session_support.fresh_subject()) }
+  let #(stays, leaves, comes) = #(user(), user(), user())
+  let group_id = group(context, engineers, [stays, leaves])
+  let written = fn() {
+    let assert Ok(found) =
+      pog.query(
+        "select entry_id || ' ' || xmin::text from directory.membership
+        where group_id = $1",
+      )
+      |> pog.parameter(pog.text(group_id))
+      |> pog.returning(decode.at([0], decode.string))
+      |> pog.execute(context.database)
+    list.map(found.rows, fn(row) {
+      let assert Ok(written) = string.split_once(row, " ")
+      written
+    })
+  }
+  let before = list.key_find(written(), stays)
+  let change =
+    "{\"Operations\":[{\"op\":\"add\",\"path\":\"members\",\"value\":[{\"value\":\""
+    <> comes
+    <> "\"}]},{\"op\":\"remove\",\"path\":\"members\",\"value\":[{\"value\":\""
+    <> leaves
+    <> "\"}]}]}"
+  assert send(context, Patch, "Groups/" <> group_id, change).0 == 200
+  let after = written()
+  assert list.key_find(after, stays) == before
+  assert list.map(after, fn(row) { row.0 }) |> list.sort(string.compare)
+    == list.sort([stays, comes], string.compare)
+}
+
 /// A provider that gives each application another subject: the directory knows
 /// people by a claim, and the sign-in says who that is.
 pub fn a_put_that_leaves_attributes_out_lets_nobody_in_test() -> Nil {
@@ -485,8 +532,7 @@ pub fn who_is_removed_before_the_first_sign_in_stays_out_test() -> Nil {
   let user = add(context, object)
   assert send(context, Delete, "Users/" <> user, "").0 == 204
   let subject = api_session_support.fresh_subject()
-  let assert Ok(Nil) =
-    directory_sync.seen(context.database, scim, Some(object), subject)
+  let assert Ok(Nil) = word(context, scim, Some(object), subject)
   turned_away(context, subject)
 }
 
@@ -500,10 +546,8 @@ pub fn with_a_claim_of_its_own_the_sign_in_names_the_person_test() -> Nil {
   let _ = group(context, engineers, [user])
   let subject = api_session_support.fresh_subject()
 
-  let assert Ok(Nil) =
-    directory_sync.seen(context.database, scim, Some(object), subject)
-  let assert Ok(Nil) =
-    directory_sync.seen(context.database, scim, Some("unknown"), "x")
+  let assert Ok(Nil) = word(context, scim, Some(object), subject)
+  let assert Ok(Nil) = word(context, scim, Some("unknown"), "x")
   let #(cookie, id) = enter(context, subject)
   assert holds(context.database, id, team_of(context, engineers))
 
@@ -522,14 +566,12 @@ pub fn a_claim_that_passes_to_another_person_takes_the_roles_along_test() -> Nil
   let user = add(context, address)
   let _ = group(context, engineers, [user])
   let first = api_session_support.fresh_subject()
-  let assert Ok(Nil) =
-    directory_sync.seen(context.database, scim, Some(address), first)
+  let assert Ok(Nil) = word(context, scim, Some(address), first)
   let #(_, before) = enter(context, first)
   assert holds(context.database, before, team_of(context, engineers))
 
   let next = api_session_support.fresh_subject()
-  let assert Ok(Nil) =
-    directory_sync.seen(context.database, scim, Some(address), next)
+  let assert Ok(Nil) = word(context, scim, Some(address), next)
   let #(_, after) = enter(context, next)
   assert holds(context.database, after, team_of(context, engineers))
   assert !holds(context.database, before, team_of(context, engineers))
