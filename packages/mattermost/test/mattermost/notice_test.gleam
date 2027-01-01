@@ -40,7 +40,6 @@ pub fn a_closed_address_is_never_asked_again_test() -> Nil {
   use failure <- list.each([
     mattermost.refused(400),
     mattermost.refused(403),
-    mattermost.refused(404),
     mattermost.refused(410),
     rest.Declined("channel_not_found"),
     rest.Declined("is_archived"),
@@ -67,9 +66,12 @@ pub fn a_status_means_what_the_chat_means_by_it_test() -> Nil {
   let next = fn(surface, status) {
     mattermost_notice.next(surface, mattermost.refused(status), once: False)
   }
-  // Meta answers 400 to a limit, and Telegram 404 to an unknown token.
+  // Meta answers 400 to a limit, Telegram 404 to an unknown token, and the proxy
+  // before a Mattermost that restarts 404 to everything.
   assert next(mattermost.on_whatsapp, 400) == mattermost_notice.Later
   assert next(mattermost.on_telegram, 404) == mattermost_notice.Later
+  assert next(mattermost.on_mattermost, 404) == mattermost_notice.Later
+  assert next(mattermost.on_discord, 404) == mattermost_notice.Never
   assert next(mattermost.on_telegram, 403) == mattermost_notice.Never
 }
 

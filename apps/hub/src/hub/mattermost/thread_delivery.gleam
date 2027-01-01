@@ -180,18 +180,19 @@ fn done_turn(
         _ -> post_given(context, bot, message, run, given, allowed)
       }
     Ok(False) -> ended(context, bot, message, run, "destination_denied")
-    // Another hub has it now.
-    Error(log.Elsewhere) -> Error(log.Elsewhere)
-    Error(log.NotTaken(for_good: True)) ->
-      ended(context, bot, message, run, "not_sent")
-    Error(log.NotTaken(for_good: False) as postponed)
-    | Error(log.Waiting as postponed)
-    | Error(log.NoAnswer as postponed)
-    | Error(log.StepFailed(..) as postponed) ->
-      case run_delivery.not_sent(context, run) {
+    Error(postponed) -> {
+      use over <- result.try(run_delivery.given_up(
+        context,
+        bot,
+        message,
+        Some(run),
+        postponed,
+      ))
+      case over {
         True -> ended(context, bot, message, run, "not_sent")
         False -> Error(postponed)
       }
+    }
   }
 }
 

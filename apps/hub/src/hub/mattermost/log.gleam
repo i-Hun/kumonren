@@ -1,7 +1,9 @@
 //// What the pass of Mattermost writes to the log: never the text of a person.
 
+import gleam/option.{type Option}
 import gleam/result
 import gleam/string
+import mattermost
 import wisp
 
 /// Why something is left for a later pass.
@@ -12,8 +14,9 @@ pub type Postponed {
   NoAnswer
   /// It waits for something that is not a failure, so the log says nothing.
   Waiting
-  /// The chat did not take a message. The reason is in the log.
-  NotTaken(for_good: Bool)
+  /// The chat did not take the card of a question, or the answer when there is
+  /// none. The reason is in the log.
+  NotTaken(card: Option(mattermost.Card), for_good: Bool)
   /// Another hub has the message, so there is nothing to record.
   Elsewhere
 }

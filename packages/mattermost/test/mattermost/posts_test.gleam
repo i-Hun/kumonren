@@ -5,6 +5,7 @@ import mattermost/database
 import mattermost/database/sql
 import mattermost/ports
 import mattermost_notice
+import pog
 
 fn mine(store: mattermost.Store, post: String) -> List(mattermost.Message) {
   let assert Ok(pending) = mattermost.pending(store)
@@ -65,17 +66,41 @@ pub fn a_cursor_only_moves_forward_test() -> Nil {
   assert mattermost.cursor(store, channel) == Ok(20)
 }
 
-pub fn the_time_without_a_send_starts_again_after_one_that_went_test() -> Nil {
+/// A post that the chat has refused for an hour.
+fn refused(
+  run: fn(mattermost.Store, pog.Connection, String, fn() -> Int) -> Nil,
+) -> Nil {
   use store, connection <- database.with_store
   let post = database.fresh()
   let assert Ok(Nil) = mattermost.accepted(store, post, "c", "u", "p", "s", 1)
-  assert mattermost_notice.not_taken(store, post) == Ok(0)
+  let refuse = fn() {
+    let assert Ok(seconds) = mattermost_notice.not_taken(store, post, None)
+    seconds
+  }
+  assert refuse() == 0
   let assert Ok(_) = sql.age_failure(connection, post)
-  let assert Ok(seconds) = mattermost_notice.not_taken(store, post)
-  assert seconds >= 3600
+  assert refuse() >= 3600
+  run(store, connection, post, refuse)
+}
+
+pub fn the_time_of_refusals_starts_again_after_a_send_that_went_test() -> Nil {
+  use store, connection, post, refuse <- refused
   let assert Ok(Nil) = mattermost.part_sent(store, post, 1)
-  assert mattermost_notice.not_taken(store, post) == Ok(0)
+  assert refuse() == 0
   let assert Ok(_) = sql.age_failure(connection, post)
   let assert Ok(Nil) = mattermost.card_sent(store, post, "id", "digest")
-  assert mattermost_notice.not_taken(store, post) == Ok(0)
+  assert refuse() == 0
+}
+
+pub fn the_time_of_refusals_starts_again_after_a_pause_test() -> Nil {
+  use _, connection, post, refuse <- refused
+  let assert Ok(_) = sql.pause(connection, post)
+  assert refuse() == 0
+}
+
+pub fn a_card_and_the_answer_after_it_have_times_of_their_own_test() -> Nil {
+  use store, _, post, refuse <- refused
+  let card = Some(ports.Card("id", "digest"))
+  assert mattermost_notice.not_taken(store, post, card) == Ok(0)
+  assert refuse() == 0
 }

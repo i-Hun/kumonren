@@ -209,7 +209,7 @@ pub fn card_sent(
   "-- The card that the person got last. A thread keeps its intent, so a late hub
 -- puts no older card back.
 update mattermost.post
-set approval_id = $2, action_digest = $3, failing_since = null
+set approval_id = $2, action_digest = $3, failed_at = null
 where post_id = $1 and surface = $4 and coalesce(sending_card, $2) = $2;
 "
   |> pog.query
@@ -457,8 +457,10 @@ pub type NotTakenRow {
   NotTakenRow(seconds: Int)
 }
 
-/// The chat did not take what waits for this post. For how many seconds it has
-/// taken nothing.
+/// The chat did not take what waits for this post: the card `$3`, or the answer
+/// when it is empty. For how many seconds it has not. Time in which nothing was
+/// tried does not count: a new count starts after a pause, longer than that of
+/// a slow pass over many posts, and for another thing to send.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -467,22 +469,32 @@ pub fn not_taken(
   db: pog.Connection,
   post_id: String,
   surface: String,
+  failing_card: String,
 ) -> Result(pog.Returned(NotTakenRow), pog.QueryError) {
   let decoder = {
     use seconds <- decode.field(0, decode.int)
     decode.success(NotTakenRow(seconds:))
   }
 
-  "-- The chat did not take what waits for this post. For how many seconds it has
--- taken nothing.
+  "-- The chat did not take what waits for this post: the card `$3`, or the answer
+-- when it is empty. For how many seconds it has not. Time in which nothing was
+-- tried does not count: a new count starts after a pause, longer than that of
+-- a slow pass over many posts, and for another thing to send.
 update mattermost.post
-set failing_since = coalesce(failing_since, clock_timestamp())
+set failing_since = case
+    when failed_at > clock_timestamp() - interval '15 minutes'
+      and failing_card = $3 then failing_since
+    else clock_timestamp()
+  end,
+  failed_at = clock_timestamp(),
+  failing_card = $3
 where post_id = $1 and surface = $2
-returning extract(epoch from clock_timestamp() - failing_since)::bigint as seconds;
+returning extract(epoch from failed_at - failing_since)::bigint as seconds;
 "
   |> pog.query
   |> pog.parameter(pog.text(post_id))
   |> pog.parameter(pog.text(surface))
+  |> pog.parameter(pog.text(failing_card))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -530,7 +542,7 @@ pub fn part_sent(
 
   "-- The chat took this many messages of the result.
 update mattermost.post
-set sent_parts = greatest(sent_parts, $2), failing_since = null
+set sent_parts = greatest(sent_parts, $2), failed_at = null
 where post_id = $1 and surface = $3;
 "
   |> pog.query

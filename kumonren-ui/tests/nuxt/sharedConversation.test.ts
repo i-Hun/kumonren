@@ -62,15 +62,21 @@ it('lets the person write in any other conversation', async () => {
 it('names the channel in the list', async () => {
   const hub = hubStandIn({
     'GET /api/v1/sessions': [
-      page([listed('one', { channel: 'offers' }), listed('two', { title: 'My own' })]),
+      page([
+        listed('one', { channel: 'offers' }),
+        listed('two', { title: 'My own' }),
+        // A hub that does not name the channel yet.
+        listed('three', { title: 'Old', channel: undefined }),
+      ]),
     ],
   })
   vi.stubGlobal('fetch', hub.fetch)
   await useConversationsStore().load()
   const shown = await mountSuspended(ConversationList)
   await flushPromises()
-  const [shared, own] = shown.findAll('li')
+  const [shared, ...own] = shown.findAll('li')
   expect(shared!.text()).toContain('in the channel offers')
-  expect(own!.text()).not.toContain('channel')
+  expect(own).toHaveLength(2)
+  for (const one of own) expect(one.text()).not.toContain('channel')
   shown.unmount()
 })

@@ -172,12 +172,23 @@ pub fn card_sent(
   |> result.replace(Nil)
 }
 
-/// The seconds since the chat last took something of this post or, when it took
-/// nothing, since it first did not.
-pub fn not_taken(store: Store, post_id: String) -> Result(Int, Failure) {
+/// For how many seconds the chat has been asked and has not taken this card of
+/// the post, or its answer when there is none.
+pub fn not_taken(
+  store: Store,
+  post_id: String,
+  card: Option(Card),
+) -> Result(Int, Failure) {
+  let card =
+    option.map(card, fn(card) { card.approval_id }) |> option.unwrap("")
   use returned <- result.map(
     shared.query(
-      storage.write(store.database, sql.not_taken(_, post_id, store.surface)),
+      storage.write(store.database, sql.not_taken(
+        _,
+        post_id,
+        store.surface,
+        card,
+      )),
     ),
   )
   case returned.rows {

@@ -4,6 +4,7 @@
 import ffi
 import gleam/bool
 import mattermost.{type ApiFailure, type Surface}
+import mattermost/ports
 import mattermost/posts/postgres as posts
 import mattermost/rest
 
@@ -15,6 +16,8 @@ pub const part_refused = posts.part_refused
 pub const sending_card = posts.sending_card
 
 pub const card_refused = posts.card_refused
+
+pub const card = ports.Card
 
 /// Records a send that did not work, and says for how many seconds none has.
 pub const not_taken = posts.not_taken
@@ -47,8 +50,11 @@ fn is_final(surface: Surface, failure: ApiFailure) -> Bool {
   case failure {
     // Meta answers 400 to a limit too.
     rest.Refused(_) if surface == mattermost.on_whatsapp -> False
-    // Telegram does not know the token.
-    rest.Refused(404) if surface == mattermost.on_telegram -> False
+    // Telegram does not know the token, and the proxy before a Mattermost that
+    // restarts knows no address.
+    rest.Refused(404)
+      if surface == mattermost.on_telegram || surface == mattermost.on_mattermost
+    -> False
     rest.Refused(400)
     | rest.Refused(403)
     | rest.Refused(404)

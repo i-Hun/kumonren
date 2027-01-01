@@ -92,6 +92,29 @@ pub fn forget_floor(
   |> pog.execute(db)
 }
 
+/// Nothing has been sent for this post for an hour.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn pause(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Nothing has been sent for this post for an hour.
+update mattermost.post
+set failing_since = failing_since - interval '1 hour',
+  failed_at = failed_at - interval '1 hour'
+where post_id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `stored_mention` query
 /// defined in `./test/mattermost/database/sql/stored_mention.sql`.
 ///

@@ -15,7 +15,8 @@ import people.{type Language, English, Russian}
 import sessions
 
 /// Sends the card of this turn, if one waits. It is sent again only when the
-/// chat surely did not take it; with no word from the chat it stays unanswerable.
+/// chat surely did not take it; with no word from the chat it stays unanswerable,
+/// and one that the chat will never take is dropped alone.
 /// A turn that did not succeed offers no card.
 pub fn show(
   context: Context,
@@ -67,17 +68,18 @@ fn send(
     Error(failure) -> {
       let _ =
         Error(mattermost.api_failure_to_string(failure)) |> log.failed("a card")
-      let forget = fn(change, for_good) {
-        use Nil <- result.try(
-          change(context.database, session, turn_id)
-          |> log.failed("a card that waits"),
-        )
-        Error(log.NotTaken(for_good:))
-      }
       case mattermost_notice.next(bot.api.surface, failure, once: True) {
         mattermost_notice.CountsAsSent -> Ok(Nil)
-        mattermost_notice.Later -> forget(cards.unsent, False)
-        mattermost_notice.Never -> forget(cards.drop_turn, True)
+        mattermost_notice.Later -> {
+          use Nil <- result.try(
+            cards.unsent(context.database, session, turn_id)
+            |> log.failed("a card that waits"),
+          )
+          Error(log.NotTaken(card: None, for_good: False))
+        }
+        mattermost_notice.Never ->
+          cards.drop_turn(context.database, session, turn_id)
+          |> log.failed("a card that waits")
       }
     }
   }

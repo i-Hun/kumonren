@@ -15,6 +15,7 @@ import hub/mattermost_support.{type Hub, type Person, Hub}
 import hub/support
 import identity
 import mattermost
+import pog
 import sessions
 
 const content = <<"a;b\n":utf8, 0, 255>>
@@ -345,6 +346,32 @@ pub fn files_come_after_a_hub_that_died_between_them_and_the_answer_test() -> Ni
     |> process.select_specific_monitor(monitor, fn(down) { down })
     |> process.selector_receive(20_000)
   process.sleep(10)
+  let assert [Uploaded(..), Said("", ["0.csv"])] =
+    pass(hub, person, [], Ok(None), everything)
+  assert pass(hub, person, [], Ok(None), everything) == []
+}
+
+pub fn files_come_after_a_list_of_them_that_could_not_be_read_test() -> Nil {
+  use hub <- with_hub
+  let person = mattermost_support.linked(hub)
+  answered(hub, person, 1)
+  let rename = fn(from, to) {
+    let assert Ok(_) =
+      pog.query("alter table files." <> from <> " rename to " <> to)
+      |> pog.execute(hub.database)
+    Nil
+  }
+  let assert [Said(text:, files: [])] = {
+    use context, bot <- passing(hub, person, [], Ok(None), everything)
+    let send = fn(channel, text, files) {
+      rename("file", "hidden_file")
+      bot.api.send(channel, text, files)
+    }
+    let api = mattermost.Api(..bot.api, send:)
+    poller.pass(Context(..context, chats: [Mattermost(..bot, api:)]))
+    rename("hidden_file", "file")
+  }
+  assert string.contains(text, "the answer")
   let assert [Uploaded(..), Said("", ["0.csv"])] =
     pass(hub, person, [], Ok(None), everything)
   assert pass(hub, person, [], Ok(None), everything) == []

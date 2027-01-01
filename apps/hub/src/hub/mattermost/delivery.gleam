@@ -25,7 +25,6 @@ import hub/mattermost/voice
 import hub/run_delivery
 import hub/shared_thread
 import mattermost.{type Message}
-import mattermost_notice
 import mattermost_rooms as rooms
 import people.{type Language}
 import rights
@@ -311,9 +310,11 @@ fn finish(
     still_mine,
   ))
   // Before the post is done: after a restart the files come again, not never.
-  attachments.send(context, bot, message, turn.turn_id, language, fn() {
-    still_mine() && still_theirs(context, bot, message, run) == Ok(True)
-  })
+  use Nil <- result.try(
+    attachments.send(context, bot, message, turn.turn_id, language, fn() {
+      still_mine() && still_theirs(context, bot, message, run) == Ok(True)
+    }),
+  )
   use <- bool.guard(!still_mine(), Error(log.Elsewhere))
   // The chat already took it. Do not send it again if recording fails.
   let _ = case run {
@@ -323,9 +324,9 @@ fn finish(
   done(bot, message)
 }
 
-/// A later pass sends it again, unless the chat will not take it or has taken
-/// nothing for too long. Then the answer is only on the web, and the person sees
-/// on a run that its result is not in the chat.
+/// A later pass sends it again, unless it is given up. Then it is only on the web:
+/// a card alone, as the answer of its turn still comes here, or the answer, and
+/// the person sees on a run that its result is not in the chat.
 fn not_sent(
   context: Context,
   bot: Mattermost,
@@ -333,30 +334,41 @@ fn not_sent(
   run: Option(run_delivery.Run),
   postponed: log.Postponed,
 ) -> Result(Nil, log.Postponed) {
-  let given_up = case postponed, run {
-    log.NotTaken(for_good: True), _ -> Ok(True)
-    log.NotTaken(for_good: False), Some(run) ->
-      Ok(run_delivery.not_sent(context, run))
-    log.NotTaken(for_good: False), None ->
-      mattermost_notice.not_taken(bot.store, message.post_id)
-      |> log.failed("a result")
-      |> result.map(fn(seconds) {
-        seconds > run_delivery.gives_up_after_seconds
-      })
-    // It is sent when the person writes, however long that takes.
-    log.Waiting, Some(run) ->
-      run_delivery.record(context, run, triggers.Pending("waits_for_you"))
-      |> result.replace(False)
-    log.Waiting, None
-    | log.Elsewhere, _
-    | log.StepFailed(..), _
-    | log.NoAnswer, _
-    -> Ok(False)
+  let waits_for_you = fn() {
+    case run {
+      Some(run) ->
+        run_delivery.record(context, run, triggers.Pending("waits_for_you"))
+      None -> Ok(Nil)
+    }
   }
-  case given_up {
-    Ok(True) -> dropped(context, bot, message, run, "not_sent")
-    Ok(False) -> Error(postponed)
-    Error(failure) -> Error(failure)
+  use over <- result.try(run_delivery.given_up(
+    context,
+    bot,
+    message,
+    run,
+    postponed,
+  ))
+  case postponed {
+    log.NotTaken(card: Some(card), ..) if over -> {
+      use Nil <- result.try(waits_for_you())
+      // As if it was shown, so it is not sent again.
+      mattermost.card_sent(
+        bot.store,
+        message.post_id,
+        card.approval_id,
+        card.action_digest,
+      )
+      |> log.failed("a card")
+    }
+    log.NotTaken(card: None, ..) if over ->
+      dropped(context, bot, message, run, "not_sent")
+    // It is sent when the person writes, however long that takes.
+    log.Waiting -> {
+      use Nil <- result.try(waits_for_you())
+      Error(postponed)
+    }
+    log.NotTaken(..) | log.Elsewhere | log.NoAnswer | log.StepFailed(..) ->
+      Error(postponed)
   }
 }
 

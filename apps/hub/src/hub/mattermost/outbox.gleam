@@ -2,7 +2,7 @@
 
 import gleam/bool
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/context.{type Mattermost}
@@ -69,6 +69,7 @@ pub fn result_text_while(
         message,
         next.1,
         [],
+        None,
         still_mine,
         fn() {
           mattermost_notice.sending_part(bot.store, message.post_id, next.0)
@@ -107,6 +108,7 @@ pub fn card(
       message,
       text,
       buttons,
+      Some(mattermost_notice.card(id, digest)),
       still_mine,
       fn() {
         mattermost_notice.sending_card(
@@ -138,6 +140,7 @@ fn send(
   message: Message,
   text: String,
   buttons: List(mattermost.Attachment),
+  card: Option(mattermost.Card),
   still_mine: fn() -> Bool,
   intend: fn() -> Result(Bool, log.Postponed),
   withdraw: fn() -> Result(Nil, log.Postponed),
@@ -171,8 +174,8 @@ fn send(
         |> log.failed("a result")
       case next {
         mattermost_notice.CountsAsSent -> Ok(Nil)
-        mattermost_notice.Later -> Error(log.NotTaken(for_good: False))
-        mattermost_notice.Never -> Error(log.NotTaken(for_good: True))
+        mattermost_notice.Later -> Error(log.NotTaken(card:, for_good: False))
+        mattermost_notice.Never -> Error(log.NotTaken(card:, for_good: True))
       }
     }
   }

@@ -212,7 +212,7 @@ async function showOlder(event: Event) {
                 <span class="flex min-w-0 gap-2 text-sm text-muted">
                   <span class="min-w-0 flex-1 truncate"
                     >{{ agentOf(entry) }}<template v-if="entry.agent">, {{ entry.agent }}</template
-                    ><template v-if="entry.channel !== null"
+                    ><template v-if="entry.channel != null"
                       >, {{ t('chat.inChannel', { channel: entry.channel }) }}</template
                     ></span
                   >
