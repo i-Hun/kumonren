@@ -19,6 +19,7 @@ import hub/task_evidence as evidence
 import hub/team_board/attempt_end
 import hub/team_board/card_limit
 import hub/team_board/cycles
+import hub/team_board/declared
 import hub/team_board/due_cards
 import hub/team_board/part_run
 import hub/team_board/part_stop
@@ -157,6 +158,7 @@ fn follow(
   })
   case state {
     sessions.Done(answer:, ..) -> {
+      use <- declared.or_block(board, task, attempt, run.turn_id)
       // The result of a goal is checked first, by `team_board/goal_loop`.
       use goal <- result.try(shared.is_goal(board, task_id))
       case goal {

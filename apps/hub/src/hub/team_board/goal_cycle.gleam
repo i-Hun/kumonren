@@ -18,6 +18,7 @@ import hub/task_delivery
 import hub/team_board/attempt_end
 import hub/team_board/containment
 import hub/team_board/cycles
+import hub/team_board/declared
 import hub/team_board/goal_verdict.{type Run, Run} as verdict
 import hub/team_board/review
 import hub/team_board/review_notice
@@ -78,6 +79,13 @@ fn follow(
         // `settle` blocks a failed turn and releases a stopped one.
         sessions.Stopping | sessions.Stopped | sessions.Failed(..) -> Ok(Nil)
         sessions.Done(answer:, ..) -> {
+          use declared <- result.try(declared.block(
+            run.board,
+            run.task.task_id,
+            turn.turn_id,
+          ))
+          // The agent gave up: `settle` blocks the card, nothing is judged.
+          use <- bool.guard(declared != None, Ok(Nil))
           // A worker may have missed both decisions. Do not even dispatch
           // a judge for a stopped attempt. Intake checks again before sending.
           use stopped <- result.try(containment.stopped(run))

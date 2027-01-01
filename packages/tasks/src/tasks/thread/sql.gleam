@@ -218,6 +218,89 @@ where t.status = 'running' and t.lease_until > clock_timestamp()
   |> pog.execute(db)
 }
 
+/// A row you get from running the `declare_block` query
+/// defined in `./src/tasks/thread/sql/declare_block.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type DeclareBlockRow {
+  DeclareBlockRow(task_id: String)
+}
+
+/// Runs the `declare_block` query
+/// defined in `./src/tasks/thread/sql/declare_block.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn declare_block(
+  db: pog.Connection,
+  board_id: String,
+  task_id: String,
+  claim_no: Int,
+  arg_4: String,
+  declared_reason: String,
+) -> Result(pog.Returned(DeclareBlockRow), pog.QueryError) {
+  let decoder = {
+    use task_id <- decode.field(0, decode.string)
+    decode.success(DeclareBlockRow(task_id:))
+  }
+
+  "update tasks.task
+set declared_turn = $4, declared_reason = $5
+where board_id = $1 and task_id = $2 and claim_no = $3
+returning task_id;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(board_id))
+  |> pog.parameter(pog.text(task_id))
+  |> pog.parameter(pog.int(claim_no))
+  |> pog.parameter(pog.text(arg_4))
+  |> pog.parameter(pog.text(declared_reason))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `declared_block` query
+/// defined in `./src/tasks/thread/sql/declared_block.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type DeclaredBlockRow {
+  DeclaredBlockRow(reason: String)
+}
+
+/// Runs the `declared_block` query
+/// defined in `./src/tasks/thread/sql/declared_block.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn declared_block(
+  db: pog.Connection,
+  board_id: String,
+  task_id: String,
+  arg_3: String,
+) -> Result(pog.Returned(DeclaredBlockRow), pog.QueryError) {
+  let decoder = {
+    use reason <- decode.field(0, decode.string)
+    decode.success(DeclaredBlockRow(reason:))
+  }
+
+  "select coalesce(declared_reason, '') as reason
+from tasks.task
+where board_id = $1 and task_id = $2 and declared_turn = $3;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(board_id))
+  |> pog.parameter(pog.text(task_id))
+  |> pog.parameter(pog.text(arg_3))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A Done continuation keeps the exact price route saved on the prior claim.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
