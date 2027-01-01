@@ -205,13 +205,13 @@ fn refresh(
   case provider.refresh(token, person.subject) {
     Ok(ports.Confirmed(refresh_token:, ..)) -> {
       use renewed <- result.try(renewed(refresh_token))
-      postgres.renew(store, person.id, renewed)
+      postgres.renew(store, person.id, sealed, renewed)
       |> result.replace(Answered)
       |> result.map_error(Store)
     }
     Error(ports.Unrecorded(refresh_token:)) -> {
       use renewed <- result.try(renewed(refresh_token))
-      postgres.keep_token(store, person.id, renewed)
+      postgres.keep_token(store, person.id, sealed, renewed)
       |> result.replace(Silent(ports.unrecorded))
       |> result.map_error(Store)
     }

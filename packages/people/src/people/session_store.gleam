@@ -32,14 +32,15 @@ pub fn ask_provider(
 }
 
 /// Nobody was confirmed: the next request may ask again, with `new_token` when
-/// the provider has given one.
+/// the provider has given one. `asked` is the token of this question.
 pub fn stop_asking(
   scope: database.Scope,
   id: String,
+  asked: BitArray,
   new_token: Option(BitArray),
 ) -> Result(Nil, StoreError) {
   let token = option.unwrap(new_token, <<>>)
-  storage.write(database.connection(scope), sql.stop_asking(_, id, token))
+  storage.write(database.connection(scope), sql.stop_asking(_, id, token, asked))
   |> database.done
 }
 

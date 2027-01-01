@@ -119,6 +119,37 @@ pub fn a_word_that_is_not_recorded_keeps_the_new_token_test() -> Nil {
     == [Ok("refresh-token"), Ok("refresh-2"), Ok("refresh-2")]
 }
 
+/// The answer comes so late that another request asked meanwhile and got its own
+/// token. That one stays.
+pub fn a_late_answer_does_not_replace_a_newer_token_test() -> Nil {
+  use database <- test_database.with_db
+  let store = people.postgres(database)
+  let subject = test_database.fresh()
+  let asked = process.new_subject()
+  let quick =
+    test_database.provider(asked, subject, fn() {
+      Ok(ports.Confirmed(subject, "Ada", None, Some("newer")))
+    })
+  let assert Ok(people.SignedIn(cookie:, ..)) =
+    test_database.sign_in(store, quick)
+  let resume = fn(provider) {
+    people.resume_session(store, Some(provider), cookie:, unattended: False)
+  }
+  let late =
+    test_database.provider(process.new_subject(), subject, fn() {
+      let digest = test_database.digest(cookie)
+      let assert Ok(_) = sql.keep_asking(database, digest, 31.0)
+      let assert Ok(_) = resume(quick)
+      Error(ports.Unrecorded(Some("late")))
+    })
+  test_database.age(database, cookie, 1000.0, 0.0, 901.0)
+  assert resume(late) == Error(people.TryAgain("sign-in not recorded"))
+  test_database.age(database, cookie, 1000.0, 0.0, 901.0)
+  let assert Ok(_) = resume(quick)
+  assert process.receive(asked, 0) == Ok("refresh-token")
+  assert process.receive(asked, 0) == Ok("newer")
+}
+
 pub fn a_refresh_that_never_completes_gives_waiters_try_again_test() -> Nil {
   use database <- test_database.with_db
   let store = people.postgres(database)

@@ -157,6 +157,38 @@ pub fn a_word_that_is_not_recorded_keeps_the_new_grant_test() -> Nil {
   assert process.receive(ada.asked, 0) == Ok("refresh-2")
 }
 
+/// The answer comes so late that others asked meanwhile. One of them got a new
+/// token, and the next one still waits for an answer to it.
+pub fn a_late_answer_does_not_replace_a_newer_grant_test() -> Nil {
+  use database <- test_database.with_db
+  let answers = process.new_subject()
+  let ada =
+    granted(database, fn() {
+      let assert Ok(answer) = process.receive(answers, 0)
+      answer
+    })
+  let start = fn(provider) { away.may_start(ada.store, Some(provider), ada.id) }
+  let late =
+    test_database.provider(process.new_subject(), "subject", fn() {
+      test_database.age_question(database, ada.id, 61.0, 61.0)
+      process.send(answers, yes("newer"))
+      assert start(ada.provider) == Ok(people.MayStart)
+      test_database.age_word(database, ada.id, 5000.0)
+      process.send(answers, silence())
+      assert start(ada.provider) == Ok(people.NoAnswer("timeout"))
+      Error(ports.Unrecorded(Some("late")))
+    })
+  test_database.age_word(database, ada.id, 5000.0)
+  assert start(late) == Ok(people.NoAnswer("sign-in not recorded"))
+  test_database.age_question(database, ada.id, 61.0, 61.0)
+  process.send(answers, yes("last"))
+  assert start(ada.provider) == Ok(people.MayStart)
+  assert list.map([1, 2, 3], fn(_) { process.receive(ada.asked, 0) })
+    == [Ok("refresh-token"), Ok("newer"), Ok("newer")]
+  let assert Ok(_) = sql.forget_silence(database)
+  Nil
+}
+
 pub fn a_silent_provider_stops_no_question_to_another_one_test() -> Nil {
   use database <- test_database.with_db
   let pat = granted_at(database, "https://partner.example", silence)

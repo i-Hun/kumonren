@@ -282,7 +282,8 @@ pub type RenewGrantRow {
   RenewGrantRow(renewed: Bool)
 }
 
-/// Nothing when the person withdrew the grant while the provider was asked.
+/// Only the grant that was asked about: nothing when the person withdrew it or a
+/// newer one came while the provider was asked.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -291,21 +292,24 @@ pub fn renew_grant(
   db: pog.Connection,
   person_id: String,
   arg_2: BitArray,
+  sealed: BitArray,
 ) -> Result(pog.Returned(RenewGrantRow), pog.QueryError) {
   let decoder = {
     use renewed <- decode.field(0, decode.bool)
     decode.success(RenewGrantRow(renewed:))
   }
 
-  "-- Nothing when the person withdrew the grant while the provider was asked.
+  "-- Only the grant that was asked about: nothing when the person withdrew it or a
+-- newer one came while the provider was asked.
 update people.background_grant
 set sealed = $2, asking_since = null, silent_at = null
-where person_id = $1 and sealed is not null and asking_since is not null
+where person_id = $1 and sealed = $3
 returning true as renewed;
 "
   |> pog.query
   |> pog.parameter(pog.text(person_id))
   |> pog.parameter(pog.bytea(arg_2))
+  |> pog.parameter(pog.bytea(sealed))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

@@ -87,7 +87,8 @@ fn ask(
 ) -> Result(Person, Refusal) {
   let id = secret.digest(secret)
   case secret.unseal(secret, sealed) {
-    Ok(token) -> refresh(store, provider, secret, session, token, unattended)
+    Ok(token) ->
+      refresh(store, provider, secret, session, sealed, token, unattended)
     // Written for another cookie: nothing can ask the provider with it.
     Error(secret.NotOpened) | Error(secret.NotText) ->
       ended(session_store.end_session(store, id))
@@ -99,6 +100,7 @@ fn refresh(
   provider: ports.Provider,
   secret: Secret,
   session: Session,
+  asked: BitArray,
   token: String,
   unattended: Bool,
 ) -> Result(Person, Refusal) {
@@ -131,14 +133,15 @@ fn refresh(
       ended(session_store.refuse(store, id))
     Error(ports.Unanswered(detail:)) -> {
       use _ <- result.try(
-        session_store.stop_asking(store, id, None) |> result.map_error(broken),
+        session_store.stop_asking(store, id, asked, None)
+        |> result.map_error(broken),
       )
       Error(TryAgain("provider: " <> detail))
     }
     Error(ports.Unrecorded(refresh_token:)) -> {
       use sealed <- result.try(renewed(refresh_token))
       use _ <- result.try(
-        session_store.stop_asking(store, id, Some(sealed))
+        session_store.stop_asking(store, id, asked, Some(sealed))
         |> result.map_error(broken),
       )
       Error(TryAgain(ports.unrecorded))
