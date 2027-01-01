@@ -1,9 +1,8 @@
-//// Slice: reserve a paid model request, send it and settle it once. A
-//// temporary refusal of the provider may be followed by another send under the
-//// next request id. An interrupted attempt keeps its maximum counted, unless the
-//// failure proves that nothing was billed. The answer of each attempt is stored
-//// before it is settled, so a replay repeats the charge, never the call. An unsettled send too old to be in flight with
-//// no saved answer was abandoned: the next id takes its place.
+//// Slice: reserve a paid model request, send it and settle it once. A temporary
+//// refusal may be followed by another send under the next request id. A failed
+//// one keeps its maximum counted, unless surely nothing was billed. Each answer is
+//// stored before it is settled, so a replay repeats the charge, never the call.
+//// An unsettled send too old to be in flight gives way to the next id.
 
 import gleam/bool
 import gleam/dict.{type Dict}
@@ -60,10 +59,8 @@ pub type Refusal {
   /// The answers store could not be read; `detail` says why. This call sent
   /// nothing.
   AnswersUnavailable(detail: String)
-  /// No complete answer came. The reservation keeps its full maximum, unless the
-  /// code proves that nothing was billed.
-  /// `retries` are the interrupted attempts that were sent again before this
-  /// one.
+  /// No complete answer came. The full maximum stays reserved unless surely
+  /// nothing was billed. `retries` are the interrupted attempts sent before it.
   OutcomeUnknown(code: String, retries: List(String))
 }
 
