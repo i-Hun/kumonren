@@ -30,13 +30,20 @@ pub type LoadError {
   NotAdded(path: String, refusal: mcp_hub.Refusal)
 }
 
-/// Both or none: a comparison takes two reports. `get` reads a setting.
+/// Both or none: a comparison takes two reports. `get` reads a setting, and an
+/// empty one is none: Compose cannot leave a setting out on a condition.
 pub fn pair(
   get: fn(String) -> Option(String),
   first: String,
   second: String,
 ) -> Result(List(String), PairProblem) {
-  case get(first), get(second) {
+  let path = fn(setting) {
+    case get(setting) {
+      Some("") | None -> None
+      Some(path) -> Some(path)
+    }
+  }
+  case path(first), path(second) {
     None, None -> Ok([])
     Some(_), None -> Error(NotSet(second))
     None, Some(_) -> Error(NotSet(first))

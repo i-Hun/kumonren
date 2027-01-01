@@ -27,6 +27,11 @@ pub fn with_turns(
   let assert Ok(url) = envoy.get("DATABASE_URL")
   let assert Ok(config) = storage.pool(process.new_name("test_pool"), url, 10)
   let assert Ok(started) = pog.start(config)
+  // Turns are one queue for the whole database. A turn an earlier test left
+  // behind becomes claimable when its lease ends, even in the middle of this
+  // test, so each test starts without any.
+  let assert Ok(_) =
+    pog.query("truncate sessions.turn cascade") |> pog.execute(started.data)
   run(
     sessions.postgres_turns(started.data),
     sessions.postgres(started.data),

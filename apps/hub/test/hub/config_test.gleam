@@ -227,6 +227,13 @@ pub fn broken_numbers_are_refused_test() -> Nil {
   assert with(name, value) == Error(Invalid(name))
 }
 
+/// Compose hands a setting over as empty when it is to have no value.
+pub fn empty_report_settings_are_no_reports_test() -> Nil {
+  let empty = [#("KUMONREN_REPORT_A", ""), #("KUMONREN_REPORT_B", "")]
+  let assert Ok(config) = read(list.append(support.settings(), empty))
+  assert config.report_files == []
+}
+
 /// With a limit below the price of one request every turn would fail.
 pub fn a_limit_pays_for_at_least_one_model_request_test() -> Nil {
   let assert Ok(config) = read(support.settings())
