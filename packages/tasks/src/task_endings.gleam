@@ -7,8 +7,9 @@ import tasks
 import tasks/postgres as shared
 import tasks/thread/sql
 
-/// Keeps that the agent cannot finish the card in this turn. The later of two
-/// reasons holds. `False` when the card has moved on to another attempt.
+/// Keeps the first reason the agent gives for this turn. Later declarations
+/// succeed without changing it while this turn holds the live card claim.
+/// Otherwise returns `False`.
 pub fn declare_blocked(
   tx: pog.Connection,
   board board: String,

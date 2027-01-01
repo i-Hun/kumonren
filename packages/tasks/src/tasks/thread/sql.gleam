@@ -236,10 +236,10 @@ pub type DeclareBlockRow {
 ///
 pub fn declare_block(
   db: pog.Connection,
-  board_id: String,
-  task_id: String,
-  claim_no: Int,
-  arg_4: String,
+  t_board_id: String,
+  t_ask_id: String,
+  t_claim_no: Int,
+  r_turn_id: String,
   declared_reason: String,
 ) -> Result(pog.Returned(DeclareBlockRow), pog.QueryError) {
   let decoder = {
@@ -247,16 +247,38 @@ pub fn declare_block(
     decode.success(DeclareBlockRow(task_id:))
   }
 
-  "update tasks.task
-set declared_turn = $4, declared_reason = $5
-where board_id = $1 and task_id = $2 and claim_no = $3
-returning task_id;
+  "with locked as (
+  select t.task_id, t.declared_turn, t.lease_until
+  from tasks.task t
+  where t.board_id = $1 and t.task_id = $2 and t.claim_no = $3
+    and t.status = 'running' and t.lease_until > clock_timestamp()
+    and exists (
+      select 1
+      from tasks.thread_run r
+      where r.task_id = t.task_id and r.claim_no = t.claim_no and r.turn_id = $4
+    )
+  for update of t
+), live as (
+  -- The lease may have expired while waiting for the lock.
+  select task_id, declared_turn
+  from locked
+  where lease_until > clock_timestamp()
+), saved as (
+  update tasks.task t
+  set declared_turn = $4, declared_reason = $5
+  from live
+  where t.task_id = live.task_id and live.declared_turn is distinct from $4
+  returning t.task_id
+)
+select task_id from saved
+union all
+select task_id from live where declared_turn = $4;
 "
   |> pog.query
-  |> pog.parameter(pog.text(board_id))
-  |> pog.parameter(pog.text(task_id))
-  |> pog.parameter(pog.int(claim_no))
-  |> pog.parameter(pog.text(arg_4))
+  |> pog.parameter(pog.text(t_board_id))
+  |> pog.parameter(pog.text(t_ask_id))
+  |> pog.parameter(pog.int(t_claim_no))
+  |> pog.parameter(pog.text(r_turn_id))
   |> pog.parameter(pog.text(declared_reason))
   |> pog.returning(decoder)
   |> pog.execute(db)

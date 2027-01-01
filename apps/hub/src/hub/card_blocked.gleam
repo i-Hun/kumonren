@@ -82,7 +82,7 @@ pub fn run(context: Context, call: Call, person: String) -> Response {
       case declare(context, call, person, reason) {
         Ok(Nil) ->
           send_reply.done(
-            "The card will be blocked with this reason when this turn ends. Say now what you did.",
+            "The card will be blocked with the first reason when this turn ends. Say now what you did.",
           )
         Error(Claim(refusal)) -> reply.refuse(refusal)
         Error(Card(refusal)) -> task_answer.refused(refusal)
