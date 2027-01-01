@@ -325,6 +325,41 @@ order by d.version desc limit 1;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `ran_card` query
+/// defined in `./src/tasks/thread/sql/ran_card.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type RanCardRow {
+  RanCardRow(ran: Bool)
+}
+
+/// Whether the agent has worked on a card in this conversation.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn ran_card(
+  db: pog.Connection,
+  session_id: String,
+) -> Result(pog.Returned(RanCardRow), pog.QueryError) {
+  let decoder = {
+    use ran <- decode.field(0, decode.bool)
+    decode.success(RanCardRow(ran:))
+  }
+
+  "-- Whether the agent has worked on a card in this conversation.
+select exists (
+  select 1 from tasks.thread_run where session_id = $1
+) as ran;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(session_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `receipts` query
 /// defined in `./src/tasks/thread/sql/receipts.sql`.
 ///

@@ -4,15 +4,22 @@
 import approval_rules
 import approvals
 import exception
+import gleam/json
 import gleam/list
 import gleam/option.{Some}
 import gleam/string
+import gleam/time/duration
+import gleam/time/timestamp
 import hub/context.{Context}
+import hub/delegation_support as turns
 import hub/mattermost/approver_notice
 import hub/mattermost/poller
 import hub/mattermost_support.{type Hub, type Person}
+import hub/named_approvers
 import hub/send_support
 import hub/support.{type Turn}
+import hub/team_board/due
+import identity
 import mattermost
 import sessions
 
@@ -210,5 +217,61 @@ pub fn a_pass_that_lost_its_hold_sends_nothing_test() -> Nil {
   let assert [bot] = context.chats
   approver_notice.tell(context, bot, fn() { False })
   let assert [_] = told(hub, ann)
+  Nil
+}
+
+/// A card of the person asks: nobody sits in its conversation, so the person is
+/// told in their chat, also where no approval rule exists, and has a day.
+pub fn the_person_is_told_about_a_question_of_their_card_test() -> Nil {
+  use hub <- mattermost_support.hub
+  let context = support.with_sandboxes(hub.context)
+  let chat = support.claimed(context, support.fresh("origin"))
+  let title = support.fresh("Nightly")
+  let assert #(200, _) =
+    support.call(context, chat, chat.token, "tasks", "add", [
+      #("action", json.string("add")),
+      #("title", json.string(title)),
+      #("assignee", json.string("agent")),
+    ])
+  let assert Ok(_) =
+    sessions.complete_turn(
+      context.turns,
+      turn_id: chat.id,
+      claim_number: 1,
+      answer: "Handed over",
+      private_draft: "the private draft",
+    )
+  due.pass(context)
+  let #(turn, _) = turns.take(context, title)
+  let assert Ok(grant) =
+    identity.verify_turn_token(
+      context.turn_key,
+      context.clock,
+      turn.token,
+      turn.id,
+    )
+  let id = support.fresh("question")
+  let assert Ok(Nil) =
+    named_approvers.ask(
+      context,
+      request_id: id,
+      call_id: "call",
+      grant:,
+      tool: "db/write",
+      arguments: "{}",
+      person: "local",
+      asking: ["db/write"],
+    )
+  // Nobody may look for hours.
+  let assert Ok(Some(question)) = approvals.find_question(hub.database, id)
+  let assert Ok(expires) = timestamp.parse_rfc3339(question.expires_at)
+  let left = timestamp.difference(timestamp.system_time(), expires)
+  assert duration.to_seconds(left) >. 80_000.0
+  let owner =
+    mattermost_support.Person(..mattermost_support.person(), id: "local")
+  let assert [notice] = notices(link(hub, owner))
+  assert string.contains(notice, "Approvals page of the web before ")
+  assert told(hub, owner) == []
+  let _ = mattermost.unlink(hub.store, "local")
   Nil
 }

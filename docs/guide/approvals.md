@@ -1,6 +1,6 @@
 # What a tool approval permits
 
-A card answers one question for one turn and call ID. It is not a grant to an agent, a server or a conversation. The hub authenticates the answer, checks the stored approvers and action digest, and takes the first valid decision before the deadline. A named approver does not lend the agent their account. The caller is still the person of the conversation.
+A card answers one question for one turn and call ID. It is not a grant to an agent, a server or a conversation. The hub authenticates the answer, checks the stored approvers and action digest, and takes the first valid decision before the deadline. The deadline is `KUMONREN_APPROVAL_SECONDS`, an hour by default. Nobody sits in the conversation of a card, so its question waits at least a day, and its person is told in their linked chat. A named approver does not lend the agent their account. The caller is still the person of the conversation.
 
 [Autonomy](operator.md#autonomy) and named approvers decide when to ask. A call that needs no card still needs a live turn, permission and budget. A change to a less restrictive policy does not erase an existing question.
 

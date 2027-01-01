@@ -7,6 +7,7 @@ import approval_rules.{type Rule}
 import approvals
 import gleam/bool
 import gleam/dict
+import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -22,6 +23,10 @@ import people
 import pog
 import sessions
 import storage
+import task_conversations
+
+/// How long the question of a card waits at least.
+const card_seconds = 86_400
 
 /// Why no question was stored.
 pub type Unasked {
@@ -151,6 +156,10 @@ fn open(
       }
     }
   })
+  use card <- result.try(
+    task_conversations.ran_card(tx, grant.session_id)
+    |> result.replace_error(Refused(approvals.TryAgain)),
+  )
   approvals.request(
     approvals.requesting(tx),
     mode: approvals.AlwaysAsk,
@@ -159,7 +168,11 @@ fn open(
     tool:,
     arguments:,
     approvers: targets,
-    ttl_seconds: context.approval_seconds,
+    // Nobody sits in the conversation of a card: its question waits a day.
+    ttl_seconds: case card {
+      True -> int.max(context.approval_seconds, card_seconds)
+      False -> context.approval_seconds
+    },
   )
   |> result.replace(Nil)
   |> result.map_error(Refused)

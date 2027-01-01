@@ -1,5 +1,6 @@
 //// A call that waits for a named approver who is not the person of the
-//// conversation is told to them in their chat, once. The notice
+//// conversation is told to them in their chat, once. So is the person of a
+//// card, whose conversation nobody watches. The notice
 //// names the tool and for whom; the call is shown and answered on the web.
 //// Who was told is kept as a handled post of the chat, so a notice that did not
 //// go is tried again at a later pass, until the question ends.
@@ -19,6 +20,7 @@ import hub/named_approvers
 import mattermost
 import mattermost_notice
 import sessions
+import task_conversations
 
 const prefix = "asked-"
 
@@ -33,14 +35,12 @@ pub fn tell(
     use rules <- result.try(
       named_approvers.rules(context) |> log.failed("the approval rules"),
     )
-    // Without a rule every question is for the person of the conversation.
-    use <- bool.guard(rules == [], Ok(Nil))
     use waiting <- result.map(
       approval_rules.all_waiting(context.database)
       |> log.failed("the open questions"),
     )
     use asked <- list.each(waiting)
-    let _ = question(context, bot, asked, still_mine)
+    let _ = question(context, bot, asked, rules != [], still_mine)
     Nil
   }
   Nil
@@ -50,16 +50,25 @@ fn question(
   context: Context,
   bot: Mattermost,
   asked: Asked,
+  ruled: Bool,
   still_mine: fn() -> Bool,
 ) -> Result(Nil, log.Postponed) {
-  use #(owner, _) <- result.try(
+  use #(owner, session) <- result.try(
     approval_api.owner_of(context, asked.turn_id)
     |> log.failed("the owner of a question"),
   )
-  // The person of the conversation has the card there.
+  use card <- result.try(
+    task_conversations.ran_card(context.database, session)
+    |> log.failed("the card of a question"),
+  )
+  // The person of a conversation has the question there; that of a card does
+  // not look. Without a rule nobody else is asked.
   let others =
     list.filter(asked.approvers, fn(one) {
-      one != owner && one != approval_rules.automatic
+      case one == owner {
+        True -> card
+        False -> ruled && one != approval_rules.automatic
+      }
     })
   let untold = list.filter(others, fn(one) { !told(bot, asked, one) })
   use <- bool.guard(untold == [], Ok(Nil))
