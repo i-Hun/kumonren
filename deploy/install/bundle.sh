@@ -14,6 +14,9 @@ mkdir "$stage/openshell" "$stage/reports" "$stage/provider" "$stage/models"
 cp "$compose/compose.yaml" "$compose/personal.yaml" "$compose/secrets.sh" "$compose/garage.toml" "$stage/"
 cp "$compose/team.yaml" "$compose/team-config.sh" "$compose/team-up.sh" "$stage/"
 cp "$compose/openshell/gateway.toml" "$stage/openshell/"
+mkdir "$stage/backup"
+cp "$here/../backup/backup.sh" "$here/../backup/restore.sh" "$here/../backup/common.sh" \
+  "$here/../backup/compose.sh" "$stage/backup/"
 # Web search: its settings are mounted by compose.yaml.
 cp -R "$compose/web" "$stage/"
 # The model path of a ChatGPT plan.

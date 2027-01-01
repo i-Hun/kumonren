@@ -85,9 +85,13 @@ fn pass(
 
 /// A stand-in for tests of sandbox removal, not mailbox cleanup.
 pub fn removal(remove: sandbox_reaper.Remove) -> sandbox_reaper.Launcher {
-  sandbox_reaper.Launcher(remove:, clear_mailbox: fn(_, _) {
-    Error(sandbox_reaper.SandboxNotAbsent("unknown"))
-  })
+  sandbox_reaper.Launcher(
+    remove:,
+    clear_mailbox: fn(_, _) {
+      Error(sandbox_reaper.SandboxNotAbsent("unknown"))
+    },
+    stop: fn(_) { panic as "unexpected stop" },
+  )
 }
 
 fn received(asked: Subject(String)) -> List(String) {

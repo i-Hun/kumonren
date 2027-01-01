@@ -12,6 +12,7 @@ import wisp/simulate
 fn context(refusal: Refusal) -> Context {
   let answer = fn(_) { Error(refusal) }
   Context(
+    counted: fn(work) { work() },
     start: fn(_, _) { Error(refusal) },
     stop: answer,
     remove: answer,
