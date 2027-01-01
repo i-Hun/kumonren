@@ -136,3 +136,60 @@ spec:
     namespaceSelector:
       matchLabels:
         kubernetes.io/metadata.name: {{ .Release.Namespace | quote }}
+---
+{{- /* The policy above limits what the launcher creates. This one limits what it
+   reaches: its Role cannot name pods by a pattern, and the hub runs in the same
+   namespace. */}}
+{{- if or (eq .Release.Name "sandbox") (hasPrefix "sandbox-" .Release.Name) }}
+{{- fail "a release may not be named sandbox: the launcher could not be told from its sandboxes" }}
+{{- end }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ $name }}.reach
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CONNECT]
+        resources: [pods/exec]
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [DELETE]
+        resources: [pods, persistentvolumeclaims]
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [UPDATE]
+        resources: [pods]
+  matchConditions:
+    - name: launcher
+      expression: >-
+        request.namespace == {{ .Release.Namespace | mustToJson }} &&
+        request.userInfo.username == "system:serviceaccount:{{ .Release.Namespace }}:{{ .Release.Name }}-launcher"
+  validations:
+    - message: only sandboxes
+      expression: >-
+        request.operation == 'UPDATE' || request.name.startsWith('sandbox-')
+    # Of several launchers, the one that works is marked for the Service.
+    - message: only the mark of a launcher
+      expression: >-
+        request.operation != 'UPDATE' ||
+        (request.name.startsWith({{ printf "%s-launcher-" .Release.Name | mustToJson }}) &&
+        object.spec == oldObject.spec &&
+        object.metadata.labels.all(k, k == 'kumonren.dev/active' ||
+          (k in oldObject.metadata.labels && oldObject.metadata.labels[k] == object.metadata.labels[k])) &&
+        oldObject.metadata.labels.all(k, k == 'kumonren.dev/active' || k in object.metadata.labels))
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $name }}.reach
+spec:
+  policyName: {{ $name }}.reach
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: {{ .Release.Namespace | quote }}
