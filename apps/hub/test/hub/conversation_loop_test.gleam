@@ -359,7 +359,7 @@ pub fn withdrawal_of_the_exact_queued_message_stops_the_loop_test() -> Nil {
 
 pub fn the_list_of_schedules_says_how_a_loop_stands_test() -> Nil {
   use context, session, opening <- with_hub
-  let #(id, opening) = start(context, session, opening, fixed(2))
+  let id = start(context, opening, fixed(2))
   let listed = fn() {
     let assert #(200, body) =
       simulate.request(http.Get, "/api/v1/triggers")
