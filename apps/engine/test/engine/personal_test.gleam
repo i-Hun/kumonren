@@ -107,8 +107,9 @@ pub fn an_answer_without_text_fails_the_turn_test() -> Nil {
       renew: always_renewed,
     )
   assert personal_script.run(send, fake.launcher) == turn.Failed("empty_answer")
-  // Without a command nobody starts the sandbox.
-  assert personal_script.received(seen) == ["model-1", "fail"]
+  // Asked again three times. Without a command nobody starts the sandbox.
+  assert personal_script.received(seen)
+    == ["model-1", "model-2", "model-3", "model-4", "fail"]
 }
 
 pub fn replies_cut_by_the_output_limit_fail_the_turn_test() -> Nil {
