@@ -92,8 +92,7 @@ pub const messages_json = wire.messages_json
 /// The same instruction when the hub reconstructs the selected request.
 pub const summary_instruction = prepare_request.instruction
 
-/// The definitions in the function format of OpenAI. The mode of a tool is not
-/// in it.
+/// The definitions in OpenAI function format, without the mode of a tool.
 pub fn tools_json(tools: List(TurnTool)) -> String {
   list.map(tools, fn(tool) {
     ports.Tool(tool.name, tool.description, tool.parameters)
@@ -380,8 +379,7 @@ pub const completion = turn.Completion
 /// The model ended its reply by itself.
 pub const stopped = turn.Stop
 
-/// The model wants its calls run. The loop goes by the calls of the reply, not
-/// by this word.
+/// The model wants calls run; the loop goes by the calls, not by this word.
 pub const tool_use = turn.ToolUse
 
 /// The output limit cut the reply. None of its calls run.
@@ -573,8 +571,7 @@ pub const exited = sandbox.Exited
 
 pub const timed_out = sandbox.TimedOut
 
-/// A report of a tool that this package does not run, as long as the base
-/// tools give it: a long one loses its middle.
+/// A report of a tool run elsewhere, bounded like those of the base tools.
 pub fn bounded_report(text: String) -> String {
   report_text.both_ends(text, report_text.report_limit)
 }
