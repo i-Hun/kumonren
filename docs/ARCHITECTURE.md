@@ -118,7 +118,7 @@ The model is [JupyterHub](https://jupyterhub.readthedocs.io/): one hub and a rep
 
 Each person has their own sandbox and disk; each open personal card too. A session keeps the one of its first message; each runs one turn at a time. While the person's is busy, a new conversation gets a sandbox for one turn. A turn whose stored sandbox is not the one of its owner gets no key and fails with `no_own_sandbox`.
 
-A sandbox that nobody has used for `SANDBOX_IDLE_SECONDS`, half an hour by default, stops; the disk stays, and the next command starts it again. Team turns get one-time sandboxes, without shared files or secrets.
+A sandbox that nobody has used for `SANDBOX_IDLE_SECONDS`, half an hour by default, stops; the disk stays, and the next command starts it again. While a turn with a `run_script` program waits, the hub runs an empty command in its sandbox, so the program is not stopped before the wait ends. Team turns get one-time sandboxes, without shared files or secrets.
 
 ## Data
 
