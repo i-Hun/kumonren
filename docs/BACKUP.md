@@ -20,12 +20,12 @@
 - the `ca.pem` of a team;
 - in Compose, any grant files in `KUMONREN_SANDBOX_GRANTS_DIR`;
 - in Kubernetes, the values file, Secrets and ConfigMaps;
-- one-time team sandboxes and OpenShell or Kubernetes sandbox state. The launcher makes new sandboxes with new credentials;
+- one-time team sandboxes and OpenShell or Kubernetes sandbox state. The launcher makes new ones;
 - a file that its owner may not read. The backup names it.
 
 ## Make one
 
-`backup.sh` needs GNU tools and curl 8; Kubernetes also needs kubectl, Helm and jq. It reads running sandboxes live. It wakes stopped sandboxes, then stops them again, possibly interrupting concurrent commands. Compose cron:
+`backup.sh` needs GNU tools and curl 8; Kubernetes also needs kubectl, Helm and jq. It reads running sandboxes live. It wakes stopped ones, then stops them again, possibly interrupting commands. Compose cron:
 
 ```
 KUMONREN_PLATFORM=compose
@@ -41,13 +41,13 @@ For Kubernetes set `KUMONREN_PLATFORM=kubernetes`, `KUMONREN_CONTEXT` (of kubect
 
 `full` keeps the newest `KUMONREN_BACKUP_KEEP` backups. `rights` only refreshes `KUMONREN_BACKUP_DIR/rights.tsv`. Watch the exit status: one disk that cannot be copied fails the backup.
 
-Targets: lose at most 15 minutes, recover within 4 hours. Monitor the reported full backup time: this schedule requires under 15 minutes. Rehearse with real disks.
+Targets: lose at most 15 minutes, recover within 4 hours. This schedule needs a full backup in under 15 minutes. Rehearse with real disks.
 
 ## Restore
 
-`restore.sh` also needs Python 3. Restore into a clean installation running the backup's code or newer. Use an empty database, no existing sandboxes and an [empty S3 destination](guide/object-storage.md#backup-and-restore-scope).
+`restore.sh` also needs Python 3. Restore into a clean installation of the backup's code or newer: an empty database, no sandboxes and an [empty S3 destination](guide/object-storage.md#backup-and-restore-scope).
 
-**Compose.** Move the old `deploy/compose/.env` away, run `docker compose --profile web down --volumes`, and as root remove the containers of sandboxes and `/var/lib/kumonren-openshell`. Write the secrets that were not copied into a new `.env`; the restore names a missing one. It makes the other secrets itself. A team has [its own commands](guide/team-upgrade.md#return-to-the-old-version).
+**Compose.** Move the old `deploy/compose/.env` away, run `docker compose --profile web down --volumes`, and as root remove the containers of sandboxes and `/var/lib/kumonren-openshell`. Write the secrets that were not copied into a new `.env`; the restore names a missing one and makes the others. A team has [its own commands](guide/team-upgrade.md#return-to-the-old-version).
 
 **Kubernetes.** Prepare the namespace, database, storage, admission policy, ConfigMaps, [store accounts](guide/secrets.md#restore) and a Secret with **new** random values. Keep `KUMONREN_MCP_SECRET` if set, but no old tokens. Set `KUMONREN_VALUES` to your values file.
 
@@ -56,7 +56,7 @@ deploy/backup/restore.sh /srv/kumonren-backups/20270115T101500Z \
   --rights /srv/kumonren-backups/rights.tsv
 ```
 
-Restore checks the backup, loads, migrates and secures the database, restores objects and disks, then starts services. On failure remove the incomplete installation and retry with a clean destination.
+Restore checks the backup, loads and migrates the database, restores objects and disks, then starts services. On failure remove what it made and retry.
 
 ## What a restore ends
 
@@ -76,13 +76,12 @@ Restore checks the backup, loads, migrates and secures the database, restores ob
 - Rights that the newer `rights.tsv` no longer holds. The restore gives no new ones.
 - Retirement, stricter autonomy and withheld keys from newer rights files.
 
-**Limit:** Changes after export are unknown. Older files omit these protections, older releases refuse withheld keys; `--without-rights` compares nothing. Before admitting users check limits, hosts, directory groups, approval rules, model providers and a personal setup's chat bots.
+**Limit:** Changes after export are unknown. Older files omit protections, older releases refuse withheld keys; `--without-rights` compares nothing. Before admitting users check limits, hosts, directory groups, approval rules, model providers and a personal setup's chat bots.
 
 ## Two moments
 
 The disks are copied after the database, so they may be newer:
 
 - A file from that gap comes back, though no conversation mentions it.
-- A disk whose session is not in the database is not restored.
-- A session without a copied disk starts with an empty one. The restore names both.
+- A disk without a session in the database is not restored, and a session without a copied disk starts with an empty one. The restore names both.
 - What was written after the backup is lost.
