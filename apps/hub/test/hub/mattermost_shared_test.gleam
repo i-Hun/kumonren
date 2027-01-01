@@ -126,7 +126,6 @@ pub fn only_an_exact_mention_by_a_person_starts_a_turn_test() -> Nil {
     chat.post(person, "", "hello team"),
     chat.post(person, "", "@kumonrenbot hello"),
     rooms.Post(..chat.post(person, "", "@kumonren joined"), automated: True),
-    rooms.Post(..chat.post(person, "", "@kumonren edited"), edit_at: 5),
     chat.post(robot, "", "@kumonren beep"),
   ]
   chat.pass(shared, silent)
@@ -135,6 +134,26 @@ pub fn only_an_exact_mention_by_a_person_starts_a_turn_test() -> Nil {
       chat.entries(shared, person, post.id)
     })
     == []
+}
+
+/// A mention may be corrected before the next pass. One that is written into a
+/// post of before is none: nobody would expect an answer there.
+pub fn a_mention_corrected_at_once_is_answered_once_test() -> Nil {
+  use shared <- chat.shared
+  let person = chat.person(shared, True)
+  let corrected = fn(post: rooms.Post, text) {
+    rooms.Post(..post, message: text, edit_at: post.create_at + 500)
+  }
+  let plain = chat.post(person, "", "hello team")
+  let post = chat.post(person, "", "@kumonren fix teh report")
+  let post = corrected(post, "@kumonren fix the report")
+  chat.pass(shared, [plain, post])
+  let assert [entry] = chat.entries(shared, person, post.id)
+  assert string.contains(entry.text, "fix the report")
+  let later = corrected(plain, "@kumonren hello")
+  chat.pass(shared, [later, corrected(post, "@kumonren fix it all")])
+  assert chat.entries(shared, person, post.id) == [entry]
+  assert chat.entries(shared, person, plain.id) == []
 }
 
 pub fn a_mention_gets_one_turn_and_one_answer_in_its_thread_test() -> Nil {

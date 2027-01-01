@@ -117,7 +117,9 @@ fn read_room(
     |> list.filter(fn(post) {
       !post.automated
       && post.delete_at == 0
-      && post.edit_at == 0
+      // A word corrected before the post was read. A mention that somebody
+      // writes into an old post is none.
+      && { post.edit_at == 0 || post.create_at > cursor }
       && post.create_at >= oldest
       && rooms.mentions(post.message, name)
     })
