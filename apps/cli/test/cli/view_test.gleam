@@ -23,7 +23,9 @@ pub fn a_terminal_gets_no_control_characters_test() -> Nil {
   let shown = view.card(card, command.Place(Some("ops"), "orders"))
   assert !string.contains(shown, "\u{001b}")
   assert string.contains(shown, "kumonren approve orders --team ops a1 d1")
-  assert string.contains(shown, "may have been done")
+  // Before the arguments, which may fill the screen.
+  let assert Ok(#(before, _)) = string.split_once(shown, "Arguments: ")
+  assert string.contains(before, "may have been done")
 }
 
 /// A person reads the text of an answer, not the object around it.
