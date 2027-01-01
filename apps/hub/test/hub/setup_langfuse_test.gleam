@@ -53,6 +53,7 @@ fn hub(setup: flow.Setup) -> context.Context {
   Context(
     ..context.build(database, support.configuration(), None),
     record: fn(_) { Ok(Nil) },
+    refused_before: fn(_, _, _) { Ok(False) },
   )
   |> setup_support.with_setup(setup)
 }
