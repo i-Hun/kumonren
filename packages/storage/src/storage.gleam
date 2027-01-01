@@ -2,6 +2,7 @@
 //// one place where driver errors become typed failures.
 
 import ffi
+import gleam/bool
 import gleam/erlang/process.{type Name}
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -60,13 +61,16 @@ fn address(
   name: Name(pog.Message),
   url: String,
 ) -> Result(pog.Config, PoolError) {
+  // libpq, which `migrate.sh` uses, reads on after `#`, and `uri.parse` would
+  // drop a request for TLS written there.
+  use <- bool.guard(string.contains(url, "#"), Error(InvalidDatabaseUrl))
   use parsed <- result.try(
     uri.parse(url) |> result.replace_error(InvalidDatabaseUrl),
   )
   use ssl <- result.try(tls(parsed.query))
   // Not rebuilt from `parsed`: that drops the brackets of an IPv6 host.
   use config <- result.try(
-    pog.url_config(name, url |> before("#") |> before("?"))
+    pog.url_config(name, url |> before("?"))
     |> result.replace_error(InvalidDatabaseUrl),
   )
   use user <- result.try(decoded(config.user))

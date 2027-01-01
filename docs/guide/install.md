@@ -41,7 +41,7 @@ PostgreSQL waits for replay on `postgres-standby`. Losing it blocks commits: res
 
 Check [upgrade and rollback restrictions](operator.md#upgrade) first. `DATABASE_URL` must support persistent sessions or the hub needs `DATABASE_DIRECT_URL` to the same primary for election, notifications and Oban. In Helm add it to the release Secret.
 
-In the address write `#`, `%`, `@`, `:`, `/` or `?` of a login as `%` and two hex digits. The hub uses no TLS without `?sslmode=require` or `verify-full`, which trusts the authorities of the system; `prefer` means `require`; other requests for TLS are refused.
+In the address write `#`, `%`, `@`, `:`, `/` or `?` of a login as `%` and two hex digits. The hub uses TLS with `?sslmode=require`, `verify-ca` or `verify-full` (the verify modes trust the system authorities; `prefer` means `require`) and none when `sslmode` is unset, `disable` or `allow`; other requests for TLS are refused.
 
 ## In Kubernetes
 

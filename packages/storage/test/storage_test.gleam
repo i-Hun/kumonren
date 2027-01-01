@@ -116,9 +116,18 @@ fn invalid(url: String) -> Nil {
 
 pub fn an_ipv6_host_is_accepted_test() -> Nil {
   assert address("postgres://a:b@[::1]:5432/c").host == "::1"
-  let config = address("postgres://a:b@[fd00::5]/c?sslmode=require#x")
+  let config = address("postgres://a:b@[fd00::5]/c?sslmode=require")
   assert config.host == "fd00::5"
   assert config.ssl == pog.SslUnverified
+}
+
+/// libpq reads what follows `#` as part of the address, and `uri.parse` does
+/// not, so a request for TLS written there would be lost.
+pub fn a_literal_hash_is_refused_test() -> Nil {
+  invalid("postgres://a:b@db/c#x?sslmode=require")
+  invalid("postgres://a:b@db/c?sslmode=disable#&sslmode=require")
+  invalid("postgres://a:b#c@db/c")
+  assert address("postgres://a:b%23c@db/c").password == Some("b#c")
 }
 
 pub fn a_request_for_tls_never_connects_without_it_test() -> Nil {
