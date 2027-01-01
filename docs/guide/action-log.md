@@ -17,6 +17,12 @@ Lists of configuration are not recorded: which skills, agents, models, servers, 
 - Opening a conversation leaves `conversation.access`. Who only reads it has one for a person, a conversation and an hour. A message, a stop, another change and a refusal leave one each time.
 - `POST /v1/chat/completions` gives whoever asks the answer to their own message, so it leaves `conversation.access` as a message does, and no `data.read`.
 
+## Refusals without a login
+
+A request without a good token, key, session or form key leaves `token.refused`, `key.refused`, `form.refused` or `sign_in` by `anonymous`. Anybody can send such requests without end, so one entry stands for a name, a target such as `api`, an hour and one start of a hub: it says that somebody was refused, not how often. Requests that arrive at the same moment can each leave an entry.
+
+Some refusals of a caller with a working token or key leave an entry each time: `autonomy.refused`; `key.refused` for what no key may do, or when the owner of a working key may not start a conversation; and `token.refused` for the token of one turn used on another, or for a bad or expired turn token that the sandbox launcher sends.
+
 ## Connections of sandboxes
 
 A connection to a host that a sandbox was refused leaves a `sandbox.network` entry with the sandbox and the host. One that was let through leaves a `sandbox.connect` entry. Either is written once an hour for one sandbox and host: it says that the host was refused or reached, not how often. The hour is counted by each process of the launcher alone, so after a restart or with several of them there can be more entries. A launcher that has too many at once says in its own log which sandbox misses some. A host that is no plain name is written as its digest. The `ssh` driver has no proxy and records neither.

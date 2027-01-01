@@ -139,6 +139,30 @@ pub fn only_the_launcher_can_admit_and_finish_a_proven_personal_operation_test()
   assert post(context, launcher, "admit", request).0 == 409
 }
 
+/// The launcher proved itself, so a stranger who was refused before does not
+/// hide a bad turn token that it sends.
+pub fn each_bad_turn_token_of_the_launcher_is_in_the_log_test() -> Nil {
+  use context, name <- personal
+  let turn = support.claimed(context, support.fresh("session"))
+  let forged = support.Turn(..turn, token: "forged")
+  let expired =
+    Context(
+      ..context,
+      clock: identity.clock(fn() { context.clock.now() + 1000 }),
+    )
+  let start = action_log_support.mark(context.database)
+  assert support.call(context, turn, forged.token, "renew", "k", []).0 == 401
+  let request = proof(forged, name, "command", operation())
+  assert post(context, launcher, "admit", request).0 == 401
+  let request = proof(turn, name, "command", operation())
+  assert post(expired, launcher, "admit", request).0 == 401
+  let entries =
+    action_log_support.after(context.database, start)
+    |> action_log_support.targeting("engine/turn")
+  assert action_log_support.who(entries)
+    == list.repeat(#("token.refused", audit.Anonymous, None, audit.Denied), 3)
+}
+
 pub fn late_stop_carries_no_authority_across_personal_sessions_test() -> Nil {
   use context, name <- personal
   let session = support.fresh("old")

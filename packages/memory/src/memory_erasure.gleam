@@ -15,6 +15,8 @@ pub type Which {
   OfTurns(turn_ids: List(String))
   /// Every record of this person, those in teams too.
   OfAuthor(person: String)
+  /// These records, as a newer rights file names them at a restore.
+  Named(record_ids: List(String))
   /// What nobody has changed for this many days, at most `limit` at once.
   Unchanged(days: Int, limit: Int)
 }
@@ -50,6 +52,16 @@ pub fn changes(
   }
 }
 
+/// The ids of the deleted records that are not there again.
+pub fn deleted(
+  database: pog.Connection,
+) -> Result(List(String), storage.Failure) {
+  use found <- result.map(
+    sql.deleted_ids(database) |> result.map_error(storage.failure),
+  )
+  list.map(found.rows, fn(row) { row.record_id })
+}
+
 /// Returns the ids so that dependent evidence goes in the same transaction.
 pub fn erase(
   transaction: pog.Connection,
@@ -69,6 +81,7 @@ fn chosen(
   which: Which,
 ) -> Result(List(String), pog.QueryError) {
   case which {
+    Named(record_ids) -> Ok(record_ids)
     OfTurns(turn_ids) ->
       sql.records_of_turns(transaction, turn_ids)
       |> result.map(fn(found) {

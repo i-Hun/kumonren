@@ -83,7 +83,7 @@ pub fn converse(
         | conversation_api.InPlace, []
         | conversation_api.Opening, []
         ->
-          api_caller.key_denied(context, "api", "not_for_keys")
+          api_caller.not_for_keys(context)
           |> api_caller.answer
       }
     }

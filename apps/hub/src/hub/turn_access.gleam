@@ -35,18 +35,30 @@ pub fn require_turn(
   next: fn(identity.Grant) -> Response,
 ) -> Response {
   let token = reply.bearer(request) |> option.unwrap("")
-  require_proof(context, token, turn_id, next)
+  let refused = fn() { stranger_refused(context) }
+  use grant <- proven(context, token, turn_id, refused)
+  unshared(context, grant, next)
 }
 
-/// Like `require_turn`, for a token that did not come in the header. The turn of
-/// a shared thread is refused: a route that serves it says so.
+/// Like `require_turn`, for a token in the body. Only for a caller that has
+/// already proved a working token of its own, so every refusal is recorded.
 pub fn require_proof(
   context: Context,
   token: String,
   turn_id: String,
   next: fn(identity.Grant) -> Response,
 ) -> Response {
-  use grant <- proven(context, token, turn_id)
+  let refused = fn() { caller_refused(context) }
+  use grant <- proven(context, token, turn_id, refused)
+  unshared(context, grant, next)
+}
+
+/// The turn of a shared thread is refused: a route that serves it says so.
+fn unshared(
+  context: Context,
+  grant: identity.Grant,
+  next: fn(identity.Grant) -> Response,
+) -> Response {
   case grant.agent == shared_grant.agent {
     True -> {
       tool_refused(context, grant)
@@ -65,7 +77,8 @@ pub fn require_turn_or_shared(
   next: fn(identity.Grant) -> Response,
 ) -> Response {
   let token = reply.bearer(request) |> option.unwrap("")
-  proven(context, token, turn_id, next)
+  let refused = fn() { stranger_refused(context) }
+  proven(context, token, turn_id, refused, next)
 }
 
 /// `require_running` on the same allowlist.
@@ -84,12 +97,9 @@ fn proven(
   context: Context,
   token: String,
   turn_id: String,
+  forged_or_expired: fn() -> Nil,
   next: fn(identity.Grant) -> Response,
 ) -> Response {
-  let refuse = fn(code, status) {
-    record.refused(context, "token.refused", "engine/turn")
-    reply.problem(code, status)
-  }
   case
     identity.verify_turn_token(
       context.turn_key,
@@ -99,10 +109,33 @@ fn proven(
     )
   {
     Ok(grant) -> next(grant)
-    Error(identity.OtherTurn) -> refuse("other_turn", 403)
-    Error(identity.Forged) | Error(identity.Expired) ->
-      refuse("unauthorized", 401)
+    // A good token, so no stranger: each time counts.
+    Error(identity.OtherTurn) -> {
+      caller_refused(context)
+      reply.problem("other_turn", 403)
+    }
+    Error(identity.Forged) | Error(identity.Expired) -> {
+      forged_or_expired()
+      reply.problem("unauthorized", 401)
+    }
   }
+}
+
+/// Anybody can send such a token, see `record.refused`.
+fn stranger_refused(context: Context) -> Nil {
+  record.refused(context, "token.refused", "engine/turn")
+}
+
+fn caller_refused(context: Context) -> Nil {
+  let entry =
+    record.action(
+      audit.Anonymous,
+      option.None,
+      "token.refused",
+      "engine/turn",
+      audit.Denied,
+    )
+  record.keep(context, entry)
 }
 
 /// Which turn and claim a token was given for, also after its time. It proves no
