@@ -63,6 +63,29 @@ pub fn an_inherited_key_leaves_its_address_to_the_environment_test() -> Nil {
   assert effective("KUMONREN_MODEL_KEY") == Some("second")
 }
 
+/// The environment may change before anything is saved again.
+pub fn a_saved_address_without_a_key_does_not_get_the_new_key_test() -> Nil {
+  let effective =
+    environment.effective(
+      dict.from_list([#("KUMONREN_MODEL_URL", address)]),
+      inherited("https://two.example/v1", "second"),
+    )
+  assert effective("KUMONREN_MODEL_URL") == Some("https://two.example/v1")
+  assert effective("KUMONREN_MODEL_KEY") == Some("second")
+}
+
+pub fn a_saved_pair_of_address_and_key_stands_over_the_environment_test() -> Nil {
+  let stored =
+    dict.from_list([
+      #("KUMONREN_MODEL_URL", address),
+      #("KUMONREN_MODEL_KEY", "typed"),
+    ])
+  let effective =
+    environment.effective(stored, inherited("https://two.example/v1", "second"))
+  assert effective("KUMONREN_MODEL_URL") == Some(address)
+  assert effective("KUMONREN_MODEL_KEY") == Some("typed")
+}
+
 pub fn an_inherited_key_never_goes_to_a_saved_address_test() -> Nil {
   let saved = process.new_subject()
   let other = "https://saved.example/v1"

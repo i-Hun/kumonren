@@ -101,8 +101,11 @@ pub fn setup_operation(of: Operation) -> Nil {
     }
     Put, "/api/v1/setup/model" -> {
       let request = calls.raw(signed, model)
+      let changed =
+        Setup(..setup, store_checked: fn(_, _, _) { Error(flow.StoreChanged) })
       [
         calls.expect(context, of, 202, request),
+        run(changed, 409, request) |> expect_error("setup_changed"),
         run(no_answer, 422, request)
           |> expect_error("check_failed")
           |> expect_probe_failure,

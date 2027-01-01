@@ -80,7 +80,11 @@ pub fn personal_trace_precedence_does_not_accept_other_invalid_settings_test() -
     environment.over(dict.from_list(generic), setup_support.settings())
   let mark = fn() { panic as "an invalid revision must not be applied" }
   let invalid =
-    dict.from_list([#("KUMONREN_MODEL_URL", "not a URL"), ..langfuse])
+    dict.from_list([
+      #("KUMONREN_MODEL_URL", "not a URL"),
+      #("KUMONREN_MODEL_KEY", "typed"),
+      ..langfuse
+    ])
   let assert Ok(fallback) = environment.use_stored(generic_env, invalid, mark)
   let assert Ok(raw) = config.read(generic_env)
   assert fallback.model == raw.model
