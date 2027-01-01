@@ -50,6 +50,7 @@ import objects
 import people
 import people_background as away
 import pog
+import read_log
 import rights
 import sessions
 import storage
@@ -76,8 +77,7 @@ pub type AcceptWithChoice =
     Result(sessions.Receipt, sessions.Refusal)
 
 pub type Sandbox {
-  /// `name_of` gives the name of the sandbox of a person, `key` the key that
-  /// opens the sandbox of this name and no other.
+  /// A person's sandbox name and a key that opens only that sandbox.
   Sandbox(
     url: String,
     name_of: fn(String) -> String,
@@ -120,8 +120,7 @@ pub type Conversations {
       Result(String, rights.Refusal),
     /// Person, team and name.
     find_team: fn(String, String, String) -> Result(String, rights.Refusal),
-    /// The owner of a session, its team and what the owner may use now. A
-    /// session without an owner belongs to the local user.
+    /// Current owner, team and permissions; unowned sessions are local.
     right: fn(String) -> Result(rights.SessionRight, rights.Refusal),
     /// Person and scope: may they work there now.
     may_use: fn(String, String) -> Result(Nil, rights.Refusal),
@@ -140,8 +139,7 @@ pub type Context {
   Context(
     access_token: String,
     people: people.Store,
-    /// The provider of the environment, which knows the others, or none for one
-    /// local user.
+    /// Company sign-in provider, absent for the single local user.
     company: Option(people.Provider),
     /// Whom the provider of the environment lets in without an approval.
     door: people.Door,
@@ -152,8 +150,8 @@ pub type Context {
     conversations: Conversations,
     /// Adds an entry to the action log that describes no change of its own.
     record: fn(audit.Action) -> Result(Nil, storage.Failure),
-    /// May work go on for a person who is not here? Ask, like `may_start`,
-    /// outside a transaction: the provider may be asked.
+    refused_before: fn(String, String, String) -> Result(Bool, storage.Failure),
+    /// May absent people continue? Like `may_start`, ask outside a transaction.
     is_active: fn(String) -> Result(Bool, people.Refusal),
     /// May new work start for a person who is not here.
     may_start: fn(String) -> Result(people.Start, people.Refusal),
@@ -174,7 +172,6 @@ pub type Context {
     /// The process that wakes the open event streams.
     watcher: process.Name(watcher.Message),
     signals: process.Name(turn_signals.Message),
-    /// The boards of tasks.
     tasks: tasks.Store,
     /// The same boards for changes that go into the action log, as whose.
     board_store: fn(audit.Actor) -> tasks.Store,
@@ -279,6 +276,9 @@ pub fn build(
     callback_path: company.callback_path(config.company),
     conversations: conversations(database),
     record: audit.record_action(database, _),
+    refused_before: fn(name, target, instance) {
+      read_log.refused(database, name, target, [#("hub", instance)])
+    },
     is_active: key_owner.or_service(away.may_go_on(store, oidc, _), True),
     may_start: key_owner.or_service(
       away.may_start(store, oidc, _),
