@@ -8,6 +8,7 @@ import gleam/dict
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import hub/card_model
 import hub/context.{type Context}
 import hub/skills.{type Address}
 import hub/team_board/shared.{type Board, type Problem}
@@ -30,6 +31,7 @@ pub fn keep(
     Error(written_agent.Unknown) -> Error(shared.Refused(tasks.TryAgain))
     Error(written_agent.NotThere) -> {
       let board_id = shared.id(board)
+      let #(note, notice) = card_model.agent_gone()
       use _ <- result.try(
         case board.owner {
           None -> tasks.release(board.store, board_id, task_id, revision)
@@ -40,8 +42,8 @@ pub fn keep(
               task_id,
               revision,
               tasks.NoAccess,
-              "The agent that this part was given to is not available.",
-              Some(tasks.HubNotice("agent_gone")),
+              note,
+              notice,
             )
         }
         |> shared.refusable,

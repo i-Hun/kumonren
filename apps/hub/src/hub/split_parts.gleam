@@ -183,11 +183,9 @@ fn outcome(split: Split, found: Found) -> String {
         False -> "failed " <> code
       }
     Some(sessions.Stopped) -> "stopped"
-    Some(sessions.Stopping) | None ->
-      case split.expired {
-        True -> late
-        False -> "stopped"
-      }
+    Some(sessions.Stopping) | None if split.expired -> late
+    Some(sessions.Stopping) -> "stopped"
+    None -> "stopped without a result"
     Some(sessions.Running) | Some(sessions.Waiting) -> late
   }
 }
@@ -287,9 +285,11 @@ fn recover(
           item.turn == None && item.part.instructions != ""
         })
       use <- bool.guard(pending == [], Ok(seen))
-      // A withdrawn specialist blocks every unsent opening, not collection.
+      // The lead of a foreground call hears at once of a specialist that was
+      // withdrawn, and nothing else starts. What runs is still collected.
       use <- bool.lazy_guard(
-        list.try_each(pending, fn(item) {
+        !split.background
+          && list.try_each(pending, fn(item) {
           split_rights.resume(context, split, item.part)
         })
           != Ok(Nil),
@@ -298,7 +298,7 @@ fn recover(
       let count = list.length(seen)
       let attempted =
         list.filter_map(pending, fn(item) {
-          split_start.begin(context, split, item.part, count)
+          split_start.recover(context, split, item.part, count)
           |> result.replace(item.part)
           |> result.map_error(fn(detail) {
             wisp.log_warning("split: " <> string.inspect(detail))

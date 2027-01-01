@@ -49,6 +49,13 @@ pub fn split_over() -> #(String, Option(tasks.SystemNotice)) {
   )
 }
 
+pub fn agent_gone() -> #(String, Option(tasks.SystemNotice)) {
+  #(
+    "The agent that this part was given to is not available.",
+    Some(tasks.HubNotice("agent_gone")),
+  )
+}
+
 /// Blocks the attempt of a failed turn. A failure of the model is a notice, and
 /// so is one after the turn `acted`: whoever starts it again has to look first.
 pub fn block_failed(
