@@ -812,22 +812,32 @@ returning id;
   |> pog.execute(db)
 }
 
-/// Runs the `stop_asking` query
-/// defined in `./src/people/store/sql/stop_asking.sql`.
+/// An empty $2 leaves the refresh token as it is. Nothing when a newer token came
+/// while the provider was asked with $3: then the turn is not this request's.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub fn stop_asking(
   db: pog.Connection,
-  arg_1: String,
+  id: String,
+  arg_2: BitArray,
+  arg_3: BitArray,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
-  "update people.browser_session set asking_since = null where id = $1;
+  "-- An empty $2 leaves the refresh token as it is. Nothing when a newer token came
+-- while the provider was asked with $3: then the turn is not this request's.
+update people.browser_session
+set
+  asking_since = null,
+  refresh_token = coalesce(nullif($2::bytea, ''::bytea), refresh_token)
+where id = $1 and refresh_token = $3;
 "
   |> pog.query
-  |> pog.parameter(pog.text(arg_1))
+  |> pog.parameter(pog.text(id))
+  |> pog.parameter(pog.bytea(arg_2))
+  |> pog.parameter(pog.bytea(arg_3))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

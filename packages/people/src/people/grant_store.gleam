@@ -99,11 +99,13 @@ fn why_refused(
   }
 }
 
-/// Keep a fresh word for a person who is still admitted and whose turn holds.
+/// Keep a fresh word for a person who is still admitted, if the grant is still the
+/// one that was `asked` about.
 pub fn renew(
   scope: database.Scope,
   person_id: String,
-  sealed: BitArray,
+  asked: BitArray,
+  renewed: BitArray,
 ) -> Result(Nil, StoreError) {
   use transaction <- database.together(scope)
   use locked <- result.try(
@@ -112,7 +114,8 @@ pub fn renew(
   case locked.rows {
     [person, ..] if !person.closed -> {
       use renewed <- result.try(
-        sql.renew_grant(transaction, person_id, sealed) |> database.found,
+        sql.renew_grant(transaction, person_id, renewed, asked)
+        |> database.found,
       )
       case renewed {
         True -> sql.vouch(transaction, person_id) |> database.done
@@ -121,6 +124,23 @@ pub fn renew(
     }
     _ -> Ok(Nil)
   }
+}
+
+/// The new token without the word of the provider: the next question may come at
+/// once.
+pub fn keep_token(
+  scope: database.Scope,
+  person_id: String,
+  asked: BitArray,
+  renewed: BitArray,
+) -> Result(Nil, StoreError) {
+  storage.write(database.connection(scope), sql.renew_grant(
+    _,
+    person_id,
+    renewed,
+    asked,
+  ))
+  |> database.done
 }
 
 /// A refusal takes away the current grant and word, not a replacement grant.

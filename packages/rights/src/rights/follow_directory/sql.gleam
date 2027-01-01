@@ -40,6 +40,7 @@ on conflict (scope) do nothing;
 ///
 pub type RolesOfRow {
   RolesOfRow(
+    person: String,
     scope: String,
     role: Option(String),
     changed_by: String,
@@ -47,31 +48,32 @@ pub type RolesOfRow {
   )
 }
 
-/// The last change of the role of one person in every scope, and who made it.
+/// The last change of the role of these people in every scope, and who made it.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub fn roles_of(
   db: pog.Connection,
-  person: String,
+  arg_1: List(String),
 ) -> Result(pog.Returned(RolesOfRow), pog.QueryError) {
   let decoder = {
-    use scope <- decode.field(0, decode.string)
-    use role <- decode.field(1, decode.optional(decode.string))
-    use changed_by <- decode.field(2, decode.string)
-    use change <- decode.field(3, decode.int)
-    decode.success(RolesOfRow(scope:, role:, changed_by:, change:))
+    use person <- decode.field(0, decode.string)
+    use scope <- decode.field(1, decode.string)
+    use role <- decode.field(2, decode.optional(decode.string))
+    use changed_by <- decode.field(3, decode.string)
+    use change <- decode.field(4, decode.int)
+    decode.success(RolesOfRow(person:, scope:, role:, changed_by:, change:))
   }
 
-  "-- The last change of the role of one person in every scope, and who made it.
-select distinct on (scope) scope, role, changed_by, change
+  "-- The last change of the role of these people in every scope, and who made it.
+select distinct on (person, scope) person, scope, role, changed_by, change
 from rights.role_change
-where person = $1
-order by scope, change desc;
+where person = any($1::text[])
+order by person, scope, change desc;
 "
   |> pog.query
-  |> pog.parameter(pog.text(person))
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
