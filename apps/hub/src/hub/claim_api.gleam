@@ -1,6 +1,7 @@
 //// Claim a turn with its answering agent and scoped engine token.
 //// Build the grant outside any transaction, then recheck admission and Stop.
 
+import gleam/bool
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -18,6 +19,7 @@ import hub/own_instructions
 import hub/personal_tools
 import hub/reply
 import hub/send
+import hub/shared_grant
 import hub/shared_thread
 import hub/split_claim
 import hub/split_guard
@@ -359,11 +361,20 @@ fn offered(
 }
 
 /// Keeps the turn with its engine for another lease. A turn may outlast its
-/// token, so the answer brings a new one with the same rights.
+/// token, so an engine also gets a new one with the same rights. A shared
+/// thread gets one only while its channel is still shared.
 pub fn renew(request: Request, context: Context, turn_id: String) -> Response {
   use grant <- turn_access.require_turn_or_shared(request, context, turn_id)
   use _ <- turn_access.require_key(request)
   use _ <- turn_access.require_claim(context, grant)
+  let running = #("state", json.string("running"))
+  let may_renew =
+    reply.has_engine_proof(request, context.engine_token)
+    && {
+      grant.agent != shared_grant.agent
+      || shared_thread.may_hear(context, grant.session_id) == Ok(True)
+    }
+  use <- bool.guard(!may_renew, reply.ok([running], 200))
   case
     identity.issue_turn_token(
       context.turn_key,
@@ -373,10 +384,6 @@ pub fn renew(request: Request, context: Context, turn_id: String) -> Response {
     )
   {
     Error(refusal) -> reply.defect("turn token: " <> string.inspect(refusal))
-    Ok(token) ->
-      reply.ok(
-        [#("state", json.string("running")), #("token", json.string(token))],
-        200,
-      )
+    Ok(token) -> reply.ok([running, #("token", json.string(token))], 200)
   }
 }

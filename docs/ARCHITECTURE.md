@@ -41,7 +41,7 @@ Run `gleam export erlang-shipment` in `apps/engine`, then `python3 test/scenario
 | From | To | Rule |
 |---|---|---|
 | Person | Hub | [Signed in](#sign-in); every request is checked again on the server |
-| Engine | Hub | A short-lived token for one turn; the hub checks each action |
+| Engine | Hub | A short-lived turn token, renewal needs engine token; hub checks actions |
 | Model | Tools | A proposal, never a permission |
 | Engine | Launcher | A sandbox key and the signed turn token, never the administrator token |
 | Launcher | Hub | `LAUNCHER_TOKEN` to admit and finish sandbox operations |

@@ -1,6 +1,7 @@
 //// The token that the hub gave with a turn lives for minutes, and a turn for
 //// longer. Each renewal of the claim brings a new one; every later request, to
-//// the hub and to the launcher, carries the newest.
+//// the hub and to the launcher, carries the newest. The hub gives one only to a
+//// renewal that also carries the engine token.
 
 import engine/http_reply.{type Reply}
 import engine/hub_client.{type Call, type Send, Call}
@@ -17,6 +18,16 @@ type Message {
 }
 
 const answer_ms = 5000
+
+/// The extra headers of a call. Only a renewal carries the engine token.
+pub fn proof(engine_token: String) -> fn(Call) -> List(#(String, String)) {
+  fn(call: Call) {
+    case string.ends_with(call.path, "/renew") {
+      True -> [#("x-kumonren-engine-token", engine_token)]
+      False -> []
+    }
+  }
+}
 
 /// Runs `work` with a way to the hub that puts the newest token in place of
 /// the first one, and with that token for whoever sends it another way. The
@@ -64,8 +75,8 @@ fn keep(inbox: Subject(Message), token: String) -> Nil {
   }
 }
 
-/// The token that the answer to a renewal brings. A hub of an older release
-/// sends none.
+/// The token that the answer to a renewal brings. An older hub sends none, and
+/// so does a hub that refuses a new one.
 fn renewed(call: Call, reply: Reply) -> Option(String) {
   case string.ends_with(call.path, "/renew"), reply {
     True, Ok(#(200, body)) ->

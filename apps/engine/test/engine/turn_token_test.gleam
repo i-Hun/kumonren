@@ -3,11 +3,13 @@
 
 import agent_loop
 import engine/fake_sandbox
-import engine/hub_client.{type Call}
+import engine/hub_client.{type Call, Call}
 import engine/launcher
 import engine/personal_script
 import engine/turn
+import engine/turn_token
 import gleam/erlang/process
+import gleam/list
 
 pub fn requests_after_a_renewal_carry_its_token_test() -> Nil {
   let seen = process.new_subject()
@@ -51,4 +53,20 @@ pub fn requests_after_a_renewal_carry_its_token_test() -> Nil {
     == turn.Answered
   let assert Ok(#("model-1", _)) = process.receive(tokens, 0)
   assert process.receive(tokens, 0) == Ok(#("model-2", "renewed-token"))
+}
+
+pub fn only_a_renewal_carries_the_engine_token_test() -> Nil {
+  let proof = turn_token.proof("engine-secret")
+  let headers = fn(path) { proof(Call(path, "turn", "key", "{}", 1000)) }
+  assert headers("/internal/v1/turns/t1/renew")
+    == [#("x-kumonren-engine-token", "engine-secret")]
+  assert list.all(
+    [
+      "/internal/v1/turns/claim",
+      "/internal/v1/turns/t1/history",
+      "/internal/v1/turns/t1/finish",
+      "/internal/v1/turns/t1/renewal",
+    ],
+    fn(path) { headers(path) == [] },
+  )
 }
