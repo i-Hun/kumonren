@@ -3,19 +3,19 @@
 
 import delegation
 import gleam/bool
+import gleam/dict
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/set
-import gleam/string
-
 import hub/agent_powers
 import hub/claimed_meter
 import hub/context.{type Context, Context}
 import hub/executor_turn
 import hub/reply
 import hub/stored_model
+import session_activity
 import sessions
 import storage
 import wisp.{type Response}
@@ -51,24 +51,6 @@ pub fn current_turn(
   part: delegation.Part,
 ) -> Result(Option(sessions.Turn), Unread) {
   executor_turn.read(context.database, part) |> result.map_error(unread)
-}
-
-fn entries(
-  context: Context,
-  session_id: String,
-) -> Result(List(sessions.Entry), Unread) {
-  case sessions.read_session(context.turns, session_id:) {
-    Ok(entries) -> Ok(entries)
-    Error(refusal) ->
-      case refusal == sessions.UnknownSession {
-        True -> Ok([])
-        False -> {
-          let what = string.inspect(refusal)
-          wisp.log_warning("split: a session not read: " <> what)
-          Error(Unread)
-        }
-      }
-  }
 }
 
 /// The split of which this turn is a part.
@@ -134,19 +116,15 @@ pub fn lead_model(
   }
 }
 
-/// The turn that split the work, with its state.
-pub fn lead_turn(
+/// What the turn that split the work is now, none once it was erased.
+pub fn lead_phase(
   context: Context,
   split: delegation.Split,
-) -> Result(Option(sessions.Turn), Unread) {
-  use entries <- result.map(entries(context, split.lead_session_id))
-  list.find_map(entries, fn(entry) {
-    case entry.turn {
-      Some(turn) if turn.turn_id == split.lead_turn_id -> Ok(turn)
-      Some(_) | None -> Error(Nil)
-    }
-  })
-  |> option.from_result
+) -> Result(Option(session_activity.Phase), Unread) {
+  let turn = split.lead_turn_id
+  session_activity.phases(context.database, [turn])
+  |> result.map(fn(found) { dict.get(found, turn) |> option.from_result })
+  |> result.map_error(unread)
 }
 
 /// A part works only while the turn that split the work is live, the split is
@@ -158,18 +136,9 @@ pub fn may_work(
   case split.closed || split.expired {
     True -> Ok(False)
     False -> {
-      use lead <- result.map(lead_turn(context, split))
-      case lead {
-        Some(turn) ->
-          case turn.state {
-            sessions.Running | sessions.Waiting -> True
-            sessions.Stopping
-            | sessions.Stopped
-            | sessions.Done(..)
-            | sessions.Failed(..) -> False
-          }
-        None -> False
-      }
+      use lead <- result.map(lead_phase(context, split))
+      lead == Some(session_activity.Running)
+      || lead == Some(session_activity.Waiting)
     }
   }
 }

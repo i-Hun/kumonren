@@ -14,21 +14,21 @@ pub fn only_the_owner_can_choose_or_revoke_a_machine_test() -> Nil {
   let session = support.fresh("chat")
   let _ = support.message(messages, session, "hello")
   let assert Ok(#(id, secret)) = machines.register(db, owner, "")
-  assert machines.list(db, owner) == Ok([machines.Registered(id, "")])
+  assert machines.list(db, owner) == Ok([machines.Registered(id, "", None)])
   assert machines.list(db, "other") == Ok([])
   assert machines.claim(db, id) == Error(machines.Denied)
   assert machines.select(db, "other", session, id) == Error(machines.Denied)
   assert machines.revoke(db, "other", id) == Error(machines.Denied)
-  assert machines.selected(db, owner, session) == Ok(False)
+  assert machines.chosen(db, owner, session) == Ok(None)
   assert machines.select(db, owner, session, id) == Ok(Nil)
-  assert machines.selected(db, owner, session) == Ok(True)
-  assert machines.selected(db, "other", session) == Ok(False)
+  assert machines.chosen(db, owner, session) == Ok(Some(id))
+  assert machines.chosen(db, "other", session) == Ok(None)
   assert machines.select(db, owner, session, "") == Ok(Nil)
-  assert machines.selected(db, owner, session) == Ok(False)
+  assert machines.chosen(db, owner, session) == Ok(None)
   assert machines.select(db, owner, session, id) == Ok(Nil)
   assert machines.revoke(db, owner, id) == Ok(Nil)
   assert machines.claim(db, secret) == Error(machines.Denied)
-  assert machines.selected(db, owner, session) == Ok(False)
+  assert machines.chosen(db, owner, session) == Ok(None)
 }
 
 pub fn a_call_is_bound_once_even_across_selection_changes_and_connection_loss_test() -> Nil {
@@ -134,4 +134,43 @@ pub fn a_revoke_that_holds_the_registration_beats_a_concurrent_claim_test() -> N
     Ok(Nil)
   }
   assert process.receive(inbox, 1000) == Ok(Error(machines.Denied))
+}
+
+/// Connectors ask all the time, mostly for nothing.
+pub fn a_claim_without_work_waits_for_no_lock_test() -> Nil {
+  use _, _, db <- support.with_turns
+  let assert Ok(#(id, secret)) = machines.register(db, "person", "")
+  assert machines.claim(db, secret) == Ok(None)
+  let inbox = process.new_subject()
+  let assert Error(storage.Unavailable) = {
+    use tx <- storage.transaction(db, fn(e) { e })
+    let assert Ok(Nil) = machines.revoke(tx, "person", id)
+    process.spawn(fn() { process.send(inbox, machines.claim(db, secret)) })
+    assert process.receive(inbox, 1000) == Ok(Ok(None))
+    Error(storage.Unavailable)
+  }
+  assert machines.revoke(db, "person", id) == Ok(Nil)
+}
+
+pub fn a_machine_was_seen_when_it_asked_last_to_the_minute_test() -> Nil {
+  use _, _, db <- support.with_turns
+  let owner = support.fresh("owner")
+  let assert Ok(#(id, secret)) = machines.register(db, owner, "Laptop")
+  let seen = fn() {
+    let assert Ok([machines.Registered(seen_at:, ..)]) =
+      machines.list(db, owner)
+    seen_at
+  }
+  assert seen() == None
+  assert machines.claim(db, secret) == Ok(None)
+  let first = seen()
+  assert first != None
+  // No write for each of the many requests.
+  assert machines.claim(db, secret) == Ok(None)
+  assert seen() == first
+  let assert Ok(_) = forced.age_machine(db, id)
+  let aged = seen()
+  assert machines.claim(db, secret) == Ok(None)
+  assert seen() != aged
+  assert machines.revoke(db, owner, id) == Ok(Nil)
 }

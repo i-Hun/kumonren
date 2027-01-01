@@ -9,6 +9,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/executor_turn
+import hub/split_guard
 import hub/task_json
 import hub/team_board/delegation_run
 import hub/team_board/shared.{type Board, type Problem}
@@ -30,7 +31,15 @@ pub fn of(
       use lead <- result.try(lead(board, latest, task_id, person))
       use parts <- result.map(
         list.try_map(groups, fn(group) {
-          list.try_map(group.parts, part(board, group, _, task_id, person))
+          let payer = payer(board, group)
+          list.try_map(group.parts, part(
+            board,
+            group,
+            payer,
+            _,
+            task_id,
+            person,
+          ))
         }),
       )
       json.object([
@@ -127,7 +136,15 @@ fn lead(
         None -> Ok(json.null())
         // A lead keeps its drafts private, so none of its text is here.
         Some(name) ->
-          delegation_run.of(board, session, name, turn, [], "", False)
+          delegation_run.of(
+            board,
+            session,
+            name,
+            turn,
+            [payer(board, group)],
+            "",
+            False,
+          )
       }
     }
   })
@@ -147,6 +164,7 @@ fn lead(
 fn part(
   board: Board,
   group: Split,
+  payer: String,
   part: Part,
   shown: String,
   person: String,
@@ -163,13 +181,12 @@ fn part(
       )
       use turn <- result.try(kept_turn(board, id))
       let name = shared.conversation_name(1, part.task_id)
-      let lead = [group.lead_turn_id]
       delegation_run.of(
         board,
         part.session_id,
         name,
         turn,
-        lead,
+        [payer],
         part.instructions,
         True,
       )
@@ -186,6 +203,13 @@ fn part(
     part.task_id == shown,
     run,
   )
+}
+
+/// The turn that the requests of every level below it are billed to. Erased
+/// conversations leave no way up to it: then it is the lead that is known.
+fn payer(board: Board, group: Split) -> String {
+  split_guard.billed(board.context, group.lead_session_id, group.lead_turn_id)
+  |> result.unwrap(group.lead_turn_id)
 }
 
 /// An erased turn leaves the row of its attempt: then there is none to show.

@@ -56,7 +56,7 @@ pub fn disable_ends_pending_delivery_and_outstanding_completion_test() -> Nil {
   assert machines.poll(db, pending) == Error(machines.Denied)
   assert machines.poll(db, delivered) == Error(machines.Denied)
   let assert Ok(_) = operator.run(db, operator.Enable(owner))
-  assert machines.selected(db, owner, session) == Ok(False)
+  assert machines.chosen(db, owner, session) == Ok(None)
   assert machines.list(db, owner) == Ok([])
   assert machines.claim(db, other) == Ok(None)
 }

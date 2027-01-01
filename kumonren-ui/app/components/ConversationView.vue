@@ -376,6 +376,11 @@ watch(
             :name="address.name"
             :turn="chat.liveTurn?.state"
           />
+          <MachinePick
+            v-if="address.team === null && chat.conversation?.messages.length"
+            :key="address.name"
+            :name="address.name"
+          />
         </MessageBox>
       </div>
     </footer>

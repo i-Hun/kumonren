@@ -20,29 +20,34 @@ import storage
 
 const limit = 50
 
+/// Many sandboxes may ask for the same host, so more of these are read.
+const refusals_limit = 1000
+
+const refusal = "sandbox.network"
+
 /// Read only the named actions. A busy unrelated log must not displace the
-/// last refusal. Each page is bounded before it leaves the database.
+/// last refusal. Each page is bounded before it leaves the database. A refused
+/// host is shown once, the last time.
 pub fn read(context: Context, person: Person) -> Result(Json, storage.Failure) {
-  let names = [
-    "sandbox.network",
-    "sandbox.admit",
-    "sandbox.withdraw",
-    "sandbox.finish",
-  ]
-  use pages <- result.try(
-    list.try_map(names, fn(name) {
-      let filter = audit.Filter(None, Some(name), None, None, None)
-      use #(entries, _) <- result.map(audit.latest_actions(
-        context.database,
-        filter,
-        below: None,
-        limit: limit,
-      ))
-      list.filter(entries, fn(entry) { entry.action.actor == audit.Engine })
-    }),
+  let newest = fn(name, most) {
+    let filter = audit.Filter(None, Some(name), None, None, None)
+    use #(entries, _) <- result.map(audit.latest_actions(
+      context.database,
+      filter,
+      below: None,
+      limit: most,
+    ))
+    list.filter(entries, fn(entry) { entry.action.actor == audit.Engine })
+  }
+  use refused <- result.try(newest(refusal, refusals_limit))
+  use others <- result.try(
+    list.try_map(
+      ["sandbox.admit", "sandbox.withdraw", "sandbox.finish"],
+      newest(_, limit),
+    ),
   )
   let events =
-    pages
+    [last_of_each_host(refused), ..others]
     |> list.flatten
     |> list.sort(fn(a, b) { int.compare(b.id, a.id) })
     |> list.take(limit)
@@ -72,11 +77,21 @@ pub fn read(context: Context, person: Person) -> Result(Json, storage.Failure) {
   ])
 }
 
+/// Takes the newest first.
+fn last_of_each_host(
+  entries: List(audit.RecordedAction),
+) -> List(audit.RecordedAction) {
+  list.reverse(entries)
+  |> list.map(fn(entry) { #(dict.get(entry.action.facts, "host"), entry) })
+  |> dict.from_list
+  |> dict.values
+}
+
 /// Legacy host facts can be a digest, a proxy reason or an arbitrary code.
 fn destination(action: audit.Action) -> Option(String) {
   use <- bool.guard(
     action.actor != audit.Engine
-      || action.name != "sandbox.network"
+      || action.name != refusal
       || action.outcome != audit.Denied,
     None,
   )

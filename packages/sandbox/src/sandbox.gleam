@@ -180,12 +180,13 @@ pub type Idle {
 }
 
 /// Stops sandboxes idle for so many seconds: files stay, programs do not.
-/// Supervise the second value and use only the first, which counts the use.
+/// Supervise the second value and use only the first, which counts the use. The
+/// third ends these stops, and returns when one that had begun is over.
 pub fn stop_idle(
   driver: Driver,
   after_seconds after_seconds: Int,
   report report: fn(Idle) -> Nil,
-) -> #(Driver, ChildSpecification(Nil)) {
+) -> #(Driver, ChildSpecification(Nil), fn() -> Nil) {
   use outcome <- watch.stopping(driver, after_seconds:)
   idle(outcome) |> list.each(report)
 }

@@ -40,7 +40,7 @@ pub fn each_review_stop_of_the_hub_has_its_code_test() -> Nil {
       ),
     ],
     fn(pair) {
-      assert review_notice.of(pair.0) == Some(tasks.ReviewNotice(pair.1))
+      assert review_notice.of(pair.0) == Some(tasks.HubNotice(pair.1))
     },
   )
   assert review_notice.of("goal: the deadline has passed") == None

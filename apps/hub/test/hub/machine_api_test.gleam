@@ -13,6 +13,7 @@ import hub/router
 import hub/support
 import people
 import sessions
+import wisp
 import wisp/simulate
 
 pub fn machine_operations_refuse_unauthenticated_requests_test() -> Nil {
@@ -24,6 +25,7 @@ pub fn machine_operations_refuse_unauthenticated_requests_test() -> Nil {
     #(Post, "machines"),
     #(Get, "machines"),
     #(Delete, "machines/id"),
+    #(Get, "sessions/name/machine"),
     #(Put, "sessions/name/machine"),
     #(Post, "machine/claim"),
     #(Post, "machine/complete"),
@@ -53,7 +55,12 @@ pub fn only_the_person_who_registered_can_select_or_revoke_a_machine_test() -> N
   let credential = support.text_of(body, "credential")
   let listed = support.send(company, own(Get, "machines"))
   assert listed
-    == #(200, "{\"machines\":[{\"id\":\"" <> id <> "\",\"name\":\"\"}]}")
+    == #(
+      200,
+      "{\"machines\":[{\"id\":\""
+        <> id
+        <> "\",\"name\":\"\",\"seen_at\":null}]}",
+    )
   assert !string.contains(listed.1, credential)
   let as_local = fn(method, path) {
     simulate.request(method, "/api/v1/" <> path)
@@ -77,7 +84,13 @@ pub fn only_the_person_who_registered_can_select_or_revoke_a_machine_test() -> N
   }
   assert support.send(local, select(as_local, name)).0 == 404
   assert support.send(local, as_local(Delete, "machines/" <> id)).0 == 404
+  let chosen = fn(context, as_person) {
+    support.send(context, as_person(Get, "sessions/" <> name <> "/machine"))
+  }
+  assert chosen(company, own) == #(200, "{\"id\":\"\"}")
   assert support.send(company, select(own, name)).0 == 204
+  assert chosen(company, own) == #(200, "{\"id\":\"" <> id <> "\"}")
+  assert chosen(local, as_local) == #(200, "{\"id\":\"\"}")
 
   // Even a valid machine credential cannot act as the person.
   let impersonation =
@@ -113,11 +126,16 @@ pub fn team_program_and_written_agent_conversations_are_not_personal_test() -> N
   assert registered.0 == 201
   let id = support.text_of(registered.1, "id")
   let select = fn(name) {
-    let request =
-      simulate.request(Put, "/api/v1/sessions/" <> name <> "/machine")
+    let request = fn(method) {
+      simulate.request(method, "/api/v1/sessions/" <> name <> "/machine")
       |> simulate.header("authorization", "Bearer " <> support.access_token)
+    }
+    let refused =
+      request(Put)
       |> simulate.json_body(json.object([#("id", json.string(id))]))
-    support.send(context, request)
+      |> support.send(context, _)
+    assert support.send(context, request(Get)) == refused
+    refused
   }
   {
     use admin <- company_people.with_administrator(database)
@@ -151,4 +169,14 @@ pub fn team_program_and_written_agent_conversations_are_not_personal_test() -> N
     simulate.request(Delete, "/api/v1/machines/" <> id)
     |> simulate.header("authorization", "Bearer " <> support.access_token)
   assert support.send(context, revoke).0 == 204
+}
+
+/// Every connector asks each few seconds, and most answers are empty.
+pub fn only_an_empty_claim_stays_out_of_the_log_test() -> Nil {
+  let claim = simulate.request(Post, "/api/v1/machine/claim")
+  let complete = simulate.request(Post, "/api/v1/machine/complete")
+  assert !router.is_logged(claim, wisp.response(204))
+  assert router.is_logged(claim, wisp.response(200))
+  assert router.is_logged(claim, wisp.response(401))
+  assert router.is_logged(complete, wisp.response(204))
 }

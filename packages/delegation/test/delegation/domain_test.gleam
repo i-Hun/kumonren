@@ -23,7 +23,13 @@ pub fn a_split_needs_at_least_one_part_test() -> Nil {
   assert refused([], 30)
   assert delegation.check([one], 30) == Ok(Nil)
   assert delegation.check(two(), 30) == Ok(Nil)
-  assert delegation.check(list.repeat(one, 5), 30) == Ok(Nil)
+}
+
+pub fn a_split_has_at_most_fifty_parts_test() -> Nil {
+  let one = part("Only", "All of it.")
+  assert delegation.check(list.repeat(one, 50), 30) == Ok(Nil)
+  assert delegation.check(list.repeat(one, 51), 30)
+    == Error(delegation.Invalid("there must be at most 50 parts"))
 }
 
 pub fn a_part_needs_a_title_and_instructions_test() -> Nil {

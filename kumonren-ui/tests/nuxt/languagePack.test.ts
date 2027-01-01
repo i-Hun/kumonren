@@ -8,7 +8,7 @@ import SignIn from '~/components/SignIn.vue'
 import installLanguage from '~/plugins/language.client'
 import { useSessionStore } from '~/stores/session'
 import { interfaceLocale, t } from '~/utils/i18n'
-import { ended, hubStandIn, json, refused } from '../hubStandIn'
+import { ended, hubStandIn, json, noAnswer, refused } from '../hubStandIn'
 
 const french = {
   version: 1,
@@ -217,6 +217,66 @@ it('isolates the signed-out choice and drops it after the file is removed', asyn
   expect(select.get('option[value=fr]').text()).toBe('Français')
   expect(t('shell.language')).toBe('Interface language')
   page.unmount()
+})
+
+const broken = () =>
+  new Response(new ReadableStream({ start: (body) => body.error(new TypeError('network')) }))
+
+it.each([
+  ['the hub does not answer', noAnswer],
+  ['the hub is unavailable', refused('unavailable', 503)],
+  ['the answer breaks off', broken],
+])('keeps the choice for the next load when %s', async (_, reply) => {
+  const hub = hubStandIn({
+    [asset]: [json(french), reply, json(french)],
+    'GET /api/v1/me': [profile('one', 'en')],
+  })
+  vi.stubGlobal('fetch', hub.fetch)
+  await installLanguage(useNuxtApp())
+  const session = useSessionStore()
+  await session.load()
+  await session.chooseLanguage('fr')
+
+  await installLanguage(useNuxtApp())
+  expect(session.pack).toBeNull()
+  expect(interfaceLocale()).toBe('en')
+  await installLanguage(useNuxtApp())
+  expect(interfaceLocale()).toBe('fr')
+})
+
+it('lets a built-in language replace the choice while the pack cannot be read', async () => {
+  const hub = hubStandIn({
+    [asset]: [json(french), refused('unavailable', 503), json(french)],
+    'GET /api/v1/me': [profile('one', 'en')],
+    'PUT /api/v1/me/language': [ended],
+  })
+  vi.stubGlobal('fetch', hub.fetch)
+  await installLanguage(useNuxtApp())
+  const session = useSessionStore()
+  await session.load()
+  await session.chooseLanguage('fr')
+
+  await installLanguage(useNuxtApp())
+  await session.chooseLanguage('ru')
+  await installLanguage(useNuxtApp())
+  expect(interfaceLocale()).toBe('ru')
+})
+
+it.each([
+  ['not JSON', () => new Response('{')],
+  ['not UTF-8', () => new Response(new Uint8Array([0x22, 0xff, 0x22]))],
+])('drops the choice when the file becomes %s', async (_, reply) => {
+  const hub = hubStandIn({
+    [asset]: [json(french), reply],
+    'GET /api/v1/me': [profile('one', 'en')],
+  })
+  vi.stubGlobal('fetch', hub.fetch)
+  await installLanguage(useNuxtApp())
+  const session = useSessionStore()
+  await session.load()
+  await session.chooseLanguage('fr')
+  await installLanguage(useNuxtApp())
+  expect(packChoice('one')).toBeNull()
 })
 
 it.each([

@@ -101,7 +101,7 @@ pub fn a_written_agent_leaves_no_work_for_later_test() -> Nil {
 }
 
 /// The split gives a part to the written agent `scope/name`, whose turn is
-/// stopped. Gives the card as its owner finds it.
+/// stopped. Gives the card after its owner unblocked it.
 fn stopped_part(hub: Context, address: String) -> #(String, tasks.Task) {
   let person = people.local_user.id
   let lead = support.claimed(hub, support.fresh("chat"))
@@ -117,7 +117,10 @@ fn stopped_part(hub: Context, address: String) -> #(String, tasks.Task) {
   let assert Ok(_) = sessions.stop_turn(hub.turns, executor, part.id)
   let assert Ok(_) = sessions.confirm_stop(hub.turns, part.id, 1)
   settle.pass(hub)
-  let assert Ok(found) = tasks.get(hub.tasks, "person/" <> person, card)
+  let board = "person/" <> person
+  let assert Ok(_) =
+    tasks.unblock(hub.tasks, board_id: board, task_id: card, claim_no: 1)
+  let assert Ok(found) = tasks.get(hub.tasks, board, card)
   #(title, found)
 }
 
@@ -244,7 +247,7 @@ pub fn a_part_whose_agent_is_retired_is_not_run_by_another_test() -> Nil {
   assert run_again(hub, card) == Error(shared.Refused(tasks.NotAllowed))
   let assert Ok(after) =
     tasks.get(hub.tasks, "person/" <> people.local_user.id, card.task_id)
-  assert after.status == tasks.Ready
+  assert after.status == tasks.Blocked
 }
 
 pub fn a_key_taken_from_the_agent_of_a_person_is_gone_from_its_later_work_test() -> Nil {

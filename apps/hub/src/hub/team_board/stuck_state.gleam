@@ -49,8 +49,10 @@ pub fn of(
     tasks.Blocked, Some(block) -> {
       let kept = case block.code {
         // After a restore nothing tells what the card did since.
-        Some("run_stopped") | Some("agent_quarantined") | Some("restored") ->
-          True
+        Some("run_stopped")
+        | Some("part_stopped")
+        | Some("agent_quarantined")
+        | Some("restored") -> True
         Some(_) | None -> False
       }
       found(db, board, task, person_autonomy.Stuck, "", block.note, kept)
