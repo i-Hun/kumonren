@@ -10,11 +10,14 @@ cd "$(dirname "$0")"
 server() { docker compose exec -T hub /app/entrypoint.sh run server "$@"; }
 case "${1:-}" in
   exa)
+    record_web_search_choice kept
+    warn_about_exa
     server publish local company web /dev/stdin < web/exa.json
     server on local company web
     docker compose stop web-search searxng web-egress
     ;;
   on)
+    record_web_search_choice kept
     add_secrets
     # Again also when they run: they read their files only at the start.
     docker compose up --detach --wait --force-recreate web-search searxng web-egress
@@ -22,6 +25,7 @@ case "${1:-}" in
     server on local company web
     ;;
   off)
+    record_web_search_choice off
     server off local company web
     docker compose stop web-search searxng web-egress
     ;;

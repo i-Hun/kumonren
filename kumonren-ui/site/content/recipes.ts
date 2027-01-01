@@ -23,7 +23,7 @@ const recipes: (Omit<Recipe, 'commands'> & { file: string; heading: string; bloc
   },
   {
     title: 'Talk to a personal agent',
-    text: 'Needs the first recipe and a real model: the stand-in knows only the two reports. Changes the installation to a personal agent in the web interface.',
+    text: 'Needs the first recipe. Put a model of your own into deploy/compose/.env, then run this again: the installation becomes a personal agent in the web interface.',
     file: 'docs/guide/install.md',
     heading: 'On one computer',
     block: 1,
@@ -34,9 +34,9 @@ const recipes: (Omit<Recipe, 'commands'> & { file: string; heading: string; bloc
     title: 'Let agents search the web',
     text: 'Needs the personal agent of the second recipe. Adds a search engine that runs on your computer and a tool server for it. The search needs no key.',
     file: 'docs/guide/web-search.md',
-    heading: 'SearXNG, the default',
+    heading: 'SearXNG, your own',
     block: 0,
-    page: '/docs/guide/web-search/#searxng-the-default',
+    page: '/docs/guide/web-search/#searxng-your-own',
     model: true,
   },
 ]

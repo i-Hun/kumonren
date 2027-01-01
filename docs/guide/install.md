@@ -19,7 +19,13 @@ You need Docker 28 with Compose, on Linux 6.2 or newer.
 
 Open <http://127.0.0.1:4000/app/> and sign in with `KUMONREN_TOKEN` of `deploy/compose/.env`. The hub listens on this computer only.
 
-Without a model of your own this is a demo that compares two reports and has no memory. Put a [model](operator.md#models) into `deploy/compose/.env` and run `up.sh` again: it is then your personal agent. New installations [search the web through Exa](web-search.md), another company.
+The demo compares two reports without memory. Set a [model](operator.md#models) in `deploy/compose/.env` and restart:
+
+```sh
+./deploy/compose/up.sh
+```
+
+Fresh installs configure [web search through Exa](web-search.md) unless you opt out.
 
 ## Object storage
 
@@ -137,7 +143,7 @@ mcp:
 EOF
 ```
 
-Install the [admission policy](../../deploy/dev.example.yaml) of the sandboxes first, then the chart, then check the policy. For gVisor or Kata set `launcher.sandbox.runtimeClassName`:
+Install the sandbox [admission policy](../../deploy/dev.example.yaml), the chart, then check. Exec, deletion, changes: sandboxes only; reapply each upgrade. For gVisor or Kata set `launcher.sandbox.runtimeClassName`:
 
 ```sh run=kubernetes
 helm template kumonren deploy/admission --namespace "$NAMESPACE" \

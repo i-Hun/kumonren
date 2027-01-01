@@ -1,18 +1,44 @@
 # Web search
 
-Agents search the web and read pages through an MCP server, so every call is in the journal and follows the [MCP approval rules](approvals.md). A new Compose installation has web search on, through [Exa](https://exa.ai). An existing one, the chart and a team setup have it off; the personal agent gets instructions to explain how to enable it.
+Agents search the web and read pages through an MCP server, so every call is in the journal and follows the [MCP approval rules](approvals.md).
 
-## Exa, the default
+## Exa on one computer
 
-[Exa](https://exa.ai) is a search service of another company, which sees every query and every address that is read. It needs no key and none of the three services of SearXNG. Without a key it answers within limits of its own and refuses some addresses of hosting providers; the agent then reads that the server refused, with the HTTP status.
+A fresh `up.sh` or `kumonren install` configures [Exa](https://exa.ai) in the hub by default. When agents use it, search queries and requested page URLs are sent to Exa, a third party. No key is required for setup. The installer does not check upstream availability; Exa may limit or refuse requests.
 
-On one computer `up.sh` switches it on when it creates `.env`, and `kumonren install` when it installs. To keep queries from Exa, switch the server `web` off on the Connections page, or:
+To opt out before the first install or while setup is still pending, use the command for your installation:
 
 ```sh
-./deploy/compose/web.sh off   # exa switches it on again
+KUMONREN_WEB_SEARCH=off ./deploy/compose/up.sh
+KUMONREN_WEB_SEARCH=off kumonren install
 ```
 
-In Kubernetes set `mcp.enabled` and publish [exa.json](../../deploy/compose/web/exa.json). For a release `kumonren`:
+If you pipe `install.sh` into `sh`, pass the opt-out to `sh`, not to `curl`:
+
+```sh
+curl -fsSL https://github.com/i-Hun/kumonren/releases/latest/download/install.sh |
+  KUMONREN_WEB_SEARCH=off sh
+```
+
+Before first run you can also set `KUMONREN_WEB_SEARCH=off` in `deploy/compose/.env` for `up.sh` or in `~/.kumonren/.env` for `kumonren install`. The saved opt-out carries over to retries. It skips automatic setup; it does not turn off an already-configured server. Existing installations without a setup marker, updates, the chart and team setup do not enroll automatically.
+
+A pending marker means setup has not been recorded as complete, not that Exa is available or that `web` is off. The installer leaves existing MCP servers alone, even when they are off.
+
+To switch an existing `web` server off, use the hub's MCP server settings or run `hub server off local company web`. With a Compose checkout you can also run:
+
+```sh
+./deploy/compose/web.sh off
+```
+
+To explicitly choose Exa after setup:
+
+```sh
+./deploy/compose/web.sh exa
+```
+
+## Manual Exa in Kubernetes
+
+Set `mcp.enabled` and publish [exa.json](../../deploy/compose/web/exa.json). For a release `kumonren`:
 
 ```sh
 hub server publish local company web /dev/stdin < deploy/compose/web/exa.json

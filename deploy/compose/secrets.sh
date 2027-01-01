@@ -25,18 +25,107 @@ add_secrets() {
   done
 }
 
-# Switches web search through Exa on, which needs no key: once, for a .env that
-# says `pending`, so that whoever switches it off later is not overruled. The
-# arguments are the text of the server and the command that runs Compose.
-add_web_search() {
-  grep -q '^KUMONREN_WEB_SEARCH=pending$' .env || return 0
+# Only the single, literal installer marker gives permission to try setup.
+web_search_pending() {
+  [ -f .env ] || return 0
+  awk '/^[[:space:]]*(export[[:space:]]+)?KUMONREN_WEB_SEARCH[[:space:]]*=/ {
+    count++
+    line = $0
+  }
+  END { if (count == 1 && line == "KUMONREN_WEB_SEARCH=pending") print "pending" }' .env
+}
+
+write_web_search_marker() ( # initial|replace CHOICE
+  web_tmp=$(mktemp .env.web.XXXXXX) || return 1
+  trap 'rm -f -- "$web_tmp"' EXIT
+  if [ "$1" = initial ]; then
+    printf 'KUMONREN_WEB_SEARCH=%s\n' "$2" >"$web_tmp" || return 1
+  else
+    sed "s/^KUMONREN_WEB_SEARCH=pending$/KUMONREN_WEB_SEARCH=$2/" .env >"$web_tmp" || return 1
+  fi
+  mv -fT -- "$web_tmp" .env || return 1
+)
+
+record_web_search_choice() {
+  web_pending=$(web_search_pending) || return 1
+  [ "$web_pending" != pending ] || write_web_search_marker replace "$1"
+}
+
+prepare_web_search() { # nonempty on a fresh install
+  if [ -n "$1" ]; then
+    if [ "${KUMONREN_WEB_SEARCH:-}" = off ]; then
+      write_web_search_marker initial off
+    else
+      write_web_search_marker initial pending
+    fi
+  elif [ "${KUMONREN_WEB_SEARCH:-}" = off ]; then
+    record_web_search_choice off
+  fi
+}
+
+warn_about_exa() {
+  printf '%s\n' 'Web search: search queries and requested page URLs are sent to Exa, a third party.' >&2
+}
+
+# `server list` only prints routes in use. The management API includes disabled
+# servers. Only an explicitly empty company catalog permits an automatic publish.
+web_search_catalog() (
+  # Expand the hub's token inside the container, not on the host.
+  # shellcheck disable=SC2016
+  catalog=$("$@" exec -T hub sh -c '
+    wget -q -T 5 -Y off -O - --header "Authorization: Bearer $KUMONREN_TOKEN" \
+      http://127.0.0.1:4000/api/v1/mcp-servers
+  ' </dev/null) || return 1
+  case "$catalog" in
+    '{'*'"configured":true'*'}') ;;
+    *) return 1 ;;
+  esac
+  case "$catalog" in
+    *'"servers":[]'*) printf '%s\n' empty ;;
+    *'"servers":['*) printf '%s\n' occupied ;;
+    *) return 1 ;;
+  esac
+)
+
+configure_web_search() ( # EXA_FILE COMPOSE [ARGUMENT...]
+  web_pending=$(web_search_pending) || {
+    echo "Web search setup: could not read the installer marker; no changes attempted." >&2
+    return 1
+  }
+  [ "$web_pending" = pending ] || return 0
   search=$1
   shift
-  "$@" exec -T hub /app/entrypoint.sh run server publish local company web /dev/stdin \
-    <"$search" &&
-    "$@" exec -T hub /app/entrypoint.sh run server on local company web </dev/null || return 1
-  rm -f .env.tmp
-  (umask 077 && sed 's/^KUMONREN_WEB_SEARCH=pending$/KUMONREN_WEB_SEARCH=exa/' .env >.env.tmp) &&
-    mv .env.tmp .env
-  echo "Agents search the web through Exa, a company outside: it sees what they ask for."
-}
+  case "$(web_search_catalog "$@")" in
+    empty) ;;
+    occupied)
+      if ! record_web_search_choice kept; then
+        echo "Web search setup: could not record the existing catalog choice; no hub changes attempted." >&2
+        return 1
+      fi
+      echo "Web search setup: existing MCP configuration left unchanged."
+      return 0
+      ;;
+    *)
+      echo "Web search setup: could not read the hub catalog; no changes attempted." >&2
+      return 1
+      ;;
+  esac
+
+  # A new entry is enabled by publish itself. Never issue a separate `on`:
+  # publishing preserves the switch if someone configured the name meanwhile.
+  warn_about_exa || return 1
+  if ! "$@" exec -T hub /app/entrypoint.sh run server publish local company web /dev/stdin \
+      <"$search" >/dev/null; then
+    if [ "$(web_search_catalog "$@")" = empty ]; then
+      echo "Exa setup failed; the hub has no company MCP servers. You can rerun the installer." >&2
+    else
+      echo "Exa setup did not complete; it may already be configured. Check the hub's MCP servers." >&2
+    fi
+    return 1
+  fi
+  if ! record_web_search_choice exa; then
+    echo "Web search setup: published to the hub, but could not record completion; check the hub's MCP servers." >&2
+    return 1
+  fi
+  echo "Exa configured in the hub; upstream availability was not checked."
+)
