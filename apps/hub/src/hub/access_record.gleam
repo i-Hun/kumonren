@@ -1,18 +1,21 @@
 //// What the action log keeps of the decisions of `hub/access`.
 
 import audit
+import gleam/bool
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import hub/context.{type Context}
 import hub/record
+import read_log
 import rights
 import storage
 import wisp
 
 /// What was decided about opening a conversation, the same entry for the web and
-/// for Mattermost. A permission that could not be recorded is an error and must
-/// not be given; a refusal stands either way.
+/// for Mattermost. A page opens it again and again, so a permission is recorded
+/// once an hour; one that could not be recorded is an error and must not be
+/// given. A refusal stands either way.
 pub fn conversation(
   context: Context,
   person_id: String,
@@ -22,7 +25,7 @@ pub fn conversation(
     record.action(
       audit.Person(person_id),
       None,
-      "conversation.access",
+      read_log.access,
       target,
       outcome,
     )
@@ -30,7 +33,15 @@ pub fn conversation(
   case found {
     Ok(session_id) -> {
       let target = record.session_target(person_id, session_id)
-      context.record(entry(target, audit.Allowed))
+      {
+        use known <- result.try(read_log.opened(
+          context.database,
+          person_id,
+          target,
+        ))
+        use <- bool.guard(known, Ok(Nil))
+        context.record(entry(target, audit.Allowed))
+      }
       |> logged
     }
     // The name that was asked for is the text of the caller and is not kept.

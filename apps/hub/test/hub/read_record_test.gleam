@@ -50,6 +50,11 @@ pub fn a_conversation_is_never_named_in_the_log_by_its_name_test() -> Nil {
   assert get(hub, "/api/v1/sessions/" <> name) == 200
   let named = "sessions/" <> name
   assert read_log.recorded(database, "local", named, []) == Ok(False)
+  // Opening it is one entry for an hour too, however often a page asks.
+  let mark = log.mark(database)
+  assert get(hub, "/api/v1/sessions/" <> name) == 200
+  let target = record.session_target("local", name)
+  assert log.after(database, mark) |> log.targeting(target) == []
   // The other entries name it by the same digest.
   let digest = record.session_target("local", name) |> string.drop_start(8)
   let target = "sessions/" <> digest

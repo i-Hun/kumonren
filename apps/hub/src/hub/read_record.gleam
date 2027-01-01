@@ -7,6 +7,7 @@
 
 import audit
 import gleam/bit_array
+import gleam/bool
 import gleam/crypto
 import gleam/dict
 import gleam/http.{Get, Post}
@@ -58,25 +59,33 @@ pub type Reader {
   Reader(person: Person, acting: Person, key: Option(String))
 }
 
-/// The same for the conversation `name`, as the handler finds it.
+/// What a request to the API reads of a conversation: the address below it. `None`
+/// when the answer holds nothing private.
+pub fn below_conversation(request: Request) -> Option(List(String)) {
+  use <- bool.guard(!is_private(request), None)
+  case wisp.path_segments(request) {
+    ["api", "v1", "teams", _, "sessions", _, ..rest]
+    | ["api", "v1", "sessions", _, ..rest] -> Some(rest)
+    _ -> None
+  }
+}
+
+/// The same for the conversation `name`, as the handler finds it. `reads` is what
+/// `next` gives of it, as an address below the conversation.
 pub fn conversation(
   context: Context,
-  request: Request,
+  reads: Option(List(String)),
   reader: Reader,
   team: Option(String),
   name: String,
   next: fn() -> Response,
 ) -> Response {
   let answer = next()
-  use path <- private_path(request, answer)
+  use rest <- given(reads, answer)
   let Reader(person:, acting:, key:) = reader
   let found = case team {
     None -> access.existing_conversation(context, acting.id, name)
     Some(team) -> context.conversations.find_team(acting.id, team, name)
-  }
-  let rest = case path {
-    ["teams", _, _, _, ..rest] | [_, _, ..rest] -> rest
-    _ -> []
   }
   case found {
     Ok(id) -> {
@@ -131,14 +140,22 @@ fn private_path(
   answer: Response,
   next: fn(List(String)) -> Response,
 ) -> Response {
-  let given = answer.status >= 200 && answer.status < 300
-  case wisp.path_segments(request) {
-    ["api", "v1", ..path] if given ->
-      case is_private(request) {
-        True -> next(path)
-        False -> answer
-      }
-    _ -> answer
+  let path = case wisp.path_segments(request), is_private(request) {
+    ["api", "v1", ..path], True -> Some(path)
+    _, _ -> None
+  }
+  given(path, answer, next)
+}
+
+/// `next` gets what was read if the answer gave it.
+fn given(
+  read: Option(List(String)),
+  answer: Response,
+  next: fn(List(String)) -> Response,
+) -> Response {
+  case read {
+    Some(path) if answer.status >= 200 && answer.status < 300 -> next(path)
+    Some(_) | None -> answer
   }
 }
 

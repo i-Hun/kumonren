@@ -28,13 +28,15 @@ import sessions
 import wisp.{type Request, type Response}
 
 /// Serves an operation of a conversation, for a program with the full name of
-/// the conversation as its first value.
+/// the conversation as its first value. `reads` is what the answer gives of the
+/// conversation, as `read_record.conversation` takes it.
 pub fn converse(
   request: Request,
   context: Context,
   caller: Caller,
   agent: Agent,
   reach: Reach,
+  reads: Option(List(String)),
   serve: Operation,
   values: List(String),
 ) -> Response {
@@ -44,7 +46,7 @@ pub fn converse(
       use acting <- as_lead(context, person, agent, values)
       let reader = read_record.Reader(person:, acting:, key: None)
       let answer = {
-        use <- recorded_read(request, context, reader, agent, values)
+        use <- recorded_read(reads, context, reader, agent, values)
         serve(request, context, acting, agent, values)
       }
       case reach == conversation_api.PersonOnly && answer.status == 200 {
@@ -57,7 +59,7 @@ pub fn converse(
       let serve = fn(values) {
         let reader =
           read_record.Reader(person:, acting: person, key: Some(key.id))
-        use <- recorded_read(request, context, reader, agent, values)
+        use <- recorded_read(reads, context, reader, agent, values)
         serve(request, context, person, agent, values)
       }
       // The agent of another team, or none of a team, does not exist for it.
@@ -89,7 +91,7 @@ pub fn converse(
 }
 
 fn recorded_read(
-  request: Request,
+  reads: Option(List(String)),
   context: Context,
   reader: read_record.Reader,
   agent: Agent,
@@ -102,7 +104,7 @@ fn recorded_read(
   }
   case values {
     [name, ..] ->
-      read_record.conversation(context, request, reader, team, name, next)
+      read_record.conversation(context, reads, reader, team, name, next)
     [] -> next()
   }
 }

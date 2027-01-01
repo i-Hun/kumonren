@@ -29,6 +29,7 @@ pub fn read_within_hour(
   actor: String,
   target: String,
   facts: Json,
+  name: String,
 ) -> Result(pog.Returned(ReadWithinHourRow), pog.QueryError) {
   let decoder = {
     use id <- decode.field(0, decode.int)
@@ -36,14 +37,15 @@ pub fn read_within_hour(
   }
 
   "select id from audit.action
-where target = $2 and actor = $1 and name = 'data.read' and facts = $3
-  and created_at > now() - interval '1 hour'
+where target = $2 and actor = $1 and name = $4 and facts = $3
+  and outcome = 'allowed' and created_at > now() - interval '1 hour'
 limit 1;
 "
   |> pog.query
   |> pog.parameter(pog.text(actor))
   |> pog.parameter(pog.text(target))
   |> pog.parameter(pog.text(json.to_string(facts)))
+  |> pog.parameter(pog.text(name))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

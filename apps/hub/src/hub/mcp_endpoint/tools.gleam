@@ -8,7 +8,7 @@ import gleam/dynamic/decode.{type Decoder}
 import gleam/int
 import gleam/json.{type Json}
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/string
 import gleam/time/duration
 import gleam/time/timestamp
@@ -172,13 +172,22 @@ pub fn call(
   name: String,
   arguments: Dynamic,
 ) -> Result(Said, Refused) {
-  let converse = fn(reach, values, serve) {
+  let converse = fn(reach, reads, values, serve) {
     let agent = case caller {
       api_caller.Program(key:, ..) -> key_access.agent_of(key)
       api_caller.TokenHolder | api_caller.Browser(..) ->
         conversation_api.Personal
     }
-    key_access.converse(request, context, caller, agent, reach, serve, values)
+    key_access.converse(
+      request,
+      context,
+      caller,
+      agent,
+      reach,
+      reads,
+      serve,
+      values,
+    )
   }
   case name {
     "send" -> Ok(send(arguments, converse))
@@ -189,9 +198,13 @@ pub fn call(
   }
 }
 
-/// Serves an operation of a conversation as the caller may.
+/// Serves an operation of a conversation as the caller may. The second value says
+/// what the answer gives of the conversation, for the log of reads.
 type Converse =
-  fn(Reach, List(String), Operation) -> Response
+  fn(Reach, Option(List(String)), List(String), Operation) -> Response
+
+/// The messages and answers, as the address of the conversation itself gives them.
+const whole = Some([])
 
 fn send(arguments: Dynamic, converse: Converse) -> Said {
   let decoder = {
@@ -208,6 +221,7 @@ fn send(arguments: Dynamic, converse: Converse) -> Said {
   use #(conversation, text, request_id, model) <- given(arguments, decoder)
   converse(
     conversation_api.Opening,
+    None,
     [conversation],
     fn(_, context, person, agent, values) {
       use name <- only(values)
@@ -237,6 +251,7 @@ fn read(arguments: Dynamic, converse: Converse) -> Said {
   use conversation <- given(arguments, decoder)
   converse(
     conversation_api.InPlace,
+    whole,
     [conversation],
     fn(_, context, person, agent, values) {
       use name <- only(values)
@@ -256,6 +271,7 @@ fn wait(arguments: Dynamic, caller: Caller, converse: Converse) -> Said {
   use #(conversation, seconds) <- given(arguments, decoder)
   converse(
     conversation_api.InPlace,
+    whole,
     [conversation],
     fn(_, context, person, agent, values) {
       use name <- only(values)
@@ -297,6 +313,7 @@ fn stop(arguments: Dynamic, converse: Converse) -> Said {
   use #(conversation, turn_id) <- given(arguments, decoder)
   converse(
     conversation_api.InPlace,
+    None,
     [conversation, turn_id],
     conversation_api.stop_turn,
   )
