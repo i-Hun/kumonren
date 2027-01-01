@@ -193,6 +193,29 @@ pub fn every_node_shows_the_usage_of_its_own_requests_test() -> Nil {
   split.finish(context, other, "Done")
 }
 
+/// The first turn pays for helpers of every level.
+pub fn a_helper_of_a_helper_shows_its_own_usage_test() -> Nil {
+  use world <- split.with_board
+  let provider =
+    support.provider(process.new_subject(), support.model, fn() { Nil })
+  let context = Context(..world.context, provider: Some(provider))
+  use <- split.with_depth(context, 2)
+  let root = split.lead(world).turn
+  let middle = split.part(support.fresh("Middle"), "")
+  let _ = split.background(context, root, "call", middle)
+  let #(parent, _) = split.take(context, middle.title)
+  let leaf = split.part(support.fresh("Leaf"), "")
+  let #(card, _) = split.background(context, parent, "call", leaf)
+  let #(worker, _) = split.take(context, leaf.title)
+  pays(context, parent, "model-1")
+  pays(context, worker, "model-1")
+  pays(context, worker, "model-2")
+  let assert Some(cost) = lead_run(world, card).cost
+  let assert [Some(run)] = parts(world, card)
+  assert run.cost == Some(cost * 2)
+  assert run.input != None && run.output != None
+}
+
 /// A spare model adds its line around the answer; an erased turn leaves the
 /// row of its attempt behind.
 pub fn a_noted_answer_is_unwrapped_and_an_erased_turn_is_not_an_error_test() -> Nil {

@@ -20,10 +20,21 @@ pub fn a_heartbeat_moves_the_end_of_the_lease_test() -> Nil {
     )
   }
   assert beat() == Ok(tasks.Lease(claim_no, 600))
-  assert beat() == Ok(tasks.Lease(claim_no, 600))
+  // More than half is left now, so nothing is written.
+  let assert Ok(tasks.Lease(seconds: left, ..)) = beat()
+  assert left > 590 && left < 600
+  let cut =
+    tasks.heartbeat(
+      store,
+      board_id: board,
+      task_id: id,
+      claim_no:,
+      ttl_seconds: 300,
+    )
+  assert cut == Ok(tasks.Lease(claim_no, 300))
   let assert Ok(tasks.Lease(seconds:, ..)) =
     database.claim(store, board, id, key)
-  assert seconds > 590
+  assert seconds > 290 && seconds <= 300
 }
 
 pub fn a_lease_that_ends_while_a_call_waits_is_refused_test() -> Nil {

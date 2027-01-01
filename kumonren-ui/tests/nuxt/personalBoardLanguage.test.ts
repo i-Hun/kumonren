@@ -35,6 +35,8 @@ const stops = [
   'Choose a model for this card before starting it.',
   'The model for this card is no longer available. Choose another model.',
   'the agent is quarantined',
+  'The task that split off this part ended or ran out of time before the part was done. Unblock the card to run it again.',
+  'The agent that this part was given to is not available.',
 ]
 const codes = [
   'conversation_used',
@@ -45,6 +47,8 @@ const codes = [
   'model_not_selected',
   'model_unavailable',
   'agent_quarantined',
+  'part_stopped',
+  'agent_gone',
 ]
 const stopped = stops.map((note, i) => ({
   ...card,
@@ -112,6 +116,8 @@ const words = {
       'Перед запуском выберите модель для этой карточки.',
       'Модель этой карточки больше недоступна. Выберите другую.',
       'Агент помещён в карантин.',
+      'Задача, которая выделила эту часть, завершилась или исчерпала время раньше, чем часть была готова. Разблокируйте карточку, чтобы запустить её снова.',
+      'Агент, которому поручена эта часть, недоступен.',
     ],
     drafts: 'Добавить в «Черновики»',
     held: 'Чтобы агент мог начать работу, выберите модель.',
@@ -240,7 +246,7 @@ it.each([board, '/api/v1/teams/ops/board'])(
     for (const [i, note] of stops.entries()) {
       expect(page.get(`[data-id="w${i}"]`).text()).toContain(note)
     }
-    expect(page.get('[data-id="s6"]').text()).toContain(words.ru.board.at(-2))
+    expect(page.get('[data-id="s6"]').text()).toContain(words.ru.board.at(6 - stops.length))
   },
 )
 
@@ -259,7 +265,7 @@ it.each(['en', 'ru'] as const)(
       },
     })
     const [system, own] = page.findAll('article')
-    expect(system!.text()).toContain(locale === 'en' ? note : words.ru.board.at(-2))
+    expect(system!.text()).toContain(locale === 'en' ? note : words.ru.board.at(6 - stops.length))
     expect(own!.text()).toContain(note)
   },
 )

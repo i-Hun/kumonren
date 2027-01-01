@@ -3,18 +3,26 @@
 import audit
 import erasure
 import gleam/dynamic/decode
+import gleam/erlang/process
 import gleam/http
 import gleam/json
 import gleam/list
 import gleam/string
 import hub/api_session_support as browser
+import hub/context.{Context}
 import hub/delegation_support as turns
 import hub/erase
 import hub/erase_test
+import hub/openapi_broken as broken
+import hub/sql
 import hub/stuck_support.{type Owner} as board
 import hub/support.{type Turn}
+import hub/team_board/personal
+import hub/team_board/settle
 import pog
 import sessions
+import storage
+import tasks
 import wisp/simulate
 
 /// A chat of an owner, the helper of its turn, and the helper of that helper.
@@ -173,4 +181,137 @@ pub fn a_conversation_past_its_period_takes_the_whole_tree_test() -> Nil {
     |> pog.execute(tree.database)
   let assert Ok(_) = erase.quiet_conversations(tree.database, days: 800)
   assert left(tree) == []
+}
+
+/// A part that failed, whose owner put its card back to work while the chat
+/// was there. The turn of the chat is over.
+fn with_returned(run: fn(Tree, String) -> Nil) -> Nil {
+  use owner <- board.with_newcomer
+  let context = owner.context
+  let marker = support.fresh("againmarker") |> string.replace("-", "x")
+  let #(_, root) = board.chat(owner)
+  let #(card, _) =
+    turns.background(context, root, "split", turns.part(marker, ""))
+  let #(part, _) = turns.take(context, marker)
+  let chat = conversation_of(context.database, root)
+  let tree =
+    Tree(
+      owner:,
+      database: context.database,
+      marker:,
+      chat:,
+      root:,
+      middle: part,
+      leaf: part,
+    )
+  let assert #(200, _) =
+    support.call(context, part, part.token, "fail", "fail", [
+      #("code", json.string("engine_failed")),
+    ])
+  settle.pass(context)
+  let assert Ok(_) =
+    tasks.unblock(context.tasks, "person/" <> owner.id, card, 1)
+  stopped(tree, root)
+  run(tree, card)
+}
+
+/// The run of the owner has a conversation of its own, with the work of the
+/// part, and may split that work again.
+pub fn a_part_that_ran_again_goes_with_the_conversation_of_its_lead_test() -> Nil {
+  use tree, card <- with_returned
+  let context = tree.owner.context
+  personal.dispatch(context)
+  let #(again, _) = turns.take(context, tree.marker)
+  let below = helper(tree.owner, again, tree.marker <> "below")
+  turns.finish(context, below, tree.marker <> " answer")
+  let before = left(tree)
+  assert remove(tree) == Error(erase.Busy)
+  assert left(tree) == before
+  assert sessions.confirm_stop(context.turns, again.id, 1)
+    == Ok(sessions.StopConfirmed)
+  assert remove(tree) == Ok(Nil)
+  assert left(tree) == []
+  settle.pass(context)
+  assert board.card(tree.owner, card).status == tasks.Blocked
+  assert remove(tree) == Ok(Nil)
+}
+
+/// There is no work left in the card.
+pub fn an_erased_part_does_not_run_again_test() -> Nil {
+  use tree, card <- with_returned
+  assert remove(tree) == Ok(Nil)
+  personal.dispatch(tree.owner.context)
+  let card = board.card(tree.owner, card)
+  assert #(card.status, card.claim_no) == #(tasks.Ready, 1)
+}
+
+/// A run that took the text of its card, and sends it after the erasure or not
+/// at all.
+pub fn a_run_that_was_not_sent_before_the_erasure_never_is_test() -> Nil {
+  use late <- list.each([True, False])
+  use tree, card <- with_returned
+  let context = tree.owner.context
+  personal.dispatch(
+    Context(
+      ..context,
+      accept_with_choice: fn(session, name, text, sandbox, choice) {
+        assert string.contains(text, tree.marker)
+        assert remove(tree) == Ok(Nil)
+        case late {
+          True ->
+            context.accept_with_choice(session, name, text, sandbox, choice)
+          False -> Error(sessions.TryAgain)
+        }
+      },
+    ),
+  )
+  personal.dispatch(context)
+  let card = board.card(tree.owner, card)
+  assert #(card.status, card.claim_no) == #(tasks.Ready, 2)
+  assert left(tree) == []
+}
+
+/// The erasure waits for the card while a run of it begins.
+pub fn a_run_that_begins_during_the_erasure_is_not_left_behind_test() -> Nil {
+  use tree, card <- with_returned
+  use other <- support.with_database
+  personal.dispatch(broken.accept_fails(tree.owner.context, sessions.TryAgain))
+  let done = process.new_subject()
+  let assert Ok(Nil) = {
+    use tx <- storage.transaction(other, fn(failure) { failure })
+    let assert Ok(_) =
+      pog.query(
+        "with held as (update tasks.task set lease_until = lease_until where task_id = $1)
+         insert into tasks.thread_run (task_id, claim_no, session_id, turn_id, starter)
+         values ($1, 2, $2, $2, $3)",
+      )
+      |> pog.parameter(pog.text(card))
+      |> pog.parameter(pog.text(support.fresh("began")))
+      |> pog.parameter(pog.text(tree.owner.id))
+      |> pog.execute(tx)
+    process.spawn(fn() { process.send(done, remove(tree)) })
+    await_erasure(tx, done, 200)
+    Ok(Nil)
+  }
+  let assert Ok(answer) = process.receive(done, within: 3000)
+  assert answer == Error(erase.Busy)
+  assert left(tree) != []
+  assert remove(tree) == Ok(Nil)
+  assert left(tree) == []
+}
+
+fn await_erasure(
+  tx: pog.Connection,
+  done: process.Subject(Result(Nil, erase.Failure)),
+  attempts: Int,
+) -> Nil {
+  let assert True = attempts > 0
+  let assert Ok(waiting) = sql.waiting_on_us(tx)
+  case waiting.rows {
+    [_, ..] -> Nil
+    [] -> {
+      let assert Error(Nil) = process.receive(done, within: 10)
+      await_erasure(tx, done, attempts - 1)
+    }
+  }
 }

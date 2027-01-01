@@ -250,3 +250,44 @@ select t.task_id from tasks.task t where exists (
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
+
+/// A row you get from running the `own_runs` query
+/// defined in `./src/tasks/erase/sql/own_runs.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type OwnRunsRow {
+  OwnRunsRow(session_id: String)
+}
+
+/// The conversations that the board opened for this person's runs of these
+/// cards. A chat that took a card on is not one: it has words of its own.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn own_runs(
+  db: pog.Connection,
+  arg_1: List(String),
+  r_starter: String,
+) -> Result(pog.Returned(OwnRunsRow), pog.QueryError) {
+  let decoder = {
+    use session_id <- decode.field(0, decode.string)
+    decode.success(OwnRunsRow(session_id:))
+  }
+
+  "-- The conversations that the board opened for this person's runs of these
+-- cards. A chat that took a card on is not one: it has words of its own.
+select distinct r.session_id
+from tasks.thread_run r
+join tasks.claim c on c.task_id = r.task_id and c.claim_no = r.claim_no
+where r.task_id = any($1::text[]) and r.starter = $2
+  and c.worker_id like 'agent/%';
+"
+  |> pog.query
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))
+  |> pog.parameter(pog.text(r_starter))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
