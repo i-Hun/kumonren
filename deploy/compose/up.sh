@@ -31,10 +31,10 @@ add KUMONREN_WEBHOOK_HOSTS provider:8080
 # `reversible`: they ask before what cannot be taken back. `read`: before each
 # change too. The marks of the tools say which is which.
 add KUMONREN_AUTONOMY full
-# Sandboxes reach nothing. To open hosts for all of them, over HTTPS and only at
-# public addresses, list them here: SANDBOX_HOSTS=pypi.org,files.pythonhosted.org
-# What was refused is in: docker compose logs launcher
-add SANDBOX_HOSTS ""
+# The hosts that sandboxes reach, over HTTPS and only at public addresses: at
+# first those of code and packages. Add yours to the list, or empty it to close
+# the network. What was refused is in: docker compose logs launcher
+add SANDBOX_HOSTS "$code_hosts"
 docker build -f ../sandbox.Dockerfile -t kumonren-sandbox ../..
 docker compose up --build --detach --wait hub engine provider launcher mcp-gateway
 echo "Kumonren hub: http://127.0.0.1:4000 (token: KUMONREN_TOKEN in $(pwd)/.env)"

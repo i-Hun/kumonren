@@ -1,6 +1,6 @@
 # Hosts of sandboxes
 
-A sandbox reaches the hosts that you list and nothing else. The list is `SANDBOX_HOSTS` in `.env` (Compose) or `launcher.hosts` (chart), with commas in the first and as a list in the second. Without it a sandbox has no way out. Administrators narrow it for teams on the pages of teams; a list there never adds a host.
+A sandbox reaches the hosts that you list and nothing else. The list is `SANDBOX_HOSTS` in `.env` (Compose) or `launcher.hosts` (chart), with commas in the first and as a list in the second. Without it a sandbox has no way out. A new installation with Compose starts with a list of code and package hosts, such as `github.com` and `pypi.org`, so `git clone` and `pip install` work; empty it to close the network. Administrators narrow it for teams on the pages of teams; a list there never adds a host.
 
 ## Rules
 
