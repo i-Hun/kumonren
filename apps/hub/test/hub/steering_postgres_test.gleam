@@ -442,5 +442,6 @@ pub fn stop_and_failure_pass_only_unread_corrections_to_the_next_turn_test() -> 
   assert pending(context, next_turn) == []
   let assert Ok(previous) =
     sessions.prior_exchanges(context.database, active.turn_id)
-  assert previous.exchanges == []
+  // The turn that ended stays, with what it had read of the person.
+  assert previous.exchanges == [#(1, ["Compare " <> id, "already read"], "")]
 }

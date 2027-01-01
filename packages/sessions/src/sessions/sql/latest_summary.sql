@@ -20,7 +20,7 @@ left join lateral (
   left join sessions.turn covered on covered.session_id = summary.session_id
     and covered.message_sequence = summary.through_sequence
   where summary.session_id = active.session_id
-    and (cut.delivery = 'copied' or (covered.state = 'done' and covered.undone_by is null))
+    and (cut.delivery = 'copied' or (covered.state <> 'running' and covered.undone_by is null))
     and (writer.turn_id = active.turn_id or
          (writer.state = 'done' and coalesce(written.position, written.sequence) < coalesce(here.position, here.sequence)))
   order by through_position desc

@@ -13,6 +13,7 @@ import hub/answer_note
 import hub/context.{type Context}
 import hub/context_retry
 import hub/model_profile
+import hub/unfinished
 import models
 import pog
 import sessions
@@ -142,7 +143,11 @@ pub fn plan_with_limit(
     sessions.prior_exchanges(context.database, turn_id)
     |> result.map_error(refusal),
   )
-  let exchanges = checked(prior.exchanges)
+  use exchanges <- result.try(unfinished.told(
+    context.history,
+    prior.unfinished,
+    checked(prior.exchanges),
+  ))
   use replies <- result.try(
     history.reply_count(context.database, turn_id) |> result.map_error(refusal),
   )
@@ -225,8 +230,31 @@ pub fn snapshots(
     tools_bytes,
   ))
   use #(now, latest) <- result.try(window(context, turn_id, number, tools_bytes))
-  use past <- result.map(sessions.prior_exchanges(context.database, turn_id))
-  let exchanges = checked(past.exchanges)
+  use past <- result.try(sessions.prior_exchanges(context.database, turn_id))
+  use exchanges <- result.map(
+    unfinished.told(context.history, past.unfinished, checked(past.exchanges))
+    |> result.map_error(fn(refusal) {
+      case refusal {
+        history.TryAgain -> storage.Unavailable
+        history.InvalidTurnId
+        | history.InvalidRequestKey
+        | history.InvalidToolCall
+        | history.EmptySummary
+        | history.InvalidNumber
+        | history.EventTooLarge(_)
+        | history.EmptyText
+        | history.NullCharacter
+        | history.RequestKeyReused
+        | history.CallsOpen
+        | history.UnknownCall
+        | history.CallStartedBefore
+        | history.CallNotStarted
+        | history.UnsafeCut
+        | history.UnknownResult
+        | history.Failed(_) -> storage.Defect(string.inspect(refusal))
+      }
+    }),
+  )
   let project = fn(rows, limit, density) {
     history.snapshot(
       rows,
