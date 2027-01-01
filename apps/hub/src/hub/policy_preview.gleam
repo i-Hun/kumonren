@@ -14,17 +14,18 @@ import gleam/result
 import gleam/string
 import hub/access
 import hub/autonomy.{type Autonomy}
-import hub/context.{type Context}
-import hub/person_calls.{type Governed}
+import hub/call_standing
+import hub/context.{type Context, Context, McpTools}
 import hub/policy_decision.{
-  type Decision, type Example, type Policy, type Presence, Away, Decision, Here,
-  Out, Policy, Unread,
+  type Decision, type Example, type Presence, Away, Decision, Here, Out, Policy,
+  Unread,
 }
 import hub/policy_examples.{type Gap, NoToolServers}
 import hub/team_roles
 import mcp_hub
 import mcp_preview
 import people
+import rights
 
 const company = "company"
 
@@ -130,7 +131,12 @@ pub fn run(
       |> result.replace_error(Undecided(Unread))
   })
   use viewer_scopes <- result.try(
-    policy_decision.scopes(context, viewer) |> result.map_error(Undecided),
+    rights.scopes(
+      rights.postgres(context.database),
+      person: viewer,
+      action: rights.Use,
+    )
+    |> result.replace_error(Undecided(Unread)),
   )
   use servers <- result.try(servers_in(context, store, [company]))
   use seen <- result.try(servers_in(context, store, viewer_scopes))
@@ -189,32 +195,27 @@ pub fn run(
       }
     }),
   )
-  let decide = fn(side: #(Governed, Policy), example) {
-    let #(governed, policy) = side
-    policy_decision.decide(context, policy, governed, presence, example)
-    |> result.map_error(Undecided)
-  }
-  let governed = fn(policy, example, conversation) {
-    policy_decision.governed(context, policy, example, conversation)
-    |> result.map_error(Undecided)
-  }
-  // Whose settings hold, now and with the draft: only another level differs.
-  let settings = fn(example, conversation) {
-    use before <- result.try(governed(now, example, conversation))
-    use after <- result.map(case level == context.autonomy {
-      True -> Ok(#(before.0, Policy(..then, autonomy: { before.1 }.autonomy)))
-      False -> governed(then, example, conversation)
-    })
-    #(before, after)
-  }
-  use conversations <- result.try(
-    list.try_fold(found.recent, dict.new(), fn(known, call) {
-      let #(example, conversation) = call
-      use <- bool.guard(dict.has_key(known, conversation), Ok(known))
-      use both <- result.map(settings(example, Some(conversation)))
-      dict.insert(known, conversation, both)
-    }),
+  let callers =
+    list.append(list.map(found.recent, fn(call) { call.0 }), found.named)
+    |> list.map(fn(example) { example.person })
+    |> list.unique
+    |> list.filter(fn(person) { presence(person) != Out })
+  use standings <- result.try(
+    call_standing.read(
+      context,
+      people: callers,
+      conversations: list.map(found.recent, fn(call) { call.1 }) |> list.unique,
+    )
+    |> result.replace_error(Undecided(Unread)),
   )
+  use context <- result.try(knowing(context, callers))
+  // What both sides say: the draft under the limits that hold now.
+  let decide = fn(policy, standing, example: Example) {
+    let #(governed, policy) = policy_decision.governed(policy, standing)
+    let scopes = dict.get(standings.scopes, example.person) |> result.unwrap([])
+    policy_decision.decide(context, policy, governed, presence, scopes, example)
+    |> result.map_error(Undecided)
+  }
   // A recent call of somebody else on a server that the reader may not see has
   // no names. The draft cannot be about it.
   use recent <- result.try(
@@ -224,14 +225,14 @@ pub fn run(
       let managed = !of_server(example.tool) || list.contains(managed, server)
       let shown = managed || example.person == viewer
       let added = list.contains(added, server)
-      use #(mine, drafted) <- result.try(
-        dict.get(conversations, conversation)
+      use standing <- result.try(
+        dict.get(standings.conversations, conversation)
         |> result.replace_error(Undecided(Unread)),
       )
-      use before <- result.try(decide(mine, example))
+      use before <- result.try(decide(now, standing, example))
       use after <- result.map(case added && !managed {
         True -> Ok(before)
-        False -> decide(drafted, example)
+        False -> decide(then, standing, example)
       })
       row(example, before, after, shown)
     })
@@ -240,9 +241,12 @@ pub fn run(
   )
   use named <- result.map(
     list.try_map(found.named, fn(example) {
-      use #(mine, drafted) <- result.try(settings(example, None))
-      use before <- result.try(decide(mine, example))
-      use after <- result.map(decide(drafted, example))
+      let standing = case example.team {
+        Some(team) -> call_standing.of_team(standings, team)
+        None -> call_standing.of_person(standings, example.person)
+      }
+      use before <- result.try(decide(now, standing, example))
+      use after <- result.map(decide(then, standing, example))
       row(example, before, after, True)
     }),
   )
@@ -330,14 +334,24 @@ fn servers_in(
 ) -> Result(List(mcp_hub.ScopeServer), Stop) {
   case context.mcp, store {
     Some(mcp), Some(store) ->
-      list.try_map(scopes, fn(scope) {
-        mcp_hub.servers_of(store, mcp.keys, scope:)
-        |> result.map_error(fn(refusal) {
-          Undecided(policy_decision.catalog_stop(refusal))
-        })
+      mcp_hub.servers_of(store, mcp.keys, scopes:)
+      |> result.map_error(fn(refusal) {
+        Undecided(policy_decision.catalog_stop(refusal))
       })
-      |> result.map(list.flatten)
     _, _ -> Ok([])
+  }
+}
+
+/// The context with the connections of these people, read once.
+fn knowing(context: Context, people: List(String)) -> Result(Context, Stop) {
+  case context.mcp {
+    None -> Ok(context)
+    Some(mcp) ->
+      mcp_preview.knowing(mcp.keys, people)
+      |> result.map(fn(keys) {
+        Context(..context, mcp: Some(McpTools(..mcp, keys:)))
+      })
+      |> result.replace_error(Undecided(Unread))
   }
 }
 

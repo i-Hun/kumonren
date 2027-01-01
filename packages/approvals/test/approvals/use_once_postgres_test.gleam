@@ -1,5 +1,6 @@
 //// The use_once slice on a real PostgreSQL.
 
+import approval_batches
 import approvals
 import approvals/database
 import gleam/list
@@ -17,7 +18,9 @@ pub fn one_yes_permits_one_run_test() -> Nil {
   let id = database.fresh("r")
   let turn = database.fresh("t")
   approved(store, id, turn)
+  assert approval_batches.used(database, [id]) == Ok([])
   assert database.use_it(store, id, turn) == Ok(Nil)
+  assert approval_batches.used(database, [id, "none"]) == Ok([id])
   assert database.use_it(store, id, turn) == Error(approvals.AlreadyUsed)
 }
 

@@ -40,6 +40,8 @@ export interface Visit {
   /** The turn whose events are read, also after they ended. */
   turnId: string | null
   ended: boolean
+  /** The list asked for the last reading, not the person. */
+  unattended: boolean
   leave: () => void
 }
 

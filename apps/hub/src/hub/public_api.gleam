@@ -307,25 +307,25 @@ fn key_checked_routes() -> List(Route) {
   use #(method, path, reach, serve) <- list.flat_map(
     conversation_api.operations(),
   )
+  let converse = fn(request, context, caller, agent, values) {
+    key_access.converse(
+      request,
+      context,
+      caller,
+      agent,
+      reach,
+      read_record.below_conversation(request),
+      serve(caller),
+      values,
+    )
+  }
   let personal = fn(request, context, caller, values) {
-    let agent = conversation_api.Personal
-    let serve = serve(caller)
-    key_access.converse(request, context, caller, agent, reach, serve, values)
+    converse(request, context, caller, conversation_api.Personal, values)
   }
   let of_team = fn(request, context, caller, values) {
     case values {
-      [team, ..values] -> {
-        let agent = conversation_api.Team(team)
-        key_access.converse(
-          request,
-          context,
-          caller,
-          agent,
-          reach,
-          serve(caller),
-          values,
-        )
-      }
+      [team, ..values] ->
+        converse(request, context, caller, conversation_api.Team(team), values)
       [] -> wisp.not_found()
     }
   }

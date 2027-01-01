@@ -1,6 +1,7 @@
--- How far each plan of a turn came, the oldest first. Lines go in order, so the
+-- How far each plan of these turns came, the oldest first. Lines go in order, so the
 -- first one that is not done is the last that was tried.
 select
+  step.turn_id,
   step.list_id,
   count(*)::integer as calls,
   count(step.done_at)::integer as done,
@@ -11,6 +12,6 @@ select
   ) as tool,
   coalesce(max(step.stopped), '') as stopped
 from mcp_calls.step
-where step.turn_id = $1
-group by step.list_id
+where step.turn_id = any($1::text[])
+group by step.turn_id, step.list_id
 order by min(step.done_at), step.list_id;

@@ -335,9 +335,9 @@ pub type ScopeServer =
 pub fn servers_of(
   store: Catalog,
   keys: Keys,
-  scope scope: String,
+  scopes scopes: List(String),
 ) -> Result(List(ScopeServer), CatalogRefusal) {
-  list_scope_servers.handle(store, keys, scope)
+  list_scope_servers.handle(store, keys, scopes)
   |> result.map_error(catalog_error)
 }
 

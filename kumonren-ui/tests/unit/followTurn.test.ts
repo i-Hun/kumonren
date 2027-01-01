@@ -15,6 +15,7 @@ function follow(answers: Parameters<typeof hubStandIn>[0][string]) {
     connected: (is) => said.push(is ? 'connected' : 'broken'),
     ended: () => said.push('ended'),
     signedOut: () => said.push('signed out'),
+    unattended: () => false,
   })
   const positions = () => hub.asked.map(({ headers }) => headers.get('last-event-id'))
   return { seen, said, positions, hub }

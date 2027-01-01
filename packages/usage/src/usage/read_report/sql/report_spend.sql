@@ -4,6 +4,15 @@
 -- share of the request that is like $4, empty when it has none. $5 is empty for
 -- the whole history, otherwise the first day in UTC that counts. Settled and
 -- unsettled money stay apart; the tokens are those of the settled requests.
+-- The requests of an account are found by its shares, not among those of everybody.
+with asked as (
+  select r.*
+  from usage.share s
+  join usage.reservation r on r.request_id = s.request_id
+  where $2::text <> '' and s.account = $2
+  union all
+  select r.* from usage.reservation r where $2::text = ''
+)
 select
   case $3::text
     when 'day' then to_char(r.created_at at time zone 'UTC', 'YYYY-MM-DD')
@@ -21,15 +30,11 @@ select
     filter (where r.state = 'settled'), 0)::bigint as input_tokens,
   coalesce(sum(c.output_tokens)
     filter (where r.state = 'settled'), 0)::bigint as output_tokens
-from usage.reservation r
+from asked r
 left join usage.charge c on c.request_id = r.request_id
 left join usage.share g on g.request_id = r.request_id and g.account like $4
 where r.period = $1 and r.state in ('sent', 'settled')
   and ($5::text = ''
     or r.created_at >= ($5::text::date)::timestamp at time zone 'UTC')
-  and ($2::text = '' or exists (
-    select 1 from usage.share s
-    where s.request_id = r.request_id and s.account = $2
-  ))
 group by 1
 order by 1;

@@ -6,6 +6,7 @@ import gleam/crypto
 import gleam/http/request.{type Request as HttpRequest}
 import gleam/json
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/string
 import mcp_hub
 import models
@@ -56,6 +57,14 @@ pub fn has_token(request: HttpRequest(body), token: String) -> Bool {
     bit_array.from_string(given),
     bit_array.from_string(token),
   )
+}
+
+/// Whether the request proves to be of an engine. Compares in constant time.
+pub fn has_engine_proof(request: HttpRequest(body), token: String) -> Bool {
+  request.get_header(request, "x-kumonren-engine-token")
+  |> result.unwrap("")
+  |> bit_array.from_string
+  |> crypto.secure_compare(bit_array.from_string(token))
 }
 
 /// The status and the code for a refusal of `sessions`. Details of a defect go

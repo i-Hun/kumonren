@@ -223,14 +223,15 @@ pub fn open_of(
   |> dict.from_list
 }
 
-/// The questions for which this turn went on with its default, oldest first.
+/// The questions for which one of these turns went on with its default, each with
+/// its turn, oldest first.
 pub fn lapsed(
   database: pog.Connection,
-  turn_id: String,
-) -> Result(List(Lapse), storage.Failure) {
-  use found <- result.map(postgres.lapsed(database, turn_id))
-  use #(text, fallback) <- list.map(found)
-  Lapse(text:, fallback:)
+  turn_ids: List(String),
+) -> Result(List(#(String, Lapse)), storage.Failure) {
+  use found <- result.map(postgres.lapsed(database, turn_ids))
+  use #(turn_id, text, fallback) <- list.map(found)
+  #(turn_id, Lapse(text:, fallback:))
 }
 
 /// The option that a person means by its text or its number, counted from 1.

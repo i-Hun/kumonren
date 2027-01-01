@@ -235,8 +235,10 @@ pub fn a_plan_is_told_as_it_was_carried_out_test() -> Nil {
     )
   }
   let ends = fn() {
-    use records <- result.map(mcp_plans.plan_ends(database, turn_id))
-    list.map(records, fn(end) { #(end.list_id, mcp_plans.end_to_string(end)) })
+    use records <- result.map(mcp_plans.plan_ends(database, [turn_id]))
+    use #(turn, end) <- list.map(records)
+    assert turn == turn_id
+    #(end.list_id, mcp_plans.end_to_string(end))
   }
   let saved = Answered("{\"url\":\"http://x/1\"}")
   list.each(["whole", "half", "failed"], keep)

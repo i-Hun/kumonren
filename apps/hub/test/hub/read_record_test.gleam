@@ -50,6 +50,24 @@ pub fn a_conversation_is_never_named_in_the_log_by_its_name_test() -> Nil {
   assert get(hub, "/api/v1/sessions/" <> name) == 200
   let named = "sessions/" <> name
   assert read_log.recorded(database, "local", named, []) == Ok(False)
+  // Reading it opens it once an hour too, however often a page asks.
+  let mark = log.mark(database)
+  assert get(hub, "/api/v1/sessions/" <> name) == 200
+  assert get(hub, "/api/v1/sessions/" <> name <> "/files") == 200
+  let target = record.session_target("local", name)
+  let opened = fn() {
+    log.after(database, mark)
+    |> log.targeting(target)
+    |> log.named(read_log.access)
+    |> list.length
+  }
+  assert opened() == 0
+  // A stop is an entry each time.
+  let path = "/api/v1/sessions/" <> name <> "/turns/none/stop"
+  let stop = fn() { support.post(path, support.access_token, "", []) }
+  let assert #(404, _) = support.send(hub, stop())
+  let assert #(404, _) = support.send(hub, stop())
+  assert opened() == 2
   // The other entries name it by the same digest.
   let digest = record.session_target("local", name) |> string.drop_start(8)
   let target = "sessions/" <> digest

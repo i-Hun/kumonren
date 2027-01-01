@@ -13,6 +13,7 @@ import mcp_hub/catalog_support
 import mcp_hub/ports
 import mcp_hub/support
 import mcp_hub/vault
+import mcp_preview
 
 pub fn a_new_key_takes_the_place_of_the_last_test() -> Nil {
   use _, database <- support.with_store
@@ -121,10 +122,15 @@ pub fn each_person_has_a_key_of_their_own_test() -> Nil {
   assert value(bob) == Ok(Some(Ok("three")))
   assert keys.find(name, vault.Everybody) == Ok(None)
   assert keys.connected(ada) == Ok([#(name, url)])
+  let assert Ok(known) = mcp_preview.knowing(keys, [bob, "nobody"])
   assert keys.left(bob) == Ok([])
   assert mcp_hub.disconnect_person_key(database, name, bob) == Ok(True)
   assert mcp_hub.disconnect_person_key(database, name, bob) == Ok(False)
   assert value(bob) == Ok(None)
+  // What was read at once stays, and nobody else is missing from it.
+  assert known.connected(bob) == Ok([#(name, url)])
+  assert known.connected("nobody") == Ok([])
+  assert known.connected(ada) == Ok([#(name, url)])
   assert keys.left(bob) == Ok([name])
   assert keys.left(ada) == Ok([])
   assert value(ada) == Ok(Some(Ok("two")))

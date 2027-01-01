@@ -9,6 +9,8 @@ export interface Listener {
   /** The turn has no more events, or the hub does not give them. */
   ended: () => void
   signedOut: () => void
+  /** Whether the reading may not keep the session: the person did not ask for it. */
+  unattended: () => boolean
 }
 
 const firstPauseMs = 1000
@@ -60,6 +62,7 @@ async function connect(
   try {
     const headers: Record<string, string> = { accept: 'text/event-stream' }
     if (last > 0) headers['last-event-id'] = String(last)
+    if (listener.unattended()) headers['x-unattended'] = '1'
     const url = `/api/v1/turns/${encodeURIComponent(turnId)}/events`
     const response = await fetch(url, { headers, signal, cache: 'no-store' })
     if (response.status !== 200 || !response.body) return response.status

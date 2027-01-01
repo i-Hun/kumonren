@@ -233,7 +233,12 @@ pub fn every_operation_goes_over_http_test() -> Nil {
   let assert Ok(number) = process.receive(port, within: 5000)
   let url = "http://127.0.0.1:" <> int.to_string(number)
   let launcher =
-    launcher.http(hub_client.Sandbox(..sandbox, url:), "t1", "signed-grant", 0)
+    launcher.http(
+      hub_client.Sandbox(..sandbox, url:),
+      "t1",
+      fn() { "signed-grant" },
+      0,
+    )
 
   assert launcher.start() == Ok(Nil)
   assert launcher.state() == Ok(launcher.Running)

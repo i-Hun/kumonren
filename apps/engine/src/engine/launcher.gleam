@@ -81,10 +81,10 @@ pub type Send =
 pub fn http(
   sandbox: Sandbox,
   turn_id: String,
-  token: String,
+  token: fn() -> String,
   wait_ms: Int,
 ) -> Launcher {
-  waiting(send(_, turn_id, token), sandbox, wait_ms)
+  waiting(fn(call) { send(call, turn_id, token()) }, sandbox, wait_ms)
 }
 
 /// The launcher over any way to send. Only `start` is repeated here.
