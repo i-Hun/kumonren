@@ -65,7 +65,7 @@ helm template kumonren deploy/admission --namespace kumonren --kube-version "$ve
   -f deploy/helm/kumonren/values.yaml --set "images.sandbox=kumonren-sandbox:$tag" |
   kube apply -f -
 helm upgrade --install kumonren deploy/helm/kumonren \
-  --kube-context kind-kumonren --namespace kumonren --wait --timeout 2m \
+  --kube-context kind-kumonren --namespace kumonren --wait --timeout 5m \
   --set "images.hub=kumonren-hub:$tag" --set "images.migrate=kumonren-migrate:$tag" \
   --set "images.engine=kumonren-engine:$tag" \
   --set launcher.enabled=true --set "images.launcher=kumonren-launcher:$tag" \
