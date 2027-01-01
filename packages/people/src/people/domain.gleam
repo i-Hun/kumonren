@@ -39,7 +39,7 @@ pub const waits = 20
 /// any call to the provider lasts.
 pub const asking_pause = 60
 
-/// While the provider is silent about somebody, nobody asks about anybody:
+/// While a provider is silent about somebody, nobody asks it about anybody:
 /// otherwise an outage would cost every person a whole timeout.
 pub const silence_pause = 10
 

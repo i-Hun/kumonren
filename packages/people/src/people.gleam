@@ -473,9 +473,8 @@ pub type Expected {
   Expected(person_id: String, admission: Admission)
 }
 
-/// The person of this subject, written and let in when they were never here, so
-/// that a directory can give them roles or keep them out before they sign in.
-/// For the installation itself: this checks no right.
+/// The person of this subject, written and let in when they were never here, for
+/// a directory that gives roles before they sign in. This checks no right.
 pub fn expect(
   database: pog.Connection,
   issuer issuer: String,
@@ -484,16 +483,29 @@ pub fn expect(
 ) -> Result(Expected, Refusal) {
   let shown = domain.shown_name(name, subject)
   expected.expect(database, secret.new_id(), issuer, subject, shown)
-  |> result.map(fn(found) {
-    let #(person_id, disabled, admitted) = found
-    let admission = case disabled, admitted {
-      True, _ -> ShutOut
-      False, True -> LetIn
-      False, False -> Waits
-    }
-    Expected(person_id:, admission:)
-  })
+  |> result.map(expected_person)
   |> result.map_error(store_refused)
+}
+
+/// The same for each of these subjects who is here. It waits for nobody.
+pub fn find_expected(
+  database: pog.Connection,
+  issuer issuer: String,
+  subjects subjects: List(String),
+) -> Result(List(#(String, Expected)), Refusal) {
+  expected.find(database, issuer, subjects)
+  |> result.map(list.map(_, fn(one) { #(one.0, expected_person(one.1)) }))
+  |> result.map_error(store_refused)
+}
+
+fn expected_person(found: #(String, Bool, Bool)) -> Expected {
+  let #(person_id, disabled, admitted) = found
+  let admission = case disabled, admitted {
+    True, _ -> ShutOut
+    False, True -> LetIn
+    False, False -> Waits
+  }
+  Expected(person_id:, admission:)
 }
 
 /// Shuts a person out: their sessions end now, and the provider cannot sign them
@@ -531,17 +543,6 @@ pub fn set_aside(
   let actor = person_actor.from_audit(by)
   disable_person.set_aside(store, person_id, actor)
   |> result.map_error(fn(error) { refused(refusal.disable(error)) })
-}
-
-/// The id of the person of this subject, if they were ever here. For the
-/// installation itself: this checks no right.
-pub fn find_id(
-  store: Store,
-  issuer issuer: String,
-  subject subject: String,
-) -> Result(Option(String), Refusal) {
-  session_store.person_id(store, issuer, subject)
-  |> result.map_error(store_refused)
 }
 
 /// What `sign_everyone_out` ended.

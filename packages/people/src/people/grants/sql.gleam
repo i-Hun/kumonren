@@ -282,7 +282,8 @@ pub type RenewGrantRow {
   RenewGrantRow(renewed: Bool)
 }
 
-/// Nothing when the person withdrew the grant while the provider was asked.
+/// Only the grant that was asked about: nothing when the person withdrew it or a
+/// newer one came while the provider was asked.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -291,21 +292,24 @@ pub fn renew_grant(
   db: pog.Connection,
   person_id: String,
   arg_2: BitArray,
+  sealed: BitArray,
 ) -> Result(pog.Returned(RenewGrantRow), pog.QueryError) {
   let decoder = {
     use renewed <- decode.field(0, decode.bool)
     decode.success(RenewGrantRow(renewed:))
   }
 
-  "-- Nothing when the person withdrew the grant while the provider was asked.
+  "-- Only the grant that was asked about: nothing when the person withdrew it or a
+-- newer one came while the provider was asked.
 update people.background_grant
 set sealed = $2, asking_since = null, silent_at = null
-where person_id = $1 and sealed is not null and asking_since is not null
+where person_id = $1 and sealed = $3
 returning true as renewed;
 "
   |> pog.query
   |> pog.parameter(pog.text(person_id))
   |> pog.parameter(pog.bytea(arg_2))
+  |> pog.parameter(pog.bytea(sealed))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -343,7 +347,7 @@ pub fn take_turn(
 -- turn may have been replaced since. The lock of the person makes callers wait
 -- for each other, so the next one sees what this one wrote.
 with stale as (
-  select id
+  select id, issuer
   from people.person
   where id = $1
     and disabled_at is null
@@ -363,9 +367,13 @@ where g.person_id = stale.id
     g.asking_since is null
     or g.asking_since < clock_timestamp() - make_interval(secs => $3)
   )
+  -- A provider that is silent says nothing about the others.
   and not exists (
-    select 1 from people.background_grant other
-    where other.silent_at > clock_timestamp() - make_interval(secs => $4)
+    select 1
+    from people.background_grant other
+    join people.person p on p.id = other.person_id
+    where p.issuer = stale.issuer
+      and other.silent_at > clock_timestamp() - make_interval(secs => $4)
   )
 returning g.sealed;
 "
@@ -467,15 +475,15 @@ pub type WasSilentRow {
 }
 
 /// Why a turn was refused: true when the provider gave no answer to the last
-/// question about this person, or to one about anybody a moment ago. The clock is
-/// the one that wrote both times.
+/// question about this person, or the same provider none to one about somebody
+/// else a moment ago. The clock is the one that wrote both times.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub fn was_silent(
   db: pog.Connection,
-  person_id: String,
+  asked_id: String,
   arg_2: Float,
 ) -> Result(pog.Returned(WasSilentRow), pog.QueryError) {
   let decoder = {
@@ -484,12 +492,16 @@ pub fn was_silent(
   }
 
   "-- Why a turn was refused: true when the provider gave no answer to the last
--- question about this person, or to one about anybody a moment ago. The clock is
--- the one that wrote both times.
+-- question about this person, or the same provider none to one about somebody
+-- else a moment ago. The clock is the one that wrote both times.
 select
   exists (
-    select 1 from people.background_grant
-    where silent_at > clock_timestamp() - make_interval(secs => $2)
+    select 1
+    from people.person asked
+    join people.person other on other.issuer = asked.issuer
+    join people.background_grant g on g.person_id = other.id
+    where asked.id = $1
+      and g.silent_at > clock_timestamp() - make_interval(secs => $2)
   )
   or exists (
     select 1 from people.background_grant
@@ -497,7 +509,7 @@ select
   ) as silent;
 "
   |> pog.query
-  |> pog.parameter(pog.text(person_id))
+  |> pog.parameter(pog.text(asked_id))
   |> pog.parameter(pog.float(arg_2))
   |> pog.returning(decoder)
   |> pog.execute(db)

@@ -226,11 +226,17 @@ pub fn status_of(world: World, session: String) -> Int {
 
 /// The person of the second provider.
 pub fn partner_id(world: World) -> Option(String) {
+  person_id(world.database, world.issuer, world.subject)
+}
+
+pub fn person_id(
+  database: pog.Connection,
+  issuer: String,
+  subject: String,
+) -> Option(String) {
   let assert Ok(found) =
-    people.find_id(
-      world.context.people,
-      issuer: world.issuer,
-      subject: world.subject,
-    )
-  found
+    people.find_expected(database, issuer:, subjects: [subject])
+  list.key_find(found, subject)
+  |> option.from_result
+  |> option.map(fn(person) { person.person_id })
 }

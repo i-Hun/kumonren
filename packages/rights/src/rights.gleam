@@ -510,19 +510,23 @@ pub type Directory {
   Gone
 }
 
-/// Installation only, unchecked, in the caller's transaction.
+/// Installation only, unchecked: whose roles are not what the directory says,
+/// those who lose one first. `write` changes them in the caller's transaction. It
+/// locks `company` if there are any or one is `Gone`: lock people before.
 pub fn follow_directory_in(
   transaction: pog.Connection,
-  member member: String,
-  directory directory: Directory,
-) -> Result(Nil, Refusal) {
-  use directory <- result.try(case directory {
-    Gone -> Ok(rules.Gone)
-    Wants(grants) ->
-      list.try_map(grants, held)
-      |> result.map(rules.Wants)
+  said: List(#(String, Directory)),
+  write write: Bool,
+) -> Result(List(String), Refusal) {
+  use said <- result.try({
+    use #(member, directory) <- list.try_map(said)
+    use roles <- result.map(case directory {
+      Gone -> Ok(rules.Gone)
+      Wants(grants) -> list.try_map(grants, held) |> result.map(rules.Wants)
+    })
+    #(member, roles)
   })
-  follow_directory.follow(transaction, member, directory)
+  follow_directory.follow(transaction, said, write:)
   |> result.map_error(refusal)
 }
 
@@ -532,14 +536,10 @@ pub fn can_be_given(grant: Grant) -> Bool {
 }
 
 fn held(grant: Grant) -> Result(domain.Held, Refusal) {
-  let Grant(scope:, role:) = grant
-  let role = role_to_domain(role)
-  use scope <- result.try(
-    domain.scope_from_text(scope) |> result.replace_error(Invalid("scope")),
-  )
-  case scope {
-    domain.Personal(_) -> Error(Invalid("scope"))
-    domain.Team(_) | domain.Company ->
+  let role = role_to_domain(grant.role)
+  case domain.scope_from_text(grant.scope) {
+    Error(_) | Ok(domain.Personal(_)) -> Error(Invalid("scope"))
+    Ok(domain.Team(_) as scope) | Ok(domain.Company as scope) ->
       domain.check_role(scope, Some(role))
       |> result.replace(domain.Held(scope, role))
       |> result.map_error(refused)
