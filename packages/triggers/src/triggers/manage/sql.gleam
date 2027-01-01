@@ -184,7 +184,8 @@ pub type PauseAfterRefusalRow {
 }
 
 /// Lock the trigger before its run. A stale worker must not pause a trigger
-/// after the run was already stopped by a revision or an ordinary pause.
+/// after the run was already stopped by a revision or an ordinary pause. One
+/// with nothing left to start stays as it is: it can still be run by hand.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -202,7 +203,8 @@ pub fn pause_after_refusal(
   }
 
   "-- Lock the trigger before its run. A stale worker must not pause a trigger
--- after the run was already stopped by a revision or an ordinary pause.
+-- after the run was already stopped by a revision or an ordinary pause. One
+-- with nothing left to start stays as it is: it can still be run by hand.
 with locked as (
   select id from triggers.trigger
   where id = $1 and person_id = $2 and removed_at is null
@@ -218,6 +220,7 @@ with locked as (
   set paused = true
   from refused
   where id = refused.trigger_id and $3 >= 0
+    and (next_at is not null or check_kind is not null)
 )
 select trigger_id from refused;
 "
@@ -387,6 +390,8 @@ pub type RemoveTriggerRow {
 }
 
 /// A repeat changes nothing and still finds it, even across concurrent removals.
+/// The prompt goes at once. The script stays for a turn that is there already:
+/// an engine reads it when it claims the turn. It goes with the last run.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -402,6 +407,8 @@ pub fn remove_trigger(
   }
 
   "-- A repeat changes nothing and still finds it, even across concurrent removals.
+-- The prompt goes at once. The script stays for a turn that is there already:
+-- an engine reads it when it claims the turn. It goes with the last run.
 with found as (
   select id, removed_at is null as live
   from triggers.trigger
@@ -409,13 +416,13 @@ with found as (
   for update
 ), removed as (
   update triggers.trigger t
-  set removed_at = now(), next_at = null
+  set removed_at = now(), next_at = null, prompt = ''
   from found
   where t.id = found.id and found.live
   returning t.id
 ), cancelled as (
   update triggers.conversation_loop l
-  set terminal_reason = coalesce(l.terminal_reason, 'cancelled')
+  set terminal_reason = coalesce(l.terminal_reason, 'cancelled'), stop_condition = null
   from removed r where l.trigger_id = r.id
 )
 select exists(select 1 from removed) as changed

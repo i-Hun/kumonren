@@ -5,7 +5,8 @@ import gleam/option.{type Option, None}
 import gleam/result
 import pog.{type Connection} as _
 import triggers/create/postgres
-import triggers/domain.{type Calendar, type Draft, type Invalid}
+import triggers/domain.{type Draft, type Invalid}
+import triggers/starts.{type Calendar}
 
 pub type NotCreated(failure) {
   Invalid(Invalid)
@@ -40,12 +41,12 @@ pub fn planned(
   now now: Int,
 ) -> Result(#(Draft, Option(domain.Start)), NotCreated(failure)) {
   use draft <- result.try(domain.checked(draft) |> result.map_error(Invalid))
-  domain.first(calendar, draft.plan, after: now)
+  starts.first(calendar, draft.plan, after: now)
   |> result.map(fn(start) { #(draft, start) })
   |> result.map_error(fn(unplanned) {
     case unplanned {
-      domain.Refused(invalid) -> Invalid(invalid)
-      domain.ClockFailed(failure) -> NotStored(failure)
+      starts.Refused(invalid) -> Invalid(invalid)
+      starts.ClockFailed(failure) -> NotStored(failure)
     }
   })
 }
