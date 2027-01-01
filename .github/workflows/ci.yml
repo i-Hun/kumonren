@@ -193,6 +193,8 @@ jobs:
       - uses: ./.github/actions/restore-packages
         with:
           project: apps/launcher
+      # Reads the Compose files with the Docker Compose of this runner.
+      - run: deploy/backup/test-team.sh
       # up.sh and smoke.sh, as the install guide says.
       - run: python3 scripts/guide.py compose
         env:

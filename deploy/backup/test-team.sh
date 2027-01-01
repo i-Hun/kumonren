@@ -17,7 +17,7 @@ cat >"$work/bin/docker" <<'BASH'
 set -euo pipefail
 printf '%s\n' "$*" >>"$work/calls"
 case "$*" in
-  'compose config '*) exec "$real_docker" "$@" ;;
+  'compose config' | 'compose config '*) exec "$real_docker" "$@" ;;
   'compose ps --quiet garage') echo abc ;;
   'compose exec -T postgres pg_dump '*) printf database ;;
   'compose exec -T postgres pg_restore --file /dev/null' | 'compose exec -T postgres pg_restore -U '*)
