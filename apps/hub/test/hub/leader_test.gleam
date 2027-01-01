@@ -1,5 +1,11 @@
+import ffi
 import gleam/erlang/process
+import hub/budget_setting
+import hub/config
 import hub/leader
+import hub/support
+import storage
+import usage
 
 /// Losing the database before the election costs a hub nothing: it stands again.
 pub fn a_hub_stands_for_election_until_it_wins_test() -> Nil {
@@ -55,4 +61,46 @@ pub fn a_leader_whose_work_ended_gives_up_test() -> Nil {
     )
   })
   assert process.receive(events, 1000) == Ok("failed")
+}
+
+/// After an outage the election, with a connection of its own, may come before
+/// the pool of the same hub has one again.
+pub fn a_leader_waits_for_its_pool_test() -> Nil {
+  use database <- support.with_database
+  let config = support.configuration()
+  let held = process.new_subject()
+  process.spawn(fn() {
+    // Nobody else gets the one connection of this pool.
+    storage.long_transaction(database, fn(_) { Nil }, fn(_) {
+      process.send(held, Nil)
+      process.sleep(6000)
+      Ok(Nil)
+    })
+  })
+  let assert Ok(Nil) = process.receive(held, 5000)
+  assert budget_setting.write(database, config) == Error(usage.TryAgain)
+
+  let events = process.new_subject()
+  process.spawn(fn() {
+    leader.campaign(
+      lead: fn() { Ok(Nil) },
+      work: fn() {
+        let written = budget_setting.write_when_connected(database, config)
+        process.send(events, written)
+        written
+      },
+      lost: fn() { process.send(events, Error(usage.NotSent)) },
+    )
+  })
+  assert process.receive(events, 20_000) == Ok(Ok(Nil))
+  assert process.receive(events, 500) == Error(Nil)
+}
+
+pub fn a_leader_does_not_repeat_a_refused_budget_test() -> Nil {
+  use database <- support.with_database
+  let refused = config.Config(..support.configuration(), budget_micro: -1)
+  let started = ffi.monotonic_ms()
+  let assert Error(usage.Invalid(_)) =
+    budget_setting.write_when_connected(database, refused)
+  assert ffi.monotonic_ms() - started < 1000
 }

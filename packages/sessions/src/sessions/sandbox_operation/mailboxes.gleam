@@ -32,6 +32,14 @@ fn due(database: pog.Connection) -> Result(List(Mailbox), storage.Failure) {
   })
 }
 
+fn parked(database: pog.Connection) -> Result(List(String), storage.Failure) {
+  use found <- result.map(
+    sql.parked_script_sandboxes(database)
+    |> result.map_error(storage.failure),
+  )
+  list.map(found.rows, fn(row) { row.sandbox_name })
+}
+
 fn forget(
   database: pog.Connection,
   mailbox: Mailbox,
@@ -55,7 +63,9 @@ pub type Queue {
     due: fn(pog.Connection) -> Result(List(Mailbox), storage.Failure),
     /// Only after confirmed cleanup or known absence of that sandbox.
     forget: fn(pog.Connection, Mailbox) -> Result(Nil, storage.Failure),
+    /// The sandboxes where a program of a waiting turn may still live.
+    parked: fn(pog.Connection) -> Result(List(String), storage.Failure),
   )
 }
 
-pub const queue = Queue(remember:, due:, forget:)
+pub const queue = Queue(remember:, due:, forget:, parked:)

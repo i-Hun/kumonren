@@ -514,6 +514,45 @@ limit 1;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `parked_script_sandboxes` query
+/// defined in `./src/sessions/sandbox_operation/sql/parked_script_sandboxes.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type ParkedScriptSandboxesRow {
+  ParkedScriptSandboxesRow(sandbox_name: String)
+}
+
+/// A program whose turn waits keeps its place in the processes of the sandbox.
+/// A turn that a pause holds has no end to wait for, so it keeps nothing awake.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn parked_script_sandboxes(
+  db: pog.Connection,
+) -> Result(pog.Returned(ParkedScriptSandboxesRow), pog.QueryError) {
+  let decoder = {
+    use sandbox_name <- decode.field(0, decode.string)
+    decode.success(ParkedScriptSandboxesRow(sandbox_name:))
+  }
+
+  "-- A program whose turn waits keeps its place in the processes of the sandbox.
+-- A turn that a pause holds has no end to wait for, so it keeps nothing awake.
+select distinct m.sandbox_name
+from sessions.script_mailbox m
+join sessions.turn t on t.turn_id = m.turn_id
+where t.state = 'running'
+  and t.waiting_until > clock_timestamp()
+  and t.waiting_until < 'infinity'
+order by m.sandbox_name;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `personal_sandboxes` query
 /// defined in `./src/sessions/sandbox_operation/sql/personal_sandboxes.sql`.
 ///
