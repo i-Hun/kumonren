@@ -113,8 +113,26 @@ pub fn save_replace_and_apply_test() -> Nil {
       seal: fn(_, _) { Error(installation.unsealable) },
       open: fn(_, _) { Error(installation.unsealable) },
     )
-  assert installation.load(database, without_key)
-    == Error(installation.NotOpened)
+  let assert Ok(locked) = installation.load(database, without_key)
+  assert locked.values
+    == dict.from_list([
+      #("KUMONREN_MODEL", "b"),
+      #("KUMONREN_LANGFUSE_URL", "https://traces.example.test"),
+    ])
+  assert locked.closed
+    == ["KUMONREN_LANGFUSE_PUBLIC_KEY", "KUMONREN_LANGFUSE_SECRET_KEY"]
+  // Sealed again it is the same save, and only what was read is replaced.
+  let public = "KUMONREN_LANGFUSE_PUBLIC_KEY"
+  let assert Ok([#(name, before), _]) = installation.sealed(database)
+  assert name == public
+  assert installation.replace_sealed(database, name, "another", "x")
+    == Ok(False)
+  assert installation.replace_sealed(database, name, before, "sealed again")
+    == Ok(True)
+  assert load().revision == third
+  assert dict.get(load().values, public) == Ok("again")
+  assert installation.replace_sealed(database, name, "sealed again", before)
+    == Ok(True)
   // Disabling keeps explicit blank rows, not missing rows that would inherit
   // credentials from the environment.
   let disabled = list.map(langfuse(winner), fn(entry) { #(entry.0, "") })

@@ -36,7 +36,7 @@ const invalid_langfuse =
 fn setup_fixture() -> flow.Setup {
   Setup(
     environment: setup_support.settings(),
-    load: fn() { Ok(flow.Stored(dict.new(), 0, 0)) },
+    load: fn() { Ok(flow.Stored(dict.new(), [], 0, 0)) },
     store: fn(_) { Ok(1) },
     store_checked: fn(_, _, _) { Ok(1) },
     probe: fn(_) { Ok(Nil) },

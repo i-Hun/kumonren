@@ -110,21 +110,25 @@ pub fn an_inherited_pair_keeps_its_source_beside_the_other_chats_test() -> Nil {
   assert change(draft.Telegram(Some("2:new")))
     == Ok(#([#("KUMONREN_TELEGRAM_TOKEN", "2:new")], []))
   assert change(draft.Slack(Some("xapp-new"), None))
-    == Ok(#([#("KUMONREN_SLACK_APP_TOKEN", "xapp-new")], []))
+    == Ok(
+      #([#("KUMONREN_SLACK_APP_TOKEN", "xapp-new")], [
+        "KUMONREN_SLACK_BOT_TOKEN",
+      ]),
+    )
   assert change(draft.Off(draft.telegram_names))
     == Ok(#([#("KUMONREN_TELEGRAM_TOKEN", "")], []))
-  assert change(draft.Mattermost(address, None)) == Ok(#([], [mattermost_url]))
+  // The names of the environment lose what is stored, also what does not open.
+  let pair = [mattermost_url, "KUMONREN_MATTERMOST_TOKEN"]
+  assert change(draft.Mattermost(address, None)) == Ok(#([], pair))
   assert change(draft.Alone(draft.Mattermost(address, None)))
-    == Ok(
-      #(
-        [
-          #("KUMONREN_SLACK_APP_TOKEN", ""),
-          #("KUMONREN_SLACK_BOT_TOKEN", ""),
-          #("KUMONREN_TELEGRAM_TOKEN", ""),
-        ],
-        [mattermost_url],
-      ),
-    )
+    == Ok(#(
+      [
+        #("KUMONREN_SLACK_APP_TOKEN", ""),
+        #("KUMONREN_SLACK_BOT_TOKEN", ""),
+        #("KUMONREN_TELEGRAM_TOKEN", ""),
+      ],
+      pair,
+    ))
   assert change(draft.Mattermost("https://other.example.com", None))
     == Error(draft.Invalid("KUMONREN_MATTERMOST_TOKEN"))
 }

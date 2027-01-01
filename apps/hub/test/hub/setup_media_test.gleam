@@ -67,7 +67,12 @@ pub fn personal_media_choices_are_sealed_and_used_by_both_adapters_test() -> Nil
       load: fn() {
         installation.load(database, seals)
         |> result.map(fn(stored) {
-          flow.Stored(stored.values, stored.revision, stored.applied)
+          flow.Stored(
+            stored.values,
+            stored.closed,
+            stored.revision,
+            stored.applied,
+          )
         })
         |> result.replace_error(flow.StoreDown)
       },
@@ -140,8 +145,9 @@ pub fn personal_media_choices_are_sealed_and_used_by_both_adapters_test() -> Nil
     == openapi.Flag(True)
   let assert Ok(saved) = installation.load(database, seals)
   let reject = fn(_, _) { Error(installation.unsealable) }
-  assert installation.load(database, installation.seals(reject, reject))
-    == Error(installation.NotOpened)
+  let assert Ok(locked) =
+    installation.load(database, installation.seals(reject, reject))
+  assert list.contains(locked.closed, "KUMONREN_SPEECH_KEY")
   let assert Ok(effective) =
     environment.use_stored(get, saved.values, fn() { Nil })
   let assert Some(speaker) = effective.media.speaker

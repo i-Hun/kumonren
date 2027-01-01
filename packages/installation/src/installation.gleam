@@ -7,6 +7,7 @@ import installation/domain
 import installation/load/handler as load_handler
 import installation/load/postgres as load_postgres
 import installation/ports
+import installation/reseal/postgres as reseal_postgres
 import installation/save/handler as save_handler
 import installation/save/postgres as save_postgres
 import pog
@@ -33,7 +34,6 @@ pub type Stored =
 pub type Failure {
   NotAllowed(name: String)
   NotSealed
-  NotOpened
   Unavailable
   Changed
   Broken(detail: String)
@@ -83,14 +83,14 @@ fn save_failure(failure: save_handler.Failure) -> Failure {
 }
 
 pub fn load(database: pog.Connection, seals: Seals) -> Result(Stored, Failure) {
-  load_handler.handle(database, seals)
-  |> result.map_error(fn(failure) {
-    case failure {
-      load_handler.NotOpened -> NotOpened
-      load_handler.NotRead(error) -> store_failure(error)
-    }
-  })
+  load_handler.handle(database, seals) |> result.map_error(store_failure)
 }
+
+/// Every sealed setting with its value as it is stored, for a caller whose
+/// vault gets another secret.
+pub const sealed = reseal_postgres.all
+
+pub const replace_sealed = reseal_postgres.replace
 
 pub fn mark_applied(
   database: pog.Connection,

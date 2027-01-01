@@ -60,11 +60,14 @@ pub fn effective(values: Dict(String, String), get: Get) -> Get {
 const pairs = [
   #("KUMONREN_MATTERMOST_URL", "KUMONREN_MATTERMOST_TOKEN"),
   #("KUMONREN_MODEL_URL", "KUMONREN_MODEL_KEY"),
+  #("KUMONREN_SPEECH_URL", "KUMONREN_SPEECH_KEY"),
+  #("KUMONREN_TRANSCRIPTION_URL", "KUMONREN_TRANSCRIPTION_KEY"),
+  #(langfuse_settings.url_name, langfuse_settings.secret_key_name),
 ]
 
 /// An address saved without its secret is left from when the secret of the
-/// environment went to it. Both may have changed there since, so both are read
-/// from there.
+/// environment went to it, or its own secret does not open. Both may have
+/// changed in the environment since, so both are read from there.
 fn paired(values: Dict(String, String)) -> Dict(String, String) {
   use values, #(address, secret) <- list.fold(pairs, values)
   case dict.get(values, address), dict.has_key(values, secret) {
@@ -126,14 +129,20 @@ fn apply(
       process.sleep(1000)
       apply(get, database, seals, left - 1)
     }
-    Error(installation.NotOpened) ->
-      without(get, "another secret sealed them, or a row was changed")
     Error(installation.Unavailable)
     | Error(installation.Changed)
     | Error(installation.Broken(_))
     | Error(installation.NotSealed)
     | Error(installation.NotAllowed(_)) -> without(get, "they are not read")
-    Ok(stored) ->
+    Ok(stored) -> {
+      // Each has the value of the environment until it is stored again.
+      list.each(stored.closed, fn(name) {
+        wisp.log_error(
+          "stored setting "
+          <> name
+          <> " is not used: another secret sealed it, or its row was changed",
+        )
+      })
       use_stored(get, stored.values, fn() {
         case installation.mark_applied(database, stored.revision) {
           Ok(Nil) -> Nil
@@ -143,6 +152,7 @@ fn apply(
             )
         }
       })
+    }
   }
 }
 

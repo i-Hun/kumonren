@@ -1,7 +1,9 @@
 //// Reading, checking and saving the settings of a personal installation. A model
 //// is stored only after it has answered.
 
+import gleam/bool
 import gleam/dict.{type Dict}
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/collector
@@ -16,8 +18,15 @@ type Get =
   fn(String) -> Option(String)
 
 /// The stored values with the number of the last save, and of the one in use.
+/// `closed` names stored secrets that the vault does not open. They count as not
+/// stored, and the next save puts them right.
 pub type Stored {
-  Stored(values: Dict(String, String), revision: Int, applied: Int)
+  Stored(
+    values: Dict(String, String),
+    closed: List(String),
+    revision: Int,
+    applied: Int,
+  )
 }
 
 pub type StoreDown {
@@ -60,8 +69,10 @@ pub fn read(setup: Setup) -> Result(#(Stored, Get), Failure) {
   #(stored, environment.effective(stored.values, setup.environment))
 }
 
-/// Whether a person has chosen a model, here or in the environment.
+/// Whether a person has chosen a model, here or in the environment, and the key
+/// that they stored for it opens.
 pub fn connected(stored: Stored, get: Get) -> Bool {
+  use <- bool.guard(list.contains(stored.closed, "KUMONREN_MODEL_KEY"), False)
   dict.has_key(stored.values, "KUMONREN_MODEL")
   || case get("KUMONREN_MODEL") {
     Some("connect-a-model") | None -> False

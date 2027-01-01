@@ -97,6 +97,7 @@ fn show(setup: Setup) -> Response {
           #("connected", json.bool(flow.connected(stored, get))),
           #("revision", json.int(stored.revision)),
           #("live", json.bool(stored.applied >= stored.revision)),
+          #("unreadable", json.array(stored.closed, json.string)),
           #("model", json.object(model)),
           #("key_set", json.bool(text("KUMONREN_MODEL_KEY") != "")),
           #(

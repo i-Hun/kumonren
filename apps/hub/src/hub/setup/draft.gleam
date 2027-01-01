@@ -73,8 +73,8 @@ pub fn model(
   use url <- result.try(filled(wanted.url, "KUMONREN_MODEL_URL"))
   use model <- result.try(filled(wanted.model, "KUMONREN_MODEL"))
   // A key that is not typed never goes to a new address. One of the
-  // environment goes only where the environment says, and no saved address
-  // stays beside it: both may change there.
+  // environment goes only where the environment says, and no saved address or
+  // key that does not open stays beside it: both may change there.
   use #(key, replaced) <- result.try(case wanted.key {
     Some(key) if key != "" -> Ok(#([#("KUMONREN_MODEL_KEY", key)], []))
     _ -> {
@@ -83,7 +83,8 @@ pub fn model(
         option.map(environment("KUMONREN_MODEL_URL"), string.trim) == Some(url)
       case same, dict.has_key(stored, "KUMONREN_MODEL_KEY") {
         True, True -> Ok(#([], []))
-        True, False if named -> Ok(#([], ["KUMONREN_MODEL_URL"]))
+        True, False if named ->
+          Ok(#([], ["KUMONREN_MODEL_URL", "KUMONREN_MODEL_KEY"]))
         _, _ -> Error(Invalid("KUMONREN_MODEL_KEY"))
       }
     }
@@ -171,6 +172,17 @@ pub fn chat(
         None -> Error(Nil)
       }
     })
+  // One that comes from the environment may have a stored value that does not
+  // open.
+  let replaced =
+    list.filter_map(chosen, fn(entry) {
+      case entry.1 == None && !dict.has_key(stored, entry.0) {
+        True -> Ok(entry.0)
+        False -> Error(Nil)
+      }
+    })
+    |> list.append(replaced, _)
+    |> list.unique
   // What is checked is what will be in effect: a value that goes is gone.
   let kept_after = fn(name) {
     case list.contains(replaced, name) {

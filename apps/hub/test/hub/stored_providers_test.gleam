@@ -5,7 +5,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import hub/company
-import hub/provider_reseal
+import hub/reseal
 import hub/sign_in_settings_support as fixture
 import hub/stored_providers
 import hub/support
@@ -62,7 +62,6 @@ pub fn a_secret_opens_only_for_its_provider_test() -> Nil {
   let one = stored(<<>>)
   let assert Ok(sealed) = stored_providers.seal(vault, one, "partner-secret")
   assert stored_providers.open(vault, sealed) == Ok("partner-secret")
-  assert stored_providers.sealed_again(vault, sealed) == Ok(None)
   let other = stored(sealed.sealed_secret)
   assert stored_providers.open(vault, other)
     == Error(stored_providers.KeyClosed)
@@ -106,7 +105,7 @@ pub fn secrets_follow_the_secret_of_the_vault_test() -> Nil {
     let assert Ok(_) = sign_in_providers.remove(database, sealed.name)
     let assert Ok(_) = sign_in_providers.remove(database, lost.name)
   })
-  let assert Ok(report) = provider_reseal.with_sites(database, both)
+  let assert Ok(report) = reseal.run(database, both)
   assert string.contains(
     report,
     "Secrets of sign-in providers sealed again: 1.\nLeft, run again or store it again: "

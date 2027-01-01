@@ -31,6 +31,8 @@ export interface paths {
                             connected: boolean;
                             revision: number;
                             live: boolean;
+                            /** @description The names of stored secrets that KUMONREN_MCP_SECRET does not open. They count as not set until they are stored again. */
+                            unreadable: string[];
                             model: {
                                 url: string;
                                 model: string;

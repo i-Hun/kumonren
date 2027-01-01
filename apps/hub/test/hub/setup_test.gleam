@@ -70,7 +70,7 @@ fn setup(
 ) -> flow.Setup {
   flow.Setup(
     environment: setup_support.settings(),
-    load: fn() { Ok(flow.Stored(dict.new(), 0, 0)) },
+    load: fn() { Ok(flow.Stored(dict.new(), [], 0, 0)) },
     store: fn(values) {
       process.send(saved, values)
       Ok(1)
@@ -256,7 +256,7 @@ pub fn a_chat_is_not_saved_over_another_save_test() -> Nil {
   let setup =
     flow.Setup(
       ..setup(Ok(Nil), saved, process.new_subject()),
-      load: fn() { Ok(flow.Stored(dict.new(), 7, 7)) },
+      load: fn() { Ok(flow.Stored(dict.new(), [], 7, 7)) },
       store_checked: fn(revision, _, _) {
         assert revision == 7
         Error(flow.StoreChanged)
@@ -285,10 +285,11 @@ pub fn an_inherited_mattermost_pair_keeps_its_source_test() -> Nil {
       environment: environment_with("https://one.example", "first"),
       load: fn() {
         let values = [#("KUMONREN_MATTERMOST_URL", "https://one.example")]
-        Ok(flow.Stored(dict.from_list(values), 1, 1))
+        Ok(flow.Stored(dict.from_list(values), [], 1, 1))
       },
       store_checked: fn(_, replaced, values) {
-        assert replaced == ["KUMONREN_MATTERMOST_URL"]
+        assert replaced
+          == ["KUMONREN_MATTERMOST_URL", "KUMONREN_MATTERMOST_TOKEN"]
         process.send(saved, values)
         Ok(2)
       },

@@ -60,7 +60,7 @@ fn hub(setup: flow.Setup) -> context.Context {
 fn fixture(events: process.Subject(String)) -> flow.Setup {
   flow.Setup(
     environment: setup_support.settings(),
-    load: fn() { Ok(flow.Stored(dict.new(), 5, 5)) },
+    load: fn() { Ok(flow.Stored(dict.new(), [], 5, 5)) },
     store: fn(_) { panic as "not an unconditional save" },
     store_checked: fn(_, _, _) {
       process.send(events, "store")
@@ -122,7 +122,7 @@ pub fn existing_generic_destination_is_not_replaced_test() -> Nil {
     configured,
     with_installed_keys(configured),
     flow.Setup(..configured, load: fn() {
-      Ok(flow.Stored(blank_trace_settings(), 7, 7))
+      Ok(flow.Stored(blank_trace_settings(), [], 7, 7))
     }),
   ])
   let response = as_local(request(base, public_key, secret_key), hub(setup))
@@ -335,6 +335,7 @@ fn with_installed_keys(setup: flow.Setup) -> flow.Setup {
         #("KUMONREN_LANGFUSE_PUBLIC_KEY", public_key),
         #("KUMONREN_LANGFUSE_SECRET_KEY", secret_key),
       ]),
+      [],
       6,
       6,
     ))
