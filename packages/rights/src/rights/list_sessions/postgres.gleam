@@ -49,6 +49,18 @@ pub fn addresses(
   list.map(found.rows, fn(row) { #(row.person, row.scope, row.name) })
 }
 
+/// Each session with its owner and team scope, empty for a personal one.
+pub fn owners(
+  database: pog.Connection,
+  ids: List(String),
+  local: String,
+) -> Result(List(#(String, String, String)), storage.Failure) {
+  use found <- result.map(
+    sql.addresses(database, ids, local) |> result.map_error(storage.failure),
+  )
+  list.map(found.rows, fn(row) { #(row.session_id, row.person, row.scope) })
+}
+
 /// The same name can belong to several people, even within a team.
 pub fn named_team_sessions(
   database: pog.Connection,

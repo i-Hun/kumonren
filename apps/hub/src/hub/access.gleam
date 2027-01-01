@@ -55,7 +55,8 @@ pub fn open_conversation(
   name: String,
   next: fn(String) -> Response,
 ) -> Response {
-  conversation(context, person.id, name) |> answer(context, person, next)
+  conversation(context, person.id, name)
+  |> answer(access_record.conversation, context, person, next)
 }
 
 /// The session behind the conversation `name` of a person, a new one if they
@@ -91,13 +92,32 @@ pub fn require_conversation(
   next: fn(String) -> Response,
 ) -> Response {
   existing_conversation(context, person.id, name)
-  |> answer(context, person, next)
+  |> answer(access_record.conversation, context, person, next)
+}
+
+/// For an answer that only shows the conversation, with their own agent or with
+/// that of a team.
+pub fn read_conversation(
+  context: Context,
+  person: Person,
+  team: Option(String),
+  name: String,
+  next: fn(String) -> Response,
+) -> Response {
+  let given = answer(_, access_record.reading, context, person, next)
+  case team {
+    None -> existing_conversation(context, person.id, name) |> given
+    Some(team) -> {
+      use <- require_member(context, person, team)
+      context.conversations.find_team(person.id, team, name) |> given
+    }
+  }
 }
 
 /// The session of a turn, if the person may read it now. A stream asks this when
 /// it opens, and `may_read_session` for every page: the session of a turn never
-/// changes. The decision is recorded here, not at every page. An allowed one
-/// that cannot be recorded is not given.
+/// changes. The decision is recorded here, not at every page, and an allowed one
+/// once an hour. One that cannot be recorded is not given.
 pub fn may_open_stream(
   context: Context,
   turn_id: String,
@@ -117,22 +137,21 @@ fn open_for(
   turn_id: String,
   found: Option(String),
 ) -> Result(Option(String), Undecided) {
-  let entry = fn(target, outcome) {
-    record.action(audit.Person(person.id), None, "turn.read", target, outcome)
-  }
   use may <- result.try(case found {
     Some(session_id) -> may_read_session(context, person, session_id)
     None -> Ok(False)
   })
   case may {
     True ->
-      context.record(entry("turn/" <> turn_id, audit.Allowed))
-      |> access_record.logged
+      access_record.stream(context, person.id, turn_id)
       |> result.replace(found)
       |> result.map_error(NotRecorded)
     False -> {
       // The id in the address may be any text, so it is not kept.
-      record.keep(context, entry("turn", audit.Denied))
+      record.keep(
+        context,
+        access_record.turn_read(person.id, "turn", audit.Denied),
+      )
       Ok(None)
     }
   }
@@ -164,8 +183,7 @@ pub fn require_member(
         | rights.LastAdministrator
         | rights.AdministratorExists
         | rights.TryAgain
-        | rights.Failed(_) ->
-          answer(Error(refusal), context, person, fn(_) { next() })
+        | rights.Failed(_) -> person_answers.refused(refusal)
       }
   }
 }
@@ -180,7 +198,7 @@ pub fn open_team_conversation(
 ) -> Response {
   use <- require_member(context, person, team)
   context.conversations.open_team(person.id, team, name, new_id())
-  |> answer(context, person, next)
+  |> answer(access_record.conversation, context, person, next)
 }
 
 /// For everything but a message: the conversation is there already.
@@ -193,7 +211,7 @@ pub fn require_team_conversation(
 ) -> Response {
   use <- require_member(context, person, team)
   context.conversations.find_team(person.id, team, name)
-  |> answer(context, person, next)
+  |> answer(access_record.conversation, context, person, next)
 }
 
 /// Their own session, they have not left and, for a team, are still a member.
@@ -350,14 +368,16 @@ fn local_id(context: Context, name: String) -> Result(String, rights.Refusal) {
   }
 }
 
-/// An allowed conversation is given only when the entry is written.
+/// An allowed conversation is given only when `record` has written the entry.
 fn answer(
   found: Result(String, rights.Refusal),
+  record: fn(Context, String, Result(String, rights.Refusal)) ->
+    Result(Nil, storage.Failure),
   context: Context,
   person: Person,
   next: fn(String) -> Response,
 ) -> Response {
-  let recorded = access_record.conversation(context, person.id, found)
+  let recorded = record(context, person.id, found)
   case found, recorded {
     Ok(session_id), Ok(Nil) -> next(session_id)
     Ok(_), Error(_) -> reply.problem("try_again", 503)

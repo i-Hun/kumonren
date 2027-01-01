@@ -3,6 +3,7 @@
 
 import audit/domain
 import audit/read_turn/sql
+import gleam/dict.{type Dict}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -57,6 +58,41 @@ pub fn read_late(
   list.try_map(returned.rows, fn(row) {
     read_row(turn_id, Row(row.sequence, row.kind, row.facts, row.created_at))
   })
+}
+
+/// The events of each of these turns but `reply.text`, and the money recorded after its final
+/// event, both in order. An unknown turn is absent.
+pub fn read_many(
+  database: pog.Connection,
+  turn_ids: List(String),
+) -> Result(
+  Dict(String, #(List(domain.Recorded), List(domain.Recorded))),
+  storage.Failure,
+) {
+  use returned <- result.try(
+    sql.list_turns(database, turn_ids) |> result.map_error(storage.failure),
+  )
+  use turns, rows <- list.try_fold(
+    list.chunk(returned.rows, fn(row) { row.turn_id }),
+    dict.new(),
+  )
+  use read <- result.map(
+    list.try_map(rows, fn(row) {
+      read_row(
+        row.turn_id,
+        Row(row.sequence, row.kind, row.facts, row.created_at),
+      )
+      |> result.map(fn(recorded) { #(row.turn_id, row.late, recorded) })
+    }),
+  )
+  case read {
+    [] -> turns
+    [#(turn_id, _, _), ..] -> {
+      let #(late, events) = list.partition(read, fn(row) { row.1 })
+      let recorded = list.map(_, fn(row: #(_, _, domain.Recorded)) { row.2 })
+      dict.insert(turns, turn_id, #(recorded(events), recorded(late)))
+    }
+  }
 }
 
 fn read_row(

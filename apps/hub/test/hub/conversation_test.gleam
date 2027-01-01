@@ -532,9 +532,27 @@ pub fn only_checked_answers_cross_turns_test() -> Nil {
     sessions.confirm_stop(context.turns, stopped.id, 1)
   finish(context, partial("done"), "Public")
   let last = ask(context, session, "continue" <> session)
+  // Of a turn that did not finish only its calls cross, not what the model
+  // wrote, thought or read. No mark says that this call started.
+  let ended = fn(how) {
+    history.Said(
+      history.ModelReply(
+        "[The turn for the message above ended without an answer: "
+          <> how
+          <> "]\n\nCalls it made, oldest first. Check their effects before you "
+          <> "repeat one.\n- read {}: did not run",
+        "",
+        [],
+      ),
+    )
+  }
   assert messages(prepare(context, last), "messages")
     == [
       history.Said(history.System("rules")),
+      history.Said(history.User("fail" <> session)),
+      ended("it failed (failed). What it was asked is not done."),
+      history.Said(history.User("stop" <> session)),
+      ended("it was stopped. Go on with it only if you are asked to."),
       history.Said(history.User("done" <> session)),
       history.Said(history.ModelReply("Public", "", [])),
       history.Said(history.User("continue" <> session)),

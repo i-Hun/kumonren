@@ -1,4 +1,4 @@
-//// Slice: every server of a scope for whoever manages them, also those that are
+//// Slice: every server of some scopes for whoever manages them, also those that are
 //// switched off or have no text in use. No key leaves: only the header of the
 //// one for everybody.
 
@@ -25,9 +25,9 @@ pub type Server {
 pub fn handle(
   store: ports.Catalog,
   keys: ports.Keys,
-  scope: String,
+  scopes: List(String),
 ) -> Result(List(Server), ports.StoreError) {
-  use entries <- result.try(store.all(scope))
+  use entries <- result.try(store.all(scopes))
   list.try_map(entries, fn(found) {
     let #(entry, switch) = found
     use text <- result.try(store.body(entry))

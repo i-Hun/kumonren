@@ -87,7 +87,7 @@ pub fn seed(database: pog.Connection, owner: String) -> fn() -> Nil {
     let assert Ok([saved]) =
       mcp_hub.list_connections(catalog, keys, [scope], owner, fn(_) { Nil })
     let assert Ok([address]) = keys.connected(owner)
-    let assert Ok(servers) = mcp_hub.servers_of(catalog, keys, scope)
+    let assert Ok(servers) = mcp_hub.servers_of(catalog, keys, scopes: [scope])
     let assert Ok(configuration) =
       list.find(servers, fn(one) { one.name == server })
     let assert Ok(tool) =

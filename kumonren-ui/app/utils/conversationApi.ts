@@ -1,12 +1,4 @@
-import type {
-  Address,
-  ChatFile,
-  Checkpoint,
-  CheckpointChanges,
-  Conversation,
-  ConversationPage,
-  Decision,
-} from '~/types/chat'
+import type { Address, ChatFile, Checkpoint, CheckpointChanges, Decision } from '~/types/chat'
 import { outcome, type Outcome } from './outcome'
 import type { useHub } from '~/composables/useHub'
 import type { components } from '~/types/api'
@@ -24,31 +16,7 @@ export function teamConversationPath(team: string, name: string): string {
   return teamPath(team, `conversations/c/${encodeURIComponent(name)}`)
 }
 
-/**
- * One page of the list; `null` is the first. An unattended reading is one that
- * the person did not cause, and it does not keep their session.
- */
-export function listConversations(
-  hub: Hub,
-  cursor: string | null,
-  unattended: boolean,
-  team: string | null,
-): Promise<Outcome<ConversationPage>> {
-  const query = { ...(cursor !== null && { cursor }), ...(team !== null && { team }) }
-  const header = unattended ? { 'x-unattended': '1' as const } : {}
-  return outcome(hub.GET('/api/v1/sessions', { params: { query, header } }))
-}
-
 // The same requests for both kinds of agents.
-
-export function readConversation(
-  hub: Hub,
-  { team, name }: Address,
-): Promise<Outcome<Conversation>> {
-  return team === null
-    ? outcome(hub.GET('/api/v1/sessions/{name}', { params: { path: { name } } }))
-    : outcome(hub.GET('/api/v1/teams/{team}/sessions/{name}', { params: { path: { team, name } } }))
-}
 
 export function sendMessage(
   hub: Hub,
@@ -187,17 +155,6 @@ export function changeSettings(
           params: { path: { team, name } },
           body,
         }),
-      )
-}
-
-export function listFiles(
-  hub: Hub,
-  { team, name }: Address,
-): Promise<Outcome<{ files: ChatFile[] }>> {
-  return team === null
-    ? outcome(hub.GET('/api/v1/sessions/{name}/files', { params: { path: { name } } }))
-    : outcome(
-        hub.GET('/api/v1/teams/{team}/sessions/{name}/files', { params: { path: { team, name } } }),
       )
 }
 

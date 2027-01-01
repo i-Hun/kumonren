@@ -13,6 +13,7 @@ import hub/answer_note
 import hub/context.{type Context}
 import hub/context_retry
 import hub/model_profile
+import hub/unfinished
 import models
 import pog
 import sessions
@@ -142,13 +143,19 @@ pub fn plan_with_limit(
     sessions.prior_exchanges(context.database, turn_id)
     |> result.map_error(refusal),
   )
-  let exchanges = checked(prior.exchanges)
+  use exchanges <- result.try(unfinished.told(
+    context.history,
+    prior.unfinished,
+    checked(prior.exchanges),
+    context.input_tokens,
+  ))
   use replies <- result.try(
     history.reply_count(context.database, turn_id) |> result.map_error(refusal),
   )
   use #(limit, density) <- result.try(
     window(context, turn_id, replies, tools_bytes) |> result.map_error(refusal),
   )
+  let density = measured(density, replies, prior.unfinished, exchanges)
   use retry <- result.try(
     context_retry.current(context.database, billed, turn_id, replies + 1)
     |> result.map_error(refusal),
@@ -225,8 +232,38 @@ pub fn snapshots(
     tools_bytes,
   ))
   use #(now, latest) <- result.try(window(context, turn_id, number, tools_bytes))
-  use past <- result.map(sessions.prior_exchanges(context.database, turn_id))
-  let exchanges = checked(past.exchanges)
+  use past <- result.try(sessions.prior_exchanges(context.database, turn_id))
+  use exchanges <- result.map(
+    unfinished.told(
+      context.history,
+      past.unfinished,
+      checked(past.exchanges),
+      context.input_tokens,
+    )
+    |> result.map_error(fn(refusal) {
+      case refusal {
+        history.TryAgain -> storage.Unavailable
+        history.InvalidTurnId
+        | history.InvalidRequestKey
+        | history.InvalidToolCall
+        | history.EmptySummary
+        | history.InvalidNumber
+        | history.EventTooLarge(_)
+        | history.EmptyText
+        | history.NullCharacter
+        | history.RequestKeyReused
+        | history.CallsOpen
+        | history.UnknownCall
+        | history.CallStartedBefore
+        | history.CallNotStarted
+        | history.UnsafeCut
+        | history.UnknownResult
+        | history.Failed(_) -> storage.Defect(string.inspect(refusal))
+      }
+    }),
+  )
+  let earlier = measured(earlier, number - 1, past.unfinished, exchanges)
+  let latest = measured(latest, number, past.unfinished, exchanges)
   let project = fn(rows, limit, density) {
     history.snapshot(
       rows,
@@ -243,6 +280,27 @@ pub fn snapshots(
     Ok(#(previous, used)), Ok(#(full, _)) ->
       Some(Snapshots(previous, used, limit, full))
     _, _ -> None
+  }
+}
+
+/// Before the first reply of a turn, the last measured request is that of the
+/// last done turn. Turns that ended without an answer since were never counted
+/// by a provider, so nothing is taken as measured then.
+fn measured(
+  density: Option(history.Density),
+  replies: Int,
+  unfinished: List(#(Int, String, String)),
+  exchanges: List(#(Int, List(String), String)),
+) -> Option(history.Density) {
+  let newest = list.last(exchanges)
+  case
+    replies == 0
+    && list.any(unfinished, fn(one) {
+      result.map(newest, fn(last) { last.0 == one.0 }) == Ok(True)
+    })
+  {
+    True -> None
+    False -> density
   }
 }
 

@@ -166,7 +166,7 @@ pub fn handle(request: Request, context: Context) -> Response {
           history_read_api.list_results(request, context, turn_id)
         "read-result" -> history_api.read_result(request, context, turn_id)
         "edit-result" -> history_api.edit_result(request, context, turn_id)
-        "renew" -> engine_api.renew(request, context, turn_id)
+        "renew" -> claim_api.renew(request, context, turn_id)
         "release" -> engine_api.release(request, context, turn_id)
         "send" -> send.handle(request, context, turn_id)
         "wait" -> send.wait(request, context, turn_id)

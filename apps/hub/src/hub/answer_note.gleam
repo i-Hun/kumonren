@@ -2,7 +2,7 @@
 //// answered and how its plans ended. It writes this itself,
 //// so no model can leave it out.
 
-import approvals
+import approval_batches
 import gleam/dict
 import gleam/dynamic/decode
 import gleam/json
@@ -11,7 +11,6 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/answer
-import hub/held_call
 import hub/mcp/free_call
 import hub/model_receipt
 import hub/plan_reason
@@ -49,39 +48,40 @@ pub fn lines(
   database: pog.Connection,
   turn_id: String,
 ) -> Result(List(String), Response) {
-  details(database, turn_id) |> result.map(list.map(_, english))
+  details(database, [turn_id])
+  |> result.map(fn(notes) { list.map(notes(turn_id), english) })
 }
 
-pub fn details(
+/// The notes of each of these turns.
+fn details(
   database: pog.Connection,
-  turn_id: String,
-) -> Result(List(Note), Response) {
+  turn_ids: List(String),
+) -> Result(fn(String) -> List(Note), Response) {
   use lapses <- result.try(
-    questions.lapsed(database, turn_id) |> result.map_error(question_api.failed),
+    questions.lapsed(database, turn_ids)
+    |> result.map_error(question_api.failed),
   )
   use ends <- result.try(
-    mcp_plans.plan_ends(database, turn_id)
+    mcp_plans.plan_ends(database, turn_ids)
     |> result.map_error(free_call.refused),
   )
+  let asked = fn(plan: #(String, mcp_plans.PlanEnd)) {
+    send_record.request_id(plan.0, { plan.1 }.list_id)
+  }
   // Of a plan that asked nobody the person knows nothing.
-  use allowed <- result.map(
-    list.try_map(ends, fn(end) {
-      approvals.find_question(
-        database,
-        send_record.request_id(turn_id, end.list_id),
-      )
-      |> result.map(fn(question) {
-        case question {
-          Some(question) if question.state == approvals.Used -> [Plan(end)]
-          _ -> []
-        }
-      })
-    })
-    |> result.map_error(fn(refusal) {
-      held_call.failed(held_call.Stored(refusal))
-    }),
-  )
-  list.append(list.map(lapses, Unanswered), list.flatten(allowed))
+  use used <- result.map(case ends {
+    [] -> Ok([])
+    _ ->
+      approval_batches.used(database, list.map(ends, asked))
+      |> result.map_error(question_api.failed)
+  })
+  let allowed = list.filter(ends, fn(plan) { list.contains(used, asked(plan)) })
+  fn(turn_id) {
+    list.append(
+      list.key_filter(lapses, turn_id) |> list.map(Unanswered),
+      list.key_filter(allowed, turn_id) |> list.map(Plan),
+    )
+  }
 }
 
 /// The lines about models that stood in for the one of the turn. An executor's
@@ -141,26 +141,55 @@ pub type Display {
   Display(original: String, notes: List(Note))
 }
 
-/// Look up facts only for answers that can contain an inline note or have
-/// additional lines in the hub's envelope. Never infer facts from model text.
 pub fn for_display(
   database: pog.Connection,
   turn: String,
   stored: String,
 ) -> Result(Display, Response) {
+  use facts <- result.map(facts(database, [#(turn, stored)]))
+  display(turn, stored, facts)
+}
+
+/// `for_display` for many ended turns, each with its stored answer.
+pub fn all_for_display(
+  database: pog.Connection,
+  answers: List(#(String, String)),
+) -> Result(List(#(String, Display)), Response) {
+  use facts <- result.map(facts(database, answers))
+  use #(turn, stored) <- list.map(answers)
+  #(turn, display(turn, stored, facts))
+}
+
+fn display(
+  turn: String,
+  stored: String,
+  facts: fn(String) -> List(Note),
+) -> Display {
   let #(body, lines) = read(stored)
-  let needs_details = case lines {
-    [] ->
-      string.starts_with(body, "{\"text\":\"No answer to ")
-      || string.starts_with(body, "{\"text\":\"The plan ")
-      || string.contains(body, "\"note\":")
-    _ -> models(lines).1 != []
+  separate(body, lines, facts(turn))
+}
+
+/// Look up facts only for answers that can contain an inline note or have
+/// additional lines in the hub's envelope. Never infer facts from model text.
+fn facts(
+  database: pog.Connection,
+  answers: List(#(String, String)),
+) -> Result(fn(String) -> List(Note), Response) {
+  let noted =
+    list.filter(answers, fn(answer) {
+      let #(body, lines) = read(answer.1)
+      case lines {
+        [] ->
+          string.starts_with(body, "{\"text\":\"No answer to ")
+          || string.starts_with(body, "{\"text\":\"The plan ")
+          || string.contains(body, "\"note\":")
+        _ -> models(lines).1 != []
+      }
+    })
+  case noted {
+    [] -> Ok(fn(_) { [] })
+    _ -> details(database, list.map(noted, fn(answer) { answer.0 }))
   }
-  use facts <- result.map(case needs_details {
-    True -> details(database, turn)
-    False -> Ok([])
-  })
-  separate(body, lines, facts)
 }
 
 /// Only a round trip through the recorded facts can remove an inline note.

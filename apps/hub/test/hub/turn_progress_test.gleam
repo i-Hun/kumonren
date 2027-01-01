@@ -37,8 +37,9 @@ pub fn a_frozen_turn_warns_even_while_renewals_succeed_test() -> Nil {
   let session = support.fresh("frozen")
   let turn = support.claimed(hub, session)
   let renew = fn() {
-    assert support.call(hub, turn, turn.token, "renew", "r", [])
-      == #(200, "{\"state\":\"running\"}")
+    let assert #(200, body) =
+      support.call(hub, turn, turn.token, "renew", "r", [])
+    assert support.text_of(body, "state") == "running"
   }
   renew()
   process.sleep(1100)

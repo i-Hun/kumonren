@@ -1,5 +1,4 @@
-//// The hub as the engine sees it: claim a turn, then call the routes of that
-//// turn. Each request carries an idempotency key.
+//// The hub for the engine: turn routes, each request with an idempotency key.
 
 import agent_loop.{type PortError}
 import engine/delegation
@@ -23,15 +22,13 @@ const shortest_renew_period_ms = 1000
 /// How soon a renewal without an answer is repeated.
 pub const renew_retry_ms = 1000
 
-/// A stop reaches the engine with the next renewal, and a person waits for it.
+/// A person waits for a stop, which comes with the next renewal.
 const longest_renew_period_ms = 5000
 
-/// Workers wait while one asks for a turn, so a claim without a reply is given
-/// up early. The same key asks again and gets what the first one got.
+/// Workers wait, so a claim is given up early; its key can ask again.
 const claim_timeout_ms = 30_000
 
-/// One POST to the hub. `path` starts with a slash; `token` is that of the
-/// engine or of a turn.
+/// One POST to the hub: a slash path and an engine or turn token.
 pub type Call {
   Call(path: String, token: String, key: String, body: String, timeout_ms: Int)
 }
@@ -114,7 +111,7 @@ pub type Home {
   TaskDisk
 }
 
-/// What came of asking for work. After `Unknown` ask again with the same key.
+/// After `Unknown` ask for work again with the same key.
 pub type Claim {
   Claimed(Turn)
   NothingToClaim
@@ -135,7 +132,10 @@ pub type Renewal {
 }
 
 /// Sends every call on a connection of its own and never repeats it.
-pub fn http(base_url: String) -> Send {
+pub fn http(
+  base_url: String,
+  proof: fn(Call) -> List(#(String, String)),
+) -> Send {
   fn(call: Call) {
     ffi.http_post(
       url: base_url <> call.path,
@@ -143,6 +143,7 @@ pub fn http(base_url: String) -> Send {
         #("authorization", "Bearer " <> call.token),
         #("idempotency-key", call.key),
         #("connection", "close"),
+        ..proof(call)
       ],
       content_type: "application/json",
       body: bit_array.from_string(call.body),
@@ -377,8 +378,7 @@ pub fn post(
   hub_repeat.while_unclear(ask, turn.claim_seconds)
 }
 
-/// A lost reply, 502 and 503 are an unknown outcome. Any other status is a
-/// refusal with its code.
+/// Lost, 502 and 503 are unknown; other statuses refuse with a code.
 pub fn decode_reply(
   outcome: Reply,
   decoder: Decoder(a),

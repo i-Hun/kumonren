@@ -379,7 +379,7 @@ fn facts_to_domain(facts: Dict(String, Fact)) -> Dict(String, domain.Fact) {
   }
 }
 
-fn domain_recorded_to_public(recorded: domain.Recorded) -> Recorded {
+pub fn domain_recorded_to_public(recorded: domain.Recorded) -> Recorded {
   let source = recorded.event
   let event =
     Event(
