@@ -71,18 +71,22 @@ pub fn connected(stored: Stored, get: Get) -> Bool {
 
 /// Stores nothing.
 pub fn check(setup: Setup, wanted: draft.Model) -> Result(Nil, Failure) {
-  use #(_, get) <- result.try(read(setup))
-  use found <- result.try(draft.model(get, wanted) |> invalid)
+  use #(stored, get) <- result.try(read(setup))
+  use found <- result.try(
+    draft.model(get, setup.environment, stored.values, wanted) |> invalid,
+  )
   setup.probe(found.config) |> result.map_error(CheckFailed)
 }
 
 pub fn save_model(setup: Setup, wanted: draft.Model) -> Result(Int, Failure) {
-  use #(_, get) <- result.try(read(setup))
-  use found <- result.try(draft.model(get, wanted) |> invalid)
+  use #(stored, get) <- result.try(read(setup))
+  use found <- result.try(
+    draft.model(get, setup.environment, stored.values, wanted) |> invalid,
+  )
   use Nil <- result.try(
     setup.probe(found.config) |> result.map_error(CheckFailed),
   )
-  save(setup, found)
+  save(setup, stored, found)
 }
 
 /// What is kept depends on what was read, so another save in between wins.
@@ -91,6 +95,14 @@ pub fn save_chat(setup: Setup, wanted: draft.Chat) -> Result(Int, Failure) {
   use found <- result.try(
     draft.chat(get, setup.environment, stored.values, wanted) |> invalid,
   )
+  save(setup, stored, found)
+}
+
+fn save(
+  setup: Setup,
+  stored: Stored,
+  found: draft.Draft,
+) -> Result(Int, Failure) {
   setup.store_checked(stored.revision, found.replaced, found.values)
   |> result.map_error(fn(failure) {
     case failure {
@@ -108,10 +120,6 @@ pub fn save_media(
   use found <- result.try(
     draft.media(setup.environment, get, wanted) |> invalid,
   )
-  save(setup, found)
-}
-
-fn save(setup: Setup, found: draft.Draft) -> Result(Int, Failure) {
   setup.store(found.values) |> result.replace_error(NotNow)
 }
 

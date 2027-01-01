@@ -56,17 +56,19 @@ pub fn effective(values: Dict(String, String), get: Get) -> Get {
   over(paired(values), get)
 }
 
-const mattermost_url = "KUMONREN_MATTERMOST_URL"
+/// Each address and the secret that is saved with it.
+const pairs = [
+  #("KUMONREN_MATTERMOST_URL", "KUMONREN_MATTERMOST_TOKEN"),
+  #("KUMONREN_MODEL_URL", "KUMONREN_MODEL_KEY"),
+]
 
-/// An address of Mattermost saved without a token is left from when the token
-/// of the environment went to it. Both may have changed there since, so both
-/// are read from there.
+/// An address saved without its secret is left from when the secret of the
+/// environment went to it. Both may have changed there since, so both are read
+/// from there.
 fn paired(values: Dict(String, String)) -> Dict(String, String) {
-  case
-    dict.get(values, mattermost_url),
-    dict.has_key(values, "KUMONREN_MATTERMOST_TOKEN")
-  {
-    Ok(url), False if url != "" -> dict.delete(values, mattermost_url)
+  use values, #(address, secret) <- list.fold(pairs, values)
+  case dict.get(values, address), dict.has_key(values, secret) {
+    Ok(url), False if url != "" -> dict.delete(values, address)
     _, _ -> values
   }
 }
