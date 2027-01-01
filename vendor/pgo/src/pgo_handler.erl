@@ -41,7 +41,7 @@
 %% Kumonren: how long a ping waits for its answer.
 -define(PING_TIMEOUT, 5000).
 %% Kumonren: of each step until a new connection can be used.
--define(OPEN_TIMEOUT, 5000).
+-define(OPEN_TIMEOUT, 15000).
 
 % pgsql extended query states.
 %% -type extended_query_mode() :: all | batch | {cursor, non_neg_integer()}.
@@ -169,7 +169,13 @@ setup_ssl(Conn=#conn{socket=Socket}, Options) ->
                     SSLOptions = maps:get(ssl_options, Options, []),
                     case ssl:connect(Socket, [binary, {packet, raw}, {active, false} | SSLOptions], ?OPEN_TIMEOUT) of
                         {ok, SSLSocket} ->
-                            setup_startup(Conn#conn{socket=SSLSocket}, Options);
+                            case setup_startup(Conn#conn{socket=SSLSocket}, Options) of
+                                {ok, _} = Ready ->
+                                    Ready;
+                                Failed ->
+                                    _ = ssl:close(SSLSocket),
+                                    Failed
+                            end;
                         {error, _} = SSLConnectErr ->
                             SSLConnectErr
                     end;
@@ -736,9 +742,9 @@ simple_query_loop(#conn{socket=Socket}=Conn, Acc) ->
     end.
 
 simple_receive_message(Socket, _Conn=#conn{socket_module=SocketModule}, _DecodeOpts) ->
-    case SocketModule:recv(Socket, ?MESSAGE_HEADER_SIZE) of
+    case SocketModule:recv(Socket, ?MESSAGE_HEADER_SIZE, ?OPEN_TIMEOUT) of
         {ok, <<Code:8/integer, Size:32/integer>>} ->
-            case SocketModule:recv(Socket, Size - 4) of
+            case SocketModule:recv(Socket, Size - 4, ?OPEN_TIMEOUT) of
                 {ok, Rest} ->
                     case Code of
                         $T ->

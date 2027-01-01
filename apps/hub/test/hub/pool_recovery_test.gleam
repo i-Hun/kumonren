@@ -66,12 +66,13 @@ pub fn connection_to_a_silent_server_is_replaced_test() -> Nil {
 }
 
 /// A machine that loses its power while somebody signs in, or a new one that
-/// takes connections before it can answer.
+/// takes connections before it can answer. The pool signs in twice: once to read
+/// the types.
 pub fn a_sign_in_without_an_answer_is_given_up_test() -> Nil {
-  let started = pool_behind_relay(process.new_subject(), mute: 1)
+  let started = pool_behind_relay(process.new_subject(), mute: 2)
   process.sleep(1000)
   assert !observe.ready(started.data)
-  assert ready_within(started.data, seconds: 10)
+  assert ready_within(started.data, seconds: 20)
   process.send_exit(started.pid)
 }
 
