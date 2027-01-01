@@ -36,8 +36,7 @@ const invalid_langfuse =
 fn setup_fixture() -> flow.Setup {
   Setup(
     environment: setup_support.settings(),
-    load: fn() { Ok(flow.Stored(dict.new(), 0, 0)) },
-    store: fn(_) { Ok(1) },
+    load: fn() { Ok(flow.Stored(dict.new(), [], 0, 0)) },
     store_checked: fn(_, _, _) { Ok(1) },
     probe: fn(_) { Ok(Nil) },
     probe_langfuse: fn(_) { Ok("123456789abcdef0123456789abcdef0") },
@@ -62,11 +61,7 @@ pub fn setup_operation(of: Operation) -> Nil {
 
   let cannot_load = Setup(..setup, load: fn() { Error(flow.StoreDown) })
   let cannot_store =
-    Setup(
-      ..setup,
-      store: fn(_) { Error(flow.StoreDown) },
-      store_checked: fn(_, _, _) { Error(flow.StoreFailed) },
-    )
+    Setup(..setup, store_checked: fn(_, _, _) { Error(flow.StoreFailed) })
   let no_answer =
     Setup(..setup, probe: fn(_) {
       Error(model_probe.BadAnswer("No model reply"))
@@ -143,9 +138,14 @@ pub fn setup_operation(of: Operation) -> Nil {
     Put, "/api/v1/setup/media" -> {
       let request =
         calls.raw(signed, "{\"service\":\"speech\",\"enabled\":false}")
+      let changed =
+        Setup(..setup, store_checked: fn(_, _, _) { Error(flow.StoreChanged) })
+      let down =
+        Setup(..setup, store_checked: fn(_, _, _) { Error(flow.StoreFailed) })
       [
         calls.expect(context, of, 202, request),
-        run(cannot_store, 503, request),
+        run(changed, 409, request) |> expect_error("setup_changed"),
+        run(down, 503, request) |> expect_error("try_again"),
         ..write_errors(
           context,
           of,

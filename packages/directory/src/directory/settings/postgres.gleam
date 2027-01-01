@@ -97,3 +97,12 @@ pub fn remove_key(
   |> result.map(fn(removed) { removed.rows != [] })
   |> result.map_error(storage.failure)
 }
+
+/// How many there were.
+pub fn remove_every_key(
+  database: pog.Connection,
+) -> Result(Int, storage.Failure) {
+  sql.remove_every_key(database)
+  |> result.map(fn(removed) { removed.count })
+  |> result.map_error(storage.failure)
+}

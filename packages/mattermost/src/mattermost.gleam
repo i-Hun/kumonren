@@ -190,20 +190,17 @@ pub const alone = passes.alone
 pub const chat_of = posts.chat_of
 
 /// What `restored` did.
-pub type Restored {
-  Restored(codes: Int, links: Int, posts: Int)
-}
+pub type Restored =
+  restored_postgres.Restored
 
-/// Drops link codes and links, closes waiting posts, reads nothing from before now
-/// again, `overlap_ms` behind a cursor. For a restore; a repeat moves the floor.
+/// Drops link codes, links, threads for output and what waits, closes shared
+/// channels and reads nothing from before now again, `overlap_ms` behind a
+/// cursor. For a restore; a repeat moves the floor.
 pub fn restored(
   database: pog.Connection,
   overlap_ms overlap_ms: Int,
 ) -> Result(Restored, Failure) {
   restored_postgres.restored(database, overlap_ms)
-  |> result.map(fn(counts) {
-    Restored(codes: counts.0, links: counts.1, posts: counts.2)
-  })
 }
 
 /// Milliseconds of the last restore, 0 without one. Nothing older is read.

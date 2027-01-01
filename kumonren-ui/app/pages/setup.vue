@@ -46,6 +46,10 @@ async function apply(revision: number, access: AbortSignal) {
           :actions="[{ label: t('chat.readAgain'), onClick: load }]"
         />
         <p v-else-if="!setup" class="text-muted">{{ t('setup.notHere') }}</p>
+        <ErrorNote
+          v-if="setup?.unreadable?.length"
+          :text="t('setup.unreadable', { names: setup.unreadable.join(', ') })"
+        />
       </section>
       <template v-if="formSetup">
         <PageSection v-show="available" :title="t('setup.modelSection')">

@@ -375,6 +375,41 @@ returning name;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `switch_all_off` query
+/// defined in `./src/people/sign_in_providers/sql/switch_all_off.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type SwitchAllOffRow {
+  SwitchAllOffRow(name: String)
+}
+
+/// One that was turned off or removed after the backup must not let anybody in.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn switch_all_off(
+  db: pog.Connection,
+) -> Result(pog.Returned(SwitchAllOffRow), pog.QueryError) {
+  let decoder = {
+    use name <- decode.field(0, decode.string)
+    decode.success(SwitchAllOffRow(name:))
+  }
+
+  "-- One that was turned off or removed after the backup must not let anybody in.
+update people.sign_in_provider set
+  enabled = false, revision = nextval('people.provider_revision'),
+  changed_at = clock_timestamp()
+where enabled
+returning name;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// Runs the `withdraw_words_at` query
 /// defined in `./src/people/sign_in_providers/sql/withdraw_words_at.sql`.
 ///

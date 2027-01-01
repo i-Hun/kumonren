@@ -73,8 +73,8 @@ pub fn model(
   use url <- result.try(filled(wanted.url, "KUMONREN_MODEL_URL"))
   use model <- result.try(filled(wanted.model, "KUMONREN_MODEL"))
   // A key that is not typed never goes to a new address. One of the
-  // environment goes only where the environment says, and no saved address
-  // stays beside it: both may change there.
+  // environment goes only where the environment says, and no saved address or
+  // key that does not open stays beside it: both may change there.
   use #(key, replaced) <- result.try(case wanted.key {
     Some(key) if key != "" -> Ok(#([#("KUMONREN_MODEL_KEY", key)], []))
     _ -> {
@@ -83,7 +83,8 @@ pub fn model(
         option.map(environment("KUMONREN_MODEL_URL"), string.trim) == Some(url)
       case same, dict.has_key(stored, "KUMONREN_MODEL_KEY") {
         True, True -> Ok(#([], []))
-        True, False if named -> Ok(#([], ["KUMONREN_MODEL_URL"]))
+        True, False if named ->
+          Ok(#([], ["KUMONREN_MODEL_URL", "KUMONREN_MODEL_KEY"]))
         _, _ -> Error(Invalid("KUMONREN_MODEL_KEY"))
       }
     }
@@ -133,13 +134,13 @@ pub fn model(
   Draft(..draft, values:, replaced:)
 }
 
-pub const mattermost_names = [
-  "KUMONREN_MATTERMOST_URL", "KUMONREN_MATTERMOST_TOKEN",
-]
-
-pub const slack_names = ["KUMONREN_SLACK_APP_TOKEN", "KUMONREN_SLACK_BOT_TOKEN"]
-
-pub const telegram_names = ["KUMONREN_TELEGRAM_TOKEN"]
+fn chat_names() -> List(String) {
+  list.flatten([
+    installation.mattermost_names,
+    installation.slack_names,
+    installation.telegram_names,
+  ])
+}
 
 /// What a write does: the settings it gives, `None` for a credential that keeps
 /// coming from where it came, and the names whose stored value goes.
@@ -171,7 +172,27 @@ pub fn chat(
         None -> Error(Nil)
       }
     })
-  // What is checked is what will be in effect: a value that goes is gone.
+  // One that comes from the environment may have a stored value that does not
+  // open.
+  let replaced =
+    list.filter_map(chosen, fn(entry) {
+      case entry.1 == None && !dict.has_key(stored, entry.0) {
+        True -> Ok(entry.0)
+        False -> Error(Nil)
+      }
+    })
+    |> list.append(replaced, _)
+    |> list.unique
+  replacing(get, environment, values, replaced)
+}
+
+/// What is checked is what will be in effect: a value that goes is gone.
+fn replacing(
+  get: Get,
+  environment: Get,
+  values: List(#(String, String)),
+  replaced: List(String),
+) -> Result(Draft, Invalid) {
   let kept_after = fn(name) {
     case list.contains(replaced, name) {
       True -> environment(name)
@@ -200,12 +221,12 @@ fn changed(
     Alone(one) -> {
       use change <- result.map(changed(get, environment, stored, one))
       let others =
-        list.filter(installation.chat_names, fn(name) {
+        list.filter(chat_names(), fn(name) {
           result.is_error(list.key_find(change.chosen, name))
         })
       Change(..change, chosen: list.append(change.chosen, off(others)))
     }
-    AllOff -> Ok(Change(off(installation.chat_names), []))
+    AllOff -> Ok(Change(off(chat_names()), []))
     Off(names:) -> Ok(Change(off(names), []))
     Mattermost(url:, token: typed) -> {
       use url <- result.try(filled(url, "KUMONREN_MATTERMOST_URL"))
@@ -248,15 +269,16 @@ fn changed(
 }
 
 pub fn media(
-  trusted: Get,
   get: Get,
+  environment: Get,
+  stored: Dict(String, String),
   wanted: media_settings.Choice,
 ) -> Result(Draft, Invalid) {
-  use values <- result.try(
-    media_settings.settings(trusted, get, wanted)
+  use #(values, replaced) <- result.try(
+    media_settings.settings(environment, get, stored, wanted)
     |> result.map_error(fn(error) { Invalid(error.setting) }),
   )
-  valid(get, values)
+  replacing(get, environment, values, replaced)
 }
 
 fn filled(value: String, name: String) -> Result(String, Invalid) {

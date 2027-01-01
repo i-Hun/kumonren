@@ -52,7 +52,7 @@ modelGateway:
 |---|---|
 | The provider refused the key | check the key, or the rights of the role |
 | Only the model gateway can reach this provider | turn on the model gateway |
-| The hub has no secret that opens the key | restore the `KUMONREN_MCP_SECRET` of that time, or enter the key again |
+| The hub has no secret that opens the key | restore the `KUMONREN_MCP_SECRET` of that time, or enter the key again ([how to change it](secrets.md#change-the-sealing-secret)) |
 | the answer names another model | enter the exact name, with its date. The model gateway spares you this |
 
 ## Who can reach the gateway
@@ -61,4 +61,4 @@ Where the model gateway runs, whoever holds its key can name a provider and an a
 
 ## Logs
 
-The log of LiteLLM has the words of the provider. After a change of `KUMONREN_MCP_SECRET` run `server reseal`: it seals these keys again too.
+The log of LiteLLM has the words of the provider. To change `KUMONREN_MCP_SECRET` without losing these keys, follow [the four steps](secrets.md#change-the-sealing-secret).

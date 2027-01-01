@@ -28,6 +28,7 @@ const setup = {
   connected: false,
   revision: 0,
   live: true,
+  unreadable: [] as string[],
   model,
   key_set: true,
   chat: { kind: 'none', url: '', token_set: false },
@@ -297,6 +298,15 @@ describe('connecting a model', () => {
     expect(page.text()).toContain('Connect a model')
     expect(page.find('a[href$="/setup"]').exists()).toBe(true)
     expect(page.find('textarea').exists()).toBe(false)
+  })
+
+  it('names the stored secrets that have to be entered again', async () => {
+    const unreadable = ['KUMONREN_MODEL_KEY', 'KUMONREN_TELEGRAM_TOKEN']
+    const { page } = await open(Setup, {
+      'GET /api/v1/setup': [json({ ...setup, unreadable })],
+    })
+    expect(page.get('[role="alert"]').text()).toContain(unreadable.join(', '))
+    expect(page.find('input[name="key"]').exists()).toBe(true)
   })
 
   it('checks a candidate and says plainly why it did not answer', async () => {
