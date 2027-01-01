@@ -191,23 +191,6 @@ pub fn set_delivery(
   |> result.map_error(storage.failure)
 }
 
-/// For how many seconds sends have not worked, 0 for a run that is gone.
-pub fn failing(
-  database: pog.Connection,
-  trigger_id: String,
-  slot: Int,
-  note: String,
-) -> Result(Int, storage.Failure) {
-  use returned <- result.map(
-    storage.write(database, sql.failing(_, trigger_id, slot, note))
-    |> result.map_error(storage.failure),
-  )
-  case returned.rows {
-    [row, ..] -> row.seconds
-    [] -> 0
-  }
-}
-
 pub fn reported(
   database: pog.Connection,
   trigger_id: String,

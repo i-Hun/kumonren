@@ -46,12 +46,11 @@ pub type TurnAnswer {
 }
 
 pub fn answer_of(
-  entries: List(sessions.Entry),
-  sequence: Int,
+  entry: Option(sessions.Entry),
   checked: fn(String, String) -> Option(String),
 ) -> TurnAnswer {
-  case list.find(entries, fn(entry) { entry.sequence == sequence }) {
-    Ok(sessions.Entry(
+  case entry {
+    Some(sessions.Entry(
       undone: False,
       turn: Some(sessions.Turn(turn_id:, state: sessions.Done(answer:, ..))),
       ..,
@@ -64,33 +63,33 @@ pub fn answer_of(
           }
         None -> Silent
       }
-    Ok(sessions.Entry(
+    Some(sessions.Entry(
       undone: False,
       turn: Some(sessions.Turn(state: sessions.Running, ..)),
       ..,
     ))
-    | Ok(sessions.Entry(
+    | Some(sessions.Entry(
         undone: False,
         turn: Some(sessions.Turn(state: sessions.Waiting, ..)),
         ..,
       ))
-    | Ok(sessions.Entry(undone: False, turn: None, waiting: True, ..)) ->
+    | Some(sessions.Entry(undone: False, turn: None, waiting: True, ..)) ->
       Pending
-    Ok(sessions.Entry(undone: True, ..))
-    | Ok(sessions.Entry(turn: None, waiting: False, ..))
-    | Ok(sessions.Entry(
+    Some(sessions.Entry(undone: True, ..))
+    | Some(sessions.Entry(turn: None, waiting: False, ..))
+    | Some(sessions.Entry(
         turn: Some(sessions.Turn(state: sessions.Stopped, ..)),
         ..,
       ))
-    | Ok(sessions.Entry(
+    | Some(sessions.Entry(
         turn: Some(sessions.Turn(state: sessions.Stopping, ..)),
         ..,
       ))
-    | Ok(sessions.Entry(
+    | Some(sessions.Entry(
         turn: Some(sessions.Turn(state: sessions.Failed(..), ..)),
         ..,
       ))
-    | Error(Nil) -> Silent
+    | None -> Silent
   }
 }
 

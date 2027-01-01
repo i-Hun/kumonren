@@ -120,6 +120,7 @@ fn lock_for_model(
         | sessions.NullCharacter
         | sessions.TextTooLong(_)
         | sessions.RequestKeyReused
+        | sessions.SharedConversation
         | sessions.TurnIdReused
         | sessions.UnknownMessage
         | sessions.UnknownTurn

@@ -18,6 +18,7 @@ import hub/message_intake
 import hub/person_stop
 import hub/question_api
 import hub/reply
+import hub/shared_conversation
 import hub/steps_json
 import hub/stored_model
 import hub/turn_wait
@@ -117,13 +118,14 @@ pub fn read_session(
   let turns =
     list.map(entries, fn(priced) { priced.entry.turn }) |> option.values
   use model <- with_model(context, session_id, turns)
+  use channel <- shared_conversation.channel(context.database, session_id)
   case written_agent.of_conversation(context, session_id) {
     Error(_) -> reply.problem("try_again", 503)
     Ok(agent) ->
       case steps_json.read(context, turns) {
         Ok(work) -> {
           use <- seen(context, session_id, entries)
-          session(name, agent, model, entries, work)
+          session(name, channel, agent, model, entries, work)
         }
         Error(response) -> response
       }
@@ -241,11 +243,8 @@ fn with_costs(
   context: Context,
   entries: List(sessions.Entry),
 ) -> Result(List(Priced), storage.Failure) {
-  let turn_ids =
-    list.filter_map(entries, fn(entry) {
-      option.to_result(entry.turn, Nil)
-      |> result.map(fn(turn) { turn.turn_id })
-    })
+  let turns = list.map(entries, fn(entry) { entry.turn }) |> option.values
+  let turn_ids = list.map(turns, fn(turn) { turn.turn_id })
   use costs <- result.map(context.turn_costs(turn_ids))
   let costs = dict.from_list(costs)
   use entry <- list.map(entries)
@@ -293,6 +292,7 @@ fn with_card(context: Context, priced: Priced) -> Result(Priced, Response) {
 
 fn session(
   name: String,
+  channel: Option(String),
   agent: Option(String),
   model: Option(String),
   entries: List(Priced),
@@ -308,6 +308,7 @@ fn session(
   reply.ok(
     [
       #("session_id", json.string(name)),
+      #("channel", json.nullable(channel, json.string)),
       #("agent", json.nullable(agent, json.string)),
       #("model", json.nullable(model, json.string)),
       #("messages", json.array(entries, message(_, work))),

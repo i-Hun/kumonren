@@ -22,6 +22,7 @@ import hub/access
 import hub/context.{type Context}
 import hub/record
 import hub/reply
+import hub/shared_conversation
 import hub/turn_access
 import people.{type Person}
 import sessions
@@ -36,6 +37,10 @@ pub fn upload(
   session_id: String,
 ) -> Response {
   use <- require_id(session_id)
+  use channel <- shared_conversation.channel(context.database, session_id)
+  use <- bool.lazy_guard(channel != None, fn() {
+    reply.refuse(sessions.SharedConversation)
+  })
   let name =
     wisp.get_query(request) |> list.key_find("name") |> result.unwrap("")
   let request = wisp.set_max_body_size(request, files.byte_limit)

@@ -59,52 +59,31 @@ pub fn each_track_resolves_only_its_server_session_test() -> Nil {
 }
 
 pub fn exact_completed_turn_is_the_only_spoken_outcome_test() -> Nil {
-  let entries = [
-    sessions.Entry(
+  let entry = fn(turn) {
+    Some(sessions.Entry(
       1,
       "approve ABC",
-      Some(sessions.Turn(
-        "first",
-        sessions.Done("{\"text\":\"first answer\"}", "private"),
-      )),
+      Some(turn),
       None,
       False,
       False,
       copied: None,
       copied_attachment: False,
       answer_at: None,
-    ),
-    sessions.Entry(
-      2,
-      "another question",
-      Some(sessions.Turn(
-        "other",
-        sessions.Done("{\"text\":\"other answer\"}", ""),
-      )),
-      None,
-      False,
-      False,
-      copied: None,
-      copied_attachment: False,
-      answer_at: None,
-    ),
-    sessions.Entry(
-      3,
-      "stop",
-      Some(sessions.Turn("waiting", sessions.Waiting)),
-      None,
-      False,
-      False,
-      copied: None,
-      copied_attachment: False,
-      answer_at: None,
-    ),
-  ]
+    ))
+  }
   let checked = fn(_, text) { Some(text) }
-  policy.answer_of(entries, 1, checked)
+  sessions.Turn(
+    "first",
+    sessions.Done("{\"text\":\"first answer\"}", "private"),
+  )
+  |> entry
+  |> policy.answer_of(checked)
   |> should.equal(policy.Answered("first", "first answer"))
-  policy.answer_of(entries, 3, checked) |> should.equal(policy.Pending)
-  policy.answer_of(entries, 4, checked) |> should.equal(policy.Silent)
+  entry(sessions.Turn("waiting", sessions.Waiting))
+  |> policy.answer_of(checked)
+  |> should.equal(policy.Pending)
+  policy.answer_of(None, checked) |> should.equal(policy.Silent)
   policy.utterance(" approve ABC ") |> should.equal(Ok("approve ABC"))
   policy.utterance(" stop ") |> should.equal(Ok("stop"))
   policy.utterance(" join call ") |> should.equal(Ok("join call"))

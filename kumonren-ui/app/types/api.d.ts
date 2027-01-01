@@ -3676,7 +3676,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description idempotency_key_reused, turn_refused, other_agent, agent_quarantined, limit_reached, model_not_selected, model_unavailable */
+                /** @description idempotency_key_reused, turn_refused, other_agent, agent_quarantined, limit_reached, model_not_selected, model_unavailable, not_allowed */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -3684,7 +3684,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "idempotency_key_reused" | "turn_refused" | "other_agent" | "agent_quarantined" | "limit_reached" | "model_not_selected" | "model_unavailable";
+                            error: "idempotency_key_reused" | "turn_refused" | "other_agent" | "agent_quarantined" | "limit_reached" | "model_not_selected" | "model_unavailable" | "not_allowed";
                         };
                     };
                 };
@@ -3744,6 +3744,8 @@ export interface paths {
                     content: {
                         "application/json": {
                             session_id: string;
+                            /** @description The chat channel whose shared thread this conversation belongs to. Everybody there reads the answers, so messages come only from that thread: a message, a retry, a file or a change of settings is refused (409 not_allowed). Null for any other conversation. */
+                            channel: string | null;
                             /** @description The agent that people chose, as scope/name. */
                             agent: string | null;
                             /** @description The current model, even if no longer offered. Null before the first message or if the model is unknown. If unavailable, history stays readable but new messages are refused (409 model_unavailable) until you choose an offered model in settings. */
@@ -4114,7 +4116,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description no_sandbox, no_room_for_files, limit_reached */
+                /** @description no_sandbox, no_room_for_files, limit_reached, not_allowed */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -4122,7 +4124,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "no_sandbox" | "no_room_for_files" | "limit_reached";
+                            error: "no_sandbox" | "no_room_for_files" | "limit_reached" | "not_allowed";
                         };
                     };
                 };
@@ -4488,7 +4490,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description turn_running, model_unavailable, other_agent */
+                /** @description turn_running, model_unavailable, other_agent, not_allowed */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -4496,7 +4498,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "turn_running" | "model_unavailable" | "other_agent";
+                            error: "turn_running" | "model_unavailable" | "other_agent" | "not_allowed";
                         };
                     };
                 };
@@ -4718,7 +4720,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description nothing_to_undo, turn_running, idempotency_key_reused, turn_refused, no_sandbox, other_agent, agent_quarantined, limit_reached, model_not_selected, model_unavailable */
+                /** @description nothing_to_undo, turn_running, idempotency_key_reused, turn_refused, no_sandbox, other_agent, agent_quarantined, limit_reached, model_not_selected, model_unavailable, not_allowed */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -4726,7 +4728,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "nothing_to_undo" | "turn_running" | "idempotency_key_reused" | "turn_refused" | "no_sandbox" | "other_agent" | "agent_quarantined" | "limit_reached" | "model_not_selected" | "model_unavailable";
+                            error: "nothing_to_undo" | "turn_running" | "idempotency_key_reused" | "turn_refused" | "no_sandbox" | "other_agent" | "agent_quarantined" | "limit_reached" | "model_not_selected" | "model_unavailable" | "not_allowed";
                         };
                     };
                 };
@@ -5544,6 +5546,8 @@ export interface paths {
                     content: {
                         "application/json": {
                             session_id: string;
+                            /** @description The chat channel whose shared thread this conversation belongs to. Everybody there reads the answers, so messages come only from that thread: a message, a retry, a file or a change of settings is refused (409 not_allowed). Null for any other conversation. */
+                            channel: string | null;
                             /** @description The agent that people chose, as scope/name. */
                             agent: string | null;
                             /** @description The current model, even if no longer offered. Null before the first message or if the model is unknown. If unavailable, history stays readable but new messages are refused (409 model_unavailable) until you choose an offered model in settings. */
@@ -20482,6 +20486,8 @@ export interface components {
             team: string | null;
             /** @description What the person called it, else the beginning of the first message. */
             title: string;
+            /** @description The chat channel whose shared thread it belongs to, else null. It takes messages only from that thread. */
+            channel: string | null;
             /** @description RFC 3339, UTC. */
             last_message_at: string;
             /** @description scope/name of the chosen agent, null for the agent that everybody has. */

@@ -32,7 +32,6 @@ type Candidate {
     slug: String,
     display_name: String,
     team_id: String,
-    last_post_at: Int,
   )
 }
 
@@ -40,7 +39,7 @@ type Candidate {
 pub fn shareable(
   base: String,
   token: String,
-  channel: fn(String, String, Bool, Int) -> c,
+  channel: fn(String, String, Bool) -> c,
 ) -> fn() -> Result(List(c), rest.Failure) {
   fn() {
     use found <- result.map(rest.read(
@@ -61,7 +60,7 @@ pub fn shareable(
           "" -> name
           team -> name <> " (" <> team <> ")"
         }
-        #(teams, channel(room.id, label, room.kind == "P", room.last_post_at))
+        #(teams, channel(room.id, label, room.kind == "P"))
       })
     rooms
   }
@@ -73,8 +72,7 @@ fn candidate() -> Decoder(Candidate) {
   use slug <- decode.field("name", decode.string)
   use display_name <- decode.optional_field("display_name", "", decode.string)
   use team_id <- decode.optional_field("team_id", "", decode.string)
-  use last_post_at <- decode.field("last_post_at", decode.int)
-  decode.success(Candidate(id, kind, slug, display_name, team_id, last_post_at))
+  decode.success(Candidate(id, kind, slug, display_name, team_id))
 }
 
 fn team_label(

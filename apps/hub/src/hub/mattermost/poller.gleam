@@ -142,6 +142,7 @@ fn read_and_deliver(
             |> log.failed("the Slack bot's channels")
           Nil
         }
+        None if refresh -> shared_inbox.refresh(context, bot)
         Some(rooms.Slack(..)) | Some(rooms.Telegram) | None -> Nil
       }
       inbox.read(context, bot, still_mine)

@@ -1,4 +1,6 @@
--- The messages of a session with their turns and answers, in message order.
+-- The messages of a session with their turns and answers, in message order: all
+-- of them, or with $2 above zero the one with this sequence. `$2` relies on the
+-- unnamed statements of pgo, which are planned with its value.
 select
   m.sequence,
   m.body as text,
@@ -25,4 +27,5 @@ left join sessions.answer a on a.turn_id = t.turn_id
 left join sessions.delivered_reply reply
   on reply.session_id = m.session_id and reply.message_sequence = m.sequence
 where m.session_id = $1 and not m.turn_only
+  and ($2::bigint = 0 or m.sequence = $2)
 order by coalesce(m.position, m.sequence);

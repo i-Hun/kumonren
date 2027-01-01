@@ -11,11 +11,19 @@ import hub/mattermost/log
 import hub/mattermost/recipient.{type Recipient}
 import hub/mattermost/shared_input
 import hub/mattermost/shared_intake.{type Mention, Mention}
-import mattermost
-import mattermost_rooms.{type Open, type Post, type Rooms, type Shareable} as rooms
+import mattermost.{type Channel}
+import mattermost_rooms.{type Open, type Post, type Rooms} as rooms
 
 /// A post may be stored a little after a later one.
 const overlap_ms = 1000
+
+/// Stores which channels the bot is in, and what people call them.
+pub fn refresh(context: Context, bot: Mattermost) -> Nil {
+  use chat <- of_mattermost(context, bot)
+  use channels <- result.try(from_chat(chat.channels(), "the channels"))
+  rooms.see(context.database, bot.api.surface, channels)
+  |> log.failed("the shared channels")
+}
 
 /// A channel that fails holds up no other.
 pub fn read_with(
@@ -24,45 +32,31 @@ pub fn read_with(
   still_mine: fn() -> Bool,
   command: fn(Mention, Recipient) -> Option(fn() -> Nil),
 ) -> Nil {
+  use chat <- of_mattermost(context, bot)
+  use sharing <- result.try(
+    rooms.is_sharing(context.database) |> log.failed("the shared channels"),
+  )
+  use <- bool.guard(!sharing, Ok(Nil))
+  use floor <- result.try(
+    mattermost.floor(bot.store) |> log.failed("the floor"),
+  )
+  use channels <- result.map(from_chat(bot.api.channels(), "the channels"))
+  let floor_ms = floor - overlap_ms
+  use channel <- list.each(channels)
+  use <- bool.guard(!list.contains(["O", "P"], channel.kind), Nil)
+  let _ = room(context, bot, chat, channel, floor_ms, still_mine, command)
+  Nil
+}
+
+fn of_mattermost(
+  context: Context,
+  bot: Mattermost,
+  run: fn(Rooms) -> Result(Nil, log.Postponed),
+) -> Nil {
   case context.rooms, bot.api.surface == mattermost.on_mattermost {
     None, _ | _, False -> Nil
     Some(chat), True -> {
-      let _ = {
-        use floor <- result.try(
-          mattermost.floor(bot.store) |> log.failed("the floor"),
-        )
-        use channels <- result.try(
-          chat.channels()
-          |> result.map_error(mattermost.api_failure_to_string)
-          |> log.failed("the channels"),
-        )
-        let floor_ms = floor - overlap_ms
-        let listed = list.map(channels, fn(channel) { channel.listed })
-        use Nil <- result.try(
-          rooms.see(context.database, bot.api.surface, listed)
-          |> log.failed("the shared channels"),
-        )
-        use name <- result.try(
-          chat.name()
-          |> result.map_error(mattermost.api_failure_to_string)
-          |> log.failed("the name of the bot"),
-        )
-        list.each(channels, fn(channel) {
-          let _ =
-            room(
-              context,
-              bot,
-              chat,
-              name,
-              channel,
-              floor_ms,
-              still_mine,
-              command,
-            )
-          Nil
-        })
-        Ok(Nil)
-      }
+      let _ = run(chat)
       Nil
     }
   }
@@ -72,14 +66,13 @@ fn room(
   context: Context,
   bot: Mattermost,
   chat: Rooms,
-  name: String,
-  channel: Shareable,
+  channel: Channel,
   floor_ms: Int,
   still_mine: fn() -> Bool,
   command: fn(Mention, Recipient) -> Option(fn() -> Nil),
 ) -> Result(Nil, log.Postponed) {
   use open <- result.try(
-    rooms.open(context.database, channel.listed.id)
+    rooms.open(context.database, channel.id)
     |> log.failed("a shared channel"),
   )
   case open {
@@ -89,7 +82,6 @@ fn room(
         context,
         bot,
         chat,
-        name,
         channel,
         open,
         floor_ms,
@@ -103,31 +95,31 @@ fn read_room(
   context: Context,
   bot: Mattermost,
   chat: Rooms,
-  name: String,
-  channel: Shareable,
+  channel: Channel,
   open: Open,
   floor_ms: Int,
   still_mine: fn() -> Bool,
   command: fn(Mention, Recipient) -> Option(fn() -> Nil),
 ) -> Result(Nil, log.Postponed) {
-  let id = channel.listed.id
+  let id = channel.id
   use cursor <- result.try(
     mattermost.cursor(bot.store, id) |> log.failed("the cursor"),
   )
   use <- bool.guard(channel.last_post_at <= cursor, Ok(Nil))
+  use name <- result.try(from_chat(chat.name(), "the name of the bot"))
   // Nothing written before the yes, or before a restore, is answered.
   let oldest = int.max(open.since_ms, floor_ms)
   use posts <- result.try(
-    chat.posts(id, int.max(oldest, cursor - 1000))
-    |> result.map_error(mattermost.api_failure_to_string)
-    |> log.failed("the posts"),
+    chat.posts(id, int.max(oldest, cursor - 1000)) |> from_chat("the posts"),
   )
   let mentions =
     posts
     |> list.filter(fn(post) {
       !post.automated
       && post.delete_at == 0
-      && post.edit_at == 0
+      // A word corrected before the post was read. A mention that somebody
+      // writes into an old post is none.
+      && { post.edit_at == 0 || post.create_at > cursor }
       && post.create_at >= oldest
       && rooms.mentions(post.message, name)
     })

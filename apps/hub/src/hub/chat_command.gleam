@@ -8,6 +8,7 @@ import hub/context.{type Context}
 import hub/file_api
 import hub/message_intake
 import hub/reply
+import hub/shared_conversation
 import session_rewind
 import sessions
 import wisp.{type Request, type Response}
@@ -27,6 +28,8 @@ pub fn retry(
   key: String,
   origin: fn(String) -> Option(message_intake.Private),
 ) -> Result(Retried, sessions.Refusal) {
+  // Nothing is taken back where it cannot be sent again.
+  use Nil <- result.try(shared_conversation.refuse(context.database, session_id))
   use undone <- result.try(session_rewind.undo(
     context.database,
     session_id:,
