@@ -24,6 +24,7 @@ fn context(outcome: Result(Nil, Refusal)) -> Context {
     }
   }
   Context(
+    counted: fn(work) { work() },
     start: fn(_, _) { outcome },
     stop: answer,
     remove: answer,
@@ -193,6 +194,7 @@ fn call_with_key(
   }
   let context =
     Context(
+      counted: fn(work) { work() },
       start: fn(name, _) { answer(name) },
       stop: answer,
       remove: answer,

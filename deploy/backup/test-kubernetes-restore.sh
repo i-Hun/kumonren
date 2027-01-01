@@ -55,10 +55,12 @@ start_rest
 clients="$(mktemp -d)"
 trap 'close_platform; rm -rf "$clients"; rm -f "$KUMONREN_VALUES"' EXIT
 for client in psql pg_dump pg_restore; do
-  printf '#!/bin/sh\necho ran >>"%s/ran"\n' "$clients" >"$clients/$client"
+  printf '#!/bin/sh\nprintf "%%s\\n" "$*" "$PGPASSWORD" >"%s/ran"\n' "$clients" >"$clients/$client"
   chmod +x "$clients/$client"
 done
 : >"$clients/empty"
+# The shell of the image knows `\x`, as Bash does, but not every `sh`.
+ln -s "$(command -v bash)" "$clients/sh"
 # The pod: what follows `--` runs here, with the clients above.
 kube() {
   while [ "$1" != -- ]; do shift; done
@@ -76,10 +78,24 @@ for address_file in "$clients/missing" "$clients/empty"; do
   done
 done
 [ ! -e "$clients/ran" ] || { echo 'a client ran without an address' >&2; exit 1; }
-printf 'postgres://db/kumonren\n' >"$clients/address"
 address_file="$clients/address"
-dump_database
-[ -e "$clients/ran" ]
+# The password is not in the arguments, which others on the node may read.
+while IFS='|' read -r given shown password; do
+  printf '%s\n' "$given" >"$address_file"
+  for command in dump_database load_database 'database_answer select'; do
+    rm -f "$clients/ran"
+    # shellcheck disable=SC2086 # the second word is the argument
+    PGPASSWORD='' $command </dev/null
+    [[ " $(sed -n 1p "$clients/ran") " == *" $shown "* ]] && [ "$(sed -n 2p "$clients/ran")" = "$password" ] ||
+      { echo "$command ran with: $(paste -sd ' ' "$clients/ran")" >&2; exit 1; }
+  done
+done <<'ADDRESSES'
+postgres://db/kumonren|postgres://db/kumonren|
+postgres://db:5432/kumonren?options=a@b|postgres://db:5432/kumonren?options=a@b|
+postgres://me@db/kumonren|postgres://me@db/kumonren|
+postgres://me:word@db:5432/kumonren?sslmode=require|postgres://me@db:5432/kumonren?sslmode=require|word
+postgres://me:a%3Ab%40%25\c%2fd@db/kumonren|postgres://me@db/kumonren|a:b@%\c/d
+ADDRESSES
 
 # A token that stays in the secret store comes from the hub, live or restored, by
 # the command that the hub has. One that is written out asks nobody.

@@ -17,6 +17,7 @@
 
 - secrets: the keys for S3, the model, sign-in, grants (a new one works), chat, Hindsight, and the `send` address;
 - `KUMONREN_MCP_SECRET` from the time of the backup, or both keys if it was taken during rotation;
+- the `ca.pem` of a team;
 - in Compose, any grant files in `KUMONREN_SANDBOX_GRANTS_DIR`;
 - in Kubernetes, the values file, Secrets and ConfigMaps;
 - one-time team sandboxes and OpenShell or Kubernetes sandbox state. The launcher makes new sandboxes with new credentials;
@@ -34,6 +35,8 @@ KUMONREN_BACKUP_KEEP=96
 */5  * * * * /opt/kumonren/deploy/backup/backup.sh rights
 ```
 
+For a [team install](guide/team-upgrade.md) also set its `COMPOSE_PROJECT_NAME`, `COMPOSE_ENV_FILES` and `COMPOSE_FILE`, with absolute paths.
+
 For Kubernetes set `KUMONREN_PLATFORM=kubernetes`, `KUMONREN_CONTEXT` (of kubectl), `KUMONREN_NAMESPACE` and `KUMONREN_RELEASE`. It must reach your S3 server.
 
 `full` keeps the newest `KUMONREN_BACKUP_KEEP` backups. `rights` only refreshes `KUMONREN_BACKUP_DIR/rights.tsv`. Watch the exit status: one disk that cannot be copied fails the backup.
@@ -44,7 +47,7 @@ Targets: lose at most 15 minutes, recover within 4 hours. Monitor the reported f
 
 `restore.sh` also needs Python 3. Restore into a clean installation running the backup's code or newer. Use an empty database, no existing sandboxes and an [empty S3 destination](guide/object-storage.md#backup-and-restore-scope).
 
-**Compose.** Move the old `deploy/compose/.env` away, run `docker compose --profile web down --volumes`, and as root remove the containers of sandboxes and `/var/lib/kumonren-openshell`. Write the secrets that were not copied into a new `.env`; the restore names a missing one. It makes the other secrets itself.
+**Compose.** Move the old `deploy/compose/.env` away, run `docker compose --profile web down --volumes`, and as root remove the containers of sandboxes and `/var/lib/kumonren-openshell`. Write the secrets that were not copied into a new `.env`; the restore names a missing one. It makes the other secrets itself. A team has [its own commands](guide/team-upgrade.md#return-to-the-old-version).
 
 **Kubernetes.** Prepare the namespace, database, storage, admission policy, ConfigMaps, [store accounts](guide/secrets.md#restore) and a Secret with **new** random values. Keep `KUMONREN_MCP_SECRET` if set, but no old tokens. Set `KUMONREN_VALUES` to your values file.
 

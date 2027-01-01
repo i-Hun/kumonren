@@ -29,13 +29,20 @@ pub fn hub(events: Subject(Event), admit: Int, finish: Int) -> String {
   hub_that_withdraws(events, admit, finish, fn() { 204 })
 }
 
+pub fn hub_that_finishes(
+  events: Subject(Event),
+  finish: fn() -> Int,
+) -> String {
+  hub_serving(events, 204, finish, "", fn() { 204 })
+}
+
 pub fn hub_that_withdraws(
   events: Subject(Event),
   admit: Int,
   finish: Int,
   withdraw: fn() -> Int,
 ) -> String {
-  hub_serving(events, admit, finish, "", withdraw)
+  hub_serving(events, admit, fn() { finish }, "", withdraw)
 }
 
 pub fn hub_answering(
@@ -44,13 +51,13 @@ pub fn hub_answering(
   finish: Int,
   admitted: String,
 ) -> String {
-  hub_serving(events, admit, finish, admitted, fn() { 204 })
+  hub_serving(events, admit, fn() { finish }, admitted, fn() { 204 })
 }
 
 fn hub_serving(
   events: Subject(Event),
   admit: Int,
-  finish: Int,
+  finish: fn() -> Int,
   admitted: String,
   withdraw: fn() -> Int,
 ) -> String {
@@ -80,7 +87,7 @@ fn hub_serving(
       "/internal/v1/sandbox-operations/finish" -> {
         assert body == dict.from_list([#("operation_id", id)])
         process.send(events, Finish(id))
-        finish
+        finish()
       }
       _ -> 404
     }
