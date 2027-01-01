@@ -3,6 +3,9 @@
 set -eu
 cd "$(dirname "$0")"
 . ./secrets.sh
+# Only a new .env gets the open hosts: an update opens nothing.
+new=
+[ -s .env ] || new=1
 add_secrets
 # Opens the keys of MCP servers in the database, so it is as old as they are. A
 # restore makes no new one: keep it yourself.
@@ -31,9 +34,11 @@ add KUMONREN_WEBHOOK_HOSTS provider:8080
 # `reversible`: they ask before what cannot be taken back. `read`: before each
 # change too. The marks of the tools say which is which.
 add KUMONREN_AUTONOMY full
-# Sandboxes reach nothing. To open hosts for all of them, over HTTPS and only at
-# public addresses, list them here: SANDBOX_HOSTS=pypi.org,files.pythonhosted.org
-# What was refused is in: docker compose logs launcher
+# The hosts that sandboxes reach, over HTTPS and only at public addresses. A new
+# .env starts with those of code and packages; any other stays closed until you
+# list hosts. An empty list closes the network, and data can leave through a
+# listed host. What was refused is in: docker compose logs launcher
+[ -z "$new" ] || add SANDBOX_HOSTS "$code_hosts"
 add SANDBOX_HOSTS ""
 # The stand-in knows only the demo that compares two reports. With a model of
 # your own this is the personal agent.
