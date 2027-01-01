@@ -122,7 +122,7 @@ switch_web_search_on() ( # VERSION
   cd "$home" &&
     # shellcheck source=../compose/secrets.sh
     . "$home/releases/$1/secrets.sh" &&
-    add_web_search "$home/releases/$1/web/exa.json" compose "$1"
+    add_web_search "$home/releases/$1/web" compose "$1"
 )
 
 # Use the settings shipped with that release, without replacing our functions.

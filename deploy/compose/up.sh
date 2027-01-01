@@ -64,6 +64,6 @@ fi
 docker build -f ../sandbox.Dockerfile -t kumonren-sandbox ../..
 docker compose up --build --detach --wait hub engine provider launcher mcp-gateway
 echo "Kumonren hub: http://127.0.0.1:4000 (token: KUMONREN_TOKEN in $(pwd)/.env)"
-add_web_search web/exa.json docker compose ||
-  echo "Web search is not on yet: run up.sh again, or ./deploy/compose/web.sh exa" >&2
-echo "Web search for agents: ./deploy/compose/web.sh exa|on|off"
+add_web_search web docker compose ||
+  echo "Web search is not on yet: run up.sh again, or ./deploy/compose/web.sh free" >&2
+echo "Web search for agents: ./deploy/compose/web.sh free|exa|on|off"

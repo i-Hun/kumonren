@@ -6,7 +6,7 @@
   "tools": [
     {
       "name": "web_search_exa",
-      "description": "Searches the web and gives titles, addresses and extracts of pages. Use it for what is newer than your knowledge or has to be checked, then read the pages that matter with web_fetch_exa. The query goes to a company outside: never put names of people or customers, keys or private text into it.",
+      "description": "Searches the web and gives titles, addresses and extracts of pages. Use it for what is newer than your knowledge or has to be checked, then read the pages that matter with web_fetch_exa. The query goes to a company outside: never put names of people or customers, keys or private text into it. If it refuses or is over its limit, use the search of another service.",
       "mode": "allow",
       "turn_limit": 20,
       "input_schema": {

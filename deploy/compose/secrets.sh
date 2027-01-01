@@ -25,18 +25,39 @@ add_secrets() {
   done
 }
 
-# Switches web search through Exa on, which needs no key: once, for a .env that
-# says `pending`, so that whoever switches it off later is not overruled. The
-# arguments are the text of the server and the command that runs Compose.
+# The search services that need no key. Exa is the server `web`; each of these
+# stands beside it as `web-NAME`, for when another one refuses.
+other_searches="parallel keenable firecrawl"
+
+# The arguments are the text of a server, its name and the command that runs
+# Compose.
+switch_search_on() {
+  search_text=$1
+  search_name=$2
+  shift 2
+  "$@" exec -T hub /app/entrypoint.sh run server publish local company "$search_name" /dev/stdin \
+    <"$search_text" &&
+    "$@" exec -T hub /app/entrypoint.sh run server on local company "$search_name" </dev/null
+}
+
+# The arguments are the folder of the texts and the command that runs Compose.
+switch_keyless_searches_on() {
+  searches=$1
+  shift
+  switch_search_on "$searches/exa.json" web "$@" || return 1
+  for search in $other_searches; do
+    switch_search_on "$searches/$search.json" "web-$search" "$@" || return 1
+  done
+}
+
+# For a new installation, which says `pending` in its .env: once, so that whoever
+# switches one off later is not overruled. The arguments are as above.
 add_web_search() {
   grep -q '^KUMONREN_WEB_SEARCH=pending$' .env || return 0
-  search=$1
-  shift
-  "$@" exec -T hub /app/entrypoint.sh run server publish local company web /dev/stdin \
-    <"$search" &&
-    "$@" exec -T hub /app/entrypoint.sh run server on local company web </dev/null || return 1
+  switch_keyless_searches_on "$@" || return 1
   rm -f .env.tmp
   (umask 077 && sed 's/^KUMONREN_WEB_SEARCH=pending$/KUMONREN_WEB_SEARCH=exa/' .env >.env.tmp) &&
     mv .env.tmp .env
-  echo "Agents search the web through Exa, a company outside: it sees what they ask for."
+  echo "Agents search the web through Exa, Parallel, Keenable and Firecrawl," \
+    "companies outside: each sees what agents ask it for."
 }

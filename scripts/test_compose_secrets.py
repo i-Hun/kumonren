@@ -70,6 +70,46 @@ class ComposeSecretsTest(unittest.TestCase):
                 self.assertEqual(done.returncode, 0, done.stderr)
 
 
+def server_calls(calls):
+    return [call.split(" run server ")[1] for call in calls if " run server " in call]
+
+
+class ComposeWebTest(unittest.TestCase):
+    def web(self, word):
+        """Runs the real web.sh and returns what it asked of `server`."""
+        with tempfile.TemporaryDirectory() as work:
+            compose = Path(work) / "compose"
+            shutil.copytree(ROOT / "deploy/compose/web", compose / "web")
+            for name in ("web.sh", "secrets.sh"):
+                shutil.copy(ROOT / "deploy/compose" / name, compose)
+            docker = Path(work) / "bin/docker"
+            docker.parent.mkdir()
+            docker.write_text(f'#!/bin/sh\necho "$*" >>"{work}/calls"\n')
+            docker.chmod(0o755)
+            environ = dict(os.environ, PATH=f"{docker.parent}:{os.environ['PATH']}")
+            done = subprocess.run(["sh", compose / "web.sh", word], env=environ,
+                                  capture_output=True, text=True, timeout=60)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return server_calls((Path(work) / "calls").read_text().splitlines())
+
+    def test_one_search_service_switches_the_others_off(self):
+        others = [f"off local company web-{name}"
+                  for name in ("parallel", "keenable", "firecrawl")]
+        for word in ("on", "exa"):
+            with self.subTest(word):
+                calls = self.web(word)
+                self.assertEqual(
+                    calls, ["publish local company web /dev/stdin",
+                            "on local company web", *others])
+        self.assertEqual(self.web("off"), ["off local company web", *others])
+
+    def test_free_switches_every_keyless_search_on(self):
+        on = [call for call in self.web("free") if call.startswith("on ")]
+        self.assertEqual(
+            on, [f"on local company {name}" for name in
+                 ("web", "web-parallel", "web-keenable", "web-firecrawl")])
+
+
 class ComposeUpHostsTest(unittest.TestCase):
     def up(self, env, times=1, refuse="never"):
         """Runs the real up.sh over this .env and returns the file after each run."""
@@ -77,8 +117,8 @@ class ComposeUpHostsTest(unittest.TestCase):
             work = Path(work)
             compose = work / "compose"
             compose.mkdir()
-            for name in ("up.sh", "secrets.sh", "web/exa.json"):
-                (compose / name).parent.mkdir(exist_ok=True)
+            shutil.copytree(ROOT / "deploy/compose/web", compose / "web")
+            for name in ("up.sh", "secrets.sh"):
                 shutil.copy(ROOT / "deploy/compose" / name, compose / name)
             docker = work / "bin/docker"
             docker.parent.mkdir()
@@ -104,14 +144,19 @@ class ComposeUpHostsTest(unittest.TestCase):
             self.sent = sent.read_text() if sent.exists() else ""
             return files
 
-    def test_new_env_gets_web_search_through_exa_once(self):
+    def test_new_env_gets_the_keyless_searches_once(self):
         first, second = self.up(None, times=2)
         self.assertIn("KUMONREN_WEB_SEARCH=exa", first.splitlines())
         self.assertEqual(first, second)
-        [publish, on] = [call for call in self.calls if "run server" in call]
-        self.assertIn("run server publish local company web /dev/stdin", publish)
-        self.assertIn("run server on local company web", on)
-        self.assertIn("https://mcp.exa.ai/mcp", self.sent)
+        names = ["web", "web-parallel", "web-keenable", "web-firecrawl"]
+        self.assertEqual(
+            server_calls(self.calls),
+            [call for name in names for call in (
+                f"publish local company {name} /dev/stdin",
+                f"on local company {name}")])
+        for address in ("mcp.exa.ai", "search.parallel.ai", "api.keenable.ai",
+                        "mcp.firecrawl.dev"):
+            self.assertIn(f"https://{address}/", self.sent)
 
     def test_existing_env_gets_no_web_search(self):
         after = self.up("KUMONREN_MODEL=own-model\n")[0]

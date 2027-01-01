@@ -1,25 +1,27 @@
 # Web search
 
-Agents search the web and read pages through an MCP server, so every call is in the journal and follows the [MCP approval rules](approvals.md). A new Compose installation has web search on, through [Exa](https://exa.ai). An existing one, the chart and a team setup have it off; the personal agent gets instructions to explain how to enable it.
+Agents search the web and read pages through an MCP server, so every call is in the journal and follows the [MCP approval rules](approvals.md). A new Compose installation has web search on, through services that need no key. An existing one, the chart and a team setup have it off; the personal agent gets instructions to explain how to enable it.
 
-## Exa, the default
+## Services without a key, the default
 
-[Exa](https://exa.ai) is a search service of another company, which sees every query and every address that is read. It needs no key and none of the three services of SearXNG. Without a key it answers within limits of its own and refuses some addresses of hosting providers; the agent then reads that the server refused, with the HTTP status.
+[Exa](https://exa.ai), [Parallel](https://parallel.ai), [Keenable](https://keenable.ai) and [Firecrawl](https://firecrawl.dev) are search services of other companies. Each sees the queries and the addresses that agents send to it. None needs a key. Without one each answers within limits of its own and may refuse some addresses of hosting providers; the agent reads the refusal and can use another. Exa is the server `web`, the others are `web-parallel`, `web-keenable` and `web-firecrawl`.
 
-On one computer `up.sh` switches it on when it creates `.env`, and `kumonren install` when it installs. To keep queries from Exa, switch the server `web` off on the Connections page, or:
+On one computer `up.sh` switches all four on when it creates `.env`, and `kumonren install` when it installs. To keep queries from one of them, switch its server off on the Connections page, or:
 
 ```sh
-./deploy/compose/web.sh off   # exa switches it on again
+./deploy/compose/web.sh exa    # Exa alone
+./deploy/compose/web.sh off    # none
+./deploy/compose/web.sh free   # all four again
 ```
 
-In Kubernetes set `mcp.enabled` and publish [exa.json](../../deploy/compose/web/exa.json). For a release `kumonren`:
+In Kubernetes set `mcp.enabled` and publish the texts of those you want from [deploy/compose/web](../../deploy/compose/web). For a release `kumonren`:
 
 ```sh
 hub server publish local company web /dev/stdin < deploy/compose/web/exa.json
 hub server on local company web
 ```
 
-`hub` is as in [operator.md](operator.md). With company sign-in, take an id from `hub people` in place of `local`. With a key of Exa the limits are those of your plan:
+`hub` is as in [operator.md](operator.md). With company sign-in, take an id from `hub people` in place of `local`. With a key of a service the limits are those of your plan, for example of Exa:
 
 ```sh
 hub server key local company web x-api-key /dev/stdin < exa.key
@@ -27,7 +29,7 @@ hub server key local company web x-api-key /dev/stdin < exa.key
 
 ## SearXNG, your own
 
-Needs no key and no money, and no one company sees every query: it is an MCP server, the search engine [SearXNG](https://github.com/searxng/searxng) and a proxy that is their only way out. It takes the place of Exa under the same name, `web`. If Exa has a key, run `hub server forget-key local company web` first, or the agent is told that the key of the server cannot be used.
+Needs no key and no money, and no company of the list above sees your queries: it is an MCP server, the search engine [SearXNG](https://github.com/searxng/searxng) and a proxy that is their only way out. It takes the place of Exa under the same name, `web`, and `web.sh on` switches the other three off. If Exa has a key, run `hub server forget-key local company web` first, or the agent is told that the key of the server cannot be used.
 
 On one computer:
 
