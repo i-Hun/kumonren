@@ -14,7 +14,9 @@ import hub/agent_distribution/servers
 import pog
 
 pub type Change {
-  Change(entry: Entry, old: Option(ledger.Entry))
+  /// `removed` marks a schedule that was installed and has been removed since.
+  /// It stays removed: updates neither check nor stage it.
+  Change(entry: Entry, old: Option(ledger.Entry), removed: Bool)
 }
 
 pub type Refusal {
@@ -27,7 +29,7 @@ pub fn check(
   changes: List(Change),
   now: Int,
   applying: Bool,
-) -> Result(Nil, Refusal) {
+) -> Result(List(Change), Refusal) {
   let additions =
     list.count(changes, fn(change) {
       case change.entry.content {
@@ -41,31 +43,33 @@ pub fn check(
       Refusal("schedule", "quota", resources.Schedule(problem))
     }),
   )
-  list.try_each(changes, fn(change) {
+  list.try_map(changes, fn(change) {
     let entry = change.entry
-    let checked = case change.old {
-      Some(old) if old.digest == entry.digest ->
-        case entry.content {
-          Cron(..) ->
-            schedules.kept(database, person, entry.name, old.locator, applying)
-            |> result.map_error(resources.Schedule)
-          Text(_) | Package(..) | Mcp(_) -> Ok(Nil)
-        }
-      old ->
-        case applying {
-          // Changed resources recheck their own invariants when staged.
-          True -> Ok(Nil)
-          False ->
-            resources.check(
-              database,
-              person,
-              entry,
-              option.map(old, fn(one) { one.locator }),
-              now,
-            )
-        }
+    let refused = Refusal(manifest.kind(entry), entry.name, _)
+    use removed <- result.try(case entry.content, change.old {
+      Cron(..), Some(old) ->
+        schedules.removed(database, person, entry.name, old.locator, applying)
+        |> result.map_error(fn(problem) { refused(resources.Schedule(problem)) })
+      Cron(..), None | Text(_), _ | Package(..), _ | Mcp(_), _ -> Ok(False)
+    })
+    let unchanged = case change.old {
+      Some(old) -> old.digest == entry.digest
+      None -> False
     }
-    result.map_error(checked, Refusal(manifest.kind(entry), entry.name, _))
+    // On apply, changed resources recheck their own invariants when staged.
+    use Nil <- result.map(case removed || unchanged || applying {
+      True -> Ok(Nil)
+      False ->
+        resources.check(
+          database,
+          person,
+          entry,
+          option.map(change.old, fn(one) { one.locator }),
+          now,
+        )
+        |> result.map_error(refused)
+    })
+    Change(..change, removed:)
   })
 }
 
@@ -96,14 +100,16 @@ pub fn report(
 
 fn describe(change: Change) -> String {
   let entry = change.entry
-  let verb = case change.old {
-    None -> "add"
-    Some(old) if old.digest == entry.digest -> "keep"
-    Some(_) -> "update"
+  let verb = case change.removed, change.old {
+    True, _ -> "skip"
+    False, None -> "add"
+    False, Some(old) if old.digest == entry.digest -> "keep"
+    False, Some(_) -> "update"
   }
-  let effect = case verb == "keep" {
-    True -> ""
-    False ->
+  let effect = case verb {
+    "keep" -> ""
+    "skip" -> " (removed; will not be created again)"
+    _ ->
       case entry.content {
         Cron(..) -> " (will pause; resume separately)"
         Mcp(_) -> " (will be staged off; enable separately)"

@@ -42,6 +42,11 @@ jobs:
             docker build --platform linux/amd64 --label "$SOURCE" -f "deploy/$part.Dockerfile" \
               -t "$REGISTRY/kumonren-$part:$VERSION" .
           done
+      - name: The images carry LICENSE and NOTICE
+        run: |
+          for part in hub engine launcher cli migrate sandbox; do
+            scripts/check_notices.sh "$REGISTRY/kumonren-$part:$VERSION"
+          done
       - name: Push the images
         run: |
           for part in hub engine launcher cli migrate sandbox; do
@@ -56,6 +61,7 @@ jobs:
           done
           helm lint --strict deploy/helm/kumonren
           helm package deploy/helm/kumonren --version "$VERSION" --app-version "$VERSION" --destination "$RUNNER_TEMP"
+          scripts/check_notices.sh "$RUNNER_TEMP/kumonren-$VERSION.tgz"
           helm push "$RUNNER_TEMP/kumonren-$VERSION.tgz" "oci://$REGISTRY/charts"
       - name: Publish the installer of a personal installation
         env:
@@ -63,6 +69,7 @@ jobs:
         run: |
           out="$RUNNER_TEMP/install"
           deploy/install/bundle.sh "$VERSION" "$out"
+          scripts/check_notices.sh "$out/kumonren-compose.tar.gz"
           assets=("$out/kumonren-compose.tar.gz" "$out/kumonren-compose.tar.gz.sha256" "$out/version" "$out/install.sh")
           release_flags=()
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then

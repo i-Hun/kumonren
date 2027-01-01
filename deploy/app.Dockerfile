@@ -65,6 +65,7 @@ RUN gleam export erlang-shipment && mv build/erlang-shipment /app
 FROM erlang:29.2-alpine@sha256:463b431546b7383020e41774206aaa72b08317ed825b8c1cfc161dcaf8c4b32b AS runtime
 RUN adduser -D -u 10001 kumonren
 COPY --from=build /app /app
+COPY LICENSE NOTICE /licenses/
 USER 10001
 # Without +Q Erlang sizes its port table by the limit of open files. Kubernetes
 # nodes often set none, and an idle application then takes 2 GB.
