@@ -31,7 +31,7 @@ pub fn check(
 
 pub const capacity = triggers.distribution_capacity
 
-pub const kept = triggers.keep_distribution_cron
+pub const removed = triggers.distribution_cron_removed
 
 pub fn stage(
   database: pog.Connection,

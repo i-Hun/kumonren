@@ -66,7 +66,7 @@ fn claim(
   claimed
 }
 
-fn local(dir: String) -> Launcher {
+pub fn local(dir: String) -> Launcher {
   Launcher(
     start: fn() { panic as "already running" },
     stop: fn() { Ok(Nil) },
@@ -115,7 +115,7 @@ fn run(
   calls
 }
 
-fn switch(launcher: Launcher, command: String, home: String) -> String {
+pub fn switch(launcher: Launcher, command: String, home: String) -> String {
   let calls =
     run(launcher, claim(first, command, Some(command), home), fn(_) {
       personal_script.says("the model must not answer a switch")
@@ -385,7 +385,7 @@ pub fn a_replacement_answers_pending_steering_with_selected_project_context_test
   })
 }
 
-fn check_file(
+pub fn check_file(
   launcher: Launcher,
   conversation: String,
   home: String,

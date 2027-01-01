@@ -88,7 +88,7 @@ SH
 chmod +x "$work/bin/docker"
 export PATH="$work/bin:$PATH" COMPOSE_PROFILES=team-fixture KUMONREN_REGISTRY=unused.example.test
 images=$(./team-up.sh --images team-test "$work")
-for image in docker.io/library/postgres:18-alpine quay.io/ai-openshell/supervisor:0.1.11 ghcr.io/i-hun/kumonren-hub:0.2.0; do
+for image in docker.io/library/postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5 quay.io/ai-openshell/supervisor:0.1.11@sha256:32be028b0d174e7e2144d3c373ff7b377110f2ed6456c51a2fbd0d66f5365820 ghcr.io/i-hun/kumonren-hub:0.2.0; do
   printf '%s\n' "$images" | grep -Fxq "mirror.example.test/team/$image"
 done
 if printf '%s\n' "$images" | grep -E 'wiremock|unused\.example\.test'; then
