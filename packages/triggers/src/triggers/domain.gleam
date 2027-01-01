@@ -1,12 +1,8 @@
-//// What a trigger is and when it starts next. Pure.
-////
-//// A wall time is what a clock of a zone shows, written as seconds since 1970 of
-//// that clock. An instant is seconds since 1970 in UTC.
+//// What a trigger is. Pure. `starts` says when it starts next.
 
 import gleam/bool
 import gleam/list
 import gleam/option.{type Option, None, Some}
-import gleam/result
 import gleam/string
 
 pub const name_limit = 100
@@ -28,10 +24,6 @@ const field_limit = 200
 const values_limit = 20
 
 const value_limit = 100
-
-/// Times that the clock of a zone skips. A change of the clock hides at most a
-/// day of minutes.
-const skipped_limit = 1500
 
 pub type Plan {
   Once(at: Int)
@@ -169,15 +161,16 @@ pub fn posting(draft: Draft, destination: Option(String)) -> Draft {
   Draft(..draft, destination:)
 }
 
-/// The next start: its instant, and the time on the wall clock that it is for.
+/// The next start: its instant, and the number that no other start of the
+/// trigger has, so that several hubs make one run of it.
 pub type Start {
-  Start(at: Int, wall: Int)
+  Start(at: Int, slot: Int)
 }
 
 /// The database represents the absence of a start by zero.
 pub fn start_times(start: Option(Start)) -> #(Int, Int) {
   case start {
-    Some(start) -> #(start.at, start.wall)
+    Some(start) -> #(start.at, start.slot)
     None -> #(0, 0)
   }
 }
@@ -210,30 +203,6 @@ pub fn invalid_code(invalid: Invalid) -> String {
     InvalidLoop -> "invalid_loop"
     InvalidDestination -> "invalid_destination"
   }
-}
-
-/// The expression gives no next time, or cannot be read.
-pub type NoMatch {
-  NoMatch
-}
-
-/// The clocks and the cron expressions. `Error` of `wall` and `instant` is a
-/// failure of the store that knows the zones.
-pub type Calendar(failure) {
-  Calendar(
-    /// The first wall time after this one that the expression matches.
-    next: fn(String, Int) -> Result(Int, NoMatch),
-    /// What the clock of the zone shows at an instant.
-    wall: fn(Int, String) -> Result(Int, failure),
-    /// When the clock of the zone shows this wall time.
-    instant: fn(Int, String) -> Result(Int, failure),
-    known: fn(String) -> Result(Bool, failure),
-  )
-}
-
-pub type Unplanned(failure) {
-  Refused(Invalid)
-  ClockFailed(failure)
 }
 
 /// The draft with its name trimmed, or the first thing that is wrong with it.
@@ -310,78 +279,4 @@ fn is_header(name: String) -> Bool {
   name != ""
   && string.length(name) <= 100
   && list.all(string.to_graphemes(name), string.contains(letters, _))
-}
-
-/// The first start after `after`, none for a trigger that waits for events. A
-/// single time starts only if it is still to come.
-pub fn first(
-  calendar: Calendar(failure),
-  plan: Plan,
-  after after: Int,
-) -> Result(Option(Start), Unplanned(failure)) {
-  case plan {
-    Event(..) -> Ok(None)
-    Once(at:) ->
-      case at > after {
-        True -> Ok(Some(Start(at:, wall: at)))
-        False -> Error(Refused(NeverStarts))
-      }
-    Cron(expression:, zone:) -> {
-      use known <- result.try(
-        calendar.known(zone) |> result.map_error(ClockFailed),
-      )
-      use <- bool.guard(!known, Error(Refused(UnknownZone)))
-      following(calendar, expression, zone, after) |> result.map(Some)
-    }
-  }
-}
-
-/// The first wall time of the expression whose instant is after `after`. A time
-/// that the clock of the zone skips starts when the clock has jumped over it,
-/// and a time that comes twice starts once.
-pub fn following(
-  calendar: Calendar(failure),
-  expression: String,
-  zone: String,
-  after: Int,
-) -> Result(Start, Unplanned(failure)) {
-  use wall <- result.try(
-    calendar.wall(after, zone) |> result.map_error(ClockFailed),
-  )
-  seek(calendar, expression, zone, after, wall, skipped_limit)
-}
-
-fn seek(
-  calendar: Calendar(failure),
-  expression: String,
-  zone: String,
-  after: Int,
-  from: Int,
-  tries: Int,
-) -> Result(Start, Unplanned(failure)) {
-  use wall <- result.try(
-    calendar.next(expression, from)
-    |> result.replace_error(Refused(InvalidExpression)),
-  )
-  use at <- result.try(
-    calendar.instant(wall, zone) |> result.map_error(ClockFailed),
-  )
-  case at > after, tries {
-    True, _ -> Ok(Start(at:, wall:))
-    False, 0 -> Error(Refused(NeverStarts))
-    False, _ -> seek(calendar, expression, zone, after, wall, tries - 1)
-  }
-}
-
-/// Only for a plan that comes again: none after a single time.
-pub fn after_run(
-  calendar: Calendar(failure),
-  plan: Plan,
-  now: Int,
-) -> Result(Option(Start), Unplanned(failure)) {
-  case plan {
-    Once(_) | Event(..) -> Ok(None)
-    Cron(expression:, zone:) ->
-      following(calendar, expression, zone, now) |> result.map(Some)
-  }
 }

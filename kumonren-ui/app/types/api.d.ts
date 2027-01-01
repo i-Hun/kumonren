@@ -14813,7 +14813,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The triggers of the person, the newest first: work that starts at a time, as them, without them. With team, only their own triggers for that team. */
+        /** The triggers of the person, the newest first: work that starts at a time, as them, without them. With team, only their own triggers for that team. A single time or a loop that has ended stays as long as its runs, 30 days. */
         get: {
             parameters: {
                 query?: {

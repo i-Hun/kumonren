@@ -12,6 +12,7 @@ import hub/background
 import hub/config.{type Config}
 import hub/context.{type Context}
 import hub/directory_settle
+import hub/loop_checks
 import hub/maintenance
 import hub/mattermost/listener
 import hub/mattermost/poller
@@ -126,6 +127,7 @@ pub fn start(
     |> supervisor.add(settle.supervised(context, split_parts.pass))
     |> supervisor.add(goal_loop.supervised(context))
     |> supervisor.add(trigger_loop.supervised(context))
+    |> supervisor.add(loop_checks.supervised(context))
     |> sandboxes
     |> indexer
     |> poller.add(context, config.chats)
