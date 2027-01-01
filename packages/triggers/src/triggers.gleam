@@ -385,7 +385,8 @@ pub fn history(
   Run(planned_at: row.planned_at, outcome:, delivery:, manual: row.manual)
 }
 
-/// Forgets the runs that ended longer ago than this.
+/// Forgets the runs that ended longer ago than this. A single time or a loop
+/// that ended goes with its last run, and so do the texts of a removed trigger.
 pub const drop_old = runs.drop_old
 
 pub const pause_conversations = manage.pause_conversations
