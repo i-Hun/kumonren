@@ -13,13 +13,10 @@ pub fn quoted(
   string.trim(quote) != ""
   && list.any(source, fn(row) {
     case row {
-      // Project files the engine added are not orders of the person.
+      // What the engine wrote is not an order of the person.
       history.User(text) ->
         string.contains(text, quote)
-        && !{
-          instruction
-          && string.starts_with(text, history.project_context_opening)
-        }
+        && !{ instruction && history.engine_wrote(text) }
       history.ModelReply(text, ..) ->
         !instruction && string.contains(text, quote)
       history.System(_) | history.ToolResult(..) -> False

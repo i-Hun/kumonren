@@ -41,3 +41,6 @@ services:
 
   mcp-gateway:
     restart: unless-stopped
+    # An MCP server that runs on this computer.
+    extra_hosts:
+      - host.docker.internal:host-gateway
