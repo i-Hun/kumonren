@@ -1,3 +1,5 @@
+import audit
+import gleam/dict
 import gleam/erlang/process
 import gleam/list
 import gleam/option.{None, Some}
@@ -64,6 +66,27 @@ pub fn a_second_hub_cannot_repeat_the_warning_or_recovery_test() -> Nil {
     ]
   assert sessions.stop_turn(turns, session, id) == Ok(sessions.StoppedNow)
   assert progress.warning(db, id) == Ok(None)
+}
+
+pub fn a_refused_model_request_is_no_longer_in_progress_test() -> Nil {
+  use turns, messages, db <- support.with_turns
+  support.drain(turns, 1)
+  let session = support.fresh("s")
+  let id = support.claimed_turn(turns, messages, session, "task")
+  let facts = dict.from_list([#("request_id", audit.Code(id <> "/1"))])
+  use kind <- list.each(["usage.sent", "usage.refused"])
+  let assert Ok(Nil) =
+    storage.transaction(db, fn(failure) { failure }, fn(tx) {
+      audit.record(tx, audit.Event(id, kind, facts))
+    })
+  case kind {
+    "usage.sent" -> Nil
+    _ -> {
+      assert check(db, id, 1) == Ok(Nil)
+      assert progress.warning(db, id)
+        == Ok(Some(progress.Warning("answer", "no_progress")))
+    }
+  }
 }
 
 fn blocked(
