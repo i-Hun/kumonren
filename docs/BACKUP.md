@@ -63,8 +63,8 @@ Restore checks the backup, loads and migrates the database, restores objects and
 - Browser sessions, company sign-ins and background grants.
 - User, engine, launcher and turn tokens; program keys and addresses.
 - Directory keys made in the web: [make new ones](guide/sign-in-settings.md#the-directory). Those of the environment stay.
-- Sign-in providers added in the web: off. Check, then turn on. That of the environment stays; without an administrator there, use the [emergency account](guide/emergency.md#use).
-- Shared chat channels and threads for team output: add them again. Waiting mentions: dropped.
+- Sign-in providers added in the web: off. Check, turn on. That of the environment stays; without an administrator there, use the [emergency account](guide/emergency.md#use).
+- Shared chat channels and threads for team output: add again. Mentions and card questions: dropped.
 - [Machine registrations and selections](guide/machines.md#register-and-select).
 - Triggers: paused.
 - Website sign-ins: store them again.

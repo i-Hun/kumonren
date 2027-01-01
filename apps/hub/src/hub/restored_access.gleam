@@ -89,7 +89,7 @@ fn switched_off(providers: List(String)) -> String {
       count
       <> ": "
       <> string.join(list.sort(providers, string.compare), ", ")
-      <> ". Without another administrator, turn them on with `emergency on`"
+      <> ". Without another administrator, use `emergency on` to get in"
   }
 }
 

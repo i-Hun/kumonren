@@ -11,7 +11,14 @@ import storage
 
 /// How much was dropped or closed. `posts` counts the mentions that waited too.
 pub type Restored {
-  Restored(codes: Int, links: Int, posts: Int, rooms: Int, destinations: Int)
+  Restored(
+    codes: Int,
+    links: Int,
+    posts: Int,
+    cards: Int,
+    rooms: Int,
+    destinations: Int,
+  )
 }
 
 /// Removes every link of an account too, so that people link again, and every
@@ -30,7 +37,7 @@ pub fn restored(
   use _ <- result.try(shared.query(sql.drop_every_whatsapp_chat(transaction)))
   use mentions <- result.try(shared.query(sql.drop_every_mention(transaction)))
   use _ <- result.try(shared.query(sql.drop_every_recent_post(transaction)))
-  use _ <- result.try(shared.query(sql.drop_every_card(transaction)))
+  use cards <- result.try(shared.query(sql.drop_every_card(transaction)))
   use rooms <- result.try(shared.query(sql.close_every_room(transaction)))
   use destinations <- result.try(
     shared.query(sql.drop_every_destination(transaction)),
@@ -40,6 +47,7 @@ pub fn restored(
     codes: codes.count,
     links: links.count,
     posts: posts.count + mentions.count,
+    cards: cards.count,
     rooms: rooms.count,
     destinations: destinations.count,
   )

@@ -251,6 +251,8 @@ pub fn restored(
         <> " accounts unlinked, "
         <> int.to_string(bot.posts)
         <> " posts closed, "
+        <> int.to_string(bot.cards)
+        <> " card questions dropped, "
         <> int.to_string(bot.rooms)
         <> " shared channels closed, "
         <> int.to_string(bot.destinations)

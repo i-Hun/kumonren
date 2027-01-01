@@ -261,7 +261,7 @@ pub fn a_restored_database_is_safe_to_run_test() -> Nil {
       <> "sandbox operations: 0 finished\n"
       <> "erasures: 0 done again\n"
       <> "team wiki: 0 links wait for their owner to confirm\n"
-      <> "mattermost: 0 link codes deleted, 0 accounts unlinked, 0 posts closed, 0 shared channels closed, 0 threads for output removed\n"
+      <> "mattermost: 0 link codes deleted, 0 accounts unlinked, 0 posts closed, 0 card questions dropped, 0 shared channels closed, 0 threads for output removed\n"
       <> "memory index: to be built again",
     )
   assert now(database) == after

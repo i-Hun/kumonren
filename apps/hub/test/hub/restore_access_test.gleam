@@ -38,7 +38,7 @@ pub fn directory_keys_and_providers_need_an_administrator_again_test() -> Nil {
     report,
     "\nsign-in providers: 1 switched off: "
       <> world.name
-      <> ". Without another administrator, turn them on with `emergency on`\n",
+      <> ". Without another administrator, use `emergency on` to get in\n",
   )
   assert directory_settings.keys(world.database) == Ok([])
   let assert Ok([after]) = sign_in_providers.all(world.database)
