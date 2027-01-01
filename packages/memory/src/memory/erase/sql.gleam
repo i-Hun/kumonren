@@ -57,7 +57,8 @@ pub type DeletedIdsRow {
   DeletedIdsRow(record_id: String)
 }
 
-/// The records that somebody deleted, for a restore to delete them again.
+/// The records that somebody deleted and that did not come back under the same
+/// id since, for a restore to delete them again.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -70,8 +71,14 @@ pub fn deleted_ids(
     decode.success(DeletedIdsRow(record_id:))
   }
 
-  "-- The records that somebody deleted, for a restore to delete them again.
-select record_id from memory.deleted_record order by record_id;
+  "-- The records that somebody deleted and that did not come back under the same
+-- id since, for a restore to delete them again.
+select record_id
+from memory.deleted_record as deleted
+where not exists (
+  select 1 from memory.record as live where live.record_id = deleted.record_id
+)
+order by record_id;
 "
   |> pog.query
   |> pog.returning(decoder)

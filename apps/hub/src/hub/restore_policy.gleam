@@ -1,7 +1,9 @@
 //// What an administrator or a person narrowed or deleted since a backup, as a
 //// rights file keeps it: the host lists, the spending limits, the rules of who
 //// approves, the model providers and the deleted memory records. A restore only
-//// narrows with them: it never opens a host, raises a limit or adds a provider.
+//// narrows with them: it never opens a host, raises a limit, adds a provider or
+//// lets somebody approve whom a rule of either database left out. Only when the
+//// two rules of a tool share nobody who may stand alone does the newer count.
 
 import approval_rules
 import egress
@@ -12,6 +14,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/set.{type Set}
 import gleam/string
+import hub/erase
 import memory_erasure
 import model_providers
 import pog
@@ -114,9 +117,12 @@ pub fn reconcile(
   use providers <- result.try(
     remove_providers(transaction, newer.providers) |> result.map_error(Store),
   )
-  use records <- result.map(
+  use records <- result.try(
     memory_erasure.erase(transaction, memory_erasure.Named(newer.forgotten))
     |> result.map_error(Store),
+  )
+  use Nil <- result.map(
+    erase.memory_evidence(transaction, records) |> result.map_error(Store),
   )
   "settings: "
   <> int.to_string(hosts)
@@ -199,7 +205,9 @@ fn lower_caps(
   })
 }
 
-/// A rule that was removed since the backup stays: it only asks more.
+/// Each tool that either database names gets the approvers that both allow, by
+/// its own rule or that of its server. A rule that was removed since the backup
+/// stays: it only asks more.
 fn keep_rules(
   transaction: pog.Connection,
   newer: Dict(String, List(String)),
@@ -208,16 +216,47 @@ fn keep_rules(
   use older <- result.try(
     approval_rules.list(transaction) |> result.map_error(Store),
   )
-  list.try_fold(dict.to_list(newer), 0, fn(count, rule) {
-    let #(tool, approvers) = rule
-    case list.contains(older, approval_rules.Rule(tool:, approvers:)) {
-      True -> Ok(count)
-      False ->
-        approval_rules.put(transaction, tool:, approvers:, person: actor)
-        |> result.replace(count + 1)
-        |> result.map_error(Rule)
+  let newer_rules =
+    list.map(dict.to_list(newer), fn(rule) {
+      approval_rules.Rule(tool: rule.0, approvers: rule.1)
+    })
+  let tools =
+    list.append(older, newer_rules)
+    |> list.map(fn(rule) { rule.tool })
+    |> list.unique
+  list.try_fold(tools, 0, fn(count, tool) {
+    case target(older, newer_rules, tool) {
+      None -> Ok(count)
+      Some(approvers) ->
+        case list.contains(older, approval_rules.Rule(tool:, approvers:)) {
+          True -> Ok(count)
+          False ->
+            approval_rules.put(transaction, tool:, approvers:, person: actor)
+            |> result.replace(count + 1)
+            |> result.map_error(Rule)
+        }
     }
   })
+}
+
+/// Who may approve `tool` after the restore; nothing when the older rules stay.
+/// Approvers that no rule may hold alone were replaced by the newer ones.
+fn target(
+  older: List(approval_rules.Rule),
+  newer: List(approval_rules.Rule),
+  tool: String,
+) -> Option(List(String)) {
+  use newer <- option.map(approval_rules.approvers(newer, tool))
+  case approval_rules.approvers(older, tool) {
+    None -> newer
+    Some(older) -> {
+      let both = list.filter(older, list.contains(newer, _))
+      case approval_rules.checked(approval_rules.Rule(tool:, approvers: both)) {
+        Ok(rule) -> rule.approvers
+        Error(_) -> newer
+      }
+    }
+  }
 }
 
 fn remove_providers(

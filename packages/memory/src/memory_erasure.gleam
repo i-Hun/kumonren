@@ -52,7 +52,7 @@ pub fn changes(
   }
 }
 
-/// The ids of the records that somebody deleted.
+/// The ids of the deleted records that are not there again.
 pub fn deleted(
   database: pog.Connection,
 ) -> Result(List(String), storage.Failure) {
