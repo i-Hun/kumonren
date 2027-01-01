@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useUnattended } from '~/composables/useUnattended'
 import type { Address, Turn } from '~/types/chat'
 import { chatCommands, commandOf, type ChatCommand } from '~/utils/chatCommands'
 import { pathOf, teamConversationPath } from '~/utils/conversationApi'
@@ -38,11 +39,12 @@ const canStop = computed(
 const paused = computed(() => turn?.state === 'waiting' && !!turn.stall)
 
 const choosing = computed(() => draft !== undefined || chat.conversation?.messages.length === 0)
-function loadSetting() {
-  if (choosing.value) void chat.loadChatSetting(address.team)
+const unattended = useUnattended()
+function loadSetting(headers: Record<string, string> = {}) {
+  if (choosing.value) void chat.loadChatSetting(address.team, headers)
 }
-watch([choosing, () => address.team], loadSetting)
-useWhenSignedIn(loadSetting)
+watch([choosing, () => address.team], () => loadSetting(unattended()))
+useWhenSignedIn(() => loadSetting(unattended()))
 const conflict = computed(() => (draft === undefined ? undefined : chat.conflict(pathOf(address))))
 const conflicts = {
   other_model: () => t('chat.conflictModel'),
@@ -206,7 +208,7 @@ async function send() {
       class="mb-3"
       :title="t('chat.settingFailed')"
       :text="chat.settingProblem"
-      :actions="[{ label: t('chat.readAgain'), onClick: loadSetting }]"
+      :actions="[{ label: t('chat.readAgain'), onClick: () => loadSetting() }]"
     />
     <ErrorNote
       v-if="conflict"

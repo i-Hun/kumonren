@@ -50,9 +50,15 @@ interface Found {
 
 type Read = Found | { ok: false; problem: string }
 
-async function read(api: Hub, { scope, name, text }: Offered): Promise<Read> {
+async function read(
+  api: Hub,
+  { scope, name, text }: Offered,
+  headers: () => Record<string, string> = () => ({}),
+): Promise<Read> {
   const params = { path: { name }, query: { scope } }
-  const history = await outcome(api.GET('/api/v1/skills/{name}/history', { params }))
+  const history = await outcome(
+    api.GET('/api/v1/skills/{name}/history', { params, headers: headers() }),
+  )
   if (!history.ok && history.status !== 404) return refused(() => problemText(history))
   const known = history.ok ? history.data : null
   if (!known?.versions.length) return { ok: true, moves: 0, inUse: null }
@@ -61,6 +67,7 @@ async function read(api: Hub, { scope, name, text }: Offered): Promise<Read> {
   const shown = await outcome(
     api.GET('/api/v1/skills/{name}/versions/{version}', {
       params: { path: { name, version: 1 }, query: { scope } },
+      headers: headers(),
     }),
   )
   if (!shown.ok) return refused(() => problemText(shown))
@@ -82,8 +89,12 @@ function done(offered: Offered, found: Found) {
 }
 
 /** Writes nothing. */
-export async function skillStanding(api: Hub, offered: Offered): Promise<Standing> {
-  const found = await read(api, offered)
+export async function skillStanding(
+  api: Hub,
+  offered: Offered,
+  headers?: () => Record<string, string>,
+): Promise<Standing> {
+  const found = await read(api, offered, headers)
   if (!found.ok) return found
   return { ok: true, state: done(offered, found) ? 'kept' : 'open' }
 }

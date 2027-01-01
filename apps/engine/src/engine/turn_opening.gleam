@@ -10,8 +10,9 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 
-/// The hub plans context and output limits. This limit ends a loop without it.
-const request_limit = 100
+/// The hub holds the configured limit of requests and the money limits. This
+/// one only ends a loop that a hub never stops.
+const request_limit = 10_000
 
 pub fn config(assignment: Assignment) -> agent_loop.TurnConfig {
   agent_loop.turn_config(

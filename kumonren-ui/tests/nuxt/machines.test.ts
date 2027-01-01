@@ -5,8 +5,8 @@ import MachinesPage from '~/pages/machines.vue'
 import { useSessionStore } from '~/stores/session'
 import { hubStandIn, json, refused } from '../hubStandIn'
 
-const laptop = { id: 'm1', name: 'Laptop' }
-const old = { id: 'm2', name: '' }
+const laptop = { id: 'm1', name: 'Laptop', seen_at: '2027-01-01T09:30:00Z' }
+const old = { id: 'm2', name: '', seen_at: null }
 const nothing = () => new Response(null, { status: 204 })
 
 async function hub(lists: object[][], revoked = nothing) {
@@ -41,6 +41,8 @@ describe('machines', () => {
     const asked = await hub([[laptop, old], [old]])
     const { page, press } = await open()
     expect(page.text()).toContain('Machine without a name')
+    expect(page.text()).toMatch(/Last seen .*2027/)
+    expect(page.text()).toContain('Has not connected yet')
     await press('Revoke')
     expect(asked()).toEqual([])
     await press('Revoke for good')

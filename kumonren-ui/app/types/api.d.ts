@@ -1770,7 +1770,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The request was not caused by the person, as of a page that reads again by itself. It is answered as usual but does not count against the idle limit of the session. */
+                    "x-unattended"?: components["parameters"]["Unattended"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -1787,6 +1790,8 @@ export interface paths {
                                 id: string;
                                 /** @description What the person called it. Empty if nothing. */
                                 name: string;
+                                /** @description When its connector asked for work last, to the minute. null: never. */
+                                seen_at: string | null;
                             }[];
                         };
                     };
@@ -1905,7 +1910,63 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** The own machine selected for a private conversation with the personal agent. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The request was not caused by the person, as of a page that reads again by itself. It is answered as usual but does not count against the idle limit of the session. */
+                    "x-unattended"?: components["parameters"]["Unattended"];
+                };
+                path: {
+                    /** @description Name of the conversation. */
+                    name: components["parameters"]["Name"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The selection. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description Registration id. Empty if none is selected. */
+                            id: string;
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description No such private conversation with the personal agent of this person. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_session";
+                        };
+                    };
+                };
+                /** @description Invalid conversation name. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_session_id";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
         /** Select an own machine for an existing private conversation with the personal agent. The settings of the person and the policy of the machine decide whether a command waits for approval. */
         put: {
             parameters: {
@@ -1985,7 +2046,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Poll for a command over verified HTTPS. A proposal expires after 30 seconds and can be delivered only once. Stop on any error; do not retry or follow redirects. */
+        /** Poll for a command over verified HTTPS: every second for a minute after a command, otherwise every five seconds. A proposal expires after 30 seconds and can be delivered only once. Stop on any error; do not retry or follow redirects. */
         post: {
             parameters: {
                 query?: never;
@@ -2044,7 +2105,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Answer once within 120 seconds of delivery. After 409 poll again; stop on any other error. Never retry the command or the report. */
+        /** Answer once within 120 seconds of delivery. The hub keeps one answer, so repeat the report while there is no reply or a 5xx. After 409 poll again; stop on any other error. Never repeat the command. */
         post: {
             parameters: {
                 query?: never;
@@ -4324,7 +4385,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description message_taken */
+                /** @description message_taken, not_allowed */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -4332,7 +4393,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "message_taken";
+                            error: "message_taken" | "not_allowed";
                         };
                     };
                 };
@@ -4404,7 +4465,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description message_taken, queue_changed */
+                /** @description message_taken, queue_changed, not_allowed */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -4412,7 +4473,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "message_taken" | "queue_changed";
+                            error: "message_taken" | "queue_changed" | "not_allowed";
                         };
                     };
                 };
@@ -4633,7 +4694,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description nothing_to_undo, turn_running */
+                /** @description nothing_to_undo, turn_running, not_allowed */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -4641,7 +4702,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "nothing_to_undo" | "turn_running";
+                            error: "nothing_to_undo" | "turn_running" | "not_allowed";
                         };
                     };
                 };
@@ -5061,7 +5122,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description nothing_to_compact, turn_running */
+                /** @description nothing_to_compact, turn_running, not_allowed */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -5069,7 +5130,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "nothing_to_compact" | "turn_running";
+                            error: "nothing_to_compact" | "turn_running" | "not_allowed";
                         };
                     };
                 };
@@ -8157,7 +8218,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The request was not caused by the person, as of a page that reads again by itself. It is answered as usual but does not count against the idle limit of the session. */
+                    "x-unattended"?: components["parameters"]["Unattended"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -8658,7 +8722,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The request was not caused by the person, as of a page that reads again by itself. It is answered as usual but does not count against the idle limit of the session. */
+                    "x-unattended"?: components["parameters"]["Unattended"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -9249,7 +9316,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The request was not caused by the person, as of a page that reads again by itself. It is answered as usual but does not count against the idle limit of the session. */
+                    "x-unattended"?: components["parameters"]["Unattended"];
+                };
                 path: {
                     /** @description Name of the conversation. */
                     name: components["parameters"]["Name"];
@@ -11573,7 +11643,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The request was not caused by the person, as of a page that reads again by itself. It is answered as usual but does not count against the idle limit of the session. */
+                    "x-unattended"?: components["parameters"]["Unattended"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -12296,7 +12369,10 @@ export interface paths {
         get: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    /** @description The request was not caused by the person, as of a page that reads again by itself. It is answered as usual but does not count against the idle limit of the session. */
+                    "x-unattended"?: components["parameters"]["Unattended"];
+                };
                 path: {
                     /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
                     team: components["parameters"]["Team"];
@@ -18000,7 +18076,10 @@ export interface paths {
                 query?: {
                     team?: string;
                 };
-                header?: never;
+                header?: {
+                    /** @description The request was not caused by the person, as of a page that reads again by itself. It is answered as usual but does not count against the idle limit of the session. */
+                    "x-unattended"?: components["parameters"]["Unattended"];
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -18362,7 +18441,10 @@ export interface paths {
                     /** @description Owner of the skill: personal/<person>, team/<name> or company. One that the person may not use is answered 404 like an unknown skill. */
                     scope: components["parameters"]["Scope"];
                 };
-                header?: never;
+                header?: {
+                    /** @description The request was not caused by the person, as of a page that reads again by itself. It is answered as usual but does not count against the idle limit of the session. */
+                    "x-unattended"?: components["parameters"]["Unattended"];
+                };
                 path: {
                     /** @description Name of the skill. */
                     name: components["parameters"]["SkillName"];
@@ -19547,7 +19629,10 @@ export interface paths {
                     /** @description Owner of the skill: personal/<person>, team/<name> or company. One that the person may not use is answered 404 like an unknown skill. */
                     scope: components["parameters"]["Scope"];
                 };
-                header?: never;
+                header?: {
+                    /** @description The request was not caused by the person, as of a page that reads again by itself. It is answered as usual but does not count against the idle limit of the session. */
+                    "x-unattended"?: components["parameters"]["Unattended"];
+                };
                 path: {
                     /** @description Name of the skill. */
                     name: components["parameters"]["SkillName"];
@@ -19897,7 +19982,7 @@ export interface components {
             timeout_seconds: number | null;
             /** @description What a turn may cost, 2000000 without it. */
             turn_limit_micro: number | null;
-            /** @description Requests of a turn, 40 without it. */
+            /** @description Requests of a turn, 1000 without it. */
             turn_request_limit: number | null;
             /**
              * @description guided without it.
@@ -20010,7 +20095,7 @@ export interface components {
                 timeout_seconds?: number | null;
                 /** @description What a turn may cost, 2000000 without it. */
                 turn_limit_micro?: number | null;
-                /** @description Requests of a turn, 40 without it. */
+                /** @description Requests of a turn, 1000 without it. */
                 turn_request_limit?: number | null;
                 /**
                  * @description guided without it.

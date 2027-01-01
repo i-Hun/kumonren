@@ -1,6 +1,7 @@
 //// HTTP surface of the hub: which request goes where.
 
 import airflow
+import gleam/bool
 import gleam/http
 import gleam/http/response
 import gleam/list
@@ -54,7 +55,7 @@ const events_body_limit = 8_000_000
 
 /// Serves everything but the streaming routes, which Mist gets first.
 pub fn handle(request: Request, context: Context) -> Response {
-  use <- wisp.log_request(request)
+  use <- log_request(request)
   use <- wisp.rescue_crashes
   let request = wisp.set_max_body_size(request, body_limit)
   let path = wisp.path_segments(request)
@@ -165,7 +166,7 @@ pub fn handle(request: Request, context: Context) -> Response {
           history_read_api.list_results(request, context, turn_id)
         "read-result" -> history_api.read_result(request, context, turn_id)
         "edit-result" -> history_api.edit_result(request, context, turn_id)
-        "renew" -> engine_api.renew(request, context, turn_id)
+        "renew" -> claim_api.renew(request, context, turn_id)
         "release" -> engine_api.release(request, context, turn_id)
         "send" -> send.handle(request, context, turn_id)
         "wait" -> send.wait(request, context, turn_id)
@@ -180,6 +181,18 @@ pub fn handle(request: Request, context: Context) -> Response {
     // Their paths are settings too.
     None -> airflow.handle(request, context.airflow)
   }
+}
+
+fn log_request(request: Request, next: fn() -> Response) -> Response {
+  let response = next()
+  use <- bool.guard(!is_logged(request, response), response)
+  wisp.log_request(request, fn() { response })
+}
+
+/// Every connector asks for work each few seconds. "No work" is no news.
+pub fn is_logged(request: Request, response: Response) -> Bool {
+  response.status != 204
+  || wisp.path_segments(request) != ["api", "v1", "machine", "claim"]
 }
 
 /// The requests of a turn that never look at the model: some come every second,

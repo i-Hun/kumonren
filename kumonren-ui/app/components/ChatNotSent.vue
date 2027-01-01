@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useUnattended } from '~/composables/useUnattended'
+import { byItself } from '~/utils/conversationReads'
 import { t } from '~/utils/i18n'
 import { outcome } from '~/utils/outcome'
 
@@ -7,17 +9,22 @@ const { conversation = undefined } = defineProps<{ conversation?: string }>()
 
 const api = useHub()
 const agents = useAgents()
+const unattended = useUnattended()
 const held = shallowRef<{ why: string; conversation: string | null } | null>(null)
 
-async function read() {
+async function read(headers: Record<string, string>) {
   if (!agents.value?.chat?.includes('WhatsApp')) return
-  const done = await outcome(api.GET('/api/v1/mattermost'))
+  const done = await outcome(api.GET('/api/v1/mattermost', { headers }))
   if (done.ok) held.value = done.data.not_sent
 }
-watch(() => agents.value?.chat, read, { immediate: true })
+watch(
+  () => agents.value?.chat,
+  () => read(unattended()),
+  { immediate: true },
+)
 // The bot tries a moment after an answer is there, and an open page should say what came of it.
 let again: ReturnType<typeof setInterval>
-onMounted(() => (again = setInterval(read, 30_000)))
+onMounted(() => (again = setInterval(() => read(byItself(true)), 30_000)))
 onBeforeUnmount(() => clearInterval(again))
 
 const shown = computed(() =>

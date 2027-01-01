@@ -7,7 +7,7 @@ join sessions.message here on here.session_id = active.session_id and here.seque
 join sessions.message cut on cut.session_id = active.session_id and cut.sequence = $3
 left join sessions.turn previous on previous.session_id = cut.session_id and previous.message_sequence = cut.sequence
 where active.turn_id = $1 and active.state = 'running' and active.stop_requested_at is null
-  and (cut.delivery = 'copied' or (previous.state = 'done' and previous.undone_by is null))
+  and (cut.delivery = 'copied' or (previous.state <> 'running' and previous.undone_by is null))
   and coalesce(cut.position, cut.sequence) > $5
   and coalesce(cut.position, cut.sequence) < coalesce(here.position, here.sequence)
 returning through_sequence;

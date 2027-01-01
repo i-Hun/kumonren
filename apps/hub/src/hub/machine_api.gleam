@@ -9,6 +9,8 @@ import gleam/json
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
+import gleam/time/calendar
+import gleam/time/timestamp
 import hub/access
 import hub/api_caller
 import hub/context.{type Context}
@@ -76,6 +78,12 @@ pub fn index(
           json.object([
             #("id", json.string(machine.id)),
             #("name", json.string(machine.name)),
+            #(
+              "seen_at",
+              json.nullable(machine.seen_at, fn(time) {
+                json.string(timestamp.to_rfc3339(time, calendar.utc_offset))
+              }),
+            ),
           ])
         })
       reply.ok([#("machines", machines)], 200)
@@ -108,19 +116,58 @@ pub fn select(
 ) -> Response {
   use body <- fields(request, 1)
   use id <- identifier(body)
+  use session_id <- conversation(
+    context,
+    person,
+    values,
+    access.require_conversation,
+  )
+  case session_machines.select(context.database, person.id, session_id, id) {
+    Ok(Nil) -> wisp.no_content()
+    Error(reason) -> failed(reason, unknown_machine)
+  }
+}
+
+/// An empty id, as `select` takes it, where none is selected.
+pub fn selected(
+  _request: Request,
+  context: Context,
+  person: Person,
+  values: List(String),
+) -> Response {
+  use session_id <- conversation(context, person, values, reading)
+  case session_machines.chosen(context.database, person.id, session_id) {
+    Ok(id) -> reply.ok([#("id", json.string(option.unwrap(id, "")))], 200)
+    Error(reason) -> failed(reason, unknown_machine)
+  }
+}
+
+/// Goes on with the session of an own conversation with the personal agent.
+fn conversation(
+  context: Context,
+  person: Person,
+  values: List(String),
+  reach: fn(Context, Person, String, fn(String) -> Response) -> Response,
+  next: fn(String) -> Response,
+) -> Response {
   case values {
     [name] -> {
-      use session_id <- access.require_conversation(context, person, name)
+      use session_id <- reach(context, person, name)
       use <- personal_agent(context, session_id)
-      case
-        session_machines.select(context.database, person.id, session_id, id)
-      {
-        Ok(Nil) -> wisp.no_content()
-        Error(reason) -> failed(reason, unknown_machine)
-      }
+      next(session_id)
     }
     _ -> wisp.not_found()
   }
+}
+
+/// A page that only shows what is chosen asks again and again.
+fn reading(
+  context: Context,
+  person: Person,
+  name: String,
+  next: fn(String) -> Response,
+) -> Response {
+  access.read_conversation(context, person, None, name, next)
 }
 
 /// Even the owner sees conversations of their keys in their personal list.

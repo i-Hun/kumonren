@@ -70,6 +70,31 @@ pub fn reading(
   }
 }
 
+/// A page opens the events of a turn again after every break and reload, so a
+/// permission is not recorded when one was within the hour.
+pub fn stream(
+  context: Context,
+  person_id: String,
+  turn_id: String,
+) -> Result(Nil, storage.Failure) {
+  let target = "turn/" <> turn_id
+  case read_log.streamed(context.database, person_id, target) |> logged {
+    Ok(True) -> Ok(Nil)
+    // When nobody knows, one entry too many is better than none.
+    Ok(False) | Error(_) ->
+      context.record(turn_read(person_id, target, audit.Allowed))
+      |> logged
+  }
+}
+
+pub fn turn_read(
+  person_id: String,
+  target: String,
+  outcome: audit.Outcome,
+) -> audit.Action {
+  record.action(audit.Person(person_id), None, read_log.stream, target, outcome)
+}
+
 /// May an engine work for the owner of this session.
 pub fn work(
   owner: String,

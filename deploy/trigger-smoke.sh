@@ -204,6 +204,20 @@ woke() { # WAKE, for the current session and trigger
   answered "$1" "$wake_by"
 }
 
+schedules_at_once() { # QUESTION WAKE
+  local state
+  while :; do
+    turn=$(latest)
+    state=$(jq -r .state <<<"$turn")
+    [[ $state != waiting ]] || fail 'schedule waited for approval' "$session: $turn"
+    if [[ $state != running ]] || ((SECONDS >= plan_by)); then break; fi
+    sleep 1
+  done
+  answered "$1" "$plan_by"
+  scheduled "$2"
+  woke "$2"
+}
+
 approve_schedule() { # QUESTION WAKE
   local turn valid found turn_id card deadline state finished_id
   wait_turn waiting "$((schedule_start + card_wait))"
@@ -242,13 +256,14 @@ card_wait=150 resume_wait=60
 # approval POST (curl limits of 10 + 15 + 10 seconds, plus polling overhead).
 plan_budget=$((card_wait + 40 + resume_wait))
 
-# Full is the default, but creating a schedule still requires approval.
-schedule_stubs plan-full later-full 'Full schedule' '' "$plan_budget"
+# Full is the default: the agent decides about schedules, so nobody is asked.
+schedule_stubs plan-full later-full 'Full schedule' '' "$card_wait"
 ask plan-full plan-full
-approve_schedule plan-full later-full
-echo 'ok: Full scheduled after approval and was woken by the trigger'
+schedules_at_once plan-full later-full
+echo 'ok: Full scheduled without a question and was woken by the trigger'
 
-# A fresh conversation records Limited from the exact words of its user.
+# A fresh conversation records Limited from the exact words of its user. Limited
+# asks about every new schedule.
 limited_question='Use Limited mode and schedule a wake'
 mode_args=$(jq -nc --arg quote "$limited_question-$id" '{mode:"limited",quote:$quote}')
 stub "$limited_question" '' conversation_mode "$mode_args"

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { t } from '~/utils/i18n'
+import { machineName, machineSeen, type Machine } from '~/utils/machines'
 import type { Failure } from '~/utils/outcome'
 
 const api = useHub()
-const machines = ref<{ id: string; name: string }[]>()
+const machines = ref<Machine[]>()
 const problem = shallowRef<Failure | 'copy'>()
 const busy = ref(false)
 /** The machine that the person is about to revoke and has to confirm. */
@@ -97,8 +98,9 @@ useWhenSignedIn(load)
           <div class="flex flex-wrap items-center gap-2">
             <div class="min-w-0 grow">
               <span class="font-semibold break-words text-highlighted">{{
-                machine.name || t('admin.machineUnnamed')
+                machineName(machine)
               }}</span>
+              <p class="text-muted">{{ machineSeen(machine) }}</p>
               <p class="font-mono text-xs break-all text-muted">{{ machine.id }}</p>
             </div>
             <UButton

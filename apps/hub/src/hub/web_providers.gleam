@@ -36,7 +36,7 @@ pub const numbers = [
   #("image_tokens", "KUMONREN_MODEL_IMAGE_TOKENS", ""),
   #("timeout_seconds", "KUMONREN_MODEL_TIMEOUT_SECONDS", "180"),
   #("turn_limit_micro", "KUMONREN_TURN_LIMIT_MICRO", "2000000"),
-  #("turn_request_limit", "KUMONREN_TURN_REQUEST_LIMIT", "40"),
+  #("turn_request_limit", "KUMONREN_TURN_REQUEST_LIMIT", "1000"),
 ]
 
 pub const words = [

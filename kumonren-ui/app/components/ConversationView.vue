@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import BranchConversation from '~/components/BranchConversation.vue'
+import { provideUnattended } from '~/composables/useUnattended'
 import type { Address, Message } from '~/types/chat'
 import { splitMessage } from '~/utils/attached'
 import { pathOf, type BranchPoint } from '~/utils/conversationApi'
@@ -14,6 +15,8 @@ const conversations = useConversationsStore()
 const agents = useAgents()
 const model = computed(() => (chat.conversation ? chat.modelFor(address) : undefined))
 const session = useSessionStore()
+// The store may still hold the conversation of the page before.
+provideUnattended(() => !!chat.visit?.unattended && pathOf(chat.visit.address) === pathOf(address))
 /** Where a shared conversation is written. Here it can only be read. */
 const channel = computed(() => chat.conversation?.channel ?? null)
 const messages = computed(() =>
@@ -375,6 +378,11 @@ watch(
             :key="address.name"
             :name="address.name"
             :turn="chat.liveTurn?.state"
+          />
+          <MachinePick
+            v-if="address.team === null && chat.conversation?.messages.length"
+            :key="address.name"
+            :name="address.name"
           />
         </MessageBox>
       </div>

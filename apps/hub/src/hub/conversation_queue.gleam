@@ -4,6 +4,7 @@ import gleam/dynamic/decode
 import gleam/int
 import hub/context.{type Context}
 import hub/reply
+import hub/shared_conversation
 import people.{type Person}
 import session_queue
 import storage
@@ -15,6 +16,7 @@ pub fn cancel(
   session_id: String,
   values: List(String),
 ) -> Response {
+  use <- shared_conversation.guard(context.database, session_id)
   case values {
     [value] ->
       case int.parse(value) {
@@ -32,6 +34,7 @@ pub fn reorder(
   _person: Person,
   session_id: String,
 ) -> Response {
+  use <- shared_conversation.guard(context.database, session_id)
   use body <- wisp.require_json(request)
   case decode.run(body, decode.at(["sequences"], decode.list(decode.int))) {
     Ok(ids) -> answer(session_queue.reorder(context.database, session_id, ids))

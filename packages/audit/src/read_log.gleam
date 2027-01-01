@@ -17,6 +17,9 @@ pub const name = "data.read"
 /// The name of the entry of a conversation that was opened.
 pub const access = "conversation.access"
 
+/// The name of the entry of the events of a turn that were opened.
+pub const stream = "turn.read"
+
 /// Whether this read of the person is in the log since an hour ago, with the
 /// same facts: the team, the scope or the key. Each of them is a code.
 pub fn recorded(
@@ -36,6 +39,15 @@ pub fn opened(
   target: String,
 ) -> Result(Bool, storage.Failure) {
   within_hour(database, access, person, target, [])
+}
+
+/// Whether the person was let into the events of this turn since an hour ago.
+pub fn streamed(
+  database: pog.Connection,
+  person: String,
+  target: String,
+) -> Result(Bool, storage.Failure) {
+  within_hour(database, stream, person, target, [])
 }
 
 fn within_hour(

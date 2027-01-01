@@ -1,21 +1,12 @@
 import ffi
 import gleam/erlang/process
 import gleam/option.{None, Some}
-import gleam/otp/static_supervisor as supervisor
 import hub/company
 import hub/drain
-
-fn started() -> drain.Open {
-  let open = drain.new()
-  let assert Ok(_) =
-    supervisor.new(supervisor.OneForOne)
-    |> supervisor.add(drain.supervised(open))
-    |> supervisor.start
-  open
-}
+import hub/live
 
 pub fn a_stop_waits_for_the_open_requests_test() -> Nil {
-  let open = started()
+  let open = live.counting()
   let finish = process.new_subject()
   let answered = process.new_subject()
   process.spawn(fn() {
@@ -39,7 +30,7 @@ pub fn a_stop_waits_for_the_open_requests_test() -> Nil {
 
 /// A request that crashed or never ends does not hold the stop for ever.
 pub fn a_stop_has_an_end_test() -> Nil {
-  let open = started()
+  let open = live.counting()
   process.spawn_unlinked(fn() {
     use <- drain.counted(open)
     panic as "a request that crashes"

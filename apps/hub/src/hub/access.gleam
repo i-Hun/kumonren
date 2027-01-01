@@ -116,8 +116,8 @@ pub fn read_conversation(
 
 /// The session of a turn, if the person may read it now. A stream asks this when
 /// it opens, and `may_read_session` for every page: the session of a turn never
-/// changes. The decision is recorded here, not at every page. An allowed one
-/// that cannot be recorded is not given.
+/// changes. The decision is recorded here, not at every page, and an allowed one
+/// once an hour. One that cannot be recorded is not given.
 pub fn may_open_stream(
   context: Context,
   turn_id: String,
@@ -137,22 +137,21 @@ fn open_for(
   turn_id: String,
   found: Option(String),
 ) -> Result(Option(String), Undecided) {
-  let entry = fn(target, outcome) {
-    record.action(audit.Person(person.id), None, "turn.read", target, outcome)
-  }
   use may <- result.try(case found {
     Some(session_id) -> may_read_session(context, person, session_id)
     None -> Ok(False)
   })
   case may {
     True ->
-      context.record(entry("turn/" <> turn_id, audit.Allowed))
-      |> access_record.logged
+      access_record.stream(context, person.id, turn_id)
       |> result.replace(found)
       |> result.map_error(NotRecorded)
     False -> {
       // The id in the address may be any text, so it is not kept.
-      record.keep(context, entry("turn", audit.Denied))
+      record.keep(
+        context,
+        access_record.turn_read(person.id, "turn", audit.Denied),
+      )
       Ok(None)
     }
   }

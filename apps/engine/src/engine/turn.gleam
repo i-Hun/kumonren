@@ -16,6 +16,7 @@ import engine/script
 import engine/sending
 import engine/turn_opening
 import engine/turn_ports
+import engine/turn_token
 import engine/worktree_claim
 import engine/worktree_scope
 import engine/worktree_turn
@@ -70,7 +71,8 @@ pub fn run(
   launcher_wait_ms launcher_wait_ms: Int,
   stops stops: Option(process.Name(Nil)),
 ) -> End {
-  let connect = launcher.http(_, turn.id, turn.token, launcher_wait_ms)
+  use send, token <- turn_token.during(turn.token, send)
+  let connect = launcher.http(_, turn.id, token, launcher_wait_ms)
   run_at(send, connect, turn, pause_ms, stop_limit_ms, policy, draining, stops)
 }
 
@@ -84,6 +86,7 @@ pub fn run_with(
   steer_policy policy: agent_loop.SteerPolicy,
   draining draining: fn() -> Bool,
 ) -> End {
+  use send, _ <- turn_token.during(turn.token, send)
   run_at(send, connect, turn, pause_ms, stop_limit_ms, policy, draining, None)
 }
 

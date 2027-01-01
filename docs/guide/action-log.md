@@ -10,7 +10,7 @@ Lists of configuration are not recorded: which skills, agents, models, servers, 
 
 - A conversation is named by its id and never by its name. The name is the id for the local person, so there the entry has its digest.
 - The facts name the `team` whose data was read, or another `scope`, so the log of a team holds these reads. A list of what a person has everywhere, such as their waiting approvals, names no team.
-- The events of a turn leave `turn.read` with the turn, and the log of a team finds it by the conversation of the turn.
+- The events of a turn leave `turn.read` with the turn, one for a person, a turn and an hour, and the log of a team finds it by the conversation of the turn. A refusal leaves one each time.
 - A program with a key reads as the owner of the key, and the fact `key_id` names the key. A lead who opens a conversation of a key of the team is the one who read it, on behalf of the key.
 - An address that is too long for an entry ends with its digest.
 - A page asks again every few seconds, so one entry stands for a person, an address, its facts and an hour.

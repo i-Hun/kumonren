@@ -129,6 +129,9 @@ dequeued(EventType, EventContent, Data) ->
 
 handle_event(cast, {set_parameter, Name, Value}, Data=#data{conn=Conn=#conn{parameters=Parameters}}) ->
     {keep_state, Data#data{conn=Conn#conn{parameters=Parameters#{Name => Value}}}};
+%% Kumonren: from a sign-in that failed after it. Without this the process crashed.
+handle_event(cast, {set_parameter, _, _}, _Data) ->
+    keep_state_and_data;
 handle_event(cast, {ping, Holder}, Data=#data{pool=Pool,
                                               holder=Holder,
                                               queue=QueueTid,
