@@ -27,7 +27,7 @@ fn newer(
   quarantined: List(#(String, String)),
   withdrawn: List(#(String, String)),
 ) -> rights_file.Newer {
-  Newer([], [], [], [], quarantined, withdrawn, [], None)
+  Newer([], [], [], [], quarantined, withdrawn, [], None, None)
 }
 
 pub fn a_restored_database_hears_of_quarantines_and_withdrawals_again_test() -> Nil {
@@ -323,7 +323,10 @@ pub fn older_rights_files_do_not_claim_to_compare_protections_test() -> Nil {
   let assert Ok(Newer(protections: None, ..)) = rights_file.parse(legacy)
   let assert Ok(export) = operator.run(database, RightsNow)
   let assert Ok(Newer(protections: Some(_), ..)) = rights_file.parse(export)
-  assert string.starts_with(export, "kumonren-rights\t1\nprotections\t1\n")
+  assert string.starts_with(
+    export,
+    "kumonren-rights\t1\nprotections\t1\npolicy\t1\n",
+  )
   let assert Ok(Nil) = simplifile.write(file, legacy)
   let assert Ok(report) = operator.run(database, Restored(Some(file)))
   assert string.contains(

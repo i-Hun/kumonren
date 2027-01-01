@@ -75,6 +75,9 @@ pub fn series_reservations(
   list.map(found.rows, fn(row) { Sent(row.request_id, row.route, row.state) })
 }
 
+/// `usage.installation`, which `insert_shares.sql` spells out too.
+pub const installation = "installation"
+
 /// In the transaction of the caller, with the locks of `reserve`.
 pub fn reserve_in(
   transaction: pog.Connection,
@@ -261,7 +264,7 @@ fn caps(
   use caps <- result.map(
     shared.query(sql.read_caps(
       transaction,
-      domain.shares(request),
+      [installation, ..domain.shares(request)],
       domain.request_id(request),
     )),
   )

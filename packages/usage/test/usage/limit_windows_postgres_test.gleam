@@ -175,3 +175,28 @@ pub fn requests_at_the_same_time_stay_within_the_limit_of_a_day_test() -> Nil {
     == 7
   assert kept(connection, person, "day", 0) == 500
 }
+
+/// A gate that asks before it does something names only those who pay.
+pub fn a_spent_day_of_the_installation_exhausts_every_payer_test() -> Nil {
+  use database <- database.with_db
+  let store = usage.postgres(database)
+  let account = budgeted(store)
+  let person = database.fresh("person/p")
+  let exhausted = fn(shares) {
+    usage.exhausted(database, account:, period:, shares:)
+  }
+  let set = fn(micro) {
+    usage.set_limit(
+      store,
+      account: usage.installation,
+      period: limit_windows.day,
+      limit_micro: micro,
+    )
+  }
+  // Spent without a request: nothing is added to what other tests count.
+  let assert Ok(Nil) = set(Some(0))
+  let spent = #(exhausted([person]), exhausted([]))
+  let assert Ok(Nil) = set(None)
+  assert spent == #(Ok(True), Ok(True))
+  assert exhausted([person]) == Ok(False)
+}

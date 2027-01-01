@@ -116,13 +116,14 @@ pub fn attempts(
   |> tasks.answered(list.map(_, attempted))
 }
 
-/// The `running` tasks of an assignee, oldest first, with a turn where one counts.
+/// Board, task and awaited turn of the `running` tasks, or `goals`, oldest first.
 pub fn running(
   store: tasks.Store,
   assignee assignee: String,
   lease_seconds lease_seconds: Int,
+  goals goals: Bool,
 ) -> Result(List(#(String, String, Option(String))), tasks.Refusal) {
-  running_handler.handle(store.connection, assignee, lease_seconds)
+  running_handler.handle(store.connection, assignee, lease_seconds, goals)
   |> tasks.answered(fn(found) { found })
 }
 

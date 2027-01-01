@@ -112,6 +112,10 @@ pub type Drift {
   )
 }
 
+/// The account of a limit on everything the installation spends. A request
+/// counts for it while it has a limit.
+pub const installation = reserve_postgres.installation
+
 /// The budgets in the database of the hub; each step is its own transaction.
 pub const postgres = store.postgres
 
@@ -291,7 +295,7 @@ pub fn budget(
   Budget(limit_micro:, reserved_micro:, settled_micro:)
 }
 
-/// Whether the budget, or a limit of `shares`, is used up or does not exist.
+/// Whether budget or limit (`shares`, installation) is used up; or no budget.
 pub fn exhausted(
   database: pog.Connection,
   account account: String,

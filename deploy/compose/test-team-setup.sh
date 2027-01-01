@@ -48,7 +48,8 @@ jq -e '
     $env.KUMONREN_MODEL_URL == "https://models.example.test/v1" and
     ($env | has("KUMONREN_MODEL_SETUP") | not)) and
   ($s.hub.ports | length == 1 and .[0].host_ip == "127.0.0.1" and .[0].published == "4050") and
-  ($s.hub.extra_hosts | index("host.docker.internal=host-gateway") != null)
+  ($s.hub.extra_hosts | index("host.docker.internal=host-gateway") != null) and
+  ($s["mcp-gateway"].extra_hosts | index("host.docker.internal=host-gateway") != null)
 ' "$work/config.json" >/dev/null
 
 compose --profile team-images config --format json > "$work/all.json"

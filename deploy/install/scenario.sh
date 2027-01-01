@@ -1,7 +1,8 @@
 #!/bin/sh
-# Install, remember, update, and a broken update that is undone, on a disposable
-# stand: a Docker daemon inside one container with a registry of its own. The
-# containers and volumes of this computer are never touched.
+# Install, remember, update, a broken update that is undone, and an uninstall that
+# keeps the data, on a disposable stand: a Docker daemon inside one container with
+# a registry of its own. The containers and volumes of this computer are never
+# touched.
 #   deploy/install/scenario.sh
 #   KUMONREN_SCENARIO_SKIP_BUILD=1 deploy/install/scenario.sh   # images are built
 set -eu
@@ -101,6 +102,19 @@ sql() {
     'psql -U "$POSTGRES_USER" -d "${POSTGRES_DB:-$POSTGRES_USER}" -X -Atc "$1"' sql "$1"
 }
 
+# A command in the sandbox `keep`, which the launcher starts first.
+in_sandbox() { # COMMAND
+  # shellcheck disable=SC2016 # the shell of the stand expands them
+  inside sh -c 'url=http://127.0.0.1:4100/v1/sandboxes/keep
+    auth="authorization: Bearer $(sed -n s/^LAUNCHER_TOKEN=//p /root/.kumonren/.env)"
+    for one in 1 2 3; do
+      curl -fsS -m 90 -X PUT -H "$auth" "$url" && break
+      sleep 2
+    done &&
+      curl -fsS -m 90 -H "$auth" -H "content-type: application/json" "$url/commands" \
+        -d "{\"command\":\"$1\",\"timeout_seconds\":10}"' sh "$1"
+}
+
 running() { # VERSION
   inside sed -n 's/^KUMONREN_VERSION=//p' /root/.kumonren/.env | grep -qx "$1" ||
     fail "the installation is not of version $1"
@@ -147,5 +161,17 @@ if kumonren update; then fail "a broken update succeeded"; fi
 running 1.0.1
 [ -z "$(sql "select to_regclass('public.scenario_broken')")" ] || fail "the broken schema is still there"
 say_in ask-2 "What is my code word?" "$word"
+
+step 'uninstall and install again, which keeps the files of a sandbox'
+in_sandbox "echo $word >note.txt" >/dev/null || fail "no command runs in a sandbox"
+kumonren uninstall
+inside env KUMONREN_RELEASES=file:///releases KUMONREN_REGISTRY=localhost:5000 \
+  sh /releases/install.sh --version 1.0.1
+running 1.0.1
+reply=$(in_sandbox 'cat note.txt') || fail "no command runs in the sandbox that was kept"
+case $reply in
+  *"$word"*) ;;
+  *) fail "the file of the sandbox is gone: $reply" ;;
+esac
 
 step passed
