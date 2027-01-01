@@ -81,6 +81,9 @@ write_settings() { # VERSION
   local releases=${KUMONREN_RELEASES:-https://github.com/i-Hun/kumonren/releases}
   (
     cd "$home" || exit 1
+    # Only a new installation gets the open hosts: an update opens nothing.
+    new=
+    [ -s .env ] || new=1
     # shellcheck source=../compose/secrets.sh
     . "$home/releases/$1/secrets.sh" &&
       { [ ! -s .env ] || [ -z "$(tail -c 1 .env)" ] || echo >>.env; } &&
@@ -105,7 +108,8 @@ write_settings() { # VERSION
       add KUMONREN_CONTEXT_TOKENS 128000 &&
       add KUMONREN_BUDGET_MICRO 20000000 &&
       add KUMONREN_TURN_LIMIT_MICRO 2000000 &&
-      add KUMONREN_TURN_REQUEST_LIMIT 1000
+      add KUMONREN_TURN_REQUEST_LIMIT 1000 &&
+      { [ -z "$new" ] || add SANDBOX_HOSTS "$code_hosts"; }
   )
 }
 

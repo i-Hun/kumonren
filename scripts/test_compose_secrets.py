@@ -1,6 +1,8 @@
-"""Check that secrets.sh of Compose never has .env open to other users."""
+"""Check how Compose writes .env: closed to others, open hosts only when new."""
 
 from pathlib import Path
+import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -34,6 +36,10 @@ def run(script, work, *arguments):
                           cwd=work, capture_output=True, text=True, timeout=60)
 
 
+def hosts(env):
+    return [line for line in env.splitlines() if line.startswith("SANDBOX_HOSTS=")]
+
+
 class ComposeSecretsTest(unittest.TestCase):
     def test_env_is_closed_from_the_start(self):
         with tempfile.TemporaryDirectory() as work:
@@ -48,6 +54,90 @@ class ComposeSecretsTest(unittest.TestCase):
                 done = run(REFUSED, work, refused)
                 self.assertEqual(done.stdout, "", done.stderr)
                 self.assertEqual(done.returncode, 0, done.stderr)
+
+
+class ComposeUpHostsTest(unittest.TestCase):
+    def up(self, env, times=1):
+        """Runs the real up.sh over this .env and returns the file after each run."""
+        with tempfile.TemporaryDirectory() as work:
+            work = Path(work)
+            compose = work / "compose"
+            compose.mkdir()
+            for name in ("up.sh", "secrets.sh"):
+                shutil.copy(ROOT / "deploy/compose" / name, compose)
+            docker = work / "bin/docker"
+            docker.parent.mkdir()
+            docker.write_text("#!/bin/sh\n")
+            docker.chmod(0o755)
+            if env is not None:
+                (compose / ".env").write_text(env)
+            environ = dict(os.environ, PATH=f"{docker.parent}:{os.environ['PATH']}")
+            environ.pop("KUMONREN_MODEL", None)
+            files = []
+            for _ in range(times):
+                done = subprocess.run(["sh", compose / "up.sh"], env=environ,
+                                      capture_output=True, text=True, timeout=60)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                files.append((compose / ".env").read_text())
+            return files
+
+    def test_new_env_gets_code_and_package_hosts(self):
+        for env in (None, ""):
+            with self.subTest(env=env):
+                [line] = hosts(self.up(env)[0])
+                listed = line.removeprefix("SANDBOX_HOSTS=").split(",")
+                self.assertIn("github.com", listed)
+                self.assertIn("pypi.org", listed)
+
+    def test_existing_env_without_the_line_stays_closed(self):
+        after = self.up("KUMONREN_MODEL=own-model\n")[0]
+        self.assertEqual(hosts(after), ["SANDBOX_HOSTS="])
+
+    def test_value_of_the_user_stays(self):
+        for value in ("", "git.example.com"):
+            with self.subTest(value=value):
+                after = self.up(f"SANDBOX_HOSTS={value}\n")[0]
+                self.assertEqual(hosts(after), [f"SANDBOX_HOSTS={value}"])
+
+    def test_second_run_changes_nothing(self):
+        for env in (None, "KUMONREN_MODEL=own-model\n"):
+            with self.subTest(env=env):
+                first, second = self.up(env, times=2)
+                self.assertEqual(first, second)
+
+class ManageSettingsHostsTest(unittest.TestCase):
+    def install(self, env, times=1):
+        """Runs write_settings of manage.sh over this .env, returns each result."""
+        with tempfile.TemporaryDirectory() as work:
+            home = Path(work)
+            release = home / "releases/1"
+            release.mkdir(parents=True)
+            shutil.copy(ROOT / "deploy/compose/secrets.sh", release)
+            if env is not None:
+                (home / ".env").write_text(env)
+            command = ["bash", "-euc", '. "$1"; home=$2 project=kumonren; write_settings 1',
+                       "bash", ROOT / "deploy/install/manage.sh", home]
+            files = []
+            for _ in range(times):
+                done = subprocess.run(command, env={"PATH": os.environ["PATH"]},
+                                      capture_output=True, text=True, timeout=60)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                files.append((home / ".env").read_text())
+            return files
+
+    def test_new_home_gets_code_and_package_hosts(self):
+        [line] = hosts(self.install(None)[0])
+        listed = line.removeprefix("SANDBOX_HOSTS=").split(",")
+        self.assertIn("github.com", listed)
+        self.assertIn("pypi.org", listed)
+
+    def test_existing_env_without_the_line_gets_none(self):
+        for after in self.install("KUMONREN_MODEL=own-model\n", times=2):
+            self.assertEqual(hosts(after), [])
+
+    def test_empty_value_of_the_user_stays(self):
+        for after in self.install("SANDBOX_HOSTS=\n", times=2):
+            self.assertEqual(hosts(after), ["SANDBOX_HOSTS="])
 
 
 if __name__ == "__main__":
