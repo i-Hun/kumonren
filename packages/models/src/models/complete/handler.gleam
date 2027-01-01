@@ -125,10 +125,11 @@ pub fn handle(
       go_on:,
     )
   use found <- result.try(
-    answers.find(command.request_id) |> result.map_error(answers_refusal),
+    series.saved_answer(job.policy, answers, command.request_id)
+    |> result.map_error(answers_refusal),
   )
   case found {
-    Some(saved) -> replay(job, command.request_id, saved, [])
+    Some(#(id, saved)) -> replay(job, id, saved, [])
     None ->
       case command.spare {
         Some(spare) -> with_spare(job, spare, names)
@@ -229,7 +230,10 @@ fn attempt(
     |> result.map_error(meter_refusal),
   )
   use <- bool.guard(
-    option.is_some(job.spare_window) && permission != series.Send,
+    option.is_some(job.spare_window)
+      && permission != series.Send
+      || permission == series.Abandoned
+      && retry.only_refusals(job.policy),
     Error(AlreadyRequested),
   )
   let pass_on = fn(reason, refusal) {
