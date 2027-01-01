@@ -158,7 +158,7 @@ pub type Failure {
   OpeningFailed
   TurnFailed(session: String, turn: String)
   ConversationDeleted
-  ModelRetired
+  CannotStart
 }
 
 /// A failed opening must not release a turn accepted by a competing hub.
@@ -182,7 +182,7 @@ pub fn failed(
   )
   use state <- result.try(opening(tx, board, task, revision))
   let expected = case failure {
-    OpeningFailed | ModelRetired -> Unsent
+    OpeningFailed | CannotStart -> Unsent
     ConversationDeleted -> Erased
     TurnFailed(session, turn) -> Bound(session, turn)
   }
@@ -196,7 +196,7 @@ pub fn failed(
   })
   let store = tasks.postgres_recorded(tx, audit.Engine)
   use <- bool.lazy_guard(
-    failure == ConversationDeleted || failure == ModelRetired,
+    failure == ConversationDeleted || failure == CannotStart,
     fn() {
       tasks.block_noticed(
         store,

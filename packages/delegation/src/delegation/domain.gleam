@@ -9,6 +9,9 @@ import gleam/list
 import gleam/result
 import gleam/string
 
+/// Each part is a card, a conversation and a sandbox of its own.
+const parts_limit = 50
+
 const title_limit = 200
 
 const instructions_limit = 20_000
@@ -35,6 +38,11 @@ pub fn nonempty(parts: List(a)) -> Result(Nil, Rule) {
 /// Each part is its title, instructions and agent.
 pub fn check(parts: List(Fields), wait_minutes: Int) -> Result(Nil, Rule) {
   use Nil <- result.try(nonempty(parts))
+  let most = "there must be at most " <> int.to_string(parts_limit) <> " parts"
+  use <- bool.guard(
+    when: list.length(parts) > parts_limit,
+    return: Error(Rule(most)),
+  )
   use <- bool.guard(
     when: wait_minutes < 1 || wait_minutes > max_wait_minutes,
     return: Error(Rule("the wait must be 1 to 1440 minutes")),

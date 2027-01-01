@@ -48,6 +48,19 @@ pub fn evidence(
   sql.erase_evidence(transaction, session_ids, turn_ids) |> done
 }
 
+/// The conversations in which the agent worked on these cards for this person.
+pub fn own_runs(
+  database: pog.Connection,
+  task_ids: List(String),
+  person: String,
+) -> Result(List(String), storage.Failure) {
+  use found <- result.map(
+    sql.own_runs(database, task_ids, person)
+    |> result.map_error(storage.failure),
+  )
+  list.map(found.rows, fn(row) { row.session_id })
+}
+
 /// Blanks the texts of these cards. The cards stay on their board.
 pub fn blank(
   transaction: pog.Connection,

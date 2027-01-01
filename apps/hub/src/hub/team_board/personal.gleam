@@ -170,7 +170,7 @@ fn launch_allowed(
             board,
             task.task_id,
             task.claim_no,
-            task_personal.ModelRetired,
+            task_personal.CannotStart,
             card_model.note(task.model),
             Some(card_model.notice(task.model)),
           )

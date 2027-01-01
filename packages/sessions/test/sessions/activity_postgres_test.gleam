@@ -1,6 +1,7 @@
 //// What the list of conversations reads of many sessions at once, on a real
 //// PostgreSQL.
 
+import gleam/dict
 import gleam/list
 import gleam/option.{None, Some}
 import session_activity.{Activity, Turn}
@@ -32,6 +33,26 @@ pub fn the_running_turn_decides_before_the_latest_one_test() -> Nil {
   let assert Ok(_) = sessions.stop_turn(turns, session_id: id, turn_id: second)
   let assert Ok([Activity(turn:, ..)]) = session_activity.read(database, [id])
   assert turn == Turn(second, session_activity.Stopped)
+}
+
+pub fn the_phase_of_a_turn_needs_only_its_id_test() -> Nil {
+  use turns, messages, database <- support.with_turns
+  let open = fn() {
+    let id = support.fresh("activity")
+    let turn =
+      support.open_turn(turns, id, support.message(messages, id, "One"))
+    #(id, turn)
+  }
+  let #(_, running) = open()
+  let #(id, stopped) = open()
+  let assert Ok(_) = sessions.stop_turn(turns, session_id: id, turn_id: stopped)
+  assert session_activity.phases(database, [running, stopped, "unknown"])
+    == Ok(
+      dict.from_list([
+        #(running, session_activity.Running),
+        #(stopped, session_activity.Stopped),
+      ]),
+    )
 }
 
 pub fn reordered_turns_keep_their_effective_order_in_activity_test() -> Nil {
