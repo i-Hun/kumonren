@@ -23,7 +23,8 @@ pub type SpendByAccountRow {
 }
 
 /// A request counts once for each of its shares. Released and never-sent ones
-/// are not spend. Settled and unsettled money stay apart.
+/// are not spend. Settled and unsettled money stay apart. The share of the
+/// installation only counts toward its limit and is not one more who pays.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -45,7 +46,8 @@ pub fn spend_by_account(
   }
 
   "-- A request counts once for each of its shares. Released and never-sent ones
--- are not spend. Settled and unsettled money stay apart.
+-- are not spend. Settled and unsettled money stay apart. The share of the
+-- installation only counts toward its limit and is not one more who pays.
 select
   coalesce(s.account, 'not recorded') as key,
   count(*) as requests,
@@ -54,7 +56,8 @@ select
   coalesce(sum(r.maximum_micro)
     filter (where r.state = 'sent'), 0)::bigint as unsettled_micro
 from usage.reservation r
-left join usage.share s on s.request_id = r.request_id and s.account not like 'loop/%'
+left join usage.share s on s.request_id = r.request_id
+  and s.account not like 'loop/%' and s.account <> 'installation'
 left join usage.charge c on c.request_id = r.request_id
 where r.state in ('sent', 'settled')
 group by 1

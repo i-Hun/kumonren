@@ -1,10 +1,14 @@
 //// Limits of people and teams and the reports, on a real PostgreSQL.
 
+import gleam/erlang/process
 import gleam/list
 import gleam/option.{None, Some}
+import limit_windows
 import pog
+import storage
 import usage
 import usage/database
+import usage/sql
 
 const period = "all"
 
@@ -55,6 +59,85 @@ pub fn every_cap_acts_on_its_own_test() -> Nil {
   // Both are spent: the first account in order is named.
   assert spend_100(store, account, [poor, person])
     == Error(usage.LimitReached(person))
+}
+
+/// Nobody names the installation as a share: its limit counts every request.
+pub fn a_day_limit_of_the_installation_counts_every_request_test() -> Nil {
+  use database <- database.with_db
+  let store = usage.postgres(database)
+  let account = budgeted(store)
+  let limit = fn(micro) {
+    usage.set_limit(
+      store,
+      account: usage.installation,
+      period: limit_windows.day,
+      limit_micro: micro,
+    )
+  }
+  let assert Ok(Nil) = limit(Some(150))
+  let assert Ok(usage.Done) = spend_100(store, account, [])
+  let refused = spend_100(store, account, [database.fresh("person/p")])
+  // The limit would stop the other tests of this database.
+  let assert Ok(Nil) = limit(None)
+  assert refused == Error(usage.LimitReached(usage.installation))
+  assert spend_100(store, account, []) == Ok(usage.Done)
+}
+
+/// Settlement locks the totals of the shares by the bytes of their accounts.
+/// A reservation in another order can deadlock with it, so it must take the
+/// total of the installation before the one of a person.
+pub fn a_reservation_locks_the_totals_by_account_test() -> Nil {
+  use database <- database.with_db
+  let store = usage.postgres(database)
+  let account = budgeted(store)
+  let person = capped(store, "person/p", 1000)
+  let limit = fn(micro) {
+    usage.set_limit(
+      store,
+      account: usage.installation,
+      period: limit_windows.day,
+      limit_micro: micro,
+    )
+  }
+  // So large that it stops no other test of this database.
+  let assert Ok(Nil) = limit(Some(usage.max_micro))
+  // Both totals must be there to be locked.
+  let assert Ok(usage.Done) = spend_100(store, account, [person])
+
+  let held = process.new_subject()
+  let reserved = process.new_subject()
+  let other = process.new_subject()
+  process.spawn(fn() {
+    let release = process.new_subject()
+    let assert Ok(Nil) =
+      storage.transaction(
+        database,
+        on_failure: fn(failure) { failure },
+        run: fn(transaction) {
+          let assert Ok(_) =
+            sql.bump_share_total(transaction, usage.installation, period, 0)
+          process.send(held, release)
+          let assert Ok(Nil) = process.receive(release, within: 10_000)
+          Ok(Nil)
+        },
+      )
+  })
+  let assert Ok(release) = process.receive(held, within: 5000)
+  process.spawn(fn() {
+    process.send(reserved, spend_100(store, account, [person]))
+  })
+  assert process.receive(reserved, within: 300) == Error(Nil)
+  // The waiting reservation must not hold the total of the person.
+  process.spawn(fn() {
+    let bumped = sql.bump_share_total(database, person, period, 0)
+    process.send(other, bumped)
+  })
+  let free = process.receive(other, within: 2000)
+  process.send(release, Nil)
+  let answer = process.receive(reserved, within: 5000)
+  let assert Ok(Nil) = limit(None)
+  let assert Ok(Ok(_)) = free
+  assert answer == Ok(Ok(usage.Done))
 }
 
 pub fn a_removed_limit_no_longer_acts_test() -> Nil {

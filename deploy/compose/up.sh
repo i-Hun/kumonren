@@ -25,6 +25,13 @@ add KUMONREN_INPUT_PRICE 1000000
 add KUMONREN_OUTPUT_PRICE 1000000
 add KUMONREN_MAX_OUTPUT_TOKENS 1000
 add KUMONREN_CONTEXT_TOKENS 64000
+# A new installation stops at 20 dollars a day and has no end in all. Without a
+# day limit the budget of all is what stops it. The day limit is written first: a
+# run that ends between the two leaves the small budget below, never an endless one.
+if [ -n "$new" ]; then
+  add KUMONREN_DAY_BUDGET_MICRO 20000000
+  add KUMONREN_BUDGET_MICRO 1000000000000
+fi
 add KUMONREN_BUDGET_MICRO 1000000
 add KUMONREN_TURN_LIMIT_MICRO 100000
 add KUMONREN_TURN_REQUEST_LIMIT 1000
