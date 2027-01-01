@@ -242,13 +242,33 @@ pub fn scripts(
   }
 }
 
+/// Deletes the runs that ended longer ago than this, and then what is left of
+/// triggers whose last run is gone. Returns how many of both.
 pub fn drop_old(
   database: pog.Connection,
   older_than_seconds older_than_seconds: Int,
 ) -> Result(Int, storage.Failure) {
-  storage.write(database, sql.delete_old(_, older_than_seconds))
-  |> result.map(fn(returned) { returned.count })
-  |> result.map_error(storage.failure)
+  use deleted <- result.try(
+    storage.write(database, sql.delete_old(_, older_than_seconds))
+    |> result.map_error(storage.failure),
+  )
+  use cleared <- result.map(clear_spent(database, older_than_seconds))
+  deleted.count + cleared
+}
+
+fn clear_spent(
+  database: pog.Connection,
+  older_than_seconds: Int,
+) -> Result(Int, storage.Failure) {
+  use tx <- storage.transaction(database, fn(failure) { failure })
+  use spent <- result.try(
+    sql.lock_spent(tx, older_than_seconds) |> result.map_error(storage.failure),
+  )
+  use cleared <- result.map(
+    sql.clear_spent(tx, list.map(spent.rows, fn(row) { row.id }))
+    |> result.map_error(storage.failure),
+  )
+  list.fold(cleared.rows, 0, fn(all, row) { all + row.count })
 }
 
 fn given(text: String) -> Option(String) {

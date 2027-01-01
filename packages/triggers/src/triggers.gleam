@@ -220,6 +220,9 @@ pub const of_person = manage.of_person
 /// A person's triggers of this exact team, the newest first.
 pub const of_team = manage.of_team
 
+/// Nothing starts it any more but its person by hand.
+pub const finished = manage.finished
+
 /// False when the person has no such trigger. A repeat changes nothing.
 pub fn remove(
   database: pog.Connection,
@@ -385,7 +388,8 @@ pub fn history(
   Run(planned_at: row.planned_at, outcome:, delivery:, manual: row.manual)
 }
 
-/// Forgets the runs that ended longer ago than this.
+/// Forgets the runs that ended longer ago than this. A single time or a loop
+/// that ended goes with its last run, and so do the texts of a removed trigger.
 pub const drop_old = runs.drop_old
 
 pub const pause_conversations = manage.pause_conversations
