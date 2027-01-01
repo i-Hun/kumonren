@@ -357,9 +357,9 @@ fn recorded(
 fn stays(refusal: rights.Refusal, code: String) -> Stays {
   case refusal {
     rights.TryAgain -> Later
-    rights.NotFound
-    | rights.Denied
-    | rights.Invalid(..)
+    // It stays so until somebody acts: each start would be refused again.
+    rights.NotFound | rights.Denied -> Paused(code)
+    rights.Invalid(..)
     | rights.TeamExists
     | rights.RoleChanged
     | rights.LastAdministrator
