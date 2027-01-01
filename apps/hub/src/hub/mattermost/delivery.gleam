@@ -302,11 +302,6 @@ fn finish(
 ) -> Result(Nil, log.Postponed) {
   let text = recipient.limit(language, text)
   use Nil <- result.try(outbox.result_text(bot, message, text, still_mine))
-  // The chat already took it. Do not send it again if recording fails.
-  let _ = case run {
-    Some(run) -> run_delivery.record(context, run, triggers.Delivered)
-    None -> Ok(Nil)
-  }
   use Nil <- result.try(note_card.show(
     context,
     bot,
@@ -315,10 +310,17 @@ fn finish(
     language,
     still_mine,
   ))
-  use _ <- result.map(done(bot, message))
+  // Before the post is done: after a restart the files come again, not never.
   attachments.send(context, bot, message, turn.turn_id, language, fn() {
-    still_theirs(context, bot, message, run) == Ok(True)
+    still_mine() && still_theirs(context, bot, message, run) == Ok(True)
   })
+  use <- bool.guard(!still_mine(), Error(log.Elsewhere))
+  // The chat already took it. Do not send it again if recording fails.
+  let _ = case run {
+    Some(run) -> run_delivery.record(context, run, triggers.Delivered)
+    None -> Ok(Nil)
+  }
+  done(bot, message)
 }
 
 /// A later pass sends it again, unless the chat will not take it or has taken

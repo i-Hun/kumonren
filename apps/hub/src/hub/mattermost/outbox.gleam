@@ -54,9 +54,7 @@ pub fn result_text_while(
     mattermost.sent_parts(bot.store, message.post_id)
     |> log.failed("the parts of a result"),
   )
-  let parts = mattermost.messages(bot.api.surface, text)
-  let count = list.length(parts)
-  parts
+  mattermost.messages(bot.api.surface, text)
   |> list.index_map(fn(part, index) { #(index + 1, part) })
   |> list.drop(gone)
   |> list.try_fold(True, fn(going, next) {
@@ -82,13 +80,9 @@ pub fn result_text_while(
         },
       ),
     )
-    case next.0 < count {
-      False -> Ok(True)
-      True ->
-        mattermost.part_sent(bot.store, message.post_id, next.0)
-        |> log.failed("the parts of a result")
-        |> result.replace(True)
-    }
+    mattermost.part_sent(bot.store, message.post_id, next.0)
+    |> log.failed("the parts of a result")
+    |> result.replace(True)
   })
 }
 

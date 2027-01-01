@@ -9,7 +9,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
-import hub/context.{Context, Mattermost}
+import hub/context.{type Context, Context, Mattermost}
 import hub/mattermost/poller
 import hub/mattermost_support.{type Hub, type Person, Hub}
 import hub/support
@@ -40,6 +40,18 @@ fn pass(
   posts: List(mattermost.Post),
   file: Result(Option(BitArray), mattermost.ApiFailure),
   takes: fn(String) -> Bool,
+) -> List(Seen) {
+  use context, _ <- passing(hub, person, posts, file, takes)
+  poller.pass(context)
+}
+
+fn passing(
+  hub: Hub,
+  person: Person,
+  posts: List(mattermost.Post),
+  file: Result(Option(BitArray), mattermost.ApiFailure),
+  takes: fn(String) -> Bool,
+  run: fn(Context, context.Mattermost) -> Nil,
 ) -> List(Seen) {
   let seen: Subject(Seen) = process.new_subject()
   let own = person.channel.id
@@ -72,7 +84,7 @@ fn pass(
       },
     )
   let bot = Mattermost(store: hub.store, api:)
-  poller.pass(Context(..hub.context, chats: [bot]))
+  run(Context(..hub.context, chats: [bot]), bot)
   mattermost_support.drain(seen)
 }
 
@@ -313,6 +325,29 @@ pub fn the_files_of_a_turn_follow_its_answer_test() -> Nil {
   answered(hub, person, 0)
   let assert [Said(files: [], ..)] = pass(hub, person, [], Ok(None), everything)
   Nil
+}
+
+/// The next hub goes on with the files, and does not say the answer again.
+pub fn files_come_after_a_hub_that_died_between_them_and_the_answer_test() -> Nil {
+  use hub <- with_hub
+  let person = mattermost_support.linked(hub)
+  answered(hub, person, 1)
+  let dies = fn(_) { panic as "the hub dies" }
+  let pid =
+    process.spawn_unlinked(fn() {
+      use context, bot <- passing(hub, person, [], Ok(None), dies)
+      // The lease of the dead pass runs out before the next one.
+      poller.pass_as(context, bot, "dead", lease_ms: 1)
+    })
+  let monitor = process.monitor(pid)
+  let assert Ok(_) =
+    process.new_selector()
+    |> process.select_specific_monitor(monitor, fn(down) { down })
+    |> process.selector_receive(20_000)
+  process.sleep(10)
+  let assert [Uploaded(..), Said("", ["0.csv"])] =
+    pass(hub, person, [], Ok(None), everything)
+  assert pass(hub, person, [], Ok(None), everything) == []
 }
 
 fn is_post(seen: Seen) -> Bool {
