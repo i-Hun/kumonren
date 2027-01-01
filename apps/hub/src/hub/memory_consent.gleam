@@ -6,7 +6,9 @@ import gleam/dynamic/decode
 import gleam/json
 import gleam/list
 import gleam/string
-import history.{type Event, ModelReply, Said, ToolResult}
+import history.{
+  type Event, type ToolCall, ModelReply, Said, ToolCall, ToolResult,
+}
 
 /// Begins the script of a trigger in the message of a run. What the script
 /// prints reaches the model too.
@@ -25,8 +27,8 @@ pub const recall_tool = "recall"
 /// The model calls the tool that writes by this name.
 pub const remember_tool = "remember"
 
-/// The model calls the tool that keeps schedules by this name. The hub writes
-/// its answers from what the person said or allowed.
+/// The model calls the tool that keeps schedules by this name. Its list holds
+/// stored prompts and scripts, which may have been written without a question.
 pub const schedule_tool = "schedule"
 
 /// The model calls the tool that records how much the agent decides by this
@@ -47,8 +49,9 @@ pub const query_shape =
 pub const own = "you"
 
 /// `events` is the history of one turn. From outside is the result of any tool
-/// but `remember` and a `recall` that gave nothing but own records or one of the
-/// hub's own answers.
+/// but `remember`, `conversation_mode`, a `recall` that gave nothing but own
+/// records or one of the hub's own answers, and a `schedule` that added, removed
+/// or listed nothing.
 pub fn outside(events: List(Event)) -> Bool {
   let #(_, found) =
     list.fold(events, #(dict.new(), False), fn(state, event) {
@@ -56,7 +59,7 @@ pub fn outside(events: List(Event)) -> Bool {
       case event {
         Said(ModelReply(tool_calls:, ..)) -> #(
           list.fold(tool_calls, calls, fn(calls, call) {
-            dict.insert(calls, call.id, call.name)
+            dict.insert(calls, call.id, call)
           }),
           found,
         )
@@ -76,16 +79,28 @@ pub fn outside(events: List(Event)) -> Bool {
 }
 
 fn harmless(
-  calls: Dict(String, String),
+  calls: Dict(String, ToolCall),
   call_id: String,
   content: String,
 ) -> Bool {
   case dict.get(calls, call_id) {
-    Ok(name)
-      if name == remember_tool || name == schedule_tool || name == mode_tool
-    -> True
-    Ok(name) if name == recall_tool -> only_own(content)
-    Ok(_) | Error(Nil) -> False
+    Ok(ToolCall(name:, ..)) if name == remember_tool || name == mode_tool -> True
+    Ok(ToolCall(name:, arguments:, ..)) if name == schedule_tool ->
+      nothing_stored(arguments, content)
+    Ok(ToolCall(name:, ..)) if name == recall_tool -> only_own(content)
+    Ok(ToolCall(..)) | Error(Nil) -> False
+  }
+}
+
+/// A change is answered in fixed words. A list is the time in its first line and
+/// then the stored schedules. A call that cannot be read counts as from outside.
+fn nothing_stored(arguments: String, content: String) -> Bool {
+  case json.parse(arguments, decode.at(["action"], decode.string)) {
+    Ok("add") | Ok("remove") -> True
+    Ok("list") ->
+      string.starts_with(content, "It is now ")
+      && !string.contains(content, "\n")
+    Ok(_) | Error(_) -> False
   }
 }
 

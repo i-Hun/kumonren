@@ -3,11 +3,12 @@
 
 import gleam/bit_array
 import gleam/erlang/process.{type Subject}
+import gleam/int
 import gleam/list
 import gleam/option.{None}
 import gleam/string
 import model_media
-import models/media_support.{type Step, Reserved, Sent, Settled}
+import models/media_support.{type Step, Refunded, Reserved, Sent, Settled}
 
 const price = 900_000
 
@@ -92,6 +93,30 @@ pub fn the_paid_request_is_never_repeated_test() -> Nil {
     let #(_, asked) = fails([media_support.answered(status, "{}")])
     assert asked == ["POST /v1/videos"]
   })
+}
+
+/// Only the request that starts the video can be refused for free. Once the
+/// server works on it, `fails` finds the price held after the same statuses.
+pub fn a_video_that_was_not_started_costs_nothing_test() -> Nil {
+  let lone = "{\"error\":{\"message\":\"busy\"}}"
+  use #(status, body) <- list.each([#(401, ""), #(429, lone), #(503, lone)])
+  let steps = process.new_subject()
+  let code = "http_" <> int.to_string(status)
+  let server =
+    media_support.server(
+      [media_support.answered(status, body)],
+      process.new_subject(),
+    )
+  assert film(server, steps, 400) == Error(model_media.Unbilled(code))
+  assert media_support.made(steps)
+    == [Reserved(price, 1_000_000), Sent, Refunded(code)]
+  let #(after, _) =
+    fails([
+      media_support.answered(200, queued),
+      media_support.answered(200, working),
+      media_support.answered(401, body),
+    ])
+  assert after == "http_401"
 }
 
 pub fn a_video_that_never_comes_ends_in_time_test() -> Nil {

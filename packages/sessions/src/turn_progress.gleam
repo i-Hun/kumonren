@@ -202,7 +202,7 @@ fn inspect(
       case model {
         Some(#(kind, at)) -> {
           let #(step, seconds) = case kind {
-            "usage.settled" -> #("answer", 0)
+            "usage.settled" | "usage.refused" -> #("answer", 0)
             _ -> #("model", policy.model_seconds)
           }
           use _ <- result.try(checkpoint(

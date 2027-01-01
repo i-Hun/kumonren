@@ -315,6 +315,13 @@ pub fn release_only_an_unsent_reservation_test() -> Nil {
   assert domain.release(domain.Settled) == Error(domain.AlreadySettled)
 }
 
+pub fn refund_only_a_sent_reservation_test() -> Nil {
+  assert domain.refund(domain.Sent) == Ok(domain.Apply)
+  assert domain.refund(domain.Released) == Ok(domain.AlreadyDone)
+  assert domain.refund(domain.Reserved) == Error(domain.NotSent)
+  assert domain.refund(domain.Settled) == Error(domain.AlreadySettled)
+}
+
 pub fn settle_only_a_sent_reservation_test() -> Nil {
   let measured = measured()
   assert domain.settle(domain.Reserved, None, measured) == Error(domain.NotSent)

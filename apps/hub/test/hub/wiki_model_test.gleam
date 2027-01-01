@@ -1,5 +1,6 @@
 import gleam/erlang/process
 import gleam/json
+import gleam/list
 import gleam/option.{Some}
 import gleam/string
 import hub/context
@@ -134,4 +135,38 @@ pub fn a_paid_selection_replays_the_facts_and_count_not_the_provider_reply_test(
     )
     == Error(wiki_model.Refused(models.TurnLimitReached))
   assert support.count(sends) == 0
+}
+
+/// Wherever the wiki is switched off during a repeat, a send that was refused
+/// for free does not end the work on the text.
+pub fn a_refund_is_not_a_refusal_of_the_text_test() -> Nil {
+  use database <- support.with_database
+  let provider =
+    models.provider(fn(_) {
+      Error(models.Interrupted(models.Refused(429, models.AskedMs(3_600_000))))
+    })
+  let hub = support.hub(database, Some(provider))
+  use allowed <- list.each([2, 3, 4, 5, 6, 7, 8])
+  let key = support.fresh("wiki")
+  let ask = fn(active) {
+    wiki_model.ask(
+      hub,
+      people.local_user.id,
+      key,
+      "Atlas ships Friday.",
+      active,
+    )
+  }
+  assert ask(fn(_) { Ok(True) }) == Error(wiki_model.Outage(1))
+  let left = process.new_subject()
+  list.each(list.repeat("", allowed), process.send(left, _))
+  let outcome = ask(fn(_) { Ok(process.receive(left, within: 0) == Ok("")) })
+  assert list.contains(
+    [
+      Error(wiki_model.Unavailable),
+      Error(wiki_model.AdmissionLost),
+      Error(wiki_model.Outage(2)),
+    ],
+    outcome,
+  )
 }

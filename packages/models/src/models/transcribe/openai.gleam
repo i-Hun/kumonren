@@ -47,15 +47,15 @@ fn send(
     crypto.strong_random_bytes(16)
     |> bit_array.base16_encode
     |> string.lowercase
-  use #(status, _, body) <- result.try(outbound.send(
+  use reply <- result.try(outbound.send(
     request,
     content_type: "multipart/form-data; boundary=" <> boundary,
     body: form(boundary, model, recording),
     timeout_ms:,
   ))
-  case status {
-    200 -> text(body)
-    _ -> Error(domain.Refused(status:, wait: domain.NotAsked))
+  case reply {
+    #(200, _, body) -> text(body)
+    _ -> Error(outbound.refusal(reply))
   }
 }
 

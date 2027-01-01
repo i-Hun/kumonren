@@ -20,6 +20,7 @@ import hub/team_board/shared
 import hub/team_board_support.{World} as board
 import identity
 import model_media
+import models
 import pog
 import storage
 import usage
@@ -97,6 +98,34 @@ pub fn an_image_arrives_as_a_file_and_is_counted_test() -> Nil {
     string.split(report, "\n")
     |> list.filter(string.starts_with(_, model))
   assert line == model <> "  1  40000  0"
+}
+
+pub fn a_refused_image_costs_nothing_and_uses_one_request_test() -> Nil {
+  use context, database <- hub
+  let assert Ok(drawer) =
+    model_media.drawer(
+      model: support.fresh("painter"),
+      price_version: "test-1",
+      image_price: 40_000,
+      send: fn(_) {
+        Error(models.Interrupted(models.Refused(401, models.NotAsked)))
+      },
+    )
+  let context =
+    Context(
+      ..context,
+      media: media.Media(..context.media, drawer: Some(drawer)),
+    )
+  let #(_, turn) = start(context)
+  let draw = fn() {
+    send_support.content(generate(context, turn, "c1", "{\"prompt\":\"a\"}"))
+  }
+  assert draw()
+    == "not done: the server did not take the request (http_401); nothing was charged"
+  assert usage.turn_used(database, turn.id, "") == Ok(#(0, 1))
+  assert draw()
+    == "not done: this call was tried before, cost nothing and brought no "
+    <> "image. Make a new call to try again"
 }
 
 pub fn over_the_limit_of_the_turn_nothing_is_sent_test() -> Nil {

@@ -10,6 +10,7 @@ import hub/media
 import hub/support
 import mist
 import model_media
+import models
 import objects
 import pog
 
@@ -48,11 +49,11 @@ pub fn with_video(context: Context, asked: Subject(String)) -> Context {
   Context(..context, media:)
 }
 
-/// A server that makes a video only when the test lets it: `asked` gets who
-/// waits for the go.
+/// A server that answers only when the test lets it: `asked` gets who
+/// waits for the answer.
 pub fn with_slow_filmer(
   context: Context,
-  asked: Subject(Subject(Nil)),
+  asked: Subject(Subject(Result(BitArray, models.Interrupted))),
 ) -> Context {
   let assert Ok(filmer) =
     model_media.filmer(
@@ -63,7 +64,6 @@ pub fn with_slow_filmer(
         let go = process.new_subject()
         process.send(asked, go)
         process.receive_forever(go)
-        Ok(mp4)
       },
     )
   Context(..context, media: media.Media(..context.media, filmer: Some(filmer)))

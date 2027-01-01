@@ -6,7 +6,8 @@ import gleam/bool
 import gleam/crypto
 import gleam/result
 import gleam/string
-import models/flat_price.{type Paid, type Refusal, NoAnswer, Unsendable}
+import models/domain
+import models/flat_price.{type Paid, type Refusal, Unsendable}
 import models/ports
 import models/video
 
@@ -55,10 +56,10 @@ pub fn handle(
   )
   use answer <- result.try(
     watcher.send(Question(text: question, media_type:, content:))
-    |> result.map_error(flat_price.no_answer),
+    |> result.map_error(flat_price.failure),
   )
   case string.trim(answer) {
-    "" -> Error(NoAnswer("empty_answer"))
+    "" -> Error(domain.Lost("empty_answer"))
     answer -> Ok(answer)
   }
 }
