@@ -29,13 +29,13 @@ test('opens without errors, requests to other hosts or sideways scrolling', asyn
 
 test('every link inside the page has a target', async ({ page }) => {
   await page.goto('./')
-  const missing = await page
-    .locator('a[href*="#"]')
-    .evaluateAll((links) =>
-      links
-        .map((link) => (link as HTMLAnchorElement).hash.slice(1))
-        .filter((id) => !document.getElementById(id)),
-    )
+  // Anchors on other pages are checked by the crawl in `docs.spec.ts`.
+  const missing = await page.locator('a[href*="#"]').evaluateAll((links) =>
+    (links as HTMLAnchorElement[])
+      .filter((link) => link.host === location.host && link.pathname === location.pathname)
+      .map((link) => link.hash.slice(1))
+      .filter((id) => !document.getElementById(id)),
+  )
   expect(missing).toEqual([])
 })
 
