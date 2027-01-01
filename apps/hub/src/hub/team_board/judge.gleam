@@ -221,7 +221,7 @@ fn complete(
         )
       case model_chain.run(context, chain, ask, single) {
         // Every route cools. The card asks again later.
-        Error(model_chain.Cooling)
+        Error(model_chain.Cooling(_))
         | Error(model_chain.Exhausted)
         | Error(model_chain.Stopped(_)) -> None
         Error(model_chain.NoRoute) -> spent(Refused("no_model_route"))

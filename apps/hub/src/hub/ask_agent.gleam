@@ -274,7 +274,7 @@ fn finish(
 ) -> Response {
   case completed {
     Error(model_chain.Stopped(response)) -> response
-    Error(model_chain.Cooling) | Error(model_chain.Exhausted) ->
+    Error(model_chain.Cooling(_)) | Error(model_chain.Exhausted) ->
       send_reply.done(
         "no answer: every model for this agent is cooling, ask again later",
       )
