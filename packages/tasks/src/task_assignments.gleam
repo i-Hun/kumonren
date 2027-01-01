@@ -57,8 +57,7 @@ pub type Attempted {
 }
 
 /// Changes who a `todo` or `ready` task is for and whether a person accepts its
-/// result. Values that the task already has are `Repeated`; else a `seen` other
-/// than its `assignment_no` is `NotAllowed`: a late retry undoes nothing newer.
+/// result. Same values are `Repeated`; a stale `seen` is `NotAllowed`.
 pub fn assign(
   store: tasks.Store,
   board_id board_id: String,

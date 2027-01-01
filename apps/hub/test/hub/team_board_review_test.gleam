@@ -417,6 +417,21 @@ pub fn the_person_may_return_a_card_whose_review_stopped_test() -> Nil {
   assert !string.contains(board.read(world, id), "review_stop")
 }
 
+pub fn a_returned_card_is_reviewed_by_the_agent_again_test() -> Nil {
+  use #(world, id) <- stopped_by_the_reviewer
+  let back = [#("note", json.string("Again")), ..board.at(1)]
+  assert board.act(world, id, "send_back", back).0 == 200
+  let assert #(200, _) = board.act(world, id, "start", board.at(1))
+  let #(next, _) = board.engine_takes(world, "Again")
+  board.complete(world, next, "Test result: again")
+  settle.pass(world.context)
+  let #(review, header) = take(world, id, 2)
+  assert board.act(world, id, "accept", board.at(2)).0 == 409
+  answer(world, review, header <> approve)
+  settle.pass(world.context)
+  assert board.status(world, id) == "done"
+}
+
 fn stopped_by_the_reviewer(run: fn(#(World, String)) -> Nil) -> Nil {
   use world <- board.with_world
   let world = autonomous(world)

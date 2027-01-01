@@ -71,10 +71,10 @@ pub fn answer(
     domain.MoveTo(status) -> {
       use _ <- result.try(shared.set_status(transaction, task_id, status))
       use _ <- result.try(case answer {
-        domain.SentBack ->
-          shared.query(sql.clear_stop(transaction, task_id))
+        domain.SentBack | domain.Unblocked ->
+          shared.query(sql.restore_review(transaction, task_id))
           |> result.replace(Nil)
-        domain.Accepted | domain.Unblocked -> Ok(Nil)
+        domain.Accepted -> Ok(Nil)
       })
       // An earlier answer stays: a returned card keeps what it was told.
       use _ <- result.try(

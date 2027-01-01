@@ -7,29 +7,6 @@
 import gleam/dynamic/decode
 import pog
 
-/// A person who took a card over from a stopped review sends it back: the next
-/// attempt has no stop of its own.
-///
-/// > 🐿️ This function was generated automatically using v4.7.0 of
-/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
-///
-pub fn clear_stop(
-  db: pog.Connection,
-  task_id: String,
-) -> Result(pog.Returned(Nil), pog.QueryError) {
-  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
-
-  "-- A person who took a card over from a stopped review sends it back: the next
--- attempt has no stop of its own.
-update tasks.task set review_stop = null
-where task_id = $1 and not agent_review;
-"
-  |> pog.query
-  |> pog.parameter(pog.text(task_id))
-  |> pog.returning(decoder)
-  |> pog.execute(db)
-}
-
 /// Runs the `record_answer` query
 /// defined in `./src/tasks/answer/sql/record_answer.sql`.
 ///
@@ -52,6 +29,30 @@ where task_id = $1 and claim_no = $2;
   |> pog.parameter(pog.text(task_id))
   |> pog.parameter(pog.int(arg_2))
   |> pog.parameter(pog.text(owner_answer))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A card that a person took over from a stopped review goes on: the agents
+/// check its next result again.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn restore_review(
+  db: pog.Connection,
+  task_id: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- A card that a person took over from a stopped review goes on: the agents
+-- check its next result again.
+update tasks.task set agent_review = true, review_stop = null,
+  person_checks = false
+where task_id = $1 and not agent_review and review_stop is not null;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(task_id))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

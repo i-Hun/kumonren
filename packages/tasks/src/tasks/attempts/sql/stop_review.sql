@@ -3,7 +3,6 @@
 -- result that waits for the review goes to a person: no agent will judge it.
 update tasks.task t set review_stop = $4,
   agent_review = not ($10::boolean and t.status = 'review'),
-  review_class = case when $10::boolean and t.status = 'review' then 'legacy' else t.review_class end,
   person_checks = t.person_checks or ($10::boolean and t.status = 'review')
 from tasks.claim c
 where t.board_id = $1 and t.task_id = $2 and t.claim_no = $3 and t.status = $5
