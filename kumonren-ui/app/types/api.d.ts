@@ -19923,7 +19923,7 @@ export interface components {
             timeout_seconds: number | null;
             /** @description What a turn may cost, 2000000 without it. */
             turn_limit_micro: number | null;
-            /** @description Requests of a turn, 40 without it. */
+            /** @description Requests of a turn, 1000 without it. */
             turn_request_limit: number | null;
             /**
              * @description guided without it.
@@ -20036,7 +20036,7 @@ export interface components {
                 timeout_seconds?: number | null;
                 /** @description What a turn may cost, 2000000 without it. */
                 turn_limit_micro?: number | null;
-                /** @description Requests of a turn, 40 without it. */
+                /** @description Requests of a turn, 1000 without it. */
                 turn_request_limit?: number | null;
                 /**
                  * @description guided without it.
