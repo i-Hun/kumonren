@@ -3,6 +3,7 @@
 import sessions/domain
 import sessions/sandbox_operation/command
 import sessions/sandbox_operation/postgres
+import sessions/sandbox_operation/stuck
 
 pub const admit = postgres.admit
 
@@ -21,6 +22,9 @@ pub const finish = postgres.finish
 
 /// For a restored database: finishes every open operation.
 pub const finish_all = postgres.finish_all
+
+/// A sandbox that waits for the end of work whose launcher is gone.
+pub const take_stuck = stuck.take
 
 pub const ended = postgres.ended
 

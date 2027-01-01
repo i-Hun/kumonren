@@ -42,6 +42,7 @@ fn using(
   let assert Ok(_) = hosts.start(book)
   let assert Ok(ceiling) = sandbox.hosts(allowed)
   Context(
+    counted: fn(work) { work() },
     token: fixture.token,
     hub_url: url,
     start: fn(_, _) { panic },
