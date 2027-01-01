@@ -20,6 +20,7 @@ import hub/team_board/attempt_end
 import hub/team_board/card_limit
 import hub/team_board/cycles
 import hub/team_board/part_run
+import hub/team_board/part_stop
 import hub/team_board/personal
 import hub/team_board/review
 import hub/team_board/review_notice
@@ -177,11 +178,19 @@ fn follow(
     sessions.Stopped -> {
       // A goal past its limits was stopped for them: the hub that did it may
       // not have lived to block the card.
-      use reason <- result.try(limit_reached(board, task, run.claim_no))
+      use reason <- result.try(case board.owner {
+        None ->
+          limit_reached(board, task, run.claim_no)
+          |> result.map(
+            option.map(_, fn(note) { #(note, review_notice.of(note)) }),
+          )
+        Some(_) ->
+          part_stop.reason(board.context, run.session_id) |> result.map(Some)
+      })
       use claim_no <- end
       case reason {
         None -> tasks.release(board.store, board_id:, task_id:, claim_no:)
-        Some(note) ->
+        Some(#(note, notice)) ->
           tasks.block_noticed(
             board.store,
             board_id,
@@ -189,7 +198,7 @@ fn follow(
             claim_no,
             tasks.NeedsInput,
             note,
-            review_notice.of(note),
+            notice,
           )
       }
     }

@@ -16,7 +16,8 @@ import skill_hub
 import tasks
 
 /// Gives the conversation of this run the agent before anything is sent there.
-/// Without the agent there is no run: the claim ends and the card is as it was.
+/// Without the agent there is no run and the claim ends. On the board of a team
+/// the card is as it was. A personal card would start again, so it is blocked.
 pub fn keep(
   board: Board,
   person_id: String,
@@ -28,8 +29,21 @@ pub fn keep(
     Ok(Nil) -> Ok(Nil)
     Error(written_agent.Unknown) -> Error(shared.Refused(tasks.TryAgain))
     Error(written_agent.NotThere) -> {
+      let board_id = shared.id(board)
       use _ <- result.try(
-        tasks.release(board.store, shared.id(board), task_id, revision)
+        case board.owner {
+          None -> tasks.release(board.store, board_id, task_id, revision)
+          Some(_) ->
+            tasks.block_noticed(
+              board.store,
+              board_id,
+              task_id,
+              revision,
+              tasks.NoAccess,
+              "The agent that this part was given to is not available.",
+              Some(tasks.HubNotice("agent_gone")),
+            )
+        }
         |> shared.refusable,
       )
       Error(shared.Refused(tasks.NotAllowed))

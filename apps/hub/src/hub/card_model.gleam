@@ -41,6 +41,14 @@ pub fn notice(model: Option(String)) -> tasks.SystemNotice {
   }
 }
 
+/// The split of a part was over before the part was done.
+pub fn split_over() -> #(String, Option(tasks.SystemNotice)) {
+  #(
+    "The task that split off this part ended or ran out of time before the part was done. Unblock the card to run it again.",
+    Some(tasks.HubNotice("part_stopped")),
+  )
+}
+
 /// Blocks the attempt of a failed turn. A failure of the model is a notice, and
 /// so is one after the turn `acted`: whoever starts it again has to look first.
 pub fn block_failed(
@@ -63,6 +71,11 @@ pub fn block_failed(
       "The model provider did not answer, also after repeated requests. The failure is temporary: run the card again later.",
       Some(tasks.ModelNoAnswer),
     )
+    // Seen only when an engine asked for the turn of the part.
+    "split_over" -> {
+      let #(words, notice) = split_over()
+      #(tasks.NeedsInput, words, notice)
+    }
     _ -> #(tasks.Transient, code, None)
   }
   let #(words, notice) = case acted {

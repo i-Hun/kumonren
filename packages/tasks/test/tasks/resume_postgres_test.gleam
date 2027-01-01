@@ -75,6 +75,37 @@ pub fn a_released_part_can_finish_only_from_its_new_turn_test() -> Nil {
   assert database.status(store, board, task) == tasks.Done
 }
 
+pub fn only_a_stopped_part_that_its_owner_left_alone_resumes_test() -> Nil {
+  use db <- database.with_db
+  let store = tasks.postgres(db)
+  let blocked = fn(notice) {
+    let run = started(db)
+    let assert Ok(tasks.Applied) =
+      tasks.block_noticed(
+        store,
+        run.board,
+        run.task,
+        run.claim_no,
+        tasks.NeedsInput,
+        "Stopped",
+        notice,
+      )
+    run
+  }
+  let failed = blocked(None)
+  assert resume(db, failed, database.fresh("turn")) == Error(tasks.StaleClaim)
+  assert database.status(store, failed.board, failed.task) == tasks.Blocked
+  let stopped = blocked(Some(tasks.RunStopped))
+  let next = database.fresh("turn")
+  let assert Ok(run) = resume(db, stopped, next)
+  assert run == Run(..stopped, claim_no: stopped.claim_no + 1, turn_id: next)
+  let card = database.get(store, run.board, run.task)
+  assert #(card.status, card.block) == #(tasks.Running, None)
+  let origin = Run(..stopped, turn_id: next)
+  assert task_threads.finish(store, origin, run.claim_no, "Done", "Done")
+    == Ok(tasks.Applied)
+}
+
 pub fn a_slow_settler_cannot_release_a_continuation_test() -> Nil {
   use db <- database.with_db
   let store = tasks.postgres(db)

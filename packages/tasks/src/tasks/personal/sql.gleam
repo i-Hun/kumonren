@@ -44,6 +44,7 @@ pub type DispatchableRow {
     task_id: String,
     claim_no: Int,
     status: String,
+    returned: Bool,
   )
 }
 
@@ -61,12 +62,22 @@ pub fn dispatchable(
     use task_id <- decode.field(1, decode.string)
     use claim_no <- decode.field(2, decode.int)
     use status <- decode.field(3, decode.string)
-    decode.success(DispatchableRow(board_id:, task_id:, claim_no:, status:))
+    use returned <- decode.field(4, decode.bool)
+    decode.success(DispatchableRow(
+      board_id:,
+      task_id:,
+      claim_no:,
+      status:,
+      returned:,
+    ))
   }
 
   "-- A restart after the claim reuses its deterministic opening. A turn
 -- that was already bound never gets a second opening, even after erasure.
-select t.board_id, t.task_id, t.claim_no, t.status
+select t.board_id, t.task_id, t.claim_no, t.status,
+  -- The owner once put the card back to work: the retries after it are theirs too.
+  exists (select 1 from tasks.claim a where a.task_id = t.task_id
+    and a.owner_answer in ('unblocked', 'sent_back')) as returned
 from tasks.task t left join tasks.claim c on c.task_id = t.task_id and c.claim_no = t.claim_no
 left join tasks.board_model b on b.board_id = t.board_id
 where t.board_id like 'person/%' and t.assignee = 'agent'

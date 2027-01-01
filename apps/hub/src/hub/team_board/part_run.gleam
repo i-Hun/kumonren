@@ -29,14 +29,15 @@ pub fn of_split(
   session(context, task_id, wrap) |> result.map(option.is_some)
 }
 
-/// The cards that the periodic pass may start. Only its split starts the run
-/// of a part: one outside it would widen its rights. A run that the owner
-/// started themselves goes on as any other. An unread card waits.
+/// The cards that the periodic pass may start. Its split starts a part, and
+/// once its owner answered it, the card goes on as any other: the run of the
+/// owner takes the agent of the part. An unread card waits.
 pub fn ordinary(
   context: Context,
   found: List(task_personal.Candidate),
 ) -> List(task_personal.Candidate) {
   list.filter(found, fn(card) {
+    use <- bool.guard(card.returned, True)
     case session(context, card.task_id, fn(refusal) { refusal }) {
       Ok(None) -> True
       Ok(Some(_)) -> card.status == "running" && card.claim_no > split_origin
