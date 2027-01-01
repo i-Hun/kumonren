@@ -122,10 +122,11 @@ fn unconfirmed(
   use started <- result.try(mcp_calls.unconfirmed(tx, turn))
   use <- bool.guard(started, Ok(True))
   use journal <- result.try(model_receipt.dispatch_journal(tx, turn))
-  let settled =
+  let ended =
     list.fold(journal, dict.new(), fn(seen, row) {
       case row.event.kind, steps.code(row.event, "request_id") {
-        "usage.settled", Some(id) -> dict.insert(seen, id, Nil)
+        "usage.settled", Some(id) | "usage.refused", Some(id) ->
+          dict.insert(seen, id, Nil)
         _, _ -> seen
       }
     })
@@ -146,7 +147,7 @@ fn unconfirmed(
       None -> Ok(True)
       Some(#(id, event)) -> {
         use <- bool.guard(unknown, Ok(True))
-        use <- bool.guard(dict.has_key(settled, id), Ok(False))
+        use <- bool.guard(dict.has_key(ended, id), Ok(False))
         case media_request.parts(id) {
           Some(#(noun, key)) if event.turn_id != turn ->
             Ok(own_media(noun, key, event, turn, rows))
