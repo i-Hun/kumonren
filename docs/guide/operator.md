@@ -122,11 +122,11 @@ Amounts are microdollars (millionths of a dollar). Person and team limits can re
 
 | Setting | Limits |
 |---|---|
-| `KUMONREN_BUDGET_MICRO`, `KUMONREN_DAY_BUDGET_MICRO` | spending: all-time (never resets), per day (resets 00:00 UTC) |
+| `KUMONREN_BUDGET_MICRO`, `KUMONREN_DAY_BUDGET_MICRO` | spending: all-time (never resets), daily (00:00 UTC reset) |
 | `KUMONREN_TURN_LIMIT_MICRO` | turn cost |
 | `KUMONREN_TURN_REQUEST_LIMIT` | model requests per turn |
 
-Unset or empty `KUMONREN_DAY_BUDGET_MICRO`: no day limit, as in Helm. New Compose installations get 20 dollars a day, practically endless all-time; existing ones unchanged. A day limit counts only requests made while set: added or restored mid-day, it counts later spend.
+Unset/empty `KUMONREN_DAY_BUDGET_MICRO`: no day limit, as in Helm and team setup. `up.sh` and `install.sh` set 20 dollars a day, practically endless all-time, only without a `.env`; restore keeps the backup's. A day limit counts only requests made while set: added or restored mid-day, it counts later spend.
 
 **Spend** page, or:
 
@@ -169,8 +169,8 @@ Logs: `docker compose --project-directory deploy/compose logs hub` (or `engine`,
 | Card: `model_not_selected` | [Choose a model](task-evidence.md#choose-a-model). |
 | `model_unavailable` | Check model name, key, URL, access. |
 | `model_no_answer` | Check provider, timeout. |
-| `budget_exhausted` | Either budget: wait for the next UTC day or raise `KUMONREN_DAY_BUDGET_MICRO`, or raise `KUMONREN_BUDGET_MICRO`. |
-| `person_limit_reached`, `team_limit_reached` | `hub limits`, then raise or remove the limit. |
+| `budget_exhausted` | Either budget: await the next UTC day, raise `KUMONREN_DAY_BUDGET_MICRO` or `KUMONREN_BUDGET_MICRO`. |
+| `person_limit_reached`, `team_limit_reached` | `hub limits`, raise or remove it. |
 | `turn_limit_reached`, `turn_request_limit_reached` | Raise the turn limit or shrink the task. |
 | Files answer `try_again` | Check S3 availability. |
 | `no_sandbox` for a file | Check `launcher.enabled`. |

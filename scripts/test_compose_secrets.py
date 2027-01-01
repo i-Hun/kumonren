@@ -36,6 +36,20 @@ def run(script, work, *arguments):
                           cwd=work, capture_output=True, text=True, timeout=60)
 
 
+# Ends the run right after the first budget is written, as an interrupted one.
+INTERRUPTED = """
+add() {
+  grep -q "^$1=" .env && return
+  printf '%s=%s\\n' "$1" "$2" >>.env
+  case $1 in *BUDGET_MICRO) exit 9 ;; esac
+}
+"""
+
+
+def budgets(env):
+    return [line for line in env.splitlines() if "BUDGET_MICRO=" in line]
+
+
 def hosts(env):
     return [line for line in env.splitlines() if line.startswith("SANDBOX_HOSTS=")]
 
@@ -104,6 +118,46 @@ class ComposeUpHostsTest(unittest.TestCase):
             with self.subTest(env=env):
                 first, second = self.up(env, times=2)
                 self.assertEqual(first, second)
+
+class InterruptedFirstRunTest(unittest.TestCase):
+    """A first run that ends between the budgets must not leave spending open."""
+
+    def run_twice(self, script, directory, command):
+        secrets = directory / "secrets.sh"
+        whole = (ROOT / "deploy/compose/secrets.sh").read_text()
+        environ = {"PATH": f"{directory / 'bin'}:{os.environ['PATH']}"}
+        secrets.write_text(whole + INTERRUPTED)
+        first = subprocess.run(command, env=environ, capture_output=True,
+                               text=True, timeout=60)
+        self.assertEqual(first.returncode, 9, first.stderr)
+        secrets.write_text(whole)
+        again = subprocess.run(command, env=environ, capture_output=True,
+                               text=True, timeout=60)
+        self.assertEqual(again.returncode, 0, again.stderr)
+        return budgets((script / ".env").read_text())
+
+    def test_up(self):
+        with tempfile.TemporaryDirectory() as work:
+            compose = Path(work)
+            shutil.copy(ROOT / "deploy/compose/up.sh", compose)
+            (compose / "bin").mkdir()
+            (compose / "bin/docker").write_text("#!/bin/sh\n")
+            (compose / "bin/docker").chmod(0o755)
+            after = self.run_twice(compose, compose, ["sh", compose / "up.sh"])
+        self.assertEqual(after, ["KUMONREN_DAY_BUDGET_MICRO=20000000",
+                                 "KUMONREN_BUDGET_MICRO=1000000"])
+
+    def test_install(self):
+        with tempfile.TemporaryDirectory() as work:
+            home = Path(work)
+            release = home / "releases/1"
+            release.mkdir(parents=True)
+            command = ["bash", "-euc", '. "$1"; home=$2 project=kumonren; write_settings 1',
+                       "bash", ROOT / "deploy/install/manage.sh", home]
+            after = self.run_twice(home, release, command)
+        self.assertEqual(after, ["KUMONREN_DAY_BUDGET_MICRO=20000000",
+                                 "KUMONREN_BUDGET_MICRO=20000000"])
+
 
 class ManageSettingsHostsTest(unittest.TestCase):
     def install(self, env, times=1):

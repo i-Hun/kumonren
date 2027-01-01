@@ -295,7 +295,7 @@ pub fn budget(
   Budget(limit_micro:, reserved_micro:, settled_micro:)
 }
 
-/// Whether the budget, or a limit of `shares`, is used up or does not exist.
+/// Whether budget or limit (`shares`, installation) is used up; or no budget.
 pub fn exhausted(
   database: pog.Connection,
   account account: String,

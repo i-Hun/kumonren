@@ -106,8 +106,9 @@ write_settings() { # VERSION
       add KUMONREN_OUTPUT_PRICE 1000000 &&
       add KUMONREN_MAX_OUTPUT_TOKENS 8000 &&
       add KUMONREN_CONTEXT_TOKENS 128000 &&
-      { [ -z "$new" ] || add KUMONREN_BUDGET_MICRO 1000000000000; } &&
+      # The day limit first: an interrupted run must not leave an endless budget.
       { [ -z "$new" ] || add KUMONREN_DAY_BUDGET_MICRO 20000000; } &&
+      { [ -z "$new" ] || add KUMONREN_BUDGET_MICRO 1000000000000; } &&
       add KUMONREN_BUDGET_MICRO 20000000 &&
       add KUMONREN_TURN_LIMIT_MICRO 2000000 &&
       add KUMONREN_TURN_REQUEST_LIMIT 1000 &&

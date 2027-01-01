@@ -1,10 +1,13 @@
 //// The limit of a day on everything the installation spends.
 
 import gleam/erlang/process
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import hub/budget_setting
+import hub/company_people
 import hub/config
+import hub/key_support
 import hub/support
+import limit_windows
 import usage
 
 /// The settings with a day limit of `written`.
@@ -44,4 +47,26 @@ pub fn a_spent_day_stops_every_request_test() -> Nil {
   let assert Ok(Nil) = budget_setting.write(database, support.configuration())
   assert answer == #(409, "{\"error\":\"budget_exhausted\"}")
   assert support.count(sends) == 0
+}
+
+/// A program is told at once, before its message starts a turn.
+pub fn a_spent_day_is_told_to_a_program_test() -> Nil {
+  use database <- support.with_database
+  let context = support.hub(database, None)
+  let ann = company_people.someone(database, "Ann")
+  let key = key_support.key(context, ann.id)
+  let set = fn(micro) {
+    usage.set_limit(
+      usage.postgres(database),
+      account: usage.installation,
+      period: limit_windows.day,
+      limit_micro: micro,
+    )
+  }
+  // The budget row of the hub, which the key is checked against.
+  let assert Ok(Nil) = budget_setting.write(database, support.configuration())
+  let assert Ok(Nil) = set(Some(0))
+  let answer = key_support.say(context, key, "orders", "r-1")
+  let assert Ok(Nil) = set(None)
+  assert answer == key_support.problem("limit_reached", 409)
 }
