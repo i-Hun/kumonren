@@ -388,12 +388,14 @@ pub fn an_interrupted_call_is_shown_at_its_maximum_test() -> Nil {
 /// send would not help. `sends` counts what the provider got.
 pub fn only_a_proven_failure_says_the_model_is_unavailable_test() -> Nil {
   let unknown = #(502, "{\"error\":\"outcome_unknown\"}")
+  // The provider may answer later: the turn sleeps.
+  let asleep = #(409, "{\"error\":\"models_cooling\"}")
   let unavailable = #(409, "{\"error\":\"model_unavailable\"}")
   use #(failure, expected, sends) <- list.each([
-    #(models.Lost("connection"), unknown, 3),
-    #(models.Refused(504, models.NotAsked), unknown, 3),
+    #(models.Lost("connection"), asleep, 3),
+    #(models.Refused(504, models.NotAsked), asleep, 3),
     // A page of a proxy instead of the answer of the provider.
-    #(models.Unproven(503, models.NotAsked), unknown, 3),
+    #(models.Unproven(503, models.NotAsked), asleep, 3),
     #(models.Lost("invalid_reply"), unknown, 1),
     #(models.Lost("partial_reply"), unknown, 1),
     #(models.Lost("reply_too_large"), unknown, 1),

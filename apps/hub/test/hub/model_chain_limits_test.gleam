@@ -66,8 +66,8 @@ pub fn a_backup_repeats_only_in_the_time_that_the_primary_left_test() -> Nil {
       fn(_) { Error(models.unknown_image) },
       fn(scoped) { scoped.route },
     )
-  assert model_chain.complete(context, model_chain.Chain([b]), ask)
-    == Error(model_chain.Cooling)
+  let assert Error(model_chain.Cooling(_)) =
+    model_chain.complete(context, model_chain.Chain([b]), ask)
   assert chain.drain(world.sends, []) |> list.reverse == [a, b, b]
 }
 
