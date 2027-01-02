@@ -68,7 +68,7 @@ pub fn run(
     "schedule" ->
       seen(planning.schedule(board, person_id, task, _, wanted.start_at))
     "finish" -> seen(finish(board, person_id, task, _, wanted.result))
-    "release" -> seen(release(board, task, _))
+    "release" -> seen(release(board, task, _, tasks.release))
     "accept" -> {
       use claim_no <- seen
       use <- bool.guard(task.agent_review, Error(denied))
@@ -268,6 +268,8 @@ fn release(
   board: Board,
   task: tasks.Task,
   revision: Int,
+  end: fn(tasks.Store, String, String, Int) ->
+    Result(tasks.Outcome, tasks.Refusal),
 ) -> Result(tasks.Outcome, Problem) {
   use attempts <- result.try(shared.attempts(board, task.task_id))
   use active <- result.try(runs.has_active_turn(board, task.task_id, attempts))
@@ -275,14 +277,7 @@ fn release(
     active && task.claim_no == revision,
     Error(shared.Refused(tasks.NotAllowed)),
   )
-  let end = fn(claim_no) {
-    tasks.release(
-      board.store,
-      board_id: shared.id(board),
-      task_id: task.task_id,
-      claim_no:,
-    )
-  }
+  let end = end(board.store, shared.id(board), task.task_id, _)
   case list.find(attempts, fn(attempt) { attempt.claim_no == revision }) {
     Ok(attempt) -> {
       use outcome <- result.try(attempt_end.end_attempt(
@@ -302,7 +297,8 @@ fn release(
   }
 }
 
-/// Stop a running turn, or release an attempt without one.
+/// Stop a running turn, or end an attempt without one: nothing works before a
+/// result is checked and between two cycles of a goal.
 fn stop(
   board: Board,
   person_id: String,
@@ -313,6 +309,14 @@ fn stop(
     task.claim_no != revision,
     Error(shared.Refused(tasks.StaleClaim)),
   )
+  let idle = fn() {
+    // A ready card of a personal agent would start again by itself.
+    let end = case board.owner {
+      Some(_) -> personal.stop
+      None -> tasks.release
+    }
+    release(board, task, revision, end)
+  }
   case task.status {
     tasks.Todo | tasks.Ready -> Ok(tasks.Repeated)
     tasks.Running if task.assignee == Some(shared.agent) -> {
@@ -320,38 +324,39 @@ fn stop(
       case shared.latest_run(attempts) {
         Some(#(person, origin)) -> {
           use found <- result.try(runs.turn(board, person, origin, task.task_id))
-          // Between two cycles of a goal nothing works: the card is released.
           use goal <- result.try(shared.is_goal(board, task.task_id))
-          let found =
-            option.map(found, fn(found) {
-              !goal || shared.is_active({ found.1 }.state)
-            })
-          case found {
-            Some(True) -> {
-              use _ <- result.map(runs.stop_revision(
-                board,
-                person,
-                origin,
-                task.task_id,
-                revision,
-              ))
-              // The release that follows is the hub's, so the member who
-              // asked for the stop is named here.
-              record.keep(
-                board.context,
-                record.action(
-                  audit.Person(person_id),
-                  None,
-                  "task.stop",
-                  "task/" <> task.task_id,
-                  audit.Done,
-                ),
-              )
-              let _turn = settle.on_board(board, task)
-              tasks.Applied
-            }
-            Some(False) | None -> release(board, task, revision)
+          let works = case found {
+            Some(#(_, turn)) -> !goal || shared.is_active(turn.state)
+            None -> False
           }
+          use <- bool.lazy_guard(!works, idle)
+          use _ <- result.try(runs.stop_revision(
+            board,
+            person,
+            origin,
+            task.task_id,
+            revision,
+          ))
+          // The release that follows is the hub's, so the member who asked
+          // for the stop is named here.
+          record.keep(
+            board.context,
+            record.action(
+              audit.Person(person_id),
+              None,
+              "task.stop",
+              "task/" <> task.task_id,
+              audit.Done,
+            ),
+          )
+          let turn = settle.on_board(board, task)
+          use now <- result.try(shared.get(board, task.task_id))
+          // It ended before the stop: only its check is left.
+          let works =
+            option.map(turn, fn(turn) { shared.is_active(turn.state) })
+          let checked = goal && works == Some(False)
+          use <- bool.lazy_guard(checked && now.status == tasks.Running, idle)
+          Ok(tasks.Applied)
         }
         None -> Error(shared.Refused(tasks.NotAllowed))
       }
