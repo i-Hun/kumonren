@@ -3,7 +3,6 @@
 
 import gleam/dict.{type Dict}
 import gleam/list
-import gleam/option.{None, Some}
 import gleam/result
 import pog
 import rights/domain
@@ -20,12 +19,6 @@ pub fn held_by_people(
 ) -> Result(Dict(String, List(domain.Held)), ports.StoreError) {
   use found <- result.try(shared.query(sql.held_by_people(database, people)))
   use roles, row <- list.try_fold(found.rows, dict.new())
-  use held <- result.map(shared.held_in(row.scope, row.role))
-  case held {
-    None -> roles
-    Some(held) ->
-      dict.upsert(roles, row.person, fn(before) {
-        [held, ..option.unwrap(before, [])]
-      })
-  }
+  use held <- result.map(shared.parse_held(row.scopes, row.roles))
+  dict.insert(roles, row.person, held)
 }

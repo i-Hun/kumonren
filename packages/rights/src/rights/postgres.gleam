@@ -28,17 +28,16 @@ pub fn store_error(failure: storage.Failure) -> ports.StoreError {
   }
 }
 
-/// Only the roles that are in force. A row that names no scope or role is a
-/// defect.
+/// Only the roles that are in force.
 pub fn held(
   database: pog.Connection,
   person: String,
 ) -> Result(List(domain.Held), ports.StoreError) {
   use found <- result.try(query(sql.held_by(database, person)))
-  use rows <- result.map(
-    list.try_map(found.rows, fn(row) { held_in(row.scope, row.role) }),
-  )
-  option.values(rows)
+  case found.rows {
+    [row] -> parse_held(row.scopes, row.roles)
+    _ -> Error(ports.StoreDefect(detail: "expected one row of roles"))
+  }
 }
 
 /// Whether the scope is in the table of scopes, without taking a lock.
@@ -55,17 +54,24 @@ pub fn find_scope(
   }
 }
 
-/// The role of a stored row, none when it was taken away.
-pub fn held_in(
-  scope: String,
-  role_text: Option(String),
-) -> Result(Option(domain.Held), ports.StoreError) {
-  use scope <- result.try(
-    domain.scope_from_text(scope)
-    |> result.replace_error(ports.StoreDefect(detail: "unknown scope")),
-  )
-  use role <- result.map(role(role_text))
-  option.map(role, domain.Held(scope, _))
+/// The query returns the scopes and active roles in the same order.
+pub fn parse_held(
+  scopes: List(String),
+  roles: List(String),
+) -> Result(List(domain.Held), ports.StoreError) {
+  case scopes, roles {
+    [], [] -> Ok([])
+    [scope, ..scopes], [role, ..roles] -> {
+      use scope <- result.try(
+        domain.scope_from_text(scope)
+        |> result.replace_error(ports.StoreDefect(detail: "unknown scope")),
+      )
+      use role <- result.try(parse_role(role))
+      use rest <- result.map(parse_held(scopes, roles))
+      [domain.Held(scope, role), ..rest]
+    }
+    _, _ -> Error(ports.StoreDefect(detail: "scopes and roles do not match"))
+  }
 }
 
 /// `None` is a role that was taken away. An unknown word is a defect.
@@ -74,11 +80,13 @@ pub fn role(
 ) -> Result(Option(domain.Role), ports.StoreError) {
   case text {
     None -> Ok(None)
-    Some(text) ->
-      domain.role_from_text(text)
-      |> result.map(Some)
-      |> result.replace_error(ports.StoreDefect(detail: "unknown role"))
+    Some(text) -> parse_role(text) |> result.map(Some)
   }
+}
+
+fn parse_role(text: String) -> Result(domain.Role, ports.StoreError) {
+  domain.role_from_text(text)
+  |> result.replace_error(ports.StoreDefect(detail: "unknown role"))
 }
 
 /// Runs in a transaction. Read the roles after it: while this call waits for
