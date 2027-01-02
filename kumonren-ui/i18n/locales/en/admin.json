@@ -501,6 +501,7 @@
     "byMark": "the tool is marked allow",
     "byLevel": "level of autonomy",
     "byPerson": "the settings of the person",
+    "byTeam": "the agent of a team asks",
     "byRule": "a rule",
     "byShutOut": "the person may not sign in",
     "byNotInTeam": "not in the team",

@@ -34,7 +34,7 @@ pub fn way(
   use <- bool.guard(settled, Ok(AskFirst))
   use outside <- result.map(outside.reached(context, session_id))
   let careful = case governed {
-    person_calls.ByLevel | person_calls.ByProgram(..) -> True
+    person_calls.ByLevel(..) | person_calls.ByProgram(..) -> True
     person_calls.ByPerson(resolved:, ..) -> resolved.careful
   }
   case outside && careful {
@@ -91,7 +91,7 @@ pub fn record(
     |> result.replace_error(NotRecorded),
   )
   let level = case governed {
-    person_calls.ByLevel -> autonomy.ceiling(context.autonomy)
+    person_calls.ByLevel(..) -> autonomy.ceiling(context.autonomy)
     person_calls.ByPerson(resolved:, ..) | person_calls.ByProgram(resolved:) ->
       person_autonomy.held_to(resolved)
   }

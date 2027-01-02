@@ -293,6 +293,7 @@ fn reason(reason: policy_decision.Reason) -> String {
     policy_decision.ByMark -> "mark"
     policy_decision.ByLevel -> "level"
     policy_decision.ByPerson -> "person"
+    policy_decision.ByTeam -> "team"
     policy_decision.ByRule -> "rule"
     policy_decision.ShutOut -> "shut_out"
     policy_decision.NotInTeam -> "not_in_team"
