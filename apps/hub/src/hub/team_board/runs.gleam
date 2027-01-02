@@ -1,6 +1,7 @@
 //// The turn of an attempt of a card: which one it is, whether it works and how
 //// to stop it.
 
+import gleam/bool
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -12,6 +13,7 @@ import sessions
 import task_assignments
 import task_goals
 import task_personal
+import task_threads
 
 /// The turn of an attempt and its session: the original opening, an explicit
 /// executor continuation or the current cycle of a goal.
@@ -54,44 +56,78 @@ fn personal_turn(
     Some(#(session, id)) ->
       part_run.work(board.context, session, id, shared.Turn)
     None -> {
-      use bound <- result.try(
-        task_personal.opening(
-          board.context.database,
-          shared.id(board),
-          task_id,
-          origin,
-        )
-        |> shared.refusable,
-      )
-      case bound {
-        task_personal.Bound(session, turn) -> {
+      use run <- result.try(personal_run(board, origin, task_id))
+      case run {
+        None -> Ok(None)
+        Some(PersonalRun(session, opening, cycles)) -> {
           // Entries distinguish held questions and approvals from running
           // work. A later private follow-up is never a card cycle.
-          use cycles <- result.try(
-            task_goals.cycles(shared.goals(board.context), task_id)
-            |> shared.refusable,
-          )
           use messages <- result.map(shared.entries(board.context, session))
-          let cycles =
-            list.filter(cycles, fn(cycle) { cycle.key.claim_no == origin })
           case list.last(cycles) {
             Ok(cycle) if cycle.key.cycle_no > 1 ->
               shared.cycle_turn(messages, cycle)
-              |> option.map(fn(found) { #(session, found, cycles) })
             Ok(_) | Error(Nil) ->
               case
                 shared.opening(messages)
                 |> option.then(fn(first) { first.turn })
               {
-                Some(found) if found.turn_id == turn ->
-                  Some(#(session, found, cycles))
-                Some(_) | None -> None
+                Some(turn) ->
+                  case Some(turn.turn_id) == opening {
+                    True -> Some(turn)
+                    False -> None
+                  }
+                None -> None
               }
           }
+          |> option.map(fn(turn) { #(session, turn, cycles) })
         }
-        task_personal.Unsent | task_personal.Erased -> Ok(None)
       }
     }
+  }
+}
+
+type PersonalRun {
+  PersonalRun(
+    session: String,
+    opening: Option(String),
+    cycles: List(task_goals.Cycle),
+  )
+}
+
+fn personal_run(
+  board: Board,
+  origin: Int,
+  task_id: String,
+) -> Result(Option(PersonalRun), Problem) {
+  let db = board.context.database
+  let scope = shared.id(board)
+  use opened <- result.try(
+    task_personal.opening(db, scope, task_id, origin) |> shared.refusable,
+  )
+  use <- bool.guard(opened == task_personal.Unsent, Ok(None))
+  use found <- result.try(
+    task_goals.cycles(shared.goals(board.context), task_id) |> shared.refusable,
+  )
+  let cycles = list.filter(found, fn(cycle) { cycle.key.claim_no == origin })
+  case opened {
+    task_personal.Bound(session, turn) ->
+      Ok(Some(PersonalRun(session, Some(turn), cycles)))
+    task_personal.Erased ->
+      case list.last(cycles) {
+        Ok(cycle) if cycle.key.cycle_no > 1 -> {
+          // Lease recovery moves the binding, not the cycle keys. Confirm the
+          // cycle's session is still bound to this card, even after lease expiry.
+          use sessions <- result.map(
+            task_threads.sessions_of(db, scope, task_id) |> shared.refusable,
+          )
+          case list.contains(sessions, cycle.session_id) {
+            True -> Some(PersonalRun(cycle.session_id, None, cycles))
+            False -> None
+          }
+        }
+        Ok(_) | Error(Nil) -> Ok(None)
+      }
+    task_personal.Unsent -> Ok(None)
   }
 }
 
@@ -225,19 +261,8 @@ pub fn conversation(
 ) -> Result(Option(String), Problem) {
   case board.owner {
     Some(_) ->
-      task_personal.opening(
-        board.context.database,
-        shared.id(board),
-        task_id,
-        origin,
-      )
-      |> shared.refusable
-      |> result.map(fn(found) {
-        case found {
-          task_personal.Bound(session, _) -> Some(session)
-          task_personal.Unsent | task_personal.Erased -> None
-        }
-      })
+      personal_run(board, origin, task_id)
+      |> result.map(option.map(_, fn(run) { run.session }))
     None -> {
       let name = shared.conversation_name(origin, task_id)
       case board.context.conversations.find_team(person, board.team, name) {

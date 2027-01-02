@@ -148,7 +148,9 @@ fn follow(
   use part <- result.try(ran)
   use <- bool.lazy_guard(board.owner != None && !part, fn() {
     let follow = fn() {
-      personal.follow(board, task, run, state, fn(stored) {
+      // Renew the revision that holds the binding; finish keeps the origin.
+      let binding = Run(..run, claim_no: attempt.claim_no)
+      personal.follow(board, task, binding, state, fn(stored) {
         attempt_end.unless_goal(board, task, attempt, fn() {
           finish(board, task, attempt, run, stored)
         })

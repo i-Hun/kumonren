@@ -15,6 +15,8 @@ import hub/team_board/settle
 import hub/team_board/shared
 import hub/team_board_support.{type World} as board
 import identity
+import people
+import tasks
 
 const root = "/api/v1/board"
 
@@ -58,6 +60,14 @@ fn sandbox(claimed: String) -> String {
 }
 
 pub fn a_personal_goal_runs_until_the_command_passes_on_one_disk_test() -> Nil {
+  command_goal(expire_lease: False)
+}
+
+pub fn a_personal_goal_finishes_after_the_retry_reclaims_the_card_lease_test() -> Nil {
+  command_goal(expire_lease: True)
+}
+
+fn command_goal(expire_lease expire: Bool) -> Nil {
   use world <- board.with_world
   let world =
     board.World(
@@ -79,6 +89,19 @@ pub fn a_personal_goal_runs_until_the_command_passes_on_one_disk_test() -> Nil {
   // Its turn is done, but a red command does not finish the card.
   goal.pass(world)
   assert status(world, id) == "running"
+  let scope = "person/" <> people.local_user.id
+  let store = world.context.tasks
+  let assert Ok(open) = tasks.get(store, scope, id)
+  let revision = case expire {
+    False -> open.claim_no
+    True -> {
+      let assert Ok(_) = tasks.heartbeat(store, scope, id, open.claim_no, 1)
+      process.sleep(1100)
+      let assert Ok(expired) = tasks.get(store, scope, id)
+      assert expired.lease_expired
+      open.claim_no + 1
+    }
+  }
   let #(second, message) = goal.take(world, criterion)
   assert string.contains(message, "one test is red")
   let #(_, claimed) = support.claim(world.context, second.claim_key)
@@ -87,15 +110,19 @@ pub fn a_personal_goal_runs_until_the_command_passes_on_one_disk_test() -> Nil {
   assert session_of(world, second) == session
   assert second.id != first.id
   assert precheck(world, second) == #(200, "{\"blocked\":false}")
+  let assert Ok(retried) = tasks.get(store, scope, id)
+  assert retried.claim_no == revision
   goal.finish(world, second, "Fixed", goal.exited(0, "green"))
   goal.pass(world)
-  assert status(world, id) == "review"
-  let assert Ok(verdicts) =
-    json.parse(
-      read(world, id),
-      decode.at(["cycles"], decode.list(decode.at(["verdict"], decode.string))),
-    )
-  assert verdicts == ["failed", "passed"]
+  let result = read(world, id)
+  assert board.text(result, ["task", "status"]) == "review"
+  let cycle = {
+    use origin <- decode.field("revision", decode.int)
+    use verdict <- decode.field("verdict", decode.string)
+    decode.success(#(origin, verdict))
+  }
+  assert json.parse(result, decode.at(["cycles"], decode.list(cycle)))
+    == Ok([#(open.claim_no, "failed"), #(open.claim_no, "passed")])
 }
 
 pub fn a_judged_personal_goal_finishes_without_another_acceptance_in_full_autonomy_test() -> Nil {
