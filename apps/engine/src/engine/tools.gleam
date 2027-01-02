@@ -30,7 +30,7 @@ pub fn results() -> List(agent_loop.TurnTool) {
   [
     agent_loop.shared_tool(
       list_results,
-      "List the tool results of this task: the number, the call and the size of each.",
+      "List tool results: number, call and size, with earlier server calls.",
       object([], []),
     ),
     agent_loop.shared_tool(
