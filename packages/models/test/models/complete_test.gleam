@@ -77,6 +77,7 @@ fn fake_meter(
     },
     refund: fn(_, _) { Nil },
     sent_age_ms: fn(_) { Ok(0) },
+    replay: ports.InOrder,
   )
 }
 
@@ -198,6 +199,7 @@ pub fn each_call_gets_the_exact_values_test() -> Nil {
       },
       refund: fn(_, _) { Nil },
       sent_age_ms: fn(_) { Ok(0) },
+      replay: ports.InOrder,
     )
   let answers =
     ports.Answers(
@@ -267,6 +269,7 @@ pub fn a_saved_answer_is_replayed_without_reserve_or_send_test() -> Nil {
       },
       refund: fn(_, _) { Nil },
       sent_age_ms: fn(_) { Ok(0) },
+      replay: ports.InOrder,
     )
   let answers =
     fake_answers(
@@ -302,7 +305,7 @@ pub fn a_saved_answer_is_replayed_without_reserve_or_send_test() -> Nil {
 
 pub fn a_saved_answer_with_another_digest_is_a_reused_key_test() -> Nil {
   let inbox: Subject(String) = process.new_subject()
-  let meter = fake_meter(inbox, Ok(Nil), Ok(Nil), Ok(Nil))
+  let meter = fake_meter(inbox, Error(ports.RequestIdReused), Ok(Nil), Ok(Nil))
   let answers =
     fake_answers(
       inbox,
@@ -325,7 +328,7 @@ pub fn a_saved_answer_with_another_digest_is_a_reused_key_test() -> Nil {
   let provider = fake_provider(inbox, Ok(answer()))
   assert handle(meter, answers, provider, allowed_route(), command("model-a"))
     == Error(handler.RequestIdReused)
-  assert calls(inbox) == ["find"]
+  assert calls(inbox) == ["find", "reserve"]
 }
 
 pub fn a_failed_find_is_retryable_and_sends_nothing_test() -> Nil {
@@ -756,6 +759,7 @@ fn recording_meter(
     },
     refund: fn(_, _) { Nil },
     sent_age_ms: fn(_) { Ok(0) },
+    replay: ports.InOrder,
   )
 }
 
@@ -1015,6 +1019,7 @@ pub fn a_refused_second_reserve_sends_nothing_test() -> Nil {
       },
       refund: fn(_, _) { Nil },
       sent_age_ms: fn(_) { Ok(0) },
+      replay: ports.InOrder,
     )
   let provider =
     scripted_provider(inbox, [refused(503, domain.NotAsked), accepted()])
