@@ -123,7 +123,9 @@ write_settings() { # VERSION [INSTALL_RELEASE_DIRECTORY]
       add KUMONREN_BUDGET_MICRO 20000000 &&
       add KUMONREN_TURN_LIMIT_MICRO 2000000 &&
       add KUMONREN_TURN_REQUEST_LIMIT 1000 &&
-      { [ -z "$new" ] || add SANDBOX_HOSTS "*"; }
+      { [ -z "$new" ] || add SANDBOX_HOSTS "*"; } &&
+      # The script of release 0.2.0 starts this one, and it does not know of them.
+      { [ "$#" -eq 2 ] || note_own_addresses; }
   )
 }
 

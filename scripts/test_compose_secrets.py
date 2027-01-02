@@ -251,6 +251,10 @@ class ManageSettingsHostsTest(unittest.TestCase):
         for after in self.install("KUMONREN_MODEL=own-model\n", times=2):
             self.assertEqual(hosts(after), [])
 
+    def test_an_update_notes_the_addresses_of_this_computer(self):
+        # Release 0.2.0 starts the new one with a script that does not note them.
+        self.assertIn("\nSANDBOX_OWN_ADDRESSES=", self.install("KUMONREN_MODEL=own-model\n")[0])
+
     def test_empty_value_of_the_user_stays(self):
         for after in self.install("SANDBOX_HOSTS=\n", times=2):
             self.assertEqual(hosts(after), ["SANDBOX_HOSTS="])
