@@ -189,7 +189,7 @@ pub fn wants_a_key(problem: ServerNotRead) -> Bool {
 
 /// Asks a server for its tools and writes the text that offers them, for a person to
 /// publish. A tool asks each time unless the server says that it only reads, and
-/// alone when it says that it destroys. `key` is the header with its key. With
+/// alone when it says that it destroys or, giving no hint, names it so. `key` is the header with its key. With
 /// `sign_in`, the client of its provider, each person gives their own key.
 pub fn read_server(
   url url: String,
