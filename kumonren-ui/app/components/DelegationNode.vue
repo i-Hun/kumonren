@@ -166,7 +166,7 @@ function stop() {
         <p class="max-w-prose wrap-anywhere whitespace-pre-wrap">{{ run.result }}</p>
       </details>
       <p v-if="run.failure" class="text-sm text-error">
-        {{ t('delegation.failure', { code: run.failure }) }}
+        {{ failedTurnText(run.failure) }}
       </p>
       <FileLinks
         v-if="run.files.length"

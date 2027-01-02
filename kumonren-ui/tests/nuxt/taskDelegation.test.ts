@@ -68,6 +68,7 @@ const delegation = {
       input_tokens: 1200,
       output_tokens: 34,
       usage_incomplete: true,
+      failure: 'limit_reached',
       tool: null,
       progress: null,
     }),
@@ -133,6 +134,7 @@ describe('split work on a task', () => {
     expect(first!.text()).toContain('1 min 5 s')
     expect(first!.text()).toContain('not reported')
     expect(second!.text()).toContain('1,200 in, 34 out (incomplete)')
+    expect(second!.text()).toContain('The spending limit is used up.')
     expect(second!.text()).toContain('The lead does not receive the new result.')
     expect(private_!.text()).toContain('Only the person who started this work')
     expect(private_!.find('button').exists()).toBe(false)
