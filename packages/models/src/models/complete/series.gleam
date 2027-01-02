@@ -3,11 +3,13 @@
 
 import gleam/bit_array
 import gleam/bool
+import gleam/dict
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import models/complete/retry
+import models/complete/turn_recovery
 import models/domain
 import models/ports
 
@@ -34,6 +36,7 @@ pub type Command {
     route: String,
     spare: Option(Spare),
     input: String,
+    recovery: Option(turn_recovery.Recovery),
     image: fn(String) -> Result(ports.Image, ports.ImageError),
     turn_limit_micro: Int,
     turn_request_limit: Int,
@@ -96,6 +99,67 @@ pub fn check_answer(
   Error(ports.RequestIdReused)
 }
 
+pub fn prepare(
+  meter: ports.Meter,
+  command: Command,
+  request: ports.Reserve,
+  route: domain.Route,
+  policy: retry.Policy,
+  in_time: Option(fn() -> Bool),
+  go_on: fn() -> Bool,
+) -> Result(Permission, ports.MeterError) {
+  case meter.reserve(request) {
+    Ok(Nil) -> {
+      // A young send of a projected input may have a saved later attempt.
+      let permitted = permit(meter, policy, request.request_id, in_time)
+      let sent = permitted == Error(ports.AlreadyRequested)
+      case sent && turn_recovery.projected(command.recovery) {
+        True -> Ok(ReplayOnly)
+        False -> permitted
+      }
+    }
+    Error(ports.Superseded) -> Ok(Superseded)
+    Error(ports.RequestIdReused as refusal)
+    | Error(ports.BudgetExhausted as refusal) ->
+      turn_recovery.recover(
+        command.recovery,
+        route,
+        meter,
+        request,
+        spare_id(request.request_id),
+        go_on,
+        refusal,
+      )
+      |> result.map(fn(recovered) {
+        case recovered {
+          turn_recovery.Released -> Released
+          turn_recovery.ReplayOnly -> ReplayOnly
+        }
+      })
+    Error(ports.AdmissionDenied(_) as refusal)
+    | Error(ports.PersonLimitReached as refusal)
+    | Error(ports.TeamLimitReached as refusal)
+    | Error(ports.KeyLimitReached as refusal)
+    | Error(ports.TurnLimitReached as refusal)
+    | Error(ports.TurnRequestsExhausted as refusal)
+    | Error(ports.AlreadyRequested as refusal)
+    | Error(ports.AlreadySettled as refusal)
+    | Error(ports.AlreadyReleased as refusal)
+    | Error(ports.MeterUnavailable as refusal)
+    | Error(ports.MeterRefused(_) as refusal) -> Error(refusal)
+  }
+}
+
+pub fn load_images(
+  names: List(String),
+  read: fn(String) -> Result(ports.Image, ports.ImageError),
+) -> Result(dict.Dict(String, ports.Image), ports.ImageError) {
+  list.try_map(names, fn(name) {
+    read(name) |> result.map(fn(image) { #(name, image) })
+  })
+  |> result.map(dict.from_list)
+}
+
 pub fn spare_id(id: String) -> String {
   id <> "/spare"
 }
@@ -121,20 +185,25 @@ pub fn save(
   digest: String,
   input: String,
   route: domain.Route,
-) -> Result(Nil, ports.AnswerError) {
-  answers.save(
-    request_id,
-    ports.SavedAnswer(
-      input_digest: digest,
-      model: answer.model,
-      output: answer.output,
-      input_tokens: answer.input_tokens,
-      output_tokens: answer.output_tokens,
-      cache: answer.cache,
-      input_bytes: bit_array.byte_size(bit_array.from_string(input)),
-      route: domain.name(route),
-    ),
-  )
+) -> Option(ports.AnswerError) {
+  let saved =
+    answers.save(
+      request_id,
+      ports.SavedAnswer(
+        input_digest: digest,
+        model: answer.model,
+        output: answer.output,
+        input_tokens: answer.input_tokens,
+        output_tokens: answer.output_tokens,
+        cache: answer.cache,
+        input_bytes: bit_array.byte_size(bit_array.from_string(input)),
+        route: domain.name(route),
+      ),
+    )
+  case saved {
+    Ok(Nil) -> None
+    Error(error) -> Some(error)
+  }
 }
 
 /// The answer to replay, with its send id. A caller that does not follow
@@ -148,6 +217,24 @@ pub fn saved_answer(
     True -> list.map(numbers, attempt_id(request_id, _))
     False -> [request_id]
   }
+  first_saved(answers, ids)
+}
+
+/// The first saved answer of an attempt after `number`, with its send id.
+pub fn later_answer(
+  answers: ports.Answers,
+  request_id: String,
+  number: Int,
+) -> Result(Option(#(String, ports.SavedAnswer)), ports.AnswerError) {
+  list.filter(numbers, fn(later) { later > number })
+  |> list.map(attempt_id(request_id, _))
+  |> first_saved(answers, _)
+}
+
+fn first_saved(
+  answers: ports.Answers,
+  ids: List(String),
+) -> Result(Option(#(String, ports.SavedAnswer)), ports.AnswerError) {
   list.try_fold(ids, None, fn(found, id) {
     case found {
       Some(_) -> Ok(found)
@@ -158,6 +245,16 @@ pub fn saved_answer(
   })
 }
 
+pub fn answer_of(saved: ports.SavedAnswer) -> domain.Answer {
+  domain.Answer(
+    model: saved.model,
+    output: saved.output,
+    input_tokens: saved.input_tokens,
+    output_tokens: saved.output_tokens,
+    cache: saved.cache,
+  )
+}
+
 /// What to do with a reserved request.
 pub type Permission {
   Send
@@ -166,21 +263,11 @@ pub type Permission {
   /// Its money returned, because it was not sent or the provider refused it.
   /// There is no answer under the id.
   Released
+  /// Held for a sent projected input. Nothing is sent: only a saved later
+  /// attempt may answer.
+  ReplayOnly
   /// An earlier owner of the turn sent another input. Its money stays held.
   Superseded
-}
-
-/// Reserves the request and asks whether it may be sent now.
-pub fn admit(
-  meter: ports.Meter,
-  request: ports.Reserve,
-  policy: retry.Policy,
-  in_time: Option(fn() -> Bool),
-) -> Result(Permission, ports.MeterError) {
-  let reserved = meter.reserve(request)
-  use <- bool.guard(reserved == Error(ports.Superseded), Ok(Superseded))
-  use _ <- result.try(reserved)
-  permit(meter, policy, request.request_id, in_time)
 }
 
 pub fn check_time(

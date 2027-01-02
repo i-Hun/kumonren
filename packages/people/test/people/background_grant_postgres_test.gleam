@@ -416,26 +416,26 @@ pub fn a_moved_grant_is_never_sent_test() -> Nil {
   assert away.may_start(eve.store, Some(eve.provider), eve.id)
     == Error(people.NotSignedIn)
   assert process.receive(eve.asked, 0) == Error(Nil)
-  assert away.grant(eve.store, eve.id) == Ok(people.Absent)
+  assert away.grant(eve.store, eve.id) == Ok(people.Given)
 }
 
 pub fn a_withdrawal_holds_until_the_person_allows_it_again_test() -> Nil {
   use database <- test_database.with_db
   let ada = granted(database, fn() { yes("refresh-2") })
   assert away.grant(ada.store, ada.id) == Ok(people.Given)
-  assert away.wants_grant(ada.store, ada.id) == Ok(False)
+  assert away.wants_grant(ada.store, Some(ada.provider), ada.id) == Ok(False)
   assert away.allow_grant(ada.store, ada.id) == Ok(Nil)
   assert away.grant(ada.store, ada.id) == Ok(people.Given)
   assert away.withdraw_grant(ada.store, ada.id) == Ok(Nil)
-  assert away.wants_grant(ada.store, ada.id) == Ok(False)
+  assert away.wants_grant(ada.store, Some(ada.provider), ada.id) == Ok(False)
   assert test_database.give(ada.store, ada.provider, ada.id)
     == Error(people.AttemptRefused)
   assert away.grant(ada.store, ada.id) == Ok(people.Withdrawn)
   // Another sign-in changes nothing about it.
   let assert Ok(_) = test_database.sign_in(ada.store, ada.provider)
-  assert away.wants_grant(ada.store, ada.id) == Ok(False)
+  assert away.wants_grant(ada.store, Some(ada.provider), ada.id) == Ok(False)
   assert away.allow_grant(ada.store, ada.id) == Ok(Nil)
-  assert away.wants_grant(ada.store, ada.id) == Ok(True)
+  assert away.wants_grant(ada.store, Some(ada.provider), ada.id) == Ok(True)
   assert test_database.give(ada.store, ada.provider, ada.id) == Ok(Nil)
   assert away.grant(ada.store, ada.id) == Ok(people.Given)
   let names =
@@ -458,9 +458,9 @@ pub fn a_withdrawal_needs_no_grant_test() -> Nil {
     })
   let assert Ok(people.SignedIn(person:, ..)) =
     test_database.sign_in(store, provider)
-  assert away.wants_grant(store, person.id) == Ok(True)
+  assert away.wants_grant(store, Some(provider), person.id) == Ok(True)
   assert away.withdraw_grant(store, person.id) == Ok(Nil)
-  assert away.wants_grant(store, person.id) == Ok(False)
+  assert away.wants_grant(store, Some(provider), person.id) == Ok(False)
   assert away.withdraw_grant(store, "nobody") == Error(people.UnknownPerson)
 }
 

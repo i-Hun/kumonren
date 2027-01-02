@@ -16,6 +16,7 @@ import gleam/string
 import hub/compaction
 import hub/context.{type Context}
 import hub/context_retry
+import hub/engine_model_input.{ModelInput, SessionSummary}
 import hub/handoff
 import hub/model_choice
 import hub/model_record
@@ -50,30 +51,7 @@ pub fn model_call(
     turn_id,
   )
   use context <- model_choice.require(catalogue, grant)
-  let decoder = {
-    use model <- decode.field("model", decode.string)
-    case key {
-      "summary--" <> _ -> {
-        use bytes <- decode.field("tools_bytes", decode.int)
-        use fields <- decode.then(decode.dict(decode.string, decode.dynamic))
-        case bytes >= 0 && dict.size(fields) == 2 {
-          True -> decode.success(#(model, SessionSummary(bytes)))
-          False ->
-            decode.failure(#(model, SessionSummary(0)), "summary request")
-        }
-      }
-      _ -> {
-        use input <- decode.field("input", decode.string)
-        use show <- decode.optional_field("show_text", False, decode.bool)
-        let visibility = case show {
-          True -> Shown
-          False -> Hidden
-        }
-        decode.success(#(model, ModelInput(input, visibility)))
-      }
-    }
-  }
-  case decode.run(body, decoder) {
+  case decode.run(body, engine_model_input.decoder(key)) {
     Error(_) -> reply.problem("invalid_body", 422)
     Ok(#(model, call)) -> {
       use <- bool.lazy_guard(!identity.allows_model(grant, model), fn() {
@@ -101,7 +79,7 @@ pub fn model_call(
             provider,
             grant,
             id,
-            input,
+            models.exact_turn_input(input),
             None,
             target.route,
             "session",
@@ -110,9 +88,9 @@ pub fn model_call(
           )
           publish(output)
         }
-        ModelInput(_, _), "handoff-" <> _ ->
+        ModelInput(..), "handoff-" <> _ ->
           reply.problem("invalid_idempotency_key", 422)
-        ModelInput(input, _), "summary-" <> _ -> {
+        ModelInput(input:, ..), "summary-" <> _ -> {
           use target <- compaction.require(catalogue, context, grant)
           use provider <- configured(target.context.provider)
           use attempt, body, scoped, publish <- turn_summary.run(
@@ -134,7 +112,7 @@ pub fn model_call(
             provider,
             grant,
             id,
-            body,
+            models.exact_turn_input(body),
             None,
             scoped,
             kind,
@@ -147,14 +125,15 @@ pub fn model_call(
           )
           publish(output)
         }
-        ModelInput(input, visibility), _ -> {
+        ModelInput(input:, show:, diagnostics:), _ -> {
           use provider <- configured(context.provider)
+          use input <- checked_input(context, grant, input, diagnostics)
           use scope, kind, source <- purpose.ordinary(
             context.database,
             grant,
             id,
           )
-          let show = case visibility == Shown && reply_text.may_show(grant) {
+          let show = case show && reply_text.may_show(grant) {
             True ->
               Some(fn(request_id, text) {
                 use <- bool.guard(
@@ -196,15 +175,17 @@ fn configured(
   }
 }
 
-type Call {
-  SessionSummary(tools_bytes: Int)
-  ModelInput(input: String, visibility: Visibility)
-}
-
-/// Whether the turn wants to show the text while the model writes it.
-type Visibility {
-  Shown
-  Hidden
+fn checked_input(
+  context: Context,
+  grant: identity.Grant,
+  baseline: String,
+  diagnostics: Option(List(#(String, String))),
+  next: fn(models.TurnInput) -> Response,
+) -> Response {
+  case engine_model_input.input(baseline, diagnostics) {
+    Ok(input) -> next(input)
+    Error(refusal) -> refused_call.response(context, grant, refusal)
+  }
 }
 
 fn ask(
@@ -213,7 +194,7 @@ fn ask(
   provider: models.Provider,
   grant: identity.Grant,
   request_id: String,
-  input: String,
+  input: models.TurnInput,
   show: Option(fn(String, String) -> Result(Nil, models.NotShown)),
   route: models.Route,
   summary: String,
@@ -227,7 +208,7 @@ fn ask(
     context.database,
     payer,
     request_id,
-    input,
+    models.turn_outbound(input),
   )
   let request =
     turn_send.Request(

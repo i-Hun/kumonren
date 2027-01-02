@@ -25,19 +25,6 @@ pub fn hold(transaction: pog.Connection) -> Result(Nil, storage.Failure) {
   |> result.replace(Nil)
 }
 
-/// A publication and its label are stored together or not at all.
-pub fn catalog(database: pog.Connection) -> ports.Catalog {
-  ports.Catalog(
-    database:,
-    entries: fn() { entries(database) },
-    body: texts.current(database, _),
-    bodies: texts.current_many(database, _),
-    all: all(database, _),
-    offers: fn(_, _) { True },
-    modes: fn() { Ok(fn(_, mode) { mode }) },
-  )
-}
-
 pub fn switch(
   database: pog.Connection,
   entry: Entry,
@@ -68,7 +55,7 @@ fn switch_in(
 ) -> Result(ports.Switched, ports.StoreError) {
   let enabled = to == catalog.On
   use returned <- result.try(
-    query(sql.switch_server(
+    store.query(sql.switch_server(
       transaction,
       entry.name,
       entry.scope,
@@ -94,41 +81,12 @@ pub fn switch_all_off(
   database: pog.Connection,
 ) -> Result(Int, ports.StoreError) {
   use transaction <- storage.transaction(database, on_failure: store.failure)
-  use returned <- result.try(query(sql.switch_all_off(transaction)))
+  use returned <- result.try(store.query(sql.switch_all_off(transaction)))
   list.try_each(returned.rows, fn(row) {
     Entry(name: row.name, scope: row.scope, audience: catalog.Everybody)
     |> records.changed(transaction, "mcp.server_off", audit.Installation, _)
   })
   |> result.replace(returned.count)
-}
-
-fn entries(database: pog.Connection) -> Result(List(Entry), ports.StoreError) {
-  use returned <- result.map(query(sql.list_servers(database)))
-  use row <- list.map(returned.rows)
-  Entry(name: row.name, scope: row.scope, audience: audience(row.teams))
-}
-
-fn all(
-  database: pog.Connection,
-  scopes: List(String),
-) -> Result(List(#(Entry, catalog.Switch)), ports.StoreError) {
-  use returned <- result.map(query(sql.list_scope_servers(database, scopes)))
-  use row <- list.map(returned.rows)
-  let entry =
-    Entry(name: row.name, scope: row.scope, audience: audience(row.teams))
-  let switch = case row.enabled {
-    True -> catalog.On
-    False -> catalog.Off
-  }
-  #(entry, switch)
-}
-
-/// The table holds no empty list of teams.
-fn audience(teams: List(String)) -> catalog.Audience {
-  case teams {
-    [] -> catalog.Everybody
-    _ -> catalog.Teams(teams)
-  }
 }
 
 pub fn publish(
@@ -138,14 +96,10 @@ pub fn publish(
   wanted: Option(catalog.Audience),
   person: String,
 ) -> Result(ports.Published, ports.PublishError) {
-  use transaction <- storage.transaction(database, on_failure: fn(failure) {
-    ports.PublishRefused(store.failure(failure))
-  })
-  use _ <- result.try(
-    query(sql.add_server(transaction, entry.name, entry.scope)) |> refused,
-  )
+  use transaction <- storage.transaction(database, on_failure: publish_failure)
+  use _ <- result.try(add_server(transaction, entry))
   use returned <- result.try(
-    query(sql.lock_server(transaction, entry.name)) |> refused,
+    store.query(sql.lock_server(transaction, entry.name)) |> refused,
   )
   use <- bool.guard(
     list.map(returned.rows, fn(row) { row.scope }) != [entry.scope],
@@ -156,6 +110,43 @@ pub fn publish(
     Some(wanted) ->
       admit(transaction, Entry(..entry, audience: wanted), person) |> refused
   })
+  publish_text(transaction, entry, body, person)
+}
+
+pub fn publish_if_empty(
+  database: pog.Connection,
+  entry: Entry,
+  body: String,
+  person: String,
+) -> Result(Option(ports.Published), ports.PublishError) {
+  use transaction <- storage.transaction(database, on_failure: publish_failure)
+  use _ <- result.try(
+    store.query(sql.lock_catalog_writes(transaction)) |> refused,
+  )
+  use found <- result.try(
+    store.query(sql.list_scope_servers(transaction, [entry.scope])) |> refused,
+  )
+  use <- bool.guard(found.rows != [], Ok(None))
+  // A row we did not insert belongs to another scope. Do not lock it:
+  // a reviewed activation may hold that row while requesting a write lock.
+  use added <- result.try(add_server(transaction, entry))
+  use <- bool.guard(added.count == 0, Error(ports.ServerNameTaken))
+  publish_text(transaction, entry, body, person) |> result.map(Some)
+}
+
+fn add_server(
+  transaction: pog.Connection,
+  entry: Entry,
+) -> Result(pog.Returned(Nil), ports.PublishError) {
+  store.query(sql.add_server(transaction, entry.name, entry.scope)) |> refused
+}
+
+fn publish_text(
+  transaction: pog.Connection,
+  entry: Entry,
+  body: String,
+  person: String,
+) -> Result(ports.Published, ports.PublishError) {
   next_version(registry.in_transaction(transaction), entry, body, person)
   |> result.map_error(fn(refusal) {
     case refusal {
@@ -189,7 +180,7 @@ fn admit(
     catalog.Teams(teams) -> teams
   }
   use returned <- result.try(
-    query(sql.set_teams(transaction, entry.name, teams)),
+    store.query(sql.set_teams(transaction, entry.name, teams)),
   )
   case returned.rows {
     [row, ..] if row.changed ->
@@ -250,7 +241,7 @@ pub fn stage_off(
   use _ <- result.try(case seen == 0 {
     False -> Ok(Nil)
     True ->
-      query(sql.add_staged_server(transaction, entry.name, entry.scope))
+      store.query(sql.add_staged_server(transaction, entry.name, entry.scope))
       |> result.replace(Nil)
       |> refused
   })
@@ -333,10 +324,8 @@ pub fn current_version(history: registry.History) -> #(Int, Option(Int)) {
   })
 }
 
-fn query(
-  result: Result(value, pog.QueryError),
-) -> Result(value, ports.StoreError) {
-  result.map_error(result, fn(error) { store.failure(storage.failure(error)) })
+fn publish_failure(failure: storage.Failure) -> ports.PublishError {
+  ports.PublishRefused(store.failure(failure))
 }
 
 fn refused(

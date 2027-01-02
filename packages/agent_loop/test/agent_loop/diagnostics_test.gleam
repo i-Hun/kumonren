@@ -96,6 +96,7 @@ fn answers(step: Step) -> Result(Output, sandbox.Failure) {
 fn content(report: tools.ToolReport) -> String {
   case report {
     tools.Returned(_, content)
+    | tools.Diagnosed(_, content, _)
     | tools.Errored(_, content)
     | tools.Showed(_, content, _) -> content
     tools.Aborted(_) | tools.NeedsHuman(_) -> ""

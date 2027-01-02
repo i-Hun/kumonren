@@ -41,6 +41,7 @@ fn answer() -> domain.Answer {
 
 fn command(route: String) -> series.Command {
   series.Command(
+    recovery: None,
     spare: None,
     request_id: "r-1",
     turn_id: "t-1",

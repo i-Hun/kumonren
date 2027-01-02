@@ -146,13 +146,23 @@ pub fn provider(
   exchange: fn(String) -> Result(people.Confirmed, people.Refusal),
   refresh: fn(String) -> Result(people.Confirmed, people.Refusal),
 ) -> people.Provider {
+  provider_under("a secret of the tests", fresh_seconds, exchange, refresh)
+}
+
+/// The same provider under another secret that seals grants.
+pub fn provider_under(
+  grant_secret: String,
+  fresh_seconds: Int,
+  exchange: fn(String) -> Result(people.Confirmed, people.Refusal),
+  refresh: fn(String) -> Result(people.Confirmed, people.Refusal),
+) -> people.Provider {
   let page = fn(address, attempt) {
     Ok(address <> uri.percent_encode(people.attempt_state(attempt)))
   }
   people.custom_provider(
     issuer: "https://login.example",
     fresh_seconds:,
-    grant_secret: "a secret of the tests",
+    grant_secret:,
     sign_in_url: page(sign_in_page, _),
     grant_url: fn(attempt, silent) {
       case silent {

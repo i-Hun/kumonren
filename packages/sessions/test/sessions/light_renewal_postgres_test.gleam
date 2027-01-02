@@ -123,11 +123,10 @@ pub fn a_claim_waits_for_the_session_without_the_turn_test() -> Nil {
           database,
           fn(_) { sessions.TryAgain },
           fn(transaction) {
-            let held = sessions.lock_claim(transaction, session_id, turn_id, 1)
-            process.send(locked, held)
-            held
+            sessions.lock_claim(transaction, session_id, turn_id, 1)
           },
         )
+        |> process.send(locked, _)
       })
       assert process.receive(locked, within: 200) == Error(Nil)
       let assert Ok(pog.Returned(rows: [_], ..)) =
@@ -169,21 +168,23 @@ pub fn a_claim_whose_lease_ends_during_the_wait_is_lost_test() -> Nil {
 
 pub fn a_locked_claim_keeps_both_rows_test() -> Nil {
   use _, database, session_id, turn_id <- claimed
+  let waiting = process.new_subject()
   let assert Ok(Nil) =
     storage.transaction(database, fn(_) { Nil }, fn(transaction) {
       let assert Ok(_) =
         sessions.lock_claim(transaction, session_id, turn_id, 1)
       let assert Ok(pog.Returned(rows: [], ..)) =
         locks.free_turn(database, turn_id)
-      let waiting = process.new_subject()
       process.spawn(fn() {
-        let _ = locks.hold_session(database, turn_id)
-        process.send(waiting, Nil)
+        process.send(waiting, locks.hold_session(database, turn_id))
       })
+      support.await_waiter(transaction, 200)
       assert process.receive(waiting, within: 200) == Error(Nil)
       Ok(Nil)
     })
-  Nil
+  let assert Ok(Ok(pog.Returned(rows: [row], ..))) =
+    process.receive(waiting, within: 5000)
+  assert row.session_id == session_id
 }
 
 pub fn a_claim_of_another_session_is_unknown_test() -> Nil {

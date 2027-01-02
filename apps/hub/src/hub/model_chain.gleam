@@ -21,7 +21,6 @@ import models
 import storage
 import wisp.{type Response}
 
-/// The purposes whose requests may move to a backup.
 pub const purposes = [
   "chat", "card", "subagent", "specialist", "review", "scheduled", "judge",
   "compaction",
@@ -39,7 +38,7 @@ pub type Ask {
     grant: identity.Grant,
     payer: String,
     id: String,
-    input: String,
+    input: models.TurnInput,
     show: Option(fn(String, String) -> Result(Nil, models.NotShown)),
     meter: fn(Context) -> models.Meter,
     route: fn(Context) -> models.Route,
@@ -87,7 +86,7 @@ pub fn ask(
     grant:,
     payer:,
     id:,
-    input:,
+    input: models.exact_turn_input(input),
     show:,
     meter: fn(scoped: Context) {
       // An executor keeps the answer the lead has set aside.
@@ -164,7 +163,7 @@ pub fn complete(
       ask:,
       request: model_chain_route.Request(
         context:,
-        input: ask.input,
+        input: models.turn_outbound(ask.input),
         affordable: fn(scoped) { ask.affordable(ask.route(scoped)) },
         started_ms: context.timer.now_ms(),
       ),
@@ -290,7 +289,7 @@ fn send(
     }
   })
   let completion =
-    models.complete(
+    models.complete_turn(
       model_routes.passing_refused(ask.meter(scoped), context.database),
       context.answers,
       provider,
@@ -298,6 +297,7 @@ fn send(
       context.timer,
       ask.route(scoped),
       spare: None,
+      database: context.database,
       request_id: model_routes.route_id(id, route.slot),
       turn_id: payer,
       account: context.account,

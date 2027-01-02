@@ -3,20 +3,21 @@
 
 import json
 
-from provider import CARD, NAMES, OUTPUT, SECRET
+from provider import CARD, DIAGNOSTIC, NAMES, OUTPUT, SECRET
 
 NEW, OLD = "2026-07-28", "2025-11-25"
 HOST = "http://mcp-servers:8080"
 
 
-def server(path, protocol, tools):
+def server(path, protocol, tools, show_error_text=()):
     """The text to publish. `tools` are names and modes."""
     return json.dumps({
         "url": f"{HOST}/{path}", "protocol": protocol, "key": "shared",
         "description": "Customers",
         "tools": [{"name": name, "description": f"The tool {name} for customers",
                    "input_schema": {"type": "object"}, "mode": mode,
-                   "output_schema": OUTPUT if name in NAMES else {"type": "string"}}
+                   "output_schema": OUTPUT if name in NAMES else {"type": "string"},
+                   **({"show_error_text": True} if name in show_error_text else {})}
                   for name, mode in tools.items()],
     })
 
@@ -68,6 +69,8 @@ def stubs():
              result(told(json.dumps(CARD), structuredContent=CARD)), "card"),
         stub("new", "tools/call",
              result(told(f"no deals of {SECRET}", isError=True)), "lost"),
+        stub("new", "tools/call",
+             result(told(DIAGNOSTIC, isError=True, structuredContent=CARD)), "diagnostic"),
         stub("new", "tools/call", refused(f"{SECRET} is not known"), "refused"),
         stub("new", "tools/call", worked("slow", fixedDelayMilliseconds=8000), "slow"),
         {"response": {"status": 200}, "request": {"method": "DELETE", "urlPath": "/old"}},
