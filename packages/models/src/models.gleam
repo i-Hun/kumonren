@@ -8,40 +8,52 @@ import models/complete/retry
 import models/complete/series
 import models/complete/shown
 import models/complete/timer as timer_adapter
+import models/complete/turn_recovery
 import models/complete/usage as usage_adapter
 import models/domain
 import models/find_answer/postgres as find_answer_postgres
 import models/input
 import models/outbound
 import models/ports
-import models/save_answer/postgres as save_answer_postgres
+import models/receipts
 import models/transcribe/handler as transcribe_handler
 import models/transcribe/openai as transcribe_openai
+import models/turn_projection
 import pog
-import storage
 
-/// A model and its price from the configuration. Only `route` can build one.
 pub type Route =
   domain.Route
 
-/// Reserves and settles a request. Built by `meter` or `guarded_meter`.
 pub type Meter =
   ports.Meter
 
-/// Why the meter refused or could not say.
 pub type MeterError =
   ports.MeterError
 
 pub type Provider =
   ports.Provider
 
+pub type Policy =
+  retry.Policy
+
 pub const guarded_provider = outbound.guarded_provider
 
 pub const before_send = outbound.before_send
 
-/// When a refused request may be sent again. Built only by `retry_policy`.
-pub type Policy =
-  retry.Policy
+pub type TurnInput =
+  turn_projection.TurnInput
+
+pub const exact_turn_input = turn_projection.exact
+
+pub const turn_outbound = turn_projection.outbound
+
+pub fn turn_input(
+  baseline: String,
+  diagnostics: List(#(String, String)),
+) -> Result(TurnInput, Refusal) {
+  turn_projection.build(baseline, diagnostics)
+  |> result.replace_error(InvalidInput)
+}
 
 pub type Spare =
   series.Spare
@@ -67,38 +79,29 @@ pub type Failure {
   Unusable(code: String)
 }
 
-/// What the provider asked to wait before the next request.
 pub type Wait {
   NotAsked
   AskedMs(Int)
   Unreadable
 }
 
-/// Why a saved answer could not be read or kept.
 pub type AnswerError =
   ports.AnswerError
 
-/// For the log.
-pub const answer_error = ports.answer_error
-
-/// An image that a turn has shown: its media type and its bytes.
-pub const image = ports.Image
-
-/// No more of the text of an answer can be shown.
 pub type NotShown =
   ports.NotShown
 
-/// What `show` returns when nobody can see the text any more.
+pub const answer_error = ports.answer_error
+
+pub const image = ports.Image
+
 pub const not_shown = ports.NotShown
 
-/// Gives an image of one turn by its name.
 pub type ImageSource =
   fn(String) -> Result(ports.Image, ports.ImageError)
 
-/// The turn has no image of this name.
 pub const unknown_image = ports.UnknownImage
 
-/// The images could not be read, and why.
 pub const images_unavailable = ports.ImagesUnavailable
 
 /// Saved answers and definitive context refusals, keyed by attempt.
@@ -108,52 +111,40 @@ pub type Answers =
 /// The input bytes of a saved context refusal, never of an answer.
 pub const overflow_bytes = series.overflow_bytes
 
-/// A value of the configuration that would make every request fail.
 pub type Invalid {
-  /// A configuration value no request can use. The field is named.
   Invalid(field: String)
 }
 
-/// OpenAI messages and tools, text only except for image names in tool results.
-/// Neither the route nor the token limit comes from the input.
+/// Only messages, tool definitions and image references come from input.
 pub type Request {
   Request(
     request_id: String,
     route: String,
     input: String,
     max_output_tokens: Int,
-    /// The route takes `cache_control` marks.
     cache_hints: Bool,
-    /// Show parts before returning. Stop showing on error, not reading.
     show: Option(fn(String) -> Result(Nil, NotShown)),
   )
 }
 
-/// An adapter without a token count passes 0; the answer is then held and the
-/// maximum stays counted.
+/// Pass zero tokens if usage is unknown: the maximum stays held.
 pub type Answer {
   Answer(
     model: String,
     output: String,
-    /// All tokens of the input, the cached ones included.
     input_tokens: Int,
     output_tokens: Int,
-    /// The part of the input that the provider read from its prompt cache and
-    /// the part that it wrote into it, 0 when it has no cache.
     cached_input_tokens: Int,
     cache_write_tokens: Int,
   )
 }
 
-/// No complete answer came. The kind of failure decides whether the same
-/// request may be sent again; the provider may have counted it, so the caller
-/// keeps the maximum.
+/// The failure determines whether a retry risks paying twice.
 pub type Interrupted {
   Interrupted(failure: Failure)
 }
 
-/// A complete answer. If saving failed but settlement succeeded, a replay
-/// returns `AlreadyRequested` instead of buying another answer.
+/// If settlement succeeded but save failed, a repeat refuses instead of sending.
 pub type Completion {
   Completion(
     route: String,
@@ -161,25 +152,20 @@ pub type Completion {
     output: String,
     billing: Billing,
     save_failure: Option(AnswerError),
-    /// Codes of the interrupted attempts after which the request was sent
-    /// again, in the order of the attempts. `no_answer` is an abandoned one.
+    /// Interrupted attempts in order; `no_answer` means abandoned.
     retries: List(String),
   )
 }
 
-/// What the answer cost, as far as it is known.
 pub type Billing {
   Charged(cost_micro: Int)
-  /// The answer is paid. The maximum stays counted, unless the settlement was
-  /// stored and only its reply was lost; then the real price is.
+  /// The maximum may stay counted if settlement could not be confirmed.
   Held(maximum_micro: Int, reason: HoldReason)
 }
 
-/// Why the maximum of a paid answer stays counted instead of its price.
 pub type HoldReason {
   NoUsage
-  /// The settlement may be stored. If it was, the real price is counted,
-  /// otherwise the maximum stays counted.
+  /// Settlement may have succeeded without returning confirmation.
   NotRecorded(detail: String)
 }
 
@@ -190,7 +176,6 @@ pub type Refusal {
   AdmissionDenied(code: String)
   RouteNotAllowed
   InvalidInput
-  /// The input names an image, and the model sees none.
   ImagesNotAllowed
   UnknownImage
   ImagesUnavailable(detail: String)
@@ -205,12 +190,9 @@ pub type Refusal {
   AlreadyReleased
   MeterUnavailable
   MeterRefused(detail: String)
-  /// The answers store could not be read; `detail` says why. This call sent
-  /// nothing.
+  /// The answers store could not be read. This call sent nothing.
   AnswersUnavailable(detail: String)
-  /// The maximum stays counted, unless the code proves that nothing was billed,
-  /// such as `http_401` or `connect`. `retries` are the
-  /// interrupted attempts that were sent again before this one.
+  /// The maximum stays counted unless nothing could have been billed.
   OutcomeUnknown(code: String, retries: List(String))
 }
 
@@ -232,7 +214,6 @@ pub fn route(
   |> result.map_error(fn(invalid) { Invalid(invalid.field) })
 }
 
-/// The same route for a model that sees images, each of at most so many tokens.
 pub fn seeing(route: Route, image_tokens: Int) -> Result(Route, Invalid) {
   domain.seeing(route, image_tokens)
   |> result.map_error(fn(invalid) { Invalid(invalid.field) })
@@ -262,7 +243,6 @@ pub const max_output_tokens = domain.max_output_tokens
 
 pub const maximum_micro = domain.maximum_micro
 
-/// Input size bound including the template and any images.
 pub const maximum_input = domain.maximum_input
 
 pub const maximum_for_bytes = domain.maximum_for_bytes
@@ -272,19 +252,15 @@ pub const image_tokens = domain.image_tokens
 
 pub const name = domain.name
 
-/// The meter over the budgets of the usage module.
 pub const meter = usage_adapter.meter
 
 /// Check turn admission under the reservation lock.
 pub const guarded_meter = usage_adapter.guarded_meter
 
-/// Why the `guarded_meter` lock refused further spending.
 pub const admission_denied = ports.AdmissionDenied
 
-/// For a lock of `guarded_meter`: the outcome may be unknown.
 pub const meter_unavailable = ports.MeterUnavailable
 
-/// For a lock of `guarded_meter`: a defect, with details for the log.
 pub const meter_refused = ports.MeterRefused
 
 /// Whether the answer of this request id is saved. The text is not read.
@@ -293,24 +269,10 @@ pub const has_answer = find_answer_postgres.has_answer
 pub const newest_receipt = find_answer_postgres.newest_receipt
 
 /// Input tokens and bytes of the newest answer, including compacted attempts.
-pub fn last_input(
-  database: pog.Connection,
-  request_id: String,
-  model: String,
-) -> Result(Option(#(Int, Int)), storage.Failure) {
-  let attempt_ids = series.attempt_ids(request_id)
-  find_answer_postgres.last_input(database, attempt_ids, model)
-}
+pub const last_input = receipts.last_input
 
 /// The saved answers, in the database of the hub.
-pub fn postgres(database: pog.Connection) -> Answers {
-  ports.Answers(
-    find: fn(request_id) { find_answer_postgres.find(database, request_id) },
-    save: fn(request_id, saved) {
-      save_answer_postgres.save(database, request_id, saved)
-    },
-  )
-}
+pub const postgres = receipts.postgres
 
 /// Send once, with the requested output limit.
 pub fn provider(send: fn(Request) -> Result(Answer, Interrupted)) -> Provider {
@@ -364,7 +326,6 @@ fn wait_to_domain(wait: Wait) -> domain.Wait {
   }
 }
 
-/// A recording server with its price per minute.
 pub type Transcriber =
   transcribe_handler.Transcriber
 
@@ -376,7 +337,6 @@ pub type Transcript {
   Transcript(text: String, billing: Billing)
 }
 
-/// Why there is no text.
 pub type NotTranscribed {
   /// Neither a WAV file of 16 000 samples a second, mono, 16 bits, nor Opus.
   NotARecording
@@ -458,10 +418,7 @@ pub fn transcriber(
   |> result.map_error(fn(invalid) { Invalid(invalid.field) })
 }
 
-/// How often and how long a refused request may be sent again: at most
-/// `max_attempts` (1..3) sends, the first pause `first_pause_ms` and every next
-/// one twice longer, one send taking `send_ms`, all of them inside `window_ms`
-/// counted from the first send.
+/// Up to three attempts with doubling pauses, all inside one send window.
 pub fn retry_policy(
   max_attempts max_attempts: Int,
   first_pause_ms first_pause_ms: Int,
@@ -494,14 +451,8 @@ pub fn openai_provider(
   |> result.map_error(fn(invalid) { Invalid(outbound.field(invalid)) })
 }
 
-/// A temporary failure may repeat under the next id, up to `policy.max_attempts`
-/// sends. Answers are saved before settlement and replayed by request id.
-/// An unsettled send without a saved result older than `send_ms + 5000` keeps
-/// its maximum but takes none of `max_attempts`; the next id reserves anew.
-/// `go_on` is asked after the pause, before every repeated send; `False` ends
-/// the series with nothing more reserved or sent.
-/// `show` streams text by attempt id, never on replay. `image` retrieves this
-/// turn's images before money is reserved.
+/// Retry under a fresh id only while policy and `go_on` allow it. Saved answers
+/// replay without streaming; input images are loaded before reserving.
 pub fn complete(
   meter: Meter,
   answers: Answers,
@@ -537,9 +488,58 @@ pub fn complete(
       period:,
       route:,
       input:,
+      recovery: None,
       image:,
       turn_limit_micro: turn_limit_micro,
       turn_request_limit: turn_request_limit,
+      show:,
+    ),
+    go_on:,
+  )
+  |> result.map(handler_completion_to_public)
+  |> result.map_error(handler_refusal_to_public)
+}
+
+pub fn complete_turn(
+  meter: Meter,
+  answers: Answers,
+  provider: Provider,
+  policy: Policy,
+  timer: Timer,
+  allowed_route: Route,
+  database database: pog.Connection,
+  spare spare: Option(Spare),
+  request_id request_id: String,
+  turn_id turn_id: String,
+  account account: String,
+  period period: String,
+  route route: String,
+  input input: TurnInput,
+  image image: ImageSource,
+  turn_limit_micro turn_limit_micro: Int,
+  turn_request_limit turn_request_limit: Int,
+  show show: Option(fn(String, String) -> Result(Nil, NotShown)),
+  go_on go_on: fn() -> Bool,
+) -> Result(Completion, Refusal) {
+  handler.handle(
+    meter,
+    answers,
+    shown.guard(provider, spare, show),
+    policy,
+    timer,
+    allowed_route,
+    series.Command(
+      spare:,
+      request_id:,
+      turn_id:,
+      account:,
+      period:,
+      route:,
+      input: turn_outbound(input),
+      recovery: turn_recovery.new(input, database),
+      image:,
+      turn_limit_micro:,
+      turn_request_limit:,
       show:,
     ),
     go_on:,

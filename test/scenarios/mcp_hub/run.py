@@ -322,8 +322,8 @@ def a_new_secret(stack):
 
 
 def a_secret_of_a_server(stack):
-    """The real engine and a model that calls three tools whose answers hold what no
-    schema allows. Looks into what the hub sent to the provider."""
+    """Check schema filtering and opted-in diagnostics in the real engine's
+    follow-up request to the model."""
     stack.start_engine()
     session = "/api/v1/sessions/secret"
     person = {"authorization": f"Bearer {stack.settings['KUMONREN_TOKEN']}",
@@ -337,31 +337,23 @@ def a_secret_of_a_server(stack):
         return read["messages"][0].get("turn") or {"state": "waiting"}
 
     until(lambda: turn()["state"] in ("done", "failed"), "end of the turn", 60)
-    same(turn()["state"], "done", f"the turn {turn()}")
-    sent(3, "one call of each tool that knows a secret")
-    status, text = ask("SCENARIO_PROVIDER_PORT", "GET", "/__admin/requests")
-    same(status, 200, "the requests to the provider")
-    bodies = [entry["request"]["body"] for entry in json.loads(text)["requests"]]
-    same(len(bodies), 2, "requests to the provider")
-    results = {message["tool_call_id"]: message["content"]
-               for body in bodies for message in json.loads(body)["messages"]
-               if message["role"] == "tool"}
-    # Without them the search below proves nothing.
-    check(results["card"].startswith('{"deals":[{"sum":5}],"id":7}\n['), results)
-    check(results["lost"].startswith("the tool failed. "), results)
-    check("refused" in results, results)
-    check(provider.SECRET not in text, f"the provider got the secret: {results}")
-    print("ok: the provider got the fields of the schema and no secret of a server")
+    finished = turn()
+    same(finished["state"], "done", f"the turn {finished}")
+    sent(len(provider.NAMES), "one call of each tool that knows a secret")
+    provider.verify_turn(stack, finished["turn_id"])
+    print("ok: only the immediate provider request got the opted-in diagnostic")
 
 
 def configure(stack, model):
     for port, stubs in (("SCENARIO_SERVERS_PORT", servers.stubs()),
                         ("SCENARIO_PROVIDER_PORT", model)):
         same(ask(port, "POST", "/__admin/mappings/import", {"mappings": stubs})[0], 200, port)
-    for name, protocol, tools in (("new", servers.NEW, TOOLS),
-                                  ("old", servers.OLD, {"find": "allow"})):
+    for name, protocol, tools, diagnostics in (
+        ("new", servers.NEW, TOOLS, ("diagnostic",)),
+        ("old", servers.OLD, {"find": "allow"}, ()),
+    ):
         change(stack, "publish", name, "/dev/stdin",
-               text=servers.server(name, protocol, tools))
+               text=servers.server(name, protocol, tools, show_error_text=diagnostics))
     stack.operator("key", "local", "company", "new", "x-key", "/dev/stdin", text=KEY)
     change(stack, "key", "old", "authorization", "/dev/stdin", text=OLD_KEY)
 

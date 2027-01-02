@@ -44,6 +44,7 @@ pub fn a_description_has_the_whole_schema_test() -> Nil {
       description: "Finds a customer by name",
       input_schema: "{\"type\":\"object\",\"x\":[1,1.5,true,null]}",
       output:,
+      show_error_text: False,
       mode: mcp_hub.allow,
       protocol: "2026-07-28",
       about:,
