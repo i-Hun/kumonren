@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { canAssign } from '~/utils/board'
 import { t } from '~/utils/i18n'
 import type { components } from '~/types/api'
 
@@ -37,7 +38,7 @@ const actions = computed(() =>
 const automatic = computed(() => props.board.personal && assignee.value === agent)
 const assignmentHeld = computed(
   () =>
-    !assignee.value ||
+    !canAssign(props.board, session.person?.id ?? '', assignee.value) ||
     (automatic.value &&
       (props.held ||
         !props.task.model ||
@@ -58,12 +59,6 @@ watch(
   [() => props.task.revision, () => props.task.model, () => can('start'), () => props.held],
   () => (confirming.value = undefined),
 )
-const assignees = computed(() => {
-  const items = taskAssignees(props.board.personal, session.person?.id ?? '')
-  const now = props.task.assignee
-  if (now && !items.some((item) => item.value === now)) items.push({ value: now, label: now })
-  return items
-})
 // A cancelled task is never done.
 const parents = computed(() =>
   props.others
@@ -206,13 +201,7 @@ function confirmStart() {
       class="flex flex-wrap items-end gap-2"
       @submit.prevent="assign"
     >
-      <URadioGroup
-        v-model="assignee"
-        :legend="t('boards.assignee')"
-        orientation="horizontal"
-        :items="assignees"
-        :ui="{ fieldset: 'min-h-8 flex-wrap items-center', label: 'wrap-anywhere' }"
-      />
+      <AssigneeChoice v-model="assignee" :board="board" :me="session.person?.id ?? ''" />
       <UButton
         type="submit"
         color="neutral"

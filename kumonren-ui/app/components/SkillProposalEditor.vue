@@ -80,7 +80,7 @@ useWhenSignedIn(() => {
 <template>
   <ScrollPage :title="t('library.proposeTo', { name })">
     <header>
-      <p class="text-sm text-muted">{{ scope }}</p>
+      <p class="text-sm text-muted">{{ scopeName(scope, session.person) }}</p>
       <ULink :to="page(scope, name, '', team)">
         {{ t(agent ? 'library.backAgent' : 'library.backSkill') }}
       </ULink>
@@ -99,7 +99,7 @@ useWhenSignedIn(() => {
       <UInput
         v-model="from"
         :aria-label="t('library.proposer')"
-        :placeholder="ownScope"
+        :placeholder="scopeName(ownScope, session.person)"
         class="w-full"
       />
       <UButton type="submit" :loading="busy" :disabled="!note.trim()">{{

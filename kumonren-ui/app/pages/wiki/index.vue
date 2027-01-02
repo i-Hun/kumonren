@@ -188,7 +188,7 @@ else {
             <span class="text-sm text-muted">
               {{ page.kind === 'person' ? t('library.person') : t('library.project') }}
               <template v-if="page.agent"
-                >· {{ t('library.forAgent', { agent: page.agent }) }}</template
+                >· {{ t('library.forAgent', { agent: agentWords(page.agent) }) }}</template
               >
             </span>
             <span class="ml-auto text-sm text-muted">

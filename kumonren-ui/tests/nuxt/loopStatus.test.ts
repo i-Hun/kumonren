@@ -71,3 +71,29 @@ it('words a turn refused by the spending limit of its loop', () => {
     'The spending limit of the loop does not cover the next model request, so the loop has ended. Start a new loop with a higher limit.',
   )
 })
+
+it('says in words why a turn hit a limit, and what to do', () => {
+  expect(failedTurnText('turn_limit_reached')).toContain('Write “continue” in a new message')
+  expect(failedTurnText('turn_request_limit_reached')).toContain(
+    'Write “continue” in a new message',
+  )
+  expect(failedTurnText('budget_exhausted')).toBe('The budget is used up.')
+})
+
+it('says that a completed answer was not accepted', () => {
+  expect(failedTurnText('answer_refused')).toBe('The answer was not accepted.')
+})
+
+it('shows the public no_reports code only for an exact match', () => {
+  expect(failedTurnText('no_reports')).toBe('Failed: no_reports')
+  expect(failedTurnText('no_reports_internal')).toBe('Failed')
+})
+
+it.each([
+  'Provider rejected request: private details',
+  'internal_route_failed',
+  'field',
+  'refused',
+])('hides the raw turn failure: %s', (code) => {
+  expect(failedTurnText(code)).toBe('Failed')
+})

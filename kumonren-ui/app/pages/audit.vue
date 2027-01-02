@@ -37,7 +37,12 @@ const places = computed(() => [
   ...(teams.value ?? []).map((one) => ({ label: t('admin.teamName', { name: one }), value: one })),
 ])
 const labels = computed(() => personLabels(names.value))
-const called = (id: string) => labels.value.get(id) ?? id
+/** Without the names, the entries say who by id. */
+const called = (id: string) =>
+  labels.value.get(id) ??
+  (labels.value.size && /^[0-9a-f]{32}$/.test(id)
+    ? `${t('library.formerUser')} (${id.slice(0, 8)})`
+    : id)
 const people = computed(() => [
   { label: t('admin.anybody'), value: anybody },
   ...[...labels.value]
@@ -210,7 +215,13 @@ useWhenSignedIn(load)
           :aria-label="t('admin.entries')"
           class="divide-y divide-default border-y border-default"
         >
-          <AuditRow v-for="entry in entries" :key="entry.id" :entry="entry" :called="called" />
+          <AuditRow
+            v-for="entry in entries"
+            :key="entry.id"
+            :entry="entry"
+            :names="labels"
+            :called="called"
+          />
         </ul>
         <UButton
           v-if="older !== null"

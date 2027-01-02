@@ -5,11 +5,11 @@ import type { components } from '~/types/api'
 
 defineProps<{
   attempts: components['schemas']['Attempt'][]
+  people: BoardPeople
   evidenceRequired?: boolean
   personal?: boolean
 }>()
 
-const session = useSessionStore()
 const answers = computed(() => ({
   accepted: t('boards.accepted'),
   sent_back: t('boards.sentBack'),
@@ -30,7 +30,7 @@ const answers = computed(() => ({
         {{
           t('boards.revision', {
             n: numberText(attempt.revision),
-            who: assigneeName(attempt.who, session.person?.id),
+            who: assigneeName(attempt.who, people),
           })
         }}
         <UBadge v-if="attempt.answer">

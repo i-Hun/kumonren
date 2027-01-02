@@ -5,6 +5,7 @@ import BoardGraph from '~/components/BoardGraph.vue'
 import BoardPage from '~/pages/teams/[team]/board/index.vue'
 import { useSessionStore } from '~/stores/session'
 import { hubStandIn, json, noAnswer } from '../hubStandIn'
+import { boardPeople } from '../boardPeople'
 
 it('translates visible and accessible graph labels in place without losing the link source', async () => {
   const { $i18n } = useNuxtApp()
@@ -26,7 +27,12 @@ it('translates visible and accessible graph labels in place without losing the l
     priority: 'normal' as const,
   }
   const graph = await mountSuspended(BoardGraph, {
-    props: { tasks: [task, { ...task, id: 'b', title: 'Publish' }], busy: false, personal: false },
+    props: {
+      tasks: [task, { ...task, id: 'b', title: 'Publish' }],
+      busy: false,
+      people: boardPeople(),
+      personal: false,
+    },
   })
   try {
     expect(graph.get('[data-card="a"]').text()).toContain('Model: Swift · from setting')

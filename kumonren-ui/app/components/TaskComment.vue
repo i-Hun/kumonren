@@ -3,13 +3,11 @@ import { t } from '~/utils/i18n'
 import type { components } from '~/types/api'
 
 const props = defineProps<{
-  agentName: string
-  personal: boolean
+  board: BoardAdapter
   comment: components['schemas']['TaskComment']
   busy: boolean
   act: (request: { comment: components['schemas']['TaskCommentChange'] }) => Promise<boolean>
 }>()
-const session = useSessionStore()
 const draft = ref<string>()
 const answer = ref('')
 const removing = ref(false)
@@ -34,11 +32,11 @@ async function respond() {
   <li class="space-y-2 py-3">
     <header class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
       <span class="flex min-w-0 items-center gap-2">
-        <FaceMark :name="markName(comment.author, agentName, session.person)" size="xs" />
+        <FaceMark :name="markName(comment.author, board)" size="xs" />
         <bdi class="font-semibold wrap-anywhere text-highlighted">{{
           comment.kind === 'agent' || comment.kind === 'question'
             ? t('boards.agentAuthor')
-            : comment.author
+            : board.people.nameOf(comment.author)
         }}</bdi>
       </span>
       <span v-if="comment.kind === 'question'">{{ t('boards.question') }}</span>
@@ -58,7 +56,7 @@ async function respond() {
       <form class="space-y-2" @submit.prevent="respond">
         <UFormField
           :label="t('boards.answer')"
-          :hint="personal ? undefined : t('boards.teamVisible')"
+          :hint="board.personal ? undefined : t('boards.teamVisible')"
         >
           <UTextarea v-model="answer" :aria-label="t('boards.answer')" class="w-full" />
         </UFormField>
