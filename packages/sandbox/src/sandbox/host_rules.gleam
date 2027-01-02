@@ -110,7 +110,8 @@ fn host(text: String) -> Result(Host, InvalidHost) {
   }
   // An address may also be written as `0x7f.1`. No domain ends like that.
   let is_address = case list.last(labels) {
-    Ok("0x" <> _) -> True
+    Ok("0x" <> digits) ->
+      digits == "" || result.is_ok(int.base_parse(digits, 16))
     Ok(label) -> result.is_ok(int.parse(label))
     Error(Nil) -> False
   }

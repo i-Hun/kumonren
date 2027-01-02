@@ -206,3 +206,7 @@ pub fn a_list_narrows_a_star_and_a_star_narrows_nothing_test() -> Nil {
     == Some(["pypi.org", "a.example:80"])
   assert sandbox.both(Some(["*"]), Some(["*"])) == Some(["*"])
 }
+
+pub fn a_domain_may_only_look_like_a_number_test() -> Nil {
+  assert names("example.0xteam") == Ok(["example.0xteam"])
+}
