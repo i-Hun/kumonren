@@ -53,7 +53,7 @@ data:
     allow_missing_role: true
     deny_message_extra: "Only an operator can add a host for sandboxes."
     # No host of the internet either: cloud services of a node, tests, reserved.
-    deny_ranges: [168.63.129.16/32, 192.0.0.0/24, 198.18.0.0/15, 240.0.0.0/4]
+    deny_ranges: {{ concat (list "168.63.129.16/32" "192.0.0.0/24" "198.18.0.0/15" "240.0.0.0/4") .Values.egress.refusedRanges | toJson }}
     {{- with $proxy.ranges }}
     allow_ranges: {{ . | toJson }}
     {{- end }}

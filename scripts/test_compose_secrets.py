@@ -71,6 +71,41 @@ class ComposeSecretsTest(unittest.TestCase):
                 self.assertEqual(done.returncode, 0, done.stderr)
 
 
+class OwnAddressesTest(unittest.TestCase):
+    """Sandboxes may reach every public host, but not this computer."""
+
+    def noted(self, env, cards, names=""):
+        with tempfile.TemporaryDirectory() as work:
+            work = Path(work)
+            for name, printed in (("ip", cards), ("getent", names)):
+                tool = work / name
+                # getent fails for a name that nobody knows.
+                tool.write_text(f"#!/bin/sh\nprintf '{printed}'\n[ -n '{printed}' ]\n")
+                tool.chmod(0o755)
+            (work / ".env").write_text(env)
+            (work / ".env").chmod(0o600)
+            path = f"{work}:{os.environ['PATH']}"
+            done = subprocess.run(
+                ["bash", "-euo", "pipefail", "-c", '. "$1"; note_own_addresses', "bash",
+                 ROOT / "deploy/compose/secrets.sh"],
+                cwd=work, env={**os.environ, "PATH": path}, capture_output=True, text=True, timeout=60)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual((work / ".env").stat().st_mode & 0o777, 0o600)
+            return (work / ".env").read_text()
+
+    def test_public_addresses_of_cards_and_of_the_own_name(self):
+        cards = ("1: lo inet 127.0.0.1/8 scope host\\n2: eth0 inet 203.0.113.5/24 scope global\\n"
+                 "3: docker0 inet 172.17.0.1/16 scope global\\n4: eth1 inet 192.168.1.4/24 scope global\\n")
+        env = "A=1\nKUMONREN_PUBLIC_URL=https://agents.example.com:8443/x"
+        noted = self.noted(env, cards, "198.51.100.7 STREAM agents.example.com\\n")
+        self.assertEqual(noted, env + "\nSANDBOX_OWN_ADDRESSES=198.51.100.7/32,203.0.113.5/32\n")
+
+    def test_old_ones_go_and_none_is_fine(self):
+        noted = self.noted("SANDBOX_OWN_ADDRESSES=203.0.113.5/32\nA=1\n", "", "")
+        self.assertEqual(noted, "A=1\nSANDBOX_OWN_ADDRESSES=\n")
+        self.assertEqual(self.noted(noted, "", ""), noted)
+
+
 class ComposeUpHostsTest(unittest.TestCase):
     def up(self, env, times=1):
         """Runs the real up.sh over this .env and returns the file after each run."""

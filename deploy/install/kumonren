@@ -114,6 +114,13 @@ start_services() { # VERSION [UP OPTIONS]
   local version=$1 plan=()
   shift
   ! plan_is_on || plan=("${plan_services[@]}")
+  # An older release does not know it.
+  (
+    cd "$home" || exit 1
+    # shellcheck source=../compose/secrets.sh
+    . "$home/releases/$version/secrets.sh" || exit 1
+    ! command -v note_own_addresses >/dev/null || note_own_addresses
+  ) || return 1
   compose "$version" up --detach --wait --no-build "$@" hub engine launcher mcp-gateway "${plan[@]}" </dev/null &&
     healthy "$version"
 }

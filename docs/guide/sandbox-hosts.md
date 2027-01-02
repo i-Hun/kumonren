@@ -18,7 +18,7 @@ Administrators narrow it for teams on the pages of teams; a list there never add
 
 `*.` needs two labels after it and cannot be private. A port and `*.` can go together. No rule names an address, so `https://1.1.1.1` stays closed, with `*` too. In the list of a team or an agent `*` takes nothing away on its two ports.
 
-Private addresses, loopback and cloud metadata are refused whatever a name resolves to; `private:` opens the private ones only. A public address of this computer is public like any other: a service that listens there on port 443 or 80 is within reach of `*`.
+Private addresses, loopback and cloud metadata are refused whatever a name resolves to; `private:` opens the private ones only. The public addresses of your own computer would pass no firewall on the way, so Compose refuses them too: those of its network cards and the one behind `KUMONREN_PUBLIC_URL`, found at each start of `up.sh` or `kumonren`. Add an address that only your router has to `SANDBOX_REFUSED` in `.env`, such as `203.0.113.5/32`, with commas between several. On Kubernetes list nodes and load balancers in `egress.refusedRanges`.
 
 A host that fits both `*` or `*.example.com` and `private:wiki.example.com` follows the second: only the exact name may have a private address.
 

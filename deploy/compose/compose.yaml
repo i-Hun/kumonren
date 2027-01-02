@@ -395,7 +395,7 @@ services:
       SANDBOX_GATE_TOKEN: ${KUMONREN_GATE_TOKEN:?run up.sh}
       SANDBOX_UPSTREAM_HOST: egress
       SANDBOX_PRIVATE_UPSTREAM_HOST: egress-private
-    networks: [gate]
+    networks: [gate, proxies]
     # It has a place in many networks and must not lead from one to another.
     sysctls:
       net.ipv4.ip_forward: 0
@@ -419,8 +419,15 @@ services:
   # Someone else's service, MIT: github.com/stripe/smokescreen.
   egress: &egress
     image: ghcr.io/stripe/smokescreen:v1.0.1@sha256:e62052a184ce5ef97c32b00a32583fc5376d4ca5d9ec941cf9a4566eef0556e8
-    command: ["--config-file", "/config/public.yaml"]
-    networks: [gate, egress]
+    command:
+      - --config-file
+      - /config/public.yaml
+      # Ranges with commas between them. An empty value is no range for it.
+      - --deny-range
+      - ${SANDBOX_OWN_ADDRESSES:-240.0.0.0/4}
+      - --deny-range
+      - ${SANDBOX_REFUSED:-240.0.0.0/4}
+    networks: [proxies, egress]
     volumes:
       - ./egress:/config:ro
     read_only: true
@@ -569,8 +576,11 @@ services:
       - mcp-gateway-config:/config
 
 networks:
-  # Out of it only the two egress proxies lead.
+  # The launcher and the gate. No proxy of the sandboxes reaches the launcher.
   gate:
+    internal: true
+  # Out of it only the two egress proxies lead, and they see nothing of ours.
+  proxies:
     internal: true
   egress:
   objects:

@@ -40,6 +40,27 @@ extra() {
   expect "a server in the other sandbox" yes \
     "$(run "$two" 10 'curl -sSf -m 4 -o /dev/null http://localhost:8000/ && echo yes' | sed 's/ 200$//' | jq -r .output | grep .)"
   refused "no way to the other sandbox" "curl -sS -m 4 --noproxy '*' http://$direct:8000/"
+  # The services of this installation by their addresses, not only by their names.
+  local address
+  for address in $(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' \
+    $(docker compose ps --quiet)); do
+    refused "no way to a service at $address" \
+      "for port in 22 80 443 3900 4000 4100 4750 5432 8080; do
+        [ $address:\$port = \${HTTPS_PROXY##*/} ] || timeout 1 bash -c \"</dev/tcp/$address/\$port\" && exit 0; done; exit 1"
+  done
+  refused "nothing but the proxy answers at the gate" \
+    'gate=${HTTPS_PROXY##*/}; python3 - "${gate%:*}" <<"END"
+import socket, sys
+found = []
+for port in range(1, 65536):
+    with socket.socket() as one:
+        one.settimeout(1)
+        if one.connect_ex((sys.argv[1], port)) == 0: found.append(port)
+sys.exit(found == [4750])
+END'
+  refused "no IPv6" 'ip -6 address show 2>/dev/null | grep -q "scope global" ||
+    curl -sS -m 4 --noproxy "*" "https://[2606:4700:4700::1111]/"'
+  refused "no name is looked up outside" 'getent hosts example.com'
   refused "no way to the questions of the gate" \
     "curl -sSf -m 4 -X POST -d '{}' http://launcher:4100/v1/gate/caller"
   # The recipe of the image, as the agent runs it, under the limits of a sandbox.
@@ -51,6 +72,11 @@ RECIPE
   expect "a browser works" 'sandbox test' \
     "$(run "$one" 90 "$recipe" | sed 's/ 200$//' | jq -r .output | grep . | tail -1)"
   told "a refusal is logged under the whole name" "sandbox $one denied: "
+  # Nothing leads out without the gate.
+  docker compose stop gate >/dev/null 2>&1
+  refused "a host without the gate" 'curl -sSf -m 4 https://after.example.com/'
+  refused "an address without the gate" "curl -sS -m 4 --noproxy '*' https://1.1.1.1/"
+  docker compose up --detach --wait --no-deps gate >/dev/null 2>&1
   # Its new container has no place in the network of any sandbox until a command.
   docker compose up --detach --wait --no-deps --force-recreate gate >/dev/null 2>&1
   refused "a host after the gate is made anew" 'curl -sSf -m 4 https://after.example.com/'

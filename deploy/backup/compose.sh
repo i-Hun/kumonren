@@ -236,6 +236,8 @@ restored_shell() {
 restored_command() { hub_alone hub "$@"; }
 
 start_launcher() {
+  # Those in the backup are of the computer that it was made on.
+  note_own_addresses
   compose up --detach --wait launcher
   open_launcher
 }

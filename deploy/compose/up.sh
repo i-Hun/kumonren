@@ -66,6 +66,7 @@ elif grep -q '^KUMONREN_REPORT_[AB]=$' .env; then
   (umask 077 && grep -v '^KUMONREN_REPORT_[AB]=$' .env >.env.tmp)
   mv .env.tmp .env
 fi
+note_own_addresses
 # Free while images build. The setup of web search takes it again and reads anew.
 exec 8<&-
 docker build -f ../sandbox.Dockerfile -t kumonren-sandbox ../..

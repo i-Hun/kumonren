@@ -37,6 +37,7 @@ compose() {
 # shellcheck source=secrets.sh
 . "$here/secrets.sh"
 env_file=$output/compose.env add KUMONREN_GATE_TOKEN "$(secret)"
+env_file=$output/compose.env note_own_addresses
 
 services=(hub engine launcher mcp-gateway)
 images=("${services[@]}" sandbox)

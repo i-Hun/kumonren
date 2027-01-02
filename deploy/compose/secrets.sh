@@ -30,6 +30,32 @@ remove_earlier_services() { # PROJECT
     xargs -r docker stop --time 1 >/dev/null
 }
 
+# The proxy of the sandboxes refuses private addresses by itself. The public ones
+# of this computer it cannot know, and the way to them passes no firewall
+# outside. They may change, so every start notes them anew. An address that only a
+# router in front has goes into SANDBOX_REFUSED.
+note_own_addresses() {
+  own_host=$(sed -n "s|^KUMONREN_PUBLIC_URL=[\"']\{0,1\}https\{0,1\}://\([^/:\"']*\).*|\1|p" \
+    "${env_file:-.env}" | tail -n 1)
+  own=$({
+    ip -4 -o address show 2>/dev/null | awk '{ print $4 }'
+    [ -z "$own_host" ] || getent ahostsv4 "$own_host" | awk '{ print $1 }'
+    :
+  } | awk -F '[./]' '
+    $1 > 0 && $1 < 224 && $1 != 10 && $1 != 127 && $1 "." $2 != "192.168" &&
+    $1 "." $2 != "169.254" && !($1 == 172 && $2 >= 16 && $2 < 32) &&
+    !($1 == 100 && $2 >= 64 && $2 < 128) { print $1 "." $2 "." $3 "." $4 "/32" }
+  ' | sort -u | paste -s -d , -)
+  add SANDBOX_OWN_ADDRESSES "$own"
+  ! grep -qxF "SANDBOX_OWN_ADDRESSES=$own" "${env_file:-.env}" || return 0
+  (
+    umask 077
+    awk 'index($0, "SANDBOX_OWN_ADDRESSES=") != 1' "${env_file:-.env}" >"${env_file:-.env}.own" &&
+      printf 'SANDBOX_OWN_ADDRESSES=%s\n' "$own" >>"${env_file:-.env}.own" &&
+      mv "${env_file:-.env}.own" "${env_file:-.env}"
+  )
+}
+
 # The installer writes this exact first line before any other settings.
 # Any later mention makes the choice ambiguous; do not parse Compose dotenv.
 web_search_state() { # [FILE]

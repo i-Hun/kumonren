@@ -437,6 +437,9 @@ egress:
   # hosts then get a proxy of their own, the pod <release>-egress-private. Each
   # of them may reach all of the ranges, so keep them small.
   privateRanges: []
+  # Public addresses that no sandbox may reach, such as ["203.0.113.5/32"]: those
+  # of your nodes and load balancers, which the rule * would open.
+  refusedRanges: []
   # Any of them serves any sandbox. A change of what their list holds stops all of
   # that proxy first, so that none keeps an old list.
   replicas: 1
