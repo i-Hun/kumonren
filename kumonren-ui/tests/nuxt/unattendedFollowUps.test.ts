@@ -65,7 +65,9 @@ function stand(routes: Parameters<typeof hubStandIn>[0]) {
     'GET /api/v1/model-purposes': [
       json({ can_edit: false, models: [], purposes: [], operations: [] }),
     ],
-    'GET /api/v1/autonomy': [json({ mode: 'full', changes: 0, aspects: [], tools: [] })],
+    'GET /api/v1/autonomy': [
+      json({ mode: 'full', changes: 0, hasModeResetOverrides: false, aspects: [], tools: [] }),
+    ],
     'GET /api/v1/sessions/one/autonomy': [json({ mode: null, choices: ['limited', 'full'] })],
     'GET /api/v1/machines': [json({ machines: [{ id: 'm1', name: 'Laptop', seen_at: null }] })],
     'GET /api/v1/sessions/one/machine': [json({ id: 'm1' })],

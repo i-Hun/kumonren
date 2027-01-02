@@ -45,11 +45,15 @@ pub fn drop_differences(
   sql.drop_differences(transaction, person) |> done
 }
 
-pub fn drop_tools(
+/// Drop only the rules that let the agent decide without asking.
+pub fn drop_freeing(
   transaction: pog.Connection,
   person: String,
 ) -> Result(Nil, WriteFailure) {
-  sql.drop_tools(transaction, person) |> done
+  use Nil <- result.try(
+    sql.drop_freeing_differences(transaction, person) |> done,
+  )
+  sql.drop_freeing_tools(transaction, person) |> done
 }
 
 pub fn put_difference(

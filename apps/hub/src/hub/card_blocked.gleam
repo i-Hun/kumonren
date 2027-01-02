@@ -78,7 +78,7 @@ type Failure {
   NoCard
 }
 
-/// Before a team's result command, read the declaration under the turn fence.
+/// Before a card's result command, read the declaration under the turn fence.
 pub fn precheck(
   request: Request,
   context: Context,
@@ -87,19 +87,20 @@ pub fn precheck(
   use grant <- turn_access.require_turn(request, context, turn_id)
   use _ <- turn_access.require_key(request)
   use right <- turn_access.require_person(context, grant)
-  case right.team {
-    Some(board) ->
-      case live_block(context.database, grant, board, right.person) {
-        Ok(blocked) -> reply.ok([#("blocked", json.bool(blocked))], 200)
-        Error(Claim(refusal)) ->
-          case refusal == sessions.TurnFinished {
-            True -> reply.refuse(sessions.ClaimLost)
-            False -> reply.refuse(refusal)
-          }
-        Error(Card(refusal)) -> task_answer.refused(refusal)
-        Error(NoCard) -> task_answer.refused(tasks.StaleClaim)
+  let board = case right.team {
+    Some(board) -> board
+    None -> "person/" <> right.person
+  }
+  case live_block(context.database, grant, board, right.person) {
+    Ok(blocked) -> reply.ok([#("blocked", json.bool(blocked))], 200)
+    Error(Claim(refusal)) ->
+      case refusal == sessions.TurnFinished {
+        True -> reply.refuse(sessions.ClaimLost)
+        False -> reply.refuse(refusal)
       }
-    None -> reply.problem("tool_denied", 403)
+    Error(Card(refusal)) -> task_answer.refused(refusal)
+    Error(NoCard) if right.team == None -> reply.problem("tool_denied", 403)
+    Error(NoCard) -> task_answer.refused(tasks.StaleClaim)
   }
 }
 
