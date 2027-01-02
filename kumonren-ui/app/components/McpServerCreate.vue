@@ -29,6 +29,7 @@ const secret = ref('')
 const previewToken = ref('')
 /** What the server said of itself, to choose from. */
 const draft = ref<ServerText>()
+// Even an obsolete response can set the sign-in cookie, so wait for it to settle.
 const reading = ref(false)
 let previewRevision = 0
 const problem = shallowRef<Failure | 'sign_in'>()
@@ -57,7 +58,6 @@ watch(
   [url, header, value, own, previewToken],
   () => {
     previewRevision += 1
-    reading.value = false
     draft.value = undefined
     signIn.value = ''
     problem.value = undefined
@@ -74,24 +74,27 @@ async function read() {
   problem.value = undefined
   signIn.value = ''
   draft.value = undefined
-  const answer = await outcome(
-    api.POST('/api/v1/mcp-server-drafts', {
-      body: {
-        url: url.value.trim(),
-        // With a name the hub may set up a sign-in, unless a client is typed here.
-        ...(!manualOAuth && { name: name.value.trim() }),
-        ...(credential && {
-          header: manualOAuth ? 'authorization' : header.value.trim(),
-          value: credential,
-        }),
-      },
-    }),
-  )
-  if (revision !== previewRevision) return
-  reading.value = false
-  if (!answer.ok) problem.value = answer
-  else if (answer.data.text) draft.value = readText(answer.data.text)
-  else signIn.value = answer.data.sign_in ?? ''
+  try {
+    const answer = await outcome(
+      api.POST('/api/v1/mcp-server-drafts', {
+        body: {
+          url: url.value.trim(),
+          // With a name the hub may set up a sign-in, unless a client is typed here.
+          ...(!manualOAuth && { name: name.value.trim() }),
+          ...(credential && {
+            header: manualOAuth ? 'authorization' : header.value.trim(),
+            value: credential,
+          }),
+        },
+      }),
+    )
+    if (revision !== previewRevision) return
+    if (!answer.ok) problem.value = answer
+    else if (answer.data.text) draft.value = readText(answer.data.text)
+    else signIn.value = answer.data.sign_in ?? ''
+  } finally {
+    reading.value = false
+  }
 }
 
 const route = useRoute()
@@ -100,25 +103,28 @@ const router = useRouter()
 /** The browser comes back from the provider of a server. */
 async function cameBack() {
   const ended = route.query.sign_in
-  if (!ended) return
+  if (!ended || reading.value) return
   const revision = previewRevision
-  await router.replace({ query: {} })
-  if (revision !== previewRevision) return
-  if (ended !== 'done') {
-    problem.value = 'sign_in'
-    return
-  }
   reading.value = true
-  const answer = await outcome(api.POST('/api/v1/mcp-server-drafts/signed-in'))
-  if (revision !== previewRevision) return
-  reading.value = false
-  if (!answer.ok) {
-    problem.value = answer
-    return
+  try {
+    await router.replace({ query: {} })
+    if (revision !== previewRevision) return
+    if (ended !== 'done') {
+      problem.value = 'sign_in'
+      return
+    }
+    const answer = await outcome(api.POST('/api/v1/mcp-server-drafts/signed-in'))
+    if (revision !== previewRevision) return
+    if (!answer.ok) {
+      problem.value = answer
+      return
+    }
+    name.value = answer.data.name
+    url.value = answer.data.url
+    draft.value = readText(answer.data.text)
+  } finally {
+    reading.value = false
   }
-  name.value = answer.data.name
-  url.value = answer.data.url
-  draft.value = readText(answer.data.text)
 }
 
 onMounted(cameBack)
