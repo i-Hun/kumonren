@@ -272,6 +272,30 @@ where person_id = $1;
   |> pog.execute(db)
 }
 
+/// Nothing was asked, so the next caller may try at once.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn release_turn(
+  db: pog.Connection,
+  person_id: String,
+  arg_2: BitArray,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Nothing was asked, so the next caller may try at once.
+update people.background_grant
+set asking_since = null
+where person_id = $1 and sealed = $2;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(person_id))
+  |> pog.parameter(pog.bytea(arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `renew_grant` query
 /// defined in `./src/people/grants/sql/renew_grant.sql`.
 ///

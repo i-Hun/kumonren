@@ -416,7 +416,6 @@ pub fn a_moved_grant_is_never_sent_test() -> Nil {
   assert away.may_start(eve.store, Some(eve.provider), eve.id)
     == Error(people.NotSignedIn)
   assert process.receive(eve.asked, 0) == Error(Nil)
-  assert away.grant(eve.store, eve.id) == Ok(people.Absent)
 }
 
 pub fn a_withdrawal_holds_until_the_person_allows_it_again_test() -> Nil {

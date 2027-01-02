@@ -182,9 +182,10 @@ fn open(
 ) -> Result(Asked, Refusal) {
   case vault.open(provider.vault, person.id, sealed) {
     Ok(token) -> refresh(store, provider, person, sealed, token)
-    // The secret of the hub changed.
+    // The hub runs with another secret. The grant stays for the right one, or
+    // until the person signs in again.
     Error(secret.NotOpened) | Error(secret.NotText) ->
-      postgres.lose(store, person.id, sealed)
+      postgres.release(store, person.id, sealed)
       |> result.replace(WithoutGrant)
       |> result.map_error(Store)
   }
