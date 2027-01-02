@@ -4,6 +4,7 @@ import { afterEach, expect, it } from 'vitest'
 import CardCheck from '~/components/CardCheck.vue'
 import TaskAttempts from '~/components/TaskAttempts.vue'
 import { noticeText } from '~/utils/notice'
+import { boardPeople } from '../boardPeople'
 
 let page: VueWrapper
 
@@ -71,6 +72,7 @@ it.each([
   const review_stop = { note: deadline, code: 'review_deadline' as const }
   page = await mountSuspended(TaskAttempts, {
     props: {
+      people: boardPeople(),
       attempts: [
         {
           ...attempt,

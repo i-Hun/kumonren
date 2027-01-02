@@ -6,7 +6,6 @@ const props = defineProps<{
   tasks: BoardCard[]
   byId: ReadonlyMap<string, BoardCard>
 }>()
-const session = useSessionStore()
 const selection = useBoardSelection()
 const uid = useId()
 const reasonId = (id: string) => `${uid}-${id}`
@@ -141,12 +140,9 @@ const grid =
     </template>
     <template #assignee-cell="{ row }">
       <span v-if="row.original.task" class="flex items-center gap-2">
-        <FaceMark
-          :name="markName(row.original.task.assignee, board.agentName, session.person)"
-          size="xs"
-        />
+        <FaceMark :name="markName(row.original.task.assignee, board)" size="xs" />
         <span class="truncate" :class="row.original.task.assignee === null && 'text-muted'">{{
-          assigneeName(row.original.task.assignee, session.person?.id, board.personal)
+          assigneeName(row.original.task.assignee, board.people, board.personal)
         }}</span>
       </span>
     </template>

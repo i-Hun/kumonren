@@ -9,6 +9,7 @@ import installLanguage from '~/plugins/language.client'
 import { useSessionStore } from '~/stores/session'
 import { interfaceLocale, t } from '~/utils/i18n'
 import { ended, hubStandIn, json, noAnswer, refused } from '../hubStandIn'
+import { boardPeople } from '../boardPeople'
 
 const french = {
   version: 1,
@@ -91,7 +92,7 @@ it('updates the accessible graph label in place between English and French', asy
   await useSessionStore().load()
   await installLanguage(useNuxtApp())
   const graph = await mountSuspended(BoardGraph, {
-    props: { tasks: [], busy: false, personal: true },
+    props: { tasks: [], busy: false, people: boardPeople(), personal: true },
   })
   const picker = await mountSuspended(LanguageChoice)
   try {

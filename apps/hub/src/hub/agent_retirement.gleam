@@ -196,10 +196,5 @@ pub fn names(
   use everybody <- result.map(people.everybody(context.people))
   let known =
     list.filter(everybody, fn(one) { list.contains(ids, one.person.id) })
-  json.array(known, fn(one) {
-    json.object([
-      #("id", json.string(one.person.id)),
-      #("name", json.string(team_roles.label(one.person))),
-    ])
-  })
+  json.array(known, team_roles.named(team_roles.names(everybody), _))
 }
