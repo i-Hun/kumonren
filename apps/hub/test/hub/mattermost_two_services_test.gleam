@@ -26,7 +26,6 @@ import hub/telegram_stand_in.{type Stand, Called, Written}
 import hub/trigger_loop
 import mattermost
 import mattermost_press
-import pog
 import triggers
 import wisp/simulate
 
@@ -195,9 +194,6 @@ fn value(card: String, before: String) -> String {
 fn with_both(run: fn(Both) -> Nil) -> Nil {
   use hub <- mattermost_support.hub
   use stand <- telegram_stand_in.run
-  // A poller of the test before may have been stopped in the middle of a pass.
-  let assert Ok(_) =
-    pog.query("delete from mattermost.pass") |> pog.execute(hub.database)
   let approver = company_people.someone(hub.database, "Two chats")
   let person = as_mattermost_writes_ids(approver.id)
   mattermost_support.link(hub, person.account, person.id)
