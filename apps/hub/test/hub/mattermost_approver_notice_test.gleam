@@ -1,20 +1,33 @@
-//// A named approver who is not the person of the conversation is told in their
-//// chat that a call waits for them.
+//// Approval notices for named approvers and for the owner of a running card.
 
 import approval_rules
 import approvals
+import audit
 import exception
+import gleam/float
+import gleam/int
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/string
+import gleam/time/duration
+import gleam/time/timestamp
+import hub/company_people
 import hub/context.{Context}
+import hub/delegation_support as turns
 import hub/mattermost/approver_notice
 import hub/mattermost/poller
 import hub/mattermost_support.{type Hub, type Person}
+import hub/named_approvers
 import hub/send_support
 import hub/support.{type Turn}
+import hub/team_board/shared
+import hub/team_board/start
+import identity
 import mattermost
 import sessions
+import task_priority
+import task_threads
+import tasks
 
 /// A hub with a linked-chat surface on an installation using named rules.
 fn chat(run: fn(Hub) -> Nil) -> Nil {
@@ -122,26 +135,39 @@ pub fn an_answered_question_is_not_told_test() -> Nil {
   use hub <- chat
   let ann = mattermost_support.person()
   let id = asked(hub, [ann.id])
+  deny(hub, ann, id)
+  assert notices(link(hub, ann)) == []
+}
+
+fn with_link(hub: Hub, owner: Person, run: fn() -> Nil) -> Nil {
+  use <- exception.defer(fn() {
+    let assert Ok(Nil) = mattermost.unlink(hub.store, owner.id)
+  })
+  let _ = link(hub, owner)
+  let assert Ok(Some(_)) = mattermost.chat_of(hub.store, owner.id)
+  run()
+}
+
+fn deny(hub: Hub, owner: Person, id: String) -> Nil {
   let assert Ok(_) =
     approvals.decide(
       approvals.postgres(hub.database),
       request_id: id,
-      person: ann.id,
+      person: owner.id,
       action_digest: digest(hub, id),
       decision: approvals.Deny,
     )
-  assert notices(link(hub, ann)) == []
+  Nil
 }
 
 pub fn the_person_of_the_conversation_gets_no_notice_test() -> Nil {
   use hub <- chat
   let owner =
     mattermost_support.Person(..mattermost_support.person(), id: "local")
-  let _ = link(hub, owner)
-  let _ = asked(hub, ["local"])
+  use <- with_link(hub, owner)
+  let id = asked(hub, ["local"])
+  use <- exception.defer(fn() { deny(hub, owner, id) })
   assert told(hub, owner) == []
-  let _ = mattermost.unlink(hub.store, "local")
-  Nil
 }
 
 pub fn the_others_are_told_when_the_person_is_named_too_test() -> Nil {
@@ -210,4 +236,146 @@ pub fn a_pass_that_lost_its_hold_sends_nothing_test() -> Nil {
   approver_notice.tell(context, bot, fn() { False })
   let assert [_] = told(hub, ann)
   Nil
+}
+
+type Source {
+  Card
+  ChatAfterCard
+}
+
+/// Start only this owner's card, without dispatching other tests' ready cards.
+fn with_turn(
+  source: Source,
+  run: fn(Hub, Person, identity.Grant) -> Nil,
+) -> Nil {
+  use base <- mattermost_support.hub
+  let context =
+    Context(
+      ..support.with_sandboxes(base.context),
+      approval_seconds: support.configuration().approval_seconds,
+    )
+  let hub = mattermost_support.Hub(..base, context:)
+  let person = company_people.someone(hub.database, "Card owner")
+  let owner =
+    mattermost_support.Person(..mattermost_support.person(), id: person.id)
+  let board = shared.personal(context, owner.id, audit.Person(owner.id))
+  let id = support.fresh("nightly")
+  let assert Ok(tasks.Applied) =
+    tasks.create_card(
+      board.store,
+      board_id: shared.id(board),
+      task_id: id,
+      title: id,
+      body: "",
+      acceptance: shared.acceptance(board, Some("agent")),
+      parents: [],
+      assignee: Some("agent"),
+      model: Some(context.model),
+      chat_model: None,
+      priority: task_priority.normal,
+    )
+  use <- exception.defer(fn() {
+    let assert Ok(_) = tasks.cancel(board.store, shared.id(board), id)
+    Nil
+  })
+  let assert Ok(card) = shared.get(board, id)
+  let assert Ok(tasks.Applied) = start.run(board, owner.id, card, 0)
+  let #(opening, _) = turns.take(context, id)
+  let assert Ok([binding]) = task_threads.active(hub.database, opening.id)
+  let turn = case source {
+    Card -> opening
+    ChatAfterCard -> {
+      mattermost_support.finish(hub, opening)
+      let text = support.fresh("follow-up")
+      let assert Ok(_) =
+        context.accept_message(binding.session_id, text, text, owner.id)
+      let #(later, _) = turns.take(context, text)
+      assert later.id != opening.id
+      later
+    }
+  }
+  use <- exception.defer(fn() { mattermost_support.finish(hub, turn) })
+  let assert Ok(grant) =
+    identity.verify_turn_token(
+      context.turn_key,
+      context.clock,
+      turn.token,
+      turn.id,
+    )
+  assert grant.session_id == binding.session_id
+  run(hub, owner, grant)
+}
+
+const private_marker = "private-argument-196"
+
+fn ask_owner(
+  hub: Hub,
+  owner: Person,
+  grant: identity.Grant,
+  run: fn(approvals.Question) -> Nil,
+) -> Nil {
+  let id = support.fresh("question")
+  let tool = support.fresh("server") <> "/write"
+  let assert Ok(Nil) =
+    named_approvers.ask(
+      hub.context,
+      request_id: id,
+      call_id: "call",
+      grant:,
+      tool:,
+      arguments: "{\"secret\":\"" <> private_marker <> "\"}",
+      person: owner.id,
+      asking: [tool],
+    )
+  use <- exception.defer(fn() { deny(hub, owner, id) })
+  let question = mattermost_support.open_card(hub, grant.turn_id)
+  assert question.request_id == id
+  run(question)
+}
+
+fn check_ttl(question: approvals.Question, expected: Int) -> Nil {
+  let assert Ok(expires) = timestamp.parse_rfc3339(question.expires_at)
+  let left = timestamp.difference(timestamp.system_time(), expires)
+  let seconds = duration.to_seconds(left)
+  assert float.absolute_value(seconds -. int.to_float(expected)) <. 2.0
+}
+
+pub fn a_card_question_waits_one_day_by_default_test() -> Nil {
+  use hub, owner, grant <- with_turn(Card)
+  use question <- ask_owner(hub, owner, grant)
+  check_ttl(question, 86_400)
+}
+
+pub fn a_card_question_keeps_a_longer_configured_wait_test() -> Nil {
+  use hub, owner, grant <- with_turn(Card)
+  let context = Context(..hub.context, approval_seconds: 172_800)
+  let hub = mattermost_support.Hub(..hub, context:)
+  use question <- ask_owner(hub, owner, grant)
+  check_ttl(question, 172_800)
+}
+
+pub fn chat_after_a_card_in_the_same_session_keeps_the_short_wait_test() -> Nil {
+  use hub, owner, grant <- with_turn(ChatAfterCard)
+  use question <- ask_owner(hub, owner, grant)
+  check_ttl(question, hub.context.approval_seconds)
+}
+
+pub fn the_owner_is_told_once_about_a_question_of_their_card_test() -> Nil {
+  use hub, owner, grant <- with_turn(Card)
+  use <- with_link(hub, owner)
+  use question <- ask_owner(hub, owner, grant)
+  let assert [notice] = told(hub, owner)
+  assert string.contains(notice, "A call waits for your approval:")
+  assert string.contains(notice, question.tool)
+  assert string.contains(notice, "Approvals page of the web before ")
+  assert !string.contains(notice, private_marker)
+  assert told(hub, owner) == []
+}
+
+pub fn chat_after_a_card_in_the_same_session_sends_no_owner_notice_test() -> Nil {
+  use hub, owner, grant <- with_turn(ChatAfterCard)
+  use <- with_link(hub, owner)
+  use _ <- ask_owner(hub, owner, grant)
+  assert told(hub, owner) == []
+  assert told(hub, owner) == []
 }

@@ -6,6 +6,8 @@ A card answers one question for one turn and call ID. It is not a grant to an ag
 
 A rule can also name an automatic approver. One model call reads the exact arguments and may say yes; anything else waits for the named people. The action log keeps its verdict and, for a yes, the approval by `automatic:review`.
 
+When an agent working on a board card asks for tool approval, you have at least 24 hours to answer. A longer configured deadline still applies. If you own the conversation and can approve the call, you get one notice in your linked chat, without the arguments. Later chat messages in the same conversation use the usual deadline and do not trigger this notice.
+
 In a conversation of a person's [program key](person.md#your-accounts), what the person set to **Ask me** and the **Limited** mode ask as in their own conversations, and the question waits for them on the web. **Full** adds no questions there.
 
 Before a change, an administrator can preview what it would decide, on the Approvals page or with `POST /api/v1/policy-preview`. Nothing is saved.
