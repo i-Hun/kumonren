@@ -8,6 +8,7 @@ import gleam/option.{None, Some}
 import gleam/string
 import history
 import hub/autonomy.{type Autonomy}
+import hub/context.{type Context, Context, Conversations}
 import hub/file_api
 import hub/mcp/tools_support.{type Hub, Says}
 import hub/previous_result
@@ -15,6 +16,7 @@ import hub/send_support
 import hub/support.{type Turn}
 import person_autonomy
 import pog
+import rights
 import session_queue
 import session_rewind
 import sessions
@@ -298,6 +300,42 @@ pub fn a_person_who_is_asked_about_sends_is_asked_about_a_new_address_test() -> 
   let turn = send_support.resume(hub.context, session)
   assert open(hub, turn, "c1", unshown) == page
   assert tools_support.sends(hub) == 1
+}
+
+/// A team has no mode of a person: the limits alone say.
+pub fn a_team_opens_a_new_page_unless_it_is_limited_test() -> Nil {
+  use hub <- hub_at(autonomy.Full, "allow")
+  let #(_, turn) = send_support.claimed(hub.context)
+  let team = tools_support.Hub(..hub, context: of_a_team(hub.context))
+  assert open(team, turn, "c1", unshown) == page
+  let strict =
+    tools_support.Hub(
+      ..team,
+      context: Context(..team.context, autonomy: autonomy.Reversible),
+    )
+  assert string.starts_with(
+    open(strict, turn, "c2", "https://docs.example/other"),
+    "not opened",
+  )
+}
+
+/// The same conversation as the hub sees one of a team.
+fn of_a_team(context: Context) -> Context {
+  let right = context.conversations.right
+  let right = fn(session) {
+    case right(session) {
+      Ok(found) -> {
+        let team = "team/sales"
+        let scopes = [team, ..found.scopes]
+        Ok(rights.SessionRight(..found, team: Some(team), scopes:))
+      }
+      Error(refusal) -> Error(refusal)
+    }
+  }
+  Context(
+    ..context,
+    conversations: Conversations(..context.conversations, right:),
+  )
 }
 
 fn limited(database: pog.Connection, session_id: String) -> Nil {

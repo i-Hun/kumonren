@@ -1,8 +1,8 @@
 //// A tool that opens an address opens one that a person wrote or that its server
 //// showed. Any other one was made up by the model, and with it a page could make
-//// the model carry what it knows to the owner of a host: where the person lets
-//// the agent send by itself, it is opened and written down, otherwise the person
-//// is asked, and where the installation or a team decides, it is refused.
+//// the model carry what it knows to the owner of a host. By default it is opened
+//// and written down: a person who is asked about sends is asked, and where the
+//// installation, the team or the card asks about them, it is refused.
 
 import audit
 import gleam/bool
@@ -14,6 +14,8 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/access
+import hub/autonomy
+import hub/ceiling
 import hub/context.{type Context}
 import hub/file_api
 import hub/held_call.{type Call}
@@ -40,35 +42,52 @@ type Unshown {
   Refused
 }
 
-fn unshown(governed: person_calls.Governed) -> Unshown {
+fn unshown(
+  context: Context,
+  session_id: String,
+  governed: person_calls.Governed,
+) -> Result(Unshown, ceiling.Unread) {
+  // The limits of the installation, the team and the card together.
+  use limited <- result.map(ceiling.of_session(
+    context,
+    context.database,
+    session_id,
+  ))
+  let locked =
+    person_autonomy.locked(
+      autonomy.ceiling(limited.autonomy),
+      person_autonomy.Send,
+    )
+  use <- bool.guard(locked, Refused)
   case governed {
-    person_calls.ByLevel -> Refused
-    person_calls.ByPerson(resolved:, ..) -> {
-      let locked =
-        list.any(resolved.aspects, fn(setting) {
-          setting.aspect == person_autonomy.Send && setting.locked
-        })
-      case locked, person_calls.leaves(governed, person_autonomy.Send) {
-        True, _ -> Refused
-        False, True -> Opened
-        False, False -> Asked
+    // A team, or a conversation that a key pays for, has no person's mode.
+    person_calls.ByLevel -> Opened
+    person_calls.ByPerson(..) ->
+      case person_calls.leaves(governed, person_autonomy.Send) {
+        True -> Opened
+        False -> Asked
       }
-    }
   }
 }
 
 /// What the model reads about such a tool before it calls it.
-pub fn rule(tool: mcp_hub.Tool, governed: person_calls.Governed) -> String {
+pub fn rule(
+  context: Context,
+  session_id: String,
+  governed: person_calls.Governed,
+  tool: mcp_hub.Tool,
+) -> String {
   case tool.opens, mcp_hub.asks(tool.mode) {
     Some(argument), False -> {
       let shown =
         "\nTake `"
         <> argument
         <> "` as it is from the words of the person or from an answer of this server."
-      let other = case unshown(governed) {
-        Opened -> ""
-        Asked -> shown <> " The person is asked about any other address."
-        Refused -> shown <> " Any other address is refused."
+      let other = case unshown(context, session_id, governed) {
+        Ok(Opened) -> ""
+        Ok(Asked) -> shown <> " The person is asked about any other address."
+        Ok(Refused) | Error(ceiling.Unread) ->
+          shown <> " Any other address is refused."
       }
       other <> one_only(tool, argument)
     }
@@ -105,11 +124,12 @@ pub fn checked(
         Some(address) -> {
           let proceed = fn() { next(Some(address)) }
           known(context, call, tool.server, address, proceed, fn() {
-            case unshown(governed) {
-              Opened -> written_down(context, call, proceed)
-              Asked -> ask()
-              Refused ->
+            case unshown(context, call.grant.session_id, governed) {
+              Ok(Opened) -> written_down(context, call, proceed)
+              Ok(Asked) -> ask()
+              Ok(Refused) ->
                 held_call.refuse(context, call, "unknown_address", unknown_text)
+              Error(ceiling.Unread) -> reply.problem("try_again", 503)
             }
           })
         }

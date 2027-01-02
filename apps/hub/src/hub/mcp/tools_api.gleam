@@ -114,7 +114,12 @@ pub fn run(
       }
       case call.tool == find_tool, call.tool == describe_tool {
         True, _ -> with(text("text"), "{\"text\": string}", find(asker, _))
-        _, True -> with(text("tool"), "{\"tool\": string}", describe(asker, _))
+        _, True ->
+          with(text("tool"), "{\"tool\": string}", describe(
+            asker,
+            call.grant.session_id,
+            _,
+          ))
         _, _ -> {
           use #(tool, arguments) <- with(
             mcp_calls.read_call(call.arguments),
@@ -227,7 +232,7 @@ fn alone(mode: mcp_hub.Mode) -> String {
 }
 
 /// One tool with the schema of its arguments.
-fn describe(asker: Asker, reference: String) -> Response {
+fn describe(asker: Asker, session_id: String, reference: String) -> Response {
   use tool <- known(asker, reference, no_such_tool)
   send_reply.done(
     reference
@@ -235,7 +240,7 @@ fn describe(asker: Asker, reference: String) -> Response {
     <> alone(tool.mode)
     <> ": "
     <> tool.description
-    <> opened.rule(tool, asker.governed)
+    <> opened.rule(asker.context, session_id, asker.governed, tool)
     <> "\nJSON schema of the arguments: "
     <> tool.input_schema,
   )
