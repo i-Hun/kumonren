@@ -14,6 +14,7 @@ import gleam/string
 import launcher/action.{
   type Action, Command, Finished, Start, State, Stop, Unknown, WaitForSilence,
 } as actions
+import launcher/protocol
 import sandbox.{type Refusal}
 import wisp
 
@@ -367,10 +368,12 @@ fn post(
     [
       #("authorization", "Bearer " <> operation.secret),
       #("connection", "close"),
+      protocol.header,
     ],
     "application/json",
     body |> json.to_string |> bit_array.from_string,
     timeout_ms,
   )
   |> result.map(fn(reply) { #(reply.0, reply.2) })
+  |> protocol.noticing(wisp.log_error)
 }
