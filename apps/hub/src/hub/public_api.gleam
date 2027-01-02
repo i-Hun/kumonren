@@ -95,9 +95,8 @@ pub fn routes() -> List(Route) {
   let purposes = ["teams", "{team}", "model-purposes"]
   let version = ["skills", "{name}", "versions", "{version}"]
   let conversations = list.append(list_change_routes(), key_checked_routes())
-  let conversations = list.append(conversations, board_routes())
-  let conversations = list.append(conversations, operation_routes())
-  list.append(conversations, [
+  let others = list.append(board_routes(), operation_routes())
+  list.append(list.append(conversations, others), [
     Route(Get, ["sign-in"], WithoutSession(browser.ways)),
     Route(Post, ["browser-session"], WithoutSession(browser.sign_in)),
     Route(Delete, ["browser-session"], WithoutSession(browser.sign_out)),
