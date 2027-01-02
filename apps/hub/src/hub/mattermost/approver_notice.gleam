@@ -1,5 +1,5 @@
-//// A call that waits for an approver who is not the person of the
-//// conversation is told to them in their chat, once. The notice
+//// Approvers hear once about a waiting call in their linked chat. The
+//// conversation owner also hears about tool approvals on a running card. The notice
 //// names the tool and for whom; the call is shown and answered on the web.
 //// Who was told is kept as a handled post of the chat, so a notice that did not
 //// go is tried again at a later pass, until the question ends.
@@ -12,10 +12,12 @@ import gleam/result
 import gleam/string
 import hub/approval_api
 import hub/context.{type Context, type Mattermost}
+import hub/keyed_prepared
 import hub/mattermost/home
 import hub/mattermost/log
 import hub/mattermost/notice_send
 import hub/mattermost/recipient
+import hub/memory_consent
 import hub/named_approvers
 import hub/team_approvers
 import mattermost
@@ -53,18 +55,36 @@ fn question(
     approval_api.owner_of(context, asked.turn_id)
     |> log.failed("the owner of a question"),
   )
-  // The person of the conversation has the card there.
-  let others =
-    list.filter(asked.approvers, fn(one) {
-      one != owner && one != approval_rules.automatic
-    })
-  use <- bool.guard(others == [], Ok(Nil))
   let turn = team_approvers.Turn(session, asked.turn_id)
+  // Keyed writes and mode changes open their own questions outside named approvals.
+  let ask_owner =
+    asked.tool != keyed_prepared.tool
+    && asked.tool != memory_consent.mode_tool
+    && list.contains(asked.approvers, owner)
+  use card <- result.try(case ask_owner {
+    True ->
+      named_approvers.on_card(context.database, turn)
+      |> log.failed("the card of a question")
+    False -> Ok(False)
+  })
+  let recipients =
+    list.filter(asked.approvers, fn(one) {
+      one != approval_rules.automatic && { one != owner || card }
+    })
+  use <- bool.guard(recipients == [], Ok(Nil))
   use current <- result.try(
-    team_approvers.current(context.database, asked.request_id, turn, others)
+    team_approvers.current(context.database, asked.request_id, turn, recipients)
     |> log.failed("the approvers of a question"),
   )
-  let untold = list.filter(current, fn(one) { !told(bot, asked, one) })
+  let untold =
+    list.filter(current, fn(one) {
+      let id = mark(asked, one)
+      // The owner's latest chat can change while the card still waits.
+      case one == owner {
+        True -> !list.any(context.chats, told(_, id))
+        False -> !told(bot, id)
+      }
+    })
   use <- bool.guard(untold == [], Ok(Nil))
   // A stopped turn leaves its question open until it expires. A waiting one
   // reads as running here.
@@ -84,8 +104,8 @@ fn mark(asked: Asked, approver: String) -> String {
 }
 
 /// An unreadable mark counts as told: the next pass looks again.
-fn told(bot: Mattermost, asked: Asked, approver: String) -> Bool {
-  mattermost.is_handled(bot.store, mark(asked, approver))
+fn told(bot: Mattermost, id: String) -> Bool {
+  mattermost.is_handled(bot.store, id)
   |> log.failed("a notice")
   |> result.unwrap(True)
 }
