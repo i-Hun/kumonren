@@ -35,3 +35,13 @@ pub fn trusting(keys: ports.Keys, authorities: ffi.Authorities) -> ports.Keys {
     web: fn(url, body) { provider.web(authorities, url, body) },
   )
 }
+
+/// The same keys with another way to ask providers and servers.
+pub fn reaching(
+  keys: ports.Keys,
+  ask: fn(String, List(#(String, String))) ->
+    Result(String, ports.ProviderError),
+  web: ports.Web,
+) -> ports.Keys {
+  ports.Keys(..keys, ask:, web:)
+}

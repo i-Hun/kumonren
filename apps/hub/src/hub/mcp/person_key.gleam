@@ -69,10 +69,10 @@ pub fn with(
   keys: mcp_hub.Keys,
   tool: mcp_hub.Tool,
   person: String,
-  next: fn(Result(Option(#(String, String)), NoKey)) -> Response,
+  next: fn(Result(mcp_hub.CallKey, NoKey)) -> Response,
 ) -> Response {
   let not_connected = mcp_hub.NotConnected(tool.server)
-  case mcp_hub.key_for_gateway(keys, tool, person:) {
+  case mcp_hub.key_for_call(keys, tool, person:) {
     Ok(key) -> next(Ok(key))
     Error(refusal) if refusal == not_connected ->
       next(Error(NotConnected(tool.server)))

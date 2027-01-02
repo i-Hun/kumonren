@@ -338,7 +338,7 @@ fn call_once(
 fn send(
   asker: Asker,
   tool: mcp_hub.Tool,
-  key: Option(#(String, String)),
+  key: mcp_hub.CallKey,
   call: Call,
   owner: Option(String),
 ) -> mcp_calls.Outcome {
@@ -360,17 +360,25 @@ fn send(
       != Ok(bindings.Permitted(owner)),
     mcp_calls.Refused("unknown_tool"),
   )
-  mcp_calls.call_tool(
-    mcp.gateway,
-    token:,
-    call_id: call.id,
-    server: tool.server,
-    tool: tool.name,
-    protocol: tool.protocol,
-    key:,
-    arguments: call.arguments,
-    output: tool.output,
-    reader: asker.reader,
-    show_error_text: tool.show_error_text,
-  )
+  let outcome =
+    mcp_calls.call_tool(
+      mcp.gateway,
+      token:,
+      call_id: call.id,
+      server: tool.server,
+      tool: tool.name,
+      protocol: tool.protocol,
+      key: key.header,
+      arguments: call.arguments,
+      output: tool.output,
+      reader: asker.reader,
+      show_error_text: tool.show_error_text,
+    )
+  // A key that can be renewed is, so that the next call has a new one.
+  use <- bool.guard(outcome != mcp_calls.Rejected(401), outcome)
+  case key.refused() {
+    Ok(Nil) -> Nil
+    Error(_) -> wisp.log_error("mcp key: a refused key was not marked old")
+  }
+  outcome
 }

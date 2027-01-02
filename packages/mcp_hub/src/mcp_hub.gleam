@@ -152,8 +152,7 @@ pub const not_approved = ports.NotApproved
 /// - `caller` gives the person, live scopes and optional agent tool allowlist.
 /// - `approve` uses up the yes for the token, `server/tool`, params, mode and place.
 /// - `report` gets details that a client must not see.
-/// - `authority` signs certificates of gateways and of nobody else; our own pair
-///   follows. All three are PEM files.
+/// - `authority` signs only gateways' certificates; then our own pair, all PEM.
 pub fn decision_channel(
   store: Catalog,
   keys: Keys,
@@ -186,8 +185,7 @@ fn call_error(refusal: CallerRefusal) -> ports.CallError {
   }
 }
 
-/// The server that is not allowed: its name or address is not valid, or its
-/// name is there twice.
+/// The server that is not allowed: a bad name or address, or the name twice.
 pub type GatewayConfigRefusal =
   gateway_config.Refusal
 
@@ -198,10 +196,9 @@ pub const gateway_config_refusal_to_string = gateway_config.refusal_to_string
 pub type Route =
   gateway_config.Server
 
-/// The configuration file of agentgateway, or the server that is not allowed.
-/// `hub` is the `host:port` of the decision channel, `hub_name` is in its
-/// certificate. The three files are the gateway's. `public_keys` check the turn
-/// tokens.
+/// The configuration of agentgateway, or the server that is not allowed. `hub` is
+/// the decision channel's `host:port`, `hub_name` is in its certificate; the three
+/// files are the gateway's, and `public_keys` check the turn tokens.
 pub fn gateway_config(
   port port: Int,
   hub hub: String,
@@ -312,25 +309,16 @@ pub type Audience =
 pub const everybody = catalog.Everybody
 
 /// Only these teams, as `team/NAME`, at least one.
-pub fn only_teams(teams: List(String)) -> Audience {
-  catalog.Teams(teams)
-}
+pub const only_teams = catalog.only_teams
 
 /// The teams to which a server is limited, none for everybody.
-pub fn teams_of(audience: Audience) -> List(String) {
-  case audience {
-    catalog.Everybody -> []
-    catalog.Teams(teams) -> teams
-  }
-}
+pub const teams_of = catalog.teams_of
 
-/// A server with its switch, audience, text in use and the header of its shared
-/// key. It never holds a key.
+/// A server with its switch, audience, text and shared key header, never a key.
 pub type ScopeServer =
   list_scope_servers.Server
 
-/// Every server of a scope, by name, also those that are switched off. The
-/// caller checks who may see them.
+/// Every server of a scope by name, even if off. The caller checks who sees.
 pub fn servers_of(
   store: Catalog,
   keys: Keys,
@@ -352,10 +340,9 @@ pub const valid_server_name = catalog.valid_name
 
 pub const valid_header = vault.valid_header
 
-/// Puts a server version into use. The caller checks who may publish.
-/// `body` is JSON with the description, protocol, URL, key and tools; see
-/// `catalog.SignIn` and `catalog.Tool`. Each tool must declare its mode and
-/// output schema (`{"type": "string"}` shows all fields).
+/// Puts a server version into use; the caller checks who may publish. `body` is
+/// JSON of description, protocol, URL, key and tools (`catalog.SignIn`, `.Tool`),
+/// each tool with its mode and output schema (`{"type": "string"}` shows all).
 pub fn publish_server(
   store: Catalog,
   scope scope: String,
@@ -499,14 +486,7 @@ pub const keys = adapters.keys
 /// Only the connection metadata reader uses the caller's transaction.
 pub const connections_in_transaction = key_postgres.connections_in_transaction
 
-pub fn reaching(
-  keys: Keys,
-  ask: fn(String, List(#(String, String))) ->
-    Result(String, ports.ProviderError),
-  web: Web,
-) -> Keys {
-  ports.Keys(..keys, ask:, web:)
-}
+pub const reaching = adapters.reaching
 
 pub const ask_provider = adapters.ask
 
@@ -580,6 +560,9 @@ pub const personal_header = give_key.personal_header
 /// Check a personal connection without opening or renewing the key.
 pub const connected = describe.connected
 
+/// What `ask` of `keys` answers when the sign-in at the provider is over.
+pub const grant_over = ports.GrantOver
+
 /// The key for a server that the gateway greets before it asks us, if it can have it.
 pub fn key_for_gateway(
   keys: Keys,
@@ -587,11 +570,28 @@ pub fn key_for_gateway(
   person person: String,
 ) -> Result(Option(#(String, String)), CatalogRefusal) {
   let command = give_key.Command(tool.server, server: tool.about, person:)
-  case give_key.handle(keys, command) {
-    Ok(key) -> Ok(key)
-    Error(server_key.NotConnected(server:)) -> Error(NotConnected(server:))
-    Error(server_key.Store(error)) -> Error(catalog_error(error))
-    Error(server_key.SecretStoreAway(_)) -> Error(SecretStoreUnavailable)
+  give_key.handle(keys, command) |> result.map_error(key_refusal)
+}
+
+/// The header of one call, and what to run if the server refuses it.
+pub type CallKey =
+  give_key.CallKey
+
+/// `key_for_gateway`, watched: a refused key that can be renewed gets old.
+pub fn key_for_call(
+  keys: Keys,
+  tool: Tool,
+  person person: String,
+) -> Result(CallKey, CatalogRefusal) {
+  let command = give_key.Command(tool.server, server: tool.about, person:)
+  give_key.for_call(keys, command) |> result.map_error(key_refusal)
+}
+
+fn key_refusal(refusal: server_key.Refusal) -> CatalogRefusal {
+  case refusal {
+    server_key.NotConnected(server:) -> NotConnected(server:)
+    server_key.Store(error) -> catalog_error(error)
+    server_key.SecretStoreAway(_) -> SecretStoreUnavailable
   }
 }
 

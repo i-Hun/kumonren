@@ -116,7 +116,7 @@ fn server_of_rights(hub: Hub) -> Hub {
   Hub(..hub, context: Context(..hub.context, mcp:))
 }
 
-fn connect(hub: Hub, browser: Browser, account: String) -> Nil {
+pub fn connect(hub: Hub, browser: Browser, account: String) -> Nil {
   let request =
     api_session_support.ask(browser, Post, "/api/v1/connections/" <> hub.server)
     |> api_session_support.with_key(browser.form_key)

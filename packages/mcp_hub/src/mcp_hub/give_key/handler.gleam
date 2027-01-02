@@ -15,6 +15,14 @@ pub type Command {
   Command(name: String, server: Server, person: String)
 }
 
+/// The header of one call by the hub, and what to run if the server refuses it.
+pub type CallKey {
+  CallKey(
+    header: Option(#(String, String)),
+    refused: fn() -> Result(Nil, server_key.Refusal),
+  )
+}
+
 /// Pauses while another call renews the key of the same person: together about as
 /// long as a question to a provider lasts.
 const pauses = 25
@@ -43,12 +51,19 @@ fn current(
   keys: ports.Keys,
   command: Command,
 ) -> Result(Option(#(String, String)), server_key.Refusal) {
+  use _ <- result.try(renew(keys, command))
+  server_key.read(keys, command.name, command.server, command.person)
+}
+
+fn renew(
+  keys: ports.Keys,
+  command: Command,
+) -> Result(Nil, server_key.Refusal) {
   let Command(name:, server:, person:) = command
-  use _ <- result.try(case server.key {
+  case server.key {
     catalog.Shared -> Ok(Nil)
     catalog.Personal(_) -> renewal.fresh(keys, name, server.url, person, pauses)
-  })
-  server_key.read(keys, name, server, person)
+  }
 }
 
 /// A header that only the gateway reads.
@@ -56,8 +71,27 @@ pub fn handle(
   keys: ports.Keys,
   command: Command,
 ) -> Result(Option(#(String, String)), server_key.Refusal) {
-  let server = command.server
-  use key <- result.map(current(keys, command))
+  current(keys, command)
+  |> result.map(for_gateway(command.server, _))
+}
+
+/// The same for a call that the hub is about to make. The key to watch is read
+/// before the header, so it is never newer than the one that is sent.
+pub fn for_call(
+  keys: ports.Keys,
+  command: Command,
+) -> Result(CallKey, server_key.Refusal) {
+  let Command(name:, server:, person:) = command
+  use _ <- result.try(renew(keys, command))
+  let refused = renewal.watch(keys, name, server, person)
+  use key <- result.map(server_key.read(keys, name, server, person))
+  CallKey(header: for_gateway(server, key), refused:)
+}
+
+fn for_gateway(
+  server: Server,
+  key: Option(#(String, String)),
+) -> Option(#(String, String)) {
   case server.protocol {
     catalog.Stateless -> None
     catalog.WithSession -> {

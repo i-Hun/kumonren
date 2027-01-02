@@ -245,3 +245,14 @@ pub fn read_reference(
   string.split_once(reference, "/")
   |> result.replace_error(NotAReference(reference))
 }
+
+pub fn only_teams(teams: List(String)) -> Audience {
+  Teams(teams)
+}
+
+pub fn teams_of(audience: Audience) -> List(String) {
+  case audience {
+    Everybody -> []
+    Teams(teams) -> teams
+  }
+}

@@ -19,6 +19,7 @@ type Happened {
   Renewed(sign_in.Grant, Option(Int))
   Dropped
   Paused
+  Expired(BitArray)
 }
 
 fn sealed(grant: sign_in.Grant) -> Sealed {
@@ -241,4 +242,104 @@ pub fn an_older_server_gets_the_new_key_test() -> Nil {
     mcp_hub.describe_tool(store, catalog_support.everything, "mail/send")
   assert mcp_hub.key_for_gateway(keys, tool, person: "ada")
     == Ok(Some(#("x-kumonren-key", "080de6913e258669 Bearer at-2")))
+}
+
+/// The key of `ada` for the older server, which goes out with the call itself.
+fn mail_key(access: String, refresh: Option(String)) -> Sealed {
+  let assert Ok(sealed) =
+    catalog_support.grant(access, refresh)
+    |> sign_in.grant_to_text
+    |> vault.seal(
+      catalog_support.vault(),
+      "mail",
+      vault.Person("ada"),
+      vault.personal_header,
+      "http://mail:8080/mcp",
+      _,
+    )
+  sealed
+}
+
+fn mail_tool(server: String) -> mcp_hub.Tool {
+  let store = catalog_support.store_of([#("mail", server)])
+  let assert Ok(tool) =
+    mcp_hub.describe_tool(store, catalog_support.everything, "mail/send")
+  tool
+}
+
+/// Keys whose store gives these, one for each read, and then the last one again.
+fn keys_in_turn(
+  log: Subject(Happened),
+  first: List(Sealed),
+  last: Sealed,
+) -> mcp_hub.Keys {
+  let stock = process.new_subject()
+  list.each(first, process.send(stock, _))
+  ports.Keys(
+    ..catalog_support.keys("http://mail:8080/mcp"),
+    find: fn(_, _) {
+      case process.receive(stock, 0) {
+        Ok(key) -> Ok(Some(key))
+        Error(Nil) -> Ok(Some(last))
+      }
+    },
+    age: fn(_) { Ok(ports.Fresh) },
+    expire: fn(key: Sealed) {
+      process.send(log, Expired(key.bytes))
+      Ok(Nil)
+    },
+  )
+}
+
+/// A late refusal must not make old a key that was never sent.
+pub fn only_a_key_no_newer_than_the_sent_one_is_made_old_test() -> Nil {
+  let log = process.new_subject()
+  let tool = mail_tool(catalog_support.personal(catalog_support.mail))
+  let first = mail_key("at-1", Some("rt-1"))
+  let second = mail_key("at-2", Some("rt-1"))
+  let header = fn(access) {
+    Some(#("x-kumonren-key", "080de6913e258669 Bearer " <> access))
+  }
+  // Replaced before the header is read: the reads to renew and to watch see the
+  // first key, and the call goes out with the second one.
+  let keys = keys_in_turn(log, [first, first], second)
+  let assert Ok(call) = mcp_hub.key_for_call(keys, tool, person: "ada")
+  assert call.header == header("at-2")
+  assert call.refused() == Ok(Nil)
+  assert all(log) == [Expired(first.bytes)]
+  // Replaced after both reads.
+  let keys = keys_in_turn(log, [first, first, first], second)
+  let assert Ok(call) = mcp_hub.key_for_call(keys, tool, person: "ada")
+  assert call.header == header("at-1")
+  assert call.refused() == Ok(Nil)
+  assert all(log) == [Expired(first.bytes)]
+}
+
+pub fn a_refusal_leaves_a_key_that_nothing_renews_test() -> Nil {
+  let log = process.new_subject()
+  let tool = mail_tool(catalog_support.personal(catalog_support.mail))
+  let last = mail_key("at-1", None)
+  let keys = keys_in_turn(log, [], last)
+  let assert Ok(call) = mcp_hub.key_for_call(keys, tool, person: "ada")
+  assert call.refused() == Ok(Nil)
+  assert all(log) == []
+}
+
+pub fn a_refusal_leaves_a_shared_key_test() -> Nil {
+  let log = process.new_subject()
+  let assert Ok(shared) =
+    vault.seal(
+      catalog_support.vault(),
+      "mail",
+      vault.Everybody,
+      "x-key",
+      "http://mail:8080/mcp",
+      "shared",
+    )
+  let keys = keys_in_turn(log, [], shared)
+  let tool = mail_tool(catalog_support.mail)
+  let assert Ok(call) = mcp_hub.key_for_call(keys, tool, person: "ada")
+  assert call.header != None
+  assert call.refused() == Ok(Nil)
+  assert all(log) == []
 }
