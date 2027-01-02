@@ -226,7 +226,7 @@ pub fn a_tool_turn_in_the_format_of_anthropic_test() -> Nil {
   assert second
     == "{\"model\":\"synthetic-model\",\"max_tokens\":"
     <> int.to_string(models.max_output_tokens(context.route))
-    <> ",\"stream\":true,\"tools\":[{\"name\":\"atlas_read\",\"input_schema\":{},\"description\":\"Read\"}],"
+    <> ",\"stream\":true,\"tools\":[{\"name\":\"atlas_read\",\"input_schema\":{\"type\":\"object\"},\"description\":\"Read\"}],"
     <> "\"system\":[{\"type\":\"text\",\"text\":\"Rules\","
     <> marked
     <> "}],\"messages\":["
