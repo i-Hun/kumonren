@@ -14,6 +14,7 @@ import gleam/string
 import pog
 import sessions
 import sessions/domain
+import sessions/lock_holder/sql as locks
 import storage
 
 /// A real connection handle with no pool, for validation before any I/O.
@@ -136,6 +137,21 @@ pub fn claimed_briefly(
 
 pub fn wait_for_the_end_of_a_short_lease() -> Nil {
   process.sleep(1100)
+}
+
+/// Waits, for a bounded number of attempts, until PostgreSQL sees one query
+/// blocked by this transaction.
+pub fn await_waiter(transaction: pog.Connection, attempts: Int) -> Nil {
+  let assert Ok(waiters) = locks.waiting_on_us(transaction)
+  case waiters.rows {
+    [] if attempts > 0 -> {
+      process.sleep(10)
+      await_waiter(transaction, attempts - 1)
+    }
+    _ -> {
+      assert waiters.count == 1
+    }
+  }
 }
 
 /// Ends every turn whose engine must stop and is silent.

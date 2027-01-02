@@ -133,6 +133,7 @@ step 'install 1.0.0'
 inside env KUMONREN_RELEASES=file:///releases KUMONREN_REGISTRY=localhost:5000 \
   KUMONREN_SETUP_PROVIDER=compatible KUMONREN_SETUP_MODEL=stand-in \
   KUMONREN_SETUP_URL=http://host.docker.internal:8089/v1 KUMONREN_SETUP_KEY=stand-in-key \
+  KUMONREN_SETUP_INPUT_PRICE=1 KUMONREN_SETUP_OUTPUT_PRICE=1 \
   sh /releases/install.sh
 running 1.0.0
 # `install` goes on when setup fails; this does not.

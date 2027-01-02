@@ -26,6 +26,10 @@ pub type Answer {
 
 fn answer() -> Decoder(Answer) {
   use state <- decode.field("state", decode.string)
+  answer_in_state(state)
+}
+
+fn answer_in_state(state: String) -> Decoder(Answer) {
   case state {
     "waiting" -> decode.success(Waiting)
     "ready" -> {
@@ -91,7 +95,43 @@ pub fn request(
   call: ToolCall,
   whole whole: Bool,
 ) -> Answer {
-  request_with(send, turn, call, whole, answer(), fn(reply) { reply })
+  request_with(send, turn, call, whole, answer(), fn(reply) { reply }, Failed)
+}
+
+/// Only the model's individual MCP call can carry a transient explanation.
+pub fn model_request(
+  send: Send,
+  turn: Turn,
+  call: ToolCall,
+) -> #(Answer, option.Option(String)) {
+  let decoder = case call.name {
+    "call_tool" -> {
+      use state <- decode.field("state", decode.string)
+      use reply <- decode.then(answer_in_state(state))
+      case reply {
+        Done(_) if state == "done" -> {
+          use diagnostic <- decode.optional_field(
+            "diagnostic",
+            None,
+            decode.map(decode.string, Some),
+          )
+          decode.success(#(reply, diagnostic))
+        }
+        Waiting | Ready(_) | Done(_) | Showed(..) | Failed(_) ->
+          decode.success(#(reply, None))
+      }
+    }
+    _ -> baseline(answer())
+  }
+  request_with(send, turn, call, False, decoder, fn(reply) { reply }, fn(text) {
+    #(Failed(text), None)
+  })
+}
+
+fn baseline(
+  decoder: Decoder(Answer),
+) -> Decoder(#(Answer, option.Option(String))) {
+  decode.map(decoder, fn(answer) { #(answer, None) })
 }
 
 /// A call of a program, repeated like one of the model: the hub keeps a record
@@ -106,7 +146,8 @@ pub fn script_request(send: Send, turn: Turn, call: ToolCall) -> Answer {
   }
   // An internal error may come after the call was made, and so may a reply that
   // cannot be read: the program must not take either for a refusal.
-  let answer = request_with(send, turn, call, True, script_answer(), judged)
+  let answer =
+    request_with(send, turn, call, True, script_answer(), judged, Failed)
   case answer == Failed("error: invalid_reply") {
     True -> Failed(unknown_text)
     False -> answer
@@ -118,9 +159,10 @@ fn request_with(
   turn: Turn,
   call: ToolCall,
   whole: Bool,
-  decoder: Decoder(Answer),
+  decoder: Decoder(a),
   judged: fn(Reply) -> Reply,
-) -> Answer {
+  failed: fn(String) -> a,
+) -> a {
   let body = [
     #("call_id", json.string(call.id)),
     #("tool", json.string(call.name)),
@@ -147,8 +189,8 @@ fn request_with(
     Ok(answer) -> answer
     Error(error) ->
       case agent_loop.denied_code(error) {
-        Some(code) -> Failed("error: " <> code)
-        None -> Failed(unknown_text)
+        Some(code) -> failed("error: " <> code)
+        None -> failed(unknown_text)
       }
   }
 }

@@ -329,7 +329,7 @@ fn planned(
           retry.round,
         )
       {
-        Ok(lined) -> working_copy.response(lined, retry.round)
+        Ok(lined) -> working_copy.response(lined, retry.round, prepared)
         Error(failure) -> refuse(context_plan.refusal(failure))
       }
     }

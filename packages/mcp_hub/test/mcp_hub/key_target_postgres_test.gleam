@@ -173,31 +173,6 @@ pub fn reusing_a_name_in_a_different_scope_refuses_the_original_key_save_test() 
   assert save(catalog, keys, "company", name, "x-key") == Ok(old_endpoint)
 }
 
-fn pid(tx: pog.Connection) -> Int {
-  let assert Ok(pog.Returned(rows: [row], ..)) = sql.current_backend(tx)
-  row.pid
-}
-
-fn await_lock(
-  tx: pog.Connection,
-  blocker: Int,
-  waiter: Int,
-  completion: process.Subject(value),
-  attempts: Int,
-) -> Option(value) {
-  let assert True = attempts > 0
-  let assert Ok(pog.Returned(rows: [row], ..)) =
-    sql.blocked_by(tx, blocker, waiter)
-  case row.blocked {
-    True -> None
-    False ->
-      case process.receive(completion, within: 10) {
-        Ok(reply) -> Some(reply)
-        Error(Nil) -> await_lock(tx, blocker, waiter, completion, attempts - 1)
-      }
-  }
-}
-
 pub fn a_key_save_already_writing_prevents_staging_a_new_endpoint_test() -> Nil {
   use _, database <- support.with_store
   let #(name, stamp) = active_server(database)
@@ -215,25 +190,26 @@ pub fn a_key_save_already_writing_prevents_staging_a_new_endpoint_test() -> Nil 
         use key_tx <- storage.transaction(database, on_failure: fn(_) {
           mcp_hub.CatalogUnavailable
         })
-        process.send(save_pid, pid(key_tx))
+        process.send(save_pid, support.backend_pid(key_tx))
         save(mcp_hub.catalog(key_tx), keys(key_tx), scope, name, "x-key")
       }
       process.send(saved, result)
     })
     let assert Ok(saving) = process.receive(save_pid, within: 1000)
-    let assert None = await_lock(tx, pid(tx), saving, saved, 100)
+    let assert None =
+      support.await_lock(tx, support.backend_pid(tx), saving, saved, 100)
     process.spawn(fn() {
       let result = {
         use stage_tx <- storage.transaction(database, on_failure: fn(_) {
           distribution.Unavailable
         })
-        process.send(stage_pid, pid(stage_tx))
+        process.send(stage_pid, support.backend_pid(stage_tx))
         stage(stage_tx, name, new_endpoint, Some(stamp))
       }
       process.send(staged, result)
     })
     let assert Ok(staging) = process.receive(stage_pid, within: 1000)
-    Ok(await_lock(tx, saving, staging, staged, 100))
+    Ok(support.await_lock(tx, saving, staging, staged, 100))
   }
   assert process.receive(saved, within: 1000) == Ok(Ok(old_endpoint))
   let stage_result = case early_stage {

@@ -20,7 +20,7 @@ pub fn finish_reason(finish: turn.Finish) -> String {
 /// the content.
 pub fn report_outcome(report: tools.ToolReport) -> String {
   case report {
-    tools.Returned(..) | tools.Showed(..) -> "returned"
+    tools.Returned(..) | tools.Diagnosed(..) | tools.Showed(..) -> "returned"
     tools.Errored(..) -> "errored"
     tools.Aborted(_) -> "aborted"
     tools.NeedsHuman(_) -> "held"
