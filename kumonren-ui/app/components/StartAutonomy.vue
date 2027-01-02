@@ -8,7 +8,7 @@ import { t } from '~/utils/i18n'
  * team the level alone.
  */
 const { level, team } = defineProps<{
-  level: 'full' | 'reversible' | 'read'
+  level: 'full' | 'critical' | 'reversible' | 'read'
   team: string | null
 }>()
 
@@ -34,6 +34,7 @@ const ofTeam = computed(
   () =>
     ({
       full: t('chat.autonomyFull'),
+      critical: t('chat.autonomyCritical'),
       reversible: t('chat.autonomyReversible'),
       read: t('chat.autonomyRead'),
     })[level],

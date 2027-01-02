@@ -194,6 +194,23 @@ pub fn the_company_limit_refuses_and_shows_why_test() -> Nil {
   )
 }
 
+/// A company that forbids Yolo still asks about what is critical, whatever a
+/// person chooses.
+pub fn a_company_can_keep_critical_actions_asked_test() -> Nil {
+  use context, ada <- with_hub
+  let context = Context(..context, autonomy: autonomy.Critical)
+  assert set_mode(context, ada, "yolo") == #(204, "")
+  assert set_aspect(context, ada, "final", "agent")
+    == #(409, "{\"error\":\"locked\"}")
+  assert set_aspect(context, ada, "machine", "agent")
+    == #(409, "{\"error\":\"locked\"}")
+  assert set_aspect(context, ada, "send", "agent") == #(204, "")
+  assert string.contains(
+    read(context, ada, "autonomy"),
+    "\"id\":\"final\",\"group\":\"outside\",\"value\":\"ask\",\"changed\":false,\"locked\":\"Set by your company\"",
+  )
+}
+
 pub fn a_saved_aspect_can_be_reset_when_the_company_locks_it_test() -> Nil {
   use context, ada <- with_hub
   assert set_aspect(context, ada, "final", "ask") == #(204, "")

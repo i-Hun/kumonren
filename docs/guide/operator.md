@@ -93,13 +93,13 @@ hub server list
 
 ### Autonomy
 
-[Personal settings](person.md#approvals) default to **Full**. Other agents ask only under a [team or card limit](agent-limits.md).
+[Personal settings](person.md#approvals) default to **Full**. Others ask only under a [team or card limit](agent-limits.md).
 
-Set the company limit with `KUMONREN_AUTONOMY` (`hub.autonomy` in Helm): `reversible` requires approval for irreversible actions, messages sent on someone's behalf, and commands on their computer; `read` also covers reversible changes. Named approvers still apply. Consider tighter ones for agents reading strangers' messages.
+Limit with `KUMONREN_AUTONOMY` (`hub.autonomy` in Helm): `critical` forbids deleting or signing in without approval, even in **Yolo**; `reversible` requires approval for irreversible actions, messages for someone and their computer's commands; `read` adds reversible changes. Named approvers still apply. Tighten for agents reading strangers' messages.
 
 ## Chat, memory and programs
 
-- Configure bots, one per kind, in [Helm](../../deploy/helm/kumonren/values.yaml) or [Compose](../../deploy/compose/compose.yaml): Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp. Approval buttons need Slack interactivity; Mattermost must reach the hub.
+- Configure one bot per kind in [Helm](../../deploy/helm/kumonren/values.yaml) or [Compose](../../deploy/compose/compose.yaml): Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp. Buttons need Slack interactivity; Mattermost must reach the hub.
 - Set shared chats, files (Slack `files:read`) and card approval in `/app/mattermost`. Telegram: disable BotFather privacy (`/setprivacy`) and re-add the bot to groups.
 - Mattermost calls: [live voice](mattermost-calls.md).
 - [Memory search](memory.md): opt in to semantic recall, switch engines or erase old banks.
