@@ -263,7 +263,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Check a model with one answer and store it. An omitted key stays only for an unchanged URL. */
+        /** Check a model with one answer and store it. An omitted key stays only for an unchanged URL. A new model needs input_price and output_price. */
         put: {
             parameters: {
                 query?: never;

@@ -54,7 +54,7 @@
     },
     "/api/v1/setup/model": {
       "put": {
-        "summary": "Check a model with one answer and store it. An omitted key stays only for an unchanged URL.",
+        "summary": "Check a model with one answer and store it. An omitted key stays only for an unchanged URL. A new model needs input_price and output_price.",
         "requestBody": {"required": true, "x-max-body-bytes": 200000, "content": {"application/json": {"schema": {"type": "object", "required": ["url", "model"], "properties": {"url": {"type": "string"}, "model": {"type": "string"}, "key": {"type": "string"}, "profile": {"type": "string", "enum": ["guided", "free"]}, "context_tokens": {"type": "integer"}, "max_output_tokens": {"type": "integer"}, "timeout_seconds": {"type": "integer"}, "input_price": {"type": "integer"}, "output_price": {"type": "integer"}, "budget_micro": {"type": "integer"}, "turn_limit_micro": {"type": "integer"}}, "additionalProperties": false}}}},
         "responses": {
           "202": {"description": "Stored; the hub restarts to apply it. Read the setup until live is true at this revision or later.", "content": {"application/json": {"schema": {"type": "object", "required": ["revision"], "properties": {"revision": {"type": "integer"}}, "additionalProperties": false}}}},
