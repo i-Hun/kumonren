@@ -35,11 +35,13 @@ from (
     and ($1::bool or t.sandbox_name = ''
       or (t.sandbox_name is null and t.claim_key is null))
     and ($3::bool or t.automated_for is null)
-    -- The list is read once, not for each turn.
+    -- With <> ALL (ARRAY(...)), PostgreSQL 18 estimated one row for 10,001
+    -- turns of one person and sorted the whole queue. NOT IN keeps the ordered
+    -- index scan possible; automated_at_work excludes null and empty names.
     and (t.automated_for is null or t.claim_key is not null
-      or t.automated_for <> all (array(
+      or t.automated_for not in (
         select person from sessions.automated_at_work where turns > $2::int
-      )))
+      ))
   order by t.claim_order, t.created_at, t.turn_id
   -- Every turn. A limit, even this one, lets the planner prefer a start without
   -- a sort, so the walk follows turn_running and reads no more than it needs.

@@ -33,10 +33,12 @@ with turns as (
         and (chosen.name <> sessions.turn_sandbox(t.turn_id)
           or s.sandbox_name = ':turn'
           or sessions.turns_beside(s.sandbox_name, t.turn_id) < $2::int)
+        -- Match the claim query: PostgreSQL 18 underestimates a single
+        -- person's backlog with an array. automated_at_work has no null names.
         and (t.automated_for is null or t.claim_key is not null
-          or t.automated_for <> all (array(
+          or t.automated_for not in (
             select person from sessions.automated_at_work where turns > $2::int
-          )))
+          ))
         then 'queued'
       else 'blocked'
     end as phase,

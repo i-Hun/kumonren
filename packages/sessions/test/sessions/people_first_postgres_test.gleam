@@ -222,6 +222,39 @@ pub fn a_part_stands_where_its_lead_stood_test() -> Nil {
   assert claim(queue.turns) == card
 }
 
+/// Two engines compete for the one place the lead gave up. Either part can
+/// win, but the lead must be able to come back while that part is still busy.
+pub fn a_lead_can_resume_while_its_parts_compete_for_one_place_test() -> Nil {
+  use queue <- empty(1)
+  let lead = automated(queue, "ada")
+  assert claim(queue.turns) == lead
+  let parts = [part_of(queue, lead), part_of(queue, lead)]
+  waits(queue, lead)
+
+  let winner = race_for_one(queue)
+  assert list.contains(parts, winner)
+  let assert [other] = list.filter(parts, fn(part) { part != winner })
+  assert claim(queue.turns) == "nothing"
+
+  let card = automated(queue, "ada")
+  wakes(queue, lead)
+  assert blocked(queue, 1) == 2
+  assert race_for_one(queue) == lead
+  finish(queue, winner, 1)
+  assert claim(queue.turns) == "nothing"
+  finish(queue, lead, 2)
+  assert claim(queue.turns) == other
+  finish(queue, other, 1)
+  assert claim(queue.turns) == card
+}
+
+fn race_for_one(queue: Queue) -> String {
+  let engines = list.repeat(fn() { claim(queue.turns) }, 2)
+  let results = support.at_once(engines)
+  let assert [winner] = list.filter(results, fn(turn) { turn != "nothing" })
+  winner
+}
+
 /// The cards of a person do not hold up what they ask, and neither its parts.
 pub fn the_parts_of_a_question_do_not_wait_for_cards_test() -> Nil {
   use queue <- empty(1)
