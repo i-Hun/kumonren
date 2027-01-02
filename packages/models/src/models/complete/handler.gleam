@@ -185,14 +185,6 @@ fn replay(
     return: Error(RequestIdReused),
   )
   use <- bool.guard(series.overflow_bytes(saved) != None, Error(ContextRefused))
-  let answer =
-    domain.Answer(
-      model: saved.model,
-      output: saved.output,
-      input_tokens: saved.input_tokens,
-      output_tokens: saved.output_tokens,
-      cache: saved.cache,
-    )
   use maximum_micro <- result.try(case recovered {
     True ->
       turn_recovery.maximum(
@@ -203,7 +195,8 @@ fn replay(
       |> result.map_error(meter_refusal)
     False -> Ok(job.maximum_micro)
   })
-  Ok(finish(Job(..job, maximum_micro:), request_id, answer, None, retries))
+  let job = Job(..job, maximum_micro:)
+  Ok(finish(job, request_id, series.answer_of(saved), None, retries))
 }
 
 fn attempt(
@@ -236,6 +229,16 @@ fn attempt(
       && retry.only_refusals(job.policy),
     Error(AlreadyRequested),
   )
+  use <- bool.lazy_guard(when: permission == series.ReplayOnly, return: fn() {
+    use found <- result.try(
+      series.later_answer(answers, command.request_id, number)
+      |> result.map_error(answers_refusal),
+    )
+    case found {
+      Some(#(id, saved)) -> replay(job, id, saved, retries)
+      None -> Error(AlreadyRequested)
+    }
+  })
   let pass_on = fn(reason, refusal) {
     use <- bool.guard(when: !job.go_on(), return: Error(refusal))
     let number = number + 1
@@ -277,12 +280,8 @@ fn attempt(
     ))
   {
     Ok(answer) -> {
-      let save_failure = case
+      let save_failure =
         series.save(answers, request_id, answer, digest, command.input, route)
-      {
-        Ok(Nil) -> None
-        Error(error) -> Some(error)
-      }
       Ok(finish(job, request_id, answer, save_failure, retries))
     }
     Error(ports.Interrupted(domain.ContextOverflow)) -> {

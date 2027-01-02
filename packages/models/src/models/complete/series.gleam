@@ -82,10 +82,18 @@ pub fn prepare(
       turn_request_limit: command.turn_request_limit,
     )
   case meter.reserve(request) {
-    Ok(Nil) -> permit(meter, policy, id, in_time)
+    Ok(Nil) -> {
+      // A young send of a projected input may have a saved later attempt.
+      let permitted = permit(meter, policy, id, in_time)
+      let sent = permitted == Error(ports.AlreadyRequested)
+      case sent && turn_recovery.projected(command.recovery) {
+        True -> Ok(ReplayOnly)
+        False -> permitted
+      }
+    }
     Error(ports.RequestIdReused as refusal)
     | Error(ports.BudgetExhausted as refusal) ->
-      turn_recovery.release(
+      turn_recovery.recover(
         command.recovery,
         route,
         meter,
@@ -94,7 +102,12 @@ pub fn prepare(
         go_on,
         refusal,
       )
-      |> result.replace(Released)
+      |> result.map(fn(recovered) {
+        case recovered {
+          turn_recovery.Released -> Released
+          turn_recovery.ReplayOnly -> ReplayOnly
+        }
+      })
     Error(ports.AdmissionDenied(_) as refusal)
     | Error(ports.PersonLimitReached as refusal)
     | Error(ports.TeamLimitReached as refusal)
@@ -144,20 +157,25 @@ pub fn save(
   digest: String,
   input: String,
   route: domain.Route,
-) -> Result(Nil, ports.AnswerError) {
-  answers.save(
-    request_id,
-    ports.SavedAnswer(
-      input_digest: digest,
-      model: answer.model,
-      output: answer.output,
-      input_tokens: answer.input_tokens,
-      output_tokens: answer.output_tokens,
-      cache: answer.cache,
-      input_bytes: bit_array.byte_size(bit_array.from_string(input)),
-      route: domain.name(route),
-    ),
-  )
+) -> Option(ports.AnswerError) {
+  let saved =
+    answers.save(
+      request_id,
+      ports.SavedAnswer(
+        input_digest: digest,
+        model: answer.model,
+        output: answer.output,
+        input_tokens: answer.input_tokens,
+        output_tokens: answer.output_tokens,
+        cache: answer.cache,
+        input_bytes: bit_array.byte_size(bit_array.from_string(input)),
+        route: domain.name(route),
+      ),
+    )
+  case saved {
+    Ok(Nil) -> None
+    Error(error) -> Some(error)
+  }
 }
 
 /// The answer to replay, with its send id. A caller that does not follow
@@ -171,6 +189,24 @@ pub fn saved_answer(
     True -> list.map(numbers, attempt_id(request_id, _))
     False -> [request_id]
   }
+  first_saved(answers, ids)
+}
+
+/// The first saved answer of an attempt after `number`, with its send id.
+pub fn later_answer(
+  answers: ports.Answers,
+  request_id: String,
+  number: Int,
+) -> Result(Option(#(String, ports.SavedAnswer)), ports.AnswerError) {
+  list.filter(numbers, fn(later) { later > number })
+  |> list.map(attempt_id(request_id, _))
+  |> first_saved(answers, _)
+}
+
+fn first_saved(
+  answers: ports.Answers,
+  ids: List(String),
+) -> Result(Option(#(String, ports.SavedAnswer)), ports.AnswerError) {
   list.try_fold(ids, None, fn(found, id) {
     case found {
       Some(_) -> Ok(found)
@@ -181,6 +217,16 @@ pub fn saved_answer(
   })
 }
 
+pub fn answer_of(saved: ports.SavedAnswer) -> domain.Answer {
+  domain.Answer(
+    model: saved.model,
+    output: saved.output,
+    input_tokens: saved.input_tokens,
+    output_tokens: saved.output_tokens,
+    cache: saved.cache,
+  )
+}
+
 /// What to do with a reserved request.
 pub type Permission {
   Send
@@ -189,6 +235,9 @@ pub type Permission {
   /// Its money returned, because it was not sent or the provider refused it.
   /// There is no answer under the id.
   Released
+  /// Held for a sent projected input. Nothing is sent: only a saved later
+  /// attempt may answer.
+  ReplayOnly
 }
 
 pub fn check_time(

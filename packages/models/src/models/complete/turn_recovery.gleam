@@ -1,6 +1,7 @@
 //// Recovery only: never marks a projected reservation sent from baseline.
 
 import gleam/bool
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import models/domain
@@ -8,6 +9,14 @@ import models/ports
 import models/turn_projection
 import pog
 import usage
+
+/// What a projected hold found by its baseline allows.
+pub type Recovered {
+  /// Returned unsent: the series goes on as after any returned money.
+  Released
+  /// Sent, its answer not saved here: only a saved later attempt may be replayed.
+  ReplayOnly
+}
 
 pub opaque type Recovery {
   Recovery(turn: turn_projection.TurnInput, database: pog.Connection)
@@ -20,6 +29,14 @@ pub fn new(
   case turn_projection.is_exact(turn) {
     True -> None
     False -> Some(Recovery(turn:, database:))
+  }
+}
+
+/// Whether the repeated input is the projected one of its first send.
+pub fn projected(recovery: Option(Recovery)) -> Bool {
+  case recovery {
+    Some(recovery) -> !turn_projection.baseline_only(recovery.turn)
+    None -> False
   }
 }
 
@@ -75,7 +92,7 @@ pub fn maximum(
 
 /// Recheck authority using the existing hold's identity. Release is atomic
 /// against mark_sent, so a competing send can never be followed by fresh work.
-pub fn release(
+pub fn recover(
   recovery: Option(Recovery),
   route: domain.Route,
   meter: ports.Meter,
@@ -83,7 +100,7 @@ pub fn release(
   spare_id: String,
   go_on: fn() -> Bool,
   otherwise: ports.MeterError,
-) -> Result(Nil, ports.MeterError) {
+) -> Result(Recovered, ports.MeterError) {
   use recovery <- result.try(option.to_result(recovery, otherwise))
   use <- bool.guard(
     !turn_projection.baseline_only(recovery.turn),
@@ -111,15 +128,7 @@ pub fn release(
     usage.series_reservations(recovery.database, [request.request_id, spare_id])
     |> result.replace_error(ports.MeterUnavailable),
   )
-  // A refused send is passed as on an exact replay: the meter tells it from an
-  // uncertain one, and neither may be sent again under this id.
-  use <- bool.lazy_guard(was_sent(states, request.request_id), fn() {
-    let permitted = meter.mark_sent(request.request_id, None)
-    case permitted == Error(ports.AlreadyReleased) {
-      True -> Ok(Nil)
-      False -> Error(ports.AlreadyRequested)
-    }
-  })
+  use <- bool.guard(was_sent(states, request.request_id), Ok(ReplayOnly))
   use <- bool.guard(
     !may_release(states, request.request_id) || !go_on(),
     Error(ports.AlreadyRequested),
@@ -137,7 +146,7 @@ pub fn release(
       request_id: request.request_id,
     )
   {
-    Ok(_) -> Ok(Nil)
+    Ok(_) -> Ok(Released)
     Error(usage.AlreadySent) | Error(usage.AlreadySettled) ->
       Error(ports.AlreadyRequested)
     Error(usage.TryAgain) -> Error(ports.MeterUnavailable)
@@ -158,10 +167,7 @@ pub fn release(
 }
 
 fn was_sent(states: List(usage.Sent), id: String) -> Bool {
-  case states {
-    [state] -> state.request_id == id && state.state == "sent"
-    _ -> False
-  }
+  list.any(states, fn(state) { state.request_id == id && state.state == "sent" })
 }
 
 fn may_release(states: List(usage.Sent), id: String) -> Bool {
