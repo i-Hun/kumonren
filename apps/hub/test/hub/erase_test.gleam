@@ -513,6 +513,18 @@ fn old_conversation(
   Nil
 }
 
+pub fn one_run_of_retention_takes_all_that_is_due_test() -> Nil {
+  use context, database, marker <- with_hub
+  let gone = marker <> "gone"
+  list.repeat(Nil, erase.pass_limit + 1)
+  |> list.each(fn(_) {
+    old_conversation(context, database, support.fresh("b"), gone)
+  })
+  let retention = retention_setting.Retention(Some(800), None)
+  run_retention(context, database, retention)
+  assert holding(database, gone) == []
+}
+
 fn run_retention(
   context: Context,
   database: pog.Connection,

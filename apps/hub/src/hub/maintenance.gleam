@@ -54,6 +54,10 @@ const keep_route_marks = 2_592_000
 /// How long a program can read what it was told.
 const keep_notices = 2_592_000
 
+/// How many passes of retention one run takes at most, so that it ends within its
+/// lease and the next period goes on.
+const retention_passes = 50
+
 /// Attempts.
 const usual = 3
 
@@ -142,7 +146,6 @@ pub fn tasks(retention: Retention) -> List(Task) {
       model_routes.forget_marks(database, keep_route_marks)
       |> result.map_error(MarksNotDropped)
     }),
-    // It takes a part of what is due, and the next period goes on.
     Task("maintenance_retention", hour, usual, fn(database, _) {
       // Telegram's limit applies even if the bot is no longer configured.
       let history = mattermost_rooms.prune(database)
@@ -163,7 +166,7 @@ fn expire(
   retention: Retention,
 ) -> Result(Int, erase.Failure) {
   let conversations = case retention.conversation_days {
-    Some(days) -> erase.quiet_conversations(database, days:)
+    Some(days) -> quiet_conversations(database, days, retention_passes)
     None -> Ok(0)
   }
   let curations = case retention.conversation_days {
@@ -179,6 +182,21 @@ fn expire(
   use curations <- result.try(curations)
   use memories <- result.map(memories)
   conversations + curations + memories
+}
+
+/// A full pass says that more may be due.
+fn quiet_conversations(
+  database: pog.Connection,
+  days: Int,
+  passes: Int,
+) -> Result(Int, erase.Failure) {
+  use deleted <- result.try(erase.quiet_conversations(database, days:))
+  case deleted >= erase.pass_limit && passes > 1 {
+    True ->
+      quiet_conversations(database, days, passes - 1)
+      |> result.map(int.add(deleted, _))
+    False -> Ok(deleted)
+  }
 }
 
 /// Returns the money of the requests that will not be sent.

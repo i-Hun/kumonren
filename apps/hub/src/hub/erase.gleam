@@ -45,7 +45,7 @@ import webhook_erasure
 import wiki_collection
 
 /// Limits for a single retention pass.
-const pass_limit = 200
+pub const pass_limit = 200
 
 const memory_limit = 1000
 
