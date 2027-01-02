@@ -100,7 +100,7 @@ echo "ok: the next step started $elapsed s after the engine was killed"
 # A model call of 25 s is longer than the default lease of 20 s. A lost claim
 # would let the second worker take the turn and report it.
 admin -X POST http://127.0.0.1:8080/__admin/mappings/reset
-# The provider timeout of the stand is shorter than the call.
+# The provider timeout of an older .env is shorter than the call.
 restore_hub() {
   docker compose up --detach --no-deps --wait hub
   finish

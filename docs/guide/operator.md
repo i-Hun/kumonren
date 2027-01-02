@@ -60,13 +60,13 @@ Replace Compose's stand-in with an OpenAI-compatible one:
 | `KUMONREN_MODEL_URL`, `KUMONREN_MODEL_KEY` | endpoint as the hub reaches it, key |
 | `KUMONREN_MODEL` | model name |
 | `KUMONREN_MODEL_PROFILE` | `free`: strong model; `guided`: weaker or local |
-| `KUMONREN_CONTEXT_TOKENS`, `KUMONREN_MAX_OUTPUT_TOKENS` | context, longest answer |
+| `KUMONREN_CONTEXT_TOKENS`, `KUMONREN_MAX_OUTPUT_TOKENS`, `KUMONREN_MODEL_TIMEOUT_SECONDS` | context, longest answer, its seconds |
 | `KUMONREN_INPUT_PRICE`, `KUMONREN_OUTPUT_PRICE` | microdollars per million tokens |
 | `KUMONREN_PRICE_VERSION` | price name; change it with the prices |
 | `KUMONREN_MODEL_IMAGE_TOKENS` | set if the model takes images |
 | `KUMONREN_REASONING_EFFORT` | thinking effort, such as `low`; optional |
 
-[Compose model gateways](../../deploy/compose/models.yaml) and Helm `modelGateway` support other formats and key pools. Entries sharing `model_name` rotate, skipping exhausted keys. [ChatGPT plans](chatgpt-plan.md), [web providers](model-providers.md) and [Helm model settings](../../deploy/helm/kumonren/values.yaml) cover multiple models, caching and timeouts.
+[Compose model gateways](../../deploy/compose/models.yaml) and Helm `modelGateway` support other formats and key pools. Entries sharing `model_name` rotate, skipping exhausted keys. [ChatGPT plans](chatgpt-plan.md), [web providers](model-providers.md) and [Helm model settings](../../deploy/helm/kumonren/values.yaml) cover multiple models and caching.
 Images, video: `KUMONREN_IMAGE_GENERATION_*`, `KUMONREN_VIDEO_GENERATION_*`, `KUMONREN_VIDEO_ANALYSIS_*`. Dictation, read-aloud and Calls: [voice providers](mattermost-calls.md#voice-providers).
 
 [Trace export to a Collector or Langfuse](trace-export.md).
@@ -89,7 +89,7 @@ hub server list
 - `PERSON_ID`: `local` without company sign-in, else an id from `hub people`. `SCOPE`: `company`, `team/NAME` or `personal/PERSON_ID`.
 - One key for everybody: `hub server key PERSON_ID SCOPE NAME HEADER /dev/stdin`, or Vault. Reading a server with a key: `hub server read URL HEADER FILE`.
 - Personal credentials: [Your accounts](person.md#your-accounts). The hub discovers sign-in from the server URL, if it can. Airflow: `mcp.airflow` in [values.yaml](../../deploy/helm/kumonren/values.yaml).
-- Private certificate authorities of MCP servers or their sign-in providers: set Compose `KUMONREN_MCP_AUTHORITIES` to the PEM path, or Helm `mcp.authorities` to a ConfigMap with PEM certificates under `ca.crt`. Restart the hub after changes.
+- Private CAs for MCP servers or their sign-in providers: Compose `KUMONREN_MCP_AUTHORITIES` (PEM path); Helm `mcp.authorities` (ConfigMap with PEM certificates under `ca.crt`). Restart the hub after changes.
 - [Web search](web-search.md): SearXNG or Exa.
 
 ### Autonomy
@@ -119,15 +119,15 @@ kubectl --namespace kumonren logs -l app.kubernetes.io/component=launcher --tail
 
 ## Limits and spend
 
-Amounts are microdollars (millionths of a dollar). Person and team limits can reset daily or monthly (UTC).
+Amounts in microdollars ($0.000001). Person/team limits can reset daily or monthly (UTC).
 
 | Setting | Limits |
 |---|---|
-| `KUMONREN_BUDGET_MICRO`, `KUMONREN_DAY_BUDGET_MICRO` | spending: all-time (never resets), daily (00:00 UTC reset) |
+| `KUMONREN_BUDGET_MICRO`, `KUMONREN_DAY_BUDGET_MICRO` | all-time spending (never resets; Setup can only lower it), daily spending (resets 00:00 UTC) |
 | `KUMONREN_TURN_LIMIT_MICRO` | turn cost |
 | `KUMONREN_TURN_REQUEST_LIMIT` | model requests per turn |
 
-Unset/empty `KUMONREN_DAY_BUDGET_MICRO`: no day limit, as in Helm and team setup. `up.sh` and `install.sh` set 1000 dollars a day, practically endless all-time, only without a `.env`; restore keeps the backup's. A day limit counts only requests made while set: added or restored mid-day, it counts later spend.
+Unset/empty `KUMONREN_DAY_BUDGET_MICRO`: no daily limit (Helm, team setup). Only requests made while set count. Without `.env`, `up.sh` and `install.sh` set $1,000/day and practically unlimited all-time spending. Restore keeps backed-up limits.
 
 **Spend** page, or:
 
@@ -147,9 +147,11 @@ Rehearse [backup and restore](../BACKUP.md) before launch. Save `.env` or `kumon
 
 ## Upgrade
 
-**Before 0110**, scale unfenced hub Deployments to zero and await termination before Helm's migration. After election, upgrade or restore a backup offline (losing later writes); never roll back to builds that bypass epoch checks.
+**Compose:** If `.env` still sets `KUMONREN_BUDGET_MICRO=20000000` and Setup saved a higher all-time budget, upgrading restores the $20 ceiling until you raise it in `.env` and recreate the hub.
 
-**Before 0118 or 0169**, stop every hub first: old ones bypass new limits and still change chat records. `helm rollback` undoes no migration: restore. A number link with no messages, or those of two chats, becomes `unknown`: link again.
+**Before 0110**, scale unfenced hub Deployments to zero; await termination before Helm migrates. After election, upgrade or restore offline from backup (losing later writes); never roll back to builds bypassing epoch checks.
+
+**Before 0118 or 0169**, stop all hubs: old ones bypass new limits and still change chat records. `helm rollback` cannot undo migrations: restore. Number links with no messages or messages from two chats become `unknown`: link again.
 
 1. [Back up](../BACKUP.md#make-one), then `git pull`.
 2. Compose ([team installs](team-upgrade.md)): `docker compose --project-directory deploy/compose stop hub` (HA: `stop hub hub-a hub-b`), check `ps` shows no hub, then `./deploy/compose/up.sh`.
@@ -163,7 +165,7 @@ Then check an old conversation, follow-up, settings.
 
 Logs: `docker compose --project-directory deploy/compose logs hub` (or `engine`, `launcher`), `kubectl --namespace kumonren logs deploy/kumonren-hub -c hub`.
 
-| What you see | What to do |
+| Symptom | Remedy |
 |---|---|
 | `hub did not start: NAME is not set`, `has an invalid value` or `is too low` | Correct it and apply. |
 | `nothing reads the setting NAME` | Correct the name. |
