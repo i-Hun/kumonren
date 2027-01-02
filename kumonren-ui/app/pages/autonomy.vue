@@ -111,8 +111,7 @@ function chooseMode(value: unknown) {
   const mode = levels.find((one) => one === value)
   const held = read.value
   if (!held || !mode || mode === held.mode) return
-  // Another mode removes what the person set by hand.
-  if (held.changes > 0 || held.tools.length > 0) switching.value = mode
+  if (held.hasModeResetOverrides) switching.value = mode
   else return switchTo(mode)
 }
 function confirmSwitch() {

@@ -87,6 +87,7 @@ fn read(
   case autonomy_store.settings(context.database, person: person.id) {
     Error(failure) -> failed(failure)
     Ok(settings) -> {
+      let resets_mode = person_autonomy.has_mode_reset_overrides(settings)
       let resolved = person_autonomy.resolve(level(context), settings, None)
       let tools =
         dict.to_list(resolved.tools)
@@ -98,6 +99,7 @@ fn read(
             "changes",
             json.int(list.count(resolved.aspects, fn(one) { one.changed })),
           ),
+          #("hasModeResetOverrides", json.bool(resets_mode)),
           #("aspects", json.array(resolved.aspects, setting_json)),
           #(
             "tools",

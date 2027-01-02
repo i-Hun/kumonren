@@ -147,6 +147,18 @@ pub type Settings {
   Settings(mode: Mode, changes: Dict(Aspect, Value), tools: Dict(String, Value))
 }
 
+/// Whether a mode change would discard a saved aspect or tool override,
+/// even if the installation requires asking now.
+pub fn has_mode_reset_overrides(settings: Settings) -> Bool {
+  has_agent_override(settings.changes) || has_agent_override(settings.tools)
+}
+
+fn has_agent_override(overrides: Dict(key, Value)) -> Bool {
+  dict.fold(overrides, False, fn(found, _, value) {
+    found || value == AgentDecides
+  })
+}
+
 /// `changed`: the person set an override. `locked`: the installation
 /// asks, whatever is set.
 pub type Setting {

@@ -119,7 +119,8 @@ fn value_of(word: String) -> Result(Value, UnknownWord) {
   }
 }
 
-/// Another mode takes the differences and the tool rules away.
+/// A different mode removes overrides that let the agent decide and keeps
+/// explicit requests to ask.
 pub fn choose_mode(
   transaction: pog.Connection,
   person person: String,

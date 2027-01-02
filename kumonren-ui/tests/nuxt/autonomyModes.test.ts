@@ -24,8 +24,19 @@ const inDialog = (text: string) =>
 
 describe('choosing another mode where something would be lost', () => {
   const lose = {
-    'a changed setting': settings('limited', { stuck: { value: 'agent', changed: true } }),
-    'a tool rule': settings('limited', {}, [{ tool: 'a/b', value: 'ask' }]),
+    'a changed setting': settings(
+      'limited',
+      { stuck: { value: 'agent', changed: true } },
+      [],
+      true,
+    ),
+    'a tool rule': settings('limited', {}, [{ tool: 'a/b', value: 'agent' }], true),
+    'a changed setting masked by company policy': settings(
+      'limited',
+      { final: { value: 'ask', changed: true, locked: 'Set by your company' } },
+      [],
+      true,
+    ),
   }
 
   it.each(Object.entries(lose))('asks before it removes %s', async (_, held) => {
@@ -39,13 +50,40 @@ describe('choosing another mode where something would be lost', () => {
     await flushPromises()
 
     expect(body.get('[role="dialog"]').text()).toContain(
-      'This removes your changed settings and tool rules.',
+      'This removes “Agent decides” settings and tool rules. “Ask me” settings and rules stay.',
     )
     expect(to('PUT', mode)).toHaveLength(0)
     await inDialog('Switch mode').trigger('click')
     await vi.waitFor(() => expect(to('PUT', mode)).toHaveLength(1))
     expect(to('PUT', mode)[0]?.body).toEqual({ mode: 'full' })
   })
+
+  const asks = { stuck: { value: 'ask', changed: true } }
+  const tools = [{ tool: 'a/b', value: 'ask' }]
+  const keep = {
+    'only Ask me rules': [settings('limited', asks, tools), settings('yolo', asks, tools)],
+    'no overrides': [settings('limited'), settings('yolo')],
+  }
+
+  it.each(Object.entries(keep))(
+    'switches to Yolo without confirmation with %s',
+    async (_, reads) => {
+      const { to } = start({
+        'GET /api/v1/autonomy': reads,
+        [`PUT ${mode}`]: [done],
+      })
+      const page = await opened()
+
+      await choice(page, 'Mode', 'yolo').trigger('click')
+      await flushPromises()
+
+      expect(body.find('[role="dialog"]').exists()).toBe(false)
+      await vi.waitFor(() =>
+        expect(choice(page, 'Mode', 'yolo').attributes('aria-checked')).toBe('true'),
+      )
+      expect(to('PUT', mode).map((asked) => asked.body)).toEqual([{ mode: 'yolo' }])
+    },
+  )
 
   it('keeps everything when the person cancels', async () => {
     const { to } = start({ 'GET /api/v1/autonomy': [lose['a tool rule']] })
@@ -60,13 +98,16 @@ describe('choosing another mode where something would be lost', () => {
     expect(choice(page, 'Mode', 'limited').attributes('aria-checked')).toBe('true')
   })
 
-  it('says in the words about single tools that another mode removes them', async () => {
+  it('describes single tool rules without saying that changing mode removes them all', async () => {
     start({ 'GET /api/v1/autonomy': [settings()] })
     const page = await opened()
 
     await unfold(page)
 
-    expect(page.text()).toContain('Choosing another mode removes these rules.')
+    expect(page.text()).toContain(
+      'A tool named here follows its own rule rather than the settings above, within what your company allows.',
+    )
+    expect(page.text()).not.toContain('Choosing another mode removes these rules.')
     expect(page.text()).not.toContain('whatever is set above')
   })
 })
