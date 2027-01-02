@@ -38,6 +38,8 @@
 #   KUMONREN_MAX_OUTPUT_TOKENS, KUMONREN_BUDGET_MICRO, KUMONREN_TURN_LIMIT_MICRO
 #     each of the two limits must pay for one model request, or the hub does not
 #     start
+#   KUMONREN_DAY_BUDGET_MICRO   optional: what all may spend in a day of UTC;
+#     without it only KUMONREN_BUDGET_MICRO, which never starts over, ends spending
 #   KUMONREN_CONTEXT_TOKENS   context of the model with its answer; a byte is a
 #     token, two bytes of tool definitions are one
 #   KUMONREN_TURN_REQUEST_LIMIT   model requests of one turn
@@ -66,6 +68,9 @@
 #
 #   KUMONREN_CLAIM_SECONDS   optional, 3 to 900, 20 without it: how long a turn stays
 #     with a silent engine
+#   KUMONREN_STALL_WARN_SECONDS, KUMONREN_STALL_GRACE_SECONDS,
+#     KUMONREN_STALL_RECOVERIES   optional: what happens to a turn without
+#     progress, see docs/guide/stalled-turns.md
 #   KUMONREN_UI_DIR   set by the image: the web interface under /app
 #   KUMONREN_SEND_URL   optional: the receiver of the tool `send`; without it no tool
 #   KUMONREN_SKILL_GIT_HOSTS optional: `host=gitlab,other=gitea`, hosts besides
