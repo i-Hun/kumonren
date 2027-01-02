@@ -6,7 +6,6 @@ import approval_rules
 import approvals
 import audit
 import gleam/bool
-import gleam/dict
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -22,6 +21,7 @@ import hub/keyed_policy
 import hub/keyed_prepared
 import hub/keyed_private
 import hub/record
+import hub/sandbox_record
 import hub/send_record
 import hub/team_approvers
 import identity
@@ -39,31 +39,6 @@ pub type Scope {
     sandbox: String,
     operation: String,
     call_id: String,
-  )
-}
-
-/// The entry of a request in the action log. It tells a read from a change and
-/// from a removal, and nothing of the address, the body or the key. A method that
-/// no grant can name is left out: it is a word of the script.
-pub fn entry(
-  person: String,
-  turn_id: String,
-  method: String,
-  outcome: audit.Outcome,
-) -> audit.Action {
-  let effect = case method {
-    "GET" | "HEAD" -> [#("effect", audit.Code("read"))]
-    "POST" | "PUT" | "PATCH" -> [#("effect", audit.Code("change"))]
-    "DELETE" -> [#("effect", audit.Code("removal"))]
-    _ -> []
-  }
-  audit.Action(
-    actor: audit.Engine,
-    on_behalf_of: Some(person),
-    name: "sandbox.keyed_get",
-    target: "turn/" <> turn_id,
-    outcome:,
-    facts: dict.from_list(effect),
   )
 }
 
@@ -173,7 +148,13 @@ pub fn resume(
           keyed_get.send_checked(context.keyed_get, checked)
         })
       let turn = scope.grant.turn_id
-      let entry = entry(scope.right.person, turn, method, _)
+      let entry = sandbox_record.keyed(
+        scope.right.person,
+        turn,
+        method,
+        Some(host),
+        _,
+      )
       let kept = case answer {
         Ok(answer) ->
           send_record.store_result(

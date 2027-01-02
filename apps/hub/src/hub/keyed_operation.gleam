@@ -16,6 +16,7 @@ import hub/keyed_review.{type Scope, Scope}
 import hub/record
 import hub/reply
 import hub/sandbox_allowance as allowance
+import hub/sandbox_record
 import hub/turn_access
 import hub/turn_sandbox
 import wisp.{type Response}
@@ -42,16 +43,38 @@ pub fn start(
         option.unwrap(call, ""),
       )
       let request = keyed_get.Request(key, host, method, path, body)
-      let note = fn(outcome) {
+      let note = fn(destination, outcome) {
         record.keep(
           context,
-          keyed_review.entry(
+          sandbox_record.keyed(
             scope.right.person,
             scope.grant.turn_id,
             method,
+            destination,
             outcome,
           ),
         )
+      }
+      let failed = fn(reason) {
+        case reason {
+          Denied | NeedsHuman -> note(None, audit.Denied)
+          Unavailable -> {
+            // The operation hold can fail before the grant was checked.
+            let checked =
+              keyed_get.check(
+                context.keyed_get,
+                request,
+                scope.right,
+                scope.hosts,
+              )
+            let destination = case checked {
+              Ok(_) -> Some(host)
+              Error(_) -> None
+            }
+            note(destination, audit.Unconfirmed)
+          }
+        }
+        problem(reason)
       }
       let outcome =
         keyed_get.dispatch(
@@ -77,17 +100,20 @@ pub fn start(
         )
       case outcome, call {
         Ok(answer), _ -> {
-          note(audit.Allowed)
+          note(Some(host), audit.Allowed)
           output(answer)
         }
         Error(NeedsHuman), Some(_) ->
           case keyed_review.prepare(context, scope, request) {
-            Ok(Nil) -> wisp.response(202)
-            Error(reason) -> failed(reason, note)
+            Ok(Nil) -> {
+              note(Some(host), audit.Done)
+              wisp.response(202)
+            }
+            Error(reason) -> failed(reason)
           }
-        Error(NeedsHuman), None -> failed(NeedsHuman, note)
-        Error(Denied), _ -> failed(Denied, note)
-        Error(Unavailable), _ -> failed(Unavailable, note)
+        Error(NeedsHuman), None -> failed(NeedsHuman)
+        Error(Denied), _ -> failed(Denied)
+        Error(Unavailable), _ -> failed(Unavailable)
       }
     }
     _, _, _, _, _ -> reply.problem("invalid_body", 422)
@@ -146,7 +172,13 @@ fn authorized(
         let method = get("method") |> result.unwrap("")
         record.keep(
           context,
-          keyed_review.entry(right.person, grant.turn_id, method, audit.Denied),
+          sandbox_record.keyed(
+            right.person,
+            grant.turn_id,
+            method,
+            None,
+            audit.Denied,
+          ),
         )
         problem(Denied)
       }
@@ -175,14 +207,6 @@ fn authorized(
     }
     _, _, _ -> reply.problem("invalid_body", 422)
   }
-}
-
-fn failed(reason: Failure, note: fn(audit.Outcome) -> Nil) -> Response {
-  note(case reason {
-    Denied | NeedsHuman -> audit.Denied
-    Unavailable -> audit.Unconfirmed
-  })
-  problem(reason)
 }
 
 fn problem(reason: Failure) -> Response {

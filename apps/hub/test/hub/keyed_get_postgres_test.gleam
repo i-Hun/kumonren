@@ -1,6 +1,7 @@
 import audit
 import egress
 import exception
+import gleam/dict
 import gleam/erlang/process
 import gleam/list
 import gleam/option.{None, Some}
@@ -126,6 +127,9 @@ pub fn only_status_reaches_the_journal_and_no_input_reaches_the_log_test() -> Ni
   }
   assert action_log_support.who(entries)
     == [entry(audit.Allowed), entry(audit.Denied), entry(audit.Denied)]
+  assert list.map(entries, fn(one) { dict.get(one.action.facts, "host") })
+    == [Ok(audit.Code(fixture.host)), Error(Nil), Error(Nil)]
+  assert action_log_support.named(actions, "sandbox.keyed_wait") == []
   let ask =
     history.ToolCall("a", "bash", "{\"command\":\"kumonren-get ./health\"}")
   let events =
@@ -148,6 +152,31 @@ pub fn only_status_reaches_the_journal_and_no_input_reaches_the_log_test() -> Ni
   list.each([secret, bad_host, turn.token, fixture.launcher], fn(value) {
     assert !string.contains(saved, value)
   })
+}
+
+pub fn an_unavailable_key_keeps_the_checked_host_test() -> Nil {
+  use hub, name, turn, _ <- fixture.personal
+  let client = Client(..hub.keyed_get, read: fn(_) { Ok("") })
+  let hub = Context(..hub, keyed_get: client)
+  let start = action_log_support.mark(hub.database)
+  let id = fixture.admit(hub, name, turn, "command")
+  let reply =
+    fixture.callback(
+      hub,
+      fixture.launcher,
+      turn,
+      id,
+      name,
+      fixture.host,
+      "/status",
+    )
+  assert fixture.finish(hub, id) == 204
+  assert reply.0 == 503
+  let assert [entry] =
+    action_log_support.after(hub.database, start)
+    |> action_log_support.named("sandbox.keyed_get")
+  assert entry.action.outcome == audit.Unconfirmed
+  assert dict.get(entry.action.facts, "host") == Ok(audit.Code(fixture.host))
 }
 
 pub fn rights_and_host_lists_are_checked_again_after_admission_test() -> Nil {

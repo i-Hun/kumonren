@@ -14,6 +14,7 @@ import hub/autonomy
 import hub/context.{type Context, Context}
 import hub/keyed_get.{type Outgoing, Client}
 import hub/keyed_get_support as fixture
+import hub/keyed_resume_test as resume
 import hub/support
 import person_autonomy
 
@@ -233,21 +234,78 @@ pub fn yolo_dispatches_granted_writes_without_a_prompt_and_keeps_the_audit_test(
 
 pub fn the_log_tells_a_read_from_a_change_and_from_a_removal_test() -> Nil {
   use keyed <- granted
-  let effects = fn(level, methods) {
+  let effects = fn(level, methods, status) {
     let start = action_log_support.mark(keyed.hub.database)
-    list.each(methods, ask(keyed, level, _))
+    list.each(methods, fn(method) {
+      assert ask(keyed, level, method) == status
+    })
     action_log_support.after(keyed.hub.database, start)
     |> action_log_support.named("sandbox.keyed_get")
-    |> list.map(fn(entry) { dict.to_list(entry.action.facts) })
+    |> list.map(fn(entry) { entry.action.facts })
   }
-  let effect = fn(word) { [#("effect", audit.Code(word))] }
   fixture.choose_mode(keyed.hub, keyed.turn, person_autonomy.Full)
-  let all = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]
-  let told =
-    ["read", "read", "change", "change", "change", "removal"]
-    |> list.map(effect)
-  assert effects(autonomy.Full, all) == told
-  // A refused one too, but not a word that is no method.
-  assert effects(autonomy.Read, writes) == list.drop(told, 2)
-  assert effects(autonomy.Full, ["secret-word"]) == [[]]
+  let effect = fn(word) { dict.from_list([#("effect", audit.Code(word))]) }
+  let allowed = fn(word) {
+    dict.insert(effect(word), "host", audit.Code(fixture.host))
+  }
+  let methods = ["GET", "HEAD", "POST", "PUT", "PATCH"]
+  assert effects(autonomy.Full, methods, 200)
+    == list.map(["read", "read", "change", "change", "change"], allowed)
+  // Without a call id an approval-required request is denied, not held.
+  assert effects(autonomy.Full, ["DELETE"], 403) == [effect("removal")]
+  assert effects(autonomy.Read, writes, 403)
+    == list.map(["change", "change", "change", "removal"], effect)
+  assert effects(autonomy.Full, ["secret-word"], 403) == [dict.new()]
+}
+
+pub fn a_refused_resumed_send_omits_the_prepared_host_test() -> Nil {
+  use hub, name, first, sent <- resume.granted(
+    autonomy.Reversible,
+    resume.filtered,
+  )
+  let turn = resume.confirm(hub, name, first, sent, "PATCH")
+  let start = action_log_support.mark(hub.database)
+  let private = Client(..hub.keyed_get, resolve: fn(_) { [[127, 0, 0, 1]] })
+  let hub = Context(..hub, keyed_get: private)
+  assert resume.send_prepared(hub, name, turn).0 == 403
+  assert process.receive(sent, 0) == Error(Nil)
+  let assert [entry] =
+    action_log_support.after(hub.database, start)
+    |> action_log_support.named("sandbox.keyed_get")
+  assert entry.action.outcome == audit.Denied
+  assert dict.to_list(entry.action.facts) == [#("effect", audit.Code("change"))]
+}
+
+pub fn each_other_write_can_resume_with_an_explicit_rule_test() -> Nil {
+  use method <- list.each(["POST", "PUT", "DELETE"])
+  use hub, name, first, sent <- resume.granted(autonomy.Full, resume.filtered)
+  fixture.choose_mode(hub, first, person_autonomy.Yolo)
+  let assert Ok(Nil) =
+    autonomy_store.set_tool(
+      hub.database,
+      "local",
+      "bash",
+      Some(person_autonomy.AskMe),
+    )
+  use <- exception.defer(fn() {
+    assert autonomy_store.set_tool(hub.database, "local", "bash", None)
+      == Ok(Nil)
+  })
+  let resumed = resume.confirm(hub, name, first, sent, method)
+  let start = action_log_support.mark(hub.database)
+  assert resume.send_prepared(hub, name, resumed) == #(200, "201\n{\"id\":7}")
+  resume.sent_once(sent, method)
+  let effect = case method {
+    "DELETE" -> "removal"
+    _ -> "change"
+  }
+  let actions = action_log_support.after(hub.database, start)
+  assert action_log_support.named(actions, "sandbox.keyed_wait") == []
+  let assert [entry] = action_log_support.named(actions, "sandbox.keyed_get")
+  assert entry.action.outcome == audit.Allowed
+  assert entry.action.facts
+    == dict.from_list([
+      #("effect", audit.Code(effect)),
+      #("host", audit.Code(fixture.host)),
+    ])
 }

@@ -1,4 +1,5 @@
 import audit
+import autonomy_store
 import gleam/bit_array
 import gleam/bytes_tree
 import gleam/erlang/process.{type Subject}
@@ -7,15 +8,19 @@ import gleam/http/request
 import gleam/http/response
 import gleam/int
 import gleam/json
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/autonomy
 import hub/browser_setup.{Browser}
 import hub/context.{type Context, Context}
-import hub/support
+import hub/delegation_support as turns
+import hub/send_support
+import hub/support.{type Turn}
 import mcp_hub
 import mist
 import models
+import person_autonomy
+import storage
 
 pub type World {
   World(
@@ -31,9 +36,15 @@ fn printed(script: String, origin: String, password: String) -> String {
     #("url", json.string(origin <> "/login")),
     #("origin", json.string(origin)),
   ]
-  case has("# screenshot"), has("# sign_in"), has("# describe") {
-    True, _, _ -> bit_array.base64_encode(<<255, 216, 255, 224, 0, 16>>, True)
-    _, True, _ ->
+  case
+    has("# screenshot"),
+    has("# sign_in"),
+    has("# describe"),
+    has("# click") || has("# type")
+  {
+    True, _, _, _ ->
+      bit_array.base64_encode(<<255, 216, 255, 224, 0, 16>>, True)
+    _, True, _, _ ->
       json.to_string(
         json.object([
           #("url", json.string("https://site.test/?p=" <> password)),
@@ -41,9 +52,23 @@ fn printed(script: String, origin: String, password: String) -> String {
           #("filled", json.array(["password"], json.string)),
         ]),
       )
-    _, _, True ->
+    _, _, True, _ ->
       json.to_string(json.object([#("label", json.string("Buy now")), ..there]))
-    _, _, _ ->
+    _, _, _, True -> {
+      let url = case origin, has("# click") {
+        "null", _ -> "about:blank"
+        "ftp://files.test", _ -> "ftp://files.test/private?token=secret"
+        _, True -> "https://checkout.test:8443/private-order?token=click-secret"
+        _, False -> "https://results.test:9443/private-search?token=type-secret"
+      }
+      json.to_string(
+        json.object([
+          #("url", json.string(url)),
+          #("title", json.string("Private result")),
+        ]),
+      )
+    }
+    _, _, _, False ->
       json.to_string(json.object([#("title", json.string("Sign in")), ..there]))
   }
 }
@@ -71,6 +96,8 @@ fn launcher(
       // A browser of this token has gone on to another site.
       let origin = case request.get_header(received, "authorization") {
         Ok("Bearer moved") -> "https://other.test"
+        Ok("Bearer blank") -> "null"
+        Ok("Bearer ftp") -> "ftp://files.test"
         _ -> "https://site.test"
       }
       #(
@@ -122,4 +149,56 @@ pub fn with_browser(password: String, run: fn(World) -> Nil) -> Nil {
   run(World(context, asked, recorded))
   process.unlink(server.pid)
   process.send_exit(server.pid)
+}
+
+/// A conversation with a turn that an engine holds, in this mode if any.
+pub fn chat(
+  context: Context,
+  mode: Option(person_autonomy.ConversationMode),
+) -> #(String, Turn) {
+  let session = support.fresh("chat")
+  let assert #(202, _) =
+    support.message(context, session, "Compare " <> session)
+  case mode {
+    None -> Nil
+    Some(mode) -> {
+      let assert Ok(Nil) = {
+        use tx <- storage.transaction(
+          context.database,
+          autonomy_store.NotStored,
+        )
+        autonomy_store.set_conversation(
+          tx,
+          person: "local",
+          session_id: session,
+          value: Some(person_autonomy.Conversation(mode:, quote: None)),
+        )
+      }
+      Nil
+    }
+  }
+  #(session, turns.take(context, session).0)
+}
+
+/// Ends the claim of a waiting turn, answers its one card and claims it again.
+pub fn answered(
+  context: Context,
+  session: String,
+  turn: Turn,
+  decision: String,
+) -> #(Turn, String) {
+  let assert #(200, _) = send_support.wait(context, turn)
+  let assert [card] = send_support.cards(context, session)
+  let assert #(200, _) =
+    send_support.answer(context, session, turn.id, card, decision)
+  #(send_support.resume(context, session), card.arguments)
+}
+
+/// The first entry of this name; others come before it.
+pub fn entry(recorded: Subject(audit.Action), name: String) -> audit.Action {
+  let assert Ok(action) = process.receive(recorded, 1000)
+  case action.name == name {
+    True -> action
+    False -> entry(recorded, name)
+  }
 }
