@@ -230,7 +230,6 @@ pub fn caching(
   |> result.map_error(fn(invalid) { Invalid(invalid.field) })
 }
 
-/// At no cost, for a model on a computer or network of one's own.
 pub const free = domain.free
 
 pub const smallest_request_micro = domain.smallest_request_micro
