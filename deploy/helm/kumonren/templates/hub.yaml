@@ -101,23 +101,9 @@ spec:
         {{- include "kumonren.migrate" (list . "hub") | nindent 8 }}
         {{- end }}
         {{- if (.Values.mcp).enabled }}
-        # An authority for this hub and its gateway alone, new with every pod.
-        - name: mcp-keys
-          image: {{ .Values.images.mcpCertificates | quote }}
-          {{- include "kumonren.container" . | nindent 10 }}
-            runAsUser: 10001
-          # The volume root belongs to root; generate-certs can set permissions only
-          # on a directory it creates.
-          args: [generate-certs, --output-dir, /keys/pki, --server-san, localhost]
-          env:
-            - {name: HOME, value: /keys}
-            - {name: OPENSHELL_TELEMETRY_ENABLED, value: "false"}
-          volumeMounts:
-            - {name: mcp-keys, mountPath: /keys}
-          resources:
-            {{- toYaml .Values.mcp.resources | nindent 12 }}
-        # Each of the two sees its own key and no other. The gateway starts with
-        # an empty configuration and reads the file of the hub once it is there.
+        # An authority for this hub and its gateway alone, new with every pod. Each
+        # of the two sees its own key and no other. The gateway starts with an empty
+        # configuration and reads the file of the hub once it is there.
         - name: mcp-certificates
           image: {{ .Values.images.hub | quote }}
           {{- include "kumonren.container" . | nindent 10 }}
@@ -125,12 +111,13 @@ spec:
             - sh
             - -ec
             - |
+              /app/entrypoint.sh run mcp-certificates localhost /keys/pki
               cd /keys/pki
               install -m 0400 ca.crt server/tls.crt server/tls.key /hub/
               install -m 0400 ca.crt client/tls.crt client/tls.key /gateway/
               echo '{}' > /config/config.json
           volumeMounts:
-            - {name: mcp-keys, mountPath: /keys, readOnly: true}
+            - {name: mcp-keys, mountPath: /keys}
             - {name: mcp-hub-certificates, mountPath: /hub}
             - {name: mcp-gateway-certificates, mountPath: /gateway}
             - {name: mcp-gateway-config, mountPath: /config}

@@ -34,6 +34,7 @@ fn context(events: Subject(Event), admit: Int, finish: Int) -> Context {
     counted: fn(work) { work() },
     token: fixture.token,
     hub_url: fixture.hub(events, admit, finish),
+    gate: None,
     start: fn(_, _) { driver(events, "start", Nil) },
     stop: fn(_) { driver(events, "stop", Nil) },
     remove: fn(_) { driver(events, "remove", Nil) },

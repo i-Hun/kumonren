@@ -22,6 +22,18 @@ proxies=$(render "$all" "$range" egress)
 [ "$(count "$(render "$all" "$range" launcher)" 'value: team-egress-private}')" = 1 ] ||
   fail 'the launcher does not know the private proxy'
 
+# Cloud services of a node are on public addresses too.
+[ "$(count "$proxies" 'deny_ranges: ["168.63.129.16/32",')" = 2 ] || fail 'a proxy reaches services of the cloud'
+
+# The rule * opens the public proxy alone, and port 80 beside the others.
+proxies=$(render '["*","private:wiki.example.com:8443"]' "$range" egress)
+[ "$(count "$proxies" 'action: open')" = 1 ] || fail 'the rule * opens not just one proxy'
+[ "$(count "$proxies" 'allowed_domains: ["wiki.example.com"]')" = 1 ] || fail 'the rule * opens the private proxy'
+[ "$(count "$proxies" 'port: 80}')" = 1 ] || fail 'the rule * lacks port 80'
+[ "$(count "$(render "$all" "$range" egress)" 'action: open')" = 0 ] || fail 'a list of hosts opens every host'
+[ "$(count "$(render "$all" "$range" egress)" 'port: 80}')" = 0 ] || fail 'a list of hosts opens port 80'
+if render '["*:80"]' '[]' egress >/dev/null; then fail 'accepted *:80'; fi
+
 # One proxy without private ranges, or without a host for them.
 for case in "$all []" "[\"pypi.org\"] $range"; do
   proxies=$(render "${case% *}" "${case##* }" egress)

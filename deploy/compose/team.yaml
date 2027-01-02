@@ -1,10 +1,9 @@
 # Team setup: use with compose.yaml and the generated compose.env.
 x-image-postgres: &postgres ${KUMONREN_IMAGE_MIRROR:+${KUMONREN_IMAGE_MIRROR}/docker.io/library/}postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
-x-image-openshell: &openshell ${KUMONREN_IMAGE_MIRROR:+${KUMONREN_IMAGE_MIRROR}/}quay.io/ai-openshell/gateway:0.1.11@sha256:bd9d96fe8c9dd178028e74a99f9212fc00098123bae238a25d340ad9426b646e
 x-image-hub: &hub ${KUMONREN_REGISTRY:-${KUMONREN_IMAGE_MIRROR:+${KUMONREN_IMAGE_MIRROR}/}ghcr.io/i-hun}/kumonren-hub:${KUMONREN_VERSION:?}
+x-image-launcher: &launcher ${KUMONREN_REGISTRY:-${KUMONREN_IMAGE_MIRROR:+${KUMONREN_IMAGE_MIRROR}/}ghcr.io/i-hun}/kumonren-launcher:${KUMONREN_VERSION:?}
+x-image-smokescreen: &smokescreen ${KUMONREN_IMAGE_MIRROR:+${KUMONREN_IMAGE_MIRROR}/}ghcr.io/stripe/smokescreen:v1.0.1@sha256:e62052a184ce5ef97c32b00a32583fc5376d4ca5d9ec941cf9a4566eef0556e8
 x-image-sandbox: &sandbox ${KUMONREN_REGISTRY:-${KUMONREN_IMAGE_MIRROR:+${KUMONREN_IMAGE_MIRROR}/}ghcr.io/i-hun}/kumonren-sandbox:${KUMONREN_VERSION:?}
-x-image-sandbox-runtime: &sandbox-runtime ${KUMONREN_IMAGE_MIRROR:+${KUMONREN_IMAGE_MIRROR}/}quay.io/ai-openshell/sandbox:0.1.11@sha256:bb4acf54be4389e49bd51da83d6dbbd2c37e4ef889fc8e5b961f57179b7a77ae
-x-image-sandbox-supervisor: &sandbox-supervisor ${KUMONREN_IMAGE_MIRROR:+${KUMONREN_IMAGE_MIRROR}/}quay.io/ai-openshell/supervisor:0.1.11@sha256:32be028b0d174e7e2144d3c373ff7b377110f2ed6456c51a2fbd0d66f5365820
 
 services:
   postgres:
@@ -52,7 +51,7 @@ services:
 
   launcher:
     build: !reset null
-    image: ${KUMONREN_REGISTRY:-${KUMONREN_IMAGE_MIRROR:+${KUMONREN_IMAGE_MIRROR}/}ghcr.io/i-hun}/kumonren-launcher:${KUMONREN_VERSION:?}
+    image: *launcher
     pull_policy: never
     restart: unless-stopped
     environment:
@@ -66,34 +65,25 @@ services:
     extra_hosts:
       - host.docker.internal:host-gateway
 
-  openshell:
-    image: *openshell
+  gate:
+    build: !reset null
+    image: *launcher
     pull_policy: never
     restart: unless-stopped
-    environment:
-      OPENSHELL_GATEWAY_CONFIG: /team/gateway.toml
-      OPENSHELL_SANDBOX_RUNTIME_IMAGE: *sandbox-runtime
-      OPENSHELL_SUPERVISOR_IMAGE: *sandbox-supervisor
-    volumes:
-      - team-config:/team:ro
-    depends_on:
-      team-config:
-        condition: service_completed_successfully
 
-  openshell-keys:
-    image: *openshell
+  egress:
+    image: *smokescreen
     pull_policy: never
+    restart: unless-stopped
 
-  launcher-certificates:
-    image: *postgres
+  egress-private:
+    image: *smokescreen
     pull_policy: never
-
-  mcp-keys:
-    image: *openshell
-    pull_policy: never
+    restart: unless-stopped
 
   mcp-certificates:
-    image: *postgres
+    build: !reset null
+    image: *hub
     pull_policy: never
 
   team-config:
@@ -106,10 +96,9 @@ services:
     # The operator's CA file may only be readable by its owner on the host.
     cap_add: [DAC_OVERRIDE]
     security_opt: ["no-new-privileges:true"]
-    entrypoint: ["/bin/sh", "/team-config.sh", "/team", "/etc/ssl/certs/ca-certificates.crt", "/extra.pem", "/gateway.toml"]
+    entrypoint: ["/bin/sh", "/team-config.sh", "/team", "/etc/ssl/certs/ca-certificates.crt", "/extra.pem"]
     volumes:
       - ./team-config.sh:/team-config.sh:ro
-      - ./openshell/gateway.toml:/gateway.toml:ro
       - team-config:/team
       - type: bind
         source: ${KUMONREN_CA_FILE:-/dev/null}
@@ -118,18 +107,10 @@ services:
         bind:
           create_host_path: false
 
-  # Pull or preload these for OpenShell; do not run them as services.
+  # Pull or preload it for the launcher; do not run it as a service.
   sandbox:
     profiles: [team-images]
     image: *sandbox
-    pull_policy: never
-  sandbox-runtime:
-    profiles: [team-images]
-    image: *sandbox-runtime
-    pull_policy: never
-  sandbox-supervisor:
-    profiles: [team-images]
-    image: *sandbox-supervisor
     pull_policy: never
 
   provider:

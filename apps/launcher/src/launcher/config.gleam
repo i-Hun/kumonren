@@ -44,11 +44,16 @@ pub type Election {
 
 /// What runs the sandboxes.
 pub type Driver {
-  OpenShell(
-    host: String,
-    port: Int,
-    /// Directory with `ca.crt`, `tls.crt` and `tls.key`.
-    certificates: String,
+  Docker(
+    socket: String,
+    /// Tells the sandboxes of this installation from others.
+    installation: String,
+    /// The container of the proxy, its port and the token of its questions.
+    gate: String,
+    gate_port: Int,
+    gate_token: String,
+    /// One that Docker knows by this name, such as `runsc` of gVisor.
+    runtime: Option(String),
     /// What a sandbox may reach at most. The operator lists it.
     hosts: List(sandbox.Host),
   )
@@ -86,6 +91,27 @@ pub type Driver {
   )
 }
 
+/// What this process is.
+pub type Role {
+  Launcher(Config)
+  /// The proxy of the sandboxes on Docker, apart from the launcher.
+  Apart(Gate)
+}
+
+pub type Gate {
+  Gate(
+    launcher_url: String,
+    token: String,
+    bind: String,
+    port: Int,
+    /// The proxy behind it, which looks up names.
+    upstream_host: String,
+    upstream_port: Int,
+    /// The one for the hosts that may have a private address, if there is one.
+    private_upstream_host: Option(String),
+  )
+}
+
 /// The setting by its name. Its value is not told, because it may be a secret.
 pub type ConfigError {
   Missing(name: String)
@@ -101,26 +127,67 @@ const account = "/var/run/secrets/kubernetes.io/serviceaccount"
 
 /// Reads the environment of the process, and from the secret store of the company
 /// what stays there.
-pub fn load() -> Result(Config, ConfigError) {
-  secret_store.settings(envoy.all(), apart: [])
-  |> result.map_error(NotRead)
-  |> result.try(read)
+pub fn load() -> Result(Role, ConfigError) {
+  use get <- result.try(
+    secret_store.settings(envoy.all(), apart: [])
+    |> result.map_error(NotRead),
+  )
+  case get("LAUNCHER_ROLE") {
+    None -> read(get) |> result.map(Launcher)
+    Some("gate") -> read_gate(get) |> result.map(Apart)
+    Some(_) -> Error(Invalid("LAUNCHER_ROLE"))
+  }
+}
+
+fn number_in(
+  get: fn(String) -> Option(String),
+  name: String,
+  default: Int,
+) -> Result(Int, ConfigError) {
+  case get(name) |> option.unwrap(int.to_string(default)) |> int.parse {
+    Ok(number) if number > 0 -> Ok(number)
+    _ -> Error(Invalid(name))
+  }
+}
+
+fn token_in(
+  get: fn(String) -> Option(String),
+  name: String,
+) -> Result(String, ConfigError) {
+  use token <- result.try(get(name) |> option.to_result(Missing(name)))
+  case string.length(token) >= token_minimum {
+    True -> Ok(token)
+    False -> Error(Invalid(name))
+  }
+}
+
+pub fn read_gate(
+  get: fn(String) -> Option(String),
+) -> Result(Gate, ConfigError) {
+  let required = fn(name) { get(name) |> option.to_result(Missing(name)) }
+  use launcher_url <- result.try(required("LAUNCHER_URL"))
+  use token <- result.try(token_in(get, "SANDBOX_GATE_TOKEN"))
+  use port <- result.try(number_in(get, "SANDBOX_PROXY_PORT", 4750))
+  use upstream_host <- result.try(required("SANDBOX_UPSTREAM_HOST"))
+  use upstream_port <- result.map(number_in(get, "SANDBOX_UPSTREAM_PORT", 4750))
+  let private_upstream_host = get("SANDBOX_PRIVATE_UPSTREAM_HOST")
+  let bind = get("BIND") |> option.unwrap("127.0.0.1")
+  Gate(
+    launcher_url:,
+    token:,
+    bind:,
+    port:,
+    upstream_host:,
+    upstream_port:,
+    private_upstream_host:,
+  )
 }
 
 /// `get` gives the value of a variable, or none when it is not set.
 pub fn read(get: fn(String) -> Option(String)) -> Result(Config, ConfigError) {
   let required = fn(name) { get(name) |> option.to_result(Missing(name)) }
-  let number = fn(name, default) {
-    case get(name) |> option.unwrap(int.to_string(default)) |> int.parse {
-      Ok(number) if number > 0 -> Ok(number)
-      _ -> Error(Invalid(name))
-    }
-  }
-  use token <- result.try(required("LAUNCHER_TOKEN"))
-  use token <- result.try(case string.length(token) >= token_minimum {
-    True -> Ok(token)
-    False -> Error(Invalid("LAUNCHER_TOKEN"))
-  })
+  let number = fn(name, default) { number_in(get, name, default) }
+  use token <- result.try(token_in(get, "LAUNCHER_TOKEN"))
   use hub_url <- result.try(required("KUMONREN_HUB_URL"))
   use _ <- result.try(check_hub_url(hub_url))
   // Without the variable a sandbox reaches nothing.
@@ -130,12 +197,22 @@ pub fn read(get: fn(String) -> Option(String)) -> Result(Config, ConfigError) {
     |> sandbox.hosts
     |> result.replace_error(Invalid("SANDBOX_HOSTS"))
   }
-  let openshell = fn() {
-    use host <- result.try(required("OPENSHELL_HOST"))
-    use port <- result.try(number("OPENSHELL_PORT", 8080))
-    use certificates <- result.try(required("OPENSHELL_CERTIFICATES"))
+  let docker = fn() {
+    let installation = get("SANDBOX_INSTALLATION") |> option.unwrap("kumonren")
+    use _ <- result.try(check_installation(installation))
+    use gate <- result.try(required("SANDBOX_GATE"))
+    use gate_port <- result.try(number("SANDBOX_PROXY_PORT", 4750))
+    use gate_token <- result.try(token_in(get, "SANDBOX_GATE_TOKEN"))
     use hosts <- result.map(listed())
-    OpenShell(host:, port:, certificates:, hosts:)
+    Docker(
+      socket: get("DOCKER_SOCKET") |> option.unwrap("/var/run/docker.sock"),
+      installation:,
+      gate:,
+      gate_port:,
+      gate_token:,
+      runtime: get("SANDBOX_RUNTIME"),
+      hosts:,
+    )
   }
   let kubernetes = fn() {
     use host <- result.try(required("KUBERNETES_SERVICE_HOST"))
@@ -206,14 +283,14 @@ pub fn read(get: fn(String) -> Option(String)) -> Result(Config, ConfigError) {
     Ssh(host:, port:, user:, keys:, host_key:, root:)
   }
   use driver <- result.try(case get("SANDBOX_DRIVER") {
-    None | Some("openshell") -> openshell()
+    None | Some("docker") -> docker()
     Some("kubernetes") -> kubernetes()
     Some("ssh") -> ssh()
     Some(_) -> Error(Invalid("SANDBOX_DRIVER"))
   })
   use image <- result.try(case driver {
     Ssh(..) -> Ok("")
-    OpenShell(..) | Kubernetes(..) -> required("SANDBOX_IMAGE")
+    Docker(..) | Kubernetes(..) -> required("SANDBOX_IMAGE")
   })
   use memory_mb <- result.try(number("SANDBOX_MEMORY_MB", 1024))
   use cpus <- result.try(number("SANDBOX_CPUS", 1))
@@ -238,7 +315,7 @@ pub fn read(get: fn(String) -> Option(String)) -> Result(Config, ConfigError) {
         Kubernetes(..) ->
           required("POD_NAME")
           |> result.map(fn(pod) { Some(Election(lease:, pod:)) })
-        OpenShell(..) | Ssh(..) -> Error(Invalid("SANDBOX_LEASE"))
+        Docker(..) | Ssh(..) -> Error(Invalid("SANDBOX_LEASE"))
       }
   })
   use drain_seconds <- result.map(case get("KUMONREN_DRAIN_SECONDS") {
@@ -261,6 +338,16 @@ pub fn read(get: fn(String) -> Option(String)) -> Result(Config, ConfigError) {
     election:,
     drain_seconds:,
   )
+}
+
+/// It becomes the beginning of the names of containers, and of their paths.
+fn check_installation(name: String) -> Result(Nil, ConfigError) {
+  let allowed = "abcdefghijklmnopqrstuvwxyz0123456789-_"
+  let fits = list.all(string.to_graphemes(name), string.contains(allowed, _))
+  case fits && name != "" && !string.starts_with(name, "-") {
+    True -> Ok(Nil)
+    False -> Error(Invalid("SANDBOX_INSTALLATION"))
+  }
 }
 
 /// Both callback paths are appended to this URL, never to a query or fragment.

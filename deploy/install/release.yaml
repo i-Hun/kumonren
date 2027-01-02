@@ -7,9 +7,6 @@ services:
   garage:
     restart: unless-stopped
 
-  openshell:
-    restart: unless-stopped
-
   migrate:
     build: !reset null
     image: ${KUMONREN_REGISTRY:?}/kumonren-migrate:${KUMONREN_VERSION:?}
@@ -30,6 +27,21 @@ services:
   engine:
     build: !reset null
     image: ${KUMONREN_REGISTRY:?}/kumonren-engine:${KUMONREN_VERSION:?}
+    restart: unless-stopped
+
+  mcp-certificates:
+    build: !reset null
+    image: ${KUMONREN_REGISTRY:?}/kumonren-hub:${KUMONREN_VERSION:?}
+
+  gate:
+    build: !reset null
+    image: ${KUMONREN_REGISTRY:?}/kumonren-launcher:${KUMONREN_VERSION:?}
+    restart: unless-stopped
+
+  egress:
+    restart: unless-stopped
+
+  egress-private:
     restart: unless-stopped
 
   launcher:

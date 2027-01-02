@@ -76,6 +76,41 @@ class ComposeSecretsTest(unittest.TestCase):
                 self.assertEqual(done.returncode, 0, done.stderr)
 
 
+class OwnAddressesTest(unittest.TestCase):
+    """Sandboxes may reach every public host, but not this computer."""
+
+    def noted(self, env, cards, names=""):
+        with tempfile.TemporaryDirectory() as work:
+            work = Path(work)
+            for name, printed in (("ip", cards), ("getent", names)):
+                tool = work / name
+                # getent fails for a name that nobody knows.
+                tool.write_text(f"#!/bin/sh\nprintf '{printed}'\n[ -n '{printed}' ]\n")
+                tool.chmod(0o755)
+            (work / ".env").write_text(env)
+            (work / ".env").chmod(0o600)
+            path = f"{work}:{os.environ['PATH']}"
+            done = subprocess.run(
+                ["bash", "-euo", "pipefail", "-c", '. "$1"; note_own_addresses', "bash",
+                 ROOT / "deploy/compose/secrets.sh"],
+                cwd=work, env={**os.environ, "PATH": path}, capture_output=True, text=True, timeout=60)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual((work / ".env").stat().st_mode & 0o777, 0o600)
+            return (work / ".env").read_text()
+
+    def test_public_addresses_of_cards_and_of_the_own_name(self):
+        cards = ("1: lo inet 127.0.0.1/8 scope host\\n2: eth0 inet 203.0.113.5/24 scope global\\n"
+                 "3: docker0 inet 172.17.0.1/16 scope global\\n4: eth1 inet 192.168.1.4/24 scope global\\n")
+        env = "A=1\nKUMONREN_PUBLIC_URL=https://agents.example.com:8443/x"
+        noted = self.noted(env, cards, "198.51.100.7 STREAM agents.example.com\\n")
+        self.assertEqual(noted, env + "\nSANDBOX_OWN_ADDRESSES=198.51.100.7/32,203.0.113.5/32\n")
+
+    def test_old_ones_go_and_none_is_fine(self):
+        noted = self.noted("SANDBOX_OWN_ADDRESSES=203.0.113.5/32\nA=1\n", "", "")
+        self.assertEqual(noted, "A=1\nSANDBOX_OWN_ADDRESSES=\n")
+        self.assertEqual(self.noted(noted, "", ""), noted)
+
+
 class ComposeUpHostsTest(unittest.TestCase):
     def up(self, env, times=1):
         """Runs the real up.sh over this .env and returns the file after each run."""
@@ -102,13 +137,10 @@ class ComposeUpHostsTest(unittest.TestCase):
                 files.append((compose / ".env").read_text())
             return files
 
-    def test_new_env_gets_code_and_package_hosts(self):
+    def test_new_env_opens_every_public_host(self):
         for env in (None, ""):
             with self.subTest(env=env):
-                [line] = hosts(self.up(env)[0])
-                listed = line.removeprefix("SANDBOX_HOSTS=").split(",")
-                self.assertIn("github.com", listed)
-                self.assertIn("pypi.org", listed)
+                self.assertEqual(hosts(self.up(env)[0]), ["SANDBOX_HOSTS=*"])
 
     def test_existing_env_without_the_line_stays_closed(self):
         after = self.up("KUMONREN_MODEL=own-model\n")[0]
@@ -165,6 +197,36 @@ class ComposeUpHostsTest(unittest.TestCase):
                                 services[hub]["environment"]["KUMONREN_LOCAL_URL"],
                                 f"http://localhost:{port}",
                             )
+
+    def test_both_proxies_refuse_the_own_and_the_named_addresses(self):
+        compose = ROOT / "deploy/compose"
+        defaults = self.up(None)[0]
+        own, refused = "198.51.100.7/32,203.0.113.5/32", "192.0.2.1/32,192.0.2.2/32"
+        # No address is no range, and smokescreen takes no empty one.
+        nothing = "240.0.0.0/4"
+        with tempfile.TemporaryDirectory() as work:
+            env_file = Path(work) / "compose.env"
+            for values, expected in (((own, refused), [own, refused]),
+                                     (("", ""), [nothing, nothing])):
+                env_file.write_text(defaults + "\nSANDBOX_OWN_ADDRESSES=%s\n"
+                                    "SANDBOX_REFUSED=%s\n" % values)
+                for overlay in ([], ["-f", compose / "team.yaml"]):
+                    done = subprocess.run(
+                        ["docker", "compose", "--env-file", env_file,
+                         "-f", compose / "compose.yaml", *overlay,
+                         "config", "--format", "json"],
+                        env={"PATH": os.environ["PATH"], "KUMONREN_VERSION": "0"},
+                        capture_output=True, text=True, timeout=15,
+                    )
+                    self.assertEqual(done.returncode, 0, done.stderr)
+                    services = json.loads(done.stdout)["services"]
+                    for name in ("egress", "egress-private"):
+                        with self.subTest(name=name, values=values, overlay=overlay):
+                            command = services[name]["command"]
+                            self.assertEqual(
+                                [command[at + 1] for at, word in enumerate(command)
+                                 if word == "--deny-range"], expected)
+
 
 class InterruptedFirstRunTest(unittest.TestCase):
     """A first run that ends between the budgets must not leave spending open."""
@@ -226,15 +288,16 @@ class ManageSettingsHostsTest(unittest.TestCase):
                 files.append((home / ".env").read_text())
             return files
 
-    def test_new_home_gets_code_and_package_hosts(self):
-        [line] = hosts(self.install(None)[0])
-        listed = line.removeprefix("SANDBOX_HOSTS=").split(",")
-        self.assertIn("github.com", listed)
-        self.assertIn("pypi.org", listed)
+    def test_new_home_opens_every_public_host(self):
+        self.assertEqual(hosts(self.install(None)[0]), ["SANDBOX_HOSTS=*"])
 
     def test_existing_env_without_the_line_gets_none(self):
         for after in self.install("KUMONREN_MODEL=own-model\n", times=2):
             self.assertEqual(hosts(after), [])
+
+    def test_an_update_notes_the_addresses_of_this_computer(self):
+        # Release 0.2.0 starts the new one with a script that does not note them.
+        self.assertIn("\nSANDBOX_OWN_ADDRESSES=", self.install("KUMONREN_MODEL=own-model\n")[0])
 
     def test_empty_value_of_the_user_stays(self):
         for after in self.install("SANDBOX_HOSTS=\n", times=2):

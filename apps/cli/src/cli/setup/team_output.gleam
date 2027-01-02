@@ -197,6 +197,7 @@ pub fn write(
             #("POSTGRES_PASSWORD", random()),
             #("KUMONREN_GARAGE_KEY", random()),
             #("LAUNCHER_TOKEN", random()),
+            #("KUMONREN_GATE_TOKEN", random()),
             #("KUMONREN_MCP_SECRET", random()),
             #("KUMONREN_MCP_SESSION_KEY", random()),
           ],

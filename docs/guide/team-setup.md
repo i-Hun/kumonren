@@ -44,7 +44,7 @@ For a shared [S3 bucket](object-storage.md), set `KUMONREN_S3_PREFIX` or enter a
 
 ## Start on one server with Compose
 
-Use a matching checkout or [release bundle](release.md). Direct your HTTPS proxy to `127.0.0.1:4000` (or `KUMONREN_PORT`), preserving the public host and scheme. Use a dedicated Docker host with persistent storage: OpenShell uses the host socket, data directory and port.
+Use a matching checkout or [release bundle](release.md). Direct your HTTPS proxy to `127.0.0.1:4000` (or `KUMONREN_PORT`), preserving the public host and scheme. Use a dedicated Docker host with persistent storage: the launcher holds the host's Docker socket.
 
 ```sh
 deploy/compose/team-up.sh --images my-team "$HOME/kumonren-team"
@@ -52,7 +52,7 @@ deploy/compose/team-up.sh --images my-team "$HOME/kumonren-team"
 deploy/compose/team-up.sh my-team "$HOME/kumonren-team"
 ```
 
-In a bundle, use its `team-up.sh`. Add `--pull` before the project name to fetch missing images. `KUMONREN_IMAGE_MIRROR` maps images (including OpenShell runtime images) to `MIRROR/SOURCE_REGISTRY/REPOSITORY`. Application images default to `MIRROR/ghcr.io/i-hun` with a mirror; `KUMONREN_REGISTRY` overrides that prefix. Mirror the exact tags and digests; there is no public fallback. See [upgrade](team-upgrade.md) for backups, upgrades and the way back. After startup, [verify sign-in](#complete-and-check-sign-in).
+In a bundle, use its `team-up.sh`. Add `--pull` before the project name to fetch missing images. `KUMONREN_IMAGE_MIRROR` maps images to `MIRROR/SOURCE_REGISTRY/REPOSITORY`. Application images default to `MIRROR/ghcr.io/i-hun` with a mirror; `KUMONREN_REGISTRY` overrides that prefix. Mirror the exact tags and digests; there is no public fallback. See [upgrade](team-upgrade.md) for backups, upgrades and the way back. After startup, [verify sign-in](#complete-and-check-sign-in).
 
 ## Review Helm inputs, then install explicitly
 
@@ -91,7 +91,7 @@ Open the printed URL, sign in as the designated administrator, and paste the ver
 
 ### Stand-in scenarios
 
-These Linux scenarios need Docker's bridge network, OpenSSL and the pinned tools. They exercise terminal verification, real authorization-code sign-in and a model turn. Compose tests text without OpenShell; Helm uses a throwaway kind cluster with a private kubeconfig.
+These Linux scenarios need Docker's bridge network, OpenSSL and the pinned tools. They exercise terminal verification, real authorization-code sign-in and a model turn. Compose tests text without sandboxes; Helm uses a throwaway kind cluster with a private kubeconfig.
 
 ```sh
 python3 test/scenarios/sign_in/team_setup_cli.py
@@ -100,6 +100,6 @@ python3 test/scenarios/sign_in/team_install.py helm --registry "$IMAGE_PREFIX" -
   --kind-node "$KIND_NODE_IMAGE"
 ```
 
-Preload `kumonren-hub`, `kumonren-engine`, `kumonren-migrate` and the WireMock image in [the scenario](../../test/scenarios/sign_in/team_install.py). Compose also needs the PostgreSQL, Garage and OpenShell certificate-generator images from [its configuration](../../deploy/compose/compose.yaml). Compose uses the emitted port, not an ambient `KUMONREN_PORT`. If Docker's address pools are exhausted, add `--compose-network CIDR` with an unused, nonoverlapping IPv4 `/25`; the runner splits it into project-local `/28`s.
+Preload `kumonren-hub`, `kumonren-engine`, `kumonren-migrate` and the WireMock image in [the scenario](../../test/scenarios/sign_in/team_install.py). Compose also needs the PostgreSQL and Garage images from [its configuration](../../deploy/compose/compose.yaml). Compose uses the emitted port, not an ambient `KUMONREN_PORT`. If Docker's address pools are exhausted, add `--compose-network CIDR` with an unused, nonoverlapping IPv4 `/25`; the runner splits it into project-local `/28`s.
 
 For Helm, also preload the kind node and `postgres:18-alpine` images. Application images run with pull policy `Never`. The node must be able to pull [the pinned Garage image](../../deploy/kind/garage.yaml) and [the PostgreSQL image](../../deploy/kind/postgres.yaml) if kind cannot import all platforms from the local cache.

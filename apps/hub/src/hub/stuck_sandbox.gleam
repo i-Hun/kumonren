@@ -18,7 +18,7 @@ import wisp
 /// driver adds.
 const longest_seconds = 900
 
-/// OpenShell answers only when it is done, within half a minute.
+/// The launcher answers only when it is done, within half a minute.
 const answer_ms = 40_000
 
 /// A stop takes a few seconds.

@@ -22,6 +22,7 @@ import hub/event_server
 import hub/kept_objects
 import hub/leader
 import hub/local_administrator
+import hub/mcp/certificates as mcp_certificates
 import hub/mcp/gateway as mcp_gateway
 import hub/mcp/operator as mcp_operator
 import hub/mcp/settings as mcp_settings
@@ -47,6 +48,7 @@ import metrics
 import mist
 import pog
 import rights
+import simplifile
 import storage
 import usage
 import wisp
@@ -69,6 +71,7 @@ type Failure {
   MemoryEngineNotSet(memory_setting.NotChosen)
   MemoryIndexNotRebuilt(memory_indexer.NotRebuilt)
   ReplayDiffers(divergence.Divergence)
+  CertificatesNotWritten(simplifile.FileError)
   NotServing(StartFailure)
 }
 
@@ -139,6 +142,9 @@ pub fn main() -> Nil {
       |> result.map(io.println)
       |> result.map_error(ConsoleFailed)
     }
+    ["mcp-certificates", host, directory] ->
+      mcp_certificates.write(host:, directory:)
+      |> result.map_error(CertificatesNotWritten)
     ["settings", ..names] ->
       setting_lines.print(names) |> result.map_error(SettingMissing)
     ["bucket"] -> {
@@ -182,6 +188,8 @@ fn failure_to_string(failure: Failure) -> String {
     MemoryIndexNotRebuilt(reason) ->
       memory_indexer.not_rebuilt_to_string(reason)
     ReplayDiffers(difference) -> divergence.to_string(difference)
+    CertificatesNotWritten(error) ->
+      "certificates not written: " <> simplifile.describe_error(error)
     NotServing(failure) ->
       "hub did not start: " <> start_failure_to_string(failure)
   }

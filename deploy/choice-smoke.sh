@@ -5,9 +5,6 @@
 #   pinned NAME         builds the sandbox image with /etc/kumonren-image saying
 #                       made-of-NAME and prints its reference by digest
 #   offer IMAGES SIZES  restarts hub and launcher with these lists
-# and sets OTHER_DISK to what a stopped disk of the default image does with an
-# agent of another one: `works` or `refused`.
-: "${OTHER_DISK:?}"
 
 # Each on its own line: the status of a substitution inside a longer word is lost.
 data_image="$(pinned data)"
@@ -88,15 +85,8 @@ personal_ask disk-running 'the sandbox refused: other_image'
 echo 'ok: a running sandbox of another image is refused'
 launcher POST /stop >/dev/null
 wait_state stopped 60
-case $OTHER_DISK in
-  works)
-    personal_ask disk-stopped "made-of-data:kept-$id"
-    echo 'ok: the disk works with the other image, and its files are there' ;;
-  refused)
-    personal_ask disk-stopped 'the sandbox refused: other_image'
-    echo 'ok: the disk is refused with another image, and it says why' ;;
-  *) fail "OTHER_DISK is $OTHER_DISK" ;;
-esac
+personal_ask disk-stopped "made-of-data:kept-$id"
+echo 'ok: the disk works with the other image, and its files are there'
 launcher POST /stop >/dev/null
 wait_state stopped 60
 start_sandbox

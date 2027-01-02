@@ -60,8 +60,6 @@ pub fn driver(api: Api, settings: Settings, proxy: Proxy) -> Driver {
     // and writes down what it refuses, so there is nothing to change here.
     refresh: fn(_, _) { Ok(ports.HostsInForce) },
     at: at(api, _),
-    recorded: fn() { Ok([]) },
-    decisions: fn(_, _) { Ok([]) },
     diagnose: diagnose(api, _),
     made: made(api, _),
     wait: fn() { process.sleep(250) },

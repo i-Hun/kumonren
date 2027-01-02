@@ -38,6 +38,7 @@ fn context(outcome: Result(Nil, Refusal)) -> Context {
     ready: fn() { Ok(Nil) },
     token:,
     hub_url: "http://127.0.0.1:1",
+    gate: None,
   )
 }
 
@@ -211,6 +212,7 @@ fn call_with_key(
       ready: fn() { Ok(Nil) },
       token:,
       hub_url: "http://127.0.0.1:1",
+      gate: None,
     )
   let body =
     json.object([

@@ -118,12 +118,6 @@ pub fn command(
   Ok(Command(text:, seconds:))
 }
 
-/// A connection that the proxy of a sandbox let through or refused.
-pub type Decision {
-  /// `at` counts nanoseconds from 1970.
-  Decision(at: Int, text: String, refused: Bool)
-}
-
 /// The command as the model wrote it.
 pub fn text(command: Command) -> String {
   command.text

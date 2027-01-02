@@ -41,7 +41,7 @@ class SelectTest(unittest.TestCase):
             "apps/hub/src/hub/sandbox_runtime.gleam",
             "packages/sessions/src/sessions/sandbox_operation/handler.gleam",
             "packages/sandbox/src/sandbox.gleam",
-            "packages/protobuf/gleam.toml",
+            "packages/ffi/gleam.toml",
             "deploy/sandbox/run-command.sh",
         ):
             with self.subTest(path):
@@ -70,11 +70,10 @@ class SelectTest(unittest.TestCase):
         self.assertEqual(jobs, {"gleam", "queue-nodes"} | IMAGE_JOBS)
 
     def test_a_dependent_of_a_dependent_is_selected(self):
-        # hub and launcher use protobuf only through mcp_hub and sandbox.
-        graph = projects_of(ROOT)
-        self.assertNotIn("packages/protobuf", graph["apps/launcher"])
+        # The hub uses protobuf only through mcp_hub.
+        self.assertNotIn("packages/protobuf", projects_of(ROOT)["apps/hub"])
         projects = chosen("packages/protobuf/gleam.toml")[0]
-        self.assertLessEqual({"packages/sandbox", "apps/hub", "apps/launcher"}, projects)
+        self.assertLessEqual({"packages/mcp_hub", "apps/hub"}, projects)
 
     def test_a_dev_dependency_selects_its_dependents(self):
         projects, jobs = chosen("packages/audit/src/audit.gleam")

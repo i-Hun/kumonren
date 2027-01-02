@@ -1,5 +1,5 @@
-//// What a caller of the gate asks for: a tunnel to a host and port, or
-//// something that is refused.
+//// What a caller of the gate asks for: a tunnel to a host and port, a page of an
+//// `http://` address, or something that is refused.
 
 import gleam/bit_array
 import gleam/int
@@ -13,14 +13,21 @@ const host_limit = 253
 
 pub const unreadable = "invalid-request"
 
-/// Anything but a tunnel: the host it names, or `unreadable`.
+/// `host` has the port unless that is 443.
+pub type Wanted {
+  /// `first` is what came after the headers.
+  Tunnel(host: String, first: BitArray)
+  /// The request as the host itself takes it, with all that came after it.
+  Page(host: String, request: BitArray)
+}
+
+/// Anything else: the host it names, or `unreadable`.
 pub type Refused {
   NotATunnel(told: String)
 }
 
-/// `None` until the headers are all there. With a tunnel comes its host, with
-/// the port unless that is 443, and what came after the headers.
-pub fn read(head: BitArray) -> Option(Result(#(String, BitArray), Refused)) {
+/// `None` until the headers are all there.
+pub fn read(head: BitArray) -> Option(Result(Wanted, Refused)) {
   case split(head, <<>>) {
     None -> None
     Some(#(line, rest)) -> Some(target(line, rest))
@@ -36,10 +43,7 @@ pub fn split(left: BitArray, seen: BitArray) -> Option(#(BitArray, BitArray)) {
   }
 }
 
-fn target(
-  head: BitArray,
-  rest: BitArray,
-) -> Result(#(String, BitArray), Refused) {
+fn target(head: BitArray, rest: BitArray) -> Result(Wanted, Refused) {
   use text <- result.try(
     bit_array.to_string(head) |> result.replace_error(NotATunnel(unreadable)),
   )
@@ -52,16 +56,67 @@ fn target(
             True -> Error(NotATunnel(unreadable))
             False ->
               case port_of(port) {
-                Ok(443) -> Ok(#(string.lowercase(host), rest))
-                Ok(_) -> Ok(#(string.lowercase(host) <> ":" <> port, rest))
+                Ok(443) -> Ok(Tunnel(string.lowercase(host), rest))
+                Ok(_) -> Ok(Tunnel(string.lowercase(host) <> ":" <> port, rest))
                 Error(NoPort) -> Error(NotATunnel(named(host)))
               }
           }
         _ -> Error(NotATunnel(unreadable))
       }
+    [method, "http://" <> _ as address, "HTTP/1." <> _] -> {
+      let host = host_of(address)
+      let headers = string.split(text, "\r\n") |> list.drop(1)
+      case host == unreadable || list.length(string.split(host, ":")) > 2 {
+        True -> Error(NotATunnel(host))
+        False -> Ok(Page(host, page(method, address, host, headers, rest)))
+      }
+    }
     [_, address, "HTTP/1." <> _] -> Error(NotATunnel(host_of(address)))
     _ -> Error(NotATunnel(unreadable))
   }
+}
+
+/// Headers that speak of the connection to the proxy, or that the gate writes.
+const own_headers = [
+  "host", "connection", "proxy-connection", "proxy-authorization", "keep-alive",
+  "upgrade",
+]
+
+/// The host is asked to close the connection after its answer, so the next
+/// request of the caller comes to the gate again. One that the caller sends
+/// before that goes to this host, as in a tunnel, and never to another.
+fn page(
+  method: String,
+  address: String,
+  host: String,
+  headers: List(String),
+  rest: BitArray,
+) -> BitArray {
+  let after = string.drop_start(address, 7)
+  let place = after |> before("/") |> before("?") |> before("#")
+  let path = string.drop_start(after, string.length(place)) |> before("#")
+  let path = case path {
+    "/" <> _ -> path
+    _ -> "/" <> path
+  }
+  let authority = case string.ends_with(host, ":80") {
+    True -> string.drop_end(host, 3)
+    False -> host
+  }
+  let kept =
+    list.filter(headers, fn(header) {
+      let name = before(header, ":") |> string.trim |> string.lowercase
+      !list.contains(own_headers, name)
+    })
+  let head =
+    [
+      method <> " " <> path <> " HTTP/1.1",
+      "Host: " <> authority,
+      "Connection: close",
+      ..kept
+    ]
+    |> string.join("\r\n")
+  <<head:utf8, "\r\n\r\n":utf8, rest:bits>>
 }
 
 /// The host in the address of a request, such as `http://example.com:8080/x`,
@@ -75,7 +130,8 @@ pub fn host_of(address: String) -> String {
       let place = string.split(authority, "@") |> list.last |> result.unwrap("")
       case string.split(place, ":"), string.lowercase(scheme) {
         [host], "https" -> named(host)
-        [host], _ -> with_port(host, "80")
+        [host, ""], "https" -> named(host)
+        [host], _ | [host, ""], _ -> with_port(host, "80")
         [host, port], _ -> with_port(host, port)
         // An IPv6 address, as it was written.
         _, _ -> named(place)
@@ -87,7 +143,8 @@ pub fn host_of(address: String) -> String {
 fn with_port(host: String, port: String) -> String {
   let host = named(host)
   case port_of(port) {
-    Ok(443) | Error(NoPort) -> host
+    Error(NoPort) -> unreadable
+    Ok(443) -> host
     Ok(_) if host == unreadable -> host
     Ok(_) -> host <> ":" <> port
   }

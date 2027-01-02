@@ -3,7 +3,11 @@
 {{- $ports := list 443 }}
 {{- $privateNames := list }}
 {{- $privatePorts := list }}
-{{- range .Values.launcher.hosts }}
+{{- $every := has "*" .Values.launcher.hosts }}
+{{- if $every }}
+{{- $ports = append $ports 80 }}
+{{- end }}
+{{- range without .Values.launcher.hosts "*" }}
 {{- if not (regexMatch "^(private:|[*][.])?([a-z0-9]([a-z0-9-]*[a-z0-9])?[.])+[a-z0-9-]*[a-z][a-z0-9-]*(:[1-9][0-9]{0,4})?$" .) }}
 {{- fail (printf "launcher.hosts: %q is not the rule of a host" .) }}
 {{- end }}
@@ -19,7 +23,7 @@
 {{- $privatePorts = append $privatePorts $port }}
 {{- end }}
 {{- end }}
-{{- $proxies := list (dict "component" "egress" "names" $names "ports" $ports "ranges" list) }}
+{{- $proxies := list (dict "component" "egress" "every" $every "names" $names "ports" $ports "ranges" list) }}
 {{- if include "kumonren.privateEgress" . }}
 {{- $proxies = append $proxies (dict "component" "egress-private" "names" $privateNames "ports" $privatePorts "ranges" .Values.egress.privateRanges) }}
 {{- end }}
@@ -48,6 +52,8 @@ data:
     # The launcher has no certificate, so it falls under the default rule.
     allow_missing_role: true
     deny_message_extra: "Only an operator can add a host for sandboxes."
+    # No host of the internet either: cloud services of a node, tests, reserved.
+    deny_ranges: {{ concat (list "168.63.129.16/32" "192.0.0.0/24" "198.18.0.0/15" "240.0.0.0/4") .Values.egress.refusedRanges | toJson }}
     {{- with $proxy.ranges }}
     allow_ranges: {{ . | toJson }}
     {{- end }}
@@ -56,8 +62,13 @@ data:
     services: []
     default:
       project: sandboxes
+      {{- if $proxy.every }}
+      # The rule *: every host with a public address.
+      action: open
+      {{- else }}
       action: enforce
       allowed_domains: {{ $proxy.names | uniq | toJson }}
+      {{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -79,7 +90,7 @@ spec:
         {{- include "kumonren.component" (list . $proxy.component) | nindent 8 }}
       annotations:
         # The proxy reads the list only at its start.
-        kumonren.dev/hosts: {{ list $proxy.names $proxy.ranges | toJson | sha256sum }}
+        kumonren.dev/hosts: {{ list $proxy.names $proxy.ranges (default false $proxy.every) | toJson | sha256sum }}
     spec:
       automountServiceAccountToken: false
       {{- if gt (int .Values.egress.replicas) 1 }}

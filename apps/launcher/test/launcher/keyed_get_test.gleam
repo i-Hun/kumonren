@@ -9,7 +9,7 @@ import gleam/http.{Post}
 import gleam/int
 import gleam/json
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/string
 import identity
 import launcher/hosts
@@ -45,6 +45,7 @@ fn using(
     counted: fn(work) { work() },
     token: fixture.token,
     hub_url: url,
+    gate: None,
     start: fn(_, _) { panic },
     stop: fn(_) { panic },
     remove: fn(_) { panic },

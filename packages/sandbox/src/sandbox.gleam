@@ -1,19 +1,19 @@
 //// Public entry of the sandbox module. Other packages import only this file.
 
-import gleam/dict
 import gleam/list
 import gleam/option.{type Option}
 import gleam/otp/supervision.{type ChildSpecification}
 import gleam/result
 import sandbox/allow_hosts/handler as allow_hosts
+import sandbox/docker/api as docker_api
+import sandbox/docker/driver as docker_driver
+import sandbox/docker/manifest as docker_manifest
 import sandbox/domain
 import sandbox/host_rules
 import sandbox/kubernetes/api
 import sandbox/kubernetes/driver as kubernetes_driver
 import sandbox/kubernetes/manifest
-import sandbox/openshell/driver as openshell_driver
 import sandbox/ports
-import sandbox/read_decisions/handler as read_decisions
 import sandbox/refusals
 import sandbox/remove_sandbox/handler as remove_sandbox
 import sandbox/run_command/handler as run_command
@@ -23,7 +23,7 @@ import sandbox/start_sandbox/handler as start_sandbox
 import sandbox/stop_idle/watch
 import sandbox/stop_sandbox/handler as stop_sandbox
 
-/// What runs the sandboxes. Built by `openshell`, `kubernetes` or `ssh`.
+/// What runs the sandboxes. Built by `docker`, `kubernetes` or `ssh`.
 pub type Driver =
   ports.Driver
 
@@ -95,34 +95,33 @@ pub fn fits(
   refusals.fits(driver, name, asked) |> result.map_error(refusal)
 }
 
-/// Why there is no driver. A gateway that does not answer is no such failure.
-pub type OpenShellFailure =
-  openshell_driver.Failure
-
-/// For the log of a start that failed.
-pub fn openshell_failure_to_string(failure: OpenShellFailure) -> String {
-  openshell_driver.failure_to_string(failure)
-}
-
 /// How often `start` looks at the state: for a minute, every quarter second.
 const looks = 240
 
-/// Runs sandboxes through OpenShell's gateway. The directory holds `ca.crt`,
-/// `tls.crt`, `tls.key`; a sandbox reaches these hosts over HTTPS and no other.
-pub fn openshell(
-  host host: String,
-  port port: Int,
-  certificates directory: String,
+/// Runs every sandbox as a container of the computer whose Docker listens on
+/// this socket. `gate` is the container of the proxy, which decides which hosts
+/// they reach. `runtime` is one that Docker knows, such as `runsc`.
+pub fn docker(
+  socket socket: String,
+  installation installation: String,
   image image: String,
   memory_mb memory_mb: Int,
   cpus cpus: Int,
-  hosts hosts: List(Host),
-) -> Result(Driver, OpenShellFailure) {
-  openshell_driver.connect(
-    host:,
-    port:,
-    certificates: directory,
-    settings: openshell_driver.Settings(image:, memory_mb:, cpus:, hosts:),
+  gate gate: String,
+  gate_port gate_port: Int,
+  runtime runtime: Option(String),
+) -> Driver {
+  docker_driver.driver(
+    docker_api.over(socket),
+    docker_manifest.Settings(
+      installation:,
+      image:,
+      memory_mb:,
+      cpus:,
+      gate:,
+      gate_port:,
+      runtime:,
+    ),
   )
 }
 
@@ -227,7 +226,7 @@ pub fn allow(
   |> result.map_error(fn(found) { refusal(refusals.allow(found)) })
 }
 
-/// The name of the sandbox that has this address, on Kubernetes.
+/// The name of the sandbox that has this address.
 pub fn at(
   driver: Driver,
   address address: String,
@@ -294,38 +293,6 @@ pub fn run(
       )
     Error(found) -> Error(refusal(refusals.run(found)))
   }
-}
-
-/// A connection that a sandbox tried, and what was decided about it.
-pub type Decision {
-  /// `at` counts nanoseconds from 1970.
-  Decision(sandbox: String, at: Int, text: String, refused: Bool)
-}
-
-/// What `decisions` told already.
-pub type Seen =
-  read_decisions.Seen
-
-/// For the first look.
-pub fn nothing_seen() -> Seen {
-  dict.new()
-}
-
-/// Decisions since the last look, for the caller's log: OpenShell forgets them.
-/// Empty elsewhere. After an error repeat with the same `seen`.
-pub fn decisions(
-  driver: Driver,
-  seen: Seen,
-) -> Result(#(List(Decision), Seen), Refusal) {
-  use #(told, seen) <- result.map(
-    read_decisions.handle(driver, seen) |> result.map_error(driver_refusal),
-  )
-  let told = {
-    use #(sandbox, decision) <- list.map(told)
-    let domain.Decision(at:, text:, refused:) = decision
-    Decision(sandbox:, at:, text:, refused:)
-  }
-  #(told, seen)
 }
 
 fn refusal(refused: refusals.Refused) -> Refusal {

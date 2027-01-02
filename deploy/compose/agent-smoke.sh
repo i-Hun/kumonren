@@ -42,8 +42,6 @@ pinned() { # NAME
   echo "$reference"
 }
 offer() { SANDBOX_IMAGES="$1" SANDBOX_SIZES="$2" personal up --detach --no-deps --wait hub launcher >/dev/null 2>&1; }
-# OpenShell keeps the image that a sandbox was made with.
-OTHER_DISK=refused
 
 cleanup() {
   local status=$1 removed=0 restored=0

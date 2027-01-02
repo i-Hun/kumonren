@@ -1,15 +1,21 @@
-//// The proxy of the sandboxes on Kubernetes. It lets through only the hosts
-//// that the sandbox of the caller has now, and hands the connection on to
-//// Smokescreen, which looks up the name and refuses private addresses. Only the
-//// hosts that the operator calls private go to a Smokescreen that lets some of
-//// those through. The gate takes nothing but `CONNECT host:port` and sends a
-//// request of its own, so no header of a sandbox gets there. It relays nothing
-//// of a caller before Smokescreen agreed, and closes a tunnel once its host
-//// leaves the list. Every refusal is told with the sandbox, every tunnel that was
-//// opened, and every allowed host that was not reached.
+//// The proxy of the sandboxes. It lets through only the hosts that the sandbox
+//// of the caller has now, and hands the connection on to Smokescreen, which looks
+//// up the name and refuses private addresses. Only the hosts that the operator
+//// calls private go to a Smokescreen that lets some of those through. The gate
+//// takes `CONNECT host:port`, or a request for an `http://` address, which it
+//// sends through a tunnel of its own. Smokescreen gets a `CONNECT` of the gate in
+//// both cases, so no header of a sandbox gets there. It relays nothing of a
+//// caller before Smokescreen agreed, and closes a tunnel once its host leaves the
+//// list. Every refusal is told with the sandbox, every tunnel that was opened,
+//// and every allowed host that was not reached.
+////
+//// On Kubernetes it is a part of the launcher. On Docker it runs apart, without
+//// the rights of the launcher, and asks it over `launcher/gate_rules`.
 
 import exception
+import ffi
 import gleam/bit_array
+import gleam/bool
 import gleam/bytes_tree
 import gleam/erlang/process.{type Subject}
 import gleam/option.{type Option, None, Some}
@@ -21,61 +27,38 @@ import glisten.{type Connection, Packet, User}
 import glisten/transport
 import launcher/behind
 import launcher/connect_request
+import launcher/rule.{type Rules}
 import launcher/slots.{type Slots}
 import mug
-import sandbox
 
 /// The proxy behind this one.
 pub type Upstream {
   Upstream(host: String, port: Int)
 }
 
-/// Which proxy a host goes to: `private` for those that the operator names as
-/// private, when there is one, and `public` for all others.
-pub fn behind(
-  ceiling: List(sandbox.Host),
-  public public: Upstream,
-  private private: Option(Upstream),
-) -> fn(String) -> Upstream {
-  fn(host) {
-    case private, sandbox.may_be_private(ceiling, host) {
-      Some(private), True -> private
-      Some(_), False | None, _ -> public
-    }
-  }
+/// The proxies behind. Without one for private hosts these go to the public one,
+/// which refuses their addresses.
+pub type Upstreams {
+  Upstreams(public: Upstream, private: Option(Upstream))
 }
 
-/// No sandbox has this address, or nobody can tell which.
-pub type Stranger {
-  UnknownCaller
-}
-
-pub type Rules {
-  Rules(
-    /// The sandbox that has this address.
-    caller: fn(String) -> Result(String, Stranger),
-    /// Whether this sandbox may reach this host now.
-    may: fn(String, String) -> Bool,
-    /// Hears the sandbox and the host, or why its request was not read.
-    refused: fn(String, String) -> Nil,
-    /// Hears the sandbox and the host of a tunnel that was opened.
-    passed: fn(String, String) -> Nil,
-    /// Hears the sandbox and the host that it may reach and did not.
-    missed: fn(String, String) -> Nil,
-  )
-}
-
-/// How long a request may take to arrive, and how many connections one caller
-/// may have open.
+/// How long a request may take to arrive, how many connections one caller may
+/// have open, and for how long an answer about an open tunnel holds.
 pub type Limits {
-  Limits(head_ms: Int, per_caller: Int)
+  Limits(head_ms: Int, per_caller: Int, answer_ms: Int)
 }
 
-pub const limits = Limits(head_ms: 10_000, per_caller: 64)
+/// For rules in the same process, which are asked about every packet.
+pub const limits = Limits(head_ms: 10_000, per_caller: 64, answer_ms: 0)
 
 type Stage {
   Head(BitArray)
-  Tunnel(socket: mug.Socket, sandbox: String, host: String)
+  Tunnel(mug.Socket, Pass)
+}
+
+/// What an open tunnel is for, and when its rules were asked last.
+type Pass {
+  Pass(sandbox: String, host: String, asked_at: Int)
 }
 
 type State {
@@ -99,17 +82,20 @@ const over_ms = 1000
 
 pub fn supervised(
   rules: Rules,
-  upstream: fn(String) -> Upstream,
+  upstreams: Upstreams,
+  limits: Limits,
   bind bind: String,
   listen listen: Int,
 ) -> ChildSpecification(Nil) {
-  supervision.supervisor(fn() { start(rules, upstream, limits, bind:, listen:) })
+  supervision.supervisor(fn() {
+    start(rules, upstreams, limits, bind:, listen:)
+  })
   |> supervision.map_data(fn(_) { Nil })
 }
 
 pub fn start(
   rules: Rules,
-  upstream: fn(String) -> Upstream,
+  upstreams: Upstreams,
   limits: Limits,
   bind bind: String,
   listen listen: Int,
@@ -120,7 +106,8 @@ pub fn start(
       fn(connection) { open_connection(connection, slots, limits) },
       fn(state: State, message, connection) {
         case message {
-          Packet(bytes) -> receive(state, bytes, connection, rules, upstream)
+          Packet(bytes) ->
+            receive(state, bytes, connection, rules, upstreams, limits)
           User(signal) -> signalled(state, signal, connection, rules)
         }
       },
@@ -151,7 +138,7 @@ fn open_connection(
 
 fn shut(state: State) -> Nil {
   case state.stage {
-    Tunnel(socket:, ..) -> {
+    Tunnel(socket, _) -> {
       let _ = mug.shutdown(socket)
       Nil
     }
@@ -186,13 +173,15 @@ fn receive(
   bytes: BitArray,
   connection: Connection(Signal),
   rules: Rules,
-  upstream: fn(String) -> Upstream,
+  upstreams: Upstreams,
+  limits: Limits,
 ) -> Next {
   case state.stage, state.over {
-    Tunnel(socket:, sandbox:, host:), _ ->
-      case relay(socket, sandbox, host, bytes, rules) {
-        True -> glisten.continue(state)
-        False -> {
+    Tunnel(socket, pass), _ ->
+      case relay(socket, pass, bytes, rules, limits) {
+        Ok(pass) ->
+          glisten.continue(State(..state, stage: Tunnel(socket, pass)))
+        Error(NotRelayed) -> {
           shut(state)
           glisten.stop()
         }
@@ -214,37 +203,55 @@ fn receive(
           }
         Some(Error(connect_request.NotATunnel(told:))) ->
           turn_away(connection, rules, told, "403 Forbidden")
-        Some(Ok(#(host, rest))) ->
+        Some(Ok(wanted)) ->
           case rules.caller(caller(connection)) {
-            Error(UnknownCaller) -> refuse(connection, "403 Forbidden")
-            Ok(sandbox) ->
-              case rules.may(sandbox, host) {
-                False -> {
-                  rules.refused(sandbox, host)
+            Error(rule.UnknownCaller) -> refuse(connection, "403 Forbidden")
+            Ok(sandbox) -> {
+              let go = fn(upstream) {
+                let pass = Pass(sandbox, wanted.host, ffi.monotonic_ms())
+                open(state, connection, rules, upstream, pass, wanted, limits)
+              }
+              case rules.way(sandbox, wanted.host), upstreams.private {
+                rule.Closed, _ -> {
+                  rules.told(rule.Refused, sandbox, wanted.host)
                   refuse(connection, "403 Forbidden")
                 }
-                True ->
-                  open(state, connection, rules, upstream, sandbox, host, rest)
+                rule.Private, Some(private) -> go(private)
+                rule.Private, None | rule.Public, _ -> go(upstreams.public)
               }
+            }
           }
       }
     }
   }
 }
 
+type NotRelayed {
+  NotRelayed
+}
+
 /// Sends bytes of the caller on, unless the host has left the list meanwhile.
 fn relay(
   socket: mug.Socket,
-  sandbox: String,
-  host: String,
+  pass: Pass,
   bytes: BitArray,
   rules: Rules,
-) -> Bool {
-  case rules.may(sandbox, host) {
-    True -> result.is_ok(mug.send(socket, bytes))
-    False -> {
-      rules.refused(sandbox, host)
-      False
+  limits: Limits,
+) -> Result(Pass, NotRelayed) {
+  let now = ffi.monotonic_ms()
+  let send = fn(pass) {
+    mug.send(socket, bytes)
+    |> result.replace(pass)
+    |> result.replace_error(NotRelayed)
+  }
+  use <- bool.lazy_guard(now - pass.asked_at < limits.answer_ms, fn() {
+    send(pass)
+  })
+  case rules.way(pass.sandbox, pass.host) {
+    rule.Public | rule.Private -> send(Pass(..pass, asked_at: now))
+    rule.Closed -> {
+      rules.told(rule.Refused, pass.sandbox, pass.host)
+      Error(NotRelayed)
     }
   }
 }
@@ -261,8 +268,8 @@ fn turn_away(
   status: String,
 ) -> Next {
   case rules.caller(caller(connection)) {
-    Ok(sandbox) -> rules.refused(sandbox, what)
-    Error(UnknownCaller) -> Nil
+    Ok(sandbox) -> rules.told(rule.Refused, sandbox, what)
+    Error(rule.UnknownCaller) -> Nil
   }
   refuse(connection, status)
 }
@@ -271,27 +278,33 @@ fn open(
   state: State,
   connection: Connection(Signal),
   rules: Rules,
-  upstream: fn(String) -> Upstream,
-  sandbox: String,
-  host: String,
-  rest: BitArray,
+  upstream: Upstream,
+  pass: Pass,
+  wanted: connect_request.Wanted,
+  limits: Limits,
 ) -> Next {
-  let Upstream(host: proxy, port:) = upstream(host)
-  case behind.greet(proxy, port, host) {
+  let Upstream(host: proxy, port:) = upstream
+  let told = rules.told(_, pass.sandbox, pass.host)
+  case behind.greet(proxy, port, pass.host) {
     Error(behind.NoTunnel) -> {
-      rules.missed(sandbox, host)
+      told(rule.Missed)
       refuse(connection, "502 Bad Gateway")
     }
     Ok(#(socket, behind.Agreed(answer))) -> {
-      rules.passed(sandbox, host)
-      let tunnel = State(..state, stage: Tunnel(socket, sandbox, host))
+      told(rule.Passed)
+      let tunnel = State(..state, stage: Tunnel(socket, pass))
+      // Who wants a page gets the answer of its host alone.
+      let #(answer, first) = case wanted {
+        connect_request.Tunnel(first:, ..) -> #(answer, first)
+        connect_request.Page(request:, ..) -> #(<<>>, request)
+      }
       let sent =
         result.is_ok(glisten.send(connection, bytes_tree.from_bit_array(answer)))
       let relayed =
         sent
-        && case rest {
-          <<>> -> True
-          _ -> relay(socket, sandbox, host, rest, rules)
+        && {
+          first == <<>>
+          || result.is_ok(relay(socket, pass, first, rules, limits))
         }
       case relayed {
         True -> {
@@ -306,11 +319,11 @@ fn open(
       }
     }
     Ok(#(socket, behind.Denied(answer))) -> {
-      rules.refused(sandbox, host)
+      told(rule.Refused)
       turned_down(socket, answer, connection)
     }
     Ok(#(socket, behind.Missed(answer))) -> {
-      rules.missed(sandbox, host)
+      told(rule.Missed)
       turned_down(socket, answer, connection)
     }
   }

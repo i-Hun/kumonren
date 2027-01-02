@@ -148,7 +148,7 @@ pub fn a_personal_turn_is_never_listed_for_removal_test() -> Nil {
   assert ended(database, turn) == []
 }
 
-/// Turn ids of the hub are 32 characters, and OpenShell takes 19.
+/// Turn ids of the hub are 32 characters, and a name of a sandbox is shorter.
 pub fn the_name_of_a_turn_sandbox_fits_every_driver_test() -> Nil {
   use turns, messages, _ <- support.with_turns
   let session = support.fresh("per-turn")
