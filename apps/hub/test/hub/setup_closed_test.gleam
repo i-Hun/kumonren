@@ -26,6 +26,8 @@ import mcp_hub
 import mcp_vault
 import pog
 
+const prices = [#("input_price", 1_000_000), #("output_price", 2_000_000)]
+
 const address = "https://stored.example/v1"
 
 const voice_address = "https://api.openai.com/v1"
@@ -211,7 +213,7 @@ pub fn what_does_not_open_is_named_and_stored_again_test() -> Nil {
         model: "m",
         key: Some("typed"),
         profile: None,
-        numbers: [],
+        numbers: prices,
       ),
     )
   let assert Ok(_) = flow.save_chat(setup, draft.AllOff)
@@ -234,7 +236,7 @@ pub fn voices_that_do_not_open_hold_nothing_back_test() -> Nil {
   use database <- with_stored
   let saves = [
     fn(setup) {
-      flow.save_model(setup, draft.Model(address, "m", Some("k"), None, []))
+      flow.save_model(setup, draft.Model(address, "m", Some("k"), None, prices))
     },
     flow.save_chat(_, draft.Telegram(Some("2:typed"))),
     flow.save_media(_, voice(media_settings.Speech)),
