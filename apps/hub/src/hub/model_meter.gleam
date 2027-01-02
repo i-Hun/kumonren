@@ -74,7 +74,13 @@ fn guarded(
 ) -> models.Meter {
   let reserved = fn(ids) {
     use rows <- result.map(usage.series_reservations(database, ids))
-    list.map(rows, fn(row) { row.request_id })
+    // The first backup in a chain shares the spare id. A refusal releases
+    // it and must not prevent a parked chain from probing again.
+    rows
+    |> list.filter(fn(row) {
+      row.state != "released" || !string.ends_with(row.request_id, "/spare")
+    })
+    |> list.map(fn(row) { row.request_id })
   }
   model_admission.guarded_meter_with_headroom(
     database,

@@ -79,26 +79,6 @@ pub fn reservation(
   )
 }
 
-/// A saved answer belongs to its input. One that an earlier owner of the turn
-/// paid for, and that no journal has yet, answers the same step for the next
-/// owner too, however that one words the request.
-pub fn check_answer(
-  meter: ports.Meter,
-  request: ports.Reserve,
-  saved: ports.SavedAnswer,
-) -> Result(Nil, ports.MeterError) {
-  let same_model = saved.route == "" || saved.route == request.route
-  let same_input = saved.input_digest == request.request_digest
-  use <- bool.guard(same_model && same_input, Ok(Nil))
-  let reserved = meter.reserve(request)
-  use <- bool.guard(reserved == Error(ports.Superseded), case same_model {
-    True -> Ok(Nil)
-    False -> Error(ports.MeterRefused("answered by " <> saved.route))
-  })
-  use _ <- result.try(reserved)
-  Error(ports.RequestIdReused)
-}
-
 pub fn prepare(
   meter: ports.Meter,
   command: Command,
@@ -208,61 +188,80 @@ pub fn save(
   }
 }
 
-/// The answer to replay, with its send id. A caller that does not follow
-/// abandoned sends would never come to that of a repeat, so it looks first.
+/// A turn may already have an answer under a later id even if the first
+/// reservation was never sent. Inspect the series before any permission.
+pub type Lookup {
+  Saved(id: String, answer: ports.SavedAnswer)
+  SpareUnavailable
+  Missing
+}
+
 pub fn saved_answer(
   policy: retry.Policy,
   answers: ports.Answers,
-  request_id: String,
-) -> Result(Option(#(String, ports.SavedAnswer)), ports.AnswerError) {
-  let ids = case retry.only_refusals(policy) {
-    True -> list.map(numbers, attempt_id(request_id, _))
-    False -> [request_id]
+  command: Command,
+  replay: ports.Replay,
+) -> Result(Lookup, ports.AnswerError) {
+  let base = command.request_id
+  case replay {
+    ports.InOrder -> {
+      let ids = case retry.only_refusals(policy) {
+        True -> list.map(numbers, attempt_id(base, _))
+        False -> [base]
+      }
+      first_saved(answers, ids)
+    }
+    ports.LastSaved(reserved) -> {
+      let spare = spare_id(base)
+      let ids = list.map(numbers, attempt_id(base, _))
+      use found <- result.try(reserved([spare, ..ids]))
+      use answer <- result.map(last_saved(answers, ids, found))
+      let blocked = command.spare == None && list.contains(found, spare)
+      case answer == Missing && blocked {
+        True -> SpareUnavailable
+        False -> answer
+      }
+    }
   }
-  first_saved(answers, ids)
 }
 
-/// A late save from a previous owner must not displace a later attempt.
-/// Check reservations in one batch before reading any later answers.
 pub fn later_answer(
   answers: ports.Answers,
   base: String,
   after: String,
   replay: ports.Replay,
-) -> Result(Option(#(String, ports.SavedAnswer)), ports.AnswerError) {
+) -> Result(Lookup, ports.AnswerError) {
   let ids = list.map(numbers, attempt_id(base, _))
   let later = list.drop_while(ids, fn(id) { id != after }) |> list.drop(1)
-  use <- bool.guard(later == [], Ok(None))
   case replay {
     ports.InOrder -> first_saved(answers, later)
     ports.LastSaved(reserved) -> {
       use found <- result.try(reserved(later))
-      let kept = list.filter(later, fn(id) { list.contains(found, id) })
-      first_saved(answers, list.reverse(kept))
+      last_saved(answers, later, found)
     }
   }
 }
 
-pub fn preferred(
-  meter: ports.Meter,
+fn last_saved(
   answers: ports.Answers,
-  base: String,
-  id: String,
-  saved: ports.SavedAnswer,
-) -> Result(#(String, ports.SavedAnswer), ports.AnswerError) {
-  use <- bool.guard(meter.replay == ports.InOrder, Ok(#(id, saved)))
-  use later <- result.map(later_answer(answers, base, id, meter.replay))
-  option.unwrap(later, #(id, saved))
+  ids: List(String),
+  reserved: List(String),
+) -> Result(Lookup, ports.AnswerError) {
+  let kept = list.filter(ids, fn(id) { list.contains(reserved, id) })
+  first_saved(answers, list.reverse(kept))
 }
 
 fn first_saved(
   answers: ports.Answers,
   ids: List(String),
-) -> Result(Option(#(String, ports.SavedAnswer)), ports.AnswerError) {
-  use found, id <- list.try_fold(ids, None)
-  use <- bool.guard(found != None, Ok(found))
+) -> Result(Lookup, ports.AnswerError) {
+  use found, id <- list.try_fold(ids, Missing)
+  use <- bool.guard(found != Missing, Ok(found))
   use answer <- result.map(answers.find(id))
-  option.map(answer, fn(saved) { #(id, saved) })
+  case answer {
+    Some(saved) -> Saved(id, saved)
+    None -> Missing
+  }
 }
 
 pub fn answer_of(saved: ports.SavedAnswer) -> domain.Answer {

@@ -105,12 +105,13 @@ pub fn handle(
       go_on:,
     )
   use found <- result.try(
-    series.saved_answer(job.policy, answers, command.request_id)
+    series.saved_answer(job.policy, answers, command, meter.replay)
     |> result.map_error(answers_refusal),
   )
   case found {
-    Some(#(id, saved)) -> replay(job, id, saved, [])
-    None ->
+    series.Saved(id, saved) -> replay(job, id, saved, [])
+    series.SpareUnavailable -> Error(AlreadyRequested)
+    series.Missing ->
       case command.spare {
         Some(spare) -> with_spare(job, spare, names)
         None -> start(job, names)
@@ -171,31 +172,18 @@ fn replay(
   saved: ports.SavedAnswer,
   retries: List(String),
 ) -> Result(Completion, Refusal) {
-  let base = job.command.request_id
-  use #(request_id, saved) <- result.try(
-    series.preferred(job.meter, job.answers, base, request_id, saved)
-    |> result.map_error(answers_refusal),
-  )
-  let recovered =
-    turn_recovery.matches(job.command.recovery, job.route, saved.input_digest)
-    && { saved.route == "" || saved.route == domain.name(job.route) }
-  use maximum_micro <- result.try(
-    case recovered {
-      True ->
-        turn_recovery.maximum(
-          job.command.recovery,
-          request_id,
-          saved.input_digest,
-        )
-      False ->
-        series.check_answer(job.meter, reservation(job, request_id), saved)
-        |> result.replace(job.maximum_micro)
-    }
+  use price <- result.try(
+    turn_recovery.price(
+      job.command.recovery,
+      job.meter,
+      reservation(job, request_id),
+      job.route,
+      saved,
+    )
     |> result.map_error(meter_refusal),
   )
   use <- bool.guard(series.overflow_bytes(saved) != None, Error(ContextRefused))
-  let job = Job(..job, maximum_micro:)
-  Ok(finish(job, request_id, series.answer_of(saved), None, retries))
+  Ok(finish(job, request_id, series.answer_of(saved), price, None, retries))
 }
 
 fn reservation(job: Job, id: String) -> ports.Reserve {
@@ -236,8 +224,8 @@ fn attempt(
       |> result.map_error(answers_refusal),
     )
     case found {
-      Some(#(id, saved)) -> replay(job, id, saved, retries)
-      None -> Error(AlreadyRequested)
+      series.Saved(id, saved) -> replay(job, id, saved, retries)
+      series.Missing | series.SpareUnavailable -> Error(AlreadyRequested)
     }
   })
   let pass_on = fn(reason, refusal) {
@@ -282,7 +270,8 @@ fn attempt(
     Ok(answer) -> {
       let save_failure =
         series.save(answers, request_id, answer, digest, command.input, route)
-      Ok(finish(job, request_id, answer, save_failure, retries))
+      let price = billing.Current(job.maximum_micro)
+      Ok(finish(job, request_id, answer, price, save_failure, retries))
     }
     Error(ports.Interrupted(domain.ContextOverflow)) -> {
       let receipt = series.overflow(digest, command.input)
@@ -351,12 +340,12 @@ fn finish(
   job: Job,
   request_id: String,
   answer: domain.Answer,
+  price: billing.Price,
   save_failure: Option(ports.AnswerError),
   retries: List(String),
 ) -> Completion {
-  let Job(meter:, timer:, route:, maximum_micro:, ..) = job
-  let billing =
-    billing.settle(meter, timer, route, request_id, answer, maximum_micro)
+  let Job(meter:, timer:, route:, ..) = job
+  let billing = billing.bill(meter, timer, route, request_id, answer, price)
   Completion(
     route: domain.name(route),
     model: answer.model,

@@ -450,8 +450,8 @@ pub fn a_new_owner_of_the_turn_sends_its_input_under_the_next_id_test() -> Nil {
     == Ok(completion(["superseded", "superseded"]))
   assert calls(inbox)
     == [
-      "find r", "find r/2", "find r/3", "reserve r/3", "mark_sent r/3",
-      "send r/3", "save r/3", "settle r/3",
+      "find r/2", "find r", "find r/2", "find r/3", "reserve r/3",
+      "mark_sent r/3", "send r/3", "save r/3", "settle r/3",
     ]
 }
 
@@ -483,7 +483,7 @@ pub fn a_turn_replays_the_highest_answered_attempt_across_gaps_test() -> Nil {
   let found = answers(inbox, [#("r", first), #("r/2", first), #("r/10", last)])
   let assert Ok(done) = complete(inbox, meter, found, 0)
   assert done.output == "tenth"
-  assert calls(inbox) == ["find r", "find r/12", "find r/10", "settle r/10"]
+  assert calls(inbox) == ["find r/12", "find r/10", "settle r/10"]
 }
 
 pub fn an_owner_that_cannot_be_read_sends_nothing_test() -> Nil {

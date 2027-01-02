@@ -22,8 +22,34 @@ pub type HoldReason {
   NotRecorded(detail: String)
 }
 
+/// A saved answer can outlive the tariff of its reservation.
+pub type Price {
+  Recorded(cost_micro: Int)
+  Unknown(maximum_micro: Int)
+  Current(maximum_micro: Int)
+}
+
+pub fn bill(
+  meter: ports.Meter,
+  timer: ports.Timer,
+  route: domain.Route,
+  request_id: String,
+  answer: domain.Answer,
+  price: Price,
+) -> Billing {
+  case price {
+    Recorded(cost) -> Charged(cost)
+    Unknown(maximum) ->
+      case usable(answer) {
+        True -> Held(maximum, NotRecorded("original tariff unavailable"))
+        False -> Held(maximum, NoUsage)
+      }
+    Current(maximum) -> settle(meter, timer, route, request_id, answer, maximum)
+  }
+}
+
 /// Records the price of an answer in place of the maximum of its request.
-pub fn settle(
+fn settle(
   meter: ports.Meter,
   timer: ports.Timer,
   route: domain.Route,

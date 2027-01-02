@@ -9,6 +9,8 @@ import gleam/option.{None, Some}
 import hub/context.{type Context, Context}
 import hub/delegation_support as split
 import hub/maintenance
+import hub/model_setting
+import hub/model_setting_test
 import hub/spending
 import hub/support.{type Turn, Turn}
 import hub/team_board_support as board
@@ -203,6 +205,43 @@ pub fn an_unknown_send_stays_held_until_the_operator_settles_it_test() -> Nil {
   assert lost.cost_micro == Some(120)
   assert paid.request_id == base <> "/2"
   assert paid.cost_micro == Some(120)
+}
+
+pub fn removing_a_paid_spare_does_not_reopen_the_primary_test() -> Nil {
+  use database, context, first, sends <- with_turn(answering)
+  let assert Ok(config) =
+    model_setting_test.fast([#("KUMONREN_MODEL_SPARE", "local")])
+  let assert [other] = config.additional_models
+  let spare =
+    model_setting.Model(
+      ..other,
+      provider: support.provider(sends, "local", fn() { Nil }),
+    )
+  let primary =
+    models.provider(fn(request) {
+      process.send(sends, request.request_id)
+      Error(models.Interrupted(models.Refused(429, models.NotAsked)))
+    })
+  let assert Ok(retry) = models.retry_policy(1, 1, 1000, 620_000)
+  let before =
+    Context(
+      ..context,
+      additional_models: [spare],
+      provider: Some(primary),
+      retry:,
+    )
+  let assert #(200, answer) = ask(before, first, "old")
+  let id = first.id <> "/model-1"
+  assert process.receive(sends, 0) == Ok(id)
+  assert process.receive(sends, 0) == Ok(id <> "/spare")
+  let next = replaced(context, first)
+  assert ask(before, next, "new") == #(200, answer)
+  assert ask(context, next, "new")
+    == #(409, "{\"error\":\"already_requested\"}")
+  assert process.receive(sends, 0) == Error(Nil)
+  assert usage.has_reservation(database, id <> "/2") == Ok(False)
+  assert context.turn_costs([first.id])
+    == Ok([#(first.id, usage.TurnCost(340, 0))])
 }
 
 pub fn each_new_engine_may_bring_its_own_text_test() -> Nil {
