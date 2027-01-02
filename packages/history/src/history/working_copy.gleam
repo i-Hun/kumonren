@@ -11,6 +11,7 @@ import history/domain.{
   System, ToolResult, User,
 }
 import history/excerpt
+import history/result_limits
 
 /// A message with the number of the event it comes from. A summary has the
 /// number of the last event it covers.
@@ -70,6 +71,7 @@ pub fn said(events: List(Recorded)) -> List(Line) {
 /// removed or retold. One that several results show stays with the last of
 /// them, so what a summary leaves behind never grows.
 pub fn project(events: List(Recorded), result_bytes: Int) -> WorkingCopy {
+  let events = result_limits.capped(events, result_bytes)
   let edits = list.filter_map(events, edit)
   let #(opening, later) = list.split_while(events, is_opening)
   let #(covered, summary) =
@@ -214,6 +216,7 @@ pub fn summary_edits(
   case edits {
     [] -> no_edits()
     _ -> {
+      let events = result_limits.capped(events, result_bytes)
       let results =
         list.fold(events, dict.new(), fn(results, row) {
           case row.event {
