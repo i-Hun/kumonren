@@ -1,5 +1,4 @@
-//// Personal server versions proposed by an agent distribution. They never go
-//// into use until the normal catalog switch is turned on.
+//// Distributed personal servers stay off until enabled in the catalog.
 
 import gleam/bool
 import gleam/int
@@ -11,6 +10,7 @@ import gleam/string
 import mcp_hub/catalog
 import mcp_hub/catalog_store/postgres
 import mcp_hub/catalog_store/sql
+import mcp_hub/catalog_store/texts
 import mcp_hub/domain
 import mcp_hub/ports
 import mcp_hub/server_text
@@ -167,7 +167,7 @@ fn stage(
     |> result.replace_error(Unavailable),
   )
   use id <- result.map(case id {
-    None -> resource_id(transaction, postgres.record(entry))
+    None -> resource_id(transaction, texts.record(entry))
     Some(id) -> Ok(id)
   })
   stamp(id, version, move + 1)
@@ -182,7 +182,7 @@ fn review(
   history_of: fn(List(String), registry.Record) ->
     Result(registry.History, registry.Refusal),
 ) -> Result(Review, Refusal) {
-  let record = postgres.record(entry)
+  let record = texts.record(entry)
   let scopes = [entry.scope]
   case scope, previous {
     None, None ->

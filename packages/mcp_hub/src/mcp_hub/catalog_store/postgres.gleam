@@ -8,19 +8,16 @@ import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
-import gleam/string
 import mcp_hub/catalog.{type Entry, Entry}
 import mcp_hub/catalog_store/reviewed
 import mcp_hub/catalog_store/sql
+import mcp_hub/catalog_store/texts
 import mcp_hub/ports
 import mcp_hub/records
 import mcp_hub/store
 import pog
 import registry
 import storage
-
-/// The label of the version in use.
-const label = "current"
 
 pub fn hold(transaction: pog.Connection) -> Result(Nil, storage.Failure) {
   sql.hold_servers(transaction)
@@ -33,7 +30,8 @@ pub fn catalog(database: pog.Connection) -> ports.Catalog {
   ports.Catalog(
     database:,
     entries: fn() { entries(database) },
-    body: current_text(database, _),
+    body: texts.current(database, _),
+    bodies: texts.current_many(database, _),
     all: all(database, _),
     offers: fn(_, _) { True },
     modes: fn() { Ok(fn(_, mode) { mode }) },
@@ -52,9 +50,9 @@ pub fn switch(
     catalog.Off -> Ok(ports.Switched)
     catalog.On ->
       reviewed.check(transaction, entry, reviewed, fn() {
-        current_definition(transaction, entry)
+        texts.definition(transaction, entry)
         |> result.map(fn(definition) { definition.0.sha256 })
-        |> result.map_error(registry_error)
+        |> result.map_error(texts.store_error)
       })
   })
   use <- bool.guard(checked != ports.Switched, Ok(checked))
@@ -133,31 +131,6 @@ fn audience(teams: List(String)) -> catalog.Audience {
   }
 }
 
-fn current_definition(
-  database: pog.Connection,
-  entry: Entry,
-) -> Result(#(registry.Version, String), registry.Refusal) {
-  registry.read_version(
-    registry.postgres(database),
-    [entry.scope],
-    record(entry),
-    registry.Labelled(label),
-  )
-}
-
-pub fn current_text(
-  database: pog.Connection,
-  entry: Entry,
-) -> Result(Option(String), ports.StoreError) {
-  current_definition(database, entry)
-  |> result.map(fn(definition) { Some(definition.1) })
-  |> result.try_recover(fn(refusal) {
-    use <- bool.guard(refusal == registry.NotFound, Ok(None))
-    Error(refusal)
-  })
-  |> result.map_error(registry_error)
-}
-
 pub fn publish(
   database: pog.Connection,
   entry: Entry,
@@ -200,7 +173,7 @@ pub fn publish(
       | registry.WrongState(_)
       | registry.TextChanged
       | registry.LabelMoved
-      | registry.Failed(_) -> ports.PublishRefused(registry_error(refusal))
+      | registry.Failed(_) -> ports.PublishRefused(texts.store_error(refusal))
     }
   })
 }
@@ -233,7 +206,7 @@ fn next_version(
   person: String,
 ) -> Result(ports.Published, registry.Refusal) {
   let scopes = [entry.scope]
-  let record = record(entry)
+  let record = texts.record(entry)
   use history <- result.try(
     registry.read_history(versions, scopes:, record:)
     |> result.try_recover(fn(refusal) {
@@ -285,7 +258,7 @@ pub fn stage_off(
   use version <- result.try(
     save_next(versions, entry, body, person, history, seen)
     |> result.map_error(fn(error) {
-      ports.PublishRefused(registry_error(error))
+      ports.PublishRefused(texts.store_error(error))
     }),
   )
   use <- bool.guard(seen == 0, Ok(version))
@@ -304,7 +277,7 @@ fn save_next(
   seen: Int,
 ) -> Result(Int, registry.Refusal) {
   let scopes = [entry.scope]
-  let record = record(entry)
+  let record = texts.record(entry)
   let version =
     list.fold(history.versions, 0, fn(last, version) {
       int.max(last, version.number)
@@ -343,7 +316,7 @@ fn save_next(
     versions,
     scopes:,
     record:,
-    label:,
+    label: texts.label,
     version:,
     seen:,
     person:,
@@ -353,36 +326,11 @@ fn save_next(
 
 pub fn current_version(history: registry.History) -> #(Int, Option(Int)) {
   list.fold(history.moves, #(0, None), fn(latest, move) {
-    case move.label == label && move.number > latest.0 {
+    case move.label == texts.label && move.number > latest.0 {
       True -> #(move.number, Some(move.version))
       False -> latest
     }
   })
-}
-
-pub fn record(entry: Entry) -> registry.Record {
-  registry.Record(
-    scope: entry.scope,
-    kind: registry.McpServer,
-    name: entry.name,
-  )
-}
-
-fn registry_error(refusal: registry.Refusal) -> ports.StoreError {
-  case refusal {
-    // Somebody changed the record in the registry at the same moment.
-    registry.TryAgain
-    | registry.VersionNotNext(_)
-    | registry.WrongState(_)
-    | registry.TextChanged
-    | registry.LabelMoved -> ports.StoreUnavailable
-    registry.Failed(detail:) -> ports.StoreDefect(detail)
-    registry.Invalid(_)
-    | registry.NotFound
-    | registry.DraftExists(_)
-    | registry.ReviewBusy(_) ->
-      ports.StoreDefect("registry: " <> string.inspect(refusal))
-  }
 }
 
 fn query(
