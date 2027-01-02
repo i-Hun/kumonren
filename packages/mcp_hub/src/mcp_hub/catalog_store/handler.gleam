@@ -54,6 +54,19 @@ pub fn publish_if_empty(
   |> result.map_error(publish_error)
 }
 
+/// The caller's words for a new version and for the same text again.
+pub fn versioned(
+  new: fn(Int) -> published,
+  same: fn(Int) -> published,
+) -> fn(ports.Published) -> published {
+  fn(value) {
+    case value {
+      ports.NewVersion(version) -> new(version)
+      ports.SameVersion(version) -> same(version)
+    }
+  }
+}
+
 fn publish_error(error: ports.PublishError) -> Refusal {
   case error {
     ports.ServerNameTaken -> NameTaken

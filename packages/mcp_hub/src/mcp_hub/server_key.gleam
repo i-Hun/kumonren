@@ -29,8 +29,13 @@ pub fn read(
 ) -> Result(Option(#(String, String)), Refusal) {
   case server.key {
     catalog.Personal(_) -> {
-      use #(sealed, grant) <- result.map(grant(keys, name, server.url, person))
-      Some(#(sealed.header, "Bearer " <> grant.access))
+      use #(sealed, grant, _) <- result.map(grant(
+        keys,
+        name,
+        server.url,
+        person,
+      ))
+      Some(header(sealed, grant))
     }
     catalog.Shared -> {
       use sealed <- result.try(
@@ -46,6 +51,11 @@ pub fn read(
       }
     }
   }
+}
+
+/// The header of a person, from one read of what the provider gave.
+pub fn header(sealed: Sealed, grant: Grant) -> #(String, String) {
+  #(sealed.header, "Bearer " <> grant.access)
 }
 
 /// The secret of our client, when the provider at this address wants one.
@@ -72,15 +82,15 @@ pub fn grant(
   name: String,
   url: String,
   person: String,
-) -> Result(#(Sealed, Grant), Refusal) {
-  use sealed <- result.try(
-    keys.find(name, vault.Person(person)) |> result.map_error(Store),
+) -> Result(#(Sealed, Grant, BitArray), Refusal) {
+  use found <- result.try(
+    keys.find_grant(name, person) |> result.map_error(Store),
   )
-  case sealed {
-    Some(sealed) if sealed.url == url -> {
+  case found {
+    Some(#(sealed, version)) if sealed.url == url -> {
       use text <- result.try(open(keys, sealed))
       sign_in.grant_from_text(text)
-      |> result.map(fn(grant) { #(sealed, grant) })
+      |> result.map(fn(grant) { #(sealed, grant, version) })
       |> result.replace_error(defect(name, "is not a grant"))
     }
     Some(_) | None -> Error(NotConnected(name))
