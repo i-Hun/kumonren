@@ -39,5 +39,5 @@ pub fn invalid_settlement_fields_are_named_even_when_the_pool_is_offline_test() 
   assert refused(Command(..command, model_actual: "a b")) == "model_actual"
   assert refused(Command(..command, input_tokens: 0)) == "input_tokens"
   assert refused(Command(..command, output_tokens: -1)) == "output_tokens"
-  assert refused(Command(..command, cost_micro: 0)) == "cost_micro"
+  assert refused(Command(..command, cost_micro: -1)) == "cost_micro"
 }

@@ -257,7 +257,61 @@ fn named(
   }
   case name {
     "" -> Ok(ask.missing(world, "--model"))
-    _ -> prove(world, wizard, state, provider, Candidate(url, name, key, []))
+    _ -> {
+      use numbers <- priced(world, wizard, state, url, name)
+      let candidate = Candidate(url, name, key, numbers)
+      prove(world, wizard, state, provider, candidate)
+    }
+  }
+}
+
+/// Goes on with the prices of the model in microdollars. The connected model keeps
+/// its own without an answer; those of another one are never guessed.
+fn priced(
+  world: World,
+  wizard: Wizard,
+  state: State,
+  url: String,
+  model: String,
+  next: fn(List(#(String, Int))) -> Result(world.Outcome, hub.Failure),
+) -> Result(world.Outcome, hub.Failure) {
+  let kept = state.connected && url == state.url && model == state.model
+  let typed = fn(variable, side) {
+    case world.environment(variable), wizard.interactive && !kept {
+      Some(text), _ -> Some(text)
+      None, True ->
+        world.terminal.ask(
+          side <> " price, $ per million tokens (0: a free model of your own): ",
+        )
+        |> option.from_result
+      None, False -> None
+    }
+  }
+  let input = typed("KUMONREN_SETUP_INPUT_PRICE", "Input")
+  let output = typed("KUMONREN_SETUP_OUTPUT_PRICE", "Output")
+  case input, output {
+    None, None if kept -> next([])
+    _, _ ->
+      case
+        option.then(input, ask.microdollars),
+        option.then(output, ask.microdollars)
+      {
+        Some(input), Some(output) -> {
+          case input, output {
+            0, 0 ->
+              world.terminal.say(
+                "Spending limits count nothing for a model that costs 0.",
+              )
+            _, _ -> Nil
+          }
+          next([#("input_price", input), #("output_price", output)])
+        }
+        _, _ ->
+          Ok(ask.missing(
+            world,
+            "KUMONREN_SETUP_INPUT_PRICE and KUMONREN_SETUP_OUTPUT_PRICE, in dollars per million tokens",
+          ))
+      }
   }
 }
 
