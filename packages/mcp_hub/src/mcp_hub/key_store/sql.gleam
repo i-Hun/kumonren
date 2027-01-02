@@ -195,6 +195,51 @@ returning server.scope;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `expire_person_key` query
+/// defined in `./src/mcp_hub/key_store/sql/expire_person_key.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type ExpirePersonKeyRow {
+  ExpirePersonKeyRow(expired: Bool)
+}
+
+/// The server refused this key: the next call gets a new one first. A key that is
+/// being renewed stays as it is, so that its refresh token is used once.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn expire_person_key(
+  db: pog.Connection,
+  server: String,
+  person: String,
+  sealed: BitArray,
+) -> Result(pog.Returned(ExpirePersonKeyRow), pog.QueryError) {
+  let decoder = {
+    use expired <- decode.field(0, decode.bool)
+    decode.success(ExpirePersonKeyRow(expired:))
+  }
+
+  "-- The server refused this key: the next call gets a new one first. A key that is
+-- being renewed stays as it is, so that its refresh token is used once.
+update mcp_hub.person_key
+set expires_at = clock_timestamp()
+where server = $1
+  and person = $2
+  and sealed = $3
+  and asked_at is null
+returning true as expired;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(server))
+  |> pog.parameter(pog.text(person))
+  |> pog.parameter(pog.bytea(sealed))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `find_key` query
 /// defined in `./src/mcp_hub/key_store/sql/find_key.sql`.
 ///

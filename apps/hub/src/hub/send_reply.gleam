@@ -17,7 +17,13 @@ pub fn done(text: String) -> Response {
 pub fn rejected(status: Int) -> String {
   "not done: the answer was HTTP "
   <> int.to_string(status)
-  <> " and no result. The server of this tool refused the call: a key that is missing or wrong, too many calls, or a block of this installation's address. Tell the person, so that whoever runs the installation can fix it"
+  <> " and no result. "
+  <> case status {
+    401 ->
+      "The server did not take the key of this tool. Make the call once more: a key of the person is renewed first where it can be. If it is refused again, ask the person to connect the server again on the page Your accounts, or, for a key of the installation, to tell whoever runs it"
+    _ ->
+      "The server of this tool refused the call: a key that is missing or wrong, too many calls, or a block of this installation's address. Tell the person, so that whoever runs the installation can fix it"
+  }
 }
 
 /// The engine may make the calls of the list now, each as a call of its own. Those

@@ -25,6 +25,7 @@ import mcp_hub/offered
 import mcp_hub/person_keys
 import mcp_hub/ports
 import mcp_hub/read_document/handler as read
+import mcp_hub/renewal
 import mcp_hub/server_key
 import mcp_hub/vault
 import mcp_hub/verify_citations/handler as verify
@@ -152,8 +153,7 @@ pub const not_approved = ports.NotApproved
 /// - `caller` gives the person, live scopes and optional agent tool allowlist.
 /// - `approve` uses up the yes for the token, `server/tool`, params, mode and place.
 /// - `report` gets details that a client must not see.
-/// - `authority` signs certificates of gateways and of nobody else; our own pair
-///   follows. All three are PEM files.
+/// - `authority` signs only gateways' certificates; then our own pair, all PEM.
 pub fn decision_channel(
   store: Catalog,
   keys: Keys,
@@ -198,10 +198,9 @@ pub const gateway_config_refusal_to_string = gateway_config.refusal_to_string
 pub type Route =
   gateway_config.Server
 
-/// The configuration file of agentgateway, or the server that is not allowed.
-/// `hub` is the `host:port` of the decision channel, `hub_name` is in its
-/// certificate. The three files are the gateway's. `public_keys` check the turn
-/// tokens.
+/// The configuration of agentgateway, or the server that is not allowed. `hub` is
+/// the decision channel's `host:port`, `hub_name` is in its certificate; the three
+/// files are the gateway's, and `public_keys` check the turn tokens.
 pub fn gateway_config(
   port port: Int,
   hub hub: String,
@@ -352,10 +351,9 @@ pub const valid_server_name = catalog.valid_name
 
 pub const valid_header = vault.valid_header
 
-/// Puts a server version into use. The caller checks who may publish.
-/// `body` is JSON with the description, protocol, URL, key and tools; see
-/// `catalog.SignIn` and `catalog.Tool`. Each tool must declare its mode and
-/// output schema (`{"type": "string"}` shows all fields).
+/// Puts a server version into use; the caller checks who may publish. `body` is
+/// JSON of description, protocol, URL, key and tools (`catalog.SignIn`, `.Tool`),
+/// each tool with its mode and output schema (`{"type": "string"}` shows all).
 pub fn publish_server(
   store: Catalog,
   scope scope: String,
@@ -579,6 +577,8 @@ pub const personal_header = give_key.personal_header
 
 /// Check a personal connection without opening or renewing the key.
 pub const connected = describe.connected
+
+pub const key_refused = renewal.refused
 
 /// The key for a server that the gateway greets before it asks us, if it can have it.
 pub fn key_for_gateway(

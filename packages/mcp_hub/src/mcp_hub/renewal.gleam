@@ -73,3 +73,18 @@ pub fn fresh(
     }
   }
 }
+
+/// The server refused a key that was not old: one with a refresh token is renewed
+/// before the next call. Another one stays, for the person to replace.
+pub fn refused(
+  keys: ports.Keys,
+  name: String,
+  url: String,
+  person: String,
+) -> Result(Nil, Refusal) {
+  use #(sealed, grant) <- result.try(server_key.grant(keys, name, url, person))
+  case grant.refresh {
+    None -> Ok(Nil)
+    Some(_) -> keys.expire(sealed) |> result.map_error(Store)
+  }
+}

@@ -39,6 +39,7 @@ fn keys() -> ports.Keys {
     pause: fn() { Nil },
     renew: fn(_, _, _) { Ok(True) },
     drop: fn(_) { Ok(Nil) },
+    expire: fn(_) { Ok(Nil) },
   )
 }
 

@@ -50,6 +50,7 @@ pub fn keys(
     pause: fn() { process.sleep(500) },
     renew: fn(last, next, seconds) { renew(database, last, next, seconds) },
     drop: fn(sealed) { drop(database, sealed) },
+    expire: fn(sealed) { expire(database, sealed) },
   )
 }
 
@@ -204,6 +205,18 @@ const longest = 31_536_000
 /// Zero says that nobody knows.
 fn known(seconds: Option(Int)) -> Int {
   option.map(seconds, int.clamp(_, 1, longest)) |> option.unwrap(0)
+}
+
+fn expire(
+  database: pog.Connection,
+  sealed: Sealed,
+) -> Result(Nil, ports.StoreError) {
+  use person <- person_of(sealed)
+  let Sealed(server:, bytes:, ..) = sealed
+  query(
+    storage.write(database, sql.expire_person_key(_, server, person, bytes)),
+  )
+  |> result.replace(Nil)
 }
 
 fn age(

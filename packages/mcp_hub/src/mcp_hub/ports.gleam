@@ -167,6 +167,8 @@ pub type Keys {
     renew: fn(Sealed, Sealed, Option(Int)) -> Result(Bool, StoreError),
     /// Forgets this key of a person, which the provider does not take any more.
     drop: fn(Sealed) -> Result(Nil, StoreError),
+    /// Makes this key old at once, unless somebody is renewing it.
+    expire: fn(Sealed) -> Result(Nil, StoreError),
   )
 }
 

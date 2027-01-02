@@ -19,6 +19,7 @@ type Happened {
   Renewed(sign_in.Grant, Option(Int))
   Dropped
   Paused
+  Expired
 }
 
 fn sealed(grant: sign_in.Grant) -> Sealed {
@@ -241,4 +242,32 @@ pub fn an_older_server_gets_the_new_key_test() -> Nil {
     mcp_hub.describe_tool(store, catalog_support.everything, "mail/send")
   assert mcp_hub.key_for_gateway(keys, tool, person: "ada")
     == Ok(Some(#("x-kumonren-key", "080de6913e258669 Bearer at-2")))
+}
+
+pub fn a_key_that_the_server_refused_is_renewed_next_time_test() -> Nil {
+  let log = process.new_subject()
+  let refused = fn(refresh) {
+    let keys = keys(log, refresh, ports.Fresh, Ok(next))
+    let keys =
+      ports.Keys(..keys, expire: fn(_) {
+        process.send(log, Expired)
+        Ok(Nil)
+      })
+    let store =
+      catalog_support.store_of([
+        #("crm", catalog_support.personal(catalog_support.crm)),
+      ])
+    let assert Ok(tool) =
+      mcp_hub.describe_tool(
+        store,
+        catalog_support.everything,
+        "crm/find_customer",
+      )
+    mcp_hub.key_refused(keys, tool.server, tool.about.url, "ada")
+  }
+  assert refused(Some("rt-1")) == Ok(Nil)
+  assert all(log) == [Expired]
+  // One that nothing renews stays, for the person to replace.
+  assert refused(None) == Ok(Nil)
+  assert all(log) == []
 }
