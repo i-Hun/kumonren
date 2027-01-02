@@ -18,6 +18,7 @@ import mcp_calls/ports
 pub type Reply {
   /// What the model may see of the answer.
   Answered(text: String)
+  AnsweredWithDiagnostic(stored: String, display: String)
   /// The hub told the gateway not to send the call.
   Refused(code: String)
   /// The gateway says the same when the server refused the message and when
@@ -120,7 +121,11 @@ fn result_decoder(
     "complete", True, _ if show_error_text ->
       case diagnostic_text(parts) {
         "" -> Answered(for_model(schema, structured, ending, text))
-        diagnostic -> Answered(failure_prefix <> cut(diagnostic))
+        diagnostic ->
+          AnsweredWithDiagnostic(
+            stored: for_model(schema, structured, ending, text),
+            display: failure_prefix <> cut(diagnostic),
+          )
       }
     "complete", _, _ -> Answered(for_model(schema, structured, ending, text))
     // The server wants something more from us before it does the work.

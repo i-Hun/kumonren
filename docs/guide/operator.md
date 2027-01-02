@@ -83,8 +83,8 @@ hub server on PERSON_ID SCOPE NAME
 hub server list
 ```
 
-- `PERSON_ID`: `local` or a company ID from `hub people`. `SCOPE`: `company`, `team/NAME` or `personal/PERSON_ID`.
-- Per trusted tool, set `"show_error_text": true` in `server.json` to show models plain text from complete failures outside `output_schema` (20,000-byte limit; default: `false`).
+- `PERSON_ID`: `local` without company sign-in, otherwise from `hub people`. `SCOPE`: `company`, `team/NAME` or `personal/PERSON_ID`.
+- In `server.json`, `"show_error_text": true` shows complete failure text only in the fresh model reply (20,000-byte limit); replay stays schema-filtered. Default: `false`.
 - Shared key: `hub server key PERSON_ID SCOPE NAME HEADER /dev/stdin` or Vault. Discover: `hub server read URL HEADER FILE`.
 - Personal credentials: [Your accounts](person.md#your-accounts). The hub discovers sign-in from the server URL, if it can. Airflow: `mcp.airflow` in [values.yaml](../../deploy/helm/kumonren/values.yaml).
 - Private certificate authorities of MCP servers or their sign-in providers: set Compose `KUMONREN_MCP_AUTHORITIES` to the PEM path, or Helm `mcp.authorities` to a ConfigMap with PEM certificates under `ca.crt`. Restart the hub after changes.

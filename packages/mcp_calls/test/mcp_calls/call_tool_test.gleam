@@ -7,7 +7,8 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import mcp_calls.{
-  Answered, Failed, NoAnswer, NoReply, Refused, Rejected, TurnedAway,
+  Answered, AnsweredWithDiagnostic, Failed, NoAnswer, NoReply, Refused, Rejected,
+  TurnedAway,
 }
 import mcp_calls/call_tool/gateway
 import mcp_calls/ports
@@ -216,6 +217,12 @@ pub fn only_the_fields_of_the_schema_go_to_the_model_test() -> Nil {
 const object_schema =
   "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"}}}"
 
+const filtered_failure =
+  "the tool failed: {\"id\":7}\n[the answer had more, which you may not see]"
+
+const hidden_failure =
+  "the tool failed. Its message is not shown: it is not what the tool is allowed to show"
+
 fn with_error_text(
   body: String,
   reader: mcp_calls.Reader,
@@ -239,19 +246,18 @@ pub fn diagnostics_include_only_nonempty_text_parts_of_a_complete_failure_test()
   assert opted_in(
       "{\"isError\":true,\"structuredContent\":{\"id\":7,\"name\":\"PRIVATE\"},\"content\":[{\"type\":\"text\",\"text\":\"try again\"},{\"type\":\"image\",\"text\":\"IMAGE\"},{\"type\":\"text\",\"text\":\"\"},{\"type\":\"resource\",\"resource\":{\"text\":\"RESOURCE\"}},{\"type\":\"text\",\"text\":\"\\u0000\"},{\"type\":\"text\",\"text\":\"with a new id\"}]}",
     )
-    == Answered("the tool failed: try again\nwith a new id")
+    == AnsweredWithDiagnostic(
+      stored: filtered_failure,
+      display: "the tool failed: try again\nwith a new id",
+    )
   assert opted_in(
       "{\"isError\":true,\"structuredContent\":{\"id\":7,\"name\":\"PRIVATE\"},\"content\":[{\"type\":\"resource\",\"resource\":{\"text\":\"RESOURCE\"}},{\"type\":\"text\",\"text\":\"\\u0000\"}]}",
     )
-    == Answered(
-      "the tool failed: {\"id\":7}\n[the answer had more, which you may not see]",
-    )
+    == Answered(filtered_failure)
   assert opted_in(
       "{\"isError\":true,\"content\":[{\"type\":\"image\",\"text\":\"PRIVATE\"}]}",
     )
-    == Answered(
-      "the tool failed. Its message is not shown: it is not what the tool is allowed to show",
-    )
+    == Answered(hidden_failure)
 }
 
 pub fn diagnostics_are_cut_at_the_existing_utf8_limit_after_removing_nul_test() -> Nil {
@@ -261,10 +267,11 @@ pub fn diagnostics_are_cut_at_the_existing_utf8_limit_after_removing_nul_test() 
       <> text
       <> "\"}]}",
     )
-    == Answered(
-      "the tool failed: a"
-      <> string.repeat("й", 9999)
-      <> "\n[cut: the first 20000 of 20001 bytes]",
+    == AnsweredWithDiagnostic(
+      stored: hidden_failure,
+      display: "the tool failed: a"
+        <> string.repeat("й", 9999)
+        <> "\n[cut: the first 20000 of 20001 bytes]",
     )
 }
 
@@ -293,9 +300,7 @@ pub fn an_opted_in_failure_is_still_schema_filtered_for_a_program_test() -> Nil 
       "{\"id\":1,\"result\":{\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":\"PRIVATE\"}]}}",
       mcp_calls.for_program,
     )
-    == Answered(
-      "{\"error\":\"the tool failed. Its message is not shown: it is not what the tool is allowed to show\"}",
-    )
+    == Answered("{\"error\":\"" <> hidden_failure <> "\"}")
 }
 
 pub fn the_answer_may_come_as_a_stream_test() -> Nil {

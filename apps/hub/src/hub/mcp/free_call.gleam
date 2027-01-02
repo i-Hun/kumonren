@@ -147,7 +147,7 @@ fn finish(
   let log = fn(result) {
     record.keep(context, entry(context, person, call, "mcp.finished", result))
   }
-  let done = fn(how, result) {
+  let done = fn(how, result, display) {
     log(how)
     case
       mcp_calls.finish_call(
@@ -161,7 +161,7 @@ fn finish(
       Error(refusal) ->
         wisp.log_error("mcp result not saved: " <> string.inspect(refusal))
     }
-    send_reply.done(result)
+    send_reply.done(option.unwrap(display, result))
   }
   let unsent = fn(why) {
     let result = "not sent: " <> why
@@ -185,10 +185,12 @@ fn finish(
     }
   }
   case outcome {
-    mcp_calls.Answered(text:) -> done(audit.Done, text)
+    mcp_calls.Answered(text:) -> done(audit.Done, text, None)
+    mcp_calls.AnsweredWithDiagnostic(stored:, display:) ->
+      done(audit.Done, stored, Some(display))
     // The server said no to it, so what became of the call is known.
     mcp_calls.Rejected(status:) ->
-      done(audit.Denied, send_reply.rejected(status))
+      done(audit.Denied, send_reply.rejected(status), None)
     mcp_calls.Refused(code:) -> unsent("the hub refused it: " <> code)
     mcp_calls.Failed -> unsent("the gateway failed")
     mcp_calls.NoAnswer -> unsent("the gateway gave no clear answer")

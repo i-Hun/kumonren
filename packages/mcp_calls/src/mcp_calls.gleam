@@ -65,15 +65,13 @@ fn gateway_to_port(gateway: Gateway) -> ports.Gateway {
   }
 }
 
-/// What became of a call. After `Failed` and `NoAnswer` nobody knows whether
-/// the server did the work.
+/// What became of a call. `Failed` and `NoAnswer` leave the work uncertain.
 pub type Outcome {
-  /// What the model may see of the answer, as text.
   Answered(text: String)
-  /// The hub told the gateway not to send this one, or the server pretends that.
-  /// The record of the call says which.
+  /// Only `stored` may be kept or used as evidence; `display` is for the fresh model reply.
+  AnsweredWithDiagnostic(stored: String, display: String)
+  /// Only the call record says whether the hub or the server refused it.
   Refused(code: String)
-  /// The gateway reports an error. The server may have done the work.
   Failed
   NoAnswer
   /// Refused with this HTTP status: the work was not done.
@@ -153,6 +151,8 @@ pub fn call_tool(
 fn outcome(sent: Result(reply.Reply, call_tool.CallError)) -> Outcome {
   case sent {
     Ok(reply.Answered(text:)) -> Answered(text:)
+    Ok(reply.AnsweredWithDiagnostic(stored:, display:)) ->
+      AnsweredWithDiagnostic(stored:, display:)
     Ok(reply.Refused(code:)) -> Refused(code:)
     Ok(reply.Failed) -> Failed
     Error(call_tool.NotAnswered(ports.TurnedAway(status))) -> Rejected(status)
