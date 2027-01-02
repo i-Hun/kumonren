@@ -240,6 +240,7 @@ spec:
             {{- end }}
             {{- end }}
             - {name: KUMONREN_AUTONOMY, value: {{ .Values.hub.autonomy | default "full" | quote }}}
+            - {name: KUMONREN_REFUSE_NEW_ADDRESSES, value: {{ .Values.hub.refuseNewAddresses | default false | quote }}}
             {{- with .Values.hub.traces }}
             {{- if .url }}
             - {name: KUMONREN_TRACES_URL, value: {{ .url | quote }}}

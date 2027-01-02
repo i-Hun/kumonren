@@ -6,22 +6,8 @@ import gleam/option.{None, Some}
 import pog
 import session_queue
 import sessions
-import sessions/lock_holder/sql as locks
 import sessions/support
 import storage
-
-fn await_waiter(transaction: pog.Connection, attempts: Int) -> Nil {
-  let assert Ok(waiters) = locks.waiting_on_us(transaction)
-  case waiters.rows {
-    [] if attempts > 0 -> {
-      process.sleep(10)
-      await_waiter(transaction, attempts - 1)
-    }
-    _ -> {
-      assert waiters.count == 1
-    }
-  }
-}
 
 fn race(
   database: pog.Connection,
@@ -33,7 +19,7 @@ fn race(
     use transaction <- storage.transaction(database, fn(error) { error })
     first(transaction)
     process.spawn(fn() { process.send(done, second(database)) })
-    await_waiter(transaction, 200)
+    support.await_waiter(transaction, 200)
     Ok(Nil)
   }
   assert process.receive(done, within: 3000) == Ok(Nil)

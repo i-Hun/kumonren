@@ -296,8 +296,16 @@ fn priced(
         option.then(input, ask.microdollars),
         option.then(output, ask.microdollars)
       {
-        Some(input), Some(output) ->
+        Some(input), Some(output) -> {
+          case input, output {
+            0, 0 ->
+              world.terminal.say(
+                "Spending limits count nothing for a model that costs 0.",
+              )
+            _, _ -> Nil
+          }
           next([#("input_price", input), #("output_price", output)])
+        }
         _, _ ->
           Ok(ask.missing(
             world,

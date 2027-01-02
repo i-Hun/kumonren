@@ -3,10 +3,12 @@ import { t } from '~/utils/i18n'
 import {
   addresses,
   emptyModel,
+  followPrices,
   kindName,
   kinds,
   markCache,
   marksCache,
+  modelPrices,
   needed,
   optional,
   providerChange,
@@ -27,6 +29,12 @@ const emit = defineEmits<{ saved: []; cancel: [] }>()
 const api = useHub()
 
 const form = reactive(providerForm(provider))
+// Of the reactive models, so that a changed price is drawn.
+const prices = modelPrices(provider, form)
+watch(
+  () => [form.kind, form.address, form.region, form.project, ...form.models.map((one) => one.name)],
+  () => followPrices(form, prices),
+)
 const uses = computed(() => kinds[form.kind])
 const signIn = computed(() => signInOf(form))
 const choices = computed(() =>

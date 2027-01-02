@@ -130,6 +130,9 @@ pub fn a_provider_refusal_compacts_a_copy_that_looked_small_test() -> Nil {
   assert summary.key == "summary-4"
   assert receipt.key == summary.key
   assert retry.key != first.key
+  assert string.contains(first.body, "\"tool_diagnostics\":[]")
+  assert !string.contains(summary.body, "tool_diagnostics")
+  assert !string.contains(retry.body, "tool_diagnostics")
   assert string.code_unit_size(retry.body) < string.code_unit_size(first.body)
   assert string.contains(retry.body, "the copy")
 }

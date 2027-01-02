@@ -112,6 +112,31 @@ pub fn the_price_of_another_model_is_never_guessed_test() -> Nil {
     == Error(flow.Invalid("KUMONREN_INPUT_PRICE"))
 }
 
+pub fn the_connected_model_without_a_price_gets_no_guessed_one_test() -> Nil {
+  let settings = setup_support.settings()
+  let unpriced = fn(without) {
+    flow.Setup(
+      ..setup(Ok(Nil), process.new_subject(), process.new_subject()),
+      environment: fn(name) {
+        case name == without {
+          True -> None
+          False -> settings(name)
+        }
+      },
+    )
+  }
+  let connected =
+    draft.Model(
+      url: "http://provider.invalid/v1",
+      model: support.model,
+      key: None,
+      profile: None,
+      numbers: [],
+    )
+  use name <- list.each(["KUMONREN_INPUT_PRICE", "KUMONREN_OUTPUT_PRICE"])
+  assert flow.check(unpriced(name), connected) == Error(flow.Invalid(name))
+}
+
 pub fn a_key_never_goes_to_a_new_address_test() -> Nil {
   let saved = process.new_subject()
   let setup = setup(Ok(Nil), saved, process.new_subject())

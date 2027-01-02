@@ -130,6 +130,60 @@ export function signInOf(form: ProviderForm): 'key' | 'role' {
   return role ? 'role' : 'key'
 }
 
+const priceFields = [
+  'input_price',
+  'output_price',
+  'cached_input_price',
+  'cache_write_price',
+] as const
+type Prices = Pick<ModelForm, (typeof priceFields)[number]>
+
+/** A stored model in the form: the prices of the side that is not shown. */
+export interface ModelPrices {
+  model: ModelForm
+  stored: ModelProvider
+  name: string
+  same: boolean
+  aside: Prices
+}
+
+/** What `followPrices` keeps about the models of a form as `providerForm` made it. */
+export function modelPrices(stored: ModelProvider | undefined, form: ProviderForm): ModelPrices[] {
+  if (!stored) return []
+  return form.models.map((model) => ({
+    model,
+    stored,
+    name: model.name,
+    same: true,
+    aside: { input_price: '', output_price: '', cached_input_price: '', cache_write_price: '' },
+  }))
+}
+
+function sameModel(form: ProviderForm, { model, stored, name }: ModelPrices): boolean {
+  const uses = kinds[form.kind]
+  return (
+    form.kind === stored.kind &&
+    model.name.trim() === name &&
+    (!uses.address || form.address.trim() === stored.address) &&
+    (!uses.region || form.region.trim() === stored.region) &&
+    (!uses.project || form.project.trim() === stored.project)
+  )
+}
+
+/**
+ * Stored prices are those of one model at one place. Under another name, kind,
+ * address, region or project they are typed again; each side keeps its own.
+ */
+export function followPrices(form: ProviderForm, prices: ModelPrices[]) {
+  for (const one of prices) {
+    const same = sameModel(form, one)
+    if (same === one.same) continue
+    one.same = same
+    for (const field of priceFields)
+      [one.model[field], one.aside[field]] = [one.aside[field], one.model[field]]
+  }
+}
+
 /** The first field that cannot be sent as it is typed. */
 export function wrongNumber(form: ProviderForm): { model: ModelForm; field: NumberName } | null {
   for (const model of form.models)
@@ -143,7 +197,7 @@ export function wrongNumber(form: ProviderForm): { model: ModelForm; field: Numb
 
 function number(field: NumberName, text: string): number | undefined {
   // A price may be 0, which the hub takes only of a server of one's own.
-  if (field.endsWith('_price')) return price(text)
+  if (field === 'input_price' || field === 'output_price') return price(text)
   if (isMoney(field)) return microdollars(text)
   return /^\d{1,9}$/.test(text) ? Number(text) : undefined
 }

@@ -39,7 +39,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    restart: on-failure
+    restart: unless-stopped
     depends_on:
       litellm:
         condition: service_healthy
@@ -74,7 +74,7 @@ services:
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    restart: on-failure
+    restart: unless-stopped
     healthcheck:
       test:
         - CMD

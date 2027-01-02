@@ -91,7 +91,9 @@ pub fn model(
       }
     }
   })
-  // A price is never guessed: without one only the connected model keeps its.
+  // A price is never guessed: without one only the connected model keeps its,
+  // and only both, so a stored price never stands beside a typed one.
+  let typed = list.any(prices, fn(field) { has(wanted.numbers, field) })
   let connected =
     get("KUMONREN_MODEL_URL") == Some(url)
     && get("KUMONREN_MODEL") == Some(model)
@@ -102,9 +104,13 @@ pub fn model(
       case list.key_find(wanted.numbers, field) {
         Ok(given) -> Ok(#(name, int.to_string(given)))
         Error(Nil) ->
-          case connected || !list.contains(prices, field) {
-            True -> Ok(#(name, current(name, int.to_string(default))))
-            False -> Error(Invalid(name))
+          case list.contains(prices, field) {
+            False -> Ok(#(name, current(name, int.to_string(default))))
+            True ->
+              case connected && !typed, get(name) {
+                True, Some(price) -> Ok(#(name, price))
+                _, _ -> Error(Invalid(name))
+              }
           }
       }
     }),
@@ -143,6 +149,10 @@ pub fn model(
   let values =
     list.filter(draft.values, fn(value) { !list.contains(replaced, value.0) })
   Draft(..draft, values:, replaced:)
+}
+
+fn has(numbers: List(#(String, Int)), field: String) -> Bool {
+  list.any(numbers, fn(number) { number.0 == field })
 }
 
 fn chat_names() -> List(String) {

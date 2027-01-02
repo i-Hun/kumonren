@@ -49,7 +49,7 @@ pub type Request {
     /// The turn that pays: the lead's for an executor.
     payer: String,
     id: String,
-    input: String,
+    input: models.TurnInput,
     show: Option(fn(String, String) -> Result(Nil, models.NotShown)),
     route: models.Route,
     /// Empty unless the request writes a summary.
@@ -100,7 +100,7 @@ pub fn run(
     use spare <- result.try(selected)
     let allowed = fn() { turn_access.still_holds(context, grant) }
     let #(provider, spare) = models.before_send(noted(provider), spare, allowed)
-    models.complete(
+    models.complete_turn(
       context.meter(grant, context.answer_route),
       context.answers,
       provider,
@@ -108,6 +108,7 @@ pub fn run(
       context.timer,
       route,
       spare:,
+      database: context.database,
       request_id: id,
       turn_id: payer,
       account: hub.account,
@@ -128,7 +129,7 @@ pub fn run(
       grant,
       payer,
       id,
-      input,
+      models.turn_outbound(input),
       show,
       image_api.of_turn(context, grant.turn_id),
       handoff.route(_, grant),
@@ -137,6 +138,7 @@ pub fn run(
   let ask =
     model_chain.Ask(
       ..ask,
+      input:,
       provider: fn(provider) { noted(ask.provider(provider)) },
       // A backup of a turn repeats in the same window as its primary.
       policy: fn(scoped: Context) { model_retry.of_turn(scoped.retry) },

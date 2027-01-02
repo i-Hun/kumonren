@@ -307,6 +307,11 @@ pub fn smallest_request_micro(route: Route) -> Int {
 
 /// Identifies the input in the reservation: the text itself is not stored and
 /// a repeat with another input is refused.
+pub fn compact_digest(input: String) -> String {
+  crypto.hash(crypto.Sha256, bit_array.from_string(input))
+  |> bit_array.base64_url_encode(False)
+}
+
 pub fn digest(input: String) -> String {
   crypto.hash(crypto.Sha256, bit_array.from_string(input))
   |> bit_array.base16_encode
