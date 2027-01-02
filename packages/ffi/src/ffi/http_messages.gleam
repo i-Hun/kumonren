@@ -77,15 +77,15 @@ pub fn client_options(
   more: List(#(String, Dynamic)),
 ) -> List(#(Atom, Dynamic)) {
   let atom = fn(name) { atom.to_dynamic(atom.create(name)) }
-  named([
-    #("body_format", atom("binary")),
-    // IPv6 first, as `gleam_httpc` does.
-    #(
-      "socket_opts",
-      dynamic.list([dynamic.array([atom("ipfamily"), atom("inet6fb4")])]),
-    ),
-    ..more
-  ])
+  // IPv6 first, as `gleam_httpc` does.
+  let family =
+    dynamic.list([dynamic.array([atom("ipfamily"), atom("inet6fb4")])])
+  local_options([#("socket_opts", family), ..more])
+}
+
+/// Bodies as binaries, for a profile that says itself how to connect.
+fn local_options(more: List(#(String, Dynamic))) -> List(#(Atom, Dynamic)) {
+  named([#("body_format", atom.to_dynamic(atom.create("binary"))), ..more])
 }
 
 fn named(options: List(#(String, Dynamic))) -> List(#(Atom, Dynamic)) {
@@ -233,6 +233,31 @@ pub fn stream(
   state: state,
   fold: fn(state, Headers, BitArray) -> state,
 ) -> Result(Answer(state), Failure) {
+  let profile = atom.create("default")
+  stream_in(profile, client_options, method, request, timeout_ms, state, fold)
+}
+
+/// `stream` through a profile that leads to a socket of this computer.
+pub fn stream_locally(
+  profile: Atom,
+  method: Atom,
+  request: request,
+  timeout_ms: Int,
+  state: state,
+  fold: fn(state, Headers, BitArray) -> state,
+) -> Result(Answer(state), Failure) {
+  stream_in(profile, local_options, method, request, timeout_ms, state, fold)
+}
+
+fn stream_in(
+  profile: Atom,
+  options: fn(List(#(String, Dynamic))) -> List(#(Atom, Dynamic)),
+  method: Atom,
+  request: request,
+  timeout_ms: Int,
+  state: state,
+  fold: fn(state, Headers, BitArray) -> state,
+) -> Result(Answer(state), Failure) {
   let answers = process.new_subject()
   // The client writes to the mailbox of the reader, never to the one of the
   // caller, also when it is late.
@@ -245,15 +270,16 @@ pub fn stream(
     })
   let monitor = process.monitor(reader)
   let sent =
-    httpc_request(
+    profile_request(
       method,
       request,
       request_options(timeout_ms),
-      client_options([
+      options([
         #("sync", dynamic.bool(False)),
         #("stream", atom.to_dynamic(atom.create("self"))),
         #("receiver", pid_to_dynamic(reader)),
       ]),
+      profile,
     )
     |> request_id
   let answer = {
@@ -266,7 +292,7 @@ pub fn stream(
       |> result.unwrap(Error(TimedOut))
     case answer {
       Ok(_) -> Nil
-      Error(_) -> cancel(id)
+      Error(_) -> cancel_in(id, profile)
     }
     answer
   }
@@ -284,22 +310,12 @@ pub fn pid_to_dynamic(pid: Pid) -> Dynamic
 @external(erlang, "httpc", "cancel_request")
 pub fn cancel(request_id: Dynamic) -> Nil
 
+@external(erlang, "httpc", "cancel_request")
+fn cancel_in(request_id: Dynamic, profile: Atom) -> Nil
+
 /// Inets supervises one named profile across calls and caller restarts.
 pub fn wait(request: request, timeout_ms: Int) -> Result(Reply, Failure) {
-  let profile = atom.create("long_poll")
-  let started =
-    start_service(atom.create("httpc"), [#(atom.create("profile"), profile)])
-  use _ <- result.try(case started {
-    Ok(_) -> Ok(Nil)
-    Error(reason) ->
-      case
-        decode.run(reason, decode.at([0], atom.decoder()))
-        == Ok(atom.create("already_started"))
-      {
-        True -> Ok(Nil)
-        False -> Error(Broken)
-      }
-  })
+  use profile <- result.try(profile("long_poll"))
   profile_request(
     atom.create("post"),
     request,
@@ -308,6 +324,24 @@ pub fn wait(request: request, timeout_ms: Int) -> Result(Reply, Failure) {
     profile,
   )
   |> reply
+}
+
+/// Starts the profile of this name, unless it is there.
+pub fn profile(name: String) -> Result(Atom, Failure) {
+  let profile = atom.create(name)
+  let started =
+    start_service(atom.create("httpc"), [#(atom.create("profile"), profile)])
+  case started {
+    Ok(_) -> Ok(profile)
+    Error(reason) ->
+      case
+        decode.run(reason, decode.at([0], atom.decoder()))
+        == Ok(atom.create("already_started"))
+      {
+        True -> Ok(profile)
+        False -> Error(Broken)
+      }
+  }
 }
 
 @external(erlang, "inets", "start")

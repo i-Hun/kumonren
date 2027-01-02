@@ -15,27 +15,13 @@ import sandbox/script
 pub const protocol = "v4.channel.k8s.io"
 
 /// What a pod runs for one command. `script` is the path of `run-command.sh`.
-/// The programs of the command learn the only way out from the environment. A
-/// program that ignores it reaches nothing.
 pub fn arguments(
   command: Command,
   proxy proxy: String,
   script path: String,
 ) -> List(String) {
-  let way = "=http://" <> proxy
-  // A server that the agent runs itself is not behind the proxy.
-  let own = "=localhost,127.0.0.1,::1"
-  [
-    "env",
-    "HTTPS_PROXY" <> way,
-    "https_proxy" <> way,
-    "HTTP_PROXY" <> way,
-    "http_proxy" <> way,
-    "NO_PROXY" <> own,
-    "no_proxy" <> own,
-    "NODE_USE_ENV_PROXY=1",
-    ..script.arguments(command, script: path)
-  ]
+  ["env", ..script.proxy_variables(proxy)]
+  |> list.append(script.arguments(command, script: path))
 }
 
 /// The query of the exec request.
