@@ -26,8 +26,6 @@ import mcp_hub
 import mcp_vault
 import pog
 
-const prices = [#("input_price", 1_000_000), #("output_price", 2_000_000)]
-
 const address = "https://stored.example/v1"
 
 const voice_address = "https://api.openai.com/v1"
