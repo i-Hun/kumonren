@@ -27,8 +27,12 @@ pub fn of(grant_version: BitArray) -> #(String, String) {
   #(field, encode(nonce) <> "." <> encode(digest(nonce, grant_version)))
 }
 
-/// Calls without a binding use the current key.
-pub fn check(params: String, grant_version: BitArray) -> Result(Nil, Mismatch) {
+/// An unbound call cannot track a refusal of a refreshable grant.
+pub fn check(
+  params: String,
+  grant_version: BitArray,
+  required required: Bool,
+) -> Result(Nil, Mismatch) {
   let decoder =
     decode.optionally_at(
       ["_meta", field],
@@ -39,6 +43,7 @@ pub fn check(params: String, grant_version: BitArray) -> Result(Nil, Mismatch) {
     json.parse(params, decoder) |> result.replace_error(Unreadable),
   )
   case version {
+    None if required -> Error(Replaced)
     None -> Ok(Nil)
     Some(version) -> {
       use #(nonce, sent) <- result.try(read(version))

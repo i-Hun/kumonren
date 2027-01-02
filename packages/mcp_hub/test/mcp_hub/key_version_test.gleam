@@ -4,7 +4,7 @@
 import gleam/bit_array
 import gleam/erlang/process
 import gleam/json
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import mcp_hub
 import mcp_hub/catalog_support
 import mcp_hub/decide_call/ext_mcp
@@ -15,9 +15,9 @@ import protobuf
 
 const url = "https://crm.example/mcp"
 
-fn personal_key(access: String) -> Sealed {
+fn personal_key(access: String, refresh: Option(String)) -> Sealed {
   let assert Ok(sealed) =
-    catalog_support.grant(access, Some("rt-1"))
+    catalog_support.grant(access, refresh)
     |> sign_in.grant_to_text
     |> vault.seal(
       catalog_support.vault(),
@@ -149,25 +149,34 @@ fn passed(access: String) -> BitArray {
   ])
 }
 
-pub fn a_call_without_a_refresh_token_uses_the_current_key_test() -> Nil {
-  let call = prepared(catalog_support.keys(url))
-  let replacement = keys(personal_key("at-2"), <<2>>)
-  assert decide(catalog(), replacement, params(version_of(call)))
-    == #(passed("at-2"), True)
+pub fn an_unversioned_call_can_only_use_a_non_refreshable_key_test() -> Nil {
+  let original = keys(personal_key("at-1", None), <<1>>)
+  let call = prepared(original)
   assert call.meta == None
+  let request = params(version_of(call))
+  assert decide(catalog(), original, request) == #(passed("at-1"), True)
+  let replacement = keys(personal_key("at-2", None), <<2>>)
+  assert decide(catalog(), replacement, request) == #(passed("at-2"), True)
+  let refreshable = keys(personal_key("at-3", Some("rt-3")), <<3>>)
+  assert decide(catalog(), refreshable, request)
+    == #(refused("key_changed"), False)
 }
 
 pub fn a_key_replaced_before_the_decision_is_not_sent_test() -> Nil {
-  let call = prepared(keys(personal_key("at-1"), <<1>>))
+  let call = prepared(keys(personal_key("at-1", Some("rt-1")), <<1>>))
   assert call.header == None
-  let replacement = keys(personal_key("at-2"), <<2>>)
-  assert decide(catalog(), replacement, params(version_of(call)))
+  let request = params(version_of(call))
+  let replacement = keys(personal_key("at-2", Some("rt-2")), <<2>>)
+  assert decide(catalog(), replacement, request)
+    == #(refused("key_changed"), False)
+  let non_refreshable = keys(personal_key("at-3", None), <<3>>)
+  assert decide(catalog(), non_refreshable, request)
     == #(refused("key_changed"), False)
 }
 
 pub fn the_prepared_key_goes_out_and_can_be_made_old_test() -> Nil {
   let expired = process.new_subject()
-  let key = personal_key("at-1")
+  let key = personal_key("at-1", Some("rt-1"))
   let keys =
     ports.Keys(..keys(key, <<1>>), expire: fn(server, person, version) {
       process.send(expired, #(server, person, version))
@@ -182,13 +191,13 @@ pub fn the_prepared_key_goes_out_and_can_be_made_old_test() -> Nil {
 
 /// Each request has its own, so that a server cannot follow a key.
 pub fn a_version_is_new_for_each_request_test() -> Nil {
-  let keys = keys(personal_key("at-1"), <<1>>)
+  let keys = keys(personal_key("at-1", Some("rt-1")), <<1>>)
   assert prepared(keys).meta != prepared(keys).meta
 }
 
-pub fn a_request_without_a_version_passes_and_a_broken_one_does_not_test() -> Nil {
-  let keys = keys(personal_key("at-1"), <<1>>)
-  assert decide(catalog(), keys, params([])) == #(passed("at-1"), True)
+pub fn a_refreshable_key_requires_a_valid_binding_before_approval_test() -> Nil {
+  let keys = keys(personal_key("at-1", Some("rt-1")), <<1>>)
+  assert decide(catalog(), keys, params([])) == #(refused("key_changed"), False)
   let assert Some(#(field, _)) = prepared(keys).meta
   let broken = fn(value) { decide(catalog(), keys, params([#(field, value)])) }
   let no = #(refused("invalid_call"), False)

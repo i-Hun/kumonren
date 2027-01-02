@@ -118,7 +118,7 @@ fn key(
         |> result.map_error(key_refusal),
       )
       use _ <- result.map(
-        key_version.check(params, version)
+        key_version.check(params, version, required: grant.refresh != None)
         |> result.map_error(fn(mismatch) {
           case mismatch {
             key_version.Unreadable -> UnreadableKeyVersion
