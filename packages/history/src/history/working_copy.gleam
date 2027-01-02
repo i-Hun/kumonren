@@ -5,6 +5,8 @@ import gleam/dict.{type Dict}
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/result
+import gleam/set
 import history/domain.{
   type Checkpoint, type Message, type Recorded, CallHeld, CallStarted, Compacted,
   ModelReply, ResultRemoved, ResultRetold, ResultShortened, Said, Summarized,
@@ -64,6 +66,49 @@ pub fn said(events: List(Recorded)) -> List(Line) {
   })
 }
 
+/// The tool of the engine that calls a server. The hub keeps its answer whole,
+/// to read in parts, and a request shows no more of it than this.
+const server_call = "call_tool"
+
+const server_result_bytes = 19_800
+
+/// The limit of each result by its number: the call before it says which tool
+/// it is of.
+fn limits(events: List(Recorded), result_bytes: Int) -> Dict(Int, Int) {
+  let server = int.min(result_bytes, server_result_bytes)
+  let none = #(set.new(), dict.new())
+  let #(_, found) =
+    list.fold(events, none, fn(state, recorded) {
+      let #(served, found) = state
+      case recorded.event {
+        Said(ModelReply(tool_calls:, ..)) -> #(
+          list.fold(tool_calls, served, fn(served, call) {
+            case call.name == server_call {
+              True -> set.insert(served, call.id)
+              False -> set.delete(served, call.id)
+            }
+          }),
+          found,
+        )
+        Said(ToolResult(call_id:, ..)) ->
+          case set.contains(served, call_id) {
+            True -> #(served, dict.insert(found, recorded.sequence, server))
+            False -> state
+          }
+        Said(System(_))
+        | Said(User(_))
+        | Compacted(_)
+        | CallStarted(_)
+        | CallHeld(_) -> state
+      }
+    })
+  found
+}
+
+fn limit(limits: Dict(Int, Int), sequence: Int, result_bytes: Int) -> Int {
+  dict.get(limits, sequence) |> result.unwrap(result_bytes)
+}
+
 /// A tool result longer than `result_bytes` is shortened, edited or not. The
 /// notice that says so and an edit add a few bytes of their own, and neither
 /// makes a result longer than it was. An image goes with a result that is
@@ -71,6 +116,7 @@ pub fn said(events: List(Recorded)) -> List(Line) {
 /// them, so what a summary leaves behind never grows.
 pub fn project(events: List(Recorded), result_bytes: Int) -> WorkingCopy {
   let edits = list.filter_map(events, edit)
+  let limits = limits(events, result_bytes)
   let #(opening, later) = list.split_while(events, is_opening)
   let #(covered, summary) =
     list.fold(events, #(0, []), fn(found, recorded) {
@@ -88,10 +134,10 @@ pub fn project(events: List(Recorded), result_bytes: Int) -> WorkingCopy {
     })
   let kept =
     list.filter(later, fn(recorded) { recorded.sequence > covered })
-    |> lines(edits, result_bytes)
+    |> lines(edits, limits, result_bytes)
     |> images_once
   WorkingCopy(
-    opening: lines(opening, [], result_bytes),
+    opening: lines(opening, [], limits, result_bytes),
     rest: list.append(summary, kept),
   )
 }
@@ -158,6 +204,7 @@ fn edit(recorded: Recorded) -> Result(#(Int, Checkpoint), NoEdit) {
 fn lines(
   events: List(Recorded),
   edits: List(#(Int, Checkpoint)),
+  limits: Dict(Int, Int),
   result_bytes: Int,
 ) -> List(Line) {
   // The latest edit of a result wins.
@@ -166,6 +213,7 @@ fn lines(
     let sequence = recorded.sequence
     case recorded.event {
       Said(ToolResult(call_id:, content:, image:)) -> {
+        let result_bytes = limit(limits, sequence, result_bytes)
         let #(content, image) = case list.key_find(edits, sequence) {
           Error(Nil) -> #(shortened(sequence, content, result_bytes), image)
           Ok(edit) ->
@@ -214,6 +262,7 @@ pub fn summary_edits(
   case edits {
     [] -> no_edits()
     _ -> {
+      let limits = limits(events, result_bytes)
       let results =
         list.fold(events, dict.new(), fn(results, row) {
           case row.event {
@@ -235,6 +284,7 @@ pub fn summary_edits(
           case dict.get(results, sequence) {
             Error(Nil) -> state
             Ok(#(id, text, image, prior)) -> {
+              let result_bytes = limit(limits, sequence, result_bytes)
               let before = case prior {
                 None ->
                   ToolResult(id, shortened(sequence, text, result_bytes), None)

@@ -76,6 +76,27 @@ pub fn a_large_result_is_shortened_test() -> Nil {
   assert result_after([], string.repeat("x", 1000)) == string.repeat("x", 1000)
 }
 
+/// The hub keeps the answer of a server whole, to read in parts. A request shows
+/// no more of it than when the hub cut it, also where the model takes more.
+pub fn an_answer_of_a_server_is_no_longer_in_a_request_test() -> Nil {
+  let long = string.repeat("x", 100_000)
+  let events = fn(tool) {
+    [
+      Said(User("task")),
+      Said(ModelReply("reply", "", [ToolCall("a", tool, "{}")])),
+      Said(ToolResult("a", long, None)),
+    ]
+  }
+  let size = fn(tool) {
+    let assert Ok(ToolResult("a", content, None)) =
+      list.last(copy(events(tool), no_limit))
+    excerpt.size(content)
+  }
+  // The hub cut at 20,000 bytes and said so.
+  assert size("call_tool") <= 20_000
+  assert size("read") == 100_000
+}
+
 pub fn the_model_edits_one_result_test() -> Nil {
   let content = string.repeat("x", 900)
   let removed = "[tool result 3: removed; the hub keeps the full text]"
