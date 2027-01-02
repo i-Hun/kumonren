@@ -57,6 +57,49 @@ select sequence, body from delivered order by coalesce(position, sequence);
   |> pog.execute(db)
 }
 
+/// A row you get from running the `earlier_turns` query
+/// defined in `./src/sessions/sql/earlier_turns.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type EarlierTurnsRow {
+  EarlierTurnsRow(turn_id: String, message_sequence: Int)
+}
+
+/// The newest 20 ended turns of the session before the message of this one.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn earlier_turns(
+  db: pog.Connection,
+  active_turn_id: String,
+) -> Result(pog.Returned(EarlierTurnsRow), pog.QueryError) {
+  let decoder = {
+    use turn_id <- decode.field(0, decode.string)
+    use message_sequence <- decode.field(1, decode.int)
+    decode.success(EarlierTurnsRow(turn_id:, message_sequence:))
+  }
+
+  "-- The newest 20 ended turns of the session before the message of this one.
+select previous.turn_id, previous.message_sequence
+from sessions.turn active
+join sessions.message here on here.session_id = active.session_id and here.sequence = active.message_sequence
+join sessions.turn previous on previous.session_id = active.session_id
+join sessions.message m on m.session_id = previous.session_id and m.sequence = previous.message_sequence
+where active.turn_id = $1 and previous.state <> 'running'
+  and previous.undone_by is null
+  and coalesce(m.position, m.sequence) < coalesce(here.position, here.sequence)
+order by coalesce(m.position, m.sequence) desc
+limit 20;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(active_turn_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `find_summary` query
 /// defined in `./src/sessions/sql/find_summary.sql`.
 ///

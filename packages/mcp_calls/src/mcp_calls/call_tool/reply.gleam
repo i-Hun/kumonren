@@ -39,7 +39,7 @@ type Part {
   Other
 }
 
-/// Bytes that go to the model.
+/// Bytes of the text of a failure that go to the model.
 const limit = 20_000
 
 /// Bytes that go to a file, where a program reads them. A cut file is worth
@@ -228,13 +228,14 @@ fn for_model(
   ending: Ending,
   text: String,
 ) -> String {
-  let #(silent, before, hidden) = case ending {
+  let #(silent, before, hidden, cut) = case ending {
     ToolFailed -> #(
       "the tool failed, without a text",
       failure_prefix,
       failed_text,
+      cut,
     )
-    ToolDone -> #("done, without a text", "", done_text)
+    ToolDone -> #("done, without a text", "", done_text, cut_answer)
   }
   use <- bool.guard(structured == None && text == "", silent)
   case output_schema.show(schema, structured:, text:) {
@@ -272,7 +273,16 @@ fn without_nul(text: String) -> String {
   string.replace(text, "\u{0000}", "")
 }
 
+/// An answer is kept for reading in parts, so more of it stays.
+fn cut_answer(text: String) -> String {
+  cut_to(text, whole_limit)
+}
+
 fn cut(text: String) -> String {
+  cut_to(text, limit)
+}
+
+fn cut_to(text: String, limit: Int) -> String {
   let bytes = <<text:utf8>>
   let size = bit_array.byte_size(bytes)
   case size > limit {
