@@ -1,8 +1,10 @@
 //// A tool that opens addresses opens only those that the conversation knows, and
 //// only so often in one turn.
 
+import approval_rules
 import audit
 import autonomy_store
+import exception
 import files
 import gleam/dict
 import gleam/json
@@ -19,6 +21,7 @@ import hub/previous_result
 import hub/send_record
 import hub/send_support
 import hub/support.{type Turn}
+import models
 import person_autonomy
 import pog
 import rights
@@ -357,6 +360,140 @@ pub fn the_installation_can_refuse_a_new_address_of_a_team_test() -> Nil {
     "not opened: neither",
   )
   assert tools_support.sends(hub) == 0
+}
+
+/// The yes of the automatic approver for a plan is nobody's look at the
+/// addresses of its steps.
+pub fn an_automatic_yes_for_a_plan_does_not_open_what_is_refused_test() -> Nil {
+  use hub, session, turn <- planned_by_the_automatic_approver
+  let hub = refusing(hub)
+  let before = log.mark(hub.database)
+  assert string.starts_with(step(hub, turn, "c1/2", "find"), "not opened")
+  assert tools_support.sends(hub) == 0
+  assert log.named(log.after(hub.database, before), "mcp.new_address") == []
+  assert send_support.cards(hub.context, session) == []
+}
+
+pub fn a_step_allowed_by_the_automatic_approver_is_written_down_test() -> Nil {
+  use hub, _, turn <- planned_by_the_automatic_approver
+  let before = log.mark(hub.database)
+  // The page is no JSON, so the check of the plan fails after the call.
+  assert string.contains(
+    step(hub, turn, "c1/2", "find"),
+    "the check of the plan failed",
+  )
+  assert tools_support.sends(hub) == 1
+  let assert [_] =
+    log.named(log.after(hub.database, before), "mcp.new_address")
+    |> log.targeting(send_record.request_id(turn.id, "c1/2"))
+  Nil
+}
+
+/// Taking the automatic yes back leaves one question, which the automatic
+/// approver does not answer again.
+pub fn a_person_answers_after_an_automatic_yes_and_the_step_goes_once_test() -> Nil {
+  use hub, session, turn <- planned_by_the_automatic_approver
+  limited(hub.database, session)
+  let find = fn(turn) {
+    call_of_a_plan(
+      hub,
+      turn,
+      "c1/2",
+      "call_tool",
+      line(hub, "find", checked_afterwards),
+    )
+  }
+  assert find(turn) == send_support.waiting
+  assert find(turn) == send_support.waiting
+  assert tools_support.sends(hub) == 0
+  let assert #(200, _) = send_support.wait(hub.context, turn)
+  let assert [card] = send_support.cards(hub.context, session)
+  let assert #(200, _) =
+    send_support.answer(hub.context, session, turn.id, card, "approve")
+  let turn = send_support.resume(hub.context, session)
+  let answer = find(turn)
+  assert tools_support.sends(hub) == 1
+  assert find(turn) == answer
+  assert tools_support.sends(hub) == 0
+}
+
+fn line(hub: Hub, tool: String, rest: String) -> String {
+  let url = json.to_string(json.string(unshown))
+  "{\"tool\":\""
+  <> hub.server
+  <> "/"
+  <> tool
+  <> "\",\"arguments\":{\"url\":"
+  <> url
+  <> "}"
+  <> rest
+  <> "}"
+}
+
+/// A list with a check is a plan: one yes for all of it.
+const checked_afterwards = ",\"expect\":{\"/status\":\"good\"}"
+
+/// The call of one line of the plan, as the engine makes it.
+fn step(hub: Hub, turn: Turn, id: String, tool: String) -> String {
+  let rest = case tool {
+    "find" -> checked_afterwards
+    _ -> ""
+  }
+  call_of_a_plan(hub, turn, id, "call_tool", line(hub, tool, rest))
+  |> send_support.content
+}
+
+fn call_of_a_plan(
+  hub: Hub,
+  turn: Turn,
+  id: String,
+  tool: String,
+  text: String,
+) -> #(Int, String) {
+  support.call(hub.context, turn, turn.token, "send", "call", [
+    #("call_id", json.string(id)),
+    #("tool", json.string(tool)),
+    #("arguments", json.string(text)),
+    #("whole", json.bool(True)),
+  ])
+}
+
+/// A plan of `drop` and `find`, allowed by the automatic approver that a rule
+/// of `drop` names, with the first step made.
+fn planned_by_the_automatic_approver(run: fn(Hub, String, Turn) -> Nil) -> Nil {
+  use hub <- hub_at(autonomy.Full, "ask")
+  let tool = hub.server <> "/drop"
+  let assert Ok(Nil) =
+    approval_rules.put(
+      hub.database,
+      tool:,
+      approvers: ["local", approval_rules.automatic],
+      person: "local",
+    )
+  use <- exception.defer(fn() {
+    let assert Ok(_) = approval_rules.remove(hub.database, tool)
+  })
+  let provider =
+    models.provider(fn(request) {
+      let output =
+        json.to_string(
+          json.object([
+            #("content", json.string("{\"allow\": true}")),
+            #("tool_calls", json.preprocessed_array([])),
+          ]),
+        )
+      Ok(models.Answer(request.route, output, 100, 10, 0, 0))
+    })
+  let context = Context(..hub.context, provider: Some(provider))
+  let hub = tools_support.Hub(..hub, context:)
+  let #(session, turn) = send_support.claimed(hub.context)
+  let plan =
+    line(hub, "drop", "") <> "\n" <> line(hub, "find", checked_afterwards)
+  let assert #(200, _) = call_of_a_plan(hub, turn, "c1", "call_tools", plan)
+  assert send_support.cards(hub.context, session) == []
+  assert step(hub, turn, "c1/1", "drop") != ""
+  assert tools_support.sends(hub) == 1
+  run(hub, session, turn)
 }
 
 fn refusing(hub: Hub) -> Hub {

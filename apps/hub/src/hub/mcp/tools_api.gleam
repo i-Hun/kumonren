@@ -341,6 +341,7 @@ fn held(
   let action = Call(..call, arguments:)
   let view = held_call.view(call.arguments)
   use allowed <- held_call.run(context, action, view:)
+  use <- opened.unseen(context, call, about, asker.governed, allowed.request_id)
   use <- send_record.approved_mcp(
     context.database,
     call.grant,

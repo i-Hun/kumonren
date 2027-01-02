@@ -5,6 +5,7 @@
 //// installation, the team or the card asks about them, it is refused. The
 //// installation can refuse it everywhere instead.
 
+import approval_rules
 import audit
 import gleam/bool
 import gleam/dict
@@ -139,6 +140,52 @@ pub fn checked(
           })
         }
       }
+  }
+}
+
+/// A yes of the automatic approver is no look at the address: nobody saw it, so
+/// the same rule holds as for a call that went without a question.
+pub fn unseen(
+  context: Context,
+  call: Call,
+  tool: mcp_hub.Tool,
+  governed: person_calls.Governed,
+  request_id: String,
+  next: fn() -> Response,
+) -> Response {
+  use <- bool.lazy_guard(tool.opens == None, next)
+  case approval_rules.automatically_answered(context.database, request_id) {
+    Error(_) -> reply.problem("try_again", 503)
+    Ok(False) -> next()
+    Ok(True) -> {
+      let ask = fn() { to_people(context, call, request_id) }
+      use _ <- checked(context, call, tool, governed, ask)
+      next()
+    }
+  }
+}
+
+/// Takes the automatic yes back and leaves the question to the people.
+fn to_people(context: Context, call: Call, request_id: String) -> Response {
+  let grant = call.grant
+  let reopened = {
+    use tx <- storage.transaction(context.database, fn(_) { Nil })
+    use _ <- result.try(
+      sessions.lock_claim(
+        tx,
+        grant.session_id,
+        grant.turn_id,
+        grant.claim_number,
+      )
+      |> result.replace_error(Nil),
+    )
+    approval_rules.require_human(tx, request_id) |> result.replace_error(Nil)
+  }
+  case reopened {
+    Ok(True) -> send_reply.waiting()
+    Ok(False) ->
+      held_call.refuse(context, call, "unknown_address", unknown_text)
+    Error(Nil) -> reply.problem("try_again", 503)
   }
 }
 
