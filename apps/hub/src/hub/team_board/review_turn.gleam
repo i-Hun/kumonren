@@ -296,13 +296,7 @@ fn failed(code: String) -> Decision {
   let reason = "reviewer turn failed"
   case code {
     "model_unavailable" -> Stop("review model unavailable")
-    "budget_exhausted"
-    | "person_limit_reached"
-    | "team_limit_reached"
-    | "key_limit_reached"
-    | "turn_limit_reached"
-    | "turn_request_limit_reached"
-    | "model_not_allowed"
+    "model_not_allowed"
     | "not_allowed"
     | "key_ended"
     | "agent_quarantined"
