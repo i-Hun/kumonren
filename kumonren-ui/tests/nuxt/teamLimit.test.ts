@@ -12,11 +12,13 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-async function open(may_edit: boolean) {
-  const limits = { installation: 'reversible', team: 'read', effective: 'read', may_edit }
+async function open(
+  may_edit: boolean,
+  limits = { installation: 'reversible', team: 'read' as string | null, effective: 'read' },
+) {
   const hub = hubStandIn({
     'GET /api/v1/me': [json({ person: { id: 'p1', name: 'Ann' }, form_key: 'key-1' })],
-    'GET /api/v1/teams/ops/autonomy': [json(limits)],
+    'GET /api/v1/teams/ops/autonomy': [json({ ...limits, may_edit })],
   })
   vi.stubGlobal('fetch', hub.fetch)
   await useSessionStore().load()
@@ -30,6 +32,18 @@ it('lets a lead choose the limit of the team', async () => {
   const page = await open(true)
   expect(page.find('[aria-label="Agent limit"]').exists()).toBe(true)
   expect(page.text()).toContain('Your company: Ask before what cannot be undone')
+})
+
+it('shows Critical as inherited, not as a choice for the team', async () => {
+  const page = await open(true, { installation: 'critical', team: null, effective: 'critical' })
+  expect(page.text()).toContain('Your company: Ask before critical actions')
+  expect(page.text()).toContain('What holds: Ask before critical actions')
+  const select = page.getComponent({ name: 'USelect' })
+  expect(select.props('items').map(({ value }: { value: string }) => value)).toEqual([
+    'none',
+    'reversible',
+    'read',
+  ])
 })
 
 it('shows the limit to a member who cannot change it', async () => {

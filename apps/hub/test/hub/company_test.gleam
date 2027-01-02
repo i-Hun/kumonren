@@ -214,7 +214,9 @@ pub fn the_public_address_is_where_a_provider_sends_back_test() -> Nil {
     })
   }
   assert read("") == Ok(None)
-  use url <- list.each(["https://hub.example", "http://localhost:4000"])
+  use url <- list.each([
+    "https://hub.example", "http://localhost:4000", "http://localhost:65536",
+  ])
   assert read(url) == Ok(Some(url))
   use url <- list.each([
     "http://hub.example", "https://hub.example/", "http://localhost:4000/",

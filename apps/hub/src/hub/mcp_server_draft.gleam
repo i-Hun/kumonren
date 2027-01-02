@@ -91,7 +91,7 @@ pub fn draft(
                 True, None ->
                   not_read(
                     why
-                    <> "; a sign-in needs KUMONREN_PUBLIC_URL, which is not set",
+                    <> "; no sign-in callback is available: set KUMONREN_PUBLIC_URL or KUMONREN_LOCAL_URL",
                   )
                 False, _ -> not_read(why)
               }

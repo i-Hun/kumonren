@@ -11,7 +11,7 @@ type Preview = Operation['responses'][200]['content']['application/json']
 
 const api = useHub()
 const people = ref<{ value: string; label: string }[]>([])
-const level = ref<'same' | 'full' | 'reversible' | 'read'>('same')
+const level = ref<'same' | 'full' | 'critical' | 'reversible' | 'read'>('same')
 const tool = ref('')
 const approvers = ref<string[]>([])
 const server = ref('')
@@ -22,6 +22,7 @@ const busy = ref(false)
 const levels = computed(() => [
   { value: 'same' as const, label: t('admin.previewSameLevel') },
   { value: 'full' as const, label: t('admin.levelFull') },
+  { value: 'critical' as const, label: t('admin.levelCritical') },
   { value: 'reversible' as const, label: t('admin.levelReversible') },
   { value: 'read' as const, label: t('admin.levelRead') },
 ])
