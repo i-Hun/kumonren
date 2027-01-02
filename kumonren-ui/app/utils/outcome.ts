@@ -74,22 +74,29 @@ export function mayRepeat(status: number): boolean {
 
 export const modelUnavailable = () => t('errors.model_unavailable')
 
-/** Why a turn failed, in words for the codes that a person can act on. */
-export function failedTurnText(code: string): string {
+/** The words for a code of the hub, nothing for one that has none. */
+function codeWords(code: string): string | undefined {
   const key = `errors.${code}`
   if (/^[a-z_]+$/.test(code) && code !== 'field' && code !== 'refused' && hasMessage(key))
     return t(key)
-  return t('chat.failedCode', { code })
 }
+
+/** Why a turn failed, in words for the codes that a person can act on. */
+export const failedTurnText = (code: string): string =>
+  codeWords(code) ?? t('chat.failedCode', { code })
+
+/** A reason that is either a code of the hub or a written sentence. A single
+ * word may be written too, so only `several_words` are read as a code. */
+export const reasonText = (reason: string): string =>
+  (reason.includes('_') && codeWords(reason)) || reason
 export const invalidComparison = () => t('errors.invalid_comparison')
 export const personalReviewDirective = () => t('errors.personal_review_directive')
 
 export function problemText(failure: Omit<Failure, 'ok'>): string {
   const { code, status } = failure
   if (code === 'invalid' && failure.field) return t('errors.field', { field: failure.field })
-  const key = `errors.${code}`
-  if (/^[a-z_]+$/.test(code) && code !== 'field' && code !== 'refused' && hasMessage(key))
-    return t(key)
+  const words = codeWords(code)
+  if (words) return words
   const field = /^invalid_(\w+)$/.exec(code)?.[1]
   return field ? t('errors.field', { field }) : t('errors.refused', { code, status })
 }

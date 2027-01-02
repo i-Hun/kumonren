@@ -16,7 +16,12 @@ const lists = computed(() =>
 
 <template>
   <div class="space-y-2 wrap-anywhere">
-    <ErrorNote v-if="report.error" quiet :title="t('curator.error')" :text="report.error" />
+    <ErrorNote
+      v-if="report.error"
+      quiet
+      :title="t('curator.error')"
+      :text="reasonText(report.error)"
+    />
     <div v-for="list in lists" :key="list.title">
       <h4 class="font-semibold text-highlighted">{{ list.title }}</h4>
       <ul class="list-disc pl-5">
