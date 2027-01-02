@@ -14,6 +14,7 @@ import hub/api_session_support.{type Browser}
 import hub/context.{type Context, Context}
 import hub/first_administrator
 import hub/model_setting
+import hub/model_setting_test
 import hub/provider_support as fixture
 import hub/reseal
 import hub/support
@@ -166,6 +167,49 @@ pub fn people_use_a_model_that_was_added_in_the_web_test() -> Nil {
       #("model.provider.removed", person, None, audit.Done),
     ]
   assert !string.contains(string.inspect(entries), "sk-good")
+}
+
+pub fn new_chats_use_the_stored_provider_and_model_order_test() -> Nil {
+  use world <- world(None)
+  let second = support.fresh("a")
+  use <- fixture.cleaned(world.database, second)
+  let address = "http://models.invalid/v1"
+  let save = fn(names, previous) {
+    let rows = json.array(names, fixture.model_json(_, fixture.model))
+    let fields = [#("models", rows), #("revision", previous)]
+    revision(put(world, fixture.openai(address, fields)))
+  }
+  fixture.first_chat(world.context, secret, [], None)
+  let first = save(["z", "a"], json.null())
+  let other = World(..world, path: "/api/v1/model-providers/" <> second)
+  let _ = revision(put(other, fixture.openai(address, [])))
+
+  let check = fn(extra, expected) {
+    fixture.first_chat(world.context, secret, extra, Some(expected))
+  }
+  check([], world.name <> "/z")
+  let _ = save(["y", "b"], json.int(first))
+  check([], world.name <> "/y")
+  let assert Some(stored) =
+    named(model_providers.all(world.database), world.name)
+  let assert Some(vault) = web_providers.vault(world.context)
+  let assert Ok(rotated) = web_providers.seal(vault, stored, "sk-new")
+  let assert Ok(True) =
+    model_providers.replace_key(
+      world.database,
+      before: stored,
+      sealed_key: rotated.sealed_key,
+    )
+  check([], world.name <> "/y")
+  let routes =
+    list.append(
+      model_setting_test.settings("A", "alpha"),
+      model_setting_test.settings("Z", "zulu"),
+    )
+  check([#("KUMONREN_ADDITIONAL_MODELS", "Z,A"), ..routes], "zulu")
+  let assert Ok(True) = model_providers.remove(world.database, world.name)
+  let _ = save(["z", "a"], json.null())
+  check([], second <> "/m-web")
 }
 
 pub fn a_provider_is_tested_before_it_is_saved_test() -> Nil {
