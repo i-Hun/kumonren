@@ -326,7 +326,8 @@ hub:
   refuseNewAddresses: false
   # How many conversations of one person work at once, from 1 to 100: one on their
   # disk, the others in sandboxes of one turn. Such a sandbox takes
-  # launcher.sandbox.memoryMb of a node from its first command to its end.
+  # launcher.sandbox.memoryMb of a node from its first command to its end. As many
+  # cards, schedules and parts of split work of one person run beside them.
   turnsPerPerson: 10
   # Days after which a conversation without a word, and a memory record without
   # a change, are deleted for good. Empty keeps everything.
@@ -455,8 +456,11 @@ egress:
 
 engine:
   replicas: 1
-  # How many turns one replica works on at once, from 1 to 32, for all people and
-  # teams together. More than hub.turnsPerPerson, or one person can take them all.
+  # Workers per replica, 1 to 32 across all people and teams. Reserve a quarter
+  # for people's requests, rounded to the nearest worker (halves up; none with
+  # one worker). Automated turns rank ahead of new requests after a day but
+  # cannot use the reserve. Set above hub.turnsPerPerson so one person cannot
+  # take all workers.
   concurrency: 16
   steerPolicy: skip
   resources:

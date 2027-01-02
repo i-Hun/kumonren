@@ -18,6 +18,19 @@ pub const inbox = adapters.next_inbox
 /// An automated request with an outcome of its own, not a correction.
 pub const automation_inbox = adapters.next_automation_inbox
 
+/// For whom the automated messages of a session work, before one opens a turn.
+/// All such turns of a person count against the limit of one person.
+pub const keep_person = postgres.keep_person
+
+/// The same for a part of split work: its turns stand in the queue where the turn
+/// of the lead stood, which waits for them. They count against the limit only if
+/// that turn does, so what a person started never waits for cards at work.
+pub const follow_lead = postgres.follow_lead
+
+/// Claims from this store get only turns that a person started, for an engine
+/// that has few workers left.
+pub const for_people = adapters.for_people
+
 pub type Opening =
   read_session.Opening
 

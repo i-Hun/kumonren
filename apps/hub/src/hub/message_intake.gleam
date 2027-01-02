@@ -9,6 +9,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import hub/people_first
 import hub/private_input
 import hub/purpose
 import hub/shared_conversation
@@ -129,6 +130,7 @@ pub fn accept(
     text:,
     sandbox_name:,
   ))
+  use Nil <- result.try(people_first.owned(transaction, session_id, automated))
   let first = receipt == sessions.Accepted(1)
   // A refused selection rolls back acceptance, including a new session.
   let select = fn(requested, read) {

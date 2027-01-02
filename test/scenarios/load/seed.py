@@ -68,12 +68,15 @@ select session_id, {TURNS_OF_SESSION}, started_at,
   case when team is null then person else ':turn' end from old_session;
 insert into sessions.message (session_id, sequence, request_key, body, created_at)
 select session_id, k, 'old-' || k, 'An old question ' || k || '.', at from old_turn;
+-- Let the source schema fill the queue order when it has one.
+set local session_replication_role = origin;
 insert into sessions.turn (turn_id, session_id, message_sequence, state, claim_key,
   claim_number, lease_expires_at, sandbox_name, sandbox_removed_at, created_at, finished_at)
 select turn_id, session_id, k, 'done', 'old-' || turn_id, 1, at + interval '1 minute',
   case when team is null then person else sessions.turn_sandbox(turn_id) end,
   case when team is not null then at + interval '1 minute' end, at, at + interval '20 seconds'
 from old_turn;
+set local session_replication_role = replica;
 insert into sessions.claim_request (claim_key, turn_id)
 select 'old-' || turn_id, turn_id from old_turn;
 insert into sessions.answer (turn_id, body, private_draft, created_at)

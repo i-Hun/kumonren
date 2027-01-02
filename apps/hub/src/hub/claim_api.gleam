@@ -17,6 +17,7 @@ import hub/model_choice
 import hub/model_profile
 import hub/opening
 import hub/own_instructions
+import hub/people_first
 import hub/personal_tools
 import hub/reply
 import hub/send
@@ -46,9 +47,10 @@ import wisp.{type Request, type Response}
 /// sandbox gets none later, also when the installation has them by now.
 pub fn claim(request: Request, context: Context) -> Response {
   use key <- turn_access.require_key(request)
+  use turns <- people_first.claimable(request, context.turns)
   let claim =
     sessions.claim_turn(
-      context.turns,
+      turns,
       claim_key: key,
       lease_seconds: context.claim_seconds,
       sandboxes: case access.sandbox(context) {
