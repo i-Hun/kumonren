@@ -29,6 +29,7 @@ pub fn settle(
       send_reply.done_with_diagnostic(stored, display)
     }
     mcp_calls.Rejected(status:) -> finish(Some(send_reply.rejected(status)))
+    mcp_calls.ServerUnauthorized -> finish(Some(send_reply.rejected(401)))
     mcp_calls.Failed -> {
       use <- unsent("not sent: the gateway failed")
       finish(None)

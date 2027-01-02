@@ -8,6 +8,7 @@ import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import gleam/string
 import mcp_calls/envelope
 import mcp_calls/ports.{type Ask}
 import mcp_calls/read_server/offer.{type Offer}
@@ -247,4 +248,16 @@ fn request(
       |> result.map(fn(value) { #(headers, value) })
       |> result.map_error(NotMcp(method:, status:, error: _))
   }
+}
+
+/// Whether a header has only visible ASCII: a line break would add a header.
+pub fn visible(header: #(String, String)) -> Bool {
+  string.to_utf_codepoints(header.1)
+  |> list.map(string.utf_codepoint_to_int)
+  |> list.all(fn(code) { code >= 32 && code < 127 })
+}
+
+/// Such an address becomes a part of the text that offers the tools.
+pub fn may_hold_key(url: String) -> Bool {
+  string.contains(url, "?") || string.contains(url, "@")
 }
