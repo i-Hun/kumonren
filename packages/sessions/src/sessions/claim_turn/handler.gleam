@@ -1,4 +1,4 @@
-//// Slice: an engine claims the oldest turn that no engine holds.
+//// Slice: an engine claims the first turn in the queue that no engine holds.
 
 import gleam/result
 import sessions/adapters.{type TurnStore}
@@ -22,7 +22,12 @@ pub fn handle(
     domain.claim(command.claim_key, command.lease_seconds, command.sandboxes)
     |> result.map_error(refusal.Rejected),
   )
-  postgres.claim(store.database, turns_per_person: store.limit, request:)
+  postgres.claim(
+    store.database,
+    turns_per_person: store.limit,
+    people_only: store.people_only,
+    request:,
+  )
   |> result.try_recover(store_refusal)
 }
 

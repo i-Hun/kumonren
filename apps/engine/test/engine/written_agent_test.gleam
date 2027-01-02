@@ -113,7 +113,7 @@ pub fn the_claim_says_which_agent_answers_test() -> Nil {
       <> agent
       <> "}"
     let assert hub_client.Claimed(turn) =
-      hub_client.claim(fn(_) { Ok(#(200, body)) }, "e", "c")
+      hub_client.claim(fn(_) { Ok(#(200, body)) }, "e", "c", False)
     turn.agent
   }
   assert claim("") == None

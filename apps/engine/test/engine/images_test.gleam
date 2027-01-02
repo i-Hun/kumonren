@@ -166,7 +166,7 @@ fn sees_images(field: String) -> Bool {
     <> field
     <> "}"
   let assert hub_client.Claimed(turn) =
-    hub_client.claim(fn(_) { Ok(#(200, body)) }, "token", "key")
+    hub_client.claim(fn(_) { Ok(#(200, body)) }, "token", "key", False)
   turn.vision == hub_client.SeesImages
 }
 
