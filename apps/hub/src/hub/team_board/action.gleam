@@ -327,25 +327,24 @@ fn stop(
             None -> False
           }
           use <- bool.lazy_guard(!works, idle)
-          use _ <- result.try(runs.stop_revision(
-            board,
-            person,
-            origin,
-            task_id,
-            revision,
-          ))
+          let ask = runs.stop_revision(board, person, origin, task_id, revision)
+          use _ <- result.try(ask)
           let turn = settle.on_board(board, task)
           use now <- result.try(shared.get(board, task_id))
           // The next cycle can start on the same claim before settlement.
-          let stopped = case turn {
-            _ if !goal || now.status != tasks.Running -> Ok(tasks.Applied)
-            _ if now.claim_no != revision -> Error(stale)
-            Some(sessions.Turn(_, sessions.Stopping)) -> Ok(tasks.Applied)
-            Some(turn) -> {
-              use <- bool.guard(shared.is_active(turn.state), Error(denied))
-              idle()
-            }
-            None -> Error(denied)
+          let stopped = case goal && now.status == tasks.Running {
+            False -> Ok(tasks.Applied)
+            True if now.claim_no != revision -> Error(stale)
+            True ->
+              case turn {
+                None -> Error(denied)
+                Some(turn) if turn.state == sessions.Stopping ->
+                  Ok(tasks.Applied)
+                Some(turn) -> {
+                  use <- bool.guard(shared.is_active(turn.state), Error(denied))
+                  idle()
+                }
+              }
           }
           use outcome <- result.map(stopped)
           // The hub may release the task, but the member asked for the stop.
