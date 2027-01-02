@@ -13,6 +13,7 @@ import gleam/int
 import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/string
 import hub/api_session_support.{type Browser}
 import hub/context.{type Context, Context}
 import hub/setup/service
@@ -29,7 +30,8 @@ pub type Asked {
   Asked(authorization: String, body: String)
 }
 
-/// Answers as the model that is asked, or refuses every key but `sk-good`.
+/// Answers as the model that is asked and calls the tool of a test, or refuses
+/// every key but `sk-good`.
 pub fn serve(asked: Subject(Asked)) -> String {
   let port = process.new_subject()
   let assert Ok(_) =
@@ -45,7 +47,13 @@ pub fn serve(asked: Subject(Asked)) -> String {
           200,
           "{\"model\":\""
             <> model
-            <> "\",\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"From the web\"}}],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":10}}",
+            <> "\",\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"From the web\""
+            <> case string.contains(body, "\"name\":\"ready\"") {
+            True ->
+              ",\"tool_calls\":[{\"id\":\"1\",\"type\":\"function\",\"function\":{\"name\":\"ready\",\"arguments\":\"{}\"}}]"
+            False -> ""
+          }
+            <> "}}],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":10}}",
         )
         _ -> #(401, "{\"error\":{\"message\":\"no\"}}")
       }

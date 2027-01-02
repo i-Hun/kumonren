@@ -1,0 +1,27 @@
+{
+  "priority": 1,
+  "request": {
+    "method": "POST",
+    "urlPath": "/v1/chat/completions",
+    "bodyPatterns": [{ "matchesJsonPath": "$.tools[?(@.function.name == 'ready')]" }]
+  },
+  "response": {
+    "status": 200,
+    "headers": { "content-type": "application/json" },
+    "jsonBody": {
+      "model": "stand-in",
+      "choices": [
+        {
+          "message": {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+              { "id": "ready-1", "type": "function", "function": { "name": "ready", "arguments": "{}" } }
+            ]
+          }
+        }
+      ],
+      "usage": { "prompt_tokens": 10, "completion_tokens": 1 }
+    }
+  }
+}

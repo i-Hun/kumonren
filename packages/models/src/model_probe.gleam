@@ -1,11 +1,13 @@
-//// One short answer of a model, to see that the settings of its provider work.
-//// Nothing is reserved, saved or counted.
+//// One short answer of a model, to see that the settings of its provider work
+//// and that the model can use a tool, without which no agent works. Nothing is
+//// reserved, saved or counted.
 
 import gleam/dict
 import gleam/dynamic/decode
 import gleam/int
 import gleam/json
 import gleam/option.{None}
+import gleam/result
 import models/domain
 import models/input
 import models/ports.{type Provider}
@@ -20,7 +22,7 @@ pub type Failure {
 }
 
 const question =
-  "{\"messages\":[{\"role\":\"user\",\"content\":\"Reply with OK.\"}],\"tools\":[]}"
+  "{\"messages\":[{\"role\":\"user\",\"content\":\"Call the tool ready now. Write nothing else.\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"ready\",\"description\":\"Says that you are ready.\",\"parameters\":{\"type\":\"object\",\"properties\":{}}}}]}"
 
 /// Room for a model that thinks before it answers.
 const answer_tokens = 1024
@@ -53,18 +55,24 @@ pub fn ask(
   }
 }
 
-/// Text, thought or a reply that the output limit cut: the model is there.
+/// A call, or a reply that the output limit cut before one: the model is there.
 fn said(output: String) -> Result(Nil, Failure) {
   let decoder = {
     use content <- decode.field("content", decode.string)
-    use reasoning <- decode.optional_field("reasoning", "", decode.string)
+    use calls <- decode.field("tool_calls", decode.list(decode.dynamic))
     use cut <- decode.optional_field("cut", False, decode.bool)
-    decode.success(content != "" || reasoning != "" || cut)
+    use declined <- decode.optional_field("declined", False, decode.bool)
+    decode.success(case calls {
+      _ if declined -> Error("the provider declined to answer")
+      [_, ..] -> Ok(Nil)
+      [] if cut -> Ok(Nil)
+      [] if content == "" -> Error("the answer is empty")
+      [] -> Error("the model answered but did not use the tool it was given")
+    })
   }
-  case json.parse(output, decoder) {
-    Ok(True) -> Ok(Nil)
-    Ok(False) | Error(_) -> Error(BadAnswer("the answer is empty"))
-  }
+  json.parse(output, decoder)
+  |> result.unwrap(Error("the answer is empty"))
+  |> result.map_error(BadAnswer)
 }
 
 fn category(failure: domain.Failure) -> Failure {
