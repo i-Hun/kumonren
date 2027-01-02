@@ -35,6 +35,7 @@
     "maxOutputTokens": "Longest answer, tokens",
     "timeoutSeconds": "Time limit of a request, seconds",
     "budget": "Budget",
+    "budgetLimit": "At most {limit}: KUMONREN_BUDGET_MICRO in the settings of the installation. A lower one holds too.",
     "turnLimit": "Limit of one answer",
     "check": "Check",
     "save": "Check and save",

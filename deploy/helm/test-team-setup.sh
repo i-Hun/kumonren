@@ -23,6 +23,11 @@ EOF
 plain=$(hub)
 reject "$plain" KUMONREN_TEAM_SETUP
 reject "$plain" KUMONREN_FIRST_ADMINISTRATOR_EMAIL
+# The limits of the operator, without which the hub starts too.
+for name in KUMONREN_DAY_BUDGET_MICRO KUMONREN_STALL_WARN_SECONDS \
+  KUMONREN_STALL_GRACE_SECONDS KUMONREN_STALL_RECOVERIES; do
+  expect "$plain" "key: $name, optional: true}"
+done
 
 team() {
   hub --set-string hub.signIn.issuer=https://id.example.test \
