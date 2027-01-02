@@ -52,7 +52,7 @@ const open = [
   #("keys", "settings"),
   #("limits", "settings"),
   #("machines", "ids"),
-  #("mattermost", "links to chats and whether one is held, without its text"),
+  #("chats", "links to chats and whether one is held, without its text"),
   #("mcp-servers", "settings"),
   #("me", "the caller"),
   #("model-providers", "settings"),

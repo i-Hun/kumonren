@@ -103,7 +103,7 @@ fn area(path: String) -> Area {
       ModelPurposes
     "/api/v1/teams"
     | "/api/v1/teams/{team}/members" <> _
-    | "/api/v1/mattermost" <> _
+    | "/api/v1/chats" <> _
     | "/api/v1/shared-chats" <> _
     | "/api/v1/background"
     | "/api/v1/instructions" -> Roles

@@ -69,7 +69,7 @@ pub fn without_mattermost_there_is_no_link_test() -> Nil {
   let assert #(200, features) = support.send(hub.context, agents)
   assert string.contains(features, "\"mattermost\":false")
   let request =
-    session.ask(browser, http.Post, "/api/v1/mattermost/code")
+    session.ask(browser, http.Post, "/api/v1/chats/code")
     |> session.with_key(browser.form_key)
   assert support.send(hub.context, request).0 == 404
 }
@@ -82,8 +82,8 @@ pub fn a_browser_gets_a_code_and_removes_the_link_test() -> Nil {
   let agents = session.ask(browser, http.Get, "/api/v1/agents")
   let assert #(200, features) = support.send(context, agents)
   assert string.contains(features, "\"mattermost\":true")
-  let request = session.ask(browser, http.Post, "/api/v1/mattermost/code")
-  let unlink = session.ask(browser, http.Delete, "/api/v1/mattermost")
+  let request = session.ask(browser, http.Post, "/api/v1/chats/code")
+  let unlink = session.ask(browser, http.Delete, "/api/v1/chats")
   let submit = fn(request, key) {
     support.send(context, session.with_key(request, key))
   }

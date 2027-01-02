@@ -32,9 +32,9 @@ pub fn chat_operations() -> List(
   ),
 ) {
   [
-    #(Post, ["mattermost", "code"], link_code),
-    #(Get, ["mattermost"], not_sent),
-    #(Delete, ["mattermost"], unlink),
+    #(Post, ["chats", "code"], link_code),
+    #(Get, ["chats"], not_sent),
+    #(Delete, ["chats"], unlink),
     #(Get, ["thread-destinations"], thread_destinations_api.index),
     #(Post, ["thread-destinations"], thread_destinations_api.create),
     #(Delete, ["thread-destinations", "{id}"], thread_destinations_api.remove),

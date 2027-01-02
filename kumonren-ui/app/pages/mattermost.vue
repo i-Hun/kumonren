@@ -4,7 +4,7 @@ import type { Failure } from '~/utils/outcome'
 import type { paths } from '~/types/api'
 
 type ChatWord =
-  paths['/api/v1/mattermost']['get']['responses'][200]['content']['application/json']['chats'][number]['chat']
+  paths['/api/v1/chats']['get']['responses'][200]['content']['application/json']['chats'][number]['chat']
 
 const api = useHub()
 const agents = useAgents()
@@ -28,7 +28,7 @@ async function ask(request: () => Promise<void>) {
 
 const getCode = () =>
   ask(async () => {
-    const done = await outcome(api.POST('/api/v1/mattermost/code'))
+    const done = await outcome(api.POST('/api/v1/chats/code'))
     if (done.ok) code.value = done.data.code
     else problem.value = done
   })
@@ -36,14 +36,14 @@ const getCode = () =>
 const unlink = (word?: ChatWord, name = chat.value) =>
   ask(async () => {
     const done = await outcome(
-      api.DELETE('/api/v1/mattermost', word && { params: { query: { chat: word } } }),
+      api.DELETE('/api/v1/chats', word && { params: { query: { chat: word } } }),
     )
     if (done.ok) unlinked.value = name
     else problem.value = done
   })
 
 useWhenSignedIn(async () => {
-  const read = await outcome(api.GET('/api/v1/mattermost'))
+  const read = await outcome(api.GET('/api/v1/chats'))
   if (read.ok) chats.value = read.data.chats
 })
 </script>

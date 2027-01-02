@@ -31,9 +31,9 @@ pub fn account_operation(of: Operation) -> Nil {
     Get, "/api/v1/teams/{team}/members" -> members(of, context, admin)
     Put, "/api/v1/teams/{team}/members/{person_id}" ->
       put_member(of, context, admin)
-    Post, "/api/v1/mattermost/code" -> mattermost(of, context, 200)
-    Delete, "/api/v1/mattermost" -> mattermost(of, context, 204)
-    Get, "/api/v1/mattermost" -> not_sent(of, context)
+    Post, "/api/v1/chats/code" -> mattermost(of, context, 200)
+    Delete, "/api/v1/chats" -> mattermost(of, context, 204)
+    Get, "/api/v1/chats" -> not_sent(of, context)
     Get, "/api/v1/shared-chats"
     | Put, "/api/v1/shared-chats"
     | Put, "/api/v1/shared-chats/channels/{channel}"
@@ -279,8 +279,8 @@ fn mattermost(of: Operation, context: Context, done: Int) -> Nil {
     Context(..context, chats: [Mattermost(store, api)])
   }
   let request = case of.method {
-    Post -> call(Post, "mattermost/code")
-    _ -> call(Delete, "mattermost")
+    Post -> call(Post, "chats/code")
+    _ -> call(Delete, "chats")
   }
   let browser = api_session_support.sign_in(context)
   let from_browser = with_session(request, browser)
@@ -373,7 +373,7 @@ fn not_sent(of: Operation, context: Context) -> Nil {
     let store = mattermost.postgres(context.database, mattermost.on_mattermost)
     Context(..context, chats: [Mattermost(store, api)])
   }
-  let request = call(Get, "mattermost")
+  let request = call(Get, "chats")
   let browser = api_session_support.sign_in(context)
   let from_browser = with_session(request, browser)
   use away <- broken.database_away(context)

@@ -133,16 +133,16 @@ describe('what follows from a reading that the page made by itself', () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     const { marks } = stand({
       'GET /api/v1/agents': [json({ models: ['m-1'], model: 'm-1', teams: [], chat: 'WhatsApp' })],
-      'GET /api/v1/mattermost': [json({ not_sent: null })],
+      'GET /api/v1/chats': [json({ not_sent: null })],
     })
     shown = await mountSuspended(ChatNotSent)
     await flushPromises()
-    const before = marks('/api/v1/mattermost')
+    const before = marks('/api/v1/chats')
     expect(before).toEqual([null])
 
     await vi.advanceTimersByTimeAsync(30_000)
     await flushPromises()
 
-    expect(marks('/api/v1/mattermost')).toEqual([null, '1'])
+    expect(marks('/api/v1/chats')).toEqual([null, '1'])
   })
 })

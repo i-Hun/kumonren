@@ -11,8 +11,8 @@ const page = async (chats: { chat: string; name: string }[]) => {
   const hub = hubStandIn({
     'GET /api/v1/me': [json({ person: { id: 'ada', name: 'Ada' }, form_key: 'key-1' })],
     'GET /api/v1/agents': [json({ mattermost: true, chat: chats.map((c) => c.name).join(', ') })],
-    'GET /api/v1/mattermost': [json({ not_sent: null, chats })],
-    'DELETE /api/v1/mattermost': [() => new Response(null, { status: 204 })],
+    'GET /api/v1/chats': [json({ not_sent: null, chats })],
+    'DELETE /api/v1/chats': [() => new Response(null, { status: 204 })],
   })
   vi.stubGlobal('fetch', hub.fetch)
   await useSessionStore().load()
@@ -32,7 +32,7 @@ it('unlinks the account of one chat when the hub has several', async () => {
   const telegram = shown.findAll('button').find((button) => button.text() === 'Unlink Telegram')
   await telegram!.trigger('click')
   await flushPromises()
-  expect(hub.to('DELETE', '/api/v1/mattermost')[0]!.query).toEqual({ chat: 'telegram' })
+  expect(hub.to('DELETE', '/api/v1/chats')[0]!.query).toEqual({ chat: 'telegram' })
   expect(shown.text()).toContain('Your Telegram account is not linked.')
 })
 

@@ -8158,7 +8158,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/mattermost/code": {
+    "/api/v1/chats/code": {
         parameters: {
             query?: never;
             header?: never;
@@ -8207,7 +8207,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/mattermost": {
+    "/api/v1/chats": {
         parameters: {
             query?: never;
             header?: never;

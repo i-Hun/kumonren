@@ -14,7 +14,7 @@ const held = shallowRef<{ why: string; conversation: string | null } | null>(nul
 
 async function read(headers: Record<string, string>) {
   if (!agents.value?.chat?.includes('WhatsApp')) return
-  const done = await outcome(api.GET('/api/v1/mattermost', { headers }))
+  const done = await outcome(api.GET('/api/v1/chats', { headers }))
   if (done.ok) held.value = done.data.not_sent
 }
 watch(

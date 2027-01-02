@@ -271,8 +271,8 @@ describe('the hosts of sandboxes', () => {
 describe('the link to Mattermost', () => {
   it('gets a code and unlinks', async () => {
     hub({
-      'POST /api/v1/mattermost/code': [json({ code: 'ABC123' })],
-      'DELETE /api/v1/mattermost': [() => new Response(null, { status: 204 })],
+      'POST /api/v1/chats/code': [json({ code: 'ABC123' })],
+      'DELETE /api/v1/chats': [() => new Response(null, { status: 204 })],
     })
     const page = await mountSuspended(MattermostPage)
     await click(page, 'Get a code')
@@ -297,11 +297,11 @@ describe('the link to Mattermost', () => {
           autonomy: 'full',
         }),
       ],
-      'GET /api/v1/mattermost': [json({ not_sent: notSent, chats: [] })],
+      'GET /api/v1/chats': [json({ not_sent: notSent, chats: [] })],
     })
     const page = await mountSuspended(MattermostPage)
     await vi.waitFor(() => expect(page.text()).toContain('within 24 hours of your last message'))
-    expect(standIn.to('GET', '/api/v1/mattermost')).not.toHaveLength(0)
+    expect(standIn.to('GET', '/api/v1/chats')).not.toHaveLength(0)
   })
 })
 
