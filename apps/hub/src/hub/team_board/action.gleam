@@ -18,6 +18,7 @@ import hub/team_board/settle
 import hub/team_board/shared.{type Board, type Problem}
 import hub/team_board/start
 import rights
+import sessions
 import task_assignments
 import task_goals
 import tasks
@@ -68,7 +69,7 @@ pub fn run(
     "schedule" ->
       seen(planning.schedule(board, person_id, task, _, wanted.start_at))
     "finish" -> seen(finish(board, person_id, task, _, wanted.result))
-    "release" -> seen(release(board, task, _))
+    "release" -> seen(release(board, task, _, tasks.release))
     "accept" -> {
       use claim_no <- seen
       use <- bool.guard(task.agent_review, Error(denied))
@@ -268,21 +269,13 @@ fn release(
   board: Board,
   task: tasks.Task,
   revision: Int,
+  end: fn(tasks.Store, String, String, Int) ->
+    Result(tasks.Outcome, tasks.Refusal),
 ) -> Result(tasks.Outcome, Problem) {
   use attempts <- result.try(shared.attempts(board, task.task_id))
   use active <- result.try(runs.has_active_turn(board, task.task_id, attempts))
-  use <- bool.guard(
-    active && task.claim_no == revision,
-    Error(shared.Refused(tasks.NotAllowed)),
-  )
-  let end = fn(claim_no) {
-    tasks.release(
-      board.store,
-      board_id: shared.id(board),
-      task_id: task.task_id,
-      claim_no:,
-    )
-  }
+  use <- bool.guard(active && task.claim_no == revision, Error(denied))
+  let end = end(board.store, shared.id(board), task.task_id, _)
   case list.find(attempts, fn(attempt) { attempt.claim_no == revision }) {
     Ok(attempt) -> {
       use outcome <- result.try(attempt_end.end_attempt(
@@ -302,65 +295,79 @@ fn release(
   }
 }
 
-/// Stop a running turn, or release an attempt without one.
+/// Stop a running turn, or end an attempt without one: nothing works before a
+/// result is checked and between two cycles of a goal.
 fn stop(
   board: Board,
   person_id: String,
   task: tasks.Task,
   revision: Int,
 ) -> Result(tasks.Outcome, Problem) {
-  use <- bool.guard(
-    task.claim_no != revision,
-    Error(shared.Refused(tasks.StaleClaim)),
-  )
+  let stale = shared.Refused(tasks.StaleClaim)
+  use <- bool.guard(task.claim_no != revision, Error(stale))
+  let task_id = task.task_id
+  let idle = fn() {
+    // A ready card of a personal agent would start again by itself.
+    let end = case board.owner {
+      Some(_) -> personal.stop
+      None -> tasks.release
+    }
+    release(board, task, revision, end)
+  }
   case task.status {
     tasks.Todo | tasks.Ready -> Ok(tasks.Repeated)
     tasks.Running if task.assignee == Some(shared.agent) -> {
-      use attempts <- result.try(shared.attempts(board, task.task_id))
+      use attempts <- result.try(shared.attempts(board, task_id))
       case shared.latest_run(attempts) {
         Some(#(person, origin)) -> {
-          use found <- result.try(runs.turn(board, person, origin, task.task_id))
-          // Between two cycles of a goal nothing works: the card is released.
-          use goal <- result.try(shared.is_goal(board, task.task_id))
-          let found =
-            option.map(found, fn(found) {
-              !goal || shared.is_active({ found.1 }.state)
-            })
-          case found {
-            Some(True) -> {
-              use _ <- result.map(runs.stop_revision(
-                board,
-                person,
-                origin,
-                task.task_id,
-                revision,
-              ))
-              // The release that follows is the hub's, so the member who
-              // asked for the stop is named here.
-              record.keep(
-                board.context,
-                record.action(
-                  audit.Person(person_id),
-                  None,
-                  "task.stop",
-                  "task/" <> task.task_id,
-                  audit.Done,
-                ),
-              )
-              let _turn = settle.on_board(board, task)
-              tasks.Applied
-            }
-            Some(False) | None -> release(board, task, revision)
+          use found <- result.try(runs.turn(board, person, origin, task_id))
+          use goal <- result.try(shared.is_goal(board, task_id))
+          let works = case found {
+            Some(#(_, turn)) -> !goal || shared.is_active(turn.state)
+            None -> False
           }
+          use <- bool.lazy_guard(!works, idle)
+          let ask = runs.stop_revision(board, person, origin, task_id, revision)
+          use _ <- result.try(ask)
+          let turn = settle.on_board(board, task)
+          use now <- result.try(shared.get(board, task_id))
+          // The next cycle can start on the same claim before settlement.
+          let stopped = case goal && now.status == tasks.Running {
+            False -> Ok(tasks.Applied)
+            True if now.claim_no != revision -> Error(stale)
+            True ->
+              case turn {
+                None -> Error(denied)
+                Some(turn) if turn.state == sessions.Stopping ->
+                  Ok(tasks.Applied)
+                Some(turn) -> {
+                  use <- bool.guard(shared.is_active(turn.state), Error(denied))
+                  idle()
+                }
+              }
+          }
+          use outcome <- result.map(stopped)
+          // The hub may release the task, but the member asked for the stop.
+          record.keep(
+            board.context,
+            record.action(
+              audit.Person(person_id),
+              None,
+              "task.stop",
+              "task/" <> task_id,
+              audit.Done,
+            ),
+          )
+          outcome
         }
-        None -> Error(shared.Refused(tasks.NotAllowed))
+        None -> Error(denied)
       }
     }
     tasks.Running
     | tasks.Blocked
     | tasks.Review
     | tasks.Done
-    | tasks.Cancelled -> Error(shared.Refused(tasks.NotAllowed))
+    | tasks.Cancelled -> Error(denied)
   }
 }
 
@@ -368,10 +375,7 @@ fn stop(
 fn cancel(board: Board, task: tasks.Task) -> Result(tasks.Outcome, Problem) {
   let task_id = task.task_id
   let board_id = shared.id(board)
-  use <- bool.guard(
-    task.status == tasks.Done,
-    Error(shared.Refused(tasks.NotAllowed)),
-  )
+  use <- bool.guard(task.status == tasks.Done, Error(denied))
   use waiting <- result.try(personal.released_by_cancel(board, task_id))
   use _ <- result.try(
     list.try_each(waiting, fn(child_id) {
