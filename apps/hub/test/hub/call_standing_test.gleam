@@ -36,7 +36,7 @@ fn one_by_one(
   let governed = case governed {
     person_calls.ByPerson(resolved:, ..) ->
       person_calls.ByPerson(resolved, None)
-    person_calls.ByProgram(..) | person_calls.ByLevel -> governed
+    person_calls.ByProgram(..) | person_calls.ByLevel(..) -> governed
   }
   #(governed, limited.autonomy)
 }
@@ -140,7 +140,12 @@ pub fn many_conversations_get_what_each_gets_alone_test() -> Nil {
     support.fresh("nobody"),
   ]
   let agree = fn() {
-    use level <- list.map([autonomy.Full, autonomy.Reversible, autonomy.Read])
+    use level <- list.map([
+      autonomy.Full,
+      autonomy.Critical,
+      autonomy.Reversible,
+      autonomy.Read,
+    ])
     let context = Context(..context, autonomy: level)
     let alone = one_by_one(context, sessions)
     assert at_once(context, sessions) == alone
