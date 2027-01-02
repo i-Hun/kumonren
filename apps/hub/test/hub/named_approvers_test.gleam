@@ -87,7 +87,8 @@ pub fn only_a_named_person_allows_the_call_test() -> Nil {
   let #(session, turn, card) = waiting(hub)
   // The person of the conversation sees who they wait for and cannot answer.
   let assert #(200, shown) = support.read(hub.context, session)
-  assert string.contains(shown, "\"waits_for\":[\"Ann")
+  let label = "Ann (" <> string.slice(ann_id, 0, 8) <> ")"
+  assert string.contains(shown, "\"waits_for\":[\"" <> label <> "\"]")
   assert send_support.answer(hub.context, session, turn.id, card, "approve")
     == #(403, "{\"error\":\"not_an_approver\"}")
   // Somebody else does not learn that there is a question.
@@ -150,7 +151,8 @@ pub fn only_an_administrator_writes_rules_test() -> Nil {
     )
     |> send(context, _)
   }
-  let #(others, bob, bob_id) = api_session_support.company(plain, "Bob")
+  let name = support.fresh("Bob")
+  let #(others, bob, bob_id) = api_session_support.company(plain, name)
   assert write(others, bob, tool, [bob_id])
     == #(403, "{\"error\":\"forbidden\"}")
   use <- company_people.appointed(database, id)
@@ -160,6 +162,9 @@ pub fn only_an_administrator_writes_rules_test() -> Nil {
   let assert #(200, listed) =
     send(context, api_session_support.ask(admin, Get, "/api/v1/approval-rules"))
   assert string.contains(listed, tool) && string.contains(listed, bob_id)
+  // Both the current rule and the choice of approvers identify Bob.
+  let label = name <> " (" <> string.slice(bob_id, 0, 8) <> ")"
+  let assert [_, _, _] = string.split(listed, "\"" <> label <> "\"")
   let assert #(204, _) = write(context, admin, tool, [])
   let assert #(200, listed) =
     send(context, api_session_support.ask(admin, Get, "/api/v1/approval-rules"))

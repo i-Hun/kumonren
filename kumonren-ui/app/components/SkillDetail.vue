@@ -16,6 +16,7 @@ const api = useHub()
 const session = useSessionStore()
 /** A person changes their own skill by writing it, not by a proposal. */
 const own = computed(() => scope === `personal/${session.person?.id}`)
+const owner = computed(() => scopeName(scope, session.person))
 const inUse = ref<{
   version: number
   description: string
@@ -82,7 +83,9 @@ useWhenSignedIn(() => {
 
 <template>
   <ScrollPage :title="name">
-    <p class="text-sm text-muted">{{ agent ? t('library.agentScope', { scope }) : scope }}</p>
+    <p class="text-sm text-muted">
+      {{ agent ? t('library.agentScope', { scope: owner }) : owner }}
+    </p>
     <UBadge v-if="history?.retired" color="warning">{{ t('library.retired') }}</UBadge>
     <ErrorNote v-if="problem" :text="problemText(problem)" />
     <SkillCurator v-if="!agent && scope" :scope="scope" :name="name" :scoped="!!team" />

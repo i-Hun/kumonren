@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { t } from '~/utils/i18n'
 import { taskStatus } from '~/utils/board'
-const props = defineProps<{ tasks: BoardCard[]; personal: boolean }>()
+const props = defineProps<{ tasks: BoardCard[]; people: BoardPeople; personal: boolean }>()
 const route = useRoute()
-const session = useSessionStore()
 const filter = computed(() => filterOf(route.query))
 
 // USelect takes no empty value.
@@ -37,7 +36,7 @@ const assignees = computed(() => {
     { value: any, label: t('boardTools.anyAssignee') },
     ...[...seen].map((value) => ({
       value,
-      label: assigneeName(value === nobody ? null : value, session.person?.id, props.personal),
+      label: assigneeName(value === nobody ? null : value, props.people, props.personal),
     })),
   ]
 })

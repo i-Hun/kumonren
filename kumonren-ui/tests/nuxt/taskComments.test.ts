@@ -62,6 +62,7 @@ async function open(routes: Parameters<typeof hubStandIn>[0], list = false) {
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
   const hub = hubStandIn({
     [`GET ${board}`]: [json({ tasks: [] })],
+    'GET /api/v1/teams/ops/people': [json({ people: [{ id: 'p2', name: 'Bob', current: true }] })],
     [`GET ${board}/model`]: [json({ model: null, models: ['Swift'], can_edit: true })],
     ...routes,
   })
@@ -120,7 +121,7 @@ it('shows attributed plain text, edits, read status and replies on an idle task'
   await open({ [`GET ${one}`]: [shown([comment]), shown([edited, reply])] })
   expect(page.text()).toContain(comment.text)
   expect(page.find('img').exists()).toBe(false)
-  expect(page.text()).toContain('p2')
+  expect(page.text()).toContain('Bob')
   expect(page.get('time').attributes('datetime')).toBe(comment.created_at)
   expect(page.get('time').text()).toContain('2026')
   expect(page.text()).toContain('Not read by the agent')

@@ -1,7 +1,9 @@
 //// The port of the hub for its operator and its probes: what it serves there
 //// and what is counted for it. Without the variable nothing listens.
 
+import ffi
 import gleam/erlang/process
+import gleam/io
 import gleam/option.{type Option, None, Some}
 import gleam/otp/static_supervisor as supervisor
 import gleam/result
@@ -9,6 +11,7 @@ import hub/access
 import hub/config.{type Config}
 import hub/context.{type Context}
 import hub/observe
+import hub/schema
 import metrics.{type Tally}
 import pog
 import sessions
@@ -90,7 +93,13 @@ pub fn listen(
               counted: metrics.read(operator.tally),
             )
           },
-          ready: fn() { observe.ready(database) },
+          ready: fn() {
+            schema.ready(database, ended: fn(why) {
+              // The logger would not write it before the hub halts.
+              io.println_error("hub stops: " <> why)
+              ffi.halt(1)
+            })
+          },
         ),
       )
     None -> tree

@@ -38,6 +38,9 @@ export function hubStandIn(routes: Record<string, ((asked: Asked) => Reply)[]>) 
     if (!answers && method === 'GET' && /\/turns\/[^/]+\/steps$/.test(path)) return stepsPage([])()
     // The form of a new card asks who can check the result.
     if (!answers && method === 'GET' && path.endsWith('/board/checks')) return json(checks)()
+    // A board asks for the names of its team.
+    if (!answers && method === 'GET' && /\/teams\/[^/]+\/people$/.test(path))
+      return json({ people: [] })()
     // A new conversation has no configured model unless the test chooses one.
     if (!answers && method === 'GET' && path.endsWith('/model-purposes'))
       return json({ can_edit: false, models: [], purposes: [], operations: [] })()

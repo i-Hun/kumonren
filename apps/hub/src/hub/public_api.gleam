@@ -155,6 +155,7 @@ pub fn routes() -> List(Route) {
     Route(Put, team_hosts, Answer(hosts_api.put_team)),
     Route(Delete, team_hosts, Answer(hosts_api.reset_team)),
     Route(Get, ["teams", "{team}", "members"], Answer(teams_api.members)),
+    Route(Get, ["teams", "{team}", "people"], Answer(teams_api.colleagues)),
     Route(
       Put,
       ["teams", "{team}", "members", "{person_id}"],

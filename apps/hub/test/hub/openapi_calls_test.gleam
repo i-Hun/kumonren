@@ -97,7 +97,9 @@ fn area(path: String) -> Area {
     "/api/v1/wiki/" <> _ -> Wiki
     "/api/v1/memories" <> _ | "/api/v1/teams/{team}/memories" <> _ -> Memories
     "/api/v1/teams/{team}/board" <> _ -> TeamBoard
-    "/api/v1/team-profiles" | "/api/v1/teams/{team}/profile" -> TeamProfiles
+    "/api/v1/team-profiles"
+    | "/api/v1/teams/{team}/profile"
+    | "/api/v1/teams/{team}/people" -> TeamProfiles
     "/api/v1/board" <> _ -> PersonalBoard
     "/api/v1/model-purposes" | "/api/v1/teams/{team}/model-purposes" ->
       ModelPurposes
