@@ -203,14 +203,28 @@ pub fn a_question_in_a_thread_is_answered_in_the_thread_test() -> Nil {
   let text = support.fresh("question")
   write(slack, "2.000001", text, Some("1.500000"))
   assert pass(slack) == []
-  mattermost_support.finish(
-    slack.hub,
-    mattermost_support.claim(slack.hub, text),
-  )
+  let turn = mattermost_support.claim(slack.hub, text)
+  let answer =
+    "Ask @here, <!channel>, <@U123> & <#C123>.\n"
+    <> "<https://example.test/?a=1&b=2|masked> [docs](https://docs.example.test/)"
+  let assert Ok(_) =
+    sessions.complete_turn(
+      slack.context.turns,
+      turn_id: turn.id,
+      claim_number: 1,
+      answer: json.object([#("text", json.string(answer))]) |> json.to_string,
+      private_draft: "keep `this` <@U123>",
+    )
   let assert [reply] = pass(slack)
-  assert string.contains(reply, "\"thread_ts\":\"1.500000\"")
-  assert string.contains(reply, "```\\nthe answer\\n```")
+  assert support.text_of(reply, "channel") == slack.channel
+  assert support.text_of(reply, "thread_ts") == "1.500000"
+  assert support.text_of(reply, "text")
+    == "Ask @here, &lt;!channel&gt;, &lt;@U123&gt; &amp; &lt;#C123&gt;.\n"
+    <> "&lt;https://example.test/?a=1&amp;b=2|masked&gt; [docs](https://docs.example.test/)\n"
+    <> "Private draft:\n```\nkeep `this` &lt;@U123&gt;\n```"
   assert string.contains(reply, "\"unfurl_links\":false")
+  assert string.contains(reply, "\"unfurl_media\":false")
+  assert !string.contains(reply, "\"link_names\"")
   // The conversation is named after Slack.
   let assert Ok(_) = slack.context.conversations.find(person, "slack")
   Nil
