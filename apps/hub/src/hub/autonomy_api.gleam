@@ -126,6 +126,9 @@ fn put_mode(
   |> result.replace_error(Unread)
   |> valid(fn(mode) {
     let entry = entry(person, "autonomy.mode_changed", "autonomy/mode")
+    let chosen = audit.Code(person_autonomy.mode_word(mode))
+    let entry =
+      audit.Action(..entry, facts: dict.insert(entry.facts, "mode", chosen))
     change(context, person, None, entry, autonomy_store.choose_mode(
       _,
       person.id,

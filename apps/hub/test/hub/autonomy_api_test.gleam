@@ -3,6 +3,7 @@
 
 import audit
 import autonomy_store
+import gleam/dict
 import gleam/http.{type Method, Delete, Get, Put}
 import gleam/json.{type Json}
 import gleam/list
@@ -152,12 +153,34 @@ pub fn browser_and_send_rules_use_the_names_of_the_tools_test() -> Nil {
 
 pub fn a_change_is_in_the_action_log_test() -> Nil {
   use context, ada <- with_hub
+  use mode <- list.each(["limited", "full", "yolo"])
   let start = log.mark(context.database)
-  assert set_mode(context, ada, "full") == #(204, "")
-  let names =
-    log.who(log.targeting(log.after(context.database, start), "autonomy/mode"))
-    |> list.map(fn(entry) { #(entry.0, entry.3) })
-  assert names == [#("autonomy.mode_changed", audit.Done)]
+  assert set_mode(context, ada, mode) == #(204, "")
+  let assert [entry] =
+    log.targeting(log.after(context.database, start), "autonomy/mode")
+  assert entry.action.name == "autonomy.mode_changed"
+  assert entry.action.outcome == audit.Done
+  assert dict.to_list(entry.action.facts) == [#("mode", audit.Code(mode))]
+}
+
+pub fn a_rejected_mode_change_is_not_logged_as_done_test() -> Nil {
+  use context, ada <- with_hub
+  // "ask" is a conversation mode, not a personal mode.
+  let invalid =
+    change(ada, Put, "autonomy/mode", [#("mode", json.string("ask"))])
+  let without_key =
+    api_session_support.ask(ada, Put, "/api/v1/autonomy/mode")
+    |> simulate.json_body(json.object([#("mode", json.string("limited"))]))
+  use #(request, expected) <- list.each([
+    #(invalid, #(422, "{\"error\":\"invalid_body\"}")),
+    #(without_key, #(403, "{\"error\":\"invalid_form_key\"}")),
+  ])
+  let start = log.mark(context.database)
+  assert send(context, request) == expected
+  let successful =
+    log.targeting(log.after(context.database, start), "autonomy/mode")
+    |> list.filter(fn(entry) { entry.action.outcome == audit.Done })
+  assert successful == []
 }
 
 pub fn neither_a_token_nor_a_key_reaches_it_test() -> Nil {
