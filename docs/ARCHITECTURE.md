@@ -23,7 +23,7 @@ Parts marked *planned* do not exist yet.
 ## Parts
 
 - **Hub.** Decides what is allowed and records what happened. Every hub serves requests; an elected one runs background work, [fenced](guide/replicas.md) by PostgreSQL.
-- **Engine**. Runs the agent loop and keeps nothing important. When a claim expires, another engine takes the turn over. It continues from the records of the hub. Every step is written to the history there before the next one, in the transaction that checks the claim, so an engine that lost the turn writes nothing. A finished step is not repeated: a saved model answer comes back without another provider call, and the charge is recorded once. A tool call that started and has no result is not run again: the model is told that its outcome is unknown. The engine has no database access.
+- **Engine**. Runs the agent loop without database access. When a claim expires, another engine resumes from the hub's history. The hub checks the claim and records each step in one transaction before the next step, so a former holder writes nothing. Saved model answers need no second provider call or charge. If a tool call started but has no recorded result, the model learns its outcome is unknown instead of repeating it.
 - **Sandbox**. A container for the model's commands. It has no keys and reaches only [listed hosts](guide/operator.md#commands-and-files-of-agents), none at first. On Docker OpenShell runs it, on Kubernetes it is a pod of its own, which [limits files less](guide/sandbox-files.md); [SSH](guide/ssh-sandbox.md) is weaker.
 - **Launcher**. Start, stop, remove, status, command. Only it talks to OpenShell (owner of the Docker socket) or Kubernetes pods, starts only approved images and runs commands in, changes and deletes only sandboxes.
 - **Gateway**. agentgateway is the single exit for calls of MCP servers: it checks the hub token and asks the hub about each. For models it may stand before LiteLLM, which holds provider keys. Money stays in the hub.
@@ -32,7 +32,9 @@ Parts marked *planned* do not exist yet.
 
 ### Shutdown
 
-`KUMONREN_ENGINE_CONCURRENCY` sets workers per replica (Helm `engine.concurrency`): 1–32, default 16. People's turns go first; automated ones leave a quarter of the workers free. On SIGTERM the engine stops claiming, saves the current step and releases the lease. Another engine can resume at once. Workers share 20 seconds; unfinished work stays leased. It exits nonzero even after draining; Compose and Kubernetes allow 30 seconds.
+`KUMONREN_ENGINE_CONCURRENCY` sets workers per replica (Helm `engine.concurrency`): 1–32, default 16. A quarter is reserved for people, rounded to the nearest worker (halves up; no reserve with one worker). Automated turns queue a day behind people's requests, so after a day they precede new requests without using the reserve.
+
+On SIGTERM the engine stops claiming, saves the current step and releases the lease for immediate takeover. Workers share 20 seconds; unfinished work stays leased. The engine exits nonzero even after draining; Compose and Kubernetes allow 30 seconds.
 
 Run `gleam export erlang-shipment` in `apps/engine`, then `python3 test/scenarios/turn_workers/run.py` from the root for the [release scenarios](../test/scenarios/turn_workers/run.py), including peak RSS with one and 16 workers under 512 MiB.
 

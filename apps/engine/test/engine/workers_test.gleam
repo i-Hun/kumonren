@@ -2,6 +2,7 @@ import agent_loop
 import engine/config
 import engine/fake_hub
 import engine/hub_client.{type Call}
+import engine/idle_workers
 import engine/personal_script as personal
 import engine/renewal
 import engine/signals
@@ -23,7 +24,8 @@ type Attempt {
 }
 
 fn start(count: Int, serve: hub_client.Send) -> #(Pid, Subject(Attempt)) {
-  start_until(count, serve, fn() { False }, option.None)
+  let line = process.new_name("line")
+  start_until(count, serve, fn() { False }, option.None, line)
 }
 
 fn start_until(
@@ -31,6 +33,7 @@ fn start_until(
   serve: hub_client.Send,
   draining: fn() -> Bool,
   wait: option.Option(signals.Wait),
+  line: process.Name(idle_workers.Message),
 ) -> #(Pid, Subject(Attempt)) {
   let claims = process.new_subject()
   let send = fn(call: Call) {
@@ -53,7 +56,14 @@ fn start_until(
       "127.0.0.1",
     )
   let assert Ok(tree) =
-    workers.start(settings, send, draining, fn(_) { Nil }, wait:)
+    workers.start_with_line(
+      settings,
+      send,
+      draining,
+      fn(_) { Nil },
+      line,
+      wait:,
+    )
   process.unlink(tree.pid)
   #(tree.pid, claims)
 }
@@ -251,7 +261,13 @@ pub fn waiting_workers_end_when_the_engine_drains_test() -> Nil {
   }
   let draining = fn() { process.named(gate) == Error(Nil) }
   let #(tree, claims) =
-    start_until(3, fn(_) { fake_hub.no_reply }, draining, option.Some(wait))
+    start_until(
+      3,
+      fn(_) { fake_hub.no_reply },
+      draining,
+      option.Some(wait),
+      process.new_name("line"),
+    )
   let assert Ok(listener) = process.receive(polling, 1000)
   let monitor = process.monitor(tree)
   let first = next(claims)
@@ -333,47 +349,47 @@ pub fn repeatedly_killed_workers_exhaust_the_supervisor_test() -> Nil {
   Nil
 }
 
-/// Every worker that waits in the line ends with it. So many restarts at once
-/// are not a reason to end the engine with the turns that it runs.
+/// A line restart must not give an unresolved request a second head.
 pub fn the_death_of_the_line_does_not_end_the_engine_test() -> Nil {
-  let claims = process.new_subject()
-  let send = fn(call: Call) {
-    process.call_forever(claims, Attempt(process.self(), call.key, call.body, _))
-  }
   let line = process.new_name("test_line")
-  let settings =
-    config.Config(
-      "http://hub",
-      "secret",
-      agent_loop.skip_batches,
-      8,
-      0,
-      option.None,
-      "127.0.0.1",
-    )
-  let assert Ok(tree) =
-    workers.start_with_line(
-      settings,
-      send,
-      fn() { False },
-      fn(_) { Nil },
-      line,
-      wait: option.None,
-    )
-  process.unlink(tree.pid)
-  let monitor = process.monitor(tree.pid)
+  let serve = fn(_) { fake_hub.no_reply }
+  let #(tree, claims) = start_until(8, serve, fn() { False }, option.None, line)
   let first = next(claims)
-  // The other seven are in the line by now.
-  assert process.receive(claims, 300) == Error(Nil)
   let assert Ok(pid) = process.named(line)
   process.kill(pid)
-  // One of the restarted workers asks again. The first still has its request.
+  process.send(first.reply, fake_hub.no_reply)
   let again = next(claims)
-  assert again.worker != first.worker
-  let down =
-    process.new_selector()
-    |> process.select_specific_monitor(monitor, fn(_) { Nil })
-    |> process.selector_receive(500)
-  assert down == Error(Nil)
-  renewal.stop(tree.pid)
+  assert #(again.worker, again.key) == #(first.worker, first.key)
+  assert process.receive(claims, 300) == Error(Nil)
+  grant(again, "a", "a")
+  assert next(claims).worker != first.worker
+  renewal.stop(tree)
+}
+
+pub fn a_restarted_line_keeps_the_last_worker_for_people_test() -> Nil {
+  let short = process.new_subject()
+  let serve = fn(call: Call) {
+    case call.token {
+      "short" -> process.call_forever(short, fn(reply) { reply })
+      _ -> personal.for_a_minute()
+    }
+  }
+  let line = process.new_name("test_line")
+  let #(tree, claims) = start_until(4, serve, fn() { False }, option.None, line)
+  list.each(["a", "b", "short"], fn(id) { grant(next(claims), id, id) })
+  let assert Ok(ends) = process.receive(short, 1000)
+  let last = next(claims)
+  let assert Ok(pid) = process.named(line)
+  process.kill(pid)
+  process.send(last.reply, fake_hub.no_reply)
+  let retry = next(claims)
+  assert #(retry.worker, retry.key) == #(last.worker, last.key)
+  assert retry.body == "{\"people_only\":true}"
+  process.send(retry.reply, Ok(#(204, "")))
+  process.send(ends, Ok(#(409, "{\"error\":\"claim_lost\"}")))
+  let assert Ok(woken) = process.receive(claims, 750)
+  assert woken.worker == last.worker
+  assert woken.body == "{\"people_only\":false}"
+  assert process.receive(claims, 200) == Error(Nil)
+  renewal.stop(tree)
 }

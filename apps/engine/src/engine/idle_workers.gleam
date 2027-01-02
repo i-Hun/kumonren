@@ -1,44 +1,68 @@
-//// The line of the idle workers of one engine. Only the first one asks the hub
-//// for a turn: more of them would learn nothing more, and every question costs
-//// the hub a transaction. The line also knows who works, and keeps the last idle
-//// workers for the turns that people start: cards and schedules may take hours.
+//// Only the first idle worker asks the hub. Its name stays with it even if
+//// the line restarts while a claim is in flight. The other idle workers wait
+//// on the line itself and rejoin when their supervisor restarts them.
 
 import gleam/erlang/process.{type Monitor, type Name, type Pid, type Subject}
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/otp/actor
 import gleam/otp/supervision
 
 pub type Message {
-  Enter(worker: Pid, wake: Subject(Nil), first: Subject(Nil))
-  Leave(worker: Pid)
+  Enter(worker: Pid, first: Subject(Nil))
+  Leave
   Work
   Ended(process.Down)
   FewLeft(reply: Subject(Bool))
 }
 
-type Idle {
-  Idle(worker: Pid, first: Subject(Nil), wake: Subject(Nil), monitor: Monitor)
+type Waiting {
+  Waiting(worker: Pid, first: Subject(Nil), monitor: Monitor)
 }
 
-/// `size` is the number of all workers of the engine.
 type Line {
-  Line(size: Int, idle: List(Idle), busy: List(#(Pid, Monitor)))
+  Line(
+    head: Name(Nil),
+    active: Option(Monitor),
+    waiting: List(Waiting),
+    reserve: Int,
+    starting: Int,
+  )
 }
 
 pub fn supervised(
   name: Name(Message),
+  head: Name(Nil),
   size: Int,
 ) -> supervision.ChildSpecification(Nil) {
-  supervision.worker(fn() { start(name, size) })
+  // The supervisor runs this child specification once at startup and again
+  // on each restart. Only at startup do we know that every slot will join.
+  let started = process.new_name("engine_workers")
+  supervision.worker(fn() {
+    let starting = case process.register(process.self(), started) {
+      Ok(Nil) -> size
+      Error(Nil) -> 0
+    }
+    start(name, head, size, starting)
+  })
 }
 
-fn start(name: Name(Message), size: Int) -> actor.StartResult(Nil) {
+fn start(
+  name: Name(Message),
+  head: Name(Nil),
+  size: Int,
+  starting: Int,
+) -> actor.StartResult(Nil) {
   actor.new_with_initialiser(1000, fn(subject) {
     let selector =
       process.new_selector()
       |> process.select(subject)
       |> process.select_monitors(Ended)
-    actor.initialised(Line(size, [], [])) |> actor.selecting(selector) |> Ok
+    let active =
+      process.named(head) |> option.from_result |> option.map(process.monitor)
+    // Round a quarter to the nearest worker, halves up. One worker reserves none.
+    let line = Line(head, active, [], { size + 2 } / 4, starting)
+    actor.initialised(line) |> actor.selecting(selector) |> Ok
   })
   |> actor.on_message(fn(line, message) { actor.continue(next(line, message)) })
   |> actor.named(name)
@@ -47,38 +71,45 @@ fn start(name: Name(Message), size: Int) -> actor.StartResult(Nil) {
 
 fn next(line: Line, message: Message) -> Line {
   case message {
-    Enter(worker:, wake:, first:) -> {
-      let few = few_left(line)
-      let line = ended(line, worker)
-      let idle = Idle(worker:, first:, wake:, monitor: process.monitor(worker))
-      case line.idle {
-        [] -> Line(..line, idle: call_first([idle]))
-        [head, ..] -> {
-          // The head was refused the turns that it may ask for now.
-          case few && !few_left(line) {
-            True -> process.send(head.wake, Nil)
+    Enter(worker:, first:) -> {
+      let idle = Waiting(worker:, first:, monitor: process.monitor(worker))
+      let waiting = list.append(line.waiting, [idle])
+      let joined = Line(..line, waiting:)
+      case line.active {
+        None -> promote(joined)
+        Some(_) -> {
+          // The head may be asleep after asking for people's turns only.
+          case few_left(line) && !few_left(joined) {
+            True -> notify(line.head)
             False -> Nil
           }
-          Line(..line, idle: list.append(line.idle, [idle]))
+          joined
         }
       }
     }
-    Leave(worker:) -> {
-      let line = Line(..line, idle: without(line.idle, worker))
-      Line(..line, busy: [#(worker, process.monitor(worker)), ..line.busy])
+    Leave -> {
+      // A delayed notice cannot remove a successor that already owns the name.
+      case line.active, process.named(line.head) {
+        Some(monitor), Error(Nil) -> {
+          process.demonitor_process(monitor)
+          promote(Line(..line, active: None))
+        }
+        _, _ -> line
+      }
     }
     Work -> {
-      case line.idle {
-        [head, ..] -> process.send(head.wake, Nil)
-        [] -> Nil
-      }
+      notify(line.head)
       line
     }
-    // A worker that ends, also by a crash, must not hold up the others.
-    Ended(process.ProcessDown(pid:, ..)) -> {
-      let line = ended(line, pid)
-      Line(..line, idle: without(line.idle, pid))
-    }
+    Ended(process.ProcessDown(monitor:, ..)) ->
+      case line.active == Some(monitor) {
+        True -> promote(Line(..line, active: None))
+        False ->
+          Line(
+            ..line,
+            waiting: list.filter(line.waiting, fn(w) { w.monitor != monitor }),
+          )
+      }
     Ended(process.PortDown(..)) -> line
     FewLeft(reply:) -> {
       process.send(reply, few_left(line))
@@ -87,64 +118,73 @@ fn next(line: Line, message: Message) -> Line {
   }
 }
 
-/// A quarter of the workers, rounded. An engine with one worker keeps none back,
-/// or nothing automated would ever run there.
+// Only the head asks. Count it and the workers actually waiting behind it,
+// never slots that might still be busy with turns from before a restart.
 fn few_left(line: Line) -> Bool {
-  line.size - list.length(line.busy) <= { line.size + 2 } / 4
+  1 + list.length(line.waiting) <= line.reserve
 }
 
-fn ended(line: Line, worker: Pid) -> Line {
-  let #(ended, busy) = list.partition(line.busy, fn(one) { one.0 == worker })
-  list.each(ended, fn(one) { process.demonitor_process(one.1) })
-  Line(..line, busy:)
-}
-
-fn without(line: List(Idle), worker: Pid) -> List(Idle) {
-  case line {
-    [first, ..rest] if first.worker == worker -> {
-      process.demonitor_process(first.monitor)
-      call_first(rest)
-    }
-    _ -> list.filter(line, fn(idle) { idle.worker != worker })
+fn promote(line: Line) -> Line {
+  case line.waiting {
+    [] -> line
+    [idle, ..rest] ->
+      case list.length(line.waiting) < line.starting {
+        True -> line
+        False ->
+          case process.register(idle.worker, line.head) {
+            Ok(Nil) -> {
+              process.send(idle.first, Nil)
+              Line(
+                ..line,
+                active: Some(idle.monitor),
+                waiting: rest,
+                starting: 0,
+              )
+            }
+            // This worker died before its turn. Its monitor will remove it.
+            Error(Nil) -> promote(Line(..line, waiting: rest))
+          }
+      }
   }
 }
 
-fn call_first(line: List(Idle)) -> List(Idle) {
-  case line {
-    [] -> Nil
-    [idle, ..] -> process.send(idle.first, Nil)
-  }
-  line
+pub fn enter(name: Name(Message)) -> Nil {
+  process.call_forever(process.named_subject(name), Enter(process.self(), _))
 }
 
-/// Waits until this worker is the first in the line. It stays the first until it
-/// leaves or ends. If the line itself ends, so does every worker that waits
-/// here, and all of them start again. The one that was asking goes on, so until
-/// it gets a turn two ask.
-pub fn enter(name: Name(Message), wake: Subject(Nil)) -> Nil {
-  process.call_forever(process.named_subject(name), Enter(
-    process.self(),
-    wake,
-    _,
-  ))
+// A missing recipient is restarting. A timer drops the hint in that case.
+fn notify(head: Name(Nil)) -> Nil {
+  let _ = process.send_after(process.named_subject(head), 0, Nil)
+  Nil
 }
 
-/// A missing line is restarting. The next head will ask without a wake.
 pub fn wake(name: Name(Message)) -> Nil {
   let _ = process.send_after(process.named_subject(name), 0, Work)
   Nil
 }
 
-/// This worker has a turn: the next one may ask at once.
-pub fn leave(name: Name(Message)) -> Nil {
-  process.send(process.named_subject(name), Leave(process.self()))
+/// Give up the name even if the line is down when the hub grants a turn.
+pub fn leave(name: Name(Message), head: Name(Nil)) -> Nil {
+  let _ = process.unregister(head)
+  let _ = process.send_after(process.named_subject(name), 0, Leave)
+  Nil
 }
 
-/// Whether the next turn may only be one that a person started. Without a line
-/// nobody knows, and the next question is soon.
+/// Do not lose an unresolved claim key if the line dies during the question.
 pub fn few_are_left(name: Name(Message)) -> Bool {
   case process.named(name) {
-    Ok(_) -> process.call_forever(process.named_subject(name), FewLeft)
     Error(Nil) -> True
+    Ok(pid) -> {
+      let monitor = process.monitor(pid)
+      let reply = process.new_subject()
+      let _ = process.send_after(process.named_subject(name), 0, FewLeft(reply))
+      let few =
+        process.new_selector()
+        |> process.select(reply)
+        |> process.select_specific_monitor(monitor, fn(_) { True })
+        |> process.selector_receive_forever
+      process.demonitor_process(monitor)
+      few
+    }
   }
 }

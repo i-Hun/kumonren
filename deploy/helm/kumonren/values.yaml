@@ -454,10 +454,11 @@ egress:
 
 engine:
   replicas: 1
-  # How many turns one replica works on at once, from 1 to 32, for all people and
-  # teams together. Cards, schedules and parts of split work leave a quarter of
-  # them to what people ask. More than hub.turnsPerPerson, or one person can take
-  # them all.
+  # Workers per replica, 1 to 32 across all people and teams. Reserve a quarter
+  # for people's requests, rounded to the nearest worker (halves up; none with
+  # one worker). Automated turns rank ahead of new requests after a day but
+  # cannot use the reserve. Set above hub.turnsPerPerson so one person cannot
+  # take all workers.
   concurrency: 16
   steerPolicy: skip
   resources:

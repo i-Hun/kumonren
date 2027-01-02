@@ -97,6 +97,59 @@ fn waits(queue: Queue, turn: String) -> Nil {
   Nil
 }
 
+/// An older hub still opens turns while its replacement starts serving.
+fn legacy(
+  queue: Queue,
+  automated: Bool,
+  prepare: fn(pog.Connection, String) -> Result(Nil, storage.Failure),
+) -> String {
+  let session = support.fresh("legacy")
+  let turn = support.fresh("turn")
+  let assert Ok(Nil) = {
+    use transaction <- storage.transaction(queue.database, fn(_) { Nil })
+    let #(messages, _) = sessions.in_transaction(transaction, automated)
+    let sequence =
+      support.message_in(messages, session, support.fresh("disk"), "go")
+    let assert Ok(Nil) = prepare(transaction, session)
+    let assert Ok(_) = clock.legacy_turn(transaction, turn, session, sequence)
+    Ok(Nil)
+  }
+  turn
+}
+
+pub fn an_old_hubs_automated_turns_never_take_the_people_reserve_test() -> Nil {
+  use queue <- empty(1)
+  let people = session_queue.for_people(queue.turns)
+  let unknown = legacy(queue, True, fn(_, _) { Ok(Nil) })
+  let ada = fn(db, session) { session_queue.keep_person(db, session, "ada") }
+  let owned = legacy(queue, True, ada)
+  let question = legacy(queue, False, ada)
+  assert claim(queue.turns) == question
+  assert claim(people) == "nothing"
+  assert claim(queue.turns) == unknown
+  assert claim(queue.turns) == owned
+  let card = automated(queue, "ada")
+  assert claim(queue.turns) == "nothing"
+  finish(queue, owned, 1)
+  assert claim(queue.turns) == card
+}
+
+pub fn an_old_hubs_part_inherits_the_leads_place_and_limit_test() -> Nil {
+  use queue <- empty(1)
+  let lead = automated(queue, "ada")
+  assert claim(queue.turns) == lead
+  let card = automated(queue, "ada")
+  let part =
+    legacy(queue, True, fn(db, session) {
+      session_queue.follow_lead(db, session, lead)
+    })
+  assert claim(queue.turns) == "nothing"
+  waits(queue, lead)
+  assert claim(queue.turns) == part
+  finish(queue, part, 1)
+  assert claim(queue.turns) == card
+}
+
 pub fn a_typed_message_goes_before_cards_that_wait_longer_test() -> Nil {
   use queue <- empty(10)
   let first = automated(queue, "ada")
