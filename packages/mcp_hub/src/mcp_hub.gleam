@@ -7,7 +7,6 @@ import mcp_hub/adapters
 import mcp_hub/add_document/handler as add
 import mcp_hub/catalog
 import mcp_hub/catalog_store/handler.{type Command} as catalog_store
-import mcp_hub/catalog_store/postgres as catalog_postgres
 import mcp_hub/catalog_store/readers as catalog_readers
 import mcp_hub/decide_call/ext_mcp
 import mcp_hub/describe_tool/handler as describe
@@ -18,7 +17,6 @@ import mcp_hub/gateway_config
 import mcp_hub/give_key/handler as give_key
 import mcp_hub/keep_key/handler as keep_key
 import mcp_hub/key_store/handler as key_store
-import mcp_hub/key_store/postgres as key_postgres
 import mcp_hub/list_routes/handler as list_routes
 import mcp_hub/list_scope_servers/handler as list_scope_servers
 import mcp_hub/list_tools/handler as list_tools
@@ -74,9 +72,7 @@ pub type Refusal {
 pub const read_tool = domain.read_tool
 
 /// The documents in the database of the hub.
-pub fn postgres(database: Connection) -> DocumentStore {
-  database
-}
+pub const postgres = adapters.documents
 
 /// Stores a document under a name. The operator's configuration calls it, no model.
 pub fn add_document(
@@ -288,10 +284,10 @@ pub type CatalogRefusal {
 pub const catalog = catalog_readers.catalog
 
 /// Turn off all enabled servers after a restore. The installation did it.
-pub const switch_all_off = catalog_postgres.switch_all_off
+pub const switch_all_off = catalog_readers.switch_all_off
 
 /// Hold the catalog stable while authorizing an automatic decision.
-pub const hold_catalog = catalog_postgres.hold
+pub const hold_catalog = catalog_readers.hold
 
 /// The same catalog with only these tools: `server/tool`, or `server/*` for all.
 pub const only = offered.only
@@ -363,7 +359,7 @@ pub fn publish_server_if_empty(
 ) -> Result(Option(Published), CatalogRefusal) {
   catalog_store.Command(scope:, name:, body:, audience: None, person:)
   |> catalog_store.publish_if_empty(store.database, _)
-  |> result.map(option.map(_, publication))
+  |> result.map(option.map(_, catalog_store.versioned(Published, Unchanged)))
   |> result.map_error(publication_error)
 }
 
@@ -382,15 +378,8 @@ pub fn publish_server_for(
 
 fn put(store: Catalog, command: Command) -> Result(Published, CatalogRefusal) {
   catalog_store.publish(store.database, command)
-  |> result.map(publication)
+  |> result.map(catalog_store.versioned(Published, Unchanged))
   |> result.map_error(publication_error)
-}
-
-fn publication(value: ports.Published) -> Published {
-  case value {
-    ports.NewVersion(version) -> Published(version)
-    ports.SameVersion(version) -> Unchanged(version)
-  }
 }
 
 fn publication_error(error: catalog_store.Refusal) -> CatalogRefusal {
@@ -416,7 +405,9 @@ pub fn switch_server(
   to to: Switch,
   person person: String,
 ) -> Result(Nil, CatalogRefusal) {
-  case catalog_store.switch(store.database, entry(scope, name), to, person) {
+  case
+    catalog_store.switch(store.database, catalog.entry(scope, name), to, person)
+  {
     Ok(ports.Switched) -> Ok(Nil)
     Ok(ports.NoServer) -> Error(NoSuchServer)
     Ok(ports.ReviewRequired) | Ok(ports.ReviewedDefinitionChanged) ->
@@ -504,7 +495,7 @@ pub const open_private = vault.open_private
 pub const keys = adapters.keys
 
 /// Only the connection metadata reader uses the caller's transaction.
-pub const connections_in_transaction = key_postgres.connections_in_transaction
+pub const connections_in_transaction = adapters.connections_in_transaction
 
 pub const reaching = adapters.reaching
 
@@ -561,7 +552,6 @@ pub fn keep_server_key(
   }
 }
 
-/// The answer of `forget_server_key`, unless there was no key.
 pub const key_forgotten = ports.KeyForgotten
 
 /// The server of this scope gets no key from now on.
@@ -571,30 +561,40 @@ pub fn forget_server_key(
   server server: String,
   person person: String,
 ) -> Result(ports.KeyRemoval, CatalogRefusal) {
-  key_store.forget(keys.database, entry(scope, server), person)
+  key_store.forget(keys.database, catalog.entry(scope, server), person)
   |> result.map_error(catalog_error)
 }
 
 pub const personal_header = give_key.personal_header
 
+pub const personal_call = give_key.personal_call
+
 /// Check a personal connection without opening or renewing the key.
 pub const connected = describe.connected
 
-/// The key for a server that the gateway greets before it asks us, if it can have it.
+pub const grant_over = ports.GrantOver
+
 pub fn key_for_gateway(
   keys: Keys,
   tool: Tool,
   person person: String,
 ) -> Result(Option(#(String, String)), CatalogRefusal) {
-  let command = give_key.Command(tool.server, server: tool.about, person:)
-  case give_key.handle(keys, command) {
-    Ok(key) -> Ok(key)
+  key_for_call(keys, tool, person:) |> result.map(fn(call) { call.header })
+}
+
+pub type CallKey =
+  give_key.CallKey
+
+/// The header of one call, and what makes its key old if the server refuses it.
+pub fn key_for_call(
+  keys: Keys,
+  tool: Tool,
+  person person: String,
+) -> Result(CallKey, CatalogRefusal) {
+  case give_key.for_call(keys, tool.server, tool.about, person) {
+    Ok(call) -> Ok(call)
     Error(server_key.NotConnected(server:)) -> Error(NotConnected(server:))
     Error(server_key.Store(error)) -> Error(catalog_error(error))
     Error(server_key.SecretStoreAway(_)) -> Error(SecretStoreUnavailable)
   }
-}
-
-fn entry(scope: String, name: String) -> catalog.Entry {
-  catalog.Entry(name:, scope:, audience: catalog.Everybody)
 }
