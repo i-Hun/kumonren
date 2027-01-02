@@ -140,6 +140,41 @@ pub fn a_lead_manages_a_role_test() -> Nil {
   assert roles == [Some("member"), Some("lead"), None]
 }
 
+pub fn a_member_learns_the_names_of_the_team_test() -> Nil {
+  use context, team, lead, member <- with_team
+  let path = teams <> "/" <> team <> "/people"
+  let name = support.fresh("Same Name")
+  let first = company_people.someone(context.database, name).id
+  let second = company_people.someone(context.database, name).id
+  let alone = support.fresh("Nina New")
+  let left = company_people.someone(context.database, alone).id
+  let given = fn(id, seen, role) {
+    assert give(context, lead, team, id, seen, role) == #(204, "")
+  }
+  list.each([first, second, left], given(_, 0, json.string("member")))
+  given(left, 1, json.null())
+  let colleague = {
+    use id <- decode.field("id", decode.string)
+    use name <- decode.field("name", decode.string)
+    use current <- decode.field("current", decode.bool)
+    decode.success(#(id, #(name, current)))
+  }
+  let assert #(200, body) = get(context, member, path)
+  let assert Ok(found) =
+    json.parse(body, decode.at(["people"], decode.list(colleague)))
+  assert list.length(found) == 5
+  // Somebody who left is named and can no longer be chosen.
+  assert list.key_find(found, left) == Ok(#(alone, False))
+  // Two people with one name are told apart.
+  let told = fn(id) { #(name <> " (" <> string.slice(id, 0, 8) <> ")", True) }
+  assert list.key_find(found, first) == Ok(told(first))
+  assert list.key_find(found, second) == Ok(told(second))
+  // Neither somebody of another team nor the one who left reads them.
+  let #(_, browser, id) = session.company(context, "Olga Outside")
+  assert get(context, Signed(browser, id), path)
+    == #(404, "{\"error\":\"unknown_team\"}")
+}
+
 pub fn a_member_and_an_outsider_cannot_manage_test() -> Nil {
   use context, team, _, member <- with_team
   let #(_, browser, id) = session.company(context, "Olga Outside")
