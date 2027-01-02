@@ -165,7 +165,7 @@ cmd_install() {
 
 installed_message() {
   say
-  say "Kumonren runs: http://127.0.0.1:$(setting KUMONREN_PORT)/app/"
+  say "Kumonren runs: http://localhost:$(setting KUMONREN_PORT)/app/"
   say "Sign in with this token: $(setting KUMONREN_TOKEN)"
   say "It is kept as KUMONREN_TOKEN in $home/.env"
   say "Then connect your model: kumonren setup, or the Models page."
@@ -183,7 +183,7 @@ cmd_status() {
   read_project
   port=$(setting KUMONREN_PORT)
   say "version:  $version"
-  say "address:  http://127.0.0.1:$port/app/"
+  say "address:  http://localhost:$port/app/"
   say "settings: $home/.env"
   [ ! -f "$home/update.state" ] ||
     say "An update was interrupted: kumonren update --continue, or kumonren update --undo"

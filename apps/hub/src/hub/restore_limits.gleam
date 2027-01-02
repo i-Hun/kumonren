@@ -29,8 +29,8 @@ pub fn lines(
   Ok(list.flatten([["autonomy-limit", board], task, [word]]))
 }
 
-/// The fields after the name of the line. `Error` for a level that nobody knows
-/// and for a limit named twice.
+/// The fields after the name of the line. `Error` for unsupported levels and
+/// limits named twice.
 pub fn read(
   limits: Limits,
   fields: List(String),
@@ -44,7 +44,12 @@ pub fn read(
     dict.has_key(limits, key),
     Error(person_autonomy.UnknownLevel),
   )
-  person_autonomy.level(word) |> result.map(dict.insert(limits, key, _))
+  use level <- result.try(person_autonomy.level(word))
+  use <- bool.guard(
+    level == person_autonomy.CriticalOnly,
+    Error(person_autonomy.UnknownLevel),
+  )
+  Ok(dict.insert(limits, key, level))
 }
 
 pub fn reconcile(

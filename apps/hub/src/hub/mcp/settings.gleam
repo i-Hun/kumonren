@@ -9,6 +9,7 @@ import gleam/result
 import gleam/uri
 import hub/company.{type Problem, Invalid, Missing}
 import hub/gateway
+import hub/local_address
 import mcp_hub
 import mcp_vault
 import secret_store
@@ -29,8 +30,9 @@ pub type Settings {
     host: String,
     /// Where the hub reaches the gateway, without a path.
     gateway_url: String,
-    /// Where the provider of a server sends the browser of a person back, before the
-    /// name of the server. Without `KUMONREN_PUBLIC_URL` nobody can connect an account.
+    /// Where the provider sends the browser back, before the server name.
+    /// Uses `KUMONREN_PUBLIC_URL` first, or `KUMONREN_LOCAL_URL` on a single
+    /// machine. Without either URL there is no callback.
     callback: Option(String),
     /// Who may sign the certificate of a server or of its provider, beside the
     /// authorities of the system.
@@ -38,7 +40,7 @@ pub type Settings {
   )
 }
 
-/// After `KUMONREN_PUBLIC_URL`, before the name of a server.
+/// After the selected public or local URL, before the server name.
 pub const callback_path = "/connections/callback/"
 
 type Get =
@@ -112,8 +114,15 @@ pub fn read(
     }),
   )
   use public_url <- result.try(company.public_url(get))
+  use local_url <- result.try(
+    local_address.read(get)
+    |> result.replace_error(Invalid(local_address.name)),
+  )
   use authorities <- result.try(authorities(get))
-  let callback = option.map(public_url, fn(url) { url <> callback_path })
+  let callback =
+    option.map(option.or(public_url, local_url), fn(url) {
+      url <> callback_path
+    })
   case values {
     [certificates, secret, gateway_config, host, gateway_url] ->
       case

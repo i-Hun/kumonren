@@ -1,6 +1,7 @@
 """Check how Compose writes .env: closed to others, open hosts only when new."""
 
 from pathlib import Path
+import json
 import os
 import shutil
 import subprocess
@@ -118,6 +119,37 @@ class ComposeUpHostsTest(unittest.TestCase):
             with self.subTest(env=env):
                 first, second = self.up(env, times=2)
                 self.assertEqual(first, second)
+
+    def test_published_hub_port_matches_the_local_url(self):
+        compose = ROOT / "deploy/compose"
+        defaults = self.up(None)[0]
+        with tempfile.TemporaryDirectory() as work:
+            env_file = Path(work) / "compose.env"
+            for overlay in (None, "ha.yaml"):
+                command = ["docker", "compose", "--env-file", env_file,
+                           "-f", compose / "compose.yaml"]
+                if overlay:
+                    command += ["-f", compose / overlay]
+                for setting, port in (("", "4000"), ("KUMONREN_PORT=4101\n", "4101")):
+                    with self.subTest(overlay=overlay, port=port):
+                        env_file.write_text(defaults + setting)
+                        done = subprocess.run(
+                            command + ["config", "--format", "json"],
+                            env={"PATH": os.environ["PATH"]},
+                            capture_output=True, text=True, timeout=15,
+                        )
+                        self.assertEqual(done.returncode, 0, done.stderr)
+                        services = json.loads(done.stdout)["services"]
+                        self.assertEqual(
+                            [(p["host_ip"], p["published"], p["target"])
+                             for p in services["hub"]["ports"]],
+                            [("127.0.0.1", port, 4000)],
+                        )
+                        for hub in ("hub-a", "hub-b") if overlay else ("hub",):
+                            self.assertEqual(
+                                services[hub]["environment"]["KUMONREN_LOCAL_URL"],
+                                f"http://localhost:{port}",
+                            )
 
 class InterruptedFirstRunTest(unittest.TestCase):
     """A first run that ends between the budgets must not leave spending open."""

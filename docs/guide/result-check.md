@@ -23,7 +23,7 @@ The installation's `KUMONREN_AUTONOMY` determines the default. A person's choice
 
 | `KUMONREN_AUTONOMY` | Default | Unavailable on any board |
 |---|---|---|
-| `full` | Nobody | None |
+| `full`, `critical` | Nobody | None |
 | `reversible`, `read` | A person | Nobody, Another agent |
 
 On a personal board, **A person** cannot require evidence, and **Another agent** supports a reviewer but not a verifier. An **Automatic check** works there too: the card keeps its files between cycles, so `make test` can run until it passes. At `reversible` or `read`, a person must accept a result even after it passes an automatic check.
