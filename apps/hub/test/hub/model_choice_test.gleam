@@ -17,6 +17,7 @@ import hub/key_support
 import hub/model_setting
 import hub/support
 import sessions
+import task_models
 import usage
 
 const second = "studio"
@@ -97,46 +98,60 @@ fn choose_with_token(
   |> support.send(context, _)
 }
 
-pub fn the_local_token_cannot_skip_the_first_choice_test() -> Nil {
+pub fn without_a_choice_the_first_model_answers_test() -> Nil {
   use database <- support.with_database
   let config = settings()
   let assert Ok(Nil) = budget_setting.write(database, config)
   let context = context.build(database, config, None)
+  let user = browser.sign_in(context)
   let name = support.fresh("local")
-  let before = budget(context)
-  assert support.message(context, name, name)
-    == #(409, "{\"error\":\"model_not_selected\"}")
-  assert sessions.session_model(database, session_id: name) == Ok(None)
-  assert budget(context) == before
-  assert choose_with_token(context, support.access_token, name, "r-1", second)
+  assert send(context, user, name, "r-1", None)
     == #(202, "{\"sequence\":1,\"replayed\":false}")
-  assert sessions.session_model(database, session_id: name) == Ok(Some(second))
-  support.drain(context)
+  assert sessions.session_model(database, session_id: name)
+    == Ok(Some(support.model))
+  // The choice is made with the first message.
+  assert send(context, user, name, "r-1", Some(second))
+    == #(412, "{\"error\":\"other_model\"}")
+  let turn = claim(context, name, support.model)
+  let assert Ok(_) = sessions.fail_turn(context.turns, turn.id, 1, "drained")
+  Nil
 }
 
-pub fn a_program_key_cannot_skip_the_first_choice_test() -> Nil {
+pub fn a_program_key_without_a_choice_gets_the_first_model_test() -> Nil {
   use database <- support.with_database
   let config = settings()
   let assert Ok(Nil) = budget_setting.write(database, config)
-  let context = context.build(database, config, None)
+  let sends = process.new_subject()
+  let provider = support.provider(sends, support.model, fn() { Nil })
+  let context = context.build(database, config, Some(provider))
   let owner = company_people.someone(database, "Ann")
   let key = key_support.key(context, owner.id)
-  let before = budget(context)
   let name = support.fresh("program")
   assert key_support.say(context, key, name, name)
-    == #(409, "{\"error\":\"model_not_selected\"}")
-  let id = key_support.session(context, key, owner.id, name)
-  assert sessions.session_model(database, session_id: id) == Ok(None)
-  assert budget(context) == before
-  assert choose_with_token(context, key.secret, name, name, second)
     == #(202, "{\"sequence\":1,\"replayed\":false}")
-  assert sessions.session_model(database, session_id: id) == Ok(Some(second))
+  let id = key_support.session(context, key, owner.id, name)
+  assert sessions.session_model(database, session_id: id)
+    == Ok(Some(support.model))
+  assert choose_with_token(context, key.secret, name, name, second)
+    == #(412, "{\"error\":\"other_model\"}")
+  let scope = "person/" <> owner.id
+  assert task_models.pinned(database, scope, "chat", id)
+    == Ok(Some(#(support.model, "operator")))
+  let assert Ok(_) =
+    task_models.configure_purpose(database, scope, "chat", Some(second), "new")
+  let turn = claim(context, name, support.model)
   assert key_support.say(context, key, name, "later")
     == #(202, "{\"sequence\":2,\"replayed\":false}")
+  assert sessions.session_model(database, session_id: id)
+    == Ok(Some(support.model))
+  key_support.revoke(context, key)
+  assert pay(context, turn, support.model, "request")
+    == #(409, "{\"error\":\"turn_stopped\"}")
+  assert support.count(sends) == 0
   support.drain(context)
 }
 
-pub fn a_choice_is_required_and_even_a_replay_cannot_switch_it_test() -> Nil {
+pub fn not_even_a_replay_can_switch_the_model_test() -> Nil {
   use database <- support.with_database
   let config = settings()
   let assert Ok(Nil) = budget_setting.write(database, config)
@@ -145,11 +160,10 @@ pub fn a_choice_is_required_and_even_a_replay_cannot_switch_it_test() -> Nil {
   let name = support.fresh("choice")
   let say = fn(key, model) { send(context, user, name, key, model) }
   let before = budget(context)
-  assert say("first", None) == #(409, "{\"error\":\"model_not_selected\"}")
-  assert sessions.session_model(database, session_id: name) == Ok(None)
-  assert budget(context) == before
   assert say("first", Some("missing"))
     == #(409, "{\"error\":\"model_unavailable\"}")
+  assert sessions.session_model(database, session_id: name) == Ok(None)
+  assert budget(context) == before
   assert say("first", Some(second))
     == #(202, "{\"sequence\":1,\"replayed\":false}")
   let other = #(412, "{\"error\":\"other_model\"}")
@@ -225,6 +239,37 @@ pub fn removing_the_model_fails_pending_and_live_turns_without_sending_test() ->
   assert support.text_of(history, "model") == second
   assert string.contains(history, "\"code\":\"model_unavailable\"")
   assert support.count(sends) == 0
+}
+
+pub fn an_implicit_choice_cannot_send_restricted_data_to_another_route_test() -> Nil {
+  use database <- support.with_database
+  let config = settings()
+  let assert Ok(Nil) = budget_setting.write(database, config)
+  let sends = process.new_subject()
+  let provider = fn(name) { support.provider(sends, name, fn() { Nil }) }
+  let assert [studio] = config.additional_models
+  let studio = model_setting.Model(..studio, provider: provider(second))
+  let config = config.Config(..config, additional_models: [studio])
+  let ctx = context.build(database, config, Some(provider(support.model)))
+  let name = support.fresh("blind")
+  let assert #(202, _) = support.message(ctx, name, name)
+  let turn = claim(ctx, name, support.model)
+  // Studio can see images, but the grant covers only the text-only first route.
+  assert pay(ctx, turn, second, "switch")
+    == #(403, "{\"error\":\"model_not_allowed\"}")
+  let input =
+    "{\"messages\":[{\"role\":\"tool\",\"tool_call_id\":\"a\",\"content\":\"a.png\",\"image\":\""
+    <> string.repeat("0", 64)
+    <> "\"}]}"
+  let body = support.model_body_with(support.model, input)
+  assert support.call(ctx, turn, turn.token, "model-calls", "image", body)
+    == #(409, "{\"error\":\"images_not_allowed\"}")
+  assert support.count(sends) == 0
+  assert ctx.turn_costs([turn.id]) == Ok([])
+  assert pay(ctx, turn, support.model, "text").0 == 200
+  assert support.count(sends) == 1
+  let assert Ok(_) = sessions.fail_turn(ctx.turns, turn.id, 1, "drained")
+  Nil
 }
 
 pub fn two_routes_charge_the_budget_at_their_own_prices_test() -> Nil {

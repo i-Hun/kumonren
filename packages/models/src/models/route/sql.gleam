@@ -106,6 +106,39 @@ having count(*) > 0;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `end_money_waits` query
+/// defined in `./src/models/route/sql/end_money_waits.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type EndMoneyWaitsRow {
+  EndMoneyWaitsRow(turn_id: String)
+}
+
+/// A limit has changed: the turns that sleep without money look again now.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn end_money_waits(
+  db: pog.Connection,
+) -> Result(pog.Returned(EndMoneyWaitsRow), pog.QueryError) {
+  let decoder = {
+    use turn_id <- decode.field(0, decode.string)
+    decode.success(EndMoneyWaitsRow(turn_id:))
+  }
+
+  "-- A limit has changed: the turns that sleep without money look again now.
+update models.park set until_at = clock_timestamp(), resumes = 0
+where for_money and until_at > clock_timestamp()
+returning turn_id;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `forget_marks` query
 /// defined in `./src/models/route/sql/forget_marks.sql`.
 ///
@@ -203,6 +236,43 @@ on conflict do nothing;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `money_wait` query
+/// defined in `./src/models/route/sql/money_wait.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type MoneyWaitRow {
+  MoneyWaitRow(until_at: String)
+}
+
+/// When the first of these turns looks for money again.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn money_wait(
+  db: pog.Connection,
+  arg_1: List(String),
+) -> Result(pog.Returned(MoneyWaitRow), pog.QueryError) {
+  let decoder = {
+    use until_at <- decode.field(0, decode.string)
+    decode.success(MoneyWaitRow(until_at:))
+  }
+
+  "-- When the first of these turns looks for money again.
+select to_char(until_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') as until_at
+from models.park
+where turn_id = any($1::text[]) and for_money and until_at > clock_timestamp()
+order by models.park.until_at
+limit 1;
+"
+  |> pog.query
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `park` query
 /// defined in `./src/models/route/sql/park.sql`.
 ///
@@ -233,14 +303,57 @@ pub fn park(
 values ($1, clock_timestamp() + $2::int * interval '1 millisecond', 1)
 on conflict (turn_id) do update
 set until_at = excluded.until_at,
-  -- A repeat of the same request before the reset is no further resume.
-  resumes = models.park.resumes
-    + case when models.park.until_at <= clock_timestamp() then 1 else 0 end
+  -- A repeat of the same request before the reset is no further resume, and a
+  -- sleep without money was none.
+  resumes = case when models.park.for_money then 1 else models.park.resumes
+    + case when models.park.until_at <= clock_timestamp() then 1 else 0 end end,
+  for_money = false
 returning resumes;
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
   |> pog.parameter(pog.int(arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A sleep until the limits of a day start over at the latest. Money may be back
+/// earlier, when another request cost less than it held, so the turn looks in
+/// between, after pauses that grow as long as each look finds none.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn park_for_money(
+  db: pog.Connection,
+  turn_id: String,
+  arg_2: List(Int),
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- A sleep until the limits of a day start over at the latest. Money may be back
+-- earlier, when another request cost less than it held, so the turn looks in
+-- between, after pauses that grow as long as each look finds none.
+with looks as (
+  select coalesce((
+    select least(resumes, cardinality($2::int[]) - 1) + 1 from models.park
+    where turn_id = $1 and for_money
+      and until_at > clock_timestamp() - interval '10 minutes'
+  ), 1) as number
+)
+insert into models.park (turn_id, until_at, resumes, for_money)
+select $1, least(
+    clock_timestamp() + ($2::int[])[number] * interval '1 second',
+    (date_trunc('day', clock_timestamp() at time zone 'UTC') + interval '1 day 1 second')
+      at time zone 'UTC'
+  ), number, true
+from looks
+on conflict (turn_id) do update
+set until_at = excluded.until_at, resumes = excluded.resumes, for_money = true;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.parameter(pog.array(fn(value) { pog.int(value) }, arg_2))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

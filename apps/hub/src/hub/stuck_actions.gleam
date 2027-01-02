@@ -130,14 +130,22 @@ pub fn gate(
 }
 
 /// Only accepting a result can use a person's express request instead of an
-/// agent's standing permission. Eligibility is identical to any review.
+/// agent's standing permission. Neither grants a decision kept by the person.
 pub fn accepting(
   call: Call,
   owner: String,
   id: String,
   consent: fn(Int) -> Result(Nil, Problem),
 ) -> Result(#(tasks.Task, Stuck), Problem) {
-  gate_with(call, owner, id, person_autonomy.Review, consent)
+  use #(task, review) <- result.try(gate_with(
+    call,
+    owner,
+    id,
+    person_autonomy.Review,
+    consent,
+  ))
+  use _ <- result.map(require(!review.kept_by_person))
+  #(task, review)
 }
 
 fn gate_with(

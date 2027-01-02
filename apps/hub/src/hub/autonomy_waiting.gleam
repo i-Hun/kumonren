@@ -16,6 +16,7 @@ import hub/autonomy_api
 import hub/context.{type Context}
 import hub/conversation_rule
 import hub/key_session
+import hub/person_calls
 import hub/reply
 import hub/task_answer
 import hub/task_delivery
@@ -134,10 +135,8 @@ fn waiting_on(
       tasks.TryAgain
     }),
   )
-  let unpaid =
-    list.filter(sessions, fn(session) { !set.contains(paid, session) })
   use chains <- result.try(
-    conversation_rule.chains(db, board, unpaid)
+    conversation_rule.chains(db, board, sessions)
     |> result.replace_error(tasks.TryAgain),
   )
   let held = fn(session) {
@@ -159,25 +158,19 @@ fn waiting_on(
   use settings <- result.try(
     autonomy_store.settings(db, person:) |> result.replace_error(tasks.TryAgain),
   )
-  let normal = person_autonomy.resolve(level, settings, None)
-  let resolved =
-    dict.map_values(modes, fn(_, mode) {
-      person_autonomy.resolve(level, settings, Some(mode.mode))
+  let governed =
+    dict.map_values(chains, fn(origin, _) {
+      let mode =
+        dict.get(modes, origin)
+        |> option.from_result
+        |> option.map(fn(held) { held.mode })
+      let program = set.contains(paid, origin)
+      person_calls.of_settings(level, settings, mode, program:)
     })
   let lets = fn(origin, aspect) {
-    case set.contains(paid, origin) {
-      True ->
-        held(origin)
-        && person_autonomy.mode_value(person_autonomy.Limited, aspect)
-        == person_autonomy.AgentDecides
-      False ->
-        dict.has_key(chains, origin)
-        && person_autonomy.value(
-          dict.get(resolved, origin) |> result.unwrap(normal),
-          aspect,
-        )
-        == person_autonomy.AgentDecides
-    }
+    dict.get(governed, origin)
+    |> result.map(person_calls.decides(_, aspect))
+    |> result.unwrap(False)
   }
   let plans =
     list.filter(plans, fn(plan) {

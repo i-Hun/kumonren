@@ -120,6 +120,36 @@ pub fn parked(
   }
 }
 
+/// The turn has no money for its next request. It looks again after the pause of
+/// this look, in seconds, and when a day or a limit changes.
+pub fn park_for_money(
+  db: pog.Connection,
+  turn_id: String,
+  pauses: List(Int),
+) -> Result(Nil, storage.Failure) {
+  done(sql.park_for_money(db, turn_id, pauses))
+}
+
+/// When the first of these turns looks for money again, none when no one waits.
+pub fn money_wait(
+  db: pog.Connection,
+  turn_ids: List(String),
+) -> Result(Option(String), storage.Failure) {
+  use found <- result.map(query(sql.money_wait(db, turn_ids)))
+  case found.rows {
+    [row, ..] -> Some(row.until_at)
+    [] -> None
+  }
+}
+
+/// The turns that no longer wait for money, because a limit changed.
+pub fn end_money_waits(
+  db: pog.Connection,
+) -> Result(List(String), storage.Failure) {
+  use found <- result.map(query(sql.end_money_waits(db)))
+  list.map(found.rows, fn(row) { row.turn_id })
+}
+
 pub fn unpark(
   db: pog.Connection,
   turn_id: String,

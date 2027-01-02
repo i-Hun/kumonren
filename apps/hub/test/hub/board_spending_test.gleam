@@ -33,7 +33,7 @@ pub fn a_shared_block_does_not_name_the_payers_limit_test() -> Nil {
   assert !string.contains(blocked, code)
 }
 
-pub fn a_judge_refusal_keeps_the_scope_off_the_board_test() -> Nil {
+pub fn a_judge_without_money_keeps_the_scope_off_the_board_test() -> Nil {
   use world <- board.with_world
   let provider = models.provider(fn(_) { panic as "over-limit dispatch" })
   let context = Context(..world.context, provider: Some(provider))
@@ -49,6 +49,7 @@ pub fn a_judge_refusal_keeps_the_scope_off_the_board_test() -> Nil {
   let #(turn, _) = goal.take(world, criterion)
   goal.finish(world, turn, "Done", [])
   goal.pass(world)
+  let shown = board.read(world, id)
   let assert Ok(Nil) =
     usage.set_limit(
       usage.postgres(world.database),
@@ -56,6 +57,9 @@ pub fn a_judge_refusal_keeps_the_scope_off_the_board_test() -> Nil {
       period: "day",
       limit_micro: None,
     )
-  assert goal.reason(world, id) == "goal: the judge failed: limit_reached"
-  assert !string.contains(board.read(world, id), "team_limit_reached")
+  assert string.contains(shown, "limit_looks_again_at")
+  assert !string.contains(shown, "team_limit_reached")
+  // Another test would judge it now.
+  let assert #(200, _) = board.act(world, id, "cancel", [])
+  Nil
 }
