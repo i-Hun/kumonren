@@ -111,8 +111,9 @@ function chooseMode(value: unknown) {
   const mode = levels.find((one) => one === value)
   const held = read.value
   if (!held || !mode || mode === held.mode) return
-  // Another mode removes what the person set by hand.
-  if (held.changes > 0 || held.tools.length > 0) switching.value = mode
+  // Another mode removes what was left to the agent by hand, not what asks.
+  const set = [...held.aspects.filter((one) => one.changed), ...held.tools]
+  if (set.some((one) => one.value === 'agent')) switching.value = mode
   else return switchTo(mode)
 }
 function confirmSwitch() {

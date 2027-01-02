@@ -109,6 +109,39 @@ pub fn a_person_changes_their_autonomy_test() -> Nil {
   assert !string.contains(shown, "\"value\":\"ask\"")
 }
 
+/// Trying another mode and going back must not lose what the person wants to be
+/// asked about.
+pub fn another_mode_keeps_what_asks_the_person_test() -> Nil {
+  use context, ada <- with_hub
+  assert set_aspect(context, ada, "stuck", "ask") == #(204, "")
+  assert set_aspect(context, ada, "sched", "ask") == #(204, "")
+  assert set_mode(context, ada, "limited") == #(204, "")
+  assert set_aspect(context, ada, "final", "agent") == #(204, "")
+  let tool = fn(name, value) {
+    let fields = [
+      #("tool", json.string(name)),
+      #("value", json.string(value)),
+    ]
+    assert send(context, change(ada, Put, "autonomy/tools", fields))
+      == #(204, "")
+  }
+  tool("a/asks", "ask")
+  tool("a/free", "agent")
+  assert set_mode(context, ada, "yolo") == #(204, "")
+  let shown = read(context, ada, "autonomy")
+  list.each(["stuck", "sched"], fn(id) {
+    let assert Ok(#(_, from)) =
+      string.split_once(shown, "\"id\":\"" <> id <> "\"")
+    let assert Ok(#(entry, _)) = string.split_once(from, "}")
+    assert string.contains(entry, "\"value\":\"ask\",\"changed\":true")
+  })
+  assert string.contains(shown, "\"changes\":2,")
+  assert string.contains(
+    shown,
+    "\"tools\":[{\"tool\":\"a/asks\",\"value\":\"ask\"}]",
+  )
+}
+
 pub fn a_default_ask_can_be_explicit_and_reset_on_its_own_test() -> Nil {
   use context, ada <- with_hub
   assert set_mode(context, ada, "limited") == #(204, "")

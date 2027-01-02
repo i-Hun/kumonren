@@ -29,7 +29,7 @@ Link a project to publish, confirm or revoke facts. Facts must match the entire 
 
 ## Approvals
 
-In **Autonomy**, **Limited** asks before sending messages on your behalf or making irreversible changes. **Full** (default) asks only about critical actions, such as file deletion, website sign-in or commands on your computer. **Yolo** does not ask by default. [All limits](agent-limits.md) and named approvers still apply. Personal settings do not affect team agents.
+In **Autonomy**, **Limited** asks before sending messages on your behalf or making irreversible changes. **Full** (default) asks only about critical actions, such as file deletion, website sign-in or commands on your computer. **Yolo** does not ask by default. A new mode keeps questions you set. [All limits](agent-limits.md) and named approvers still apply. Personal settings do not affect team agents.
 
 The card shows exactly what would be done: **Approve** it once or **Deny** it. A list or plan of calls is approved as a whole. Some tools need a named approver: see **Approvals**.
 
@@ -77,11 +77,11 @@ Team threads allowed at `/app/mattermost` can receive schedule and card results.
 
 **Spend** (`/app/spend`) estimates costs from token counts and company prices, by conversation, model, day or month, for any span, with CSV export. Leads see their team. Daily or monthly limits reset in UTC. At 80% of a limit, the menu and start page warn you.
 
-Choose a team under **Spend** to compare **Task outcomes**. Leads and administrators can compare two closed UTC months. Choose an earlier pre-adoption baseline yourself. Reads are logged. The comparison shows neither individual performance nor what caused a change.
+Choose a team under **Spend** to compare **Task outcomes**. Leads and administrators can compare two closed UTC months. Choose an earlier pre-adoption baseline yourself. Reads are logged. It shows neither individual performance nor causes.
 
-A task counts once, when it reaches done. Older completions without a recorded date and imported history are unavailable. Human tasks count by final worker; agent tasks by who started the final attempt. Agent completions include automatic finishes. Only explicit acceptances count towards review figures. First pass means no send-back; returns count every send-back. Times include waiting from creation to completion or acceptance.
+A task counts once, when done. Older completions without a recorded date and imported history are unavailable. Human tasks count by final worker; agent tasks by who started the final attempt. Agent completions include automatic finishes. Only explicit acceptances count as review figures. First pass means no send-back; returns count every send-back. Times include waiting from creation to completion or acceptance.
 
-Estimated cost divides settled charges for accepted tasks by their count, including earlier attempts, goal cycles and judges, not later chat or held amounts. Missing links and unsettled requests can understate it. Each group needs three distinct people, checked separately for human work, agent completions, acceptances and contributing spend.
+Estimated cost divides settled charges for accepted tasks by their count, including earlier attempts, goal cycles and judges, not later chat or held amounts. Missing links and unsettled requests can understate it. Each group needs three people, checked separately for human work, agent completions, acceptances and contributing spend.
 
 ## Schedules and events
 

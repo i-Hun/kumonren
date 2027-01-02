@@ -25,7 +25,7 @@ const inDialog = (text: string) =>
 describe('choosing another mode where something would be lost', () => {
   const lose = {
     'a changed setting': settings('limited', { stuck: { value: 'agent', changed: true } }),
-    'a tool rule': settings('limited', {}, [{ tool: 'a/b', value: 'ask' }]),
+    'a tool rule': settings('limited', {}, [{ tool: 'a/b', value: 'agent' }]),
   }
 
   it.each(Object.entries(lose))('asks before it removes %s', async (_, held) => {
@@ -39,12 +39,28 @@ describe('choosing another mode where something would be lost', () => {
     await flushPromises()
 
     expect(body.get('[role="dialog"]').text()).toContain(
-      'This removes your changed settings and tool rules.',
+      'This removes what you left for the agent to decide.',
     )
     expect(to('PUT', mode)).toHaveLength(0)
     await inDialog('Switch mode').trigger('click')
     await vi.waitFor(() => expect(to('PUT', mode)).toHaveLength(1))
     expect(to('PUT', mode)[0]?.body).toEqual({ mode: 'full' })
+  })
+
+  it('does not ask where every change of the person asks them', async () => {
+    const held = settings('limited', { stuck: { value: 'ask', changed: true } }, [
+      { tool: 'a/b', value: 'ask' },
+    ])
+    const { to } = start({
+      'GET /api/v1/autonomy': [held, settings('full')],
+      [`PUT ${mode}`]: [done],
+    })
+    const page = await opened()
+
+    await choice(page, 'Mode', 'full').trigger('click')
+
+    await vi.waitFor(() => expect(to('PUT', mode)).toHaveLength(1))
+    expect(body.find('[role="dialog"]').exists()).toBe(false)
   })
 
   it('keeps everything when the person cancels', async () => {

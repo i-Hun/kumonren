@@ -98,7 +98,7 @@ pub fn each_mode_is_kept_and_can_be_left_test() -> Nil {
   })
 }
 
-pub fn only_differences_stay_and_another_mode_drops_them_test() -> Nil {
+pub fn only_differences_stay_and_another_mode_keeps_what_asks_test() -> Nil {
   use database <- with_db
   let person = fresh("p")
   let assert Ok(Nil) = mode(database, person, Limited)
@@ -117,7 +117,8 @@ pub fn only_differences_stay_and_another_mode_drops_them_test() -> Nil {
   let assert Ok(Nil) = mode(database, person, Limited)
   assert settings(database, person) == saved
   let assert Ok(Nil) = mode(database, person, Yolo)
-  assert settings(database, person) == untouched(Yolo)
+  assert settings(database, person)
+    == Settings(Yolo, dict.new(), dict.from_list([#("a/b", AskMe)]))
 }
 
 pub fn choosing_the_implicit_default_keeps_overrides_test() -> Nil {

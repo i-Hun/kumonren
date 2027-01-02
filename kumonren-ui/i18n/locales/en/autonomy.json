@@ -168,7 +168,7 @@
     "cardRule": "Autonomy for this card: {mode}",
     "cardQuote": "You wrote: “{quote}”",
     "switchTitle": "Switch to {mode}?",
-    "switchHelp": "This removes your changed settings and tool rules.",
+    "switchHelp": "This removes what you left for the agent to decide. What you set to ask you stays.",
     "switch": "Switch mode",
     "cancel": "Cancel",
     "limitTitle": "Agent limit",
