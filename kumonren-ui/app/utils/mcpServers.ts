@@ -12,6 +12,8 @@ export interface ServerTool {
   name: string
   description: string
   mode: ToolMode
+  /** Whether agents see what the server says of a failed call. */
+  show_error_text?: boolean
   /** For whoever reads the text, such as what of an answer the model sees. */
   remark?: string
   [other: string]: unknown

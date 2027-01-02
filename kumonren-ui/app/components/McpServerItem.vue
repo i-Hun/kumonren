@@ -68,17 +68,28 @@ async function readAgain() {
   // Without a name the hub sets up no sign-in, so a success holds the text.
   if (answer.ok && answer.data.text) {
     const said = readText(answer.data.text)
-    const kept = new Map(current.tools.map((tool) => [tool.name, tool.mode]))
+    const kept = new Map(current.tools.map((tool) => [tool.name, tool]))
     left.value = said.tools.map((tool) => tool.name).filter((name) => !kept.has(name))
-    const tools = said.tools.map((tool) => ({ ...tool, mode: kept.get(tool.name) ?? tool.mode }))
+    // Only the text in the editor may let agents see error text, never what the server says.
+    const tools = said.tools.map(({ show_error_text: _, ...tool }) => {
+      const old = kept.get(tool.name)
+      return {
+        ...tool,
+        mode: old?.mode ?? tool.mode,
+        ...(old?.show_error_text !== undefined && { show_error_text: old.show_error_text }),
+      }
+    })
     draft.value = { ...current, protocol: said.protocol, tools }
   } else if (!answer.ok) readProblem.value = answer
   reading.value = false
 }
 
-async function save(chosen: { text: ServerText; teams: string[] | null; changed: boolean }) {
-  // The same text stays the same version, when only the teams changed.
-  const sent = chosen.changed ? JSON.stringify(chosen.text) : props.server.text!
+async function save(chosen: { text: ServerText; teams: string[] | null }) {
+  // The published text stays the same version, when only the teams changed. The
+  // editor's text may already differ from it after the tools were read again.
+  const published = props.server.text!
+  const next = JSON.stringify(chosen.text)
+  const sent = next === JSON.stringify(readText(published)) ? published : next
   const done = await props.change(() =>
     outcome(
       api.PUT('/api/v1/mcp-servers/{name}', {

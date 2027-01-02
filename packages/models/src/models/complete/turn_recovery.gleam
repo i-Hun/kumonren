@@ -111,6 +111,15 @@ pub fn release(
     usage.series_reservations(recovery.database, [request.request_id, spare_id])
     |> result.replace_error(ports.MeterUnavailable),
   )
+  // A refused send is passed as on an exact replay: the meter tells it from an
+  // uncertain one, and neither may be sent again under this id.
+  use <- bool.lazy_guard(was_sent(states, request.request_id), fn() {
+    let permitted = meter.mark_sent(request.request_id, None)
+    case permitted == Error(ports.AlreadyReleased) {
+      True -> Ok(Nil)
+      False -> Error(ports.AlreadyRequested)
+    }
+  })
   use <- bool.guard(
     !may_release(states, request.request_id) || !go_on(),
     Error(ports.AlreadyRequested),
@@ -145,6 +154,13 @@ pub fn release(
     | Error(usage.SettledDifferently)
     | Error(usage.Failed(_)) ->
       Error(ports.MeterRefused("could not release projected reservation"))
+  }
+}
+
+fn was_sent(states: List(usage.Sent), id: String) -> Bool {
+  case states {
+    [state] -> state.request_id == id && state.state == "sent"
+    _ -> False
   }
 }
 

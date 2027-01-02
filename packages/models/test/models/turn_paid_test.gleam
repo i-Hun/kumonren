@@ -2,6 +2,7 @@ import envoy
 import gleam/erlang/process
 import gleam/int
 import gleam/option.{None, Some}
+import model_routes
 import models
 import models/ports
 import pog
@@ -17,6 +18,7 @@ type Outcome {
   Saved
   Interrupted
   Unsent
+  Refused
 }
 
 fn exercise(outcome: Outcome) -> Nil {
@@ -38,25 +40,42 @@ fn exercise(outcome: Outcome) -> Nil {
     )
   let assert Ok(policy) =
     models.retry_policy(
-      max_attempts: 1,
+      max_attempts: 2,
       first_pause_ms: 1,
       send_ms: 1000,
       window_ms: 5000,
     )
   let inbox = process.new_subject()
+  let sends = process.new_subject()
   let provider =
     models.provider(fn(request) {
       process.send(inbox, request.input)
       let assert Ok(Some(budget)) = usage.budget(database, account: id, period:)
-      assert budget.reserved_micro
-        == models.maximum_micro(route, request.input, 0)
+      let held = models.maximum_micro(route, request.input, 0)
+      assert case outcome {
+        // The refused send keeps its hold beside that of the next one.
+        Refused -> budget.reserved_micro >= held
+        Saved | Interrupted | Unsent -> budget.reserved_micro == held
+      }
       case outcome {
+        Refused ->
+          case process.receive(sends, within: 0) {
+            Error(Nil) -> {
+              process.send(sends, Nil)
+              Error(models.Interrupted(models.Refused(500, models.NotAsked)))
+            }
+            Ok(Nil) -> {
+              process.send(sends, Nil)
+              Ok(models.Answer("model", "reply", 10, 4, 0, 0))
+            }
+          }
         Saved -> Ok(models.Answer("model", "reply", 0, 0, 0, 0))
         Interrupted -> Error(models.Interrupted(models.Lost("invalid_reply")))
         Unsent -> Ok(models.Answer("model", "reply", 10, 4, 0, 0))
       }
     })
-  let meter = models.meter(store)
+  let #(provider, _) = model_routes.observed(provider, database)
+  let meter = model_routes.passing_refused(models.meter(store), database)
   let complete = fn(input, meter, go_on) {
     models.complete_turn(
       meter,
@@ -107,6 +126,18 @@ fn exercise(outcome: Outcome) -> Nil {
       assert run(changed) == Error(models.RequestIdReused)
       assert run(different) == Error(models.RequestIdReused)
     }
+    Refused -> {
+      let assert Ok(answer) = run(projected)
+      assert answer.retries == ["http_500"]
+      assert process.receive(inbox, within: 0)
+        == Ok(models.turn_outbound(projected))
+      assert process.receive(inbox, within: 0)
+        == Ok(models.turn_outbound(projected))
+      let assert Ok(replayed) = run(plain)
+      assert replayed.output == answer.output
+      assert run(changed) == Error(models.RequestIdReused)
+      assert run(different) == Error(models.RequestIdReused)
+    }
     Unsent -> {
       let stopped =
         ports.Meter(..meter, mark_sent: fn(_, _) {
@@ -135,6 +166,10 @@ pub fn saved_projection_replays_from_baseline_test() -> Nil {
 
 pub fn occupied_projection_does_not_send_baseline_test() -> Nil {
   exercise(Interrupted)
+}
+
+pub fn refused_projection_replays_the_second_attempt_from_baseline_test() -> Nil {
+  exercise(Refused)
 }
 
 pub fn unsent_projection_releases_only_before_an_allowed_fresh_send_test() -> Nil {
