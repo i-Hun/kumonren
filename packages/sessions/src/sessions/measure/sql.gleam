@@ -32,7 +32,7 @@ pub type TurnLoadRow {
 /// became free. A free turn that no engine may take is blocked. The rules and the
 /// choice of the sandbox are those of claim_turn/sql/take_waiting_turn.sql:
 /// without sandboxes $1 is false, and $2 turns of a person may work beside the
-/// disk that is busy.
+/// disk that is busy, or beside another automated one.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -69,7 +69,7 @@ pub fn turn_load(
 -- became free. A free turn that no engine may take is blocked. The rules and the
 -- choice of the sandbox are those of claim_turn/sql/take_waiting_turn.sql:
 -- without sandboxes $1 is false, and $2 turns of a person may work beside the
--- disk that is busy.
+-- disk that is busy, or beside another automated one.
 with turns as (
   select
     case
@@ -98,6 +98,10 @@ with turns as (
         and (chosen.name <> sessions.turn_sandbox(t.turn_id)
           or s.sandbox_name = ':turn'
           or sessions.turns_beside(s.sandbox_name, t.turn_id) < $2::int)
+        and (t.automated_for is null or t.claim_key is not null
+          or t.automated_for <> all (array(
+            select person from sessions.automated_at_work where turns > $2::int
+          )))
         then 'queued'
       else 'blocked'
     end as phase,

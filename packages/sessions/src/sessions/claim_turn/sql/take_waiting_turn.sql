@@ -1,4 +1,4 @@
--- Lock the parent of the oldest candidate; recheck eligibility in a fresh
+-- Lock the parent of the first candidate; recheck eligibility in a fresh
 -- statement before giving the turn to an engine. A turn keeps the sandbox of
 -- its first claim. Without sandboxes ($1 is false) every turn has the empty
 -- name. A turn that began with it keeps it even if sandboxes are switched on.
@@ -9,12 +9,20 @@
 -- turn of it. The first turn that is free and whose session can be locked ends
 -- the walk. The checks are inside of the lateral query, below its lock: the
 -- session of a turn that fails one is never locked.
+--
+-- People come first by `claim_order`. An engine that has few workers left asks
+-- for their turns only ($3 is false). More than $2 automated turns of one person
+-- at work keep a new one waiting, never one that an engine had before: it goes
+-- on when its answer or its helpers are there.
 select
   queue.turn_id,
   parent.main_sandbox,
-  parent.sandbox_name
+  parent.sandbox_name,
+  case when queue.claim_key is null then coalesce(queue.automated_for, '') else '' end
+    as counts_for
 from (
-  select t.turn_id, t.session_id, t.created_at, t.claim_key, t.sandbox_name
+  select t.turn_id, t.session_id, t.claim_order, t.created_at, t.claim_key, t.sandbox_name,
+    t.automated_for
   from sessions.turn t
   where t.state = 'running'
     and t.stop_requested_at is null
@@ -26,7 +34,13 @@ from (
     -- too.
     and ($1::bool or t.sandbox_name = ''
       or (t.sandbox_name is null and t.claim_key is null))
-  order by t.created_at, t.turn_id
+    and ($3::bool or t.automated_for is null)
+    -- The list is read once, not for each turn.
+    and (t.automated_for is null or t.claim_key is not null
+      or t.automated_for <> all (array(
+        select person from sessions.automated_at_work where turns > $2::int
+      )))
+  order by t.claim_order, t.created_at, t.turn_id
   -- Every turn. A limit, even this one, lets the planner prefer a start without
   -- a sort, so the walk follows turn_running and reads no more than it needs.
   limit 9223372036854775807
@@ -96,5 +110,5 @@ cross join lateral (
       or sessions.turns_beside(s.sandbox_name, queue.turn_id) < $2::int)
   for update of s skip locked
 ) parent
-order by queue.created_at, queue.turn_id
+order by queue.claim_order, queue.created_at, queue.turn_id
 limit 1;

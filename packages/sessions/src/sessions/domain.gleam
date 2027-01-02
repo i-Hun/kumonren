@@ -43,7 +43,8 @@ pub fn turn_sandbox_name(turn_id: String) -> String {
 }
 
 /// How many turns of a person may work at once unless the installation says
-/// otherwise: one on their disk, the others in sandboxes of their own.
+/// otherwise: one on their disk, the others in sandboxes of their own. As many
+/// automated ones may work beside them: cards, schedules, parts of split work.
 pub const turns_per_person = 10
 
 /// Why a value was refused before it reached the store.
