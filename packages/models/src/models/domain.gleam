@@ -156,6 +156,18 @@ pub fn route(
   ))
 }
 
+/// The same route at no cost, for a model of one's own: its requests hold and
+/// charge nothing, so no limit on money counts them.
+pub fn free(route: Route) -> Route {
+  Route(
+    ..route,
+    input_price: 0,
+    output_price: 0,
+    cached_input_price: 0,
+    cache_write_price: 0,
+  )
+}
+
 /// The same route with the prices of its prompt cache. `hints` marks the parts
 /// of a request that the provider should keep.
 pub fn caching(
