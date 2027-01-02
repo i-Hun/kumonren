@@ -19,7 +19,7 @@ import hub/company_people
 import hub/distribution_fixtures as fixture
 import hub/mcp/operator.{
   Change, ForgetKey, KeepKey, KeepKeyFromStore, ListServers, PublishServer,
-  ReadServer, ResealKeys, SwitchServer,
+  PublishServerIfEmpty, ReadServer, ResealKeys, SwitchServer,
 }
 import hub/mcp/settings
 import hub/support
@@ -166,6 +166,8 @@ pub fn what_was_read_from_a_server_can_be_published_test() -> Nil {
   let assert Error(problem) =
     run(Change(admin, "company", name, PublishServer(file)))
   assert string.contains(operator.failure_to_string(problem), "invisible")
+  assert run(Change(admin, "company", name, PublishServerIfEmpty(file)))
+    == Error(operator.TextHides)
   let assert Ok(Nil) = simplifile.delete(file)
   Nil
 }
@@ -192,6 +194,7 @@ pub fn only_who_may_publish_changes_a_server_test() -> Nil {
   assert operator.failure_to_string(operator.NotAllowed(member, team))
     == member <> " may not publish in " <> team
   assert run(member, team, PublishServer(file)) == refused
+  assert run(member, team, PublishServerIfEmpty(file)) == refused
   assert run(member, team, SwitchServer(to: mcp_hub.off)) == refused
   assert run(member, team, KeepKey("x-key", file)) == refused
   assert run(member, team, ForgetKey) == refused
@@ -201,7 +204,7 @@ pub fn only_who_may_publish_changes_a_server_test() -> Nil {
   assert action_log_support.who(entries)
     == list.repeat(
       #("mcp.server_changed", audit.Person(member), None, audit.Denied),
-      4,
+      5,
     )
   let assert Error(_) = run("nobody", "company", PublishServer(file))
   let assert Ok(routes) =
@@ -219,6 +222,27 @@ fn has(routes: List(#(String, String)), name: String) -> Bool {
   }
 }
 
+pub fn publish_if_empty_reports_whether_it_published_test() -> Nil {
+  use database <- support.with_database
+  let person = company_people.someone(database, support.fresh("publisher")).id
+  let scope = "personal/" <> person
+  let name = support.fresh("crm")
+  let file = "/tmp/" <> support.fresh("server")
+  let assert Ok(command) =
+    operator.parse(["publish-if-empty", person, scope, name, file])
+  let run = operator.run(database, vault, no_authorities, no_airflow(), _)
+  let assert Ok(Nil) = simplifile.write(body, to: file)
+  assert run(command) == Ok("published")
+  let other = string.replace(body, "Customers", "Other customers")
+  let assert Ok(Nil) = simplifile.write(other, to: file)
+  assert run(command) == Ok("occupied")
+  let assert Ok(Nil) = simplifile.write(body, to: file)
+  assert run(Change(person, scope, name, PublishServer(file)))
+    == Ok(name <> " has this text already, as version 1.")
+  let assert Ok(Nil) = simplifile.delete(file)
+  Nil
+}
+
 pub fn a_command_is_read_whole_test() -> Nil {
   assert operator.parse(["list"]) == Ok(ListServers)
   assert operator.parse(["read", "http://crm/mcp"])
@@ -227,6 +251,11 @@ pub fn a_command_is_read_whole_test() -> Nil {
     == Ok(ReadServer("http://crm/mcp", Some(#("x-key", "f"))))
   assert operator.parse(["publish", "ada", "company", "crm", "f"])
     == Ok(Change("ada", "company", "crm", PublishServer("f")))
+  assert operator.parse(["publish-if-empty", "ada", "company", "crm", "f"])
+    == Ok(Change("ada", "company", "crm", PublishServerIfEmpty("f")))
+  let incomplete = ["publish-if-empty", "ada", "company", "crm"]
+  assert operator.parse(incomplete)
+    == Error(operator.UnknownCommand(incomplete))
   assert operator.parse(["off", "ada", "company", "crm"])
     == Ok(Change("ada", "company", "crm", SwitchServer(to: mcp_hub.off)))
   assert operator.parse(["key", "ada", "company", "crm", "x-key", "f"])
