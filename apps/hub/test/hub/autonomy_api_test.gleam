@@ -3,6 +3,7 @@
 
 import audit
 import autonomy_store
+import gleam/dict
 import gleam/http.{type Method, Delete, Get, Put}
 import gleam/json.{type Json}
 import gleam/list
@@ -158,6 +159,10 @@ pub fn a_change_is_in_the_action_log_test() -> Nil {
     log.who(log.targeting(log.after(context.database, start), "autonomy/mode"))
     |> list.map(fn(entry) { #(entry.0, entry.3) })
   assert names == [#("autonomy.mode_changed", audit.Done)]
+  // Also which mode, as an administrator asks who works without questions.
+  let assert [entry] =
+    log.targeting(log.after(context.database, start), "autonomy/mode")
+  assert dict.to_list(entry.action.facts) == [#("mode", audit.Code("full"))]
 }
 
 pub fn neither_a_token_nor_a_key_reaches_it_test() -> Nil {
