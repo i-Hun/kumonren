@@ -8,9 +8,9 @@ import mcp_calls/recent/sql
 import pog
 import storage
 
-/// A conversation and the `server/tool` that it called.
+/// The latest turn of a conversation to call this tool.
 pub type Recent {
-  Recent(session_id: String, tool: String)
+  Recent(session_id: String, tool: String, turn_id: String)
 }
 
 /// The last 200 different pairs, the last called first.
@@ -20,7 +20,8 @@ pub fn list(database: pog.Connection) -> Result(List(Recent), storage.Failure) {
   )
   list.filter_map(found.rows, fn(row) {
     case row.session_id, row.tool {
-      Some(session_id), Some(tool) -> Ok(Recent(session_id:, tool:))
+      Some(session_id), Some(tool) ->
+        Ok(Recent(session_id:, tool:, turn_id: row.turn_id))
       _, _ -> Error(Nil)
     }
   })

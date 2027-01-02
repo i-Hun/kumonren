@@ -27,7 +27,7 @@ import person_autonomy
 import storage
 import wisp/simulate
 
-const call_id = "keyed-review-call"
+pub const call_id = "keyed-review-call"
 
 pub fn a_confirmed_prepared_write_runs_once_test() -> Nil {
   use hub, name, first, sent <- granted(autonomy.Reversible, filtered)
@@ -288,7 +288,7 @@ pub fn granted(
   run(hub, name, first, sent)
 }
 
-fn start(
+pub fn start(
   hub: Context,
   name: String,
   first: Turn,
@@ -351,7 +351,7 @@ pub fn confirm(
   resumed
 }
 
-fn send_prepared(hub: Context, name: String, turn: Turn) -> #(Int, String) {
+pub fn send_prepared(hub: Context, name: String, turn: Turn) -> #(Int, String) {
   let next = fixture.admit(hub, name, turn, "command")
   assert callback(hub, name, turn, next, "keyed-target", [])
     == #(200, fixture.host)
@@ -395,7 +395,7 @@ pub fn callback(
   )
 }
 
-fn journal(
+pub fn journal(
   hub: Context,
   turn: Turn,
   key: String,

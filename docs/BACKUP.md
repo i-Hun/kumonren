@@ -62,15 +62,16 @@ Restore checks the backup, loads and migrates the database, restores objects and
 
 - Browser sessions, company sign-ins and background grants.
 - User, engine, launcher and turn tokens; program keys and addresses.
-- Directory keys made in the web: [make new ones](guide/sign-in-settings.md#the-directory). Those of the environment stay.
+- Directory keys made in the web: [make new ones](guide/sign-in-settings.md#the-directory). The environment's stay.
 - Sign-in providers added in the web: off. Check, turn on. That of the environment stays; without an administrator there, use the [emergency account](guide/emergency.md#use).
 - Shared chat channels and threads for team output: add again. Mentions and card questions: dropped.
 - [Machine registrations and selections](guide/machines.md#choose-the-machine).
 - Triggers: paused.
-- Website sign-ins: store them again.
+- [Team switches for critical actions](guide/agent-limits.md#critical-actions-in-a-team): on.
+- Website sign-ins.
 - Open or unused approvals, chat links and link codes: link again.
 - MCP servers: off. Check text and key, then `server on`. People connect accounts again.
-- Unfinished turns and queued messages: they fail with `restored`. The agent's ready and running cards: blocked; unsent card messages are dropped. Check, then ask again or unblock.
+- Unfinished turns and queued messages fail with `restored`. Ready and running agent cards: blocked; unsent card messages are dropped. Check, then ask again or unblock.
 - Memory index: rebuilt.
 - Content deleted since the backup.
 - Rights that the newer `rights.tsv` no longer holds. The restore gives no new ones.

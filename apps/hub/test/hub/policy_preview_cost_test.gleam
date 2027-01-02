@@ -62,5 +62,5 @@ pub fn more_calls_cost_no_more_statements_test() -> Nil {
   let few = cost()
   calls(database, person, 200)
   assert cost() == few
-  assert few == 13
+  assert few == 14
 }
