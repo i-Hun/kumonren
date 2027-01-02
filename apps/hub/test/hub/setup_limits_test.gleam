@@ -182,6 +182,32 @@ pub fn a_saved_turn_limit_outlives_that_of_the_environment_test() -> Nil {
   assert environment.effective(kept, with_turn_limit(""))(turn) == Some(own)
 }
 
+/// A new installation has no turn limit, and nobody has to type one.
+pub fn a_model_saved_without_a_turn_limit_is_used_test() -> Nil {
+  use get <- list.each([with_turn_limit(""), without(turn)])
+  let saved = process.new_subject()
+  assert flow.save_model(setup(get, [], saved), wanted([])) == Ok(2)
+  let assert Ok(#(_, values)) = process.receive(saved, 0)
+  let effective = environment.effective(dict.from_list(values), get)
+  assert effective("KUMONREN_MODEL") == Some("m-new")
+  assert effective("KUMONREN_MODEL_URL")
+    == Some("https://models.example.com/v1")
+  assert option.unwrap(effective(turn), "") == ""
+  let assert Ok(found) =
+    environment.use_stored(get, dict.from_list(values), fn() { Nil })
+  assert found.model == "m-new"
+}
+
+fn without(name: String) -> fn(String) -> Option(String) {
+  let get = setup_support.settings()
+  fn(asked) {
+    case asked == name {
+      True -> None
+      False -> get(asked)
+    }
+  }
+}
+
 pub fn the_page_reads_which_budget_holds_and_what_allows_it_test() -> Nil {
   let setup =
     setup(
