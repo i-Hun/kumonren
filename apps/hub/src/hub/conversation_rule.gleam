@@ -147,8 +147,8 @@ fn held_of(found: List(Option(Conversation))) -> Option(Conversation) {
   }
 }
 
-/// The modes that a person can set here with an effect. Where a key pays, only
-/// the installation level holds. In the run of a card the
+/// The modes that a person can set here with an effect. Where a key pays, the
+/// settings of its person hold as they are. In the run of a card the
 /// conversation that made it decides, and only asking about everything adds to
 /// it.
 pub fn choices(

@@ -267,20 +267,16 @@ pub fn resolve(
   conversation: Option(ConversationMode),
 ) -> Resolved {
   let #(base, changes, tools) = case conversation {
-    None -> #(Some(settings.mode), settings.changes, settings.tools)
-    Some(Chosen(mode)) -> {
+    Some(Chosen(mode)) if mode != settings.mode ->
       // Another mode changes the defaults, not what the person set by hand to
       // be asked about.
-      let changes = case mode == settings.mode {
-        True -> settings.changes
-        False -> dict.filter(settings.changes, fn(_, value) { value == AskMe })
-      }
-      #(Some(mode), changes, settings.tools)
-    }
-    Some(AskAboutAll) -> {
-      let asking = dict.filter(settings.tools, fn(_, rule) { rule == AskMe })
-      #(None, dict.new(), asking)
-    }
+      #(Some(mode), asking(settings.changes), asking(settings.tools))
+    Some(Chosen(_)) | None -> #(
+      Some(settings.mode),
+      settings.changes,
+      settings.tools,
+    )
+    Some(AskAboutAll) -> #(None, dict.new(), asking(settings.tools))
   }
   let aspects =
     list.map(aspects, fn(aspect) {
@@ -332,6 +328,10 @@ pub fn resolve(
   }
   let careful = base == None || base == Some(Limited)
   Resolved(aspects:, tools:, chosen_asks:, explicit_asks:, careful:)
+}
+
+fn asking(values: Dict(key, Value)) -> Dict(key, Value) {
+  dict.filter(values, fn(_, value) { value == AskMe })
 }
 
 pub fn value(resolved: Resolved, aspect: Aspect) -> Value {
