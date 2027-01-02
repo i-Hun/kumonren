@@ -3514,9 +3514,9 @@ export interface paths {
                             chat?: string;
                             /** @description People sign in with their company. */
                             company_sign_in: boolean;
-                            /** @description The primary model configured by the operator. It is not a default for a choice between models. */
+                            /** @description The primary model configured by the operator, or the setup placeholder connect-a-model. */
                             model: string;
-                            /** @description The names the operator allows for a new conversation. */
+                            /** @description Configured names in declaration order, then available web providers in addition order and their models in submitted order. */
                             models: string[];
                             /**
                              * @description The profile of model, not of the other names in models.
@@ -10443,6 +10443,8 @@ export interface paths {
                             cost_micro: number;
                             /** @description Why the hub stopped a goal; starts with "goal:". */
                             stop_reason: string | null;
+                            /** @description RFC 3339, UTC. A limit on spending is reached, so the work or its check waits; the hub looks for money again at this time, or sooner when a limit changes. Omitted when nothing waits for money. */
+                            limit_looks_again_at?: string;
                             task: components["schemas"]["BoardTaskWithBody"];
                             attempts: components["schemas"]["Attempt"][];
                             run: {
@@ -13024,6 +13026,8 @@ export interface paths {
                             cost_micro: number;
                             /** @description Why the hub stopped a goal; starts with "goal:". */
                             stop_reason: string | null;
+                            /** @description RFC 3339, UTC. A limit on spending is reached, so the work or its check waits; the hub looks for money again at this time, or sooner when a limit changes. Omitted when nothing waits for money. */
+                            limit_looks_again_at?: string;
                             task: components["schemas"]["BoardTaskWithBody"];
                             attempts: components["schemas"]["Attempt"][];
                             run: {
@@ -14033,7 +14037,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description The providers, by name. */
+                /** @description The providers in the order they were added, with models in the order last submitted. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -20745,6 +20749,8 @@ export interface components {
             looks_again_at?: string;
             /** @description RFC 3339, UTC. Every model of the turn is out of quota or unavailable; the hub goes on by itself after this time. */
             models_resume_at?: string;
+            /** @description RFC 3339, UTC. A limit on spending is reached; the turn of a card looks for money again at this time, or sooner when a limit changes. */
+            limit_looks_again_at?: string;
         } | {
             turn_id: string;
             cost: components["schemas"]["Cost"];
@@ -20768,7 +20774,7 @@ export interface components {
             state: "failed";
             code: string;
         } | null;
-        /** @description A name listed in models by GET /api/v1/agents. On the first message an explicit choice wins. Otherwise the chat setting for this scope applies, even if it is no longer available (409 model_unavailable). With no setting, the only offered model is used automatically; when several are offered, choose one (409 model_not_selected). Later messages may omit the model or repeat the same name. A different name is refused (412 other_model). If the current model is unknown or no longer available (409 model_unavailable), choose an offered model in settings. */
+        /** @description A name listed in models by GET /api/v1/agents. On the first message an explicit choice wins, then the chat setting for this scope. An unavailable choice returns 409 model_unavailable without substitution. With neither choice, the hub takes the first real model: configured models in declaration order, then web providers in addition order and their models in submitted array order. The setup placeholder connect-a-model is skipped. If no real model is available, the hub returns 409 model_not_selected. Later messages may omit the model or repeat the same name. A different name is refused (412 other_model). If the current model is unknown or no longer available (409 model_unavailable), choose an offered model in settings. */
         ModelChoice: string;
         /** @description The models that answered in the turn, each once. */
         Models: string[];
