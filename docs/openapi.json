@@ -2842,6 +2842,7 @@
                   "required": [
                     "mode",
                     "changes",
+                    "hasModeResetOverrides",
                     "aspects",
                     "tools"
                   ],
@@ -2857,6 +2858,10 @@
                     "changes": {
                       "type": "integer",
                       "description": "How many aspects differ from the mode."
+                    },
+                    "hasModeResetOverrides": {
+                      "type": "boolean",
+                      "description": "Whether a different mode would remove any saved aspect or tool overrides that let the agent decide, including overrides masked by company policy."
                     },
                     "aspects": {
                       "type": "array",
@@ -3018,7 +3023,7 @@
     },
     "/api/v1/autonomy/mode": {
       "put": {
-        "summary": "Choose the mode. Another mode removes the changed aspects and the tool rules.",
+        "summary": "Choose the mode. A different mode removes only aspect and tool overrides that let the agent decide; explicit requests to ask remain.",
         "security": [
           {
             "session": []
@@ -6731,7 +6736,7 @@
       "InvalidApprovalReviewSession": {"description": "invalid_session_id", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_session_id"]}}, "additionalProperties": false}}}},
       "ModelPurposes": {"description": "Choices for new work, including the board default, and the models and costs recorded for individual requests.", "content": {"application/json": {"schema": {"type": "object", "required": ["can_edit", "models", "purposes", "operations"], "properties": {"can_edit": {"type": "boolean"}, "models": {"type": "array", "items": {"type": "string"}}, "purposes": {"type": "array", "items": {"$ref": "#/components/schemas/ModelPurposeSetting"}}, "operations": {"type": "array", "items": {"$ref": "#/components/schemas/ModelOperation"}}}, "additionalProperties": false}}}},
       "InvalidModelPurpose": {"description": "invalid_body, invalid_idempotency_key, invalid_model, invalid_purpose, invalid_backups", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "invalid_idempotency_key", "invalid_model", "invalid_purpose", "invalid_backups"]}}, "additionalProperties": false}}}},
-      "ResultChecks": {"description": "What holds without a choice, every option with the reason why it is not available, and the agents that may verify or review.", "content": {"application/json": {"schema": {"type": "object", "required": ["default", "options", "agents", "person_accepts"], "properties": {"default": {"type": "string", "enum": ["nobody", "automatic", "agent", "person"]}, "options": {"type": "array", "items": {"type": "object", "required": ["by", "reason"], "properties": {"by": {"type": "string", "enum": ["nobody", "automatic", "agent", "person"]}, "reason": {"type": ["string", "null"], "enum": ["acceptance_required", "team_boards_only", "full_autonomy_required", "no_agents", null], "description": "Null when it can be chosen."}}, "additionalProperties": false}}, "agents": {"type": "array", "items": {"type": "string"}}, "person_accepts": {"type": "boolean", "description": "The installation has a person accept every result, also one that passed an automatic check."}}, "additionalProperties": false}}}},
+      "ResultChecks": {"description": "What holds without a choice, every option with the reason why it is not available, and the agents that may verify or review.", "content": {"application/json": {"schema": {"type": "object", "required": ["default", "options", "agents", "person_accepts"], "properties": {"default": {"type": "string", "enum": ["nobody", "automatic", "agent", "person"]}, "options": {"type": "array", "items": {"type": "object", "required": ["by", "reason"], "properties": {"by": {"type": "string", "enum": ["nobody", "automatic", "agent", "person"]}, "reason": {"type": ["string", "null"], "enum": ["acceptance_required", "full_autonomy_required", "no_agents", null], "description": "Null when it can be chosen."}}, "additionalProperties": false}}, "agents": {"type": "array", "items": {"type": "string"}}, "person_accepts": {"type": "boolean", "description": "The installation has a person accept every result, also one that passed an automatic check."}}, "additionalProperties": false}}}},
       "BoardModel": {"description": "The current setting, the models the operator offers and whether the caller can change the setting.", "content": {"application/json": {"schema": {"type": "object", "required": ["model", "models", "can_edit"], "properties": {"model": {"type": ["string", "null"]}, "models": {"type": "array", "items": {"type": "string"}}, "can_edit": {"type": "boolean"}}, "additionalProperties": false}}}},
       "KeyReused": {"description": "idempotency_key_reused", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["idempotency_key_reused"]}}, "additionalProperties": false}}}},
       "InvalidBoardModel": {"description": "invalid_body, invalid_idempotency_key, invalid_model", "content": {"application/json": {"schema": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string", "enum": ["invalid_body", "invalid_idempotency_key", "invalid_model"]}}, "additionalProperties": false}}}},

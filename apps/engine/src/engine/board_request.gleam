@@ -109,6 +109,20 @@ pub fn tool() -> agent_loop.TurnTool {
           ids("For add, link or unlink: ids of cards that must finish first."),
         ),
         #(
+          "check_command",
+          tools.field(
+            "string",
+            "For add with assignee agent: the card goes on until this command passes in its sandbox, such as make test.",
+          ),
+        ),
+        #(
+          "done_when",
+          tools.field(
+            "string",
+            "For add with assignee agent: the card goes on until a judge finds that this holds.",
+          ),
+        ),
+        #(
           "project",
           tools.field("string", "For add: the project the new card is part of."),
         ),
@@ -246,6 +260,8 @@ pub fn arguments() -> Decoder(List(#(String, Json))) {
   use part_of <- optional("part_of")
   use project <- optional("project")
   use replacement <- optional("replacement")
+  use check_command <- optional("check_command")
+  use done_when <- optional("done_when")
   use model <- given("model", decode.optional(decode.string), json.nullable(
     _,
     json.string,
@@ -264,6 +280,8 @@ pub fn arguments() -> Decoder(List(#(String, Json))) {
       text("part_of", part_of),
       text("project", project),
       text("replacement", replacement),
+      text("check_command", check_command),
+      text("done_when", done_when),
       model,
       revision,
       cards,

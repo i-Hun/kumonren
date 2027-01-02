@@ -2,6 +2,9 @@
 
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import gleam/string
+import hub/answer
+import hub/answer_note
 import hub/team_board/attempt_end
 import hub/team_board/shared.{type Board, type Problem}
 import task_assignments
@@ -21,6 +24,22 @@ pub fn block(
     turn_id:,
   )
   |> shared.refusable
+}
+
+/// The transitional plain-text block used by agents that don't call the tool.
+pub fn fallback(
+  stored: String,
+) -> Option(#(String, Option(tasks.SystemNotice))) {
+  let presented = answer_note.present(stored)
+  let summary = answer.personal(presented) |> result.unwrap(presented)
+  case string.trim(summary) {
+    "Blocked:" <> reason ->
+      case string.trim(reason) {
+        "" -> Some(#("The agent needs input.", Some(tasks.AgentNeedsInput)))
+        reason -> Some(#(string.slice(reason, 0, 4000), None))
+      }
+    _ -> None
+  }
 }
 
 /// Blocks the card when the agent gave up in this turn, else goes on.

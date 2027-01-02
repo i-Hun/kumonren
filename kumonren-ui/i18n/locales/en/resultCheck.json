@@ -11,7 +11,6 @@
     "person": "A person",
     "personHelp": "The result waits until a person accepts it or sends it back.",
     "acceptanceRequired": "Not available: a person accepts every result here.",
-    "teamBoardsOnly": "Not available: only on the board of a team.",
     "fullAutonomyRequired": "Not available: it needs full autonomy in the installation and the team.",
     "noAgents": "Not available: publish an agent for it under Skills first.",
     "evidence": "Require evidence",

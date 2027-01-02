@@ -106,6 +106,46 @@ pub fn drop_differences(
   |> pog.execute(db)
 }
 
+/// What the person wants to be asked about stays when they change the mode.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn drop_freeing_differences(
+  db: pog.Connection,
+  person: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- What the person wants to be asked about stays when they change the mode.
+delete from autonomy.difference where person = $1 and value = 'agent';
+"
+  |> pog.query
+  |> pog.parameter(pog.text(person))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Runs the `drop_freeing_tools` query
+/// defined in `./src/autonomy/write/sql/drop_freeing_tools.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn drop_freeing_tools(
+  db: pog.Connection,
+  person: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "delete from autonomy.tool_rule where person = $1 and value = 'agent';
+"
+  |> pog.query
+  |> pog.parameter(pog.text(person))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// Runs the `drop_tool` query
 /// defined in `./src/autonomy/write/sql/drop_tool.sql`.
 ///
@@ -124,26 +164,6 @@ pub fn drop_tool(
   |> pog.query
   |> pog.parameter(pog.text(person))
   |> pog.parameter(pog.text(arg_2))
-  |> pog.returning(decoder)
-  |> pog.execute(db)
-}
-
-/// Runs the `drop_tools` query
-/// defined in `./src/autonomy/write/sql/drop_tools.sql`.
-///
-/// > 🐿️ This function was generated automatically using v4.7.0 of
-/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
-///
-pub fn drop_tools(
-  db: pog.Connection,
-  arg_1: String,
-) -> Result(pog.Returned(Nil), pog.QueryError) {
-  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
-
-  "delete from autonomy.tool_rule where person = $1;
-"
-  |> pog.query
-  |> pog.parameter(pog.text(arg_1))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

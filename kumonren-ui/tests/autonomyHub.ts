@@ -22,6 +22,7 @@ export function settings(
   mode: Mode = 'limited',
   differ: Record<string, Fields> = {},
   tools: { tool: string; value: string }[] = [],
+  hasModeResetOverrides = false,
 ) {
   const aspects = Object.entries(ids).flatMap(([group, list]) =>
     list.map((id) => ({
@@ -34,7 +35,7 @@ export function settings(
     })),
   )
   const changes = aspects.filter((one) => one.changed).length
-  return json({ mode, changes, aspects, tools })
+  return json({ mode, changes, aspects, tools, hasModeResetOverrides })
 }
 
 export const mounted: VueWrapper[] = []
