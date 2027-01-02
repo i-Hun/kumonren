@@ -26,9 +26,12 @@ const client = reactive({
   scope: '',
 })
 const secret = ref('')
+const previewToken = ref('')
 /** What the server said of itself, to choose from. */
 const draft = ref<ServerText>()
+// Even an obsolete response can set the sign-in cookie, so wait for it to settle.
 const reading = ref(false)
+let previewRevision = 0
 const problem = shallowRef<Failure | 'sign_in'>()
 /** Where to sign in before the tools can be read, when the server asks for it. */
 const signIn = ref('')
@@ -50,32 +53,48 @@ const readable = computed(
         client.token_endpoint.trim() !== '' &&
         client.client_id.trim() !== '')),
 )
-// What was read says nothing about another address or another key.
-watch([url, header, value], () => {
-  draft.value = undefined
-  signIn.value = ''
-})
+// A preview belongs to the address and credentials that were used to read it.
+watch(
+  [url, header, value, own, previewToken],
+  () => {
+    previewRevision += 1
+    draft.value = undefined
+    signIn.value = ''
+    problem.value = undefined
+  },
+  { flush: 'sync' },
+)
 
 async function read() {
   if (!readable.value || reading.value) return
+  const revision = previewRevision
+  const manualOAuth = own.value === true
+  const credential = manualOAuth ? previewToken.value : value.value
   reading.value = true
   problem.value = undefined
   signIn.value = ''
   draft.value = undefined
-  const answer = await outcome(
-    api.POST('/api/v1/mcp-server-drafts', {
-      body: {
-        url: url.value.trim(),
-        // With a name the hub may set up a sign-in, unless a client is typed here.
-        ...(own.value !== true && { name: name.value.trim() }),
-        ...(value.value && { header: header.value.trim(), value: value.value }),
-      },
-    }),
-  )
-  if (!answer.ok) problem.value = answer
-  else if (answer.data.text) draft.value = readText(answer.data.text)
-  else signIn.value = answer.data.sign_in ?? ''
-  reading.value = false
+  try {
+    const answer = await outcome(
+      api.POST('/api/v1/mcp-server-drafts', {
+        body: {
+          url: url.value.trim(),
+          // With a name the hub may set up a sign-in, unless a client is typed here.
+          ...(!manualOAuth && { name: name.value.trim() }),
+          ...(credential && {
+            header: manualOAuth ? 'authorization' : header.value.trim(),
+            value: credential,
+          }),
+        },
+      }),
+    )
+    if (revision !== previewRevision) return
+    if (!answer.ok) problem.value = answer
+    else if (answer.data.text) draft.value = readText(answer.data.text)
+    else signIn.value = answer.data.sign_in ?? ''
+  } finally {
+    reading.value = false
+  }
 }
 
 const route = useRoute()
@@ -84,24 +103,28 @@ const router = useRouter()
 /** The browser comes back from the provider of a server. */
 async function cameBack() {
   const ended = route.query.sign_in
-  if (!ended) return
-  await router.replace({ query: {} })
-  if (ended !== 'done') {
-    problem.value = 'sign_in'
-    return
-  }
+  if (!ended || reading.value) return
+  const revision = previewRevision
   reading.value = true
-  const answer = await outcome(api.POST('/api/v1/mcp-server-drafts/signed-in'))
-  reading.value = false
-  if (!answer.ok) {
-    problem.value = answer
-    return
+  try {
+    await router.replace({ query: {} })
+    if (revision !== previewRevision) return
+    if (ended !== 'done') {
+      problem.value = 'sign_in'
+      return
+    }
+    const answer = await outcome(api.POST('/api/v1/mcp-server-drafts/signed-in'))
+    if (revision !== previewRevision) return
+    if (!answer.ok) {
+      problem.value = answer
+      return
+    }
+    name.value = answer.data.name
+    url.value = answer.data.url
+    draft.value = readText(answer.data.text)
+  } finally {
+    reading.value = false
   }
-  name.value = answer.data.name
-  url.value = answer.data.url
-  // The watch on the address has run before the draft is there.
-  await nextTick()
-  draft.value = readText(answer.data.text)
 }
 
 onMounted(cameBack)
@@ -144,10 +167,7 @@ async function add(chosen: { text: ServerText; teams: string[] | null }) {
     if (!published.ok || !key) return published
     return outcome(api.PUT('/api/v1/mcp-servers/{name}/key', { params: path, body: key }))
   })
-  if (done) {
-    name.value = url.value = value.value = secret.value = ''
-    draft.value = undefined
-  }
+  if (done) name.value = url.value = value.value = secret.value = previewToken.value = ''
 }
 </script>
 
@@ -184,6 +204,10 @@ async function add(chosen: { text: ServerText; teams: string[] | null }) {
         </UFormField>
         <UFormField :label="t('admin.clientSecret')" :help="t('admin.secretHint')">
           <UInput v-model="secret" type="password" autocomplete="off" class="w-full" />
+        </UFormField>
+        <!-- Nothing signs in with a typed client before the server is there. -->
+        <UFormField :label="t('admin.onceKey')" :help="t('admin.onceKeyHint')">
+          <UInput v-model="previewToken" type="password" autocomplete="off" class="w-full" />
         </UFormField>
       </template>
       <template v-else>
