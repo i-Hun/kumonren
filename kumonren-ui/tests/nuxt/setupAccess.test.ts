@@ -90,6 +90,8 @@ const drafts = {
   key: 'unsaved-provider-key',
   'chat-url': 'https://draft-chat.example',
   token: 'unsaved-chat-token',
+  input_price: '1',
+  output_price: '2',
 }
 const me = (form_key: string) =>
   json({ person: { id: 'ada', name: 'Ada' }, form_key, administrator: true, setup_available: true })

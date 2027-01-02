@@ -79,7 +79,7 @@ function hubWithoutSetupOrVersion() {
   return requested
 }
 
-async function open(page: Component, routes: Parameters<typeof hubStandIn>[0]) {
+async function open(page: Component, routes: Parameters<typeof hubStandIn>[0], route?: string) {
   const hub = hubStandIn({
     'GET /api/v1/me': [me('ada', 'key-1')],
     'GET /api/v1/agents': [json(agents)],
@@ -87,7 +87,7 @@ async function open(page: Component, routes: Parameters<typeof hubStandIn>[0]) {
   })
   vi.stubGlobal('fetch', hub.fetch)
   await useSessionStore().load()
-  const mounted = await mountSuspended(page)
+  const mounted = await mountSuspended(page, route ? { route } : {})
   await flushPromises()
   return { hub, page: mounted }
 }
@@ -229,21 +229,21 @@ describe('setup across sign-in', () => {
     expect(input('token').element.value).toBe(id === 'ada' ? 'unsaved-chat-token' : '')
   })
 
-  it.each([
-    { administrator: false, setup_available: true },
-    { administrator: true, setup_available: false },
-  ])('discards a setup reply from before access was lost (%j)', async (access) => {
+  const nonAdmin = { administrator: false, setup_available: true }
+  const lostAccess = [nonAdmin, { administrator: true, setup_available: false }]
+
+  async function openSetup(access: typeof nonAdmin, routes: Parameters<typeof hubStandIn>[0]) {
+    const users = [me('ada', 'key-1'), me('ada', 'key-1', access), me('ada', 'key-1')]
+    const { hub, page: shown } = await open(Setup, { 'GET /api/v1/me': users, ...routes }, '/setup')
+    onTestFinished(() => shown.unmount())
+    return { hub, shown, session: useSessionStore() }
+  }
+
+  it.each(lostAccess)('discards a setup reply from before access was lost (%j)', async (access) => {
     const stale = Promise.withResolvers<Response>()
-    const hub = hubStandIn({
-      'GET /api/v1/me': [me('ada', 'key-1'), me('ada', 'key-1', access), me('ada', 'key-1')],
+    const { hub, shown, session } = await openSetup(access, {
       'GET /api/v1/setup': [() => stale.promise, json({ ...setup, connected: true })],
     })
-    vi.stubGlobal('fetch', hub.fetch)
-    const session = useSessionStore()
-    await session.load()
-    const shown = await mountSuspended(Setup, { route: '/setup' })
-    onTestFinished(() => shown.unmount())
-    await flushPromises()
     expect(hub.to('GET', '/api/v1/setup')).toHaveLength(1)
 
     await session.load()
@@ -262,22 +262,10 @@ describe('setup across sign-in', () => {
   it('does not apply a pending restart reply after setup access is lost', async () => {
     const stale = Promise.withResolvers<Response>()
     const current = { ...setup, connected: true }
-    const hub = hubStandIn({
-      'GET /api/v1/me': [
-        me('ada', 'key-1'),
-        me('ada', 'key-1', { administrator: false, setup_available: true }),
-        me('ada', 'key-1'),
-      ],
+    const { hub, shown, session } = await openSetup(nonAdmin, {
       'GET /api/v1/setup': [json(current), () => stale.promise, json(current)],
       'PUT /api/v1/setup/model': [json({ revision: 1 }, 202)],
-      'GET /api/v1/agents': [json(agents)],
     })
-    vi.stubGlobal('fetch', hub.fetch)
-    const session = useSessionStore()
-    await session.load()
-    const shown = await mountSuspended(Setup, { route: '/setup' })
-    onTestFinished(() => shown.unmount())
-    await flushPromises()
     await shown.get('form[data-test="model"]').trigger('submit')
     await vi.waitFor(() => expect(hub.to('GET', '/api/v1/setup')).toHaveLength(2), 2000)
 
@@ -318,6 +306,11 @@ describe('connecting a model', () => {
     await page.get('input[name="url"]').setValue('https://api.openai.com/v1')
     await page.get('input[name="model"]').setValue('gpt')
     await page.get('input[name="key"]').setValue('sk-1')
+    // A price of another model is typed, never guessed.
+    const check = () => page.get<HTMLButtonElement>('button[data-test="check"]').element
+    expect(check().disabled).toBe(true)
+    await page.get('input[name="input_price"]').setValue('1')
+    await page.get('input[name="output_price"]').setValue('2.5')
     expect(page.get('input[name="key"]').attributes('type')).toBe('password')
     await page.get('button[data-test="check"]').trigger('click')
     await flushPromises()
@@ -327,6 +320,7 @@ describe('connecting a model', () => {
       model: 'gpt',
       key: 'sk-1',
       input_price: 1000000,
+      output_price: 2500000,
     })
   })
 
@@ -347,6 +341,8 @@ describe('connecting a model', () => {
     await page.get('input[name="url"]').setValue('https://api.openai.com/v1')
     await page.get('input[name="model"]').setValue('gpt')
     await page.get('input[name="key"]').setValue('sk-1')
+    await page.get('input[name="input_price"]').setValue('0')
+    await page.get('input[name="output_price"]').setValue('0')
     await page.get('form[data-test="model"]').trigger('submit')
     await vi.waitFor(() => expect(page.text()).toContain('The new settings are in effect'), 5000)
     expect(hub.to('PUT', '/api/v1/setup/model')).toHaveLength(1)
