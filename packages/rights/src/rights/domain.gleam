@@ -1,5 +1,6 @@
 //// Rules of the module: which role allows what. Pure, without a database.
 
+import gleam/bit_array
 import gleam/bool
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -71,49 +72,52 @@ type Standing {
   Outside
 }
 
-const person_limit = 100
-
-const person_characters =
-  "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
-
-const session_limit = 64
-
-const team_limit = 63
-
-const team_characters = "abcdefghijklmnopqrstuvwxyz0123456789-"
-
 /// 1..100 characters from `A-Za-z0-9-_`. No slash: `personal/a/b` could then
 /// belong to two people.
 pub fn check_person(value: String, field: String) -> Result(Nil, Refusal) {
-  check(value, field, person_characters, person_limit)
+  check(value, field, person_character, 100)
 }
 
 /// The rule of `sessions` for an id.
 pub fn check_session(value: String, field: String) -> Result(Nil, Refusal) {
-  check(value, field, person_characters, session_limit)
+  check(value, field, person_character, 64)
 }
 
 /// 1 to 63 lower-case letters, digits and `-`.
 pub fn team(name: String) -> Result(Scope, Refusal) {
-  check(name, "team", team_characters, team_limit)
+  check(name, "team", team_character, 63)
   |> result.replace(Team(name))
 }
 
 fn check(
   value: String,
   field: String,
-  characters: String,
+  allowed: fn(Int) -> Bool,
   limit: Int,
 ) -> Result(Nil, Refusal) {
-  let given = string.to_graphemes(value)
-  case
-    value != ""
-    && list.length(given) <= limit
-    && list.all(given, string.contains(characters, _))
-  {
+  let bytes = bit_array.from_string(value)
+  let size = bit_array.byte_size(bytes)
+  case size > 0 && size <= limit && ascii(bytes, allowed) {
     True -> Ok(Nil)
     False -> Error(Invalid(field:))
   }
+}
+
+fn ascii(bytes: BitArray, allowed: fn(Int) -> Bool) -> Bool {
+  case bytes {
+    <<byte, rest:bits>> -> allowed(byte) && ascii(rest, allowed)
+    _ -> bytes == <<>>
+  }
+}
+
+fn team_character(code: Int) -> Bool {
+  { code >= 0x61 && code <= 0x7a }
+  || { code >= 0x30 && code <= 0x39 }
+  || code == 0x2d
+}
+
+fn person_character(code: Int) -> Bool {
+  team_character(code) || { code >= 0x41 && code <= 0x5a } || code == 0x5f
 }
 
 /// The text that the registry and the skills keep as owner.

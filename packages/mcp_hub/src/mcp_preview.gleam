@@ -2,6 +2,7 @@
 //// slices that answer a call read it like the real one, and nothing is stored.
 
 import gleam/bool
+import gleam/dict
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -45,24 +46,52 @@ pub fn snapshot(
     list.map(all, fn(found) { found.0 })
     |> list.append(entries, _)
     |> list.unique
-    |> list.try_map(fn(entry) {
-      use body <- result.map(store.body(entry))
-      #(entry, body)
-    }),
+    |> store.bodies,
   )
-  let body = fn(entry) {
-    case list.key_find(bodies, entry) {
-      Ok(body) -> Ok(body)
-      Error(Nil) -> store.body(entry)
-    }
-  }
+  let bodies = dict.from_list(bodies)
   let of_scopes = fn(asked) {
     case asked == [scope] {
       True -> Ok(all)
       False -> store.all(asked)
     }
   }
-  ports.Catalog(..store, entries: fn() { Ok(entries) }, all: of_scopes, body:)
+  ports.Catalog(..store, entries: fn() { Ok(entries) }, all: of_scopes)
+  |> with_texts(fn(entry) { dict.get(bodies, entry) |> option.from_result })
+}
+
+/// `Some(None)` is a known absence; only `None` needs another read.
+fn with_texts(
+  store: ports.Catalog,
+  lookup: fn(catalog.Entry) -> Option(Option(String)),
+) -> ports.Catalog {
+  let body = fn(entry) {
+    case lookup(entry) {
+      Some(text) -> Ok(text)
+      None -> store.body(entry)
+    }
+  }
+  let bodies = fn(entries) {
+    let #(known, missing) =
+      list.fold(entries, #(dict.new(), []), fn(found, entry) {
+        let #(known, missing) = found
+        case lookup(entry) {
+          Some(text) -> #(dict.insert(known, entry, text), missing)
+          None -> #(known, [entry, ..missing])
+        }
+      })
+    use texts <- result.map(case missing {
+      [] -> Ok(known)
+      _ -> {
+        use loaded <- result.map(store.bodies(missing))
+        list.fold(loaded, known, fn(texts, pair) {
+          dict.insert(texts, pair.0, pair.1)
+        })
+      }
+    })
+    use entry <- list.map(entries)
+    #(entry, dict.get(texts, entry) |> result.unwrap(None))
+  }
+  ports.Catalog(..store, body:, bodies:)
 }
 
 /// Keys that know which servers these people connected, read once.
@@ -124,13 +153,13 @@ pub fn drafted(store: ports.Catalog, changes: List(Change)) -> ports.Catalog {
       }
     })
   }
-  let body = fn(entry) {
+  ports.Catalog(..store, entries:)
+  |> with_texts(fn(entry) {
     case change_of(entry) {
-      Ok(Change(text: Some(text), ..)) -> Ok(Some(text))
-      Ok(Change(text: None, ..)) | Error(Nil) -> store.body(entry)
+      Ok(Change(text: Some(text), ..)) -> Some(Some(text))
+      Ok(Change(text: None, ..)) | Error(Nil) -> None
     }
-  }
-  ports.Catalog(..store, entries:, body:)
+  })
 }
 
 /// Why a catalog has no such tool for whoever has these scopes.
