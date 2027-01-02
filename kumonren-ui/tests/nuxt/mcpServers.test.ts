@@ -3,7 +3,7 @@ import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import McpServersPage from '~/pages/mcp-servers.vue'
 import { useSessionStore } from '~/stores/session'
-import { hubStandIn, json, refused } from '../hubStandIn'
+import { type Asked, hubStandIn, json, refused } from '../hubStandIn'
 
 const tool = (name: string, mode: string) => ({
   name,
@@ -29,9 +29,9 @@ const crm = {
 
 const nothing = () => new Response(null, { status: 204 })
 
-type Answer = () => Response
+type Routes = Parameters<typeof hubStandIn>[0]
 
-async function hub(more: Record<string, Answer[]> = {}, administrator = true) {
+async function hub(more: Routes = {}, administrator = true) {
   const standIn = hubStandIn({
     'GET /api/v1/me': [
       json({ person: { id: 'p1', name: 'Ann' }, form_key: 'key-1', administrator }),
@@ -65,11 +65,53 @@ async function press(page: VueWrapper, label: string) {
   await flushPromises()
 }
 
-/** The input under the label that reads so. */
 function field(page: VueWrapper, label: string) {
-  const found = page.findAll('label').find((one) => one.text() === label)
-  if (!found) throw new Error(`no label ${label} among ${page.findAll('label').map((one) => one.text()).join(' | ')}`)
-  return page.get(`[id="${found.attributes('for')}"]`)
+  const forId = page
+    .findAll('label[for]')
+    .find((one) => one.text() === label)
+    ?.attributes('for')
+  return page.get(`[id="${forId}"]`)
+}
+
+const ownAccount = 'Each person signs in there with their own account'
+const onceKey = 'A key to read the tools once'
+const previewToken = 'Bearer discovery-only'
+const client = {
+  authorization_endpoint: 'https://login.example/authorize',
+  token_endpoint: 'https://login.example/token',
+  client_id: 'made-for-us',
+  scope: 'tools:read',
+}
+const mail = { ...text, url: 'https://mail/mcp' }
+const discovery = { url: mail.url, header: 'authorization', value: previewToken }
+const draftRoute = 'POST /api/v1/mcp-server-drafts'
+const addRoute = 'PUT /api/v1/mcp-servers/mail'
+const added = json({ version: 1, new_version: true })
+
+// This provider has no dynamic registration and only lists tools with the exact token.
+function manualPreview({ body }: Asked) {
+  expect(body).not.toHaveProperty('name')
+  expect(body).toHaveProperty('url', mail.url)
+  if (body && typeof body === 'object' && 'header' in body && 'value' in body) {
+    if (body.header === discovery.header && body.value === discovery.value)
+      return json({ text: JSON.stringify(mail) })()
+  }
+  return json({ error: 'server_not_read', problem: 'discovery authorization required' }, 422)()
+}
+
+async function mailForm() {
+  const page = await open()
+  await page.get('input[placeholder="crm"]').setValue('mail')
+  await page.get('input[placeholder="https://mcp.example/mcp"]').setValue(mail.url)
+  return page
+}
+
+async function enterClient(page: VueWrapper) {
+  await field(page, ownAccount).trigger('click')
+  await field(page, 'Address where a person allows access').setValue(client.authorization_endpoint)
+  await field(page, 'Address that gives tokens').setValue(client.token_endpoint)
+  await field(page, 'Client id').setValue(client.client_id)
+  await field(page, 'Scope').setValue(client.scope)
 }
 
 async function send(page: VueWrapper, button: string) {
@@ -196,52 +238,91 @@ describe('the page of tool servers', () => {
     expect(key!.body).toEqual({ header: 'authorization', value: 'Bearer k' })
   })
 
-  // A provider that registers no client: the administrator types it, and the
-  // server still wants a key before it names its tools.
-  it('reads with a key once and keeps only the secret of the typed client', async () => {
+  it.each(['', 'typed-client-secret'])(
+    'requires one-time authorization and saves only the typed client (secret: "%s")',
+    async (secret) => {
+      const { changes } = await hub({
+        [draftRoute]: [manualPreview],
+        [addRoute]: [added],
+        ...(secret && { [`${addRoute}/key`]: [nothing] }),
+      })
+      const page = await mailForm()
+      await enterClient(page)
+      if (secret) await field(page, 'Client secret').setValue(secret)
+      await send(page, 'Read its tools')
+      expect(page.text()).toContain('The server gave no tools: discovery authorization required')
+      expect(page.text()).not.toContain('Add the server')
+
+      await field(page, onceKey).setValue(previewToken)
+      await send(page, 'Read its tools')
+      await send(page, 'Add the server')
+      expect(changes().map(({ method, path, body }) => [`${method} ${path}`, body])).toEqual([
+        [draftRoute, { url: mail.url }],
+        [draftRoute, discovery],
+        [addRoute, { text: JSON.stringify({ ...mail, key: client }), teams: null }],
+        ...(secret ? [[`${addRoute}/key`, { header: 'client_secret', value: secret }]] : []),
+      ])
+      expect(field(page, onceKey).element).toHaveProperty('value', '')
+      expect(field(page, 'Client secret').element).toHaveProperty('value', '')
+    },
+  )
+
+  it('reads again after switching to a manual key, without carrying over the OAuth token or selection', async () => {
+    const manual = { header: 'x-mail-key', value: 'shared-mail-key' }
     const { changes } = await hub({
-      'POST /api/v1/mcp-server-drafts': [json({ text: JSON.stringify(text) })],
-      'PUT /api/v1/mcp-servers/mail': [json({ version: 1, new_version: true })],
-      'PUT /api/v1/mcp-servers/mail/key': [nothing],
+      [draftRoute]: [manualPreview, json({ text: JSON.stringify(mail) })],
+      [addRoute]: [added],
+      [`${addRoute}/key`]: [nothing],
     })
-    const page = await open()
-    await page.get('input[placeholder="crm"]').setValue('mail')
-    await page.get('input[placeholder="https://mcp.example/mcp"]').setValue('https://mail/mcp')
-    await field(page, 'Each person signs in there with their own account').trigger('click')
-    await flushPromises()
-    const typed = [
-      ['Address where a person allows access', 'https://login.example/authorize'],
-      ['Address that gives tokens', 'https://login.example/token'],
-      ['Client id', 'made-for-us'],
-      ['Client secret', 's3cret'],
-      ['A key to read the tools once', 'Bearer mine'],
-    ] as const
-    for (const [label, value] of typed) await field(page, label).setValue(value)
+    const page = await mailForm()
+    await field(page, 'Key').setValue(manual.value)
+    await field(page, 'Header of the key').setValue(manual.header)
+    await enterClient(page)
+    await field(page, onceKey).setValue(previewToken)
+    await send(page, 'Read its tools')
+    expect(page.text()).toContain('Add the server')
+    await field(page, 'drop').trigger('click')
+
+    await field(page, ownAccount).trigger('click')
+    expect(page.text()).not.toContain('Add the server')
+    expect(field(page, 'Key').element).toHaveProperty('value', manual.value)
     await send(page, 'Read its tools')
     await send(page, 'Add the server')
-    const [read, published, key, ...more] = changes()
-    expect(read!.body).toEqual({
-      url: 'https://mail/mcp',
-      header: 'authorization',
-      value: 'Bearer mine',
-    })
-    expect(JSON.parse((published!.body as { text: string }).text).key).toEqual({
-      authorization_endpoint: 'https://login.example/authorize',
-      token_endpoint: 'https://login.example/token',
-      client_id: 'made-for-us',
-      scope: '',
-    })
-    expect(key!.body).toEqual({ header: 'client_secret', value: 's3cret' })
-    expect(more).toEqual([])
+    expect(changes().map(({ method, path, body }) => [`${method} ${path}`, body])).toEqual([
+      [draftRoute, discovery],
+      [draftRoute, { name: 'mail', url: mail.url, ...manual }],
+      [addRoute, { text: JSON.stringify(mail), teams: null }],
+      [`${addRoute}/key`, manual],
+    ])
+    expect(field(page, 'Key').element).toHaveProperty('value', '')
+    await field(page, ownAccount).trigger('click')
+    expect(field(page, onceKey).element).toHaveProperty('value', '')
+  })
+
+  it('discards an in-flight OAuth preview after switching modes and back', async () => {
+    const late = Promise.withResolvers<Response>()
+    const { changes } = await hub({ [draftRoute]: [() => late.promise, manualPreview] })
+    const page = await mailForm()
+    await enterClient(page)
+    await field(page, onceKey).setValue(previewToken)
+    await send(page, 'Read its tools')
+    expect(changes().map((one) => one.body)).toEqual([discovery])
+
+    await field(page, ownAccount).trigger('click')
+    await field(page, ownAccount).trigger('click')
+    late.resolve(json({ text: JSON.stringify(mail) })())
+    await flushPromises()
+    expect(page.text()).not.toContain('Add the server')
+
+    await send(page, 'Read its tools')
+    expect(page.text()).toContain('Add the server')
   })
 
   it('leads to the sign-in of a server that asks each person for one', async () => {
     const { changes } = await hub({
       'POST /api/v1/mcp-server-drafts': [json({ sign_in: 'https://login.example/authorize?x=1' })],
     })
-    const page = await open()
-    await page.get('input[placeholder="crm"]').setValue('mail')
-    await page.get('input[placeholder="https://mcp.example/mcp"]').setValue('https://mail/mcp')
+    const page = await mailForm()
     await send(page, 'Read its tools')
     const link = page.get('a[href="https://login.example/authorize?x=1"]')
     expect(link.text()).toBe('Sign in there')
@@ -249,15 +330,7 @@ describe('the page of tool servers', () => {
   })
 
   it('shows the tools after the sign-in, and publishes them', async () => {
-    const own = {
-      ...text,
-      key: {
-        authorization_endpoint: 'https://login.example/authorize',
-        token_endpoint: 'https://login.example/token',
-        client_id: 'made-for-us',
-        scope: '',
-      },
-    }
+    const own = { ...text, key: { ...client, scope: '' } }
     const { changes } = await hub({
       'POST /api/v1/mcp-server-drafts/signed-in': [
         json({ name: 'mail', url: 'https://mail/mcp', text: JSON.stringify(own) }),

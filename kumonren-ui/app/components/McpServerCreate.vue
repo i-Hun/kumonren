@@ -26,9 +26,11 @@ const client = reactive({
   scope: '',
 })
 const secret = ref('')
+const previewToken = ref('')
 /** What the server said of itself, to choose from. */
 const draft = ref<ServerText>()
 const reading = ref(false)
+let previewRevision = 0
 const problem = shallowRef<Failure | 'sign_in'>()
 /** Where to sign in before the tools can be read, when the server asks for it. */
 const signIn = ref('')
@@ -50,14 +52,24 @@ const readable = computed(
         client.token_endpoint.trim() !== '' &&
         client.client_id.trim() !== '')),
 )
-// What was read says nothing about another address or another key.
-watch([url, header, value], () => {
-  draft.value = undefined
-  signIn.value = ''
-})
+// A preview belongs to the address and credentials that were used to read it.
+watch(
+  [url, header, value, own, previewToken],
+  () => {
+    previewRevision += 1
+    reading.value = false
+    draft.value = undefined
+    signIn.value = ''
+    problem.value = undefined
+  },
+  { flush: 'sync' },
+)
 
 async function read() {
   if (!readable.value || reading.value) return
+  const revision = previewRevision
+  const manualOAuth = own.value === true
+  const credential = manualOAuth ? previewToken.value : value.value
   reading.value = true
   problem.value = undefined
   signIn.value = ''
@@ -67,15 +79,19 @@ async function read() {
       body: {
         url: url.value.trim(),
         // With a name the hub may set up a sign-in, unless a client is typed here.
-        ...(own.value !== true && { name: name.value.trim() }),
-        ...(value.value && { header: header.value.trim(), value: value.value }),
+        ...(!manualOAuth && { name: name.value.trim() }),
+        ...(credential && {
+          header: manualOAuth ? 'authorization' : header.value.trim(),
+          value: credential,
+        }),
       },
     }),
   )
+  if (revision !== previewRevision) return
+  reading.value = false
   if (!answer.ok) problem.value = answer
   else if (answer.data.text) draft.value = readText(answer.data.text)
   else signIn.value = answer.data.sign_in ?? ''
-  reading.value = false
 }
 
 const route = useRoute()
@@ -85,13 +101,16 @@ const router = useRouter()
 async function cameBack() {
   const ended = route.query.sign_in
   if (!ended) return
+  const revision = previewRevision
   await router.replace({ query: {} })
+  if (revision !== previewRevision) return
   if (ended !== 'done') {
     problem.value = 'sign_in'
     return
   }
   reading.value = true
   const answer = await outcome(api.POST('/api/v1/mcp-server-drafts/signed-in'))
+  if (revision !== previewRevision) return
   reading.value = false
   if (!answer.ok) {
     problem.value = answer
@@ -99,8 +118,6 @@ async function cameBack() {
   }
   name.value = answer.data.name
   url.value = answer.data.url
-  // The watch on the address has run before the draft is there.
-  await nextTick()
   draft.value = readText(answer.data.text)
 }
 
@@ -144,10 +161,7 @@ async function add(chosen: { text: ServerText; teams: string[] | null }) {
     if (!published.ok || !key) return published
     return outcome(api.PUT('/api/v1/mcp-servers/{name}/key', { params: path, body: key }))
   })
-  if (done) {
-    name.value = url.value = value.value = secret.value = ''
-    draft.value = undefined
-  }
+  if (done) name.value = url.value = value.value = secret.value = previewToken.value = ''
 }
 </script>
 
@@ -187,7 +201,7 @@ async function add(chosen: { text: ServerText; teams: string[] | null }) {
         </UFormField>
         <!-- Nothing signs in with a typed client before the server is there. -->
         <UFormField :label="t('admin.onceKey')" :help="t('admin.onceKeyHint')">
-          <UInput v-model="value" type="password" autocomplete="off" class="w-full" />
+          <UInput v-model="previewToken" type="password" autocomplete="off" class="w-full" />
         </UFormField>
       </template>
       <template v-else>
