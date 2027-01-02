@@ -267,6 +267,50 @@ pub fn a_server_switched_off_hides_its_results_test() -> Nil {
   assert read(hub.context, turn, 1_000_003, 0) == unknown
 }
 
+/// What the model is given in a turn after one that read the server and ended
+/// like this, when the server was switched off before the next message.
+fn given_after(end: fn(Context, Turn) -> Nil) -> Nil {
+  use hub <- tools_support.hub(saying(content()))
+  let context = hub.context
+  support.drain(context)
+  let session = support.fresh("earlier-off")
+  let first = support.claimed(context, session)
+  let text = answered(hub, first, "a", "find")
+  record(hub, first, "call_tool", "a", "find", text)
+  end(context, first)
+  let assert Ok(Nil) =
+    mcp_hub.switch_server(
+      mcp_hub.catalog(hub.database),
+      scope: "company",
+      name: hub.server,
+      to: mcp_hub.off,
+      person: "local",
+    )
+  let turn = next(context, session)
+  let assert #(200, planned) =
+    support.call(context, turn, turn.token, "context", "c", [
+      #("tools_bytes", json.int(2)),
+    ])
+  assert !string.contains(planned, "TAIL-MARKER-7f3a")
+  assert !string.contains(planned, "line й€")
+  assert list_results(context, turn) == nothing
+  assert read(context, turn, 1_000_003, 0) == unknown
+}
+
+pub fn a_server_switched_off_after_a_failed_turn_gives_no_text_test() -> Nil {
+  given_after(finish)
+}
+
+pub fn a_server_switched_off_after_an_answered_turn_gives_no_text_test() -> Nil {
+  use context, turn <- given_after
+  let assert #(200, _) =
+    support.call(context, turn, turn.token, "finish", "f", [
+      #("answer", json.string("{\"text\":\"done\"}")),
+      #("private_draft", json.string("")),
+    ])
+  Nil
+}
+
 pub fn a_removed_tool_hides_its_results_test() -> Nil {
   use hub, _, turn <- two_turns
   tools_support.text("ask")

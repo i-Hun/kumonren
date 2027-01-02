@@ -11,6 +11,7 @@ import history
 import hub/context.{type Context, Context}
 import hub/history_wire
 import hub/support.{type Turn}
+import hub/unfinished
 import sessions
 
 fn with_personal(run: fn(Context) -> Nil) -> Nil {
@@ -332,6 +333,32 @@ pub fn a_call_is_told_by_what_is_known_of_it_test() -> Nil {
       <> "- mail {}: held\n"
       <> "- never {}: not run, \"not sent: the budget is used up\"",
   )
+}
+
+/// The next turn reads the answers of servers only while it still may. So the
+/// notes, those of a card with another conversation too, never repeat them.
+pub fn the_answers_of_servers_are_not_repeated_test() -> Nil {
+  use context <- with_personal
+  let session = support.fresh("servers")
+  let turn = ask(context, session, "Read " <> session)
+  let made = fn(prefix) {
+    let names = ["call_tool", "call_tools", "run_script", "shell"]
+    let calls = list.map(names, fn(name) { call(prefix <> name, name, "{}") })
+    record(context, turn, prefix, [history.ModelReply("", "", calls)])
+    use name <- list.each(names)
+    ran_with(context, turn, prefix <> name, "returned", "TEXT of " <> name)
+  }
+  made("old-")
+  made("new-")
+  // The opening, a reply and four calls with their marks.
+  summarized(context, turn, 11, "The report is read.")
+  failed(context, turn, "engine_stopped")
+
+  let assert Ok(notes) = unfinished.notes(context.database, turn.id, 20_000)
+  let assert [_, told] = string.split(notes, "TEXT of ")
+  assert string.starts_with(told, "shell")
+  assert string.contains(notes, "The report is read.")
+  assert string.contains(notes, "- call_tool {}: returned, the result is not")
 }
 
 /// A small window must still take the next message.
