@@ -158,7 +158,7 @@ fn with_grant(
   )
   case grant, provider {
     ports.Absent, _ | ports.Withdrawn, _ -> Ok(WithoutGrant)
-    ports.Given, Some(provider) if provider.issuer == person.issuer -> {
+    ports.Given(_), Some(provider) if provider.issuer == person.issuer -> {
       use turn <- result.try(
         postgres.take_turn(store, person.id, provider.fresh_seconds)
         |> result.map_error(Store),
@@ -170,7 +170,7 @@ fn with_grant(
       }
     }
     // Nobody here vouches for them any more.
-    ports.Given, _ -> Ok(NothingToAsk)
+    ports.Given(_), _ -> Ok(NothingToAsk)
   }
 }
 

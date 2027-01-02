@@ -1,12 +1,13 @@
 //// Work for people whose browser is away, and the grant it rests on.
 
-import gleam/option.{type Option}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import people
 import people/ask_provider/handler as ask_provider
 import people/grant_store
 import people/keep_grant/handler as keep_grant
 import people/ports
+import people/vault
 
 /// May new work begin. Asks the provider unless its word is still fresh, so
 /// never call this in a transaction. Without a grant, a browser's word holds
@@ -46,7 +47,7 @@ pub fn grant(
   grant_store.read(store, person_id)
   |> result.map(fn(grant) {
     case grant {
-      ports.Given -> people.Given
+      ports.Given(_) -> people.Given
       ports.Withdrawn -> people.Withdrawn
       ports.Absent -> people.Absent
     }
@@ -54,13 +55,23 @@ pub fn grant(
   |> result.map_error(store_refused)
 }
 
-/// Asks for a grant only if there is none and the person did not take one back.
+/// Asks for a grant if there is none, or if the secret of the hub does not open
+/// the kept one: only a new grant gets the hub asking again. Never after the
+/// person took it back.
 pub fn wants_grant(
   store: people.Store,
+  provider: Option(people.Provider),
   person_id: String,
 ) -> Result(Bool, people.Refusal) {
   grant_store.read(store, person_id)
-  |> result.map(fn(grant) { grant == ports.Absent })
+  |> result.map(fn(grant) {
+    case grant, provider {
+      ports.Absent, _ -> True
+      ports.Given(sealed), Some(provider) ->
+        result.is_error(vault.open(provider.vault, person_id, sealed))
+      ports.Given(_), None | ports.Withdrawn, _ -> False
+    }
+  })
   |> result.map_error(store_refused)
 }
 

@@ -54,8 +54,8 @@ pub fn read(
     sql.read_grant(database.connection(scope), person_id) |> database.query,
   )
   case returned.rows {
-    [row, ..] if row.withdrawn -> ports.Withdrawn
-    [_, ..] -> ports.Given
+    [sql.ReadGrantRow(sealed: Some(sealed)), ..] -> ports.Given(sealed)
+    [sql.ReadGrantRow(sealed: None), ..] -> ports.Withdrawn
     [] -> ports.Absent
   }
 }

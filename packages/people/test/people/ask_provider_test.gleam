@@ -135,6 +135,9 @@ pub fn a_changed_secret_keeps_the_grant_for_the_right_one_test() -> Nil {
     test_database.sign_in(store, provider)
   assert test_database.give(store, provider, person.id) == Ok(Nil)
   let changed = ports.Provider(..provider, vault: vault.vault("changed"))
+  assert away.wants_grant(store, Some(provider), person.id) == Ok(False)
+  assert away.wants_grant(store, Some(changed), person.id) == Ok(True)
+  assert away.wants_grant(store, None, person.id) == Ok(False)
   test_database.age_word(database, person.id, 400.0)
   assert away.may_start(store, Some(changed), person.id) == Ok(people.MayStart)
   assert away.grant(store, person.id) == Ok(people.Given)
@@ -146,6 +149,13 @@ pub fn a_changed_secret_keeps_the_grant_for_the_right_one_test() -> Nil {
     == Error(people.NotSignedIn)
   assert process.receive(asked, 0) == Error(Nil)
   assert away.may_start(store, Some(provider), person.id) == Ok(people.MayStart)
+  assert process.receive(asked, 0) == Ok("refresh-token")
+  // A sign-in under the new secret replaces the kept grant.
+  let assert Ok(_) = test_database.sign_in(store, changed)
+  assert test_database.give(store, changed, person.id) == Ok(Nil)
+  assert away.wants_grant(store, Some(changed), person.id) == Ok(False)
+  test_database.age_word(database, person.id, 400.0)
+  assert away.may_start(store, Some(changed), person.id) == Ok(people.MayStart)
   assert process.receive(asked, 0) == Ok("refresh-token")
 }
 

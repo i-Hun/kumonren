@@ -244,7 +244,7 @@ where s.person_id = $1
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type ReadGrantRow {
-  ReadGrantRow(withdrawn: Bool)
+  ReadGrantRow(sealed: Option(BitArray))
 }
 
 /// Runs the `read_grant` query
@@ -258,11 +258,11 @@ pub fn read_grant(
   arg_1: String,
 ) -> Result(pog.Returned(ReadGrantRow), pog.QueryError) {
   let decoder = {
-    use withdrawn <- decode.field(0, decode.bool)
-    decode.success(ReadGrantRow(withdrawn:))
+    use sealed <- decode.field(0, decode.optional(decode.bit_array))
+    decode.success(ReadGrantRow(sealed:))
   }
 
-  "select sealed is null as withdrawn
+  "select sealed
 from people.background_grant
 where person_id = $1;
 "
