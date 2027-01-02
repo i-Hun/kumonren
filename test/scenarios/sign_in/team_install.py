@@ -258,15 +258,15 @@ def compose(cleanup, root, name, output, env, network):
     kept = ("PATH", "HOME", "XDG_RUNTIME_DIR", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY",
             "ALL_PROXY", "http_proxy", "https_proxy", "no_proxy", "all_proxy")
     env = {key: value for key, value in env.items() if key in kept or key.startswith("DOCKER_")}
-    # For a text-only fixture, no launcher/OpenShell service is needed. In
-    # particular, do not mount the base deployment's host-wide OpenShell state.
+    # A text-only fixture needs no launcher, which would hold the Docker socket of
+    # this host, and so neither the gate of its sandboxes nor their networks.
     fixture = root / "text-only.yaml"
     overlay = "services:\n  hub:\n    environment:\n      KUMONREN_LAUNCHER_URL: !reset null\n"
     if network is not None:
-        names = ("default", "openshell", "objects", "database", "engine", "mcp", "web", "web-out")
+        names = ("default", "objects", "database", "engine", "mcp", "web", "web-out")
         overlay += "networks:\n" + "".join(
             f"  {alias}:\n    ipam:\n      config:\n        - subnet: {subnet}\n"
-            for alias, subnet in zip(names, network.subnets(new_prefix=28), strict=True))
+            for alias, subnet in zip(names, network.subnets(new_prefix=28)))
     fixture.write_text(overlay)
     args = ("docker", "compose", "--project-name", name, "--project-directory", str(COMPOSE),
             "--env-file", str(output / "compose.env"), "-f", str(COMPOSE / "compose.yaml"),
