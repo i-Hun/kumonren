@@ -20,7 +20,7 @@ Work of people and agents is on boards:
 
 ## Run it
 
-You need Git, Docker 28 with Compose, and Linux 6.2 or newer. The first build takes several minutes.
+You need Git, and Docker 28 with Compose on Linux. The first build takes several minutes.
 
 ```sh
 git clone https://github.com/i-Hun/kumonren && cd kumonren

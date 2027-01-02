@@ -59,7 +59,7 @@ const name_characters = "abcdefghijklmnopqrstuvwxyz0123456789-"
 
 const hex = "0123456789abcdef"
 
-/// Short enough for a label of Kubernetes and of OpenShell.
+/// Short enough for a label of Kubernetes.
 const name_limit = 32
 
 pub fn is_name(text: String) -> Bool {

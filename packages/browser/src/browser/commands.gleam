@@ -169,19 +169,13 @@ fi
 if [ \"$(cat $dir/key 2>/dev/null)\" != \"$key\" ] || ! wd \"$base/session/$sid/url\" | jq -e '.value | type == \"string\"' >/dev/null 2>&1; then
   [ -z \"$sid\" ] || wd -X DELETE \"$base/session/$sid\" >/dev/null
   rm -f $dir/key $dir/session
-  # In Docker the proxy of the sandbox answers HTTPS under an authority of its
-  # own, which Chromium does not take from the files that curl reads.
-  ca=/run/openshell-supervisor-ca/material/ca.crt
-  pin=''
-  [ ! -r $ca ] || pin=$(openssl x509 -in $ca -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64)
-  sid=$(jq -nc --arg pin \"$pin\" --arg proxy \"${HTTPS_PROXY:-${https_proxy:-}}\" '{capabilities: {alwaysMatch: {
+  sid=$(jq -nc --arg proxy \"${HTTPS_PROXY:-${https_proxy:-}}\" '{capabilities: {alwaysMatch: {
       browserName: \"chrome\",
       unhandledPromptBehavior: \"dismiss\",
       timeouts: {pageLoad: 30000, script: 10000},
       \"goog:chromeOptions\": {binary: \"/usr/bin/chromium\", args: ([\"--headless\", \"--no-sandbox\",
         \"--no-zygote\", \"--remote-debugging-pipe\",
         \"--disable-dev-shm-usage\", \"--disable-background-networking\", \"--window-size=1024,700\"]
-        + (if $pin == \"\" then [] else [\"--ignore-certificate-errors-spki-list=\" + $pin] end)
         + (if $proxy == \"\" then [] else [\"--proxy-server=\" + $proxy] end))}}}}' |
     wd --data-binary @- $base/session | jq -r '.value.sessionId // empty')
   [ -n \"$sid\" ] || fail 'the browser did not start'

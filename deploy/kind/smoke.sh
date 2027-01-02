@@ -225,8 +225,6 @@ offer() { # IMAGES SIZES, as the launcher reads them
   tunnel kumonren-hub 4001 4000 /healthz
   tunnel kumonren-launcher 4101 4100 /readyz
 }
-# A pod that starts anew takes the image of the agent, on the same disk.
-OTHER_DISK=works
 kube exec deployment/kumonren-engine -- sh -ec 'test -n "$KUMONREN_HUB_URL" && test -z "${LAUNCHER_TOKEN+x}"'
 echo "ok: the engine has no launcher token"
 ( . ../agent-smoke.sh )

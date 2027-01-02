@@ -99,9 +99,9 @@ pub fn stand(
       |> result.replace(handover.from_text(sandbox_lease.note(held)))
     }
     None, config.Kubernetes(..)
-    | None, config.OpenShell(..)
+    | None, config.Docker(..)
     | None, config.Ssh(..)
-    | Some(config.Election(..)), config.OpenShell(..)
+    | Some(config.Election(..)), config.Docker(..)
     | Some(config.Election(..)), config.Ssh(..)
     -> {
       use _ <- result.try(listen())

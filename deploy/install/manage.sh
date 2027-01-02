@@ -2,6 +2,7 @@
 # shellcheck disable=SC2154 # `kumonren`, which sources this, sets the names
 # install, status and uninstall.
 
+# Where OpenShell of release 0.2.0 kept its state.
 gateway_dir=/var/lib/kumonren-openshell
 helper=postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
 
@@ -15,12 +16,9 @@ port_listens() { # PORT
 
 # Collects every problem, so one run tells all of them. Changes nothing.
 check_computer() { # RECORDED VERSION (empty on first install)
-  local problems=() kernel engine compose_version port one containers volumes
+  local problems=() engine compose_version port one containers volumes
   [ "$(uname -s)" = Linux ] || problems+=("this is not Linux: install on a Linux computer")
   [ "$(uname -m)" = x86_64 ] || problems+=("the processor is not x86_64: use an x86_64 computer")
-  kernel=$(uname -r)
-  [ "$(printf '6.2\n%s\n' "$kernel" | sort -V | head -n 1)" = 6.2 ] ||
-    problems+=("the kernel $kernel is older than 6.2: update the system")
   command -v flock >/dev/null || problems+=("flock is missing: install util-linux")
   command -v curl >/dev/null || problems+=("curl is missing: install curl")
   if ! command -v docker >/dev/null; then
@@ -37,7 +35,7 @@ check_computer() { # RECORDED VERSION (empty on first install)
     if [ -z "$(project_containers 2>/dev/null)" ]; then
       port=$(setting KUMONREN_PORT)
       port=${port:-${KUMONREN_PORT:-4000}}
-      for one in "$port" 4100 17670; do
+      for one in "$port" 4100; do
         ! port_listens "$one" ||
           problems+=("port $one is taken: stop the program that listens on it$([ "$one" != "$port" ] || echo ', or set KUMONREN_PORT')")
       done
@@ -125,7 +123,9 @@ write_settings() { # VERSION [INSTALL_RELEASE_DIRECTORY]
       add KUMONREN_BUDGET_MICRO 20000000 &&
       add KUMONREN_TURN_LIMIT_MICRO 2000000 &&
       add KUMONREN_TURN_REQUEST_LIMIT 1000 &&
-      { [ -z "$new" ] || add SANDBOX_HOSTS "$code_hosts"; }
+      { [ -z "$new" ] || add SANDBOX_HOSTS "*"; } &&
+      # The script of release 0.2.0 starts this one, and it does not know of them.
+      { [ "$#" -eq 2 ] || note_own_addresses; }
   )
 }
 
@@ -234,18 +234,17 @@ cmd_uninstall() {
   [ -n "$version" ] || fail "Kumonren is not installed in $home"
   read_project
   if [ -f "$home/releases/$version/release.yaml" ]; then
-    compose "$version" --profile web down || fail "the containers were not removed"
+    compose "$version" --profile web down --remove-orphans || fail "the containers were not removed"
   fi
   if [ -z "$delete" ]; then
-    # OpenShell cannot start a sandbox again once its container is gone, and
-    # then removes its volume with the files. So they are only stopped.
     stop_sandboxes || fail "the sandboxes were not stopped"
   else
     containers=$(sandboxes --all) || fail "Docker does not list the sandboxes"
     # shellcheck disable=SC2086 # identifiers without spaces
-    [ -z "$containers" ] || docker rm --force $containers >/dev/null || fail "the sandboxes were not removed"
+    [ -z "$containers" ] || docker rm --force --volumes $containers >/dev/null || fail "the sandboxes were not removed"
     delete_data
   fi
+  remove_sandbox_networks || fail "the networks of the sandboxes were not removed"
   [ "$(readlink "$link" 2>/dev/null)" != "$home/current/kumonren" ] || rm -f -- "$link"
   if [ -n "$delete" ]; then
     rm -rf -- "${home:?}/"{releases,current,current.new,backups,client,chatgpt,model-list.yaml,provider-keys.env} ||
@@ -257,9 +256,17 @@ cmd_uninstall() {
   else
     rm -rf -- "${home:?}/current" "${home:?}/releases"
     say "Kumonren is removed. Its settings, data and backups are kept in $home and in Docker volumes."
-    say "Its sandboxes are stopped and kept too: do not remove their containers, their files depend on them."
+    say "Its sandboxes are stopped and kept too. Keep containers named openshell-*: only they say whose files a volume of release 0.2.0 holds."
     say "To bring it back: curl -fsSL $(setting KUMONREN_RELEASES)/download/v$version/install.sh | sh -s -- --version $version"
   fi
+}
+
+# A start makes a new one.
+remove_sandbox_networks() {
+  local networks
+  networks=$(sandbox_networks) || return 1
+  # shellcheck disable=SC2086 # identifiers without spaces
+  [ -z "$networks" ] || docker network rm $networks >/dev/null
 }
 
 delete_data() {
@@ -268,6 +275,7 @@ delete_data() {
   more=$(sandbox_volumes) || fail "Docker does not list the volumes"
   # shellcheck disable=SC2086 # names without spaces
   [ -z "$volumes$more" ] || docker volume rm $volumes $more >/dev/null || fail "the volumes were not removed"
+  [ -d "$gateway_dir" ] || return 0
   # Root owns these files, so a container removes them.
   docker run --rm --network none --user 0 -v "$gateway_dir:/v" --entrypoint find "$helper" \
     /v -mindepth 1 -delete || fail "$gateway_dir was not emptied"

@@ -110,7 +110,7 @@ Installation-only `critical` asks even in **Yolo** for `ask_alone` tools, keyed 
 
 ## Commands and files of agents
 
-Allow [sandbox hosts](sandbox-hosts.md) with `SANDBOX_HOSTS` (`.env`) or `launcher.hosts` (chart). The `.env` that Compose setup creates allows code and package hosts; data can leave through them; empty the list to close. [Keyed requests](keyed-requests.md) require a grant. Check refusals:
+Allow [sandbox hosts](sandbox-hosts.md) with `SANDBOX_HOSTS` (`.env`) or `launcher.hosts` (chart). The `.env` that Compose setup creates allows every public host, so data can leave; list hosts to restrict. [Keyed requests](keyed-requests.md) require a grant. Check refusals:
 
 ```sh
 docker compose --project-directory deploy/compose logs launcher    # Compose

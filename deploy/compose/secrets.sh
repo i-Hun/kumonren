@@ -2,13 +2,9 @@
 # The .env of this installation in the current directory. up.sh sources it, and
 # so does deploy/backup/compose.sh, which gives a restored installation new
 # secrets, and sets env_file when another file holds the settings.
-own_secrets="POSTGRES_PASSWORD KUMONREN_TOKEN LAUNCHER_TOKEN KUMONREN_ENGINE_TOKEN KUMONREN_TURN_KEY
+own_secrets="POSTGRES_PASSWORD KUMONREN_TOKEN LAUNCHER_TOKEN KUMONREN_GATE_TOKEN KUMONREN_ENGINE_TOKEN KUMONREN_TURN_KEY
   KUMONREN_MCP_SESSION_KEY KUMONREN_GARAGE_KEY SEARXNG_SECRET KUMONREN_WEBHOOK_SECRET
   KUMONREN_LITELLM_KEY"
-# Where a new installation lets its sandboxes go: code and packages.
-code_hosts="github.com,api.github.com,codeload.github.com,raw.githubusercontent.com,objects.githubusercontent.com,release-assets.githubusercontent.com,gitlab.com"
-code_hosts="$code_hosts,pypi.org,files.pythonhosted.org,registry.npmjs.org,crates.io,index.crates.io,static.crates.io,proxy.golang.org,sum.golang.org"
-code_hosts="$code_hosts,repo.hex.pm,builds.hex.pm,rubygems.org,repo.maven.apache.org,repo1.maven.org"
 secret() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
 add() {
   grep -q "^$1=" "${env_file:-.env}" && return
@@ -23,6 +19,41 @@ add_secrets() {
   for name in $own_secrets; do
     add "$name" "$(secret)"
   done
+}
+# Release 0.2.0 ran sandboxes through a service that holds the Docker socket. It
+# is in no file any more, so Compose leaves it running. Its sandboxes stop with
+# it: nothing would end them later. Their files stay.
+remove_earlier_services() { # PROJECT
+  docker ps --all --quiet --filter "label=com.docker.compose.project=$1" \
+    --filter label=com.docker.compose.service=openshell | xargs -r docker rm --force >/dev/null
+  docker ps --quiet --filter label=openshell.ai/sandbox-namespace=kumonren |
+    xargs -r docker stop --time 1 >/dev/null
+}
+
+# The proxy of the sandboxes refuses private addresses by itself. The public ones
+# of this computer it cannot know, and the way to them passes no firewall
+# outside. They may change, so every start notes them anew. An address that only a
+# router in front has goes into SANDBOX_REFUSED.
+note_own_addresses() {
+  own_host=$(sed -n "s|^KUMONREN_PUBLIC_URL=[\"']\{0,1\}https\{0,1\}://\([^/:\"']*\).*|\1|p" \
+    "${env_file:-.env}" | tail -n 1)
+  own=$({
+    ip -4 -o address show 2>/dev/null | awk '{ print $4 }'
+    [ -z "$own_host" ] || getent ahostsv4 "$own_host" | awk '{ print $1 }'
+    :
+  } | awk -F '[./]' '
+    $1 > 0 && $1 < 224 && $1 != 10 && $1 != 127 && $1 "." $2 != "192.168" &&
+    $1 "." $2 != "169.254" && !($1 == 172 && $2 >= 16 && $2 < 32) &&
+    !($1 == 100 && $2 >= 64 && $2 < 128) { print $1 "." $2 "." $3 "." $4 "/32" }
+  ' | sort -u | paste -s -d , -)
+  add SANDBOX_OWN_ADDRESSES "$own"
+  ! grep -qxF "SANDBOX_OWN_ADDRESSES=$own" "${env_file:-.env}" || return 0
+  (
+    umask 077
+    awk 'index($0, "SANDBOX_OWN_ADDRESSES=") != 1' "${env_file:-.env}" >"${env_file:-.env}.own" &&
+      printf 'SANDBOX_OWN_ADDRESSES=%s\n' "$own" >>"${env_file:-.env}.own" &&
+      mv "${env_file:-.env}.own" "${env_file:-.env}"
+  )
 }
 
 # The installer writes this exact first line before any other settings.

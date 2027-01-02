@@ -3,11 +3,13 @@ import gleam/dict
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
-import launcher/config.{Config, Invalid, Kubernetes, Missing, OpenShell, Ssh}
+import launcher/config.{Config, Docker, Invalid, Kubernetes, Missing, Ssh}
 import offers
 import sandbox
 
 const token = "test-only-test-only-test-only-00"
+
+const gate_token = "gate-only-gate-only-gate-only-00"
 
 fn read(
   changes: List(#(String, String)),
@@ -16,8 +18,8 @@ fn read(
     dict.from_list([
       #("LAUNCHER_TOKEN", token),
       #("KUMONREN_HUB_URL", "http://hub:4000"),
-      #("OPENSHELL_HOST", "openshell"),
-      #("OPENSHELL_CERTIFICATES", "/keys"),
+      #("SANDBOX_GATE", "kumonren-gate"),
+      #("SANDBOX_GATE_TOKEN", gate_token),
       #("SANDBOX_IMAGE", "sandbox:1"),
     ])
     |> dict.merge(dict.from_list(changes))
@@ -31,10 +33,13 @@ pub fn defaults_test() -> Nil {
     == Ok(Config(
       token:,
       hub_url: "http://hub:4000",
-      driver: OpenShell(
-        host: "openshell",
-        port: 8080,
-        certificates: "/keys",
+      driver: Docker(
+        socket: "/var/run/docker.sock",
+        installation: "kumonren",
+        gate: "kumonren-gate",
+        gate_port: 4750,
+        gate_token:,
+        runtime: None,
         hosts: [],
       ),
       image: "sandbox:1",
@@ -66,8 +71,13 @@ pub fn every_problem_names_its_variable_test() -> Nil {
   assert read([#("LAUNCHER_TOKEN", "")]) == Error(Missing("LAUNCHER_TOKEN"))
   assert read([#("LAUNCHER_TOKEN", "short")])
     == Error(Invalid("LAUNCHER_TOKEN"))
-  assert read([#("OPENSHELL_CERTIFICATES", "")])
-    == Error(Missing("OPENSHELL_CERTIFICATES"))
+  assert read([#("SANDBOX_GATE", "")]) == Error(Missing("SANDBOX_GATE"))
+  assert read([#("SANDBOX_GATE_TOKEN", "")])
+    == Error(Missing("SANDBOX_GATE_TOKEN"))
+  assert read([#("SANDBOX_GATE_TOKEN", "short")])
+    == Error(Invalid("SANDBOX_GATE_TOKEN"))
+  assert read([#("SANDBOX_INSTALLATION", "a/../b")])
+    == Error(Invalid("SANDBOX_INSTALLATION"))
   assert read([#("SANDBOX_IMAGE", "")]) == Error(Missing("SANDBOX_IMAGE"))
   assert read([#("SANDBOX_MEMORY_MB", "0")])
     == Error(Invalid("SANDBOX_MEMORY_MB"))
@@ -76,14 +86,14 @@ pub fn every_problem_names_its_variable_test() -> Nil {
     == Error(Invalid("SANDBOX_IDLE_SECONDS"))
 }
 
-/// Only what Kubernetes needs: nothing of OpenShell is set.
+/// Only what Kubernetes needs: nothing of Docker is set.
 fn read_kubernetes(
   changes: List(#(String, String)),
 ) -> Result(config.Config, config.ConfigError) {
   read([
     #("SANDBOX_DRIVER", "kubernetes"),
-    #("OPENSHELL_HOST", ""),
-    #("OPENSHELL_CERTIFICATES", ""),
+    #("SANDBOX_GATE", ""),
+    #("SANDBOX_GATE_TOKEN", ""),
     #("KUBERNETES_SERVICE_HOST", "10.96.0.1"),
     #("SANDBOX_NAMESPACE", "agents"),
     #("SANDBOX_PROXY_HOST", "launcher"),
@@ -147,16 +157,17 @@ pub fn kubernetes_settings_test() -> Nil {
 
 pub fn hosts_are_a_list_of_the_operator_test() -> Nil {
   let assert Ok(config) = read([#("SANDBOX_HOSTS", "pypi.org, example.com")])
-  let assert OpenShell(hosts:, ..) = config.driver
+  let assert Docker(hosts:, ..) = config.driver
   assert Ok(hosts) == sandbox.hosts("pypi.org,example.com")
-  assert read([#("SANDBOX_HOSTS", "pypi.org,*")])
+  assert read([#("SANDBOX_HOSTS", "pypi.org,*.org")])
     == Error(Invalid("SANDBOX_HOSTS"))
 }
 
 pub fn driver_is_chosen_by_name_test() -> Nil {
-  let assert Ok(config) = read([#("SANDBOX_DRIVER", "openshell")])
-  let assert OpenShell(..) = config.driver
-  assert read([#("SANDBOX_DRIVER", "docker")])
+  let assert Ok(config) =
+    read([#("SANDBOX_DRIVER", "docker"), #("SANDBOX_RUNTIME", "runsc")])
+  let assert Docker(runtime: Some("runsc"), ..) = config.driver
+  assert read([#("SANDBOX_DRIVER", "openshell")])
     == Error(Invalid("SANDBOX_DRIVER"))
 }
 
@@ -202,14 +213,14 @@ pub fn the_metrics_port_is_off_without_the_variable_test() -> Nil {
   assert read([#(name, "70000")]) == Error(config.Invalid(name))
 }
 
-/// Only what SSH needs: no image and nothing of OpenShell.
+/// Only what SSH needs: no image and nothing of Docker.
 fn read_ssh(
   changes: List(#(String, String)),
 ) -> Result(config.Config, config.ConfigError) {
   read([
     #("SANDBOX_DRIVER", "ssh"),
-    #("OPENSHELL_HOST", ""),
-    #("OPENSHELL_CERTIFICATES", ""),
+    #("SANDBOX_GATE", ""),
+    #("SANDBOX_GATE_TOKEN", ""),
     #("SANDBOX_IMAGE", ""),
     #("SANDBOX_SSH_HOST", "build.example"),
     #("SANDBOX_SSH_USER", "kumonren"),
@@ -296,4 +307,29 @@ pub fn an_election_needs_a_lease_and_a_pod_test() -> Nil {
     == Error(Missing("POD_NAME"))
   assert read([#("SANDBOX_LEASE", "l"), #("POD_NAME", "p")])
     == Error(Invalid("SANDBOX_LEASE"))
+}
+
+/// The gate needs neither the token of the launcher nor an address of the hub.
+pub fn the_gate_apart_has_settings_of_its_own_test() -> Nil {
+  let values = [
+    #("LAUNCHER_URL", "http://launcher:4100"),
+    #("SANDBOX_GATE_TOKEN", gate_token),
+    #("SANDBOX_UPSTREAM_HOST", "egress"),
+  ]
+  let read = fn(values) {
+    let values = dict.from_list(values)
+    config.read_gate(fn(name) { dict.get(values, name) |> option.from_result })
+  }
+  assert read(values)
+    == Ok(config.Gate(
+      launcher_url: "http://launcher:4100",
+      token: gate_token,
+      bind: "127.0.0.1",
+      port: 4750,
+      upstream_host: "egress",
+      upstream_port: 4750,
+      private_upstream_host: None,
+    ))
+  let assert [_, ..rest] = values
+  assert read(rest) == Error(Missing("LAUNCHER_URL"))
 }

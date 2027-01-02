@@ -11,14 +11,20 @@ import gleam/string
 const name_characters = "abcdefghijklmnopqrstuvwxyz0123456789-"
 
 /// A host that sandboxes may reach, on one port. A name that begins with `*.`
-/// stands for every name with one label in that place. A private one may have a
-/// private address. Only `hosts` can build one.
+/// stands for every name with one label in that place, and `*` alone for every
+/// name on the two ports of the web. A private one may have a private address.
+/// Only `hosts` can build one.
 pub opaque type Host {
   Host(name: String, port: Int, private: Bool)
 }
 
 /// The port of a host that names none.
 const https = 443
+
+/// Every name, on the ports of `https` and `http`.
+const everywhere = "*"
+
+const http = 80
 
 /// Why a name is no host of the list.
 pub type InvalidHost {
@@ -37,8 +43,9 @@ pub type InvalidHost {
 }
 
 /// Reads the list of the operator, with commas between the hosts: `name`,
-/// `name:port`, `*.name` for one label in front of a name, and `private:` before
-/// a whole name that may have a private address. No address.
+/// `name:port`, `*.name` for one label in front of a name, `*` for every name on
+/// ports 443 and 80, and `private:` before a whole name that may have a private
+/// address. No address.
 pub fn hosts(text: String) -> Result(List(Host), InvalidHost) {
   use all <- result.map(
     string.split(text, ",")
@@ -68,6 +75,7 @@ pub fn names(text: String) -> Result(List(String), InvalidHost) {
 }
 
 fn host(text: String) -> Result(Host, InvalidHost) {
+  use <- bool.guard(text == everywhere, Ok(Host(everywhere, https, False)))
   let #(private, written) = case text {
     "private:" <> written -> #(True, written)
     _ -> #(False, text)
@@ -100,7 +108,13 @@ fn host(text: String) -> Result(Host, InvalidHost) {
     && !string.starts_with(label, "-")
     && !string.ends_with(label, "-")
   }
-  let is_address = list.last(labels) |> result.try(int.parse) |> result.is_ok
+  // An address may also be written as `0x7f.1`. No domain ends like that.
+  let is_address = case list.last(labels) {
+    Ok("0x" <> digits) ->
+      digits == "" || result.is_ok(int.base_parse(digits, 16))
+    Ok(label) -> result.is_ok(int.parse(label))
+    Error(Nil) -> False
+  }
   let short = case wildcard {
     True -> WideWildcard(text)
     False -> NoDomain(text)
@@ -136,7 +150,10 @@ pub fn is_private(host: Host) -> Bool {
 
 /// Whether everything that `target` stands for is within `rule`.
 fn covers(rule: Host, target: Host) -> Bool {
-  rule.port == target.port
+  let web = target.port == https || target.port == http
+  rule.name == everywhere
+  && web
+  || rule.port == target.port
   && {
     rule.name == target.name
     || case rule.name, string.split_once(target.name, ".") {
@@ -146,8 +163,8 @@ fn covers(rule: Host, target: Host) -> Bool {
   }
 }
 
-/// What two lists of rules both allow. A wildcard stands for one label, so two
-/// rules either share nothing or one is within the other.
+/// What two lists of rules both allow. A wildcard stands for one label or for
+/// every name, so two rules either share nothing or one is within the other.
 fn shared(one: List(Host), other: List(Host)) -> List(Host) {
   let within = fn(these, those) {
     list.filter(these, fn(host) { list.any(those, covers(_, host)) })
@@ -209,7 +226,7 @@ pub fn may_reach(
 ) -> Bool {
   case host(target) {
     Ok(target) ->
-      !string.starts_with(target.name, "*.")
+      !string.starts_with(target.name, everywhere)
       && list.any(narrow(ceiling, allowed), covers(_, target))
     Error(_) -> False
   }

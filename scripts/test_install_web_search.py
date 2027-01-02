@@ -89,8 +89,6 @@ class Machine:
             shutil.copyfile(ROOT / "deploy/install" / name, self.bundle / name)
         shutil.copyfile(self.compose / "secrets.sh", self.bundle / "secrets.sh")
         shutil.copytree(self.compose / "web", self.bundle / "web")
-        (self.bundle / "openshell").mkdir()
-        shutil.copyfile(ROOT / "deploy/compose/openshell/gateway.toml", self.bundle / "openshell/gateway.toml")
         (self.bundle / "version").write_text("1\n")
         self.env = {"HOME": str(self.work), "PATH": f"{self.bin}:{os.environ['PATH']}",
                     "TMPDIR": str(self.work), "KUMONREN_PORT": "54989",
@@ -195,8 +193,7 @@ class InstallWebSearchTest(unittest.TestCase):
         settings = dict(line.split("=", 1) for line in machine.settings(entry).read_text().splitlines())
         self.assertEqual(settings.get("KUMONREN_DAY_BUDGET_MICRO"), "1000000000")
         self.assertEqual(settings.get("KUMONREN_BUDGET_MICRO"), "1000000000000")
-        self.assertIn("github.com", settings.get("SANDBOX_HOSTS", "").split(","))
-        self.assertIn("pypi.org", settings.get("SANDBOX_HOSTS", "").split(","))
+        self.assertEqual("*", settings.get("SANDBOX_HOSTS"))
 
     @both_installers
     def test_fresh_default_discloses_data_before_publish_and_configures_only_once(self, entry, machine):
@@ -722,7 +719,7 @@ start_database "$2"'''
             machine = Machine(work)
             self.assert_install(machine.install("release"))
             self.assert_install(machine.run(["bash", machine.bundle / "kumonren", "uninstall"]))
-            self.assertTrue(any(line.endswith("--profile web down") for line in machine.docker_calls()),
+            self.assertTrue(any("--profile web down" in line for line in machine.docker_calls()),
                             machine.docker_calls())
 
     def test_new_installer_can_restart_an_unmarked_old_release_without_the_helper(self):

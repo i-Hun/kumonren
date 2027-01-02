@@ -26,13 +26,21 @@ while IFS= read -r name; do
 done < <(compgen -e)
 
 docker_cli() { env -i "${kept[@]}" docker "$@"; }
+# For what secrets.sh defines.
+docker() { docker_cli "$@"; }
 compose() {
   docker_cli compose --project-name "$project" --project-directory "$here" \
     --env-file "$output/compose.env" -f "$here/compose.yaml" -f "$here/team.yaml" "$@"
 }
 
+# A file written by an older release lacks the secrets that came later.
+# shellcheck source=secrets.sh
+. "$here/secrets.sh"
+env_file=$output/compose.env add KUMONREN_GATE_TOKEN "$(secret)"
+env_file=$output/compose.env note_own_addresses
+
 services=(hub engine launcher mcp-gateway)
-images=("${services[@]}" sandbox sandbox-runtime sandbox-supervisor)
+images=("${services[@]}" sandbox)
 refs=$(compose --profile team-images config --images "${images[@]}" | sort -u)
 if [ "$mode" = images ]; then
   printf '%s\n' "$refs"
@@ -41,9 +49,9 @@ fi
 if [ "$mode" = pull ]; then
   compose --profile team-images pull --policy missing --include-deps "${images[@]}"
 fi
-# OpenShell can pull its trusted runtimes itself when a local copy is missing.
-# Check these too before running any service, not just the Compose dependencies.
+# Check the sandbox too before running any service, not just what these run.
 mapfile -t required <<< "$refs"
 docker_cli image inspect --format '{{.Id}}' "${required[@]}" >/dev/null ||
   fail 'preload the listed images (team-up.sh --images), or explicitly allow pulls with --pull'
 compose up --pull never --no-build --detach --wait "${services[@]}"
+remove_earlier_services "$project"

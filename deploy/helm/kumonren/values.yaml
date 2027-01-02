@@ -182,10 +182,8 @@ images:
   # Someone else's proxy, MIT: github.com/stripe/smokescreen.
   egress: ghcr.io/stripe/smokescreen:v1.0.1@sha256:e62052a184ce5ef97c32b00a32583fc5376d4ca5d9ec941cf9a4566eef0556e8
   # With mcp.enabled. Someone else's gateway to MCP servers, Apache-2.0:
-  # github.com/agentgateway/agentgateway. The second makes its certificates, it is
-  # the image of OpenShell, Apache-2.0: github.com/ai-openshell/openshell.
+  # github.com/agentgateway/agentgateway.
   mcpGateway: ghcr.io/agentgateway/agentgateway:v1.8.1@sha256:d6298255637ec9712b02287d7eb097dc419dd2093b0946567714b51838b9b695
-  mcpCertificates: quay.io/ai-openshell/gateway:0.1.11@sha256:bd9d96fe8c9dd178028e74a99f9212fc00098123bae238a25d340ad9426b646e
   # With webSearch.enabled. Someone else's services: an MCP server, MIT:
   # github.com/ihor-sokoliuk/mcp-searxng, and the search engine behind it,
   # AGPL-3.0 and unchanged: github.com/searxng/searxng.
@@ -445,6 +443,9 @@ egress:
   # hosts then get a proxy of their own, the pod <release>-egress-private. Each
   # of them may reach all of the ranges, so keep them small.
   privateRanges: []
+  # Public addresses that no sandbox may reach, such as ["203.0.113.5/32"]: those
+  # of your nodes and load balancers, which the rule * would open.
+  refusedRanges: []
   # Any of them serves any sandbox. A change of what their list holds stops all of
   # that proxy first, so that none keeps an old list.
   replicas: 1
@@ -516,7 +517,9 @@ launcher:
   drainSeconds: 630
   # The most that any sandbox may reach, such as [pypi.org,
   # "*.pythonhosted.org", "git.example.com:8443", "private:wiki.example.com"].
-  # Port 443 unless one is named; `*.` is one label; `private:` also needs its
+  # Port 443 unless one is named; `*.` is one label; "*" alone is every public
+  # host on ports 443 and 80, where a page can talk an agent into sending data
+  # anywhere; `private:` also needs its
   # address in egress.privateRanges. Administrators narrow the list for teams
   # on the pages of teams. What was refused is in the log of the launcher, or of
   # egress for a private address, and in the action log.

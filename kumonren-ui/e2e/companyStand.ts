@@ -86,6 +86,7 @@ export async function stand(use: (pin: string) => Promise<void>) {
     POSTGRES_PASSWORD: secret(),
     KUMONREN_GARAGE_KEY: secret(),
     LAUNCHER_TOKEN: secret(),
+    KUMONREN_GATE_TOKEN: secret(),
     KUMONREN_OIDC_CLIENT_ID: 'kumonren',
     KUMONREN_OIDC_CLIENT_SECRET: secret(),
     KUMONREN_OIDC_ISSUER: issuer,

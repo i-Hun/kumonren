@@ -14,7 +14,7 @@
 #   leave        cleans up after the caller at the end
 : "${LAUNCHER_URL:?}" "${LAUNCHER_TOKEN:?}" "${FORBIDDEN:?}" "${WRITABLE:?}" "${INSIDE:?}" "${INSIDE_DENIED:?}"
 # The first name is as long as that of the personal sandbox of somebody who
-# signed in with a company: 32 characters. OpenShell takes only 19.
+# signed in with a company: 32 characters.
 one="smoke-$(date +%s)-of-a-company-id" two="smoke-$(date +%s)-b"
 api() { # METHOD PATH [BODY]: prints the body and the status
   curl -sS -m 120 -w ' %{http_code}' -X "$1" "$LAUNCHER_URL/v1/sandboxes/$2" \
@@ -209,6 +209,12 @@ closed "still no way"
 refused "a private address behind a name on the list" "curl -ksS -m 15 https://$INSIDE/"
 told "its refusal is in the log" "$INSIDE_DENIED"
 refused "a host on the list without HTTPS" "curl -sSf -m 15 http://$outside/"
+allow "*"
+expect "start with every public host" ' 204' "$(start "$one")"
+expect "a host that nobody named" 200 "$(out "curl -sS -m 20 -o /dev/null -w '%{http_code}' https://$outside/")"
+expect "the same without HTTPS gets an answer" yes \
+  "$(out "curl -sS -m 20 -o /dev/null -w '%{http_code}' http://$outside/ | grep -q '^[23]' && echo yes")"
+refused "a private address behind a public name" "curl -ksS -m 15 https://$INSIDE/"
 expect "a server of its own" yes "$(out 'cd /tmp && python3 -m http.server 8000 >/dev/null 2>&1 &
   sleep 1; curl -sSf -m 4 -o /dev/null http://localhost:8000/ && echo yes; kill $!')"
 allow ""

@@ -1,6 +1,6 @@
 #!/bin/bash
 # The drill of deploy/restore-drill.sh in Compose. It DESTROYS this installation
-# and every sandbox of OpenShell on this computer, and restores the first one.
+# with its sandboxes, and restores it.
 set -euo pipefail
 cd "$(dirname "$0")"
 export KUMONREN_PLATFORM=compose
@@ -25,22 +25,11 @@ pg_text() { docker compose exec -T postgres pg_restore --file - <"$1"; }
 stop_engine() { docker compose stop engine; }
 start_engine() { docker compose up --detach --no-deps --wait engine; }
 destroy() {
-  local containers volumes
+  local own=label=kumonren.dev/installation=kumonren
+  docker ps --all --quiet --filter "$own" | xargs -r docker rm --force --volumes >/dev/null
   docker compose down --volumes --remove-orphans
-  containers="$(docker ps --all --quiet --filter label=openshell.ai/sandbox-name)"
-  if [ -n "$containers" ]; then
-    # shellcheck disable=SC2086 # ids
-    volumes="$(docker inspect --format \
-      '{{range .Mounts}}{{if eq .Type "volume"}}{{println .Name}}{{end}}{{end}}' $containers | sort -u)"
-    # shellcheck disable=SC2086
-    docker rm --force $containers >/dev/null
-    # shellcheck disable=SC2086
-    [ -z "$volumes" ] || docker volume rm --force $volumes >/dev/null
-  fi
-  # Only root may delete it.
-  docker run --rm --volume /var/lib:/host --entrypoint rm postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5 \
-    -rf /host/kumonren-openshell
-  [ ! -e /var/lib/kumonren-openshell ] || { echo "the gateway left its directory" >&2; exit 1; }
+  docker network ls --quiet --filter "$own" | xargs -r docker network rm >/dev/null
+  docker volume ls --quiet --filter "$own" | xargs -r docker volume rm >/dev/null
   rm .env
 }
 prepare() {

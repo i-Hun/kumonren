@@ -69,14 +69,13 @@ point_current() { # VERSION
 
 # Every image that the release needs, the ones that only start later too.
 images() { # VERSION
-  local release=$home/releases/$1 registry listed
+  local registry listed
   registry=$(setting KUMONREN_REGISTRY)
   listed=$(compose "$1" config --images) || return 1
   {
     # The stand-in of a model provider is never started.
     grep -v '^wiremock/' <<<"$listed"
     printf '%s\n' "$registry/kumonren-sandbox:$1" "$registry/kumonren-cli:$1"
-    sed -n 's/^[a-z_]*_image *= *"\(.*\)"$/\1/p' "$release/openshell/gateway.toml"
   } | sort -u
 }
 
@@ -115,19 +114,34 @@ start_services() { # VERSION [UP OPTIONS]
   local version=$1 plan=()
   shift
   ! plan_is_on || plan=("${plan_services[@]}")
+  # An older release does not know it.
+  (
+    cd "$home" || exit 1
+    # shellcheck source=../compose/secrets.sh
+    . "$home/releases/$version/secrets.sh" || exit 1
+    ! command -v note_own_addresses >/dev/null || note_own_addresses
+  ) || return 1
   compose "$version" up --detach --wait --no-build "$@" hub engine launcher mcp-gateway "${plan[@]}" </dev/null &&
     healthy "$version"
 }
 
-# This single-host deployment has one OpenShell gateway and namespace.
+# What release 0.2.0 made through OpenShell. Its volumes hold files of sandboxes as
+# long as nobody removes these, and its containers say whose, until the first start.
+earlier=label=openshell.ai/sandbox-namespace=kumonren
+
 # `ps` options: --all for the stopped ones too.
 sandboxes() {
-  docker ps --quiet "$@" --filter label=openshell.ai/sandbox-namespace=kumonren
+  docker ps --quiet "$@" --filter "label=kumonren.dev/installation=$project" &&
+    docker ps --quiet "$@" --filter "$earlier"
 }
+sandbox_networks() { docker network ls --quiet --filter "label=kumonren.dev/installation=$project"; }
 
 project_containers() { docker ps --quiet "$@" --filter "label=com.docker.compose.project=$project"; }
 project_volumes() { docker volume ls --quiet --filter "label=com.docker.compose.project=$project"; }
-sandbox_volumes() { docker volume ls --quiet --filter label=openshell.ai/sandbox-namespace=kumonren; }
+sandbox_volumes() {
+  docker volume ls --quiet --filter "label=kumonren.dev/installation=$project" &&
+    docker volume ls --quiet --filter "$earlier"
+}
 
 # Puts into `run` the command that starts the client, up to its image.
 client_command() { # DOCKER-ARGUMENT...

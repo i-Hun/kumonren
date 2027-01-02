@@ -38,6 +38,19 @@ class NoticesTest(unittest.TestCase):
                 self.assertEqual(done.returncode, 1, done.stderr)
                 self.assertIn(f"lacks {name}", done.stderr)
 
+    def test_bundle_has_what_compose_mounts(self):
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        subprocess.run(["sh", ROOT / "deploy/install/bundle.sh", "0.0.0", work],
+                       check=True, capture_output=True, timeout=60)
+        with tarfile.open(work / "kumonren-compose.tar.gz") as bundle:
+            names = {Path(name).as_posix() for name in bundle.getnames()}
+        mounted = set(re.findall(r"- \./([\w./-]+):/", "".join(
+            (ROOT / "deploy/compose" / name).read_text() for name in ("compose.yaml", "team.yaml"))))
+        self.assertIn("egress", mounted)
+        self.assertEqual(mounted - names, set())
+        # The command `update` of release 0.2.0 stops when the new release lacks it.
+        self.assertIn("openshell/gateway.toml", names)
+
     def test_chart_and_images_include_them(self):
         # Helm skips a missing file silently; the release checks the packaged chart too.
         for name in ("LICENSE", "NOTICE"):
@@ -52,7 +65,6 @@ class PinnedImagesTest(unittest.TestCase):
         # Our own images are named by the version of the release.
         named = re.compile(r"^(?:\s+image:|x-image-\S+:|\w+_image =)\s*(.+)$", re.M)
         files = [*(ROOT / "deploy/compose").glob("*.yaml"),
-                 *(ROOT / "deploy/compose/openshell").glob("*.toml"),
                  ROOT / "deploy/install/release.yaml", ROOT / "deploy/install/plan.yaml"]
         digests = {}
         for file in files:
@@ -64,7 +76,7 @@ class PinnedImagesTest(unittest.TestCase):
                     self.assertRegex(ref, r"@sha256:[0-9a-f]{64}$")
                     name, digest = ref.rsplit("@", 1)
                     digests.setdefault(name.rsplit("}", 1)[-1], set()).add(digest)
-        self.assertIn("quay.io/ai-openshell/supervisor:0.1.11", digests)
+        self.assertIn("ghcr.io/stripe/smokescreen:v1.0.1", digests)
         self.assertEqual({name: found for name, found in digests.items() if len(found) > 1}, {})
 
 

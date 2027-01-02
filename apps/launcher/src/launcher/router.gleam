@@ -7,10 +7,11 @@ import gleam/dynamic/decode
 import gleam/http.{Delete, Get, Post, Put}
 import gleam/http/request
 import gleam/json.{type Json}
-import gleam/option
+import gleam/option.{type Option}
 import gleam/result
 import identity
 import launcher/action.{type Action}
+import launcher/gate_rules.{type Door}
 import launcher/keyed_get.{type Outcome, type Review, type Scope}
 import launcher/operation.{
   type Access, type Allowance, type Operation, type Post,
@@ -37,22 +38,39 @@ pub type Context {
     counted: fn(fn() -> Nil) -> Nil,
     token: String,
     hub_url: String,
+    /// For a gate that runs apart.
+    gate: Option(Door),
   )
 }
 
 const body_limit = 1_000_000
 
 /// Every route but `readyz` needs a token. Only the hub may delete a sandbox
-/// or look at a background process outside a turn.
+/// or look at a background process outside a turn. The gate has its own routes.
 pub fn handle(request: Request, context: Context) -> Response {
   handle_with(request, context, ffi.http_post)
 }
 
 pub fn handle_with(request: Request, context: Context, send: Post) -> Response {
-  use <- wisp.log_request(request)
   use <- wisp.rescue_crashes
   let request = wisp.set_max_body_size(request, body_limit)
   case wisp.path_segments(request) {
+    // Several for each connection of a sandbox, so they are not in the log.
+    ["v1", "gate", ..route] -> gate_rules.answer(request, route, context.gate)
+    segments -> {
+      use <- wisp.log_request(request)
+      routed(request, segments, context, send)
+    }
+  }
+}
+
+fn routed(
+  request: Request,
+  segments: List(String),
+  context: Context,
+  send: Post,
+) -> Response {
+  case segments {
     ["readyz"] -> ready(context)
     ["v1", "sandboxes", name, ..rest] -> {
       use access <- require_access(request, context, name, send)
@@ -186,7 +204,7 @@ fn execute(
   context: Context,
   access: Access,
   action: Action,
-  driver: fn(Allowance, option.Option(Operation)) -> Result(a, Refusal),
+  driver: fn(Allowance, Option(Operation)) -> Result(a, Refusal),
   success: fn(a) -> Response,
 ) -> Response {
   case operation.run(access, action, context.counted, context.state, driver) {
@@ -257,7 +275,7 @@ fn with_call_id(request: Request, next: fn(String) -> Response) -> Response {
 /// The hosts that a start names in its body. Without a body it names none.
 fn with_hosts(
   request: Request,
-  next: fn(option.Option(List(String))) -> Response,
+  next: fn(Option(List(String))) -> Response,
 ) -> Response {
   use body <- wisp.require_bit_array_body(request)
   let decoder = decode.at(["hosts"], decode.list(decode.string))

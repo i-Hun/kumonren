@@ -48,11 +48,12 @@ add KUMONREN_WEBHOOK_HOSTS provider:8080
 # `reversible`: they ask before what cannot be taken back. `read`: before each
 # change too. The marks of the tools say which is which.
 add KUMONREN_AUTONOMY full
-# The hosts that sandboxes reach, over HTTPS and only at public addresses. A new
-# .env starts with those of code and packages; any other stays closed until you
-# list hosts. An empty list closes the network, and data can leave through a
-# listed host. What was refused is in: docker compose logs launcher
-[ -z "$new" ] || add SANDBOX_HOSTS "$code_hosts"
+# The hosts that sandboxes reach. A new .env starts with *, every public host; any
+# other stays closed until you list hosts. A page that an agent reads can talk it
+# into sending data to any host that is open: name hosts in place of * to restrict
+# it, or nothing to close the network. What was refused is in:
+# docker compose logs launcher
+[ -z "$new" ] || add SANDBOX_HOSTS "*"
 add SANDBOX_HOSTS ""
 # The stand-in knows only the demo that compares two reports. With a model of
 # your own this is the personal agent.
@@ -66,10 +67,12 @@ elif grep -q '^KUMONREN_REPORT_[AB]=$' .env; then
   (umask 077 && grep -v '^KUMONREN_REPORT_[AB]=$' .env >.env.tmp)
   mv .env.tmp .env
 fi
+note_own_addresses
 # Free while images build. The setup of web search takes it again and reads anew.
 exec 8<&-
 docker build -f ../sandbox.Dockerfile -t kumonren-sandbox ../..
 docker compose up --build --detach --wait hub engine provider launcher mcp-gateway
+remove_earlier_services "${COMPOSE_PROJECT_NAME:-kumonren}"
 published=$(docker compose port hub 4000)
 echo "Kumonren hub: http://localhost:${published##*:} (token: KUMONREN_TOKEN in $(pwd)/.env)"
 configure_web_search web/server.json docker compose || :
