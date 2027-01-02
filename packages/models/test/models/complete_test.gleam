@@ -301,7 +301,7 @@ pub fn a_saved_answer_is_replayed_without_reserve_or_send_test() -> Nil {
 
 pub fn a_saved_answer_with_another_digest_is_a_reused_key_test() -> Nil {
   let inbox: Subject(String) = process.new_subject()
-  let meter = fake_meter(inbox, Ok(Nil), Ok(Nil), Ok(Nil))
+  let meter = fake_meter(inbox, Error(ports.RequestIdReused), Ok(Nil), Ok(Nil))
   let answers =
     fake_answers(
       inbox,
@@ -324,7 +324,7 @@ pub fn a_saved_answer_with_another_digest_is_a_reused_key_test() -> Nil {
   let provider = fake_provider(inbox, Ok(answer()))
   assert handle(meter, answers, provider, allowed_route(), command("model-a"))
     == Error(handler.RequestIdReused)
-  assert calls(inbox) == ["find"]
+  assert calls(inbox) == ["find", "reserve"]
 }
 
 pub fn a_failed_find_is_retryable_and_sends_nothing_test() -> Nil {

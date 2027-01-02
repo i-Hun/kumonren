@@ -3,10 +3,12 @@
 //// database.
 
 import gleam/bit_array
+import gleam/bool
 import gleam/erlang/process.{type Subject}
 import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
+import model_admission
 import models
 import models/complete/billing
 import models/complete/handler
@@ -14,6 +16,7 @@ import models/complete/retry
 import models/complete/series
 import models/domain
 import models/ports
+import storage
 
 const input = "{\"messages\":[]}"
 
@@ -422,4 +425,56 @@ pub fn refusals_only_replays_the_answer_of_a_later_id_test() -> Nil {
       call == "settle r/3" || call == "send r" || call == "reserve r"
     })
     == ["settle r/3"]
+}
+
+/// An earlier owner of the turn reserved these ids with another input.
+fn superseding(meter: ports.Meter, ids: List(String)) -> ports.Meter {
+  ports.Meter(..meter, reserve: fn(request: ports.Reserve) {
+    use <- bool.guard(
+      list.contains(ids, request.request_id),
+      Error(ports.RequestIdReused),
+    )
+    meter.reserve(request)
+  })
+  |> model_admission.passing_superseded(fn(request) {
+    Ok(!list.contains(ids, request.request_id))
+  })
+}
+
+pub fn a_new_owner_of_the_turn_sends_its_input_under_the_next_id_test() -> Nil {
+  let inbox = process.new_subject()
+  let meter = meter(inbox, []) |> superseding(["r", "r/2"])
+  assert complete(inbox, meter, answers(inbox, []), 0)
+    == Ok(completion(["superseded", "superseded"]))
+  assert calls(inbox)
+    == [
+      "find r", "find r/2", "find r/3", "reserve r/3", "mark_sent r/3",
+      "send r/3", "save r/3", "settle r/3",
+    ]
+}
+
+pub fn a_new_owner_of_the_turn_uses_the_answer_of_the_earlier_one_test() -> Nil {
+  let inbox = process.new_subject()
+  let meter = meter(inbox, []) |> superseding(["r"])
+  let found = answers(inbox, [#("r", saved("another"))])
+  assert complete(inbox, meter, found, 0) == Ok(completion([]))
+  assert calls(inbox) == ["find r", "settle r"]
+  let other = ports.SavedAnswer(..saved("another"), route: "model-b")
+  assert complete(inbox, meter, answers(inbox, [#("r", other)]), 0)
+    == Error(handler.MeterRefused("answered by model-b"))
+}
+
+pub fn an_owner_that_cannot_be_read_sends_nothing_test() -> Nil {
+  let inbox = process.new_subject()
+  let reused =
+    ports.Meter(..meter(inbox, []), reserve: fn(_) {
+      Error(ports.RequestIdReused)
+    })
+  use #(ours, refusal) <- list.each([
+    #(Ok(True), handler.RequestIdReused),
+    #(Error(storage.Unavailable), handler.MeterUnavailable),
+  ])
+  let meter = model_admission.passing_superseded(reused, fn(_) { ours })
+  assert complete(inbox, meter, answers(inbox, []), 0) == Error(refusal)
+  assert calls(inbox) == ["find r"]
 }

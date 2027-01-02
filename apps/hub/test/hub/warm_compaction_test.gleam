@@ -620,6 +620,72 @@ pub fn a_new_claim_recovers_a_paid_handoff_before_the_checkpoint_test() -> Nil {
     == Ok([#(first.id, usage.TurnCost(cost + 120, 0))])
 }
 
+/// A claim taken over by an engine whose texts a release has changed.
+fn replaced(context: Context, turn: Turn) -> Turn {
+  let assert Ok(Nil) = sessions.release_claim(context.database, turn.id, 1)
+  let key = support.fresh("claim")
+  let assert #(200, body) = support.claim(context, key)
+  assert support.text_of(body, "turn_id") == turn.id
+  support.Turn(turn.id, support.text_of(body, "token"), key)
+}
+
+pub fn a_changed_engine_buys_its_own_summary_after_a_lost_handoff_test() -> Nil {
+  use database <- support.with_database
+  let sent = process.new_subject()
+  let answering =
+    synthetic(output(quotes), output(expected), sent, fn() { Nil })
+  let context = caching(support.hub(database, Some(answering)))
+  support.drain(context)
+  let #(first, _) = fixture(context, support.fresh("s"))
+  let lost =
+    models.provider(fn(_) { Error(models.Interrupted(models.Lost("closed"))) })
+  let request = order(context, first, tools())
+  assert submit(Context(..context, provider: Some(lost)), first, request).0
+    == 502
+  let changed = string.replace(tools(), "Read a report", "Read b report")
+  // Only for another engine: this one may still get the answer it paid for.
+  assert submit(context, first, order(context, first, changed)).0 == 409
+  let next = replaced(context, first)
+  let request = order(context, next, changed)
+  let assert #(200, body) = submit(context, next, request)
+  assert result_of(body) == expected
+  assert submit(context, next, request) == #(200, body)
+  assert process.receive(sent, 0) == Ok("selected")
+  assert process.receive(sent, 0) == Error(Nil)
+}
+
+/// Longer texts of the tools can leave too little room for the request that the
+/// earlier engine has reserved, so a summary has to change it.
+pub fn a_changed_engine_may_summarize_before_a_lost_request_test() -> Nil {
+  use database <- support.with_database
+  let lost =
+    models.provider(fn(_) { Error(models.Interrupted(models.Lost("closed"))) })
+  let context = caching(support.hub(database, Some(lost)))
+  support.drain(context)
+  let first = support.claimed(context, support.fresh("s"))
+  record(context, first, opening())
+  let bytes = string.code_unit_size(tools())
+  let assert Ok(history.Ready(..)) = context_plan.plan(context, first.id, bytes)
+  let input = "{\"messages\":[],\"tools\":" <> tools() <> "}"
+  assert submit(context, first, #("model-3", input)).0 == 502
+  let longer =
+    string.replace(tools(), "Read a report", string.repeat("Read ", 2000))
+  let answering =
+    models.provider(fn(_) {
+      Ok(models.Answer(support.model, output(expected), 100, 10, 0, 0))
+    })
+  let context = Context(..context, provider: Some(answering))
+  // The request that this engine has reserved stays as it is.
+  assert submit(context, first, order(context, first, longer))
+    == #(409, "{\"error\":\"unsafe_cut\"}")
+  let next = replaced(context, first)
+  let assert #(200, body) = submit(context, next, order(context, next, longer))
+  assert result_of(body) == expected
+  let assert Ok(history.Ready(..)) =
+    context_plan.plan(context, next.id, string.code_unit_size(longer))
+  Nil
+}
+
 fn steering(context: Context, turn: Turn) -> List(#(Int, String)) {
   let assert #(200, body) =
     support.call(context, turn, turn.token, "steering", "poll", [])

@@ -1,0 +1,126 @@
+//// A release changes the texts of an engine, so the engine that takes over a
+//// turn cannot send the same last request again. The turn goes on all the same.
+
+import agent_loop
+import gleam/erlang/process
+import gleam/json
+import gleam/list
+import gleam/option.{None, Some}
+import hub/context.{type Context, Context}
+import hub/support.{type Turn, Turn}
+import models
+import pog
+import usage
+
+const reused = #(409, "{\"error\":\"idempotency_key_reused\"}")
+
+/// The same request with this description of a tool.
+fn ask(context: Context, turn: Turn, tool: String) -> #(Int, String) {
+  let input =
+    "{\"messages\":"
+    <> agent_loop.messages_json([agent_loop.user_message("Go")])
+    <> ",\"tools\":"
+    <> agent_loop.tools_json([
+      agent_loop.shared_tool("atlas.read", tool, json.object([])),
+    ])
+    <> "}"
+  support.call(
+    context,
+    turn,
+    turn.token,
+    "model-calls",
+    "model-1",
+    support.model_body_with(support.model, input),
+  )
+}
+
+/// An engine on its way out gives its claim back and another one takes it.
+fn replaced(context: Context, turn: Turn) -> Turn {
+  let assert #(200, _) =
+    support.call(context, turn, turn.token, "release", "release", [])
+  let key = support.fresh("claim")
+  let assert #(200, body) = support.claim(context, key)
+  assert support.text_of(body, "turn_id") == turn.id
+  Turn(..turn, token: support.text_of(body, "token"), claim_key: key)
+}
+
+fn lost(sends: process.Subject(String)) -> models.Provider {
+  models.provider(fn(request) {
+    process.send(sends, request.request_id)
+    Error(models.Interrupted(models.Lost("closed")))
+  })
+}
+
+fn with_turn(
+  provider: fn(process.Subject(String)) -> models.Provider,
+  run: fn(pog.Connection, Context, Turn, process.Subject(String)) -> Nil,
+) -> Nil {
+  use database <- support.with_database
+  let sends = process.new_subject()
+  let context = support.hub(database, Some(provider(sends)))
+  support.drain(context)
+  let turn = support.claimed(context, support.fresh("s"))
+  run(database, context, turn, sends)
+}
+
+fn answering(sends: process.Subject(String)) -> models.Provider {
+  support.provider(sends, support.model, fn() { Nil })
+}
+
+pub fn a_lost_request_of_an_earlier_engine_gives_way_to_a_new_one_test() -> Nil {
+  use database, context, first, sends <- with_turn(lost)
+  assert ask(context, first, "old") == #(502, "{\"error\":\"outcome_unknown\"}")
+  let base = first.id <> "/model-1"
+  assert process.receive(sends, 0) == Ok(base)
+  // The engine that sent it may only repeat it.
+  assert ask(context, first, "new") == reused
+  let next = replaced(context, first)
+  let context = Context(..context, provider: Some(answering(sends)))
+  let assert #(200, answered) = ask(context, next, "new")
+  assert process.receive(sends, 0) == Ok(base <> "/2")
+  // A repeat finds the answer, and another text is refused again.
+  assert ask(context, next, "new") == #(200, answered)
+  assert ask(context, next, "newest") == reused
+  assert process.receive(sends, 0) == Error(Nil)
+  // Both count: the lost one with the most that it may have cost.
+  let assert Ok([held, paid]) = usage.attempts(database, first.id, base)
+  assert held.cost_micro == None
+  assert paid.cost_micro == Some(120)
+  let assert Ok([#(_, usage.TurnCost(settled, maximum))]) =
+    context.turn_costs([first.id])
+  assert settled == 120
+  assert maximum > 0
+  assert usage.turn_used(database, first.id, "") == Ok(#(120 + maximum, 2))
+}
+
+pub fn each_new_engine_may_bring_its_own_text_test() -> Nil {
+  use _, context, first, sends <- with_turn(lost)
+  let last =
+    list.fold(["a", "b", "c"], first, fn(turn, text) {
+      assert ask(context, turn, text).0 == 502
+      replaced(context, turn)
+    })
+  let context = Context(..context, provider: Some(answering(sends)))
+  assert ask(context, last, "d").0 == 200
+  assert support.count(sends) == 4
+}
+
+pub fn the_limit_of_requests_counts_the_lost_one_too_test() -> Nil {
+  use _, context, first, sends <- with_turn(lost)
+  let context = Context(..context, turn_request_limit: 1)
+  assert ask(context, first, "old").0 == 502
+  assert ask(context, replaced(context, first), "new")
+    == #(409, "{\"error\":\"turn_request_limit_reached\"}")
+  assert support.count(sends) == 1
+}
+
+/// Paid for, and the journal does not have it: it answers the same step of the
+/// same journal.
+pub fn a_finished_answer_of_an_earlier_engine_is_used_test() -> Nil {
+  use _, context, first, sends <- with_turn(answering)
+  let assert #(200, answered) = ask(context, first, "old")
+  assert ask(context, first, "new") == reused
+  let next = replaced(context, first)
+  assert ask(context, next, "new") == #(200, answered)
+  assert support.count(sends) == 1
+}

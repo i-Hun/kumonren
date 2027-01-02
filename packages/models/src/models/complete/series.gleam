@@ -2,6 +2,7 @@
 //// Pure: it only asks the ports.
 
 import gleam/bit_array
+import gleam/bool
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -54,15 +55,14 @@ pub fn switch(command: Command, spare: Spare) -> Command {
   )
 }
 
-pub fn reserve(
-  meter: ports.Meter,
+pub fn reservation(
   command: Command,
   id: String,
   route: domain.Route,
   digest: String,
   maximum: Int,
-) -> Result(Nil, ports.MeterError) {
-  meter.reserve(ports.Reserve(
+) -> ports.Reserve {
+  ports.Reserve(
     request_id: id,
     turn_id: command.turn_id,
     account: command.account,
@@ -73,7 +73,27 @@ pub fn reserve(
     maximum_micro: maximum,
     turn_limit_micro: command.turn_limit_micro,
     turn_request_limit: command.turn_request_limit,
-  ))
+  )
+}
+
+/// A saved answer belongs to its input. One that an earlier owner of the turn
+/// paid for, and that no journal has yet, answers the same step for the next
+/// owner too, however that one words the request.
+pub fn check_answer(
+  meter: ports.Meter,
+  request: ports.Reserve,
+  saved: ports.SavedAnswer,
+) -> Result(Nil, ports.MeterError) {
+  let same_model = saved.route == "" || saved.route == request.route
+  let same_input = saved.input_digest == request.request_digest
+  use <- bool.guard(same_model && same_input, Ok(Nil))
+  let reserved = meter.reserve(request)
+  use <- bool.guard(reserved == Error(ports.Superseded), case same_model {
+    True -> Ok(Nil)
+    False -> Error(ports.MeterRefused("answered by " <> saved.route))
+  })
+  use _ <- result.try(reserved)
+  Error(ports.RequestIdReused)
 }
 
 pub fn spare_id(id: String) -> String {
@@ -146,6 +166,21 @@ pub type Permission {
   /// Its money returned, because it was not sent or the provider refused it.
   /// There is no answer under the id.
   Released
+  /// An earlier owner of the turn sent another input. Its money stays held.
+  Superseded
+}
+
+/// Reserves the request and asks whether it may be sent now.
+pub fn admit(
+  meter: ports.Meter,
+  request: ports.Reserve,
+  policy: retry.Policy,
+  in_time: Option(fn() -> Bool),
+) -> Result(Permission, ports.MeterError) {
+  let reserved = meter.reserve(request)
+  use <- bool.guard(reserved == Error(ports.Superseded), Ok(Superseded))
+  use _ <- result.try(reserved)
+  permit(meter, policy, request.request_id, in_time)
 }
 
 pub fn check_time(
@@ -162,7 +197,7 @@ pub fn check_time(
 }
 
 /// Only an unsettled send can be abandoned. A young send may still answer.
-pub fn permit(
+fn permit(
   meter: ports.Meter,
   policy: retry.Policy,
   request_id: String,
@@ -188,6 +223,7 @@ pub fn permit(
         | ports.TurnLimitReached
         | ports.TurnRequestsExhausted
         | ports.RequestIdReused
+        | ports.Superseded
         | ports.AlreadySettled
         | ports.MeterUnavailable
         | ports.MeterRefused(..) -> Error(error)
@@ -214,8 +250,8 @@ pub fn attempt_ids(request_id: String) -> List(String) {
 }
 
 /// The first attempt keeps the request id of the caller, every next one adds
-/// its number. A repeat starts at attempt 1 and passes on only over abandoned
-/// and released ids.
+/// its number. A repeat starts at attempt 1 and passes on only over abandoned,
+/// released and superseded ids.
 pub fn attempt_id(request_id: String, number: Int) -> String {
   case number {
     1 -> request_id

@@ -1,6 +1,7 @@
 //// The meter of a turn: what a model request checks in the transaction that
 //// reserves its money, and whom it counts for.
 
+import audit
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/claimed_meter
@@ -86,6 +87,14 @@ fn guarded(
     },
     payer_headroom_micro,
   )
+  |> model_admission.passing_superseded(fn(request) {
+    audit.reserved_by_claim(
+      database,
+      grant.turn_id,
+      request.turn_id,
+      request.request_id,
+    )
+  })
 }
 
 fn lock_for_model(

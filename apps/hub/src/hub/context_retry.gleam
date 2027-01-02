@@ -2,6 +2,7 @@
 //// them and the paid summaries between them, even across a change of engine.
 
 import agent_loop
+import audit
 import gleam/bool
 import gleam/int
 import gleam/list
@@ -87,7 +88,19 @@ pub fn current(
     answers.find(last.request_id) |> result.replace_error(storage.Unavailable),
   )
   case option.then(saved, models.overflow_bytes) {
-    None -> Ok(State(round, Reserved))
+    None -> {
+      // An earlier owner of the turn binds the input of nobody else.
+      use ours <- result.map(audit.reserved_by_claim(
+        db,
+        turn,
+        billed,
+        last.request_id,
+      ))
+      State(round, case ours {
+        True -> Reserved
+        False -> Fresh
+      })
+    }
     Some(_) if round >= agent_loop.context_retry_limit ->
       Ok(State(round, Exhausted))
     Some(bytes) -> {

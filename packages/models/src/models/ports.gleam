@@ -154,6 +154,8 @@ pub type MeterError {
   TurnLimitReached
   TurnRequestsExhausted
   RequestIdReused
+  /// An earlier owner of the turn reserved another input under this id.
+  Superseded
   /// The request was sent but has not been settled.
   AlreadyRequested
   /// The request was paid for, even if its answer could not be saved.

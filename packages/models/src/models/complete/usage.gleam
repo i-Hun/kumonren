@@ -175,6 +175,7 @@ pub fn guarded_with_cap_and_headroom(
         | Error(ports.TurnLimitReached)
         | Error(ports.TurnRequestsExhausted)
         | Error(ports.RequestIdReused)
+        | Error(ports.Superseded)
         | Error(ports.AlreadyRequested)
         | Error(ports.AlreadyReleased)
         | Error(ports.AlreadySettled)
@@ -270,6 +271,7 @@ fn cap_code(error: ports.MeterError) -> Option(String) {
     ports.TurnRequestsExhausted -> Some("turn_request_limit_reached")
     ports.AdmissionDenied(..)
     | ports.RequestIdReused
+    | ports.Superseded
     | ports.AlreadyRequested
     | ports.AlreadySettled
     | ports.AlreadyReleased

@@ -160,7 +160,9 @@ pub fn exhausted_refusals_buy_one_spare_and_replay_only_its_charge_test() -> Nil
   assert replayed.output == "done"
   assert drain(fixture.sends) == []
   assert drain(fixture.charges) == [#(id, usage)]
-  let replay = Run(..fixture, answers:)
+  let meter =
+    ports.Meter(..fixture.meter, reserve: fn(_) { Error(ports.RequestIdReused) })
+  let replay = Run(..fixture, answers:, meter:)
   assert call(replay, Some(spare(replay)), "{\"messages\":[]}")
     == Error(models.RequestIdReused)
   assert drain(fixture.sends) == []

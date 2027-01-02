@@ -220,3 +220,55 @@ order by turn_id, late, sequence;
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
+
+/// A row you get from running the `reserved_by_claim` query
+/// defined in `./src/audit/read_turn/sql/reserved_by_claim.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type ReservedByClaimRow {
+  ReservedByClaimRow(reserved: Bool)
+}
+
+/// Whether the present claim of the turn reserved this request. The reservation
+/// is in the journal of the turn that pays, which for delegated work is another
+/// one; only the clock of the database spans both.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn reserved_by_claim(
+  db: pog.Connection,
+  turn_id: String,
+  turn_id_1: String,
+  arg_3: String,
+) -> Result(pog.Returned(ReservedByClaimRow), pog.QueryError) {
+  let decoder = {
+    use reserved <- decode.field(0, decode.bool)
+    decode.success(ReservedByClaimRow(reserved:))
+  }
+
+  "-- Whether the present claim of the turn reserved this request. The reservation
+-- is in the journal of the turn that pays, which for delegated work is another
+-- one; only the clock of the database spans both.
+select exists (
+  select 1
+  from audit.event
+  where turn_id = $2
+    and kind = 'usage.reserved'
+    and facts ->> 'request_id' = $3::text
+    and created_at > coalesce((
+      select max(created_at)
+      from audit.event
+      where turn_id = $1 and kind = 'turn.claimed'
+    ), '-infinity')
+) as reserved;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.parameter(pog.text(turn_id_1))
+  |> pog.parameter(pog.text(arg_3))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}

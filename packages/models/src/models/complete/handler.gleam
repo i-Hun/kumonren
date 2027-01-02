@@ -2,7 +2,8 @@
 //// refusal may be followed by another send under the next request id. A failed
 //// one keeps its maximum counted, unless surely nothing was billed. Each answer is
 //// stored before it is settled, so a replay repeats the charge, never the call.
-//// An unsettled send too old to be in flight gives way to the next id.
+//// An unsettled send too old to be in flight gives way to the next id, and so
+//// does one of an earlier owner of the turn that had another input.
 
 import gleam/bool
 import gleam/dict.{type Dict}
@@ -191,10 +192,9 @@ fn replay(
   saved: ports.SavedAnswer,
   retries: List(String),
 ) -> Result(Completion, Refusal) {
-  use <- bool.guard(
-    when: saved.input_digest != job.digest
-      || { saved.route != "" && saved.route != domain.name(job.route) },
-    return: Error(RequestIdReused),
+  use _ <- result.try(
+    series.check_answer(job.meter, reservation(job, request_id), saved)
+    |> result.map_error(meter_refusal),
   )
   use <- bool.guard(series.overflow_bytes(saved) != None, Error(ContextRefused))
   let answer =
@@ -206,6 +206,11 @@ fn replay(
       cache: saved.cache,
     )
   Ok(finish(job, request_id, answer, None, retries))
+}
+
+fn reservation(job: Job, id: String) -> ports.Reserve {
+  let Job(command:, route:, digest:, maximum_micro:, ..) = job
+  series.reservation(command, id, route, digest, maximum_micro)
 }
 
 /// One send with its own request id, reservation, answer and settlement.
@@ -220,12 +225,9 @@ fn attempt(
 ) -> Result(Completion, Refusal) {
   let Job(meter:, answers:, timer:, route:, command:, digest:, ..) = job
   let request_id = series.attempt_id(command.request_id, number)
-  use _ <- result.try(
-    series.reserve(meter, command, request_id, route, digest, job.maximum_micro)
-    |> result.map_error(meter_refusal),
-  )
   use permission <- result.try(
-    series.permit(meter, job.policy, request_id, job.spare_window)
+    reservation(job, request_id)
+    |> series.admit(meter, _, job.policy, job.spare_window)
     |> result.map_error(meter_refusal),
   )
   use <- bool.guard(
@@ -248,16 +250,14 @@ fn attempt(
       None -> attempt(primary_only(job), number:, sends:, started_ms:, retries:)
     }
   }
-  use <- bool.lazy_guard(when: permission == series.Abandoned, return: fn() {
-    pass_on("no_answer", AlreadyRequested)
+  use <- bool.lazy_guard(when: permission != series.Send, return: fn() {
+    case permission {
+      series.Released -> pass_on("released", AlreadyReleased)
+      series.Superseded -> pass_on("superseded", AlreadyRequested)
+      series.Abandoned | series.Send -> pass_on("no_answer", AlreadyRequested)
+    }
   })
-  use <- bool.lazy_guard(when: permission == series.Released, return: fn() {
-    pass_on("released", AlreadyReleased)
-  })
-  let started_ms = case started_ms {
-    Some(at) -> at
-    None -> timer.now_ms()
-  }
+  let started_ms = option.lazy_unwrap(started_ms, timer.now_ms)
   // A commit can itself block. Once the mark committed we cannot safely
   // release it; keep the hold but never start a late provider request.
   use _ <- result.try(
@@ -391,7 +391,7 @@ pub fn meter_refusal(error: ports.MeterError) -> Refusal {
     ports.KeyLimitReached -> KeyLimitReached
     ports.TurnLimitReached -> TurnLimitReached
     ports.TurnRequestsExhausted -> TurnRequestsExhausted
-    ports.RequestIdReused -> RequestIdReused
+    ports.RequestIdReused | ports.Superseded -> RequestIdReused
     ports.AlreadyRequested | ports.AlreadySettled -> AlreadyRequested
     ports.AlreadyReleased -> AlreadyReleased
     ports.MeterUnavailable -> MeterUnavailable

@@ -1,7 +1,10 @@
 //// Adds a cap to a guarded model meter before the ordinary money is reserved.
 
+import gleam/bool
+import gleam/result
 import models/complete/usage
 import models/ports
+import storage
 
 pub type Decision =
   usage.Decision
@@ -18,3 +21,22 @@ pub const deny = usage.Deny
 pub const guarded_meter = usage.guarded_with_cap
 
 pub const guarded_meter_with_headroom = usage.guarded_with_cap_and_headroom
+
+/// An engine that takes over a turn may word the last request differently, as
+/// after an upgrade. `ours` says whether its present owner reserved that request.
+/// If not, the request goes on under its next id; within one claim the same id
+/// with another input stays refused.
+pub fn passing_superseded(
+  meter: ports.Meter,
+  ours: fn(Reservation) -> Result(Bool, storage.Failure),
+) -> ports.Meter {
+  ports.Meter(..meter, reserve: fn(request) {
+    use refusal <- result.try_recover(meter.reserve(request))
+    use <- bool.guard(refusal != ports.RequestIdReused, Error(refusal))
+    case ours(request) {
+      Ok(True) -> Error(refusal)
+      Ok(False) -> Error(ports.Superseded)
+      Error(_) -> Error(ports.MeterUnavailable)
+    }
+  })
+}

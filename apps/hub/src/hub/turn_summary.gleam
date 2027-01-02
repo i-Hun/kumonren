@@ -1,6 +1,7 @@
 //// A positive cut belongs only to this turn. The engine echoes a receipt;
 //// only the hub can write it, after rechecking the plan under the claim.
 
+import audit
 import gleam/bool
 import gleam/int
 import gleam/json
@@ -261,7 +262,20 @@ fn prepare(
             |> result.map_error(EventRefused)
         },
       )
-      use <- bool.guard(warm == None && sent, unsafe)
+      // Another owner of the turn, whose tools read differently, cannot extend
+      // the prompt of the handoff that was sent. It pays for the slice alone.
+      use bound <- result.try(case warm, sent {
+        None, True ->
+          audit.reserved_by_claim(
+            transaction,
+            id,
+            order.allowance.turn_id,
+            id <> "/" <> warm_key(through),
+          )
+          |> result.map_error(unavailable)
+        _, _ -> Ok(False)
+      })
+      use <- bool.guard(bound, unsafe)
       let words = case warm {
         None -> []
         Some(_) -> user_words(events, through)
