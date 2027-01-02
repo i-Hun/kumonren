@@ -44,6 +44,20 @@ pub fn latest_model(
   }
 }
 
+/// Whether `payer` reserved this request for the present claim of `turn_id`.
+pub fn reserved_by_claim(
+  database: pog.Connection,
+  turn_id: String,
+  payer: String,
+  request_id: String,
+) -> Result(Bool, storage.Failure) {
+  use found <- result.map(
+    sql.reserved_by_claim(database, turn_id, payer, request_id)
+    |> result.map_error(storage.failure),
+  )
+  list.any(found.rows, fn(row) { row.reserved })
+}
+
 /// Money of one turn recorded after its final event, in order. An unknown
 /// turn is an empty list.
 pub fn read_late(

@@ -17,7 +17,12 @@ pub fn fresh(
   person: String,
   pauses: Int,
 ) -> Result(Nil, Refusal) {
-  use #(sealed, grant) <- result.try(server_key.grant(keys, name, url, person))
+  use #(sealed, grant, _) <- result.try(server_key.grant(
+    keys,
+    name,
+    url,
+    person,
+  ))
   use age <- result.try(keys.age(sealed) |> result.map_error(Store))
   let again = fn() {
     case pauses > 0 {

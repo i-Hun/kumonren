@@ -3,11 +3,16 @@
 import gleam/list
 import gleam/result
 import mcp_hub/catalog.{type Entry, Entry}
+import mcp_hub/catalog_store/postgres
 import mcp_hub/catalog_store/sql
 import mcp_hub/catalog_store/texts
 import mcp_hub/ports
 import mcp_hub/store
 import pog
+
+pub const switch_all_off = postgres.switch_all_off
+
+pub const hold = postgres.hold
 
 /// A publication and its label are stored together or not at all.
 pub fn catalog(database: pog.Connection) -> ports.Catalog {

@@ -86,6 +86,8 @@ pub fn handle(
     input.parse(command.input) |> result.replace_error(InvalidInput),
   )
   let names = input.images(input.content(asked))
+  let images = list.length(names)
+  let text = command.input
   let job =
     Job(
       meter:,
@@ -98,50 +100,48 @@ pub fn handle(
       command:,
       input: input.with_prefix(asked, domain.prefix_messages(allowed_route)),
       images: dict.new(),
-      maximum_micro: domain.maximum_micro(
-        allowed_route,
-        command.input,
-        images: list.length(names),
-      ),
-      digest: turn_recovery.digest(
-        command.recovery,
-        allowed_route,
-        command.input,
-      ),
+      maximum_micro: domain.maximum_micro(allowed_route, text, images:),
+      digest: turn_recovery.digest(command.recovery, allowed_route, text),
       go_on:,
     )
   use found <- result.try(
-    series.saved_answer(job.policy, answers, command.request_id)
+    series.saved_answer(job.policy, answers, command, meter.replay)
     |> result.map_error(answers_refusal),
   )
   case found {
-    Some(#(id, saved)) -> replay(job, id, saved, [])
-    None ->
+    series.Saved(id, saved) -> replay(job, id, saved, [])
+    series.SpareUnavailable -> Error(AlreadyRequested)
+    series.Missing(number) ->
       case command.spare {
-        Some(spare) -> with_spare(job, spare, names)
-        None -> start(job, names)
+        Some(spare) -> with_spare(job, spare, names, number)
+        None -> start(job, names, number)
       }
   }
 }
 
-fn start(job: Job, names: List(String)) -> Result(Completion, Refusal) {
-  let Job(command:, route: allowed_route, ..) = job
-  use <- bool.guard(
-    when: names != [] && domain.image_tokens(allowed_route) == 0,
-    return: Error(ImagesNotAllowed),
-  )
+fn start(
+  job: Job,
+  names: List(String),
+  number: Int,
+) -> Result(Completion, Refusal) {
+  let unsupported = names != [] && domain.image_tokens(job.route) == 0
+  use <- bool.guard(unsupported, Error(ImagesNotAllowed))
   use images <- result.try(
-    series.load_images(names, command.image)
+    series.load_images(names, job.command.image)
     |> result.map_error(image_refusal),
   )
   let job = Job(..job, images:)
-  attempt(job, number: 1, sends: 1, started_ms: None, retries: [])
+  use <- bool.lazy_guard(number == 1, fn() { attempt(job, 1, 1, None, []) })
+  use <- bool.guard(!job.go_on(), Error(AlreadyRequested))
+  // Skipped attempts count as superseded, not as sends of this retry window.
+  resume(job, number, 1, None, list.repeat("superseded", number - 1))
 }
 
 fn with_spare(
   job: Job,
   spare: series.Spare,
   names: List(String),
+  number: Int,
 ) -> Result(Completion, Refusal) {
   let id = series.spare_id(job.command.request_id)
   use saved <- result.try(
@@ -151,7 +151,7 @@ fn with_spare(
     Some(answer) ->
       replay(switched(job, spare, list.length(names)), id, answer, [])
     None if spare.reserved -> Error(AlreadyRequested)
-    None -> start(job, names)
+    None -> start(job, names, number)
   }
 }
 
@@ -177,26 +177,39 @@ fn replay(
   saved: ports.SavedAnswer,
   retries: List(String),
 ) -> Result(Completion, Refusal) {
-  let recovered =
-    turn_recovery.matches(job.command.recovery, job.route, saved.input_digest)
-  use <- bool.guard(
-    when: { saved.input_digest != job.digest && !recovered }
-      || { saved.route != "" && saved.route != domain.name(job.route) },
-    return: Error(RequestIdReused),
+  use price <- result.try(
+    turn_recovery.price(
+      job.command.recovery,
+      job.meter,
+      reservation(job, request_id),
+      job.route,
+      saved,
+    )
+    |> result.map_error(meter_refusal),
   )
   use <- bool.guard(series.overflow_bytes(saved) != None, Error(ContextRefused))
-  use maximum_micro <- result.try(case recovered {
-    True ->
-      turn_recovery.maximum(
-        job.command.recovery,
-        request_id,
-        saved.input_digest,
-      )
-      |> result.map_error(meter_refusal)
-    False -> Ok(job.maximum_micro)
-  })
-  let job = Job(..job, maximum_micro:)
-  Ok(finish(job, request_id, series.answer_of(saved), None, retries))
+  Ok(finish(job, request_id, series.answer_of(saved), price, None, retries))
+}
+
+fn reservation(job: Job, id: String) -> ports.Reserve {
+  series.reservation(job.command, id, job.route, job.digest, job.maximum_micro)
+}
+
+fn resume(
+  job: Job,
+  number: Int,
+  sends: Int,
+  started_ms: Option(Int),
+  retries: List(String),
+) -> Result(Completion, Refusal) {
+  let id = series.attempt_id(job.command.request_id, number)
+  use found <- result.try(
+    job.answers.find(id) |> result.map_error(answers_refusal),
+  )
+  case found {
+    Some(saved) -> replay(job, id, saved, retries)
+    None -> attempt(primary_only(job), number:, sends:, started_ms:, retries:)
+  }
 }
 
 fn attempt(
@@ -212,10 +225,8 @@ fn attempt(
     series.prepare(
       meter,
       command,
-      request_id,
+      reservation(job, request_id),
       route,
-      digest,
-      job.maximum_micro,
       job.policy,
       job.spare_window,
       job.go_on,
@@ -231,37 +242,29 @@ fn attempt(
   )
   use <- bool.lazy_guard(when: permission == series.ReplayOnly, return: fn() {
     use found <- result.try(
-      series.later_answer(answers, command.request_id, number)
+      series.later_answer(answers, command.request_id, request_id, meter.replay)
       |> result.map_error(answers_refusal),
     )
     case found {
-      Some(#(id, saved)) -> replay(job, id, saved, retries)
-      None -> Error(AlreadyRequested)
+      series.Saved(id, saved) -> replay(job, id, saved, retries)
+      series.Missing(_) | series.SpareUnavailable -> Error(AlreadyRequested)
     }
   })
+  let last = meter.replay != ports.InOrder && number >= series.last_number
   let pass_on = fn(reason, refusal) {
-    use <- bool.guard(when: !job.go_on(), return: Error(refusal))
-    let number = number + 1
+    use <- bool.guard(last || !job.go_on(), Error(refusal))
     let retries = list.append(retries, [reason])
-    let next_id = series.attempt_id(command.request_id, number)
-    use found <- result.try(
-      answers.find(next_id) |> result.map_error(answers_refusal),
-    )
-    case found {
-      Some(saved) -> replay(job, next_id, saved, retries)
-      None -> attempt(primary_only(job), number:, sends:, started_ms:, retries:)
+    resume(job, number + 1, sends, started_ms, retries)
+  }
+  use <- bool.lazy_guard(when: permission != series.Send, return: fn() {
+    case permission {
+      series.Released -> pass_on("released", AlreadyReleased)
+      series.Superseded -> pass_on("superseded", AlreadyRequested)
+      series.Abandoned | series.ReplayOnly | series.Send ->
+        pass_on("no_answer", AlreadyRequested)
     }
-  }
-  use <- bool.lazy_guard(when: permission == series.Abandoned, return: fn() {
-    pass_on("no_answer", AlreadyRequested)
   })
-  use <- bool.lazy_guard(when: permission == series.Released, return: fn() {
-    pass_on("released", AlreadyReleased)
-  })
-  let started_ms = case started_ms {
-    Some(at) -> at
-    None -> timer.now_ms()
-  }
+  let started_ms = option.lazy_unwrap(started_ms, timer.now_ms)
   // After the mark commits, keep the hold but never start a late send.
   use _ <- result.try(
     series.check_time(job.spare_window) |> result.map_error(meter_refusal),
@@ -282,7 +285,8 @@ fn attempt(
     Ok(answer) -> {
       let save_failure =
         series.save(answers, request_id, answer, digest, command.input, route)
-      Ok(finish(job, request_id, answer, save_failure, retries))
+      let price = billing.Current(job.maximum_micro)
+      Ok(finish(job, request_id, answer, price, save_failure, retries))
     }
     Error(ports.Interrupted(domain.ContextOverflow)) -> {
       let receipt = series.overflow(digest, command.input)
@@ -315,28 +319,20 @@ fn attempt(
               || !in_time(),
             unknown,
           )
-          attempt(
-            Job(..switched(job, spare, images), spare_window: Some(in_time)),
-            1,
-            1,
-            Some(started_ms),
-            list.append(retries, [code]),
-          )
+          let next =
+            Job(..switched(job, spare, images), spare_window: Some(in_time))
+          attempt(next, 1, 1, Some(started_ms), list.append(retries, [code]))
         }
         retry.Repeat(after_ms:) -> {
+          use <- bool.guard(last, unknown)
           timer.sleep(after_ms)
           use <- bool.guard(when: !job.go_on(), return: unknown)
           let next = case retry.explicit(failure) {
             True -> job
             False -> primary_only(job)
           }
-          attempt(
-            next,
-            number: number + 1,
-            sends: sends + 1,
-            started_ms: Some(started_ms),
-            retries: list.append(retries, [code]),
-          )
+          let retries = list.append(retries, [code])
+          attempt(next, number + 1, sends + 1, Some(started_ms), retries)
         }
       }
     }
@@ -351,12 +347,12 @@ fn finish(
   job: Job,
   request_id: String,
   answer: domain.Answer,
+  price: billing.Price,
   save_failure: Option(ports.AnswerError),
   retries: List(String),
 ) -> Completion {
-  let Job(meter:, timer:, route:, maximum_micro:, ..) = job
-  let billing =
-    billing.settle(meter, timer, route, request_id, answer, maximum_micro)
+  let Job(meter:, timer:, route:, ..) = job
+  let billing = billing.bill(meter, timer, route, request_id, answer, price)
   Completion(
     route: domain.name(route),
     model: answer.model,
@@ -390,7 +386,7 @@ pub fn meter_refusal(error: ports.MeterError) -> Refusal {
     ports.KeyLimitReached -> KeyLimitReached
     ports.TurnLimitReached -> TurnLimitReached
     ports.TurnRequestsExhausted -> TurnRequestsExhausted
-    ports.RequestIdReused -> RequestIdReused
+    ports.RequestIdReused | ports.Superseded -> RequestIdReused
     ports.AlreadyRequested | ports.AlreadySettled -> AlreadyRequested
     ports.AlreadyReleased -> AlreadyReleased
     ports.MeterUnavailable -> MeterUnavailable
