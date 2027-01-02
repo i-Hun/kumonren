@@ -27,7 +27,7 @@ pub fn handle(
     store.Deciding(transaction) -> postgres.within(transaction, answer)
     store.Reviewing(transaction, proof) ->
       postgres.reviewed(transaction, answer, proof)
-    store.Pooled(database) | store.Requesting(database) ->
+    store.Pooled(database) | store.Requesting(database, _) ->
       postgres.decide(database, answer)
   }
 }

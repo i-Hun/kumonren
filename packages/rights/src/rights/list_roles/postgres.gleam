@@ -31,3 +31,12 @@ pub fn list(
     changed_at: row.changed_at,
   )
 }
+
+/// The members and leads of a scope now.
+pub fn writers(
+  database: pog.Connection,
+  scope: String,
+) -> Result(List(String), ports.StoreError) {
+  use found <- result.map(shared.query(sql.writers(database, scope)))
+  list.map(found.rows, fn(row) { row.person })
+}

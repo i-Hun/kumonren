@@ -11,6 +11,7 @@ const reasons: Record<Decision['reason'], string> = {
   mark: 'admin.byMark',
   level: 'admin.byLevel',
   person: 'admin.byPerson',
+  team: 'admin.byTeam',
   rule: 'admin.byRule',
   shut_out: 'admin.byShutOut',
   not_in_team: 'admin.byNotInTeam',
