@@ -71,3 +71,9 @@ it('words a turn refused by the spending limit of its loop', () => {
     'The spending limit of the loop does not cover the next model request, so the loop has ended. Start a new loop with a higher limit.',
   )
 })
+
+it('says in words why a turn hit a limit, and what to do', () => {
+  expect(failedTurnText('turn_limit_reached')).toContain('Write “continue”')
+  expect(failedTurnText('budget_exhausted')).toBe('The budget is used up.')
+  expect(failedTurnText('no_reports')).toBe('Failed: no_reports')
+})
