@@ -55,7 +55,7 @@ type Stand {
 
 pub fn the_next_call_renews_a_refused_key_test() -> Nil {
   use stand <- stand(Renews, Provider(401), fn(_) { Nil })
-  assert_refused(call(stand, "c1"), 401)
+  assert call(stand, "c1") == generic_401
   assert all(stand.sent) == ["at-first"]
   assert all(stand.refreshed) == []
   assert call(stand, "c2") == "worked"
@@ -100,7 +100,7 @@ pub fn a_refused_key_of_a_stateless_server_is_renewed_test() -> Nil {
   let call = fn(hub, id) {
     tools_support.call(hub, turn, id, "find", "{}") |> send_support.content
   }
-  assert_refused(call(refusing, "c1"), 401)
+  assert call(refusing, "c1") == generic_401
   assert all(refreshed) == []
   assert call(first, "c2") == "worked"
   assert all(refreshed) == [Nil]
@@ -110,7 +110,7 @@ pub fn a_refused_key_of_a_stateless_server_is_renewed_test() -> Nil {
 
 pub fn a_revoked_grant_asks_the_person_to_connect_again_test() -> Nil {
   use stand <- stand(Revoked, Provider(401), fn(_) { Nil })
-  assert_refused(call(stand, "c1"), 401)
+  assert call(stand, "c1") == generic_401
   assert call(stand, "c2")
     == "not sent: it works after the person who asks connects their own account of "
     <> stand.hub.server
@@ -124,7 +124,7 @@ pub fn a_late_refusal_leaves_a_replacement_key_test() -> Nil {
     personal_keys_test.connect(stand.hub, stand.browser, "again")
   }
   use stand <- stand(Renews, Provider(401), reconnect)
-  assert_refused(call(stand, "c1"), 401)
+  assert call(stand, "c1") == generic_401
   assert call(stand, "c2") == "worked"
   assert all(stand.sent) == ["at-first", "at-again"]
   assert all(stand.refreshed) == []
@@ -145,7 +145,7 @@ pub fn a_late_refusal_leaves_a_renewal_in_progress_test() -> Nil {
     process.send(claimed, #(release, row(stand.hub)))
   }
   use stand <- stand(Holds(asked), Provider(401), renewal)
-  assert_refused(call(stand, "c1"), 401)
+  assert call(stand, "c1") == generic_401
   let assert Ok(#(release, before)) = process.receive(claimed, 0)
   assert before.asked != ""
   assert row(stand.hub) == before
@@ -156,8 +156,31 @@ pub fn a_late_refusal_leaves_a_renewal_in_progress_test() -> Nil {
   assert all(stand.refreshed) == [Nil]
 }
 
+const generic_401 =
+  "not done: the answer was HTTP 401 and no result. The server of this tool refused the call: a key that is missing or wrong, too many calls, or a block of this installation's address. Tell the person, so that whoever runs the installation can fix it"
+
+pub fn a_shared_key_gets_the_generic_refusal_test() -> Nil {
+  use hub <- tools_support.hub(Works)
+  let assert Some(mcp) = hub.context.mcp
+  let assert Ok(_) =
+    mcp_hub.keep_server_key(
+      mcp.catalog,
+      mcp.keys,
+      "company",
+      hub.server,
+      "x-key",
+      "shared",
+      "local",
+    )
+  let hub = with_tools(hub, McpTools(..mcp, gateway: serve(Provider(401))))
+  let #(_, turn) = send_support.claimed(hub.context)
+  assert tools_support.call(hub, turn, "c1", "find", "{}")
+    |> send_support.content
+    == generic_401
+}
+
 pub fn a_refused_key_without_a_refresh_token_stays_test() -> Nil {
-  unchanged(WithoutRefresh, Provider(401), "not done: the answer was HTTP 401 ")
+  unchanged(WithoutRefresh, Provider(401), generic_401)
 }
 
 pub fn a_forbidden_call_leaves_the_key_test() -> Nil {
@@ -166,7 +189,7 @@ pub fn a_forbidden_call_leaves_the_key_test() -> Nil {
 
 /// The token of the turn says nothing about the key of the person.
 pub fn a_no_of_the_gateway_to_its_own_caller_leaves_the_key_test() -> Nil {
-  unchanged(Renews, Ingress, "not done: the answer was HTTP 401 ")
+  unchanged(Renews, Ingress, generic_401)
 }
 
 pub fn a_no_of_the_hub_leaves_the_key_test() -> Nil {
@@ -305,13 +328,6 @@ fn keys_and_tool(hub: Hub) -> #(mcp_hub.Keys, mcp_hub.Tool) {
 fn call(stand: Stand, id: String) -> String {
   tools_support.call(stand.hub, stand.turn, id, "find", "{}")
   |> send_support.content
-}
-
-fn assert_refused(content: String, status: Int) -> Nil {
-  assert string.starts_with(
-    content,
-    "not done: the answer was HTTP " <> int.to_string(status) <> " ",
-  )
 }
 
 type Row {

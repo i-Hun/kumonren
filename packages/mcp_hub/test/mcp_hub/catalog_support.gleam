@@ -79,6 +79,15 @@ pub fn keys(url: String) -> mcp_hub.Keys {
         False -> Ok(option.None)
       }
     },
+    find_grant: fn(server, person) {
+      case list.contains(servers, server) && list.contains(people, person) {
+        True -> {
+          let key = sealed(server, vault.Person(person), person)
+          Ok(option.map(key, fn(key) { #(key, <<1>>) }))
+        }
+        False -> Ok(option.None)
+      }
+    },
     headers: fn(_) { Ok([]) },
     connected: fn(person) {
       case list.contains(people, person) {
@@ -92,7 +101,7 @@ pub fn keys(url: String) -> mcp_hub.Keys {
     pause: fn() { Nil },
     renew: fn(_, _, _) { Ok(True) },
     drop: fn(_) { Ok(Nil) },
-    expire: fn(_) { Ok(Nil) },
+    expire: fn(_, _, _) { Ok(Nil) },
   )
 }
 

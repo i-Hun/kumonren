@@ -154,6 +154,9 @@ pub type Keys {
     web: Web,
     /// The key of this server and this owner.
     find: fn(String, Owner) -> Result(Option(Sealed), StoreError),
+    /// A person's encrypted grant and its version from the same row.
+    find_grant: fn(String, String) ->
+      Result(Option(#(Sealed, BitArray)), StoreError),
     /// The header of the shared key of each of these servers that has one, read
     /// at once.
     headers: fn(List(String)) -> Result(List(#(String, String)), StoreError),
@@ -174,8 +177,8 @@ pub type Keys {
     renew: fn(Sealed, Sealed, Option(Int)) -> Result(Bool, StoreError),
     /// Forgets this key of a person, which the provider does not take any more.
     drop: fn(Sealed) -> Result(Nil, StoreError),
-    /// Makes this key old at once, unless somebody is renewing it.
-    expire: fn(Sealed) -> Result(Nil, StoreError),
+    /// Makes this grant old unless it was replaced or is being renewed.
+    expire: fn(String, String, BitArray) -> Result(Nil, StoreError),
   )
 }
 

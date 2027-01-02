@@ -552,7 +552,6 @@ pub fn keep_server_key(
   }
 }
 
-/// The answer of `forget_server_key`, unless there was no key.
 pub const key_forgotten = ports.KeyForgotten
 
 /// The server of this scope gets no key from now on.
@@ -568,12 +567,13 @@ pub fn forget_server_key(
 
 pub const personal_header = give_key.personal_header
 
+pub const personal_call = give_key.personal_call
+
 /// Check a personal connection without opening or renewing the key.
 pub const connected = describe.connected
 
 pub const grant_over = ports.GrantOver
 
-/// The key for a server that the gateway greets before it asks us, if it can have it.
 pub fn key_for_gateway(
   keys: Keys,
   tool: Tool,

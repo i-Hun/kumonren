@@ -113,12 +113,12 @@ fn key(
 ) -> Result(Option(#(String, String)), Refusal) {
   case server.key, server.protocol {
     catalog.Personal(_), catalog.Stateless -> {
-      use #(sealed, grant) <- result.try(
+      use #(sealed, grant, version) <- result.try(
         server_key.grant(keys, name, server.url, person)
         |> result.map_error(key_refusal),
       )
       use _ <- result.map(
-        key_version.check(params, sealed)
+        key_version.check(params, version)
         |> result.map_error(fn(mismatch) {
           case mismatch {
             key_version.Unreadable -> UnreadableKeyVersion

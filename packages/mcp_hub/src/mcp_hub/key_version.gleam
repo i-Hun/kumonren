@@ -1,6 +1,6 @@
 //// Which stored key of a person a call of a stateless server was prepared with.
-//// The request carries a digest of the encrypted key under a random value of its
-//// own: no server can read the key from it or follow it from call to call.
+//// A fresh nonce authenticated with the grant version hides that version and
+//// keeps the server from following it from call to call.
 
 import gleam/bit_array
 import gleam/bool
@@ -10,7 +10,6 @@ import gleam/json
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
-import mcp_hub/vault.{type Sealed}
 
 /// The field of `params._meta`.
 const field = "kumonren.dev/key-version"
@@ -23,13 +22,13 @@ pub type Mismatch {
 }
 
 /// The field and its value for one request.
-pub fn of(sealed: Sealed) -> #(String, String) {
+pub fn of(grant_version: BitArray) -> #(String, String) {
   let nonce = crypto.strong_random_bytes(16)
-  #(field, encode(nonce) <> "." <> encode(digest(nonce, sealed)))
+  #(field, encode(nonce) <> "." <> encode(digest(nonce, grant_version)))
 }
 
-/// A request without the field passes: whoever sent it prepared no key.
-pub fn check(params: String, sealed: Sealed) -> Result(Nil, Mismatch) {
+/// Calls without a binding use the current key.
+pub fn check(params: String, grant_version: BitArray) -> Result(Nil, Mismatch) {
   let decoder =
     decode.optionally_at(
       ["_meta", field],
@@ -44,7 +43,7 @@ pub fn check(params: String, sealed: Sealed) -> Result(Nil, Mismatch) {
     Some(version) -> {
       use #(nonce, sent) <- result.try(read(version))
       use <- bool.guard(
-        !crypto.secure_compare(sent, digest(nonce, sealed)),
+        !crypto.secure_compare(sent, digest(nonce, grant_version)),
         Error(Replaced),
       )
       Ok(Nil)
@@ -67,8 +66,8 @@ fn read(version: String) -> Result(#(BitArray, BitArray), Mismatch) {
   }
 }
 
-fn digest(nonce: BitArray, sealed: Sealed) -> BitArray {
-  crypto.hmac(sealed.bytes, crypto.Sha256, nonce)
+fn digest(nonce: BitArray, grant_version: BitArray) -> BitArray {
+  crypto.hmac(grant_version, crypto.Sha256, nonce)
 }
 
 fn encode(bytes: BitArray) -> String {

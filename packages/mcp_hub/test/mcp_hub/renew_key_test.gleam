@@ -45,7 +45,7 @@ fn keys(
   let last = sealed(catalog_support.grant("at-1", refresh))
   ports.Keys(
     ..catalog_support.keys(url),
-    find: fn(_, _) { Ok(Some(last)) },
+    find_grant: fn(_, _) { Ok(Some(#(last, <<1>>))) },
     age: fn(_) { Ok(age) },
     ask: fn(address, fields) {
       process.send(log, AskedFor(address, fields))
@@ -125,13 +125,7 @@ pub fn a_key_is_renewed_with_the_secret_of_our_client_test() -> Nil {
       "https://login.example/token",
       "shh",
     )
-  let with =
-    ports.Keys(..without, find: fn(server, owner) {
-      case owner {
-        vault.Everybody -> Ok(Some(secret))
-        vault.Person(_) -> without.find(server, owner)
-      }
-    })
+  let with = ports.Keys(..without, find: fn(_, _) { Ok(Some(secret)) })
   assert ask(with) == Ok(None)
   let assert [AskedFor(_, fields), ..] = all(log)
   assert list.key_find(fields, "client_secret") == Ok("shh")
@@ -186,10 +180,10 @@ pub fn a_key_that_changed_meanwhile_is_read_again_test() -> Nil {
   let keys =
     ports.Keys(
       ..before,
-      find: fn(server, owner) {
+      find_grant: fn(server, person) {
         case process.receive(gone, 0) {
           Ok(Nil) -> Ok(None)
-          Error(Nil) -> before.find(server, owner)
+          Error(Nil) -> before.find_grant(server, person)
         }
       },
       renew: fn(_, _, _) {
@@ -221,10 +215,10 @@ pub fn an_older_server_gets_the_new_key_test() -> Nil {
   let keys =
     ports.Keys(
       ..catalog_support.keys(place),
-      find: fn(_, _) {
+      find_grant: fn(_, _) {
         case process.receive(kept, 0) {
-          Ok(new) -> Ok(Some(new))
-          Error(Nil) -> Ok(Some(seal("at-1")))
+          Ok(new) -> Ok(Some(#(new, <<2>>)))
+          Error(Nil) -> Ok(Some(#(seal("at-1"), <<1>>)))
         }
       },
       age: fn(_) { Ok(ports.Old) },
@@ -270,22 +264,22 @@ fn mail_tool(server: String) -> mcp_hub.Tool {
 /// Keys whose store gives these, one for each read, and then the last one again.
 fn keys_in_turn(
   log: Subject(Happened),
-  first: List(Sealed),
-  last: Sealed,
+  first: List(#(Sealed, BitArray)),
+  last: #(Sealed, BitArray),
 ) -> mcp_hub.Keys {
   let stock = process.new_subject()
   list.each(first, process.send(stock, _))
   ports.Keys(
     ..catalog_support.keys("http://mail:8080/mcp"),
-    find: fn(_, _) {
+    find_grant: fn(_, _) {
       case process.receive(stock, 0) {
         Ok(key) -> Ok(Some(key))
         Error(Nil) -> Ok(Some(last))
       }
     },
     age: fn(_) { Ok(ports.Fresh) },
-    expire: fn(key: Sealed) {
-      process.send(log, Expired(key.bytes))
+    expire: fn(_, _, version) {
+      process.send(log, Expired(version))
       Ok(Nil)
     },
   )
@@ -295,40 +289,43 @@ fn keys_in_turn(
 pub fn only_a_key_no_newer_than_the_sent_one_is_made_old_test() -> Nil {
   let log = process.new_subject()
   let tool = mail_tool(catalog_support.personal(catalog_support.mail))
-  let first = mail_key("at-1", Some("rt-1"))
-  let second = mail_key("at-2", Some("rt-1"))
+  let first = #(mail_key("at-1", Some("rt-1")), <<1>>)
+  let second = #(mail_key("at-2", Some("rt-1")), <<2>>)
   let header = fn(access) {
     Some(#("x-kumonren-key", "080de6913e258669 Bearer " <> access))
   }
-  let third = mail_key("at-3", Some("rt-1"))
+  let third = #(mail_key("at-3", Some("rt-1")), <<3>>)
   // Replaced after the read to renew: the next read gives both the header and
   // the key to watch.
   let keys = keys_in_turn(log, [first, second], third)
   let assert Ok(call) = mcp_hub.key_for_call(keys, tool, person: "ada")
   assert call.header == header("at-2")
   assert call.refused() == Ok(Nil)
-  assert all(log) == [Expired(second.bytes)]
+  assert all(log) == [Expired(<<2>>)]
   // Replaced after that read.
   let keys = keys_in_turn(log, [first, first], second)
   let assert Ok(call) = mcp_hub.key_for_call(keys, tool, person: "ada")
   assert call.header == header("at-1")
   assert call.refused() == Ok(Nil)
-  assert all(log) == [Expired(first.bytes)]
+  assert all(log) == [Expired(<<1>>)]
 }
 
 pub fn a_key_that_cannot_be_read_for_the_call_is_an_error_test() -> Nil {
   let tool = mail_tool(catalog_support.personal(catalog_support.mail))
-  let key = mail_key("at-1", Some("rt-1"))
+  let key = #(mail_key("at-1", Some("rt-1")), <<1>>)
   let stock = process.new_subject()
   list.each(
     [Ok(Some(key)), Error(ports.StoreUnavailable), Ok(Some(key))],
     process.send(stock, _),
   )
   let keys =
-    ports.Keys(..keys_in_turn(process.new_subject(), [], key), find: fn(_, _) {
-      let assert Ok(found) = process.receive(stock, 0)
-      found
-    })
+    ports.Keys(
+      ..keys_in_turn(process.new_subject(), [], key),
+      find_grant: fn(_, _) {
+        let assert Ok(found) = process.receive(stock, 0)
+        found
+      },
+    )
   let assert Error(refusal) = mcp_hub.key_for_call(keys, tool, person: "ada")
   assert refusal == mcp_hub.CatalogUnavailable
 }
@@ -337,7 +334,7 @@ pub fn a_refusal_leaves_a_key_that_nothing_renews_test() -> Nil {
   let log = process.new_subject()
   let tool = mail_tool(catalog_support.personal(catalog_support.mail))
   let last = mail_key("at-1", None)
-  let keys = keys_in_turn(log, [], last)
+  let keys = keys_in_turn(log, [], #(last, <<1>>))
   let assert Ok(call) = mcp_hub.key_for_call(keys, tool, person: "ada")
   assert call.refused() == Ok(Nil)
   assert all(log) == []
@@ -354,7 +351,15 @@ pub fn a_refusal_leaves_a_shared_key_test() -> Nil {
       "http://mail:8080/mcp",
       "shared",
     )
-  let keys = keys_in_turn(log, [], shared)
+  let keys =
+    ports.Keys(
+      ..catalog_support.keys(shared.url),
+      find: fn(_, _) { Ok(Some(shared)) },
+      expire: fn(_, _, version) {
+        process.send(log, Expired(version))
+        Ok(Nil)
+      },
+    )
   let tool = mail_tool(catalog_support.mail)
   let assert Ok(call) = mcp_hub.key_for_call(keys, tool, person: "ada")
   assert call.header != None

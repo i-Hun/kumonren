@@ -4,6 +4,6 @@ update mcp_hub.person_key
 set expires_at = clock_timestamp()
 where server = $1
   and person = $2
-  and sealed = $3
+  and uuid_send(grant_version) = $3
   and asked_at is null
 returning true as expired;

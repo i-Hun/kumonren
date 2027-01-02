@@ -30,10 +30,10 @@ fn personal_key(access: String) -> Sealed {
   sealed
 }
 
-fn keys(key: Sealed) -> ports.Keys {
+fn keys(key: Sealed, version: BitArray) -> ports.Keys {
   ports.Keys(
     ..catalog_support.keys(url),
-    find: fn(_, _) { Ok(Some(key)) },
+    find_grant: fn(_, _) { Ok(Some(#(key, version))) },
     age: fn(_) { Ok(ports.Fresh) },
   )
 }
@@ -149,10 +149,18 @@ fn passed(access: String) -> BitArray {
   ])
 }
 
+pub fn a_call_without_a_refresh_token_uses_the_current_key_test() -> Nil {
+  let call = prepared(catalog_support.keys(url))
+  let replacement = keys(personal_key("at-2"), <<2>>)
+  assert decide(catalog(), replacement, params(version_of(call)))
+    == #(passed("at-2"), True)
+  assert call.meta == None
+}
+
 pub fn a_key_replaced_before_the_decision_is_not_sent_test() -> Nil {
-  let call = prepared(keys(personal_key("at-1")))
+  let call = prepared(keys(personal_key("at-1"), <<1>>))
   assert call.header == None
-  let replacement = keys(personal_key("at-2"))
+  let replacement = keys(personal_key("at-2"), <<2>>)
   assert decide(catalog(), replacement, params(version_of(call)))
     == #(refused("key_changed"), False)
 }
@@ -161,25 +169,25 @@ pub fn the_prepared_key_goes_out_and_can_be_made_old_test() -> Nil {
   let expired = process.new_subject()
   let key = personal_key("at-1")
   let keys =
-    ports.Keys(..keys(key), expire: fn(old: Sealed) {
-      process.send(expired, old.bytes)
+    ports.Keys(..keys(key, <<1>>), expire: fn(server, person, version) {
+      process.send(expired, #(server, person, version))
       Ok(Nil)
     })
   let call = prepared(keys)
   assert decide(catalog(), keys, params(version_of(call)))
     == #(passed("at-1"), True)
   assert call.refused() == Ok(Nil)
-  assert process.receive(expired, 0) == Ok(key.bytes)
+  assert process.receive(expired, 0) == Ok(#("crm", "ada", <<1>>))
 }
 
 /// Each request has its own, so that a server cannot follow a key.
 pub fn a_version_is_new_for_each_request_test() -> Nil {
-  let keys = keys(personal_key("at-1"))
+  let keys = keys(personal_key("at-1"), <<1>>)
   assert prepared(keys).meta != prepared(keys).meta
 }
 
 pub fn a_request_without_a_version_passes_and_a_broken_one_does_not_test() -> Nil {
-  let keys = keys(personal_key("at-1"))
+  let keys = keys(personal_key("at-1"), <<1>>)
   assert decide(catalog(), keys, params([])) == #(passed("at-1"), True)
   let assert Some(#(field, _)) = prepared(keys).meta
   let broken = fn(value) { decide(catalog(), keys, params([#(field, value)])) }

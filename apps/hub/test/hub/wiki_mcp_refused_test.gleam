@@ -29,6 +29,38 @@ pub fn a_refused_key_is_renewed_before_the_next_read_test() -> Nil {
   assert all(refreshed) == [Nil]
 }
 
+pub fn an_existing_job_does_not_renew_a_session_servers_key_test() -> Nil {
+  use context, job, sent, refreshed <- stand(401)
+  assert wiki_mcp.changes(context, job) == Error(wiki_mcp.Unavailable)
+  let assert Some(tools) = context.mcp
+  let assert Ok(tool) =
+    mcp_hub.describe_tool(
+      tools.catalog,
+      ["company"],
+      job.server <> "/wiki_changes",
+    )
+  let text = source.server(tool.about.url)
+  let publish = fn(body) {
+    let assert Ok(_) =
+      mcp_hub.publish_server(
+        tools.catalog,
+        "company",
+        job.server,
+        body,
+        "local",
+      )
+    Nil
+  }
+  publish(string.replace(text, "2026-07-28", "2025-11-25"))
+  assert wiki_mcp.changes(context, job) == Error(wiki_mcp.Unavailable)
+  assert all(refreshed) == []
+  assert all(sent) == ["Bearer at-first"]
+  publish(text)
+  let assert Ok(_) = wiki_mcp.changes(context, job)
+  assert all(refreshed) == [Nil]
+  assert all(sent) == ["Bearer at-second"]
+}
+
 pub fn a_forbidden_read_leaves_the_key_test() -> Nil {
   use context, job, sent, refreshed <- stand(403)
   assert wiki_mcp.changes(context, job) == Error(wiki_mcp.Unavailable)

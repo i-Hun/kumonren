@@ -164,7 +164,12 @@ fn call(
   decoder: Decoder(a),
 ) -> Result(a, Refusal) {
   use key <- result.try(
-    mcp_hub.key_for_call(source.tools.keys, source.tool, person:)
+    mcp_hub.personal_call(
+      source.tools.keys,
+      source.tool.server,
+      source.tool.about,
+      person,
+    )
     |> result.replace_error(Unavailable),
   )
   use header <- result.try(option.to_result(key.own, Unavailable))

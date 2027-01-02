@@ -215,7 +215,7 @@ pub fn expire_person_key(
   db: pog.Connection,
   server: String,
   person: String,
-  sealed: BitArray,
+  arg_3: BitArray,
 ) -> Result(pog.Returned(ExpirePersonKeyRow), pog.QueryError) {
   let decoder = {
     use expired <- decode.field(0, decode.bool)
@@ -228,14 +228,14 @@ update mcp_hub.person_key
 set expires_at = clock_timestamp()
 where server = $1
   and person = $2
-  and sealed = $3
+  and uuid_send(grant_version) = $3
   and asked_at is null
 returning true as expired;
 "
   |> pog.query
   |> pog.parameter(pog.text(server))
   |> pog.parameter(pog.text(person))
-  |> pog.parameter(pog.bytea(sealed))
+  |> pog.parameter(pog.bytea(arg_3))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
@@ -285,7 +285,7 @@ where server = $1;
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type FindPersonKeyRow {
-  FindPersonKeyRow(url: String, sealed: BitArray)
+  FindPersonKeyRow(url: String, sealed: BitArray, grant_version: BitArray)
 }
 
 /// The key of one person for one server, encrypted.
@@ -301,11 +301,12 @@ pub fn find_person_key(
   let decoder = {
     use url <- decode.field(0, decode.string)
     use sealed <- decode.field(1, decode.bit_array)
-    decode.success(FindPersonKeyRow(url:, sealed:))
+    use grant_version <- decode.field(2, decode.bit_array)
+    decode.success(FindPersonKeyRow(url:, sealed:, grant_version:))
   }
 
   "-- The key of one person for one server, encrypted.
-select url, sealed
+select url, sealed, uuid_send(grant_version) as grant_version
 from mcp_hub.person_key
 where server = $1
   and person = $2;
@@ -544,6 +545,7 @@ values (
 on conflict (server, person) do update
 set url = excluded.url,
   sealed = excluded.sealed,
+  grant_version = gen_random_uuid(),
   expires_at = excluded.expires_at,
   asked_at = null,
   changed_at = clock_timestamp();
@@ -693,6 +695,7 @@ pub fn renew_person_key(
   "-- The next key takes the place of the last one, if that is still there.
 update mcp_hub.person_key
 set sealed = $4,
+  grant_version = gen_random_uuid(),
   expires_at = clock_timestamp() + nullif($5::int, 0) * interval '1 second',
   asked_at = null
 where server = $1

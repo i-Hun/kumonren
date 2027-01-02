@@ -5,8 +5,8 @@ import gleam/option.{None, Some}
 import gleam/result
 import mcp_hub/ports
 import mcp_hub/server_key.{type Refusal, NotConnected, Store}
-import mcp_hub/sign_in.{type Grant}
-import mcp_hub/vault.{type Sealed}
+import mcp_hub/sign_in
+import mcp_hub/vault
 
 /// Waits while another call asks the provider, for `pauses` at most. After an `Ok`
 /// the stored key holds for the next minutes.
@@ -17,7 +17,12 @@ pub fn fresh(
   person: String,
   pauses: Int,
 ) -> Result(Nil, Refusal) {
-  use #(sealed, grant) <- result.try(server_key.grant(keys, name, url, person))
+  use #(sealed, grant, _) <- result.try(server_key.grant(
+    keys,
+    name,
+    url,
+    person,
+  ))
   use age <- result.try(keys.age(sealed) |> result.map_error(Store))
   let again = fn() {
     case pauses > 0 {
@@ -70,22 +75,6 @@ pub fn fresh(
         Error(ports.ProviderBroken(detail:)) ->
           Error(server_key.defect(name, "got no next one: " <> detail))
       }
-    }
-  }
-}
-
-/// Run the answer when the server refuses a call that went out with this key:
-/// this key, and none that replaced it, is then old if it has a refresh token.
-/// Another one stays, for the person to replace.
-pub fn refused(
-  keys: ports.Keys,
-  sealed: Sealed,
-  grant: Grant,
-) -> fn() -> Result(Nil, Refusal) {
-  fn() {
-    case grant.refresh {
-      None -> Ok(Nil)
-      Some(_) -> keys.expire(sealed) |> result.map_error(Store)
     }
   }
 }

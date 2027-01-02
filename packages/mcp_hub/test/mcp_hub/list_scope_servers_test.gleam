@@ -33,6 +33,7 @@ fn keys() -> ports.Keys {
         _ -> Ok(None)
       }
     },
+    find_grant: fn(_, _) { panic as "a personal key was read" },
     headers: fn(_) { Ok([#("mail", "x-key")]) },
     connected: fn(_) { Ok([]) },
     left: fn(_) { Ok([]) },
@@ -41,7 +42,7 @@ fn keys() -> ports.Keys {
     pause: fn() { Nil },
     renew: fn(_, _, _) { Ok(True) },
     drop: fn(_) { Ok(Nil) },
-    expire: fn(_) { Ok(Nil) },
+    expire: fn(_, _, _) { Ok(Nil) },
   )
 }
 
