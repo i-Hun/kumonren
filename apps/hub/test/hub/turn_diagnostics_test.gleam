@@ -46,8 +46,9 @@ pub fn a_fresh_turn_projection_and_its_baseline_replay_cost_one_send_test() -> N
   assert ask("model-1", baseline, [overlay]) == #(200, first)
   assert ask("model-1", baseline, []) == #(200, first)
   let changed = string.replace(baseline, "filtered reply", "different reply")
-  let reused = #(409, "{\"error\":\"idempotency_key_reused\"}")
-  assert ask("model-1", changed, []) == reused
+  // Another input under the id ends the claim: nothing is sent in it any more.
+  let over = #(409, "{\"error\":\"claim_lost\"}")
+  assert ask("model-1", changed, []) == over
   assert support.call(
       context,
       turn,
@@ -56,7 +57,7 @@ pub fn a_fresh_turn_projection_and_its_baseline_replay_cost_one_send_test() -> N
       "model-1",
       support.model_body_with(support.model, baseline),
     )
-    == reused
+    == over
   assert support.count(sends) == 0
 }
 
@@ -105,7 +106,7 @@ fn replays_after_refusal(
   let assert #(200, again) = ask(baseline, [overlay])
   assert support.text_of(again, "output") == support.text_of(first, "output")
   let changed = string.replace(baseline, "filtered reply", "different reply")
-  assert ask(changed, []) == #(409, "{\"error\":\"idempotency_key_reused\"}")
+  assert ask(changed, []) == #(409, "{\"error\":\"claim_lost\"}")
   assert support.count(sends) == 0
 }
 

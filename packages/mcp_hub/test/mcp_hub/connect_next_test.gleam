@@ -87,19 +87,19 @@ fn with_key(
     ..keys,
     age: fn(_) { Ok(age) },
     ask: fn(_, _) { answer },
-    find: fn(server, owner) {
+    find_grant: fn(server, person) {
       case server {
         "crm" -> {
           let assert Ok(sealed) =
             vault.seal(
               keys.vault,
               server,
-              owner,
+              vault.Person(person),
               vault.personal_header,
               crm_url,
               sign_in.grant_to_text(grant),
             )
-          Ok(Some(sealed))
+          Ok(Some(#(sealed, <<1>>)))
         }
         _ -> Ok(None)
       }
@@ -145,16 +145,23 @@ pub fn only_one_silent_provider_is_asked_test() -> Nil {
         process.send(asked, Nil)
         Error(ports.ProviderSilent)
       },
-      find: fn(server, owner) {
-        let assert Ok(Some(sealed)) = keys.find("crm", owner)
+      find_grant: fn(server, person) {
+        let assert Ok(Some(#(sealed, version))) = keys.find_grant("crm", person)
         let url = case server {
           "mail" -> "http://mail:8080/mcp"
           _ -> crm_url
         }
         let assert Ok(text) = vault.open(keys.vault, sealed)
-        vault.seal(keys.vault, server, owner, vault.personal_header, url, text)
+        vault.seal(
+          keys.vault,
+          server,
+          sealed.owner,
+          vault.personal_header,
+          url,
+          text,
+        )
         |> result.replace_error(ports.StoreUnavailable)
-        |> result.map(Some)
+        |> result.map(fn(key) { Some(#(key, version)) })
       },
     )
   assert next(both(), keys, []) == Ok(None)

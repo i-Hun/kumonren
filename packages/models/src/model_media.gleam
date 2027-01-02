@@ -358,7 +358,7 @@ fn unpaid(error: ports.MeterError) -> Refusal {
     ports.MeterUnavailable -> TryAgain
     ports.AdmissionDenied(code:) -> NotPaid(code)
     ports.MeterRefused(detail:) -> NotPaid(detail)
-    ports.RequestIdReused -> NotPaid("request_id_reused")
+    ports.RequestIdReused | ports.Superseded -> NotPaid("request_id_reused")
     ports.AlreadyReleased -> NotPaid("already_released")
   }
 }

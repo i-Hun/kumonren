@@ -1,7 +1,10 @@
 //// The meter of a turn: what a model request checks in the transaction that
 //// reserves its money, and whom it counts for.
 
+import audit
+import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/string
 import hub/claimed_meter
 import hub/loop_meter
@@ -69,6 +72,16 @@ fn guarded(
   billed: fn(model_admission.Reservation) -> String,
   payer_headroom_micro: Int,
 ) -> models.Meter {
+  let reserved = fn(ids) {
+    use rows <- result.map(usage.series_reservations(database, ids))
+    // The first backup in a chain shares the spare id. A refusal releases
+    // it and must not prevent a parked chain from probing again.
+    rows
+    |> list.filter(fn(row) {
+      row.state != "released" || !string.ends_with(row.request_id, "/spare")
+    })
+    |> list.map(fn(row) { row.request_id })
+  }
   model_admission.guarded_meter_with_headroom(
     database,
     lock_for_model(_, grant),
@@ -86,6 +99,14 @@ fn guarded(
     },
     payer_headroom_micro,
   )
+  |> model_admission.passing_superseded(reserved, fn(request) {
+    audit.reserved_by_claim(
+      database,
+      grant.turn_id,
+      request.turn_id,
+      request.request_id,
+    )
+  })
 }
 
 fn lock_for_model(

@@ -2,9 +2,14 @@
 
 import ffi
 import gleam/bit_array
+import gleam/list
 import gleam/result
 import gleam/string
 import mcp_calls/ports.{type Gateway}
+
+/// The header that the gateway puts on the answers to calls whose token it took
+/// (`mcp_hub`). Without it, a 401 may be the gateway's own.
+const admitted = "x-kumonren-mcp-admitted"
 
 /// A reply with any status is a reply: its body says what is wrong. But the
 /// gateway passes a server's refusal of the request on, whose body is for
@@ -21,15 +26,16 @@ pub fn http(url: String, timeout_ms: Int) -> Gateway {
       )
     {
       // An error of the gateway has another status, and says what is wrong.
-      Ok(#(status, _, reply)) -> read(status, reply)
+      Ok(#(status, headers, reply)) -> read(status, headers, reply)
       Error(_) -> Error(ports.NoReply)
     }
   }
 }
 
-/// What the gateway answered, by its status and body.
+/// What the gateway answered, by its status, headers and body.
 pub fn read(
   status: Int,
+  headers: List(#(String, String)),
   reply: BitArray,
 ) -> Result(String, ports.GatewayError) {
   let text =
@@ -39,10 +45,24 @@ pub fn read(
     401, Ok(body) | 403, Ok(body) | 429, Ok(body) ->
       case string.contains(body, "kumonren refused: ") {
         True -> Ok(body)
-        False -> Error(ports.TurnedAway(status))
+        False -> Error(turned_away(status, headers))
       }
     401, Error(_) | 403, Error(_) | 429, Error(_) ->
-      Error(ports.TurnedAway(status))
+      Error(turned_away(status, headers))
     _, _ -> text
+  }
+}
+
+fn turned_away(
+  status: Int,
+  headers: List(#(String, String)),
+) -> ports.GatewayError {
+  let marked =
+    list.any(headers, fn(header) {
+      string.lowercase(header.0) == admitted && header.1 == "yes"
+    })
+  case status == 401 && marked {
+    True -> ports.ProviderUnauthorized
+    False -> ports.TurnedAway(status)
   }
 }

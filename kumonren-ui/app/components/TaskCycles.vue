@@ -37,7 +37,9 @@ const verdicts = computed(() => ({
             {{ one.verdict === null ? t('boards.notChecked') : verdicts[one.verdict] }}
           </UBadge>
         </h3>
-        <p v-if="one.gaps" class="wrap-anywhere whitespace-pre-wrap">{{ one.gaps }}</p>
+        <p v-if="one.gaps" class="wrap-anywhere whitespace-pre-wrap">
+          {{ one.verdict === 'judge_failed' ? reasonText(one.gaps) : one.gaps }}
+        </p>
         <p v-if="!one.gaps && one.exit_code !== null" class="text-sm text-muted">
           {{ t('boards.exitCode', { code: numberText(one.exit_code) }) }}
         </p>

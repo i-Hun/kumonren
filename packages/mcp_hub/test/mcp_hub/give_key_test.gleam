@@ -68,6 +68,28 @@ pub fn a_stateless_personal_header_never_uses_the_shared_key_test() -> Nil {
   Nil
 }
 
+pub fn direct_calls_reject_shared_and_session_servers_before_reading_keys_test() -> Nil {
+  let keys =
+    ports.Keys(
+      ..catalog_support.keys(mail),
+      find: fn(_, _) { panic as "read a shared key" },
+      find_grant: fn(_, _) { panic as "read a session key" },
+    )
+  let store =
+    catalog_support.store_of([
+      #("crm", catalog_support.crm),
+      #("mail", catalog_support.personal(catalog_support.mail)),
+    ])
+  let call = fn(reference) {
+    let assert Ok(tool) =
+      mcp_hub.describe_tool(store, catalog_support.everything, reference)
+    mcp_hub.personal_call(keys, tool.server, tool.about, "ada")
+  }
+  let assert Error(_) = call("crm/find_customer")
+  let assert Error(_) = call("mail/send")
+  Nil
+}
+
 pub fn a_server_without_a_key_is_called_without_one_test() -> Nil {
   let keys =
     ports.Keys(..catalog_support.keys(mail), find: fn(_, _) { Ok(None) })

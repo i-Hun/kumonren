@@ -111,8 +111,8 @@ pub fn what_a_person_got_is_never_a_place_test() -> Nil {
       vault.stored_at(place),
     )
   let keys =
-    ports.Keys(..catalog_support.keys(mail), vault:, find: fn(_, _) {
-      Ok(Some(sealed))
+    ports.Keys(..catalog_support.keys(mail), vault:, find_grant: fn(_, _) {
+      Ok(Some(#(sealed, <<1>>)))
     })
   assert server_key.grant(keys, "mail", mail, "ada")
     == Error(server_key.defect("mail", "is not a grant"))
