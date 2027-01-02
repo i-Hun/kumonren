@@ -209,7 +209,8 @@ pub fn a_question_in_a_thread_is_answered_in_the_thread_test() -> Nil {
   )
   let assert [reply] = pass(slack)
   assert string.contains(reply, "\"thread_ts\":\"1.500000\"")
-  assert string.contains(reply, "```\\nthe answer\\n```")
+  assert string.contains(reply, "\"text\":\"the answer")
+  assert !string.contains(reply, "```\\nthe answer")
   assert string.contains(reply, "\"unfurl_links\":false")
   // The conversation is named after Slack.
   let assert Ok(_) = slack.context.conversations.find(person, "slack")

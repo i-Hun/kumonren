@@ -109,9 +109,14 @@ fn append(read: Read, pieces: List(#(String, String))) -> Read {
 }
 
 fn marked(line: String) -> List(#(String, String)) {
-  let bold = string.length(line) > 4
-  case bold && string.starts_with(line, "**") && string.ends_with(line, "**") {
-    True -> [#("bold", line |> string.drop_start(2) |> string.drop_end(2))]
+  let whole = line |> string.drop_start(2) |> string.drop_end(2)
+  let bold =
+    string.length(line) > 4
+    && string.starts_with(line, "**")
+    && string.ends_with(line, "**")
+    && !string.contains(whole, "**")
+  case bold {
+    True -> [#("bold", whole)]
     False -> {
       let pieces = string.split(line, "`")
       // Backticks come in pairs, or they are only letters.
@@ -119,12 +124,28 @@ fn marked(line: String) -> List(#(String, String)) {
         1 ->
           list.index_map(pieces, fn(piece, index) {
             case index % 2 {
-              1 -> #("code", piece)
-              _ -> #("", piece)
+              1 -> [#("code", piece)]
+              _ -> emphasised(piece)
             }
           })
+          |> list.flatten
         _ -> [#("", line)]
       }
     }
+  }
+}
+
+/// `**` in pairs is bold.
+fn emphasised(piece: String) -> List(#(String, String)) {
+  let parts = string.split(piece, "**")
+  case list.length(parts) % 2 {
+    1 ->
+      list.index_map(parts, fn(part, index) {
+        case index % 2 {
+          1 -> #("bold", part)
+          _ -> #("", part)
+        }
+      })
+    _ -> [#("", piece)]
   }
 }

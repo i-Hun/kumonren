@@ -12,8 +12,7 @@ import mattermost.{type Message}
 import mattermost_notice
 import people.{type Language}
 
-/// Model text goes into code blocks, as the web shows it as plain text: an
-/// image or a link in it must not make anybody's client call an address.
+/// The answer as the chat shows it; the draft stays a block, to be copied.
 pub fn answered(
   surface: mattermost.Surface,
   language: Language,
@@ -26,7 +25,7 @@ pub fn answered(
       recipient.say(language, "\nPrivate draft:\n", "\nЛичный черновик:\n")
       <> mattermost.code_block(surface, private_draft)
   }
-  mattermost.code_block(surface, text) <> draft
+  mattermost.shown(surface, text) <> draft
 }
 
 /// A long result goes as several messages. A later pass goes on with the first

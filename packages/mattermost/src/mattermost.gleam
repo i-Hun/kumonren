@@ -18,6 +18,7 @@ import mattermost/ports
 import mattermost/posts/postgres as posts
 import mattermost/rest
 import mattermost/restored/postgres as restored_postgres
+import mattermost/shown as answers
 import mattermost/since_restore
 import mattermost/slack/receive
 import mattermost/slack/web as slack_web
@@ -89,6 +90,8 @@ pub const strong = surface.strong
 
 /// A block that shows the text as it is: nothing in it is a link or an image.
 pub const code_block = surface.code_block
+
+pub const shown = answers.answer
 
 /// What belongs to one chat.
 pub fn postgres(database: pog.Connection, surface: Surface) -> Store {

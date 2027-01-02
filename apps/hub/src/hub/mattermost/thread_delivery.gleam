@@ -157,7 +157,7 @@ fn done_turn(
   let text =
     mattermost.code_block(surface, run.name)
     <> "\n"
-    <> mattermost.code_block(surface, said)
+    <> mattermost.shown(surface, said)
   let sent =
     outbox.result_text_while(
       bot,

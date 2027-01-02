@@ -245,7 +245,7 @@ pub fn a_message_of_a_bot_is_not_read_test() -> Nil {
   assert pass(discord) == []
 }
 
-pub fn a_linked_person_asks_and_gets_the_answer_as_a_block_test() -> Nil {
+pub fn a_linked_person_asks_and_gets_the_answer_as_text_test() -> Nil {
   use discord <- with_discord(rarely)
   let person = linked(discord)
   let text = support.fresh("question")
@@ -256,7 +256,8 @@ pub fn a_linked_person_asks_and_gets_the_answer_as_a_block_test() -> Nil {
     mattermost_support.claim(discord.hub, text),
   )
   let assert [reply] = pass(discord)
-  assert string.contains(reply, "```\\nthe answer\\n```")
+  assert string.contains(reply, "\"content\":\"the answer")
+  assert !string.contains(reply, "```\\nthe answer")
   // Nobody is mentioned and no preview of an address is shown.
   assert string.contains(reply, "\"allowed_mentions\":{\"parse\":[]}")
   assert string.contains(reply, "\"flags\":4")

@@ -116,7 +116,7 @@ fn prepare(
   let text =
     mattermost.code_block(surface, task.title)
     <> "\n"
-    <> mattermost.code_block(surface, said)
+    <> mattermost.shown(surface, said)
   let language = recipient.of(context.database, person.id).language
   Post(
     bot:,

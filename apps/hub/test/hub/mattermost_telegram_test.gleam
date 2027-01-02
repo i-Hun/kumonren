@@ -203,7 +203,7 @@ pub fn nobody_is_answered_before_they_link_test() -> Nil {
   assert pass(telegram) == []
 }
 
-pub fn a_linked_person_asks_and_gets_the_answer_as_a_block_test() -> Nil {
+pub fn a_linked_person_asks_and_gets_the_answer_as_text_test() -> Nil {
   use telegram <- with_telegram
   let person = linked(telegram)
   write(telegram, 2, "/start")
@@ -218,7 +218,8 @@ pub fn a_linked_person_asks_and_gets_the_answer_as_a_block_test() -> Nil {
   )
   let assert [reply] = pass(telegram)
   assert string.contains(reply, "\"text\":\"the answer\\nPrivate draft:")
-  assert string.contains(reply, "{\"type\":\"pre\",\"offset\":0,\"length\":10}")
+  // The answer reads as text; only the draft is a block, to be copied.
+  assert !string.contains(reply, "\"offset\":0,")
   assert string.contains(reply, "\"is_disabled\":true")
   let assert Ok(_) = telegram.context.conversations.find(person, "telegram")
   Nil
