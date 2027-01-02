@@ -193,7 +193,7 @@ fn find(asker: Asker, text: String) -> Response {
     )
   {
     Error(refusal) -> unavailable(refusal)
-    Ok([]) -> send_reply.done("no tool fits. Try other words, in English too")
+    Ok([]) -> send_reply.done(nothing_found(asker, report))
     Ok(tools) ->
       list.map(tools, fn(tool) {
         tool.reference
@@ -204,6 +204,16 @@ fn find(asker: Asker, text: String) -> Response {
       })
       |> string.join("\n")
       |> send_reply.done
+  }
+}
+
+/// Other words help only where there is a tool at all.
+fn nothing_found(asker: Asker, report: fn(String) -> Nil) -> String {
+  let scopes = asker.caller.scopes
+  case mcp_hub.list_tools(asker.mcp.catalog, scopes:, report:) {
+    Ok([]) ->
+      "no service is connected here, so there is no tool to find. An administrator connects one on the page Tool servers"
+    Ok(_) | Error(_) -> "no tool fits. Try other words, in English too"
   }
 }
 

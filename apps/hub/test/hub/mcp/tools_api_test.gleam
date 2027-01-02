@@ -465,6 +465,29 @@ pub fn without_a_gateway_there_are_no_tools_test() -> Nil {
     == #(403, "{\"error\":\"tool_denied\"}")
 }
 
+/// Other words find nothing where nothing is connected, so the model must not
+/// go on searching.
+pub fn without_a_server_the_search_says_so_test() -> Nil {
+  use hub <- tools_support.hub(Works)
+  let assert option.Some(tools) = hub.context.mcp
+  let assert Ok(servers) =
+    mcp_hub.servers_of(tools.catalog, tools.keys, scopes: ["company"])
+  list.each(servers, fn(server) {
+    let assert Ok(_) =
+      mcp_hub.switch_server(
+        tools.catalog,
+        scope: "company",
+        name: server.name,
+        to: mcp_hub.off,
+        person: "local",
+      )
+  })
+  let #(_, turn) = send_support.claimed(hub.context)
+  let said =
+    send_support.content(ask(hub, turn, "find_tools", "find a customer"))
+  assert string.starts_with(said, "no service is connected")
+}
+
 /// Its server speaks 2025-11-25 and has a key.
 fn with_older_server(
   run: fn(tools_support.Hub, process.Subject(List(#(String, String)))) -> Nil,
