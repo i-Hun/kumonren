@@ -74,7 +74,7 @@ pub fn all(models: List(String)) -> List(Tool) {
           "string",
           "The model of a new conversation, one of: "
             <> string.join(models, ", ")
-            <> ". Needed for the first message when there are several models and no chat setting.",
+            <> ". Omit to use the chat setting or, if unset, the first model other than connect-a-model.",
           False,
         ),
       ],
