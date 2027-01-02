@@ -11,7 +11,7 @@ import pog
 const handled =
   "
 api_keys.program_key approvals.request autonomy.ceiling autonomy.person
-autonomy.tool_rule browser.login directory.access_key erasure.tombstone
+autonomy.tool_rule autonomy.unasked_team browser.login directory.access_key erasure.tombstone
 mattermost.account mattermost.delivered_post mattermost.destination
 mattermost.hold mattermost.link_code mattermost.pending_card mattermost.post
 mattermost.pushed_mention mattermost.restored mattermost.room
@@ -34,7 +34,7 @@ usage.cap
 const as_it_was =
   "
 agent_distribution.installation api_keys.owner_minute api_keys.session
-approvals.private_pending approvals.send audit.action
+approvals.card_scope approvals.private_pending approvals.send audit.action
 audit.event audit.forwarding audit.late_event audit.turn_counter
 audit.turn_export autonomy.change autonomy.conversation autonomy.difference
 delegation.attempt delegation.command delegation.consultation delegation.part

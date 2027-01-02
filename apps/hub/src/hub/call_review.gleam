@@ -54,7 +54,7 @@ pub fn human_policy(
     True,
   )
   case governed {
-    person_calls.ByLevel -> False
+    person_calls.ByLevel(..) -> False
     person_calls.ByPerson(resolved:, ..) | person_calls.ByProgram(resolved:) ->
       case dict.get(resolved.tools, tool) {
         Ok(value) -> value == AskMe
