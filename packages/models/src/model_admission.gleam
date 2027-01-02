@@ -28,9 +28,14 @@ pub const guarded_meter_with_headroom = usage.guarded_with_cap_and_headroom
 /// with another input stays refused.
 pub fn passing_superseded(
   meter: ports.Meter,
+  reserved: fn(List(String)) -> Result(List(String), storage.Failure),
   ours: fn(Reservation) -> Result(Bool, storage.Failure),
 ) -> ports.Meter {
-  ports.Meter(..meter, reserve: fn(request) {
+  let replay =
+    ports.LastSaved(fn(ids) {
+      reserved(ids) |> result.replace_error(ports.AnswersUnavailable)
+    })
+  ports.Meter(..meter, replay:, reserve: fn(request) {
     use refusal <- result.try_recover(meter.reserve(request))
     use <- bool.guard(refusal != ports.RequestIdReused, Error(refusal))
     case ours(request) {

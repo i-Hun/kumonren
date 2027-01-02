@@ -48,6 +48,7 @@ fn answer() -> domain.Answer {
 /// The given request ids were sent this long ago; every other id is new.
 fn meter(inbox: Subject(String), sent: List(#(String, Int))) -> ports.Meter {
   ports.Meter(
+    replay: ports.InOrder,
     reserve: fn(request) {
       process.send(inbox, "reserve " <> request.request_id)
       Ok(Nil)
@@ -437,7 +438,7 @@ fn superseding(meter: ports.Meter, ids: List(String)) -> ports.Meter {
     )
     meter.reserve(request)
   })
-  |> model_admission.passing_superseded(fn(request) {
+  |> model_admission.passing_superseded(fn(_) { Ok(ids) }, fn(request) {
     Ok(!list.contains(ids, request.request_id))
   })
 }
@@ -465,6 +466,26 @@ pub fn a_new_owner_of_the_turn_uses_the_answer_of_the_earlier_one_test() -> Nil 
     == Error(handler.MeterRefused("answered by model-b"))
 }
 
+pub fn an_ordinary_replay_keeps_the_first_answer_test() -> Nil {
+  let inbox = process.new_subject()
+  let first = saved(domain.digest(input))
+  let later = ports.SavedAnswer(..first, output: "later")
+  let found = answers(inbox, [#("r", first), #("r/2", later)])
+  assert complete(inbox, meter(inbox, []), found, 0) == Ok(completion([]))
+  assert calls(inbox) == ["find r", "settle r"]
+}
+
+pub fn a_turn_replays_the_highest_answered_attempt_across_gaps_test() -> Nil {
+  let inbox = process.new_subject()
+  let meter = meter(inbox, []) |> superseding(["r/10", "r/12", "r", "r/2"])
+  let first = saved("another")
+  let last = ports.SavedAnswer(..first, output: "tenth")
+  let found = answers(inbox, [#("r", first), #("r/2", first), #("r/10", last)])
+  let assert Ok(done) = complete(inbox, meter, found, 0)
+  assert done.output == "tenth"
+  assert calls(inbox) == ["find r", "find r/12", "find r/10", "settle r/10"]
+}
+
 pub fn an_owner_that_cannot_be_read_sends_nothing_test() -> Nil {
   let inbox = process.new_subject()
   let reused =
@@ -475,7 +496,10 @@ pub fn an_owner_that_cannot_be_read_sends_nothing_test() -> Nil {
     #(Ok(True), handler.RequestIdReused),
     #(Error(storage.Unavailable), handler.MeterUnavailable),
   ])
-  let meter = model_admission.passing_superseded(reused, fn(_) { ours })
+  let meter =
+    model_admission.passing_superseded(reused, fn(_) { Ok(["r"]) }, fn(_) {
+      ours
+    })
   assert complete(inbox, meter, answers(inbox, []), 0) == Error(refusal)
   assert calls(inbox) == ["find r"]
 }

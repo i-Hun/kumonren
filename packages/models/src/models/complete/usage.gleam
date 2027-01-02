@@ -15,6 +15,7 @@ import usage
 /// Checks budgets only. Nothing asks whether the turn may still spend.
 pub fn meter(store: usage.Store) -> ports.Meter {
   ports.Meter(
+    replay: ports.InOrder,
     reserve: fn(request) { reserve(store, request, []) },
     mark_sent: fn(id, in_time) {
       case series.check_time(in_time) {
@@ -113,6 +114,7 @@ pub fn guarded_with_cap_and_headroom(
 ) -> ports.Meter {
   let store = usage.postgres(database)
   ports.Meter(
+    replay: ports.InOrder,
     reserve: fn(request) {
       let outcome = {
         use transaction <- storage.transaction(database, on_failure: failed)

@@ -75,6 +75,7 @@ fn setup() -> Run {
       settle: fn(id, usage) { Ok(process.send(charges, #(id, usage))) },
       refund: fn(_, _) { Nil },
       sent_age_ms: fn(_) { Ok(0) },
+      replay: ports.InOrder,
     ),
     answers: ports.Answers(find: fn(_) { Ok(None) }, save: fn(id, answer) {
       Ok(process.send(saves, #(id, answer)))

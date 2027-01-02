@@ -86,6 +86,8 @@ pub fn handle(
     input.parse(command.input) |> result.replace_error(InvalidInput),
   )
   let names = input.images(input.content(asked))
+  let images = list.length(names)
+  let text = command.input
   let job =
     Job(
       meter:,
@@ -98,16 +100,8 @@ pub fn handle(
       command:,
       input: input.with_prefix(asked, domain.prefix_messages(allowed_route)),
       images: dict.new(),
-      maximum_micro: domain.maximum_micro(
-        allowed_route,
-        command.input,
-        images: list.length(names),
-      ),
-      digest: turn_recovery.digest(
-        command.recovery,
-        allowed_route,
-        command.input,
-      ),
+      maximum_micro: domain.maximum_micro(allowed_route, text, images:),
+      digest: turn_recovery.digest(command.recovery, allowed_route, text),
       go_on:,
     )
   use found <- result.try(
@@ -177,6 +171,11 @@ fn replay(
   saved: ports.SavedAnswer,
   retries: List(String),
 ) -> Result(Completion, Refusal) {
+  let base = job.command.request_id
+  use #(request_id, saved) <- result.try(
+    series.preferred(job.meter, job.answers, base, request_id, saved)
+    |> result.map_error(answers_refusal),
+  )
   let recovered =
     turn_recovery.matches(job.command.recovery, job.route, saved.input_digest)
     && { saved.route == "" || saved.route == domain.name(job.route) }
@@ -233,7 +232,7 @@ fn attempt(
   )
   use <- bool.lazy_guard(when: permission == series.ReplayOnly, return: fn() {
     use found <- result.try(
-      series.later_answer(answers, command.request_id, number)
+      series.later_answer(answers, command.request_id, request_id, meter.replay)
       |> result.map_error(answers_refusal),
     )
     case found {

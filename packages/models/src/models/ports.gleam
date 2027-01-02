@@ -168,10 +168,17 @@ pub type MeterError {
   MeterRefused(detail: String)
 }
 
+/// Only a turn that can change owners may have competing paid answers.
+pub type Replay {
+  InOrder
+  LastSaved(reserved: fn(List(String)) -> Result(List(String), AnswerError))
+}
+
 /// The steps of the money of one request: reserve, mark as sent, settle or
 /// refund. Each may be repeated.
 pub type Meter {
   Meter(
+    replay: Replay,
     reserve: fn(Reserve) -> Result(Nil, MeterError),
     /// Check the remaining time under the admission lock. If time ran out,
     /// roll back the send and return the unsent reservation.

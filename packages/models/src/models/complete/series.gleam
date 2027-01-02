@@ -118,24 +118,26 @@ pub fn prepare(
         False -> permitted
       }
     }
-    Error(ports.Superseded) -> Ok(Superseded)
-    Error(ports.RequestIdReused as refusal)
-    | Error(ports.BudgetExhausted as refusal) ->
-      turn_recovery.recover(
-        command.recovery,
-        route,
-        meter,
-        request,
-        spare_id(request.request_id),
-        go_on,
-        refusal,
-      )
-      |> result.map(fn(recovered) {
-        case recovered {
-          turn_recovery.Released -> Released
-          turn_recovery.ReplayOnly -> ReplayOnly
-        }
-      })
+    Error(ports.Superseded as refusal)
+    | Error(ports.RequestIdReused as refusal)
+    | Error(ports.BudgetExhausted as refusal) -> {
+      let recovered =
+        turn_recovery.recover(
+          command.recovery,
+          route,
+          meter,
+          request,
+          spare_id(request.request_id),
+          go_on,
+          refusal,
+        )
+      use <- bool.guard(recovered == Error(ports.Superseded), Ok(Superseded))
+      use decision <- result.map(recovered)
+      case decision {
+        turn_recovery.Released -> Released
+        turn_recovery.ReplayOnly -> ReplayOnly
+      }
+    }
     Error(ports.AdmissionDenied(_) as refusal)
     | Error(ports.PersonLimitReached as refusal)
     | Error(ports.TeamLimitReached as refusal)
@@ -220,29 +222,47 @@ pub fn saved_answer(
   first_saved(answers, ids)
 }
 
-/// The first saved answer of an attempt after `number`, with its send id.
+/// A late save from a previous owner must not displace a later attempt.
+/// Check reservations in one batch before reading any later answers.
 pub fn later_answer(
   answers: ports.Answers,
-  request_id: String,
-  number: Int,
+  base: String,
+  after: String,
+  replay: ports.Replay,
 ) -> Result(Option(#(String, ports.SavedAnswer)), ports.AnswerError) {
-  list.filter(numbers, fn(later) { later > number })
-  |> list.map(attempt_id(request_id, _))
-  |> first_saved(answers, _)
+  let ids = list.map(numbers, attempt_id(base, _))
+  let later = list.drop_while(ids, fn(id) { id != after }) |> list.drop(1)
+  use <- bool.guard(later == [], Ok(None))
+  case replay {
+    ports.InOrder -> first_saved(answers, later)
+    ports.LastSaved(reserved) -> {
+      use found <- result.try(reserved(later))
+      let kept = list.filter(later, fn(id) { list.contains(found, id) })
+      first_saved(answers, list.reverse(kept))
+    }
+  }
+}
+
+pub fn preferred(
+  meter: ports.Meter,
+  answers: ports.Answers,
+  base: String,
+  id: String,
+  saved: ports.SavedAnswer,
+) -> Result(#(String, ports.SavedAnswer), ports.AnswerError) {
+  use <- bool.guard(meter.replay == ports.InOrder, Ok(#(id, saved)))
+  use later <- result.map(later_answer(answers, base, id, meter.replay))
+  option.unwrap(later, #(id, saved))
 }
 
 fn first_saved(
   answers: ports.Answers,
   ids: List(String),
 ) -> Result(Option(#(String, ports.SavedAnswer)), ports.AnswerError) {
-  list.try_fold(ids, None, fn(found, id) {
-    case found {
-      Some(_) -> Ok(found)
-      None ->
-        answers.find(id)
-        |> result.map(option.map(_, fn(saved) { #(id, saved) }))
-    }
-  })
+  use found, id <- list.try_fold(ids, None)
+  use <- bool.guard(found != None, Ok(found))
+  use answer <- result.map(answers.find(id))
+  option.map(answer, fn(saved) { #(id, saved) })
 }
 
 pub fn answer_of(saved: ports.SavedAnswer) -> domain.Answer {

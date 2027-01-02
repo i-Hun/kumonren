@@ -8,6 +8,8 @@ import gleam/list
 import gleam/option.{None, Some}
 import hub/context.{type Context, Context}
 import hub/delegation_support as split
+import hub/maintenance
+import hub/spending
 import hub/support.{type Turn, Turn}
 import hub/team_board_support as board
 import models
@@ -97,6 +99,110 @@ pub fn a_lost_request_of_an_earlier_engine_gives_way_to_a_new_one_test() -> Nil 
   assert settled == 120
   assert maximum > 0
   assert usage.turn_used(database, first.id, "") == Ok(#(120 + maximum, 2))
+}
+
+pub fn a_late_answer_is_paid_without_replacing_the_new_answer_test() -> Nil {
+  use database, context, first, sends <- with_turn(answering)
+  let takeover = process.new_subject()
+  let old =
+    models.provider(fn(request) {
+      process.send(sends, request.request_id)
+      // Finish the new send while the first one is still in flight.
+      let next = replaced(context, first)
+      let assert #(200, answered) = ask(context, next, "new")
+      assert support.text_of(answered, "output") == "synthetic output"
+      process.send(takeover, #(next, answered))
+      Ok(models.Answer(
+        model: support.model,
+        output: "late answer",
+        input_tokens: 100,
+        output_tokens: 10,
+        cached_input_tokens: 0,
+        cache_write_tokens: 0,
+      ))
+    })
+  let outgoing = Context(..context, provider: Some(old))
+  let assert #(200, _) = ask(outgoing, first, "old")
+  let assert Ok(#(next, answered)) = process.receive(takeover, 0)
+  let base = first.id <> "/model-1"
+  assert process.receive(sends, 0) == Ok(base)
+  assert process.receive(sends, 0) == Ok(base <> "/2")
+  let assert Ok([earlier, later]) = usage.attempts(database, first.id, base)
+  assert earlier.request_id == base
+  assert earlier.cost_micro == Some(120)
+  assert later.request_id == base <> "/2"
+  assert later.cost_micro == Some(120)
+  assert context.turn_costs([first.id])
+    == Ok([#(first.id, usage.TurnCost(240, 0))])
+  assert ask(context, next, "new") == #(200, answered)
+  // Even an engine that goes back to the first wording gets the later attempt.
+  let last = replaced(context, next)
+  assert ask(context, last, "old") == #(200, answered)
+  assert process.receive(sends, 0) == Error(Nil)
+}
+
+pub fn a_new_claim_cannot_resend_a_lost_projection_as_its_baseline_test() -> Nil {
+  use _, context, first, sends <- with_turn(lost)
+  let baseline =
+    "{\"messages\":[{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"id\":\"call\",\"type\":\"function\",\"function\":{\"name\":\"call_tool\",\"arguments\":\"{}\"}}]},{\"role\":\"tool\",\"tool_call_id\":\"call\",\"content\":\"generic\"}]}"
+  let diagnostic =
+    json.object([
+      #("call_id", json.string("call")),
+      #("text", json.string("try a different id")),
+    ])
+  let request = fn(context: Context, turn: Turn, diagnostics) {
+    support.call(context, turn, turn.token, "model-calls", "model-1", [
+      #("tool_diagnostics", json.preprocessed_array(diagnostics)),
+      ..support.model_body_with(support.model, baseline)
+    ])
+  }
+  assert request(context, first, [diagnostic])
+    == #(502, "{\"error\":\"outcome_unknown\"}")
+  let next = replaced(context, first)
+  let context = Context(..context, provider: Some(answering(sends)))
+  assert request(context, next, [])
+    == #(409, "{\"error\":\"already_requested\"}")
+  assert process.receive(sends, 0) == Ok(first.id <> "/model-1")
+  assert process.receive(sends, 0) == Error(Nil)
+}
+
+pub fn an_unknown_send_stays_held_until_the_operator_settles_it_test() -> Nil {
+  use database, context, first, sends <- with_turn(lost)
+  assert ask(context, first, "old") == #(502, "{\"error\":\"outcome_unknown\"}")
+  let next = replaced(context, first)
+  let context = Context(..context, provider: Some(answering(sends)))
+  let assert #(200, answered) = ask(context, next, "new")
+  let base = first.id <> "/model-1"
+  assert process.receive(sends, 0) == Ok(base)
+  assert process.receive(sends, 0) == Ok(base <> "/2")
+  assert process.receive(sends, 0) == Error(Nil)
+
+  // Sweeping unsent holds must not write off a possibly billed send.
+  let assert Ok(Some(old)) = usage.reservation(database, base)
+  assert old.maximum_micro > 0
+  let held = Ok([#(first.id, usage.TurnCost(120, old.maximum_micro))])
+  let assert Ok(_) = maintenance.release_unsent(database, older_than_seconds: 0)
+  assert context.turn_costs([first.id]) == held
+
+  let text = support.text_of(answered, "output")
+  let answer = json.object([#("text", json.string(text))]) |> json.to_string
+  let assert #(200, _) =
+    support.call(context, next, next.token, "finish", "end", [
+      #("answer", json.string(answer)),
+      #("private_draft", json.string("")),
+    ])
+  assert context.turn_costs([first.id]) == held
+  let assert Ok(_) = maintenance.release_unsent(database, older_than_seconds: 0)
+  assert context.turn_costs([first.id]) == held
+  let assert Ok(_) =
+    spending.settle(database, base, support.model, 100, 10, 120)
+  assert context.turn_costs([first.id])
+    == Ok([#(first.id, usage.TurnCost(240, 0))])
+  let assert Ok([lost, paid]) = usage.attempts(database, first.id, base)
+  assert lost.request_id == base
+  assert lost.cost_micro == Some(120)
+  assert paid.request_id == base <> "/2"
+  assert paid.cost_micro == Some(120)
 }
 
 pub fn each_new_engine_may_bring_its_own_text_test() -> Nil {
