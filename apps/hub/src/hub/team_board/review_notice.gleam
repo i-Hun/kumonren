@@ -89,6 +89,13 @@ pub fn appended(
   }
 }
 
+pub fn encode(reason: String) -> Json {
+  json.object([
+    #("note", json.string(reason)),
+    #("code", json.nullable(code(reason), json.string)),
+  ])
+}
+
 /// Names the part of that note the hub appended, apart from the written part.
 pub fn field(
   review: Option(Review),
@@ -97,13 +104,7 @@ pub fn field(
 ) -> List(#(String, Json)) {
   case review {
     Some(Review(stopped: Some(reason), ..)) if claim_no == revision -> [
-      #(
-        "review_stop",
-        json.object([
-          #("note", json.string(reason)),
-          #("code", json.nullable(code(reason), json.string)),
-        ]),
-      ),
+      #("review_stop", encode(reason)),
     ]
     Some(Review(stopped: Some(_), ..))
     | Some(Review(stopped: None, ..))
