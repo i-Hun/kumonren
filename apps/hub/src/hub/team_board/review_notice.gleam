@@ -51,11 +51,14 @@ fn code(reason: String) -> Option(String) {
   }
 }
 
-/// Whether the review ended without anybody judging the result, though no limit
-/// and no rule speaks against it. Such a card goes to a person.
+/// Whether the review ended without anybody judging the result, also because its
+/// money or its time was over, and no rule speaks against it. The finished work
+/// goes to a person.
 pub fn unjudged(reason: String) -> Bool {
   case code(reason) {
-    Some("review_reviewer_failed")
+    Some("review_budget")
+    | Some("review_deadline")
+    | Some("review_reviewer_failed")
     | Some("review_reviewer_unavailable")
     | Some("review_model_unavailable")
     | Some("review_stopped")
