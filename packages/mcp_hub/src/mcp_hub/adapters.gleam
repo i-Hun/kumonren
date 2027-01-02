@@ -18,6 +18,15 @@ pub fn keys(
   key_postgres.keys(database, vault, ask, web, texts.current)
 }
 
+pub fn reaching(
+  keys: ports.Keys,
+  ask: fn(String, List(#(String, String))) ->
+    Result(String, ports.ProviderError),
+  web: ports.Web,
+) -> ports.Keys {
+  ports.Keys(..keys, ask:, web:)
+}
+
 /// Asks a provider that an authority of the system vouches for.
 pub fn ask(
   url: String,

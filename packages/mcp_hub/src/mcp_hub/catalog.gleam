@@ -16,6 +16,13 @@ pub type Audience {
   Teams(List(String))
 }
 
+pub fn teams_of(audience: Audience) -> List(String) {
+  case audience {
+    Everybody -> []
+    Teams(teams) -> teams
+  }
+}
+
 /// A server: `name` is unique in the installation.
 pub type Entry {
   Entry(name: String, scope: String, audience: Audience)
