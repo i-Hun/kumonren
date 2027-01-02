@@ -2,6 +2,7 @@
 
 import history
 import hub/context.{type Context}
+import hub/earlier_results
 import hub/history_api
 import hub/history_wire
 import hub/reply
@@ -16,16 +17,24 @@ pub fn read(request: Request, context: Context, turn_id: String) -> Response {
   reply.ok([#("entries", history_wire.journal(events))], 200)
 }
 
-/// The tool results of the turn without their texts.
+/// The tool results of the turn, and the server results of earlier turns,
+/// without their texts.
 pub fn list_results(
   request: Request,
   context: Context,
   turn_id: String,
 ) -> Response {
   use _ <- turn_access.require_key(request)
-  use _ <- turn_access.require_running(request, context, turn_id)
+  use grant <- turn_access.require_running(request, context, turn_id)
   use events <- events(context, turn_id)
-  reply.ok([#("results", history_wire.results(events))], 200)
+  case earlier_results.list(context, grant) {
+    Ok(earlier) -> {
+      let listed =
+        earlier_results.within_event(earlier, history_wire.listed(events))
+      reply.ok([#("results", history_wire.results(listed))], 200)
+    }
+    Error(refusal) -> history_api.refuse(refusal)
+  }
 }
 
 fn events(
