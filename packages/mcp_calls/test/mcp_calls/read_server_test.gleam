@@ -108,9 +108,15 @@ pub fn an_older_server_is_greeted_and_keeps_its_session_test() -> Nil {
 
 /// One tool with these fields too.
 fn described(more: String) -> String {
+  named("find", more)
+}
+
+fn named(name: String, more: String) -> String {
   let ask = fn(_, _) {
     result(
-      "{\"resultType\":\"complete\",\"nextCursor\":\"\",\"tools\":[{\"name\":\"find\",\"inputSchema\":{}"
+      "{\"resultType\":\"complete\",\"nextCursor\":\"\",\"tools\":[{\"name\":\""
+      <> name
+      <> "\",\"inputSchema\":{}"
       <> more
       <> "}]}",
     )
@@ -210,4 +216,22 @@ pub fn a_server_that_wants_arguments_in_headers_is_read_as_older_test() -> Nil {
   }
   let assert Ok(text) = read(ask)
   assert string.contains(text, "\"protocol\":\"2025-11-25\"")
+}
+
+/// A server that says nothing of a tool whose name says that it destroys does
+/// not get it run as a change that can be undone.
+pub fn a_tool_without_hints_that_deletes_by_its_name_is_asked_alone_test() -> Nil {
+  use #(name, hints, mode) <- list.each([
+    #("delete_repository", "{}", "ask_alone"),
+    #("repositoryRemove", "null", "ask_alone"),
+    #("cache.purge-all", "{\"readOnlyHint\":false}", "ask_alone"),
+    #("DeletePage", "{}", "ask_alone"),
+    // The server says otherwise.
+    #("delete_draft", "{\"destructiveHint\":false}", "ask"),
+    #("list_deleted", "{\"readOnlyHint\":true}", "allow"),
+    #("dropdown_options", "{}", "ask"),
+    #("add_comment", "{}", "ask"),
+  ])
+  let text = named(name, ",\"annotations\":" <> hints)
+  assert string.contains(text, "\"mode\":\"" <> mode <> "\"")
 }
