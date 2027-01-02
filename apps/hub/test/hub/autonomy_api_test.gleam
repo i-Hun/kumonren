@@ -4,6 +4,7 @@
 import audit
 import autonomy_store
 import gleam/dict
+import gleam/dynamic/decode
 import gleam/http.{type Method, Delete, Get, Put}
 import gleam/json.{type Json}
 import gleam/list
@@ -61,6 +62,22 @@ fn set_aspect(
   send(context, change(browser, Put, "autonomy/aspects/" <> id, fields))
 }
 
+fn set_tool(
+  context: Context,
+  browser: Browser,
+  name: String,
+  value: Json,
+) -> #(Int, String) {
+  let fields = [#("tool", json.string(name)), #("value", value)]
+  send(context, change(browser, Put, "autonomy/tools", fields))
+}
+
+fn has_mode_reset_overrides(body: String) -> Bool {
+  let assert Ok(flag) =
+    json.parse(body, decode.at(["hasModeResetOverrides"], decode.bool))
+  flag
+}
+
 fn set_mode(
   context: Context,
   browser: Browser,
@@ -84,8 +101,7 @@ pub fn a_person_changes_their_autonomy_test() -> Nil {
     "{\"id\":\"stuck\",\"group\":\"cards\",\"value\":\"ask\",\"changed\":false,\"locked\":null}",
   )
   assert set_aspect(context, ada, "stuck", "agent") == #(204, "")
-  let tool = [#("tool", json.string("a/b")), #("value", json.string("ask"))]
-  assert send(context, change(ada, Put, "autonomy/tools", tool)) == #(204, "")
+  assert set_tool(context, ada, "a/asks", json.string("ask")) == #(204, "")
   let shown = read(context, ada, "autonomy")
   assert string.contains(shown, "\"changes\":1,")
   assert string.contains(
@@ -94,20 +110,64 @@ pub fn a_person_changes_their_autonomy_test() -> Nil {
   )
   assert string.contains(
     shown,
-    "\"tools\":[{\"tool\":\"a/b\",\"value\":\"ask\"}]",
+    "\"tools\":[{\"tool\":\"a/asks\",\"value\":\"ask\"}]",
   )
+  assert set_aspect(context, ada, "review", "ask") == #(204, "")
+  assert set_tool(context, ada, "a/free", json.string("agent")) == #(204, "")
+  assert string.contains(read(context, ada, "autonomy"), "\"changes\":2,")
   assert send(context, change(ada, Delete, "autonomy/changes", []))
     == #(204, "")
   let shown = read(context, ada, "autonomy")
   assert string.contains(shown, "\"changes\":0,")
-  assert string.contains(shown, "\"tool\":\"a/b\"")
-  let gone = [#("tool", json.string("a/b")), #("value", json.null())]
-  assert send(context, change(ada, Put, "autonomy/tools", gone)) == #(204, "")
+  assert string.contains(shown, "{\"tool\":\"a/asks\",\"value\":\"ask\"}")
+  assert string.contains(shown, "{\"tool\":\"a/free\",\"value\":\"agent\"}")
+  assert set_tool(context, ada, "a/asks", json.null()) == #(204, "")
+  assert string.contains(
+    read(context, ada, "autonomy"),
+    "\"tools\":[{\"tool\":\"a/free\",\"value\":\"agent\"}]",
+  )
+  assert set_tool(context, ada, "a/free", json.null()) == #(204, "")
   assert string.contains(read(context, ada, "autonomy"), "\"tools\":[]")
   assert set_mode(context, ada, "yolo") == #(204, "")
   let shown = read(context, ada, "autonomy")
   assert string.starts_with(shown, "{\"mode\":\"yolo\",")
   assert !string.contains(shown, "\"value\":\"ask\"")
+}
+
+pub fn yolo_keeps_aspects_that_ask_and_drops_permissive_overrides_test() -> Nil {
+  use context, ada <- with_hub
+  assert set_aspect(context, ada, "stuck", "ask") == #(204, "")
+  assert set_aspect(context, ada, "sched", "ask") == #(204, "")
+  assert set_mode(context, ada, "limited") == #(204, "")
+  assert set_aspect(context, ada, "final", "agent") == #(204, "")
+  assert set_mode(context, ada, "yolo") == #(204, "")
+  let shown = read(context, ada, "autonomy")
+  assert string.starts_with(shown, "{\"mode\":\"yolo\",")
+  assert string.contains(shown, "\"changes\":2,")
+  assert string.contains(
+    shown,
+    "\"id\":\"stuck\",\"group\":\"cards\",\"value\":\"ask\",\"changed\":true",
+  )
+  assert string.contains(
+    shown,
+    "\"id\":\"sched\",\"group\":\"conversations\",\"value\":\"ask\",\"changed\":true",
+  )
+  assert !has_mode_reset_overrides(shown)
+}
+
+pub fn yolo_keeps_tools_that_ask_and_drops_permissive_rules_test() -> Nil {
+  use context, ada <- with_hub
+  assert set_tool(context, ada, "a/asks", json.string("ask")) == #(204, "")
+  assert set_tool(context, ada, "a/free", json.string("agent")) == #(204, "")
+  let held = read(context, ada, "autonomy")
+  assert set_mode(context, ada, "yolo") == #(204, "")
+  let shown = read(context, ada, "autonomy")
+  assert string.contains(
+    shown,
+    "\"tools\":[{\"tool\":\"a/asks\",\"value\":\"ask\"}]",
+  )
+  assert has_mode_reset_overrides(held)
+  assert !has_mode_reset_overrides(shown)
 }
 
 pub fn a_default_ask_can_be_explicit_and_reset_on_its_own_test() -> Nil {
@@ -215,6 +275,26 @@ pub fn the_company_limit_refuses_and_shows_why_test() -> Nil {
     read(context, ada, "autonomy"),
     "\"id\":\"send\",\"group\":\"outside\",\"value\":\"ask\",\"changed\":false,\"locked\":\"Set by your company\"",
   )
+}
+
+pub fn a_company_lock_does_not_hide_an_override_from_the_mode_reset_test() -> Nil {
+  use context, ada <- with_hub
+  assert set_mode(context, ada, "limited") == #(204, "")
+  assert set_aspect(context, ada, "final", "agent") == #(204, "")
+  let locked = Context(..context, autonomy: autonomy.Reversible)
+  let shown = read(locked, ada, "autonomy")
+  assert string.contains(
+    shown,
+    "\"id\":\"final\",\"group\":\"outside\",\"value\":\"ask\",\"changed\":true,\"locked\":\"Set by your company\"",
+  )
+  assert has_mode_reset_overrides(shown)
+  assert set_mode(locked, ada, "full") == #(204, "")
+  let shown = read(context, ada, "autonomy")
+  assert string.contains(
+    shown,
+    "\"id\":\"final\",\"group\":\"outside\",\"value\":\"ask\",\"changed\":false",
+  )
+  assert !has_mode_reset_overrides(shown)
 }
 
 pub fn a_saved_aspect_can_be_reset_when_the_company_locks_it_test() -> Nil {

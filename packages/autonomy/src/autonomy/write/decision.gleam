@@ -19,8 +19,8 @@ pub type ModeChange {
   ReplaceMode
 }
 
-/// Choosing the implicit default saves it without clearing overrides. Only
-/// a different effective mode clears aspect differences and tool rules.
+/// Choosing the implicit default saves it without clearing overrides. A
+/// different mode clears only overrides that let the agent decide.
 pub fn mode_change(chosen: Option(Mode), mode: Mode) -> ModeChange {
   let default = person_autonomy.default_mode
   case chosen {

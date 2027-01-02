@@ -1,6 +1,7 @@
 //// The module through its public file on a real PostgreSQL with every
 //// migration applied.
 
+import autonomy/sql
 import autonomy_ceiling
 import autonomy_store.{InvalidTool, Locked, QuoteTooLong, TooManyTools}
 import envoy
@@ -98,7 +99,7 @@ pub fn each_mode_is_kept_and_can_be_left_test() -> Nil {
   })
 }
 
-pub fn only_differences_stay_and_another_mode_drops_them_test() -> Nil {
+pub fn only_differences_stay_and_another_mode_keeps_what_asks_test() -> Nil {
   use database <- with_db
   let person = fresh("p")
   let assert Ok(Nil) = mode(database, person, Limited)
@@ -117,7 +118,8 @@ pub fn only_differences_stay_and_another_mode_drops_them_test() -> Nil {
   let assert Ok(Nil) = mode(database, person, Limited)
   assert settings(database, person) == saved
   let assert Ok(Nil) = mode(database, person, Yolo)
-  assert settings(database, person) == untouched(Yolo)
+  assert settings(database, person)
+    == Settings(Yolo, dict.new(), dict.from_list([#("a/b", AskMe)]))
 }
 
 pub fn choosing_the_implicit_default_keeps_overrides_test() -> Nil {
@@ -236,17 +238,17 @@ pub fn a_tool_rule_has_a_bounded_name_and_count_test() -> Nil {
   assert dict.get(tools, "a/0") == Ok(AgentDecides)
 }
 
-pub fn an_unknown_stored_aspect_is_ignored_test() -> Nil {
+pub fn a_mode_change_only_clears_unknown_aspects_that_grant_freedom_test() -> Nil {
   use database <- with_db
   let person = fresh("p")
-  let assert Ok(_) =
-    pog.query(
-      "insert into autonomy.difference (person, aspect, value) "
-      <> "values ($1, 'gone', 'agent')",
-    )
-    |> pog.parameter(pog.text(person))
-    |> pog.execute(database)
-  assert settings(database, person) == untouched(Full)
+  let assert Ok(_) = sql.insert_unknown_aspects(database, person)
+  assert autonomy_store.settings_snapshot(database, person:)
+    == Ok(autonomy_store.SettingsSnapshot(untouched(Full), True))
+  let assert Ok(Nil) = mode(database, person, Yolo)
+  assert autonomy_store.settings_snapshot(database, person:)
+    == Ok(autonomy_store.SettingsSnapshot(untouched(Yolo), False))
+  let assert Ok(stored) = sql.stored_aspects(database, person)
+  assert stored.rows == [sql.StoredAspectsRow("future-ask-aspect", "ask")]
 }
 
 pub fn a_conversation_has_its_own_mode_until_it_is_cleared_test() -> Nil {
