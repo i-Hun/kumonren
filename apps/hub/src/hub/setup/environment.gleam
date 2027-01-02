@@ -59,25 +59,32 @@ pub fn effective(values: Dict(String, String), get: Get) -> Get {
 
 pub const budget_name = "KUMONREN_BUDGET_MICRO"
 
-/// The most that a person may set as the budget here.
-pub fn budget_limit(get: Get) -> Option(Int) {
-  get(budget_name) |> option.then(amount)
+pub const turn_limit = "KUMONREN_TURN_LIMIT_MICRO"
+
+/// The amounts that the setup may only lower where the environment has them.
+pub const ceilings = [budget_name, turn_limit]
+
+/// The most that a person may set as this amount here.
+pub fn ceiling(get: Get, name: String) -> Option(Int) {
+  get(name) |> option.then(amount)
 }
 
 fn amount(text: String) -> Option(Int) {
   int.parse(text) |> option.from_result
 }
 
-/// A limit that the environment has holds over a stored one: of the budget the
-/// lower is used, and the number of requests has no field here.
+/// A limit that the environment has holds over a stored one: of an amount the
+/// lower is used, and the number of requests has no field here. An empty turn
+/// limit is none. An empty budget is a mistake that the start tells.
 fn limited(values: Dict(String, String), get: Get) -> Dict(String, String) {
   use name, value <- dict.filter(values)
   case name, get(name) {
     "KUMONREN_TURN_REQUEST_LIMIT", Some(_) -> False
-    _, Some(_) if name == budget_name ->
-      case amount(value), budget_limit(get) {
-        Some(stored), Some(limit) -> stored < limit
-        _, _ -> False
+    _, Some(text) if text != "" || name != turn_limit ->
+      case list.contains(ceilings, name), amount(value), ceiling(get, name) {
+        True, Some(stored), Some(limit) -> stored < limit
+        True, _, _ -> False
+        False, _, _ -> True
       }
     _, _ -> True
   }
@@ -85,14 +92,16 @@ fn limited(values: Dict(String, String), get: Get) -> Dict(String, String) {
 
 /// A save leaves what was not typed to the environment. When that goes from
 /// there, the stored rest of its service would be a part that no start and no
-/// save accepts, so it waits until the environment has the service again.
+/// save accepts, so it waits until the environment has the service again. A
+/// turn limit is no such part: a model is whole without one.
 fn whole(values: Dict(String, String), get: Get) -> Dict(String, String) {
   use values, names <- list.fold(installation.services, values)
+  let needed = list.filter(names, fn(name) { name != turn_limit })
   let set =
-    list.filter(names, fn(name) {
+    list.filter(needed, fn(name) {
       option.unwrap(over(values, get)(name), "") != ""
     })
-  case set == [] || set == names {
+  case set == [] || set == needed {
     True -> values
     False -> dict.drop(values, names)
   }

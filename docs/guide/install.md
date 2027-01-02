@@ -59,7 +59,7 @@ You need:
 - an OpenAI-compatible model endpoint and a registry that the cluster can pull from;
 - Docker, kubectl, Helm, jq and OpenSSL on your computer.
 
-Prices are [microdollars per million tokens](operator.md#limits-and-spend); the two limits are in microdollars.
+Prices are [microdollars per million tokens](operator.md#limits-and-spend); the budget is in microdollars.
 
 ```sh
 export NAMESPACE=kumonren REPO=registry.example/kumonren TAG="$(git rev-parse --short=12 HEAD)"
@@ -69,7 +69,7 @@ export KUMONREN_S3_ACCESS_KEY=KEY KUMONREN_S3_SECRET_KEY=SECRET
 export KUMONREN_MODEL_URL=https://models.example/v1 KUMONREN_MODEL_KEY=KEY KUMONREN_MODEL=NAME
 export KUMONREN_INPUT_PRICE=1000000 KUMONREN_OUTPUT_PRICE=1000000
 export KUMONREN_CONTEXT_TOKENS=200000 KUMONREN_MAX_OUTPUT_TOKENS=8000
-export KUMONREN_BUDGET_MICRO=100000000 KUMONREN_TURN_LIMIT_MICRO=5000000
+export KUMONREN_BUDGET_MICRO=100000000
 ```
 
 Build the images:
@@ -123,7 +123,6 @@ KUMONREN_OUTPUT_PRICE=$KUMONREN_OUTPUT_PRICE
 KUMONREN_CONTEXT_TOKENS=$KUMONREN_CONTEXT_TOKENS
 KUMONREN_MAX_OUTPUT_TOKENS=$KUMONREN_MAX_OUTPUT_TOKENS
 KUMONREN_BUDGET_MICRO=$KUMONREN_BUDGET_MICRO
-KUMONREN_TURN_LIMIT_MICRO=$KUMONREN_TURN_LIMIT_MICRO
 KUMONREN_TURN_REQUEST_LIMIT=1000
 EOF
 )

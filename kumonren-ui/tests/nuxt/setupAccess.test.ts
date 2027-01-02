@@ -33,6 +33,35 @@ const setup = {
   chats: [{ kind: 'mattermost', url: 'https://chat.example', token_set: true }],
 }
 
+it.each([
+  { limit: 2000000, typed: '', body: { turn_limit_micro: null } },
+  { limit: 2000000, typed: '1500000', body: { turn_limit_micro: 1500000 } },
+  // Not sent, so what is stored stays.
+  { limit: 2000000, typed: '2000000', body: {} },
+  { limit: null, typed: '', body: {} },
+])('shows a turn limit and sends a changed one: %j', async ({ limit, typed, body }) => {
+  const hub = hubStandIn({
+    'GET /api/v1/me': [me('key-1')],
+    'GET /api/v1/setup': [json({ ...setup, model: { ...model, turn_limit_micro: limit } })],
+    'PUT /api/v1/setup/model': [refused('invalid', 422)],
+  })
+  vi.stubGlobal('fetch', hub.fetch)
+  await useSessionStore().load()
+  const page = await mountSuspended(Setup)
+  onTestFinished(() => page.unmount())
+  await flushPromises()
+
+  const field = page.get<HTMLInputElement>('input[name="turn_limit_micro"]')
+  expect(field.element.value).toBe(String(limit ?? ''))
+  await field.setValue(typed)
+  await page.get('form[data-test="model"]').trigger('submit')
+  await flushPromises()
+  const [sent] = hub.to('PUT', '/api/v1/setup/model')
+  const { turn_limit_micro, budget_micro } = sent!.body as Record<string, unknown>
+  expect(budget_micro).toBe(20000000)
+  expect(turn_limit_micro).toBe(body.turn_limit_micro)
+})
+
 it('switches a speech provider without showing or reusing the previous key', async () => {
   const url = 'https://voice.example/v1'
   let current = {

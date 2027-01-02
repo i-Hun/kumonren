@@ -162,7 +162,7 @@ pub fn the_stored_settings_follow_the_secret_test() -> Nil {
 }
 
 /// A model that is not the connected one takes both prices.
-const priced = [#("input_price", 3), #("output_price", 4)]
+const priced = [#("input_price", Some(3)), #("output_price", Some(4))]
 
 pub fn what_does_not_open_is_named_and_stored_again_test() -> Nil {
   use database <- with_stored

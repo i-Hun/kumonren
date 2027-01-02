@@ -391,6 +391,7 @@ pub fn describe(error: ConfigError) -> String {
       <> " is too low for any turn: one model request may cost "
       <> int.to_string(needed)
       <> " microdollars"
+      <> model_setting.advice(name)
     Served(name:) -> name <> " is a path that the hub already serves"
     NotRead(failure) -> secret_store.not_read_to_string(failure)
     TraceDestinationConflict -> traces_settings.conflict_help

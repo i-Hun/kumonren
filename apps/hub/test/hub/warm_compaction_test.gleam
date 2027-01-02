@@ -99,7 +99,7 @@ fn record(
 fn own(context: Context, turn: Turn) -> split_guard.Allowance {
   split_guard.Allowance(
     turn_id: turn.id,
-    limit_micro: context.turn_limit_micro,
+    limit_micro: Some(context.turn_limit_micro),
     request_limit: context.turn_request_limit,
   )
 }

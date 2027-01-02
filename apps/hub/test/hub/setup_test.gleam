@@ -28,7 +28,10 @@ import wisp/simulate
 
 const url = "https://models.example.com/v1"
 
-const prices = [#("input_price", 3_000_000), #("output_price", 4_000_000)]
+const prices = [
+  #("input_price", Some(3_000_000)),
+  #("output_price", Some(4_000_000)),
+]
 
 fn wanted(url: String, key: Option(String)) -> draft.Model {
   draft.Model(url:, model: "m-new", key:, profile: None, numbers: prices)
@@ -149,7 +152,7 @@ pub fn the_validators_of_the_hub_refuse_a_wrong_value_test() -> Nil {
   let setup = setup(Ok(Nil), process.new_subject(), process.new_subject())
   let small =
     draft.Model(..wanted(url, Some("sk")), numbers: [
-      #("context_tokens", 100),
+      #("context_tokens", Some(100)),
       ..prices
     ])
   assert flow.check(setup, small)
@@ -178,6 +181,40 @@ pub fn money_outside_the_ledger_range_is_unprocessable_in_setup_test() -> Nil {
   assert process.receive(restarts, 0) == Error(Nil)
 }
 
+pub fn a_turn_limit_is_absent_set_and_taken_away_in_setup_test() -> Nil {
+  let limit = "KUMONREN_TURN_LIMIT_MICRO"
+  let saved = process.new_subject()
+  let setup = setup(Ok(Nil), saved, process.new_subject())
+  let put = fn(setup, fields) {
+    let response =
+      model_request(Put, "model", fields)
+      |> as_local(setup_support.with_setup(hub(), setup))
+    assert response.status == 202
+    let assert Ok(values) = process.receive(saved, 0)
+    list.key_find(values, limit)
+  }
+  let shown = fn(setup) {
+    simulate.request(Get, "/api/v1/setup")
+    |> as_local(setup_support.with_setup(hub(), setup))
+    |> simulate.read_body
+  }
+  // One that nobody typed is not stored: it holds from the environment.
+  assert string.contains(shown(setup), "\"turn_limit_micro\":1000000")
+  assert put(setup, []) == Error(Nil)
+  let new =
+    flow.Setup(
+      ..setup,
+      environment: environment.over(
+        dict.from_list([#(limit, "")]),
+        setup.environment,
+      ),
+    )
+  assert string.contains(shown(new), "\"turn_limit_micro\":null")
+  assert put(new, []) == Error(Nil)
+  assert put(new, [#("turn_limit_micro", json.null())]) == Ok("")
+  assert put(new, [#("turn_limit_micro", json.int(500_000))]) == Ok("500000")
+}
+
 pub fn a_setup_save_records_the_change_before_it_schedules_the_restart_test() -> Nil {
   let events = process.new_subject()
   let setup = setup(Ok(Nil), process.new_subject(), process.new_subject())
@@ -202,7 +239,7 @@ pub fn an_unusable_stored_revision_is_not_applied_at_startup_test() -> Nil {
   let stored =
     dict.from_list([
       #("KUMONREN_MODEL", "m-new"),
-      #("KUMONREN_TURN_LIMIT_MICRO", "9007199254740992"),
+      #("KUMONREN_INPUT_PRICE", "9007199254740992"),
     ])
   let assert Ok(found) =
     environment.use_stored(get, stored, fn() { process.send(acknowledged, Nil) })

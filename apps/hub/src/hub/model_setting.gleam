@@ -34,6 +34,10 @@ pub type Model {
 type Get =
   fn(String) -> Option(String)
 
+/// The turn limit of a model without one: no turn reaches the largest amount
+/// that the budgets count.
+pub const no_turn_limit = usage.max_micro
+
 /// Room for the tools, the task and a few steps beside the answer.
 const input_tokens_minimum = 8192
 
@@ -61,6 +65,14 @@ pub fn limits(
     Error(#(prefix <> "TURN_LIMIT_MICRO", needed)),
   )
   Ok(Nil)
+}
+
+/// What a start that `limits` refused adds for the operator.
+pub fn advice(name: String) -> String {
+  case string.ends_with(name, "TURN_LIMIT_MICRO") {
+    True -> ". Raise it, or leave it empty: a turn then has no money limit"
+    False -> ""
+  }
 }
 
 /// The memory service also needs to know which provider keys not to share.
@@ -207,10 +219,11 @@ pub fn read_with(
     model_retry.policy(timeout_seconds)
     |> result.replace_error(Invalid(timeout)),
   )
-  use turn_limit_micro <- result.try(usage_limit(
-    get,
-    "KUMONREN_TURN_LIMIT_MICRO",
-  ))
+  let turn_limit = "KUMONREN_TURN_LIMIT_MICRO"
+  use turn_limit_micro <- result.try(case get(turn_limit) {
+    None | Some("") -> Ok(no_turn_limit)
+    Some(_) -> usage_limit(get, turn_limit)
+  })
   use turn_request_limit <- result.map(usage_limit(
     get,
     "KUMONREN_TURN_REQUEST_LIMIT",
