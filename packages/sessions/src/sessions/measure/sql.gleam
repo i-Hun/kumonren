@@ -7,37 +7,6 @@
 import gleam/dynamic/decode
 import pog
 
-/// A row you get from running the `reachable` query
-/// defined in `./src/sessions/measure/sql/reachable.sql`.
-///
-/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
-/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
-///
-pub type ReachableRow {
-  ReachableRow(has_turns: Bool)
-}
-
-/// Fails without a database or without the tables of sessions.
-///
-/// > 🐿️ This function was generated automatically using v4.7.0 of
-/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
-///
-pub fn reachable(
-  db: pog.Connection,
-) -> Result(pog.Returned(ReachableRow), pog.QueryError) {
-  let decoder = {
-    use has_turns <- decode.field(0, decode.bool)
-    decode.success(ReachableRow(has_turns:))
-  }
-
-  "-- Fails without a database or without the tables of sessions.
-select exists (select 1 from sessions.turn) as has_turns;
-"
-  |> pog.query
-  |> pog.returning(decoder)
-  |> pog.execute(db)
-}
-
 /// A row you get from running the `turn_load` query
 /// defined in `./src/sessions/measure/sql/turn_load.sql`.
 ///

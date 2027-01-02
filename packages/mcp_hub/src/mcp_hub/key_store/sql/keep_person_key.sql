@@ -11,6 +11,7 @@ values (
 on conflict (server, person) do update
 set url = excluded.url,
   sealed = excluded.sealed,
+  grant_version = gen_random_uuid(),
   expires_at = excluded.expires_at,
   asked_at = null,
   changed_at = clock_timestamp();

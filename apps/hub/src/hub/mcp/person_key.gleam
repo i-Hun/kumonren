@@ -7,6 +7,14 @@ import hub/send_reply
 import mcp_hub
 import wisp.{type Response}
 
+/// Mark only the refused grant for renewal. Never repeat the operation.
+pub fn refused(key: mcp_hub.CallKey) -> Nil {
+  case key.refused() {
+    Ok(Nil) -> Nil
+    Error(_) -> wisp.log_error("mcp key: a refused key was not marked old")
+  }
+}
+
 pub fn hint(not_connected: Option(String)) -> String {
   case not_connected {
     option.None -> ""
@@ -69,10 +77,10 @@ pub fn with(
   keys: mcp_hub.Keys,
   tool: mcp_hub.Tool,
   person: String,
-  next: fn(Result(Option(#(String, String)), NoKey)) -> Response,
+  next: fn(Result(mcp_hub.CallKey, NoKey)) -> Response,
 ) -> Response {
   let not_connected = mcp_hub.NotConnected(tool.server)
-  case mcp_hub.key_for_gateway(keys, tool, person:) {
+  case mcp_hub.key_for_call(keys, tool, person:) {
     Ok(key) -> next(Ok(key))
     Error(refusal) if refusal == not_connected ->
       next(Error(NotConnected(tool.server)))

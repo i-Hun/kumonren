@@ -302,6 +302,27 @@ pub fn an_already_requested_model_call_is_repeated_with_the_same_key_and_body_te
   assert first.body == second.body
 }
 
+/// An upgrade replaces the hub and the engine, one of them first.
+pub fn a_hub_of_another_version_does_not_fail_the_turn_test() -> Nil {
+  let calls = process.new_subject()
+  let replies =
+    then([
+      Ok(#(503, "{\"error\":\"protocol_too_new\"}")),
+      Ok(#(503, "{\"error\":\"protocol_too_old\"}")),
+      output("", ["a", "b"]),
+    ])
+  let send =
+    hub(calls, fn(action, call) {
+      case action, call.key {
+        "model-calls", "model-1" -> replies()
+        _, _ -> honest(action, call)
+      }
+    })
+  assert fake_hub.run(send, claimed(["a", "b"])) == turn.Answered
+  assert keys(received(calls))
+    == ["model-1", "model-1", "model-1", "tool", "tool", "model-2", "finish"]
+}
+
 pub fn an_already_requested_answer_model_call_is_repeated_too_test() -> Nil {
   let calls = process.new_subject()
   let replies =

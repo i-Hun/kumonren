@@ -1,6 +1,7 @@
 import type { paths } from '~/types/api'
 import { dateTime } from './dateTime'
 import { t } from './i18n'
+import { reasonText } from './outcome'
 
 type Read<P extends '/api/v1/triggers' | '/api/v1/triggers/{id}/runs'> =
   paths[P]['get']['responses'][200]['content']['application/json']
@@ -26,7 +27,7 @@ function loopText(loop: string, { next_at: next, paused }: Trigger): string {
   return t('admin.loopNext', { date: dateTime(next) })
 }
 
-/** Why a loop ended; a code without words is shown as it is. */
+/** Why a loop ended. */
 function endText(code: string): string {
   if (code.startsWith('judge_')) return t('admin.loopUnchecked')
   switch (code) {
@@ -69,7 +70,7 @@ export function noteText(note: string): string {
     case 'not_accepted':
       return t('admin.notAccepted')
     default:
-      return note
+      return reasonText(note)
   }
 }
 

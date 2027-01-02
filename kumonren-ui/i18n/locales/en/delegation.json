@@ -25,7 +25,6 @@
     "cost": "Cost",
     "assignment": "Assignment",
     "progress": "Latest words",
-    "failure": "Failed: {code}",
     "files": "Files of this attempt",
     "followup": "Continued by you: {state}",
     "steer": "Send",
