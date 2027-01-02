@@ -1,6 +1,7 @@
 //// The module through its public file on a real PostgreSQL with every
 //// migration applied.
 
+import autonomy/sql
 import autonomy_ceiling
 import autonomy_store.{InvalidTool, Locked, QuoteTooLong, TooManyTools}
 import envoy
@@ -237,17 +238,17 @@ pub fn a_tool_rule_has_a_bounded_name_and_count_test() -> Nil {
   assert dict.get(tools, "a/0") == Ok(AgentDecides)
 }
 
-pub fn an_unknown_stored_aspect_is_ignored_test() -> Nil {
+pub fn a_mode_change_only_clears_unknown_aspects_that_grant_freedom_test() -> Nil {
   use database <- with_db
   let person = fresh("p")
-  let assert Ok(_) =
-    pog.query(
-      "insert into autonomy.difference (person, aspect, value) "
-      <> "values ($1, 'gone', 'agent')",
-    )
-    |> pog.parameter(pog.text(person))
-    |> pog.execute(database)
-  assert settings(database, person) == untouched(Full)
+  let assert Ok(_) = sql.insert_unknown_aspects(database, person)
+  assert autonomy_store.settings_snapshot(database, person:)
+    == Ok(autonomy_store.SettingsSnapshot(untouched(Full), True))
+  let assert Ok(Nil) = mode(database, person, Yolo)
+  assert autonomy_store.settings_snapshot(database, person:)
+    == Ok(autonomy_store.SettingsSnapshot(untouched(Yolo), False))
+  let assert Ok(stored) = sql.stored_aspects(database, person)
+  assert stored.rows == [sql.StoredAspectsRow("future-ask-aspect", "ask")]
 }
 
 pub fn a_conversation_has_its_own_mode_until_it_is_cleared_test() -> Nil {
