@@ -41,14 +41,18 @@ pub fn opening(
 ) -> Result(Nil, sessions.Refusal) {
   let first = key.cycle_no == 1
   let personal = board == "person/" <> starter
-  use <- bool.guard(personal && sequence != 1, Error(sessions.TurnStopped))
+  // A personal card starts a conversation of its own.
+  use <- bool.guard(
+    personal && first && sequence != 1,
+    Error(sessions.TurnStopped),
+  )
   use <- bool.guard(first && sequence != 1, Ok(Nil))
   let outcome = {
     use target <- result.try(
       session_task.opening(tx, session, sequence) |> result.map_error(failed),
     )
     case target {
-      None if personal -> Error(tasks.StaleClaim)
+      None if personal && first -> Error(tasks.StaleClaim)
       None -> Ok(Nil)
       Some(turn) -> {
         let run = Run(board, key.task_id, key.claim_no, session, turn, starter)

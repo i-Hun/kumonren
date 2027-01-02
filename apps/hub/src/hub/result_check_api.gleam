@@ -62,7 +62,6 @@ fn answer(board: Board, person: Person) -> Response {
 fn option(board: Board, choice: Choice, agents: List(String)) -> Json {
   let reason = case check.unavailable(board, choice) {
     Some(check.AcceptanceRequired) -> Some("acceptance_required")
-    Some(check.OnlyOnTeamBoards) -> Some("team_boards_only")
     Some(check.NeedsFullAutonomy) -> Some("full_autonomy_required")
     None if choice == check.ByAgent && agents == [] -> Some("no_agents")
     None -> None

@@ -65,7 +65,12 @@ pub type Turn {
 }
 
 pub type Check {
-  Check(command: String, timeout_seconds: Int, precheck: Bool)
+  Check(
+    command: String,
+    timeout_seconds: Int,
+    precheck: Bool,
+    blocked_prefix: Bool,
+  )
 }
 
 pub type Checked {
@@ -197,16 +202,9 @@ fn turn_decoder() -> Decoder(Turn) {
     None,
     decode.optional(written_agent_decoder()),
   )
-  use check <- decode.optional_field(
-    "check",
-    None,
-    decode.optional(check_decoder()),
-  )
-  use script <- decode.optional_field(
-    "script",
-    None,
-    decode.optional(check_decoder()),
-  )
+  let check_value = decode.optional(check_decoder())
+  use check <- decode.optional_field("check", None, check_value)
+  use script <- decode.optional_field("script", None, check_value)
   use own <- decode.optional_field("own_instructions", "", decode.string)
   use worktree <- worktree_claim.from_claim
   decode.success(Turn(
@@ -233,7 +231,8 @@ fn check_decoder() -> Decoder(Check) {
   use command <- decode.field("command", decode.string)
   use timeout_seconds <- decode.field("timeout_seconds", decode.int)
   use precheck <- decode.optional_field("precheck", False, decode.bool)
-  decode.success(Check(command:, timeout_seconds:, precheck:))
+  use prefix <- decode.optional_field("blocked_prefix", False, decode.bool)
+  decode.success(Check(command, timeout_seconds, precheck, prefix))
 }
 
 fn written_agent_decoder() -> Decoder(WrittenAgent) {

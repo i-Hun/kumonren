@@ -68,7 +68,7 @@ pub fn ask(
 ) -> Result(Option(Judgement), Problem) {
   let context = board.context
   let scope = shared.id(board)
-  let expected = Some(scope)
+  let expected = shared.team_of(board)
   let judge_turn = usage_turn(turn_id)
   let spent = fn(ruling) {
     cycles.of_turn(context, judge_turn)
