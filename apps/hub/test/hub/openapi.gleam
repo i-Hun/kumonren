@@ -143,31 +143,23 @@ pub fn errors(doc: Value, schema: Value, data: Value) -> List(String) {
             })
           None -> []
         }
+      // A client has to expect more fields, but the hub gives only these.
       "properties" ->
         case object(data) {
           Some(given) ->
-            list.flat_map(fields(keyword.1), fn(property) {
-              case dict.get(given, property.0) {
-                Ok(found) ->
-                  errors(doc, property.1, found)
-                  |> list.map(fn(error) { property.0 <> ": " <> error })
-                Error(Nil) -> []
+            list.flat_map(dict.to_list(given), fn(field) {
+              case get(keyword.1, [field.0]) {
+                Some(property) ->
+                  errors(doc, property, field.1)
+                  |> list.map(fn(error) { field.0 <> ": " <> error })
+                None -> ["undeclared: " <> field.0]
               }
             })
           None -> []
         }
       "additionalProperties" -> {
         assert keyword.1 == Flag(False)
-        case object(data) {
-          Some(given) ->
-            list.flat_map(dict.keys(given), fn(name) {
-              case get(schema, ["properties", name]) {
-                Some(_) -> []
-                None -> ["undeclared: " <> name]
-              }
-            })
-          None -> []
-        }
+        []
       }
       "items" ->
         case items(data) {
@@ -333,21 +325,59 @@ pub fn placeholders(path: String) -> List(String) {
   })
 }
 
-/// Every schema of an object in a response, wherever it is in the document.
-pub fn open_objects(node: Value) -> List(Value) {
+/// Whether the operation is promised to programs. Without the mark it is internal.
+pub fn is_stable(of: Operation) -> Bool {
+  case get(description(of), ["x-stability"]) {
+    Some(mark) -> {
+      assert mark == Text("stable") as of.path
+      True
+    }
+    None -> False
+  }
+}
+
+/// The schemas of objects with named fields in this part of the document, each
+/// with whether it refuses any other field.
+pub fn objects(node: Value) -> List(#(Value, Bool)) {
   case node {
     Object(found) -> {
-      let here = case dict.get(found, "properties") {
-        Ok(_) ->
-          case dict.get(found, "additionalProperties") == Ok(Flag(False)) {
-            True -> []
-            False -> [node]
-          }
-        Error(Nil) -> []
+      let closed = dict.get(found, "additionalProperties") == Ok(Flag(False))
+      let inside = list.flat_map(dict.values(found), objects)
+      case dict.has_key(found, "properties") {
+        True -> [#(node, closed), ..inside]
+        False -> inside
       }
-      list.append(here, list.flat_map(dict.values(found), open_objects))
     }
-    Array(items) -> list.flat_map(items, open_objects)
+    Array(items) -> list.flat_map(items, objects)
     Text(_) | Integer(_) | Number(_) | Flag(_) | Null -> []
+  }
+}
+
+/// The named parts that this one refers to, also through each other, added to
+/// those that are `seen`.
+pub fn references(doc: Value, node: Value, seen: List(String)) -> List(String) {
+  case node {
+    Object(found) -> {
+      let seen = case dict.get(found, "$ref") {
+        Ok(Text(name)) ->
+          case list.contains(seen, name) {
+            True -> seen
+            False -> references(doc, resolve(doc, node), [name, ..seen])
+          }
+        Ok(Object(_))
+        | Ok(Array(_))
+        | Ok(Integer(_))
+        | Ok(Number(_))
+        | Ok(Flag(_))
+        | Ok(Null)
+        | Error(Nil) -> seen
+      }
+      list.fold(dict.values(found), seen, fn(seen, node) {
+        references(doc, node, seen)
+      })
+    }
+    Array(items) ->
+      list.fold(items, seen, fn(seen, node) { references(doc, node, seen) })
+    Text(_) | Integer(_) | Number(_) | Flag(_) | Null -> seen
   }
 }

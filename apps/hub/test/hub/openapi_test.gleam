@@ -53,21 +53,58 @@ pub fn every_operation_declares_the_parameters_of_its_path_test() -> Nil {
   assert declared == openapi.placeholders(path)
 }
 
-pub fn every_object_of_an_answer_is_closed_test() -> Nil {
+/// Operations for programs that take no key of a program. None so far.
+const also_stable = []
+
+/// The mark is a promise, so it stands where programs may come and nowhere else.
+pub fn the_operations_of_programs_are_the_stable_ones_test() -> Nil {
   let doc = openapi.document()
-  let answers =
-    openapi.fields(openapi.at(doc, ["paths"]))
-    |> list.flat_map(fn(path) { openapi.fields(path.1) })
-    |> list.map(fn(method) { openapi.at(method.1, ["responses"]) })
-  assert list.flat_map(
-      [
-        openapi.at(doc, ["components", "responses"]),
-        openapi.at(doc, ["components", "schemas"]),
-        ..answers
-      ],
-      openapi.open_objects,
-    )
-    == []
+  let #(stable, internal) =
+    openapi.documented_operations(doc) |> list.partition(openapi.is_stable)
+  let takes_a_key = fn(of: Operation) {
+    openapi.get(openapi.description(of), ["security"])
+    |> option.then(openapi.items)
+    |> option.unwrap([])
+    |> list.any(fn(way) { openapi.get(way, ["programKey"]) != None })
+  }
+  use of <- list.each(list.append(stable, internal))
+  let named = #(of.method, of.path)
+  assert openapi.is_stable(of)
+    == { takes_a_key(of) || list.contains(also_stable, named) }
+    as of.path
+}
+
+/// A program must go on when an answer of a stable operation gets another field,
+/// so only the answers of the internal ones are closed. `openapi.errors` refuses
+/// a field that is not described in both.
+pub fn only_the_answers_to_programs_may_grow_test() -> Nil {
+  let doc = openapi.document()
+  let #(stable, internal) =
+    openapi.documented_operations(doc) |> list.partition(openapi.is_stable)
+  let answers = list.map(_, fn(of) {
+    openapi.at(openapi.description(of), ["responses"])
+  })
+  let named =
+    list.flat_map(["responses", "schemas"], fn(kind) {
+      openapi.fields(openapi.at(doc, ["components", kind]))
+      |> list.map(fn(part) {
+        #("#/components/" <> kind <> "/" <> part.0, part.1)
+      })
+    })
+  let shared =
+    list.fold(answers(stable), [], fn(seen, answer) {
+      openapi.references(doc, answer, seen)
+    })
+  let #(for_programs, others) =
+    list.partition(named, fn(part) { list.contains(shared, part.0) })
+  let closed = fn(answers, parts: List(#(String, openapi.Value))) {
+    list.append(answers, list.map(parts, fn(part) { part.1 }))
+    |> list.flat_map(openapi.objects)
+    |> list.map(fn(object) { object.1 })
+  }
+  let open = closed(answers(stable), for_programs)
+  assert open != [] && !list.contains(open, True)
+  assert !list.contains(closed(answers(internal), others), False)
 }
 
 pub fn the_validator_refuses_what_does_not_fit_test() -> Nil {
@@ -83,6 +120,9 @@ pub fn the_validator_refuses_what_does_not_fit_test() -> Nil {
   assert errors("{}") == ["missing: a"]
   assert errors("{\"a\":\"1\"}") == ["a: wrong type: 1"]
   assert errors("{\"a\":1,\"b\":2}") == ["undeclared: b"]
+  let open = openapi.parse("{\"properties\":{\"a\":{\"type\":\"integer\"}}}")
+  let more = openapi.parse("{\"a\":1,\"b\":2}")
+  assert openapi.errors(openapi.Null, open, more) == ["undeclared: b"]
   assert openapi.errors(
       openapi.Null,
       openapi.parse("{\"minimum\":1}"),
