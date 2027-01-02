@@ -1,16 +1,20 @@
--- Whose conversation a session is, its team, and the role that this person has
--- now in every scope: one row for each scope, or one without a scope. A session
--- that nobody started here belongs to the person $2 and to no team.
+-- The owner, team and active roles in one row to avoid a socket read per role.
 select
   coalesce(s.person, $2::text) as person,
   s.team,
-  held.scope,
-  held.role
+  held.scopes,
+  held.roles
 from (values (1)) one
 left join rights.session s on s.session_id = $1
-left join lateral (
-  select distinct on (r.scope) r.scope, r.role
-  from rights.role_change r
-  where r.person = coalesce(s.person, $2::text)
-  order by r.scope, r.change desc
-) held on true;
+cross join lateral (
+  select
+    coalesce(array_agg(latest.scope order by latest.scope), '{}') as scopes,
+    coalesce(array_agg(latest.role order by latest.scope), '{}') as roles
+  from (
+    select distinct on (r.scope) r.scope, r.role
+    from rights.role_change r
+    where r.person = coalesce(s.person, $2::text)
+    order by r.scope, r.change desc
+  ) latest
+  where latest.role is not null
+) held;
