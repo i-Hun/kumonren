@@ -14,6 +14,7 @@ import tasks
 const reading = [
   "read", "search", "view_image", "wiki_read", "wiki_search", "recall",
   "find_tools", "describe_tool", "read_prerequisite", "session_search",
+  "card_blocked",
 ]
 
 /// A call and what the journal says of it. An answer may be a refusal or an

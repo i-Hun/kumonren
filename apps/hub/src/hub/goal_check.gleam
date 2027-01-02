@@ -43,6 +43,7 @@ pub fn of_claim(
           json.object([
             #("command", json.string(command)),
             #("timeout_seconds", json.int(timeout_seconds)),
+            #("precheck", json.bool(right.team != None)),
           ]),
         ),
       ])

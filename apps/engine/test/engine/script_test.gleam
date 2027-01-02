@@ -24,7 +24,7 @@ pub fn a_keyed_status_cannot_silence_a_trigger_test() -> Nil {
   let turn =
     hub_client.Turn(
       ..scripted(),
-      script: Some(hub_client.Check("kumonren-get ./probe", 5)),
+      script: Some(hub_client.Check("kumonren-get ./probe", 5, precheck: False)),
     )
   let #(seen, _, asked) = ran(turn, printed("503", exit_code: 0))
   assert seen == ["model-1", "finish"]
@@ -40,7 +40,10 @@ pub fn only_the_exact_launcher_prefix_is_reserved_test() -> Nil {
     "kumonren-get-more",
   ])
   let turn =
-    hub_client.Turn(..scripted(), script: Some(hub_client.Check(command, 5)))
+    hub_client.Turn(
+      ..scripted(),
+      script: Some(hub_client.Check(command, 5, precheck: False)),
+    )
   let #(seen, _, asked) = ran(turn, printed("ok", exit_code: 0))
   assert seen == [command, "finish"]
   assert asked == []
@@ -140,7 +143,7 @@ fn printed(text: String, exit_code exit_code: Int) -> fake_sandbox.Outcome {
 fn scripted() -> hub_client.Turn {
   hub_client.Turn(
     ..personal_script.claimed,
-    script: Some(hub_client.Check("check-disk", 300)),
+    script: Some(hub_client.Check("check-disk", 300, precheck: False)),
   )
 }
 

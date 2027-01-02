@@ -54,7 +54,7 @@ fn personal(
   let guide =
     "Work on personal card "
     <> id
-    <> ". Report progress with task_comment using that task id. Ask the person with ask. Send result files with the file tool. Finish with a summary, or start your final answer with Blocked: followed by the reason.\n\n"
+    <> ". Report progress with task_comment using that task id. Ask the person with ask. Send result files with the file tool. Finish with a summary.\n\n"
     <> case task.parents {
       [] -> ""
       [_, ..] ->

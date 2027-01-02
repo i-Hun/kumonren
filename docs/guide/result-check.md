@@ -4,12 +4,16 @@ When you assign a new card to the agent, choose how its result is checked. This 
 
 | Choice | What happens | Settings |
 |---|---|---|
-| **Nobody** | The card is done when the agent finishes. | None |
+| **Nobody** | The card is done when the agent finishes, unless the agent says that it cannot. | None |
 | **Automatic check** | The agent works in cycles until a command succeeds or a model finds that the result meets the criterion. | Criterion, command, cycle limit, budget, deadline |
 | **Another agent** | A published agent checks the result and its evidence. If the checks fail or the reviewer requests changes, the work returns to the assigned agent. | Verifier, reviewer, named checks, attempt limit, budget, deadline, a file or a pull request |
 | **A person** | A person accepts the result or sends it back. | Optional required evidence on team boards |
 
 The form explains why an option is unavailable. The card shows who checks it and what is still missing. In the API, set `check` when creating the card. `GET /api/v1/board/checks` and `GET /api/v1/teams/{team}/board/checks` list the available choices; the returned card has a `check` field with its review status.
+
+## When the agent cannot finish
+
+The agent that does a card can call `card_blocked` with a reason. When its turn ends, the card is blocked with that reason, no check runs and cards that wait for it do not start. A final answer without the call counts as a finished card.
 
 ## Without a choice
 

@@ -138,7 +138,7 @@ fn check_command(
   let assert hub_client.Claimed(turn) =
     hub_client.claim(fn(_) { Ok(#(200, body)) }, "token", "claim")
   assert turn.vision == hub_client.SeesImages
-  assert turn.check == Some(hub_client.Check(command, 300))
+  assert turn.check == Some(hub_client.Check(command, 300, precheck: False))
   assert turn.run_with(
       send,
       fn(_) { fake.launcher },
