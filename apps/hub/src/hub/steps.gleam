@@ -70,11 +70,17 @@ pub type Numbered {
 }
 
 /// What a reader has: the steps up to `number`, as they were at `position`.
+/// Within the pages of changes the first of them are newer already.
 pub type Cursor {
-  Cursor(number: Int, position: Position)
+  Cursor(number: Int, position: Position, renewed: Option(Renewed))
 }
 
-pub const start = Cursor(0, Position(0, 0))
+/// The steps up to `number` are as they were at `position`.
+pub type Renewed {
+  Renewed(number: Int, position: Position)
+}
+
+pub const start = Cursor(0, Position(0, 0), None)
 
 /// The events that are a step each, as `event_step` reads them.
 pub const step_kinds = [
@@ -97,30 +103,48 @@ pub fn page(
   after: Cursor,
   limit: Int,
 ) -> #(List(Numbered), Cursor, Bool) {
-  let fresh =
-    list.filter(all, fn(one) {
-      one.number > after.number
-      || one.changed.journal > after.position.journal
-      || one.changed.history > after.position.history
-    })
-  let #(page, rest) = list.split(fresh, limit)
-  let position =
-    list.fold(all, after.position, fn(seen, one) {
-      Position(
-        int.max(seen.journal, one.changed.journal),
-        int.max(seen.history, one.changed.history),
-      )
-    })
-  // What is not in a full page counts as not seen, whatever the reader had.
-  let number = case rest, list.last(page) {
-    [_, ..], Ok(last) -> last.number
-    _, _ -> list.length(all)
+  let #(page, rest) = list.split(news(all, after), limit)
+  let position = case after.renewed {
+    // The pages before this one were read at this position, not at the last.
+    Some(renewed) -> renewed.position
+    None -> last_position(all, after.position)
   }
-  #(page, Cursor(number, position), rest != [])
+  let next = case rest, list.last(page) {
+    [_, ..], Ok(last) if last.number < after.number ->
+      Cursor(..after, renewed: Some(Renewed(last.number, position)))
+    // What is not in a full page counts as not seen.
+    [_, ..], Ok(last) -> Cursor(last.number, position, None)
+    _, _ -> Cursor(list.length(all), position, None)
+  }
+  #(page, next, news(all, next) != [])
 }
 
-/// Every step of a turn. The calls must be read before the journal: a result
-/// that appears meanwhile only shows up later.
+/// The steps that a reader does not have as they are. In the middle of changes
+/// first the rest of them: what changed again waits for the next look.
+fn news(all: List(Numbered), after: Cursor) -> List(Numbered) {
+  let renewed = case after.renewed {
+    Some(renewed) -> renewed.number
+    None -> 0
+  }
+  use one <- list.filter(all)
+  one.number > after.number
+  || one.number > renewed
+  && {
+    one.changed.journal > after.position.journal
+    || one.changed.history > after.position.history
+  }
+}
+
+fn last_position(all: List(Numbered), start: Position) -> Position {
+  use seen, one <- list.fold(all, start)
+  Position(
+    int.max(seen.journal, one.changed.journal),
+    int.max(seen.history, one.changed.history),
+  )
+}
+
+/// Every step of a turn. Read the calls and the journal as of one moment, or
+/// the numbers are not those of a later look.
 pub fn all(
   journal: turn_journals.Journal,
   calls: List(turn_calls.Call),
@@ -262,16 +286,30 @@ pub fn reply_number(request_id: String) -> Option(Int) {
 
 /// A cursor as the API writes it.
 pub fn cursor_text(cursor: Cursor) -> String {
-  [cursor.number, cursor.position.journal, cursor.position.history]
+  let part = fn(number, position: Position) {
+    [number, position.journal, position.history]
+  }
+  let first = part(cursor.number, cursor.position)
+  case cursor.renewed {
+    Some(renewed) -> list.append(first, part(renewed.number, renewed.position))
+    None -> first
+  }
   |> list.map(int.to_string)
   |> string.join(".")
 }
 
 pub fn parse_cursor(text: String) -> Option(Cursor) {
-  case list.try_map(string.split(text, "."), int.parse) {
-    Ok([number, journal, history])
-      if number >= 0 && journal >= 0 && history >= 0
-    -> Some(Cursor(number, Position(journal, history)))
-    Ok(_) | Error(Nil) -> None
+  use numbers <- option.then(
+    list.try_map(string.split(text, "."), int.parse) |> option.from_result,
+  )
+  case list.all(numbers, fn(number) { number >= 0 }), numbers {
+    True, [number, journal, history] ->
+      Some(Cursor(number, Position(journal, history), None))
+    True, [number, journal, history, renewed, later_journal, later_history] -> {
+      let later = Position(later_journal, later_history)
+      let renewed = Some(Renewed(renewed, later))
+      Some(Cursor(number, Position(journal, history), renewed))
+    }
+    _, _ -> None
   }
 }
