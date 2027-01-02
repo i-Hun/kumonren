@@ -7,6 +7,7 @@ import approval_rules.{type Rule}
 import approvals
 import gleam/bool
 import gleam/dict
+import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -23,6 +24,21 @@ import people
 import pog
 import sessions
 import storage
+import task_threads
+
+const card_seconds = 86_400
+
+/// A later chat turn can share the session without working on the card.
+pub fn on_card(
+  database: pog.Connection,
+  turn: team_approvers.Turn,
+) -> Result(Bool, approvals.Refusal) {
+  use runs <- result.map(
+    task_threads.active(database, turn.id)
+    |> result.replace_error(approvals.TryAgain),
+  )
+  list.any(runs, fn(run) { run.session_id == turn.session })
+}
 
 /// Why no question was stored.
 pub type Unasked {
@@ -156,6 +172,10 @@ fn open(
       }
     }
   })
+  use card <- result.try(
+    on_card(tx, team_approvers.Turn(grant.session_id, grant.turn_id))
+    |> result.map_error(Refused),
+  )
   approvals.request(
     team_approvers.requesting(tx, candidates, targets),
     mode: approvals.AlwaysAsk,
@@ -164,7 +184,10 @@ fn open(
     tool:,
     arguments:,
     approvers: targets,
-    ttl_seconds: context.approval_seconds,
+    ttl_seconds: case card {
+      True -> int.max(card_seconds, context.approval_seconds)
+      False -> context.approval_seconds
+    },
   )
   |> result.replace(Nil)
   |> result.map_error(Refused)
