@@ -37,6 +37,7 @@ pub fn keys(
     ask:,
     web:,
     find: fn(server, owner) { find(database, server, owner) },
+    headers: headers(database, _),
     connected: connected(database, _),
     left: fn(person) {
       use returned <- result.map(query(sql.left_servers(database, person)))
@@ -59,6 +60,15 @@ pub fn connections_in_transaction(
   transaction: pog.Connection,
 ) -> ports.Keys {
   ports.Keys(..keys, connected: connected(transaction, _))
+}
+
+fn headers(
+  database: pog.Connection,
+  servers: List(String),
+) -> Result(List(#(String, String)), ports.StoreError) {
+  use returned <- result.map(query(sql.shared_headers(database, servers)))
+  use row <- list.map(returned.rows)
+  #(row.server, row.header)
 }
 
 fn connected(

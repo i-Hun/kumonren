@@ -79,6 +79,7 @@ pub fn keys(url: String) -> mcp_hub.Keys {
         False -> Ok(option.None)
       }
     },
+    headers: fn(_) { Ok([]) },
     connected: fn(person) {
       case list.contains(people, person) {
         True -> Ok(list.map(servers, fn(server) { #(server, url) }))
@@ -170,6 +171,12 @@ pub fn store_of(texts: List(#(String, String))) -> mcp_hub.Catalog {
     },
     body: fn(entry: catalog.Entry) {
       Ok(dict.get(bodies, entry.name) |> option.from_result)
+    },
+    bodies: fn(entries) {
+      list.map(entries, fn(entry: catalog.Entry) {
+        #(entry, dict.get(bodies, entry.name) |> option.from_result)
+      })
+      |> Ok
     },
   )
 }

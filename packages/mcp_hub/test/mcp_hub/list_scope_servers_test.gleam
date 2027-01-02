@@ -6,6 +6,7 @@ import mcp_hub/catalog.{Entry, Everybody, Off, On, Teams}
 import mcp_hub/catalog_support
 import mcp_hub/ports
 import mcp_hub/vault
+import mcp_preview
 
 fn keys() -> ports.Keys {
   let assert Ok(vault) = mcp_hub.vault("ssssssssssssssssssssssssssssssss")
@@ -32,6 +33,7 @@ fn keys() -> ports.Keys {
         _ -> Ok(None)
       }
     },
+    headers: fn(_) { Ok([#("mail", "x-key")]) },
     connected: fn(_) { Ok([]) },
     left: fn(_) { Ok([]) },
     keep: fn(_, _, _, _, _) { Ok(ports.KeyKept) },
@@ -72,4 +74,28 @@ pub fn a_store_that_does_not_answer_is_not_an_empty_list_test() -> Nil {
     })
   assert mcp_hub.servers_of(store, keys(), scopes: ["installation"])
     == Error(mcp_hub.CatalogUnavailable)
+}
+
+pub fn a_preview_reads_the_text_and_header_of_a_switched_off_team_server_test() -> Nil {
+  let store =
+    ports.Catalog(
+      ..catalog_support.store(),
+      entries: fn() { Ok([]) },
+      all: fn(scopes) {
+        case scopes {
+          ["team/sales" as scope] ->
+            Ok([#(Entry("mail", scope, Everybody), Off)])
+          _ -> Ok([])
+        }
+      },
+      body: fn(_) { panic as "one text was read alone" },
+    )
+  let keys =
+    ports.Keys(..keys(), find: fn(_, _) { panic as "one key was read alone" })
+  let assert Ok(snapshot) = mcp_preview.snapshot(store)
+  let assert Ok([mail]) =
+    mcp_hub.servers_of(snapshot, keys, scopes: ["team/sales"])
+  assert mail.switch == mcp_hub.off
+  assert mail.text == Some(catalog_support.mail)
+  assert mail.key_header == Some("x-key")
 }

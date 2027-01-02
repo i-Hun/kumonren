@@ -94,6 +94,10 @@ pub type Catalog {
     entries: fn() -> Result(List(Entry), StoreError),
     /// The text in use, or nothing when none was published.
     body: fn(Entry) -> Result(Option(String), StoreError),
+    /// `body` of many servers, read at once. Whoever replaces `body` replaces
+    /// this too.
+    bodies: fn(List(Entry)) ->
+      Result(List(#(Entry, Option(String))), StoreError),
     /// Every server of these scopes, also those that are switched off.
     all: fn(List(String)) -> Result(List(#(Entry, Switch)), StoreError),
     /// Whether this tool of a server, named last, is there for whoever asks.
@@ -150,6 +154,9 @@ pub type Keys {
     web: Web,
     /// The key of this server and this owner.
     find: fn(String, Owner) -> Result(Option(Sealed), StoreError),
+    /// The header of the shared key of each of these servers that has one, read
+    /// at once.
+    headers: fn(List(String)) -> Result(List(#(String, String)), StoreError),
     /// The servers for which this person has a key, with the address it is for.
     connected: fn(String) -> Result(List(#(String, String)), StoreError),
     /// The servers that this person disconnected and has not connected since.
