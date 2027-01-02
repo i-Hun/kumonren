@@ -1,8 +1,9 @@
 //// The checkpoints of the turns of a conversation with the own agent of a
 //// person: list them, show what changed since one, and restore it.
-//// They lie in the sandbox of the person, which their conversations share. The
-//// hub asks the launcher with its own token, and its commands change nothing
-//// of what the sandbox may reach.
+//// They lie in the sandbox of the person, which their conversations share, or on
+//// the disk of the card that the conversation works on. The hub asks the launcher
+//// with its own token, and its commands change nothing of what the sandbox may
+//// reach.
 
 import agent_checkpoints as checkpoints
 import audit
@@ -13,7 +14,7 @@ import gleam/dict.{type Dict}
 import gleam/int
 import gleam/json
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/access
@@ -26,17 +27,23 @@ import hub/reply
 import hub/sandbox_look.{type Box, Box, Report}
 import people.{type Person}
 import storage
+import task_disks
 import turn_sessions
 import wisp.{type Response}
 
 /// Characters of a message that stand for its turn.
-const excerpt = 120
+const excerpt_length = 120
 
 /// Time for the launcher to make a stopped sandbox run.
 const start_ms = 90_000
 
 /// The way there and back, on top of the time of the command.
 const spare_ms = 30_000
+
+/// The disk of a card.
+type Card {
+  Card(disk: String, task_id: String)
+}
 
 /// Why the sandbox did not do it.
 type Problem {
@@ -54,23 +61,33 @@ pub fn index(
   _: List(String),
 ) -> Response {
   use team <- of_team(context, session_id)
-  use <- bool.guard(team, answer([]))
+  use <- bool.guard(team, answer(None, [], []))
+  use card <- card_of(context, person, session_id)
   let listed = {
-    use box <- result.try(box(context, person))
+    use box <- result.try(box(context, person, card))
     use made <- result.try(ready(box))
     case made {
-      False -> Ok([])
-      True ->
-        run(box, checkpoints.list_all())
-        |> result.map(fn(ran) { checkpoints.parse_list(ran.0) })
+      False -> Ok("")
+      True -> run(box, checkpoints.list_all()) |> result.map(fn(ran) { ran.0 })
     }
   }
   case listed {
     Error(problem) -> refuse(problem)
-    Ok(saved) -> {
-      let turns = list.map(saved, fn(one) { one.turn_id }) |> list.unique
+    Ok(output) -> {
+      let saved = checkpoints.parse_list(output)
+      let missed = checkpoints.parse_missed(output)
+      let turns =
+        list.append(
+          list.map(saved, fn(one) { one.turn_id }),
+          list.map(missed, fn(one) { one.turn_id }),
+        )
+        |> list.unique
       use messages <- of_session(context, session_id, turns)
-      answer(shown(saved, messages))
+      answer(
+        option.map(card, fn(card) { card.task_id }),
+        shown(saved, messages),
+        not_saved(missed, messages),
+      )
     }
   }
 }
@@ -82,8 +99,9 @@ pub fn read(
   values: List(String),
 ) -> Response {
   use id, _ <- own(context, session_id, values)
+  use card <- card_of(context, person, session_id)
   let found = {
-    use box <- result.try(box(context, person))
+    use box <- result.try(box(context, person, card))
     use Nil <- result.try(running(box))
     run(box, checkpoints.changes(id))
   }
@@ -117,7 +135,8 @@ pub fn restore(
   values: List(String),
 ) -> Response {
   use id, turn_id <- own(context, session_id, values)
-  case box(context, person) {
+  use card <- card_of(context, person, session_id)
+  case box(context, person, card) {
     Error(problem) -> refuse(problem)
     Ok(box) -> {
       use <- idle(context, box.name)
@@ -172,10 +191,7 @@ fn own(
   use team <- of_team(context, session_id)
   case values, team {
     [id, ..], False -> {
-      let turn_id = case string.split_once(id, ".undo-") {
-        Ok(#(turn_id, _)) -> turn_id
-        Error(Nil) -> id
-      }
+      let turn_id = checkpoints.turn_of(id)
       use <- bool.guard(!checkpoints.is_name(id), refuse(Unknown))
       use messages <- of_session(context, session_id, [turn_id])
       case dict.has_key(messages, turn_id) {
@@ -184,6 +200,25 @@ fn own(
       }
     }
     [], _ | _, True -> refuse(Unknown)
+  }
+}
+
+/// The card whose disk the conversation works on. Without one it works on the
+/// disk of the person. The card is one of this person: see `turn_sandbox.is_own`.
+fn card_of(
+  context: Context,
+  person: Person,
+  session_id: String,
+  next: fn(Option(Card)) -> Response,
+) -> Response {
+  let found = {
+    use disk <- result.try(turn_sessions.sandbox(context.database, session_id))
+    task_disks.card(context.database, "person/" <> person.id, disk)
+    |> result.map(option.map(_, Card(disk, _)))
+  }
+  case found {
+    Ok(card) -> next(card)
+    Error(failure) -> not_read(failure)
   }
 }
 
@@ -225,17 +260,49 @@ fn shown(
 ) -> List(json.Json) {
   use one <- list.filter_map(saved)
   use message <- result.map(dict.get(messages, one.turn_id))
-  let message = file_api.without_files(message)
   json.object([
     #("id", json.string(one.name)),
+    #("turn_id", json.string(one.turn_id)),
     #("time", json.int(one.time)),
-    #("message", json.string(string.slice(message, 0, excerpt))),
+    #("message", excerpt(message)),
     #("before_restore", json.bool(one.before_restore)),
   ])
 }
 
-fn answer(checkpoints: List(json.Json)) -> Response {
-  reply.ok([#("checkpoints", json.preprocessed_array(checkpoints))], 200)
+/// The tries of these turns that saved nothing.
+fn not_saved(
+  missed: List(checkpoints.Missed),
+  messages: Dict(String, String),
+) -> List(json.Json) {
+  use one <- list.filter_map(missed)
+  use message <- result.map(dict.get(messages, one.turn_id))
+  json.object([
+    #("turn_id", json.string(one.turn_id)),
+    #("time", json.int(one.time)),
+    #("message", excerpt(message)),
+    #("too_large", json.bool(one.too_large)),
+  ])
+}
+
+fn excerpt(message: String) -> json.Json {
+  file_api.without_files(message)
+  |> string.slice(0, excerpt_length)
+  |> json.string
+}
+
+fn answer(
+  task_id: Option(String),
+  checkpoints: List(json.Json),
+  missed: List(json.Json),
+) -> Response {
+  reply.ok(
+    [
+      #("checkpoints", json.preprocessed_array(checkpoints)),
+      #("missed", json.preprocessed_array(missed)),
+      #("task_id", json.nullable(task_id, json.string)),
+    ],
+    200,
+  )
 }
 
 fn refuse(problem: Problem) -> Response {
@@ -251,10 +318,17 @@ fn refuse(problem: Problem) -> Response {
   }
 }
 
-fn box(context: Context, person: Person) -> Result(Box, Problem) {
+fn box(
+  context: Context,
+  person: Person,
+  card: Option(Card),
+) -> Result(Box, Problem) {
   case access.sandbox(context), context.launcher_token {
     Some(sandbox), Some(token) ->
-      Ok(Box(sandbox.url, token, sandbox.name_of(person.id)))
+      case card {
+        Some(card) -> Ok(Box(sandbox.url, token, card.disk))
+        None -> Ok(Box(sandbox.url, token, sandbox.name_of(person.id)))
+      }
     None, _ | _, None -> Error(NoLauncher)
   }
 }

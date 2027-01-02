@@ -25,20 +25,30 @@ import sessions
 import shellout
 
 pub type Box {
-  Box(context: Context, home: String, asked: Subject(String))
+  /// `home` is the directory of the person, `card` that of every other sandbox.
+  Box(context: Context, home: String, card: String, asked: Subject(String))
 }
 
-/// A hub whose launcher has one sandbox in this state.
+/// A hub whose launcher has its sandboxes in this state.
 pub fn with_box(state: String, run: fn(Box) -> Nil) -> Nil {
   use database <- support.with_database
   let name = support.fresh("box")
   let context = support.in_sandbox(support.hub(database, None), name)
-  let assert Ok(home) = shellout.command("mktemp", ["-d"], in: ".", opt: [])
-  let home = string.trim(home)
+  let assert Ok(root) = shellout.command("mktemp", ["-d"], in: ".", opt: [])
+  let root = string.trim(root)
+  let home = root <> "/own"
+  let card = root <> "/card"
+  assert sh(root, "mkdir own card").0 == 0
+  let place = fn(sandbox) {
+    case sandbox == name {
+      True -> home
+      False -> card
+    }
+  }
   let asked = process.new_subject()
   let ports = process.new_subject()
   let assert Ok(server) =
-    mist.new(launcher(_, name, home, state, asked))
+    mist.new(launcher(_, place, state, asked))
     |> mist.bind("127.0.0.1")
     |> mist.port(0)
     |> mist.after_start(fn(port, _, _) { process.send(ports, port) })
@@ -53,22 +63,22 @@ pub fn with_box(state: String, run: fn(Box) -> Nil) -> Nil {
       launcher_token: Some("secret"),
     )
   support.drain(context)
-  run(Box(context, home, asked))
+  run(Box(context, home, card, asked))
   process.unlink(server.pid)
   process.send_exit(server.pid)
-  let assert Ok(_) = shellout.command("rm", ["-rf", home], in: ".", opt: [])
+  let assert Ok(_) = shellout.command("rm", ["-rf", root], in: ".", opt: [])
   Nil
 }
 
 fn launcher(
   received: request.Request(mist.Connection),
-  name: String,
-  home: String,
+  place: fn(String) -> String,
   state: String,
   asked: Subject(String),
 ) -> response.Response(mist.ResponseData) {
   let assert Ok(read) = mist.read_body(received, 200_000)
   let assert Ok(body) = bit_array.to_string(read.body)
+  let assert ["v1", "sandboxes", name, ..] = request.path_segments(received)
   let root = "/v1/sandboxes/" <> name
   let token =
     request.get_header(received, "authorization") == Ok("Bearer secret")
@@ -83,7 +93,7 @@ fn launcher(
     }
     True, http.Post, path if path == root <> "/looks" -> {
       process.send(asked, "look")
-      let #(code, output) = sh(home, support.text_of(body, "command"))
+      let #(code, output) = sh(place(name), support.text_of(body, "command"))
       #(
         200,
         json.object([
@@ -102,7 +112,7 @@ fn launcher(
   )
 }
 
-fn sh(home: String, command: String) -> #(Int, String) {
+pub fn sh(home: String, command: String) -> #(Int, String) {
   case shellout.command("bash", ["-c", command], in: home, opt: []) {
     Ok(output) -> #(0, output)
     Error(#(code, output)) -> #(code, output)
@@ -113,6 +123,12 @@ fn sh(home: String, command: String) -> #(Int, String) {
 pub fn conversation(box: Box, question: String) -> #(String, String) {
   let session = support.fresh("s")
   let turn = running(box.context, session, question)
+  ended(box, turn)
+  assert sh(box.home, agent_checkpoints.take(turn)).0 == 0
+  #(session, turn)
+}
+
+pub fn ended(box: Box, turn: String) -> Nil {
   let assert Ok(_) =
     sessions.fail_turn(
       box.context.turns,
@@ -120,8 +136,7 @@ pub fn conversation(box: Box, question: String) -> #(String, String) {
       claim_number: 1,
       code: "done",
     )
-  assert sh(box.home, agent_checkpoints.take(turn)).0 == 0
-  #(session, turn)
+  Nil
 }
 
 pub fn running(context: Context, session: String, question: String) -> String {
@@ -130,20 +145,24 @@ pub fn running(context: Context, session: String, question: String) -> String {
   support.text_of(claimed, "turn_id")
 }
 
-fn path(session: String, rest: String) -> String {
+pub fn path(session: String, rest: String) -> String {
   "/api/v1/sessions/" <> session <> "/checkpoints" <> rest
 }
 
-fn get(context: Context, path: String) -> #(Int, String) {
+pub fn get(context: Context, path: String) -> #(Int, String) {
   support.send(context, openapi_calls.get(path))
 }
 
-fn restore(context: Context, session: String, id: String) -> #(Int, String) {
+pub fn restore(
+  context: Context,
+  session: String,
+  id: String,
+) -> #(Int, String) {
   let at = path(session, "/" <> id <> "/restore")
   support.send(context, openapi_calls.post(at, "k", []))
 }
 
-fn listed(body: String) -> List(#(String, String, Bool)) {
+pub fn listed(body: String) -> List(#(String, String, Bool)) {
   let one = {
     use id <- decode.field("id", decode.string)
     use message <- decode.field("message", decode.string)
@@ -211,10 +230,13 @@ pub fn a_checkpoint_of_another_conversation_is_not_found_test() -> Nil {
   use box <- with_box("running")
   let #(session, _) = conversation(box, "Mine " <> support.fresh("a"))
   let #(_, theirs) = conversation(box, "Theirs " <> support.fresh("a"))
-  list.each([theirs, theirs <> ".undo-1", "unknown", "a;rm", "a..b"], fn(id) {
-    assert get(box.context, path(session, "/" <> id)).0 == 404
-    assert restore(box.context, session, id).0 == 404
-  })
+  list.each(
+    [theirs, theirs <> ".undo-1", theirs <> ".at-1", "unknown", "a;rm", "a..b"],
+    fn(id) {
+      assert get(box.context, path(session, "/" <> id)).0 == 404
+      assert restore(box.context, session, id).0 == 404
+    },
+  )
   // None of these reached the sandbox.
   assert received(box.asked) == []
 }

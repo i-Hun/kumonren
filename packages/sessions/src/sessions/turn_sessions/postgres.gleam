@@ -84,6 +84,20 @@ pub fn openings(
   list.map(returned.rows, fn(row) { #(row.turn_id, row.body) })
 }
 
+pub fn sandbox(
+  database: pog.Connection,
+  session_id: String,
+) -> Result(String, storage.Failure) {
+  use returned <- result.map(
+    sql.sandbox_of_session(database, session_id)
+    |> result.map_error(storage.failure),
+  )
+  case returned.rows {
+    [row] -> row.sandbox_name
+    _ -> ""
+  }
+}
+
 pub fn sandbox_busy(
   database: pog.Connection,
   sandbox_name: String,

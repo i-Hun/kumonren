@@ -1,15 +1,25 @@
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { DOMWrapper, flushPromises } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
+import type { Checkpoints } from '~/types/chat'
 import SandboxCheckpoints from '~/components/SandboxCheckpoints.vue'
 import { hubStandIn, json, refused } from '../hubStandIn'
 
 const path = '/api/v1/sessions/one/checkpoints'
-const listed = {
+const saved = (id: string, turn_id: string, time: number, message: string) => ({
+  id,
+  turn_id,
+  time,
+  message,
+  before_restore: id.includes('undo'),
+})
+const listed: Checkpoints = {
   checkpoints: [
-    { id: 't2', time: 1_798_000_000, message: 'Rename the report', before_restore: false },
-    { id: 't1.undo-5', time: 1_797_000_000, message: 'First draft', before_restore: true },
+    saved('t2', 't2', 1_798_000_000, 'Rename the report'),
+    saved('t1.undo-5', 't1', 1_797_000_000, 'First draft'),
   ],
+  missed: [],
+  task_id: null,
 }
 const changes = {
   files: [{ status: 'changed', path: 'report.md' }],
@@ -95,7 +105,7 @@ it('says that there is no sandbox, and that there are no checkpoints', async () 
   expect(body()).toContain('no sandboxes')
   mounted?.unmount()
   document.body.innerHTML = ''
-  await open({ [`GET ${path}`]: [json({ checkpoints: [] })] })
+  await open({ [`GET ${path}`]: [json({ checkpoints: [], missed: [], task_id: null })] })
   expect(body()).toContain('No checkpoints yet')
 })
 
@@ -120,4 +130,54 @@ it('does not stay busy after a restore that ends while another checkpoint is ope
     one.textContent?.includes('Cancel'),
   )
   expect(cancel?.disabled).toBe(false)
+})
+
+it('shows several checkpoints of one turn and when nothing was saved', async () => {
+  const message = 'Move the service'
+  const missed = { turn_id: 't3', message }
+  const hub = await open({
+    [`GET ${path}`]: [
+      json({
+        ...listed,
+        checkpoints: [saved('later', 't3', 3000, message), saved('t3', 't3', 1000, message)],
+        missed: [
+          { ...missed, time: 4000, too_large: false },
+          { ...missed, time: 2000, too_large: true },
+        ],
+      }),
+    ],
+    [`GET ${path}/later`]: [json(changes)],
+  })
+  const rows = [...document.body.querySelectorAll('[role="dialog"] li')]
+  expect(rows.map((row) => row.querySelector('button') !== null)).toEqual([
+    false,
+    true,
+    false,
+    true,
+  ])
+  expect(rows[0]!.textContent).toContain('it failed or took too long')
+  expect(rows[2]!.textContent).toContain('too many files')
+  await new DOMWrapper(rows[1]!.querySelector('button')!).trigger('click')
+  await flushPromises()
+  expect(hub.to('GET', `${path}/later`)).toHaveLength(1)
+})
+
+it('says that only nothing was saved, and not that there are no checkpoints', async () => {
+  const missed = [{ turn_id: 't3', time: 1, message: 'Move', too_large: true }]
+  await open({ [`GET ${path}`]: [json({ checkpoints: [], missed, task_id: null })] })
+  expect(body()).toContain('Not saved')
+  expect(body()).not.toContain('No checkpoints yet')
+})
+
+it('speaks of the files of the card in the conversation of a card', async () => {
+  await open({
+    [`GET ${path}`]: [json({ ...listed, task_id: 'card-1' })],
+    [`GET ${path}/t2`]: [json(changes)],
+  })
+  expect(body()).toContain('The files of this card')
+  expect(body()).not.toContain('All your conversations share')
+  await press('Rename the report')
+  await press('Restore')
+  expect(body()).toContain('all files of this card')
+  expect(body()).not.toContain('other conversations')
 })

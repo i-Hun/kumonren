@@ -128,10 +128,10 @@ select name from tasks.card_disk order by name;
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type OnBoardRow {
-  OnBoardRow(name: String)
+  OnBoardRow(task_id: String)
 }
 
-/// Whether this is the disk of a card of this board.
+/// The card of this board that has the disk.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -142,12 +142,12 @@ pub fn on_board(
   arg_2: String,
 ) -> Result(pog.Returned(OnBoardRow), pog.QueryError) {
   let decoder = {
-    use name <- decode.field(0, decode.string)
-    decode.success(OnBoardRow(name:))
+    use task_id <- decode.field(0, decode.string)
+    decode.success(OnBoardRow(task_id:))
   }
 
-  "-- Whether this is the disk of a card of this board.
-select name from tasks.card_disk where board_id = $1 and name = $2;
+  "-- The card of this board that has the disk.
+select task_id from tasks.card_disk where board_id = $1 and name = $2;
 "
   |> pog.query
   |> pog.parameter(pog.text(board_id))

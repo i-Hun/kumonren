@@ -4822,7 +4822,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The checkpoints of the files that the turns of this conversation were about to change, the newest first. */
+        /** The checkpoints of the files that the turns of this conversation were about to change, the newest first. A long turn has several. */
         get: {
             parameters: {
                 query?: never;
@@ -4843,7 +4843,10 @@ export interface paths {
                     content: {
                         "application/json": {
                             checkpoints: {
+                                /** @description Opaque: pass it back as it is. */
                                 id: string;
+                                /** @description The turn that was about to change files. */
+                                turn_id: string;
                                 /** @description Unix seconds. */
                                 time: number;
                                 /** @description The start of the message of the turn. */
@@ -4851,6 +4854,19 @@ export interface paths {
                                 /** @description The files as they were before a restore. */
                                 before_restore: boolean;
                             }[];
+                            /** @description The latest tries that saved nothing, the newest first. The turn went on without a checkpoint. */
+                            missed: {
+                                /** @description The turn that was about to change files. */
+                                turn_id: string;
+                                /** @description Unix seconds. */
+                                time: number;
+                                /** @description The start of the message of the turn. */
+                                message: string;
+                                /** @description The files were too many or too large. Otherwise it failed or took too long. */
+                                too_large: boolean;
+                            }[];
+                            /** @description The card whose own disk holds these files. Null for the disk that the conversations of the person share. */
+                            task_id: string | null;
                         };
                     };
                 };
@@ -6650,7 +6666,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The checkpoints of the files that the turns of this conversation were about to change, the newest first. A conversation with a team has none. */
+        /** The checkpoints of the files that the turns of this conversation were about to change, the newest first. A long turn has several. A conversation with a team has none. */
         get: {
             parameters: {
                 query?: never;
@@ -6673,7 +6689,10 @@ export interface paths {
                     content: {
                         "application/json": {
                             checkpoints: {
+                                /** @description Opaque: pass it back as it is. */
                                 id: string;
+                                /** @description The turn that was about to change files. */
+                                turn_id: string;
                                 /** @description Unix seconds. */
                                 time: number;
                                 /** @description The start of the message of the turn. */
@@ -6681,6 +6700,19 @@ export interface paths {
                                 /** @description The files as they were before a restore. */
                                 before_restore: boolean;
                             }[];
+                            /** @description The latest tries that saved nothing, the newest first. The turn went on without a checkpoint. */
+                            missed: {
+                                /** @description The turn that was about to change files. */
+                                turn_id: string;
+                                /** @description Unix seconds. */
+                                time: number;
+                                /** @description The start of the message of the turn. */
+                                message: string;
+                                /** @description The files were too many or too large. Otherwise it failed or took too long. */
+                                too_large: boolean;
+                            }[];
+                            /** @description The card whose own disk holds these files. Null for the disk that the conversations of the person share. */
+                            task_id: string | null;
                         };
                     };
                 };

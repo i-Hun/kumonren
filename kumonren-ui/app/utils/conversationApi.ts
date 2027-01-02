@@ -1,4 +1,4 @@
-import type { Address, ChatFile, Checkpoint, CheckpointChanges, Decision } from '~/types/chat'
+import type { Address, ChatFile, CheckpointChanges, Checkpoints, Decision } from '~/types/chat'
 import { outcome, type Outcome } from './outcome'
 import type { useHub } from '~/composables/useHub'
 import type { components } from '~/types/api'
@@ -328,10 +328,7 @@ export function answerQuestion(
 
 // Checkpoints are of the own agent: a team has none.
 
-export function listCheckpoints(
-  hub: Hub,
-  name: string,
-): Promise<Outcome<{ checkpoints: Checkpoint[] }>> {
+export function listCheckpoints(hub: Hub, name: string): Promise<Outcome<Checkpoints>> {
   return outcome(hub.GET('/api/v1/sessions/{name}/checkpoints', { params: { path: { name } } }))
 }
 

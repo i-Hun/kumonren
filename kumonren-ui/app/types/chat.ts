@@ -50,5 +50,6 @@ type Read<Path extends keyof paths> = paths[Path] extends {
 }
   ? Body
   : never
-export type Checkpoint = Read<'/api/v1/sessions/{name}/checkpoints'>['checkpoints'][number]
+export type Checkpoints = Read<'/api/v1/sessions/{name}/checkpoints'>
+export type Checkpoint = Checkpoints['checkpoints'][number]
 export type CheckpointChanges = Read<'/api/v1/sessions/{name}/checkpoints/{id}'>

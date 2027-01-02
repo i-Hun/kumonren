@@ -50,5 +50,8 @@ pub fn openings(
   |> result.map(dict.from_list)
 }
 
+/// The sandbox where new turns of a session work. Empty without a session.
+pub const sandbox = postgres.sandbox
+
 /// Whether a turn or a launcher call may still change the files of the sandbox.
 pub const sandbox_busy = postgres.sandbox_busy
