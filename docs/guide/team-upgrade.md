@@ -40,21 +40,24 @@ Nothing undoes a migration, so the old version starts on the data of the backup.
    docker image inspect --format '{{.Id}}' $(deploy/compose/team-up.sh --images my-team "$HOME/kumonren-team")
    ```
 
-2. Remove the installation with its data, and every sandbox of this computer. A personal installation here shares them and the directory of OpenShell:
+2. Remove the installation with its data and its sandboxes:
 
    ```sh
+   own="label=kumonren.dev/installation=$COMPOSE_PROJECT_NAME"
+   docker ps --all --quiet --filter "$own" | xargs -r docker rm --force --volumes
    docker compose --profile web down --volumes
-   docker ps --all --quiet --filter label=openshell.ai/sandbox-name | xargs -r docker rm --force
-   docker volume ls --quiet --filter label=openshell.ai/sandbox-namespace=kumonren | xargs -r docker volume rm
-   sudo rm -rf /var/lib/kumonren-openshell
+   docker network ls --quiet --filter "$own" | xargs -r docker network rm
+   docker volume ls --quiet --filter "$own" | xargs -r docker volume rm
    ```
+
+   [Sandboxes of 0.2.0](sandbox-files.md#sandboxes-of-release-020) have other labels. To return to 0.2.0 remove these, and `/var/lib/kumonren-openshell`, too.
 
 3. Take the old random secrets out of `compose.env`, the restore makes new ones. Everything else stays. Then restore, with the directory that `backup.sh full` named:
 
    ```sh
    ENV="$COMPOSE_ENV_FILES"
    cp -p "$ENV" "$ENV.old"
-   sed -i -E '/^(POSTGRES_PASSWORD|KUMONREN_GARAGE_KEY|LAUNCHER_TOKEN|SEARXNG_SECRET|KUMONREN_(TOKEN|ENGINE_TOKEN|TURN_KEY|TURN_KEY_OTHER|MCP_SESSION_KEY|WEBHOOK_SECRET|LITELLM_KEY))=/d' "$ENV"
+   sed -i -E '/^(POSTGRES_PASSWORD|KUMONREN_GARAGE_KEY|LAUNCHER_TOKEN|SEARXNG_SECRET|KUMONREN_(TOKEN|GATE_TOKEN|ENGINE_TOKEN|TURN_KEY|TURN_KEY_OTHER|MCP_SESSION_KEY|WEBHOOK_SECRET|LITELLM_KEY))=/d' "$ENV"
    deploy/backup/restore.sh "$KUMONREN_BACKUP_DIR/20270115T101500Z" --rights "$KUMONREN_BACKUP_DIR/rights.tsv"
    ```
 

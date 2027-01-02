@@ -25,7 +25,7 @@ KUMONREN_TURN_REQUEST_LIMIT=12
 KUMONREN_CA_FILE=$work/private.pem
 EOF
 for name in POSTGRES_PASSWORD KUMONREN_TOKEN KUMONREN_MODEL_KEY KUMONREN_ENGINE_TOKEN KUMONREN_TURN_KEY \
-  KUMONREN_GARAGE_KEY KUMONREN_MCP_SECRET KUMONREN_MCP_SESSION_KEY LAUNCHER_TOKEN; do
+  KUMONREN_GARAGE_KEY KUMONREN_MCP_SECRET KUMONREN_MCP_SESSION_KEY LAUNCHER_TOKEN KUMONREN_GATE_TOKEN; do
   printf '%s=test-value\n' "$name" >> "$work/compose.env"
 done
 printf '%s' '-----BEGIN CERTIFICATE-----
@@ -56,17 +56,16 @@ compose --profile team-images config --format json > "$work/all.json"
 jq -e '
   .services as $s |
   ($s.launcher.environment.SANDBOX_IMAGE == $s.sandbox.image) and
-  ($s.openshell.environment.OPENSHELL_SANDBOX_RUNTIME_IMAGE == $s["sandbox-runtime"].image) and
-  ($s.openshell.environment.OPENSHELL_SUPERVISOR_IMAGE == $s["sandbox-supervisor"].image)
+  ($s.gate.image == $s.launcher.image) and ($s["mcp-certificates"].image == $s.hub.image) and
+  ($s.gate.environment | has("LAUNCHER_TOKEN") | not) and ($s.gate | has("volumes") | not)
 ' "$work/all.json" >/dev/null
 
-# Render the files the hub and OpenShell consume, including a CA without a final newline.
+# Render the file the hub consumes, including a CA without a final newline.
 printf '%s' '-----BEGIN CERTIFICATE-----
 public
 -----END CERTIFICATE-----' > "$work/default.pem"
-sh team-config.sh "$work" "$work/default.pem" "$work/private.pem" openshell/gateway.toml
+sh team-config.sh "$work" "$work/default.pem" "$work/private.pem"
 [ "$(grep -c '^-----END CERTIFICATE-----$' "$work/ca-certificates.crt")" -eq 2 ]
-grep -qx 'image_pull_policy = "never"' "$work/gateway.toml"
 
 # Use the real Compose renderer and stand in only for calls to the unavailable
 # daemon. Ambient shell vars must not change either the selected project or refs.
@@ -83,13 +82,15 @@ case " $* " in
   *' pull --policy missing '*) echo pull >> "$work/actions" ;;
   *' up --pull never --no-build --detach --wait hub engine launcher mcp-gateway '*)
     echo up >> "$work/actions" ;;
+  # No service of an earlier release is left.
+  *' ps --all --quiet '*) ;;
   *) exit 12 ;;
 esac
 SH
 chmod +x "$work/bin/docker"
 export PATH="$work/bin:$PATH" COMPOSE_PROFILES=team-fixture KUMONREN_REGISTRY=unused.example.test
 images=$(./team-up.sh --images team-test "$work")
-for image in docker.io/library/postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5 quay.io/ai-openshell/supervisor:0.1.11@sha256:32be028b0d174e7e2144d3c373ff7b377110f2ed6456c51a2fbd0d66f5365820 ghcr.io/i-hun/kumonren-hub:0.2.0; do
+for image in docker.io/library/postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5 ghcr.io/stripe/smokescreen:v1.0.1@sha256:e62052a184ce5ef97c32b00a32583fc5376d4ca5d9ec941cf9a4566eef0556e8 ghcr.io/i-hun/kumonren-hub:0.2.0; do
   printf '%s\n' "$images" | grep -Fxq "mirror.example.test/team/$image"
 done
 if printf '%s\n' "$images" | grep -E 'wiremock|unused\.example\.test'; then
@@ -107,3 +108,10 @@ rm "$work/missing" "$work/actions"
 
 ./team-up.sh --pull team-test "$work"
 [ "$(cat "$work/actions")" = "$(printf 'pull\ninspect\nup')" ]
+
+# A file of an older release gets the token of the gate, once.
+sed -i '/^KUMONREN_GATE_TOKEN=/d' "$work/compose.env"
+./team-up.sh --images team-test "$work" >/dev/null
+token=$(grep -x 'KUMONREN_GATE_TOKEN=[0-9a-f]\{64\}' "$work/compose.env")
+./team-up.sh --images team-test "$work" >/dev/null
+[ "$(grep '^KUMONREN_GATE_TOKEN=' "$work/compose.env")" = "$token" ]

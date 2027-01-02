@@ -278,7 +278,6 @@ docker() {
 }
 . "$1/backup/common.sh"
 use_platform
-gateway_dir="$1/openshell"
 shift
 "$@"
 BASH

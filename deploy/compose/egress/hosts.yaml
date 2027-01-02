@@ -1,0 +1,6 @@
+# The gate has the list of hosts, see SANDBOX_HOSTS in .env.
+version: v1
+services: []
+default:
+  project: sandboxes
+  action: open

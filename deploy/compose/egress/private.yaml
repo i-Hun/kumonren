@@ -1,0 +1,7 @@
+# The same for the hosts that SANDBOX_HOSTS names as private:<host>. Addresses of
+# this computer itself, of its link and of cloud metadata stay refused.
+port: 4750
+network: ip4
+acl_file: /config/hosts.yaml
+allow_missing_role: true
+allow_ranges: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]

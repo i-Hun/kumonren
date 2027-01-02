@@ -14,8 +14,7 @@ if [ -n "${COMPOSE_ENV_FILES:-}" ]; then
   env_file="$(realpath -m -- "$COMPOSE_ENV_FILES")"
   export COMPOSE_ENV_FILES="$env_file"
 fi
-# Where OpenShell keeps its database, its keys and what sandboxes sign in with.
-gateway_dir=/var/lib/kumonren-openshell
+project="${COMPOSE_PROJECT_NAME:-kumonren}"
 shared=''
 # The settings that a backup copies. Only these: a new setting may be a secret.
 settings="KUMONREN_MODEL_URL KUMONREN_MODEL_TIMEOUT_SECONDS KUMONREN_CLAIM_SECONDS KUMONREN_TURNS_PER_PERSON
@@ -28,7 +27,7 @@ settings="KUMONREN_MODEL_URL KUMONREN_MODEL_TIMEOUT_SECONDS KUMONREN_CLAIM_SECON
   KUMONREN_OIDC_ISSUER KUMONREN_OIDC_CLIENT_ID KUMONREN_OIDC_SCOPES KUMONREN_PUBLIC_URL KUMONREN_OIDC_CALLBACK_PATH
   KUMONREN_ADMISSION KUMONREN_FIRST_ADMINISTRATOR
   KUMONREN_OIDC_PARAMS KUMONREN_OIDC_REQUIRED_CLAIM KUMONREN_SCIM_GROUPS KUMONREN_SCIM_ALLOWED_GROUPS KUMONREN_SCIM_CLAIM
-  KUMONREN_MATTERMOST_URL KUMONREN_WEBHOOK_HOSTS KUMONREN_SKILL_GIT_HOSTS SANDBOX_HOSTS SANDBOX_IDLE_SECONDS COMPOSE_FILE
+  KUMONREN_MATTERMOST_URL KUMONREN_WEBHOOK_HOSTS KUMONREN_SKILL_GIT_HOSTS SANDBOX_HOSTS SANDBOX_IDLE_SECONDS SANDBOX_RUNTIME COMPOSE_FILE
   KUMONREN_MEMORY_ENGINE KUMONREN_HINDSIGHT_URL KUMONREN_HINDSIGHT_LOCAL_HTTP
   KUMONREN_EMBEDDINGS_URL KUMONREN_RERANKER_URL
   KUMONREN_TRANSCRIPTION_URL KUMONREN_TRANSCRIPTION_MODEL KUMONREN_TRANSCRIPTION_PRICE
@@ -81,12 +80,10 @@ reach_bucket() {
 }
 
 in_sandbox() {
-  local called="$1" container
+  local name="$1" container
   shift
-  # OpenShell takes 19 characters: `called` of packages/sandbox does the same.
-  [ "${#called}" -le 19 ] || called="h-$(printf %s "$called" | sha256sum | cut -c 1-17)"
-  container="$(docker ps --quiet --filter "label=openshell.ai/sandbox-name=$called" \
-    --filter label=openshell.ai/isolation-role=sandbox)"
+  container="$(docker ps --quiet --filter "label=kumonren.dev/sandbox=$name" \
+    --filter "label=kumonren.dev/installation=$project")"
   [[ $container =~ ^[0-9a-f]+$ ]] || fail "not one container of the sandbox: '$container'"
   docker exec --interactive --user 10001:10001 "$container" "$@"
 }
@@ -138,13 +135,12 @@ check_clean() {
   done
   [ -z "$missing" ] ||
     fail "a backup holds no secrets. Write these into a new $env_file first:$missing"
-  volume="$(docker volume ls --quiet --filter "label=com.docker.compose.project=${COMPOSE_PROJECT_NAME:-kumonren}" \
+  volume="$(docker volume ls --quiet --filter "label=com.docker.compose.project=$project" \
     --filter label=com.docker.compose.volume=postgres)"
   [ -z "$volume" ] || fail "there is a database already, in the volume $volume"
-  [ -z "$(docker ps --all --quiet --filter label=openshell.ai/sandbox-name)" ] ||
-    fail "sandbox containers already exist. Removing them may permanently delete their files, including files retained by a personal uninstall. Use a clean Docker host or back up the files before removal."
-  # Its keys would let an old sandbox in.
-  [ ! -e "$gateway_dir" ] || fail "$gateway_dir is left of an earlier installation"
+  # The disks of 0.2.0 are found through its containers, so both have to go.
+  [ -z "$(docker volume ls --quiet --filter "label=kumonren.dev/installation=$project")$(docker ps --all --quiet --filter label=openshell.ai/sandbox-name)" ] ||
+    fail "sandboxes already exist. Removing them deletes their files for good, those kept by a personal uninstall too. Use a clean Docker host or back up the files before removal."
 }
 
 # Otherwise it runs the published images of a version.

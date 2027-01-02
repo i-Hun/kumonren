@@ -322,17 +322,27 @@ services:
       timeout: 3s
       retries: 30
 
+  # It holds the Docker socket and with it this computer. So it hears the hub, the
+  # engine and the gate, and never a sandbox. Root without any capability, because
+  # the group of the socket differs between computers.
   launcher:
     build:
       context: ../..
       dockerfile: deploy/app.Dockerfile
       args: {APP: launcher}
       secrets: [HEXPM_READ_API_KEY]
+    user: "0:0"
     environment:
       LAUNCHER_TOKEN: ${LAUNCHER_TOKEN:?run up.sh}
       KUMONREN_HUB_URL: http://hub:4000
-      OPENSHELL_HOST: openshell
-      OPENSHELL_CERTIFICATES: /certificates
+      SANDBOX_DRIVER: docker
+      # The beginning of the names of containers, volumes and networks.
+      SANDBOX_INSTALLATION: ${COMPOSE_PROJECT_NAME:-kumonren}
+      SANDBOX_GATE: ${COMPOSE_PROJECT_NAME:-kumonren}-gate
+      SANDBOX_GATE_TOKEN: ${KUMONREN_GATE_TOKEN:?run up.sh}
+      # Another runtime that Docker here knows by this name, such as runsc of
+      # gVisor: a second wall between the kernel and what an agent runs.
+      SANDBOX_RUNTIME: ${SANDBOX_RUNTIME:-}
       SANDBOX_IMAGE: kumonren-sandbox
       SANDBOX_MEMORY_MB: 1024
       SANDBOX_CPUS: 1
@@ -342,27 +352,80 @@ services:
       SANDBOX_SIZES: ${SANDBOX_SIZES:-}
       # A sandbox that nobody has used for so long stops. Its files stay.
       SANDBOX_IDLE_SECONDS: ${SANDBOX_IDLE_SECONDS:-1800}
-      # The most that sandboxes may reach over HTTPS, with commas between them.
-      # Administrators narrow it for teams on the pages of teams.
+      # The most that sandboxes may reach, with commas between the hosts; * is
+      # every public one. Administrators narrow it for teams on the pages of teams.
       SANDBOX_HOSTS: ${SANDBOX_HOSTS:-}
-    networks: [default, openshell, engine]
+    networks: [default, engine, gate]
     ports:
       - "127.0.0.1:4100:4100"
     volumes:
-      - launcher-certificates:/certificates:ro
+      - /var/run/docker.sock:/var/run/docker.sock
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     depends_on:
-      openshell:
-        condition: service_started
-      launcher-certificates:
-        condition: service_completed_successfully
+      gate:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4100/readyz"]
       interval: 2s
       timeout: 5s
       retries: 90
+
+  # The way out of the sandboxes: the launcher gives it a place in the network of
+  # each, and nothing else leads out of these. It asks the launcher what a sandbox
+  # may reach, with a token that opens nothing but these questions.
+  gate:
+    build:
+      context: ../..
+      dockerfile: deploy/app.Dockerfile
+      args: {APP: launcher}
+      secrets: [HEXPM_READ_API_KEY]
+    container_name: ${COMPOSE_PROJECT_NAME:-kumonren}-gate
+    environment:
+      LAUNCHER_ROLE: gate
+      LAUNCHER_URL: http://launcher:4100
+      SANDBOX_GATE_TOKEN: ${KUMONREN_GATE_TOKEN:?run up.sh}
+      SANDBOX_UPSTREAM_HOST: egress
+      SANDBOX_PRIVATE_UPSTREAM_HOST: egress-private
+    networks: [gate]
+    # It has a place in many networks and must not lead from one to another.
+    sysctls:
+      net.ipv4.ip_forward: 0
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: on-failure
+    depends_on:
+      egress:
+        condition: service_started
+      egress-private:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "4750"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  # Behind the gate. It resolves a name itself, refuses an address that is not
+  # public and connects to the address that it checked.
+  # Someone else's service, MIT: github.com/stripe/smokescreen.
+  egress: &egress
+    image: ghcr.io/stripe/smokescreen:v1.0.1@sha256:e62052a184ce5ef97c32b00a32583fc5376d4ca5d9ec941cf9a4566eef0556e8
+    command: ["--config-file", "/config/public.yaml"]
+    networks: [gate, egress]
+    volumes:
+      - ./egress:/config:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: on-failure
+
+  # The same with private addresses. The gate sends only the hosts here that
+  # SANDBOX_HOSTS names as private:<host>.
+  egress-private:
+    <<: *egress
+    command: ["--config-file", "/config/private.yaml"]
 
   # Sends the calls of MCP tools to their servers, only after a yes of the hub.
   # Someone else's service, Apache-2.0: github.com/agentgateway/agentgateway.
@@ -470,97 +533,39 @@ services:
     security_opt: ["no-new-privileges:true"]
     restart: on-failure
 
-  # An authority for the hub and the gateway alone. The image is the one of
-  # OpenShell, because it can make certificates and is here already.
-  mcp-keys:
-    image: &openshell quay.io/ai-openshell/gateway:0.1.11@sha256:bd9d96fe8c9dd178028e74a99f9212fc00098123bae238a25d340ad9426b646e
-    user: "0"
-    command: ["generate-certs", "--output-dir", "/keys", "--server-san", "hub"]
-    environment:
-      HOME: /tmp
-      OPENSHELL_TELEMETRY_ENABLED: "false"
-    network_mode: none
-    volumes:
-      - mcp-keys:/keys
-
-  # Each of the two sees its own key and no other.
+  # An authority for the hub and the gateway alone, whose key nobody keeps. Each of
+  # the two sees its own key and no other. They stay as they are once they are made.
   mcp-certificates:
-    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    build:
+      context: ../..
+      dockerfile: deploy/app.Dockerfile
+      args: {APP: hub}
+      secrets: [HEXPM_READ_API_KEY]
+    user: "0"
     entrypoint:
       - sh
-      - -c
+      - -ec
       - |
-        set -e
-        cd /keys
+        chown 10001 /config
+        if [ -s /hub/tls.key ] && [ -s /gateway/tls.key ]; then exit; fi
+        umask 077
+        /app/entrypoint.sh run mcp-certificates hub /tmp/keys
+        cd /tmp/keys
         install -o 10001 -m 0400 ca.crt server/tls.crt server/tls.key /hub/
         install -o 10001 -m 0400 ca.crt client/tls.crt client/tls.key /gateway/
-        chown 10001 /config
     network_mode: none
+    read_only: true
+    tmpfs: [/tmp]
     volumes:
-      - mcp-keys:/keys:ro
       - mcp-hub-certificates:/hub
       - mcp-gateway-certificates:/gateway
       - mcp-gateway-config:/config
-    depends_on:
-      mcp-keys:
-        condition: service_completed_successfully
-
-  # Someone else's service, Apache-2.0: github.com/ai-openshell/openshell.
-  # It owns the Docker socket and with it this computer, so nothing of ours but
-  # the launcher shares a network with it.
-  openshell:
-    image: *openshell
-    user: "0"
-    command: []
-    environment:
-      OPENSHELL_GATEWAY_CONFIG: /etc/openshell/gateway.toml
-      OPENSHELL_DB_URL: sqlite:/var/lib/kumonren-openshell/gateway.db?mode=rwc
-      OPENSHELL_TELEMETRY_ENABLED: "false"
-      XDG_DATA_HOME: /var/lib/kumonren-openshell
-      HOME: /var/lib/kumonren-openshell
-    networks: [openshell]
-    ports:
-      # The supervisor of each sandbox uses the network of this computer.
-      - "127.0.0.1:17670:8080"
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      # The same path on both sides: Docker mounts files from here into sandboxes.
-      - &openshell-data /var/lib/kumonren-openshell:/var/lib/kumonren-openshell
-      - ./openshell/gateway.toml:/etc/openshell/gateway.toml:ro
-    depends_on:
-      openshell-keys:
-        condition: service_completed_successfully
-
-  openshell-keys:
-    image: *openshell
-    user: "0"
-    command: ["generate-certs", "--output-dir", "/var/lib/kumonren-openshell/tls", "--server-san", "openshell"]
-    environment:
-      HOME: /var/lib/kumonren-openshell
-      OPENSHELL_TELEMETRY_ENABLED: "false"
-    network_mode: none
-    volumes:
-      - *openshell-data
-
-  # The launcher is an ordinary user and sees its own certificate, no other key.
-  launcher-certificates:
-    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
-    entrypoint:
-      - sh
-      - -c
-      - |
-        cd /var/lib/kumonren-openshell/tls
-        install -o 10001 -m 0400 ca.crt client/tls.crt client/tls.key /certificates/
-    network_mode: none
-    volumes:
-      - /var/lib/kumonren-openshell:/var/lib/kumonren-openshell:ro
-      - launcher-certificates:/certificates
-    depends_on:
-      openshell-keys:
-        condition: service_completed_successfully
 
 networks:
-  openshell:
+  # Out of it only the two egress proxies lead.
+  gate:
+    internal: true
+  egress:
   objects:
     internal: true
   database:
@@ -580,8 +585,6 @@ secrets:
 volumes:
   postgres:
   garage:
-  launcher-certificates:
-  mcp-keys:
   mcp-hub-certificates:
   mcp-gateway-certificates:
   mcp-gateway-config:

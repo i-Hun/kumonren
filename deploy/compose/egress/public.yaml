@@ -1,0 +1,7 @@
+# For the sandboxes, behind the gate, which knows the hosts of each. Smokescreen
+# refuses every address that is not public, whatever the gate lets through.
+port: 4750
+network: ip4
+acl_file: /config/hosts.yaml
+# The gate has no certificate, so it falls under the default rule.
+allow_missing_role: true

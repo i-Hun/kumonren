@@ -51,7 +51,7 @@ stop_sandboxes() {
 stop_all() { # VERSION
   local plan=()
   ! plan_is_on || plan=("${plan_services[@]}")
-  compose "$1" stop hub engine launcher mcp-gateway openshell "${plan[@]}" &&
+  compose "$1" stop hub engine launcher mcp-gateway gate "${plan[@]}" &&
     stop_sandboxes &&
     compose "$1" stop garage postgres
 }
@@ -85,8 +85,7 @@ copy_data() { # DIRECTORY
   done
   [ -s "$1/volumes/${project}_postgres.tar" ] ||
     { say "the copy of ${project}_postgres is missing" >&2; return 1; }
-  pack_directory "$gateway_dir" "$1/gateway.tar" &&
-    copy_plan "$1" &&
+  copy_plan "$1" &&
     cp "$home/.env" "$1/env" &&
     sync &&
     : >"$1/complete" &&
@@ -131,7 +130,8 @@ clear_project() { # BACKUP
     remove_new_sandboxes "$1" || return 1
   networks=$(docker network ls --quiet --filter "$label") || return 1
   # shellcheck disable=SC2086 # identifiers without spaces
-  [ -z "$networks" ] || docker network rm $networks
+  [ -z "$networks" ] || docker network rm $networks || return 1
+  remove_sandbox_networks
 }
 
 restore_data() { # DIRECTORY
@@ -150,7 +150,8 @@ restore_data() { # DIRECTORY
       return 1
     restore_volume "$file" "${labels[@]}" || return 1
   done
-  unpack_directory "$gateway_dir" "$1/gateway.tar" &&
+  # Only a copy of release 0.2.0 has it.
+  { [ ! -f "$1/gateway.tar" ] || unpack_directory "$gateway_dir" "$1/gateway.tar"; } &&
     restore_plan "$1" &&
     install -m 600 "$1/env" "$home/.env.new" &&
     mv -f "$home/.env.new" "$home/.env" &&

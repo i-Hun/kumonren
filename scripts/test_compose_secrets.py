@@ -96,13 +96,10 @@ class ComposeUpHostsTest(unittest.TestCase):
                 files.append((compose / ".env").read_text())
             return files
 
-    def test_new_env_gets_code_and_package_hosts(self):
+    def test_new_env_opens_every_public_host(self):
         for env in (None, ""):
             with self.subTest(env=env):
-                [line] = hosts(self.up(env)[0])
-                listed = line.removeprefix("SANDBOX_HOSTS=").split(",")
-                self.assertIn("github.com", listed)
-                self.assertIn("pypi.org", listed)
+                self.assertEqual(hosts(self.up(env)[0]), ["SANDBOX_HOSTS=*"])
 
     def test_existing_env_without_the_line_stays_closed(self):
         after = self.up("KUMONREN_MODEL=own-model\n")[0]
@@ -211,11 +208,8 @@ class ManageSettingsHostsTest(unittest.TestCase):
                 files.append((home / ".env").read_text())
             return files
 
-    def test_new_home_gets_code_and_package_hosts(self):
-        [line] = hosts(self.install(None)[0])
-        listed = line.removeprefix("SANDBOX_HOSTS=").split(",")
-        self.assertIn("github.com", listed)
-        self.assertIn("pypi.org", listed)
+    def test_new_home_opens_every_public_host(self):
+        self.assertEqual(hosts(self.install(None)[0]), ["SANDBOX_HOSTS=*"])
 
     def test_existing_env_without_the_line_gets_none(self):
         for after in self.install("KUMONREN_MODEL=own-model\n", times=2):
