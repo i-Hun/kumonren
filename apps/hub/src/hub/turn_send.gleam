@@ -22,6 +22,7 @@ import hub/turn_access
 import identity
 import model_routes
 import models
+import sessions
 import wisp.{type Response}
 
 /// The failures of a provider after which a wait and another send may work. An
@@ -347,17 +348,31 @@ fn refused(
         Some(asleep) -> asleep
         None -> failed(refused_call.response(context, grant, refusal))
       }
+    models.RequestIdReused -> handed_over(context, grant)
     models.RouteNotAllowed
     | models.InvalidInput
     | models.ImagesNotAllowed
     | models.UnknownImage
     | models.ImagesUnavailable(..)
-    | models.RequestIdReused
     | models.AlreadyRequested
     | models.AlreadyReleased
     | models.MeterUnavailable
     | models.MeterRefused(..)
     | models.AnswersUnavailable(..) ->
       failed(refused_call.response(context, grant, refusal))
+  }
+}
+
+/// An engine repeats a request word for word, so a hub that finds another one
+/// under the id has restarted with other prices, limits or code. Nothing is
+/// sent in this claim. The next owner of the turn asks under an id of its own.
+fn handed_over(context: Context, grant: identity.Grant) -> Response {
+  let identity.Grant(turn_id:, claim_number:, ..) = grant
+  case sessions.release_claim(context.database, turn_id, claim_number) {
+    Ok(Nil) -> {
+      wisp.log_warning("another request under the same id: " <> turn_id)
+      reply.problem("claim_lost", 409)
+    }
+    Error(refusal) -> reply.refuse(refusal)
   }
 }

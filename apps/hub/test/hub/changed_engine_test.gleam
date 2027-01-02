@@ -7,12 +7,14 @@ import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import hub/context.{type Context, Context}
+import hub/delegation_support as split
 import hub/support.{type Turn, Turn}
+import hub/team_board_support as board
 import models
 import pog
 import usage
 
-const reused = #(409, "{\"error\":\"idempotency_key_reused\"}")
+const claim_lost = #(409, "{\"error\":\"claim_lost\"}")
 
 /// The same request with this description of a tool.
 fn ask(context: Context, turn: Turn, tool: String) -> #(Int, String) {
@@ -38,6 +40,10 @@ fn ask(context: Context, turn: Turn, tool: String) -> #(Int, String) {
 fn replaced(context: Context, turn: Turn) -> Turn {
   let assert #(200, _) =
     support.call(context, turn, turn.token, "release", "release", [])
+  taken(context, turn)
+}
+
+fn taken(context: Context, turn: Turn) -> Turn {
   let key = support.fresh("claim")
   let assert #(200, body) = support.claim(context, key)
   assert support.text_of(body, "turn_id") == turn.id
@@ -72,15 +78,15 @@ pub fn a_lost_request_of_an_earlier_engine_gives_way_to_a_new_one_test() -> Nil 
   assert ask(context, first, "old") == #(502, "{\"error\":\"outcome_unknown\"}")
   let base = first.id <> "/model-1"
   assert process.receive(sends, 0) == Ok(base)
-  // The engine that sent it may only repeat it.
-  assert ask(context, first, "new") == reused
-  let next = replaced(context, first)
+  // The claim that sent it may only repeat it. The next one is free.
+  assert ask(context, first, "new") == claim_lost
+  let next = taken(context, first)
   let context = Context(..context, provider: Some(answering(sends)))
   let assert #(200, answered) = ask(context, next, "new")
   assert process.receive(sends, 0) == Ok(base <> "/2")
   // A repeat finds the answer, and another text is refused again.
   assert ask(context, next, "new") == #(200, answered)
-  assert ask(context, next, "newest") == reused
+  assert ask(context, next, "newest") == claim_lost
   assert process.receive(sends, 0) == Error(Nil)
   // Both count: the lost one with the most that it may have cost.
   let assert Ok([held, paid]) = usage.attempts(database, first.id, base)
@@ -119,8 +125,42 @@ pub fn the_limit_of_requests_counts_the_lost_one_too_test() -> Nil {
 pub fn a_finished_answer_of_an_earlier_engine_is_used_test() -> Nil {
   use _, context, first, sends <- with_turn(answering)
   let assert #(200, answered) = ask(context, first, "old")
-  assert ask(context, first, "new") == reused
-  let next = replaced(context, first)
+  assert ask(context, first, "new") == claim_lost
+  let next = taken(context, first)
   assert ask(context, next, "new") == #(200, answered)
   assert support.count(sends) == 1
+}
+
+/// The engine repeats its own request to a hub that came back with another
+/// price: the reservation has the old one, and so the old digest.
+pub fn a_hub_that_restarts_with_other_settings_keeps_the_turn_test() -> Nil {
+  use _, context, first, sends <- with_turn(lost)
+  assert ask(context, first, "same").0 == 502
+  let assert Ok(route) = models.caching(context.route, 100_000, 1_250_000, True)
+  let context = Context(..context, route:, provider: Some(answering(sends)))
+  assert ask(context, first, "same") == claim_lost
+  assert ask(context, taken(context, first), "same").0 == 200
+  assert support.count(sends) == 2
+}
+
+/// The reservation stands in the journal of the lead, who pays. What counts is
+/// the claim of the turn that asks.
+pub fn a_part_of_a_split_goes_on_under_another_engine_test() -> Nil {
+  use world <- board.with_world
+  let lead = split.lead(world)
+  let sends = process.new_subject()
+  let context = Context(..world.context, provider: Some(lost(sends)))
+  split.splits(context, lead.turn, split.two())
+  let #(worker, _) = split.take(context, "Do First")
+  assert ask(context, worker, "old").0 == 502
+  let assert #(200, _) =
+    support.call(context, worker, worker.token, "release", "release", [])
+  let #(next, _) = split.take(context, "Do First")
+  assert next.id == worker.id
+  let context = Context(..context, provider: Some(answering(sends)))
+  assert ask(context, next, "new").0 == 200
+  let base = worker.id <> "/model-1"
+  assert process.receive(sends, 0) == Ok(base)
+  assert process.receive(sends, 0) == Ok(base <> "/2")
+  assert ask(context, next, "newest") == claim_lost
 }
