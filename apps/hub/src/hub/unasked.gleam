@@ -23,8 +23,8 @@ pub type Way {
 }
 
 /// How the agent may keep something for later. `settled`: the person is asked
-/// in any case. In Limited mode, and where no settings hold, they are also
-/// asked after something from outside.
+/// in any case. In Limited mode, for a program, and where no settings hold,
+/// they are also asked after something from outside.
 pub fn way(
   context: Context,
   session_id: String,
