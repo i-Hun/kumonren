@@ -149,19 +149,22 @@ pub fn an_attachment_never_supplies_a_model_or_the_directive_newline_test() -> N
   let hub = mattermost_support.with_models(hub)
   let person = mattermost_support.linked(hub)
   let file = mattermost.File("f1", "model: studio", 6)
-  use message <- list.each([
-    "",
-    "model: studio",
-    "model: studio\n",
-    "model: missing\nRead",
-  ])
-  let post = with_files(person, message, [file])
-  let assert [Said(text, [])] =
-    pass(hub, person, [post], Error(mattermost.refused(500)), everything)
-  assert string.contains(text, "Not accepted:")
-  assert mattermost.is_handled(hub.store, post.id) == Ok(True)
-  assert kept(hub, person) == []
-  assert mattermost_support.entries(hub, person) == []
+  list.each(["model: studio\n", "model: missing\nRead"], fn(message) {
+    let post = with_files(person, message, [file])
+    let assert [Said(text, [])] =
+      pass(hub, person, [post], Error(mattermost.refused(500)), everything)
+    assert string.contains(text, "Not accepted:")
+    assert mattermost.is_handled(hub.store, post.id) == Ok(True)
+    assert kept(hub, person) == []
+    assert mattermost_support.entries(hub, person) == []
+  })
+  // Without a directive the first model serves, whatever a file is called.
+  let post = with_files(person, "", [file])
+  assert pass(hub, person, [post], Ok(Some(content)), everything)
+    == [Fetched("f1")]
+  let id = mattermost_support.session(hub, person)
+  assert sessions.session_model(hub.database, session_id: id)
+    == Ok(Some(support.model))
 }
 
 pub fn the_choice_precedes_the_text_and_files_of_a_post_test() -> Nil {

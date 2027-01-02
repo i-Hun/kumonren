@@ -89,15 +89,18 @@ pub fn configured(
   }
 }
 
-/// A sole route is unambiguous only in the absence of a saved choice.
-/// Never filter a configured name through the catalogue before deciding.
+/// Keep even an unavailable chat setting. Otherwise take the first real route
+/// in catalogue order: configuration first, then providers added in the web.
 pub fn chat_default(
   settings: List(#(String, String)),
   available: List(String),
 ) -> Option(Choice) {
-  case configured(settings, "chat"), available {
-    None, [only] -> Some(Choice(only, "operator"))
-    choice, _ -> choice
+  case configured(settings, "chat") {
+    Some(choice) -> Some(choice)
+    None ->
+      list.find(available, fn(name) { name != "connect-a-model" })
+      |> option.from_result
+      |> option.map(Choice(_, "operator"))
   }
 }
 
