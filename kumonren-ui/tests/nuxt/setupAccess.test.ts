@@ -25,6 +25,7 @@ const setup = {
   unreadable: [],
   model,
   key_set: true,
+  budget_limit_micro: 50000000,
   chat: { kind: 'mattermost', url: 'https://chat.example', token_set: true },
   media_urls: ['https://api.openai.com/v1'],
   speech: { url: '', model: '', voice: '', price: 0, key_set: false },
@@ -89,6 +90,8 @@ const drafts = {
   key: 'unsaved-provider-key',
   'chat-url': 'https://draft-chat.example',
   token: 'unsaved-chat-token',
+  input_price: '1',
+  output_price: '2',
 }
 const me = (form_key: string) =>
   json({ person: { id: 'ada', name: 'Ada' }, form_key, administrator: true, setup_available: true })

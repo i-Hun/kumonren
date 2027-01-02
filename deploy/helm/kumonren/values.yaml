@@ -22,6 +22,8 @@
 #     image, at most a quarter of its input; without it no images and no tool
 #     `view_image`
 #   KUMONREN_INPUT_PRICE, KUMONREN_OUTPUT_PRICE   microdollars per million tokens
+#     both may be 0 for a model at a private address: money limits then count
+#     nothing for it
 #   KUMONREN_CACHED_INPUT_PRICE, KUMONREN_CACHE_WRITE_PRICE   optional: the prices
 #     of input that the provider read from its prompt cache and wrote into it;
 #     without one that input costs KUMONREN_INPUT_PRICE
@@ -38,6 +40,8 @@
 #   KUMONREN_MAX_OUTPUT_TOKENS, KUMONREN_BUDGET_MICRO, KUMONREN_TURN_LIMIT_MICRO
 #     each of the two limits must pay for one model request, or the hub does not
 #     start
+#   KUMONREN_DAY_BUDGET_MICRO   optional: what all may spend in a day of UTC;
+#     without it only KUMONREN_BUDGET_MICRO, which never starts over, ends spending
 #   KUMONREN_CONTEXT_TOKENS   context of the model with its answer; a byte is a
 #     token, two bytes of tool definitions are one
 #   KUMONREN_TURN_REQUEST_LIMIT   model requests of one turn
@@ -66,6 +70,9 @@
 #
 #   KUMONREN_CLAIM_SECONDS   optional, 3 to 900, 20 without it: how long a turn stays
 #     with a silent engine
+#   KUMONREN_STALL_WARN_SECONDS, KUMONREN_STALL_GRACE_SECONDS,
+#     KUMONREN_STALL_RECOVERIES   optional: what happens to a turn without
+#     progress, see docs/guide/stalled-turns.md
 #   KUMONREN_UI_DIR   set by the image: the web interface under /app
 #   KUMONREN_SEND_URL   optional: the receiver of the tool `send`; without it no tool
 #   KUMONREN_SKILL_GIT_HOSTS optional: `host=gitlab,other=gitea`, hosts besides
@@ -311,6 +318,10 @@ hub:
   # read: before the tools marked ask too. Rights, budgets, limits and the action log
   # are the same at each level.
   autonomy: full
+  # true: a tool that opens addresses refuses one that neither a person nor its
+  # server has shown, whatever the autonomy. false: it is opened where nobody has
+  # to be asked about a send, and the action log keeps mcp.new_address.
+  refuseNewAddresses: false
   # How many conversations of one person work at once, from 1 to 100: one on their
   # disk, the others in sandboxes of one turn. Such a sandbox takes
   # launcher.sandbox.memoryMb of a node from its first command to its end.

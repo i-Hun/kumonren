@@ -55,6 +55,7 @@ fn with_servers(context: Context) -> Context {
       timeout_ms: context.mcp_timeout_ms,
       callback: None,
       authorities: ffi.trust.system,
+      refuse_new_addresses: False,
     )
   Context(..context, mcp: Some(mcp))
 }

@@ -13,6 +13,7 @@ import gleam/result
 import gleam/string
 import hub/company
 import hub/gateway
+import hub/mcp/operator_words
 import hub/mcp/reviewed
 import hub/mcp/settings
 import hub/record
@@ -41,6 +42,7 @@ pub type Command {
 /// argument would be in the list of processes.
 pub type Change {
   PublishServer(file: String)
+  PublishServerIfEmpty(file: String)
   SwitchServer(to: mcp_hub.Switch)
   SwitchReviewed(sha256: String)
   KeepKey(header: String, file: String)
@@ -75,7 +77,10 @@ pub type Failure {
 }
 
 pub const usage =
-  "server list | server reseal | server read URL [HEADER FILE] | server publish PERSON_ID SCOPE NAME FILE | server on PERSON_ID SCOPE NAME [--reviewed SHA256] | server off PERSON_ID SCOPE NAME | server key PERSON_ID SCOPE NAME HEADER FILE | server key-from-store PERSON_ID SCOPE NAME HEADER PATH#FIELD | server forget-key PERSON_ID SCOPE NAME"
+  "server list | server reseal | server read URL [HEADER FILE] | server publish PERSON_ID SCOPE NAME FILE"
+  <> " | server publish-if-empty PERSON_ID SCOPE NAME FILE"
+  <> " | server on PERSON_ID SCOPE NAME [--reviewed SHA256] | server off PERSON_ID SCOPE NAME"
+  <> " | server key PERSON_ID SCOPE NAME HEADER FILE | server key-from-store PERSON_ID SCOPE NAME HEADER PATH#FIELD | server forget-key PERSON_ID SCOPE NAME"
 
 const hidden_text =
   "the text holds invisible or direction-changing characters. Take them out, or write them as \\uXXXX"
@@ -89,6 +94,8 @@ pub fn parse(arguments: List(String)) -> Result(Command, ParseError) {
       Ok(ReadServer(url:, key: Some(#(header, file))))
     ["publish", person, scope, server, file] ->
       Ok(Change(person, scope, server, PublishServer(file:)))
+    ["publish-if-empty", person, scope, server, file] ->
+      Ok(Change(person, scope, server, PublishServerIfEmpty(file:)))
     ["on", person, scope, server] ->
       Ok(Change(person, scope, server, SwitchServer(to: mcp_hub.on)))
     ["on", person, scope, server, "--reviewed", sha256] -> {
@@ -168,18 +175,24 @@ pub fn run(
       use _ <- result.try(allowed(database, person, scope))
       case change {
         PublishServer(file:) -> {
-          use body <- result.try(read(file))
-          use <- bool.guard(gateway.hides(body), Error(TextHides))
+          use body <- result.try(server_text(file))
           mcp_hub.publish_server(catalog, scope:, name: server, body:, person:)
+          |> result.map(operator_words.publication(server, _))
+          |> result.map_error(Refused)
+        }
+        PublishServerIfEmpty(file:) -> {
+          use body <- result.try(server_text(file))
+          mcp_hub.publish_server_if_empty(
+            catalog,
+            scope:,
+            name: server,
+            body:,
+            person:,
+          )
           |> result.map(fn(published) {
             case published {
-              mcp_hub.Published(version:) ->
-                server <> " has version " <> string.inspect(version) <> "."
-              mcp_hub.Unchanged(version:) ->
-                server
-                <> " has this text already, as version "
-                <> string.inspect(version)
-                <> "."
+              Some(_) -> "published"
+              None -> "occupied"
             }
           })
           |> result.map_error(Refused)
@@ -340,6 +353,12 @@ fn keys(
   |> result.map_error(NoSecret)
 }
 
+fn server_text(file: String) -> Result(String, Failure) {
+  use body <- result.try(read(file))
+  use <- bool.guard(gateway.hides(body), Error(TextHides))
+  Ok(body)
+}
+
 /// Editors and `echo` end a file with a line break.
 fn key_value(file: String) -> Result(String, Failure) {
   read(file) |> result.map(string.trim_end)
@@ -369,7 +388,7 @@ pub fn failure_to_string(failure: Failure) -> String {
     ServerNotRead(problem) -> mcp_calls.server_not_read_to_string(problem)
     FileNotRead(path:, reason:) ->
       path <> ": " <> simplifile.describe_error(reason)
-    Refused(refusal) -> refusal_to_string(refusal)
+    Refused(refusal) -> operator_words.catalog_refusal(refusal)
     ReviewedEnableRefused(refusal) -> mcp_hub.distribution.message(refusal)
     PlaceNotKept(reason:) -> reason
   }
@@ -377,24 +396,4 @@ pub fn failure_to_string(failure: Failure) -> String {
 
 fn not_allowed(person: String, scope: String) -> String {
   person <> " may not publish in " <> scope
-}
-
-fn refusal_to_string(refusal: mcp_hub.CatalogRefusal) -> String {
-  case refusal {
-    mcp_hub.BadServerName ->
-      "a name has up to 63 lowercase letters, digits and inner hyphens"
-    mcp_hub.BadServer(problem:) -> problem
-    mcp_hub.ServerNameTaken -> "a server of another scope has this name"
-    mcp_hub.NoSuchServer | mcp_hub.NoSuchTool ->
-      "this scope has no such server, or it is off"
-    mcp_hub.BadHeader -> "this header cannot carry a key"
-    mcp_hub.BadKey -> "a key has visible ASCII characters, up to 8 KB"
-    mcp_hub.PersonalKeys ->
-      "each person gives this server a key of their own. Only the secret of the client is kept, as client_secret"
-    mcp_hub.NotConnected(_) ->
-      "each person gives this server a key of their own"
-    mcp_hub.CatalogUnavailable -> "the database does not answer"
-    mcp_hub.CatalogBroken(detail:) -> detail
-    mcp_hub.SecretStoreUnavailable -> "the secret store does not answer"
-  }
 }

@@ -12,6 +12,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import mcp_hub
+import mcp_hub/sql
 import pog
 import simplifile
 import storage
@@ -257,8 +258,12 @@ pub fn with_store(
 }
 
 pub fn with_database(run: fn(pog.Connection) -> Nil) -> Nil {
+  with_pool(10, run)
+}
+
+pub fn with_pool(size: Int, run: fn(pog.Connection) -> Nil) -> Nil {
   let assert Ok(url) = envoy.get("DATABASE_URL")
-  let assert Ok(config) = storage.pool(process.new_name("test_pool"), url, 10)
+  let assert Ok(config) = storage.pool(process.new_name("test_pool"), url, size)
   let assert Ok(started) = pog.start(config)
   run(started.data)
   // Pools that stay open would use up the connections of the server.
@@ -281,6 +286,33 @@ pub fn with_unavailable_database(run: fn(pog.Connection) -> Nil) -> Nil {
   let assert Ok(started) = pog.start(config)
   run(started.data)
   process.send_exit(started.pid)
+}
+
+pub fn backend_pid(database: pog.Connection) -> Int {
+  let assert Ok(pog.Returned(rows: [row], ..)) = sql.current_backend(database)
+  row.pid
+}
+
+/// Returns an early reply, or `None` if PostgreSQL confirms the waiter is blocked.
+pub fn await_lock(
+  database: pog.Connection,
+  blocker: Int,
+  waiter: Int,
+  completion: Subject(value),
+  attempts: Int,
+) -> Option(value) {
+  let assert True = attempts > 0
+  let assert Ok(pog.Returned(rows: [row], ..)) =
+    sql.blocked_by(database, blocker, waiter)
+  case row.blocked {
+    True -> None
+    False ->
+      case process.receive(completion, within: 10) {
+        Ok(reply) -> Some(reply)
+        Error(Nil) ->
+          await_lock(database, blocker, waiter, completion, attempts - 1)
+      }
+  }
 }
 
 /// Runs every job at the same time and returns all results.

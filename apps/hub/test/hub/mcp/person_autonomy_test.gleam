@@ -64,6 +64,15 @@ fn rule(
   run()
 }
 
+fn limited(database: pog.Connection, run: fn() -> Nil) -> Nil {
+  let choose = fn(mode) {
+    write(database, autonomy_store.choose_mode(_, "local", mode))
+  }
+  choose(person_autonomy.Limited)
+  use <- exception.defer(fn() { choose(person_autonomy.default_mode) })
+  run()
+}
+
 /// Whether the call of this tool in a new conversation waits, after `prepare`.
 fn waits(hub: Hub, tool: String, prepare: fn(String) -> Nil) -> Bool {
   let #(session, turn) = send_support.claimed(hub.context)
@@ -216,16 +225,79 @@ fn says_that_it_waits(hub: Hub, turn: support.Turn) -> Bool {
   |> string.contains("a person has to allow")
 }
 
-pub fn a_conversation_of_a_key_follows_the_installation_alone_test() -> Nil {
-  use hub <- hub_at(Full, "ask_alone")
+/// Runs with what makes a conversation one of a key of this person.
+fn with_key(hub: Hub, run: fn(fn(String) -> Nil) -> Nil) -> Nil {
   let key = key_support.key(hub.context, "local")
   use <- exception.defer(fn() { key_support.revoke(hub.context, key) })
-  let paid = fn(session) {
-    let assert Ok(Nil) =
-      api_keys.keep_session(hub.database, session_id: session, key_id: key.id)
-    Nil
-  }
+  use session <- run
+  let assert Ok(Nil) =
+    api_keys.keep_session(hub.database, session_id: session, key_id: key.id)
+  Nil
+}
+
+pub fn a_program_is_not_asked_where_the_person_set_nothing_test() -> Nil {
+  use hub <- hub_at(Full, "ask_alone")
+  use paid <- with_key(hub)
   assert !waits(hub, "drop", paid)
+}
+
+pub fn a_conversation_of_a_key_follows_what_the_person_asks_about_test() -> Nil {
+  use hub <- hub_at(Full, "ask_alone")
+  use paid <- with_key(hub)
+  {
+    use <- aspect(hub.database, person_autonomy.Final, AskMe)
+    assert waits(hub, "drop", paid)
+    assert !waits(hub, "find", paid)
+  }
+  {
+    use <- rule(hub.database, hub.server <> "/drop", AskMe)
+    assert waits(hub, "drop", paid)
+  }
+  use <- rule(hub.database, hub.server <> "/find", AskMe)
+  assert waits(hub, "find", paid)
+}
+
+pub fn a_conversation_of_a_key_follows_the_mode_of_the_person_test() -> Nil {
+  use hub <- hub_at(Full, "ask_alone")
+  use paid <- with_key(hub)
+  use <- limited(hub.database)
+  assert waits(hub, "drop", paid)
+  // What they let the agent decide needs no answer here either.
+  use <- rule(hub.database, hub.server <> "/drop", AgentDecides)
+  assert !waits(hub, "drop", paid)
+}
+
+pub fn a_message_of_a_program_follows_the_person_test() -> Nil {
+  use hub <- send_support.hub(Ok("delivered"))
+  let context = Context(..hub.context, autonomy: Full)
+  let key = key_support.key(context, "local")
+  use <- exception.defer(fn() { key_support.revoke(context, key) })
+  use <- aspect(hub.database, person_autonomy.Send, AskMe)
+  let turn = key_support.asked(context, key, "orders")
+  assert send_support.send(context, turn, "c1", send_support.arguments)
+    == send_support.waiting
+  let assert #(200, _) = send_support.wait(context, turn)
+  // The question is in the conversation as its person sees it.
+  let session = key_support.full(key, "orders")
+  let assert [card] = send_support.cards(context, session)
+  let assert #(200, _) =
+    send_support.answer(context, session, turn.id, card, "approve")
+  assert send_support.received(hub.sends) == []
+}
+
+pub fn a_mode_of_the_conversation_outweighs_a_rule_that_lets_test() -> Nil {
+  use hub <- hub_at(Full, "ask_alone")
+  use <- rule(hub.database, hub.server <> "/drop", AgentDecides)
+  assert !waits(hub, "drop", plain)
+  assert waits(hub, "drop", fn(session) {
+    let mode = person_autonomy.Chosen(person_autonomy.Limited)
+    write(hub.database, autonomy_store.set_conversation(
+      _,
+      "local",
+      session,
+      Some(person_autonomy.Conversation(mode:, quote: None)),
+    ))
+  })
 }
 
 /// The list of tools tells the model what waits.
