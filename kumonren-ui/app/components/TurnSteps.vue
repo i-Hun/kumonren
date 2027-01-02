@@ -14,7 +14,7 @@ const written = computed(() => {
   const at = turn.agent?.lastIndexOf(':') ?? -1
   if (!turn.agent || at < 0) return undefined
   return t('chat.writtenVersion', {
-    agent: turn.agent.slice(0, at),
+    agent: agentWords(turn.agent.slice(0, at)),
     version: turn.agent.slice(at + 1),
   })
 })

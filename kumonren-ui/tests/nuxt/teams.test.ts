@@ -111,6 +111,26 @@ describe('the members of a team', () => {
     expect(page.find('img[src="x"]').exists()).toBe(false)
   })
 
+  it('says in words who changed a role when it was no person or nobody knows', async () => {
+    const day = '2026-12-24T08:00:00Z'
+    const history = [
+      { at: day, by: 'directory', member: 'Bo', role: 'member' },
+      { at: day, by: 'installation', member: 'Bo', role: 'lead' },
+      { at: day, by: 'emergency', member: '', role: null },
+      { at: day, by: '', member: 'Bo', role: 'member' },
+    ]
+    hub({ [`GET ${at}`]: [json({ may_change: true, members: [], candidates: [], history })] })
+    const page = await open()
+    await vi.waitFor(() => expect(page.text()).toContain('made Bo a lead'))
+    for (const line of [
+      'The company directory made Bo a member',
+      'The installation made Bo a lead',
+      'Emergency access removed someone who is gone',
+      'someone who is gone made Bo a member',
+    ])
+      expect(page.text()).toContain(line)
+  })
+
   it('shows when a role changed in the time zone of the reader', async () => {
     hub({ [`GET ${at}`]: [roster] })
     const page = await open()

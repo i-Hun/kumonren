@@ -28,8 +28,7 @@ async function add() {
       <TaskComment
         v-for="comment in comments"
         :key="comment.id"
-        :agent-name="board.agentName"
-        :personal="board.personal"
+        :board="board"
         :comment="comment"
         :busy="busy"
         :act="act"

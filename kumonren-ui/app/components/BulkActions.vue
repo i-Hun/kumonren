@@ -44,7 +44,10 @@ const choices = computed(() => [
       value: `move:${lane}`,
       label: t('boardTools.moveTo', { column: laneTitles[lane] }),
     })),
-  ...taskAssignees(props.board.personal, session.person?.id ?? '')
+  ...[
+    ...taskAssignees(props.board.personal, session.person?.id ?? ''),
+    ...props.board.people.colleagues.value,
+  ]
     .filter((item) => !props.board.personal || item.value !== 'draft')
     .map((item) => ({
       value: `assign:${item.value}`,

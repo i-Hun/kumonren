@@ -46,6 +46,14 @@ export function actorName(actor: string, called: (id: string) => string): string
   return actor
 }
 
+/** A target or a fact with the names of the people whose ids are in it. */
+export function withNames(text: string, names: ReadonlyMap<string, string>): string {
+  return text
+    .split('/')
+    .map((part) => names.get(part) ?? part)
+    .join('/')
+}
+
 /** What to call each person by their id. Two with one name get their ids too. */
 export function personLabels(names: ReadonlyMap<string, string>): Map<string, string> {
   const times = new Map<string, number>()

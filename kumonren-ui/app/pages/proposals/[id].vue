@@ -10,7 +10,10 @@ const route = useRoute()
 const id = String(route.params.id)
 
 const api = useHub()
+const session = useSessionStore()
 const proposal = ref<Proposal & { files: File[] }>()
+const names = ref(new Map<string, string>())
+const called = (scope: string) => scopeName(scope, session.person, names.value)
 /** The files that it changes and the next version, for whoever writes the skill. */
 const before = ref<File[]>()
 const next = ref<number>()
@@ -27,6 +30,7 @@ async function load() {
     return
   }
   proposal.value = shown.data
+  names.value = new Map(shown.data.people.map((one) => [one.id, one.name]))
   const { name, scope, base } = shown.data
   const history = await outcome(
     api.GET('/api/v1/skills/{name}/history', {
@@ -89,8 +93,8 @@ useWhenSignedIn(() => {
         <p class="text-sm text-muted">
           {{
             t('library.proposalFrom', {
-              from: proposal.from,
-              scope: proposal.scope,
+              from: called(proposal.from),
+              scope: called(proposal.scope),
               version: numberText(proposal.base),
             })
           }}

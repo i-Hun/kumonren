@@ -94,9 +94,10 @@ describe('the action log', () => {
     expect(rows[0]).toContain('role.changed')
     expect(rows[0]).toContain('done')
     expect(rows[0]).toContain('team/ops')
-    expect(rows[0]).toContain('member=p2 role=lead')
+    expect(rows[0]).toContain('member=Bob role=lead')
     expect(rows[1]).toContain('The engine')
     expect(rows[1]).toContain('for Bob')
+    expect(rows[1]).toContain('session/Bob/one')
     // All of the company, with no filter.
     expect(queries()).toEqual([{}])
     expect(standIn.to('GET', '/api/v1/teams/ops/members')).toHaveLength(0)

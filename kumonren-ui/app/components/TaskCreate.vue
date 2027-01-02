@@ -20,11 +20,12 @@ const automatic = computed(() => props.board.personal && assignee.value === agen
 const effectiveModel = computed(
   () => model.value ?? (automatic.value ? setting.value?.model : null),
 )
-const held = computed(
+const modelMissing = computed(
   () =>
     automatic.value &&
     (!effectiveModel.value || !setting.value?.models.includes(effectiveModel.value)),
 )
+const held = computed(() => modelMissing.value || assignee.value === colleague)
 const priority = ref<Priority>('normal')
 const check = ref(emptyCheck())
 const offered = shallowRef<ResultChecks>()
@@ -46,7 +47,6 @@ const problem = shallowRef<() => string>()
 const busy = ref(false)
 const startAt = ref('')
 
-const assignees = computed(() => taskAssignees(props.board.personal, 'me'))
 // A cancelled task is never done.
 const open = computed(() =>
   props.tasks
@@ -130,15 +130,9 @@ async function add() {
           class="w-32"
         />
       </label>
-      <URadioGroup
-        v-model="assignee"
-        :legend="t('boards.assignee')"
-        orientation="horizontal"
-        :items="assignees"
-        :ui="{ fieldset: 'flex-wrap' }"
-      />
+      <AssigneeChoice v-model="assignee" :board="board" me="me" />
       <p v-if="automatic" class="text-sm text-muted">
-        <template v-if="held">{{
+        <template v-if="modelMissing">{{
           effectiveModel ? modelUnavailable() : missingCardModel()
         }}</template>
         <template v-else>{{ t('personalBoard.automatic', { model: effectiveModel }) }}</template>

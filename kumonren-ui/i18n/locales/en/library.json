@@ -283,6 +283,7 @@
     "replaceVersion": "Replace version {version}",
     "automatic": "automatic",
     "formerUser": "someone who is gone",
+    "anotherPerson": "another person",
     "changesSaved": "Your changes were saved.",
     "reloadFailed": "{result} Could not reload the page. {reason}",
     "statement": "Statement {index}",
