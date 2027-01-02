@@ -30,6 +30,56 @@ where session_id = $1 and sequence = $2;
   |> pog.execute(db)
 }
 
+/// Read when a turn of an automated message opens. The caller holds the session.
+/// The work of a lead that a person started counts for nobody.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn follow_lead(
+  db: pog.Connection,
+  part_session_id: String,
+  lead_turn_id: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Read when a turn of an automated message opens. The caller holds the session.
+-- The work of a lead that a person started counts for nobody.
+update sessions.session part
+set person = coalesce(lead.automated_for, ''), claim_order = lead.claim_order
+from sessions.turn lead
+where part.session_id = $1 and lead.turn_id = $2 and part.claim_order is null;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(part_session_id))
+  |> pog.parameter(pog.text(lead_turn_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Read when a turn of an automated message opens. The caller holds the session.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn keep_person(
+  db: pog.Connection,
+  session_id: String,
+  person: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Read when a turn of an automated message opens. The caller holds the session.
+update sessions.session set person = $2
+where session_id = $1 and person is distinct from $2;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(session_id))
+  |> pog.parameter(pog.text(person))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// Match each sequence in the requested order to the corresponding old slot.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of

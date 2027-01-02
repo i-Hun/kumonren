@@ -92,7 +92,7 @@ pub fn start_with_line(
       period: 5,
     )
     |> supervisor.auto_shutdown(supervisor.AllSignificant)
-    |> supervisor.add(idle_workers.supervised(line))
+    |> supervisor.add(idle_workers.supervised(line, config.concurrency))
   let tree = case wait {
     Some(wait) -> supervisor.add(tree, signals.supervised(wait, line, renewers))
     None -> tree
@@ -136,7 +136,9 @@ fn ask(worker: Worker, unresolved: Option(String)) -> Option(Turn) {
   // This attempt covers all earlier hints. A wake during the request must
   // survive until its answer: a 204 may have been decided before that wake.
   clear(worker.wake)
-  case hub_client.claim(worker.send, worker.config.engine_token, key) {
+  let people_only = idle_workers.few_are_left(worker.line)
+  let token = worker.config.engine_token
+  case hub_client.claim(worker.send, token, key, people_only) {
     hub_client.Claimed(claimed) -> {
       worker.note(observe.HubAnswered)
       Some(claimed)

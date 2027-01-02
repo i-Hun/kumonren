@@ -14,7 +14,12 @@ import gleam/string
 // Keep claim replies in the test process. A worker can only learn of an
 // expired turn when the hub grants it again, never from its supervisor.
 type Attempt {
-  Attempt(worker: Pid, key: String, reply: Subject(fake_hub.Reply))
+  Attempt(
+    worker: Pid,
+    key: String,
+    body: String,
+    reply: Subject(fake_hub.Reply),
+  )
 }
 
 fn start(count: Int, serve: hub_client.Send) -> #(Pid, Subject(Attempt)) {
@@ -32,7 +37,7 @@ fn start_until(
     case fake_hub.action(call) {
       "claim" -> {
         let worker = process.self()
-        process.call_forever(claims, Attempt(worker, call.key, _))
+        process.call_forever(claims, Attempt(worker, call.key, call.body, _))
       }
       _ -> serve(call)
     }
@@ -184,6 +189,47 @@ pub fn a_full_queue_fills_all_workers_without_a_pause_test() -> Nil {
   assert list.unique(workers) == workers
 }
 
+/// Automated turns may take hours, so they never get the last quarter.
+pub fn the_last_idle_workers_ask_only_for_turns_of_people_test() -> Nil {
+  let short = process.new_subject()
+  let #(tree, claims) =
+    start(5, fn(call) {
+      case call.token {
+        "short" -> process.call_forever(short, fn(reply) { reply })
+        _ -> personal.for_a_minute()
+      }
+    })
+  let any = "{\"people_only\":false}"
+  let people = "{\"people_only\":true}"
+  let taken = fn(id) {
+    let attempt = next(claims)
+    grant(attempt, id, id)
+    attempt.body
+  }
+  assert list.map(["a", "b", "c", "short"], taken) == [any, any, any, any]
+  let last = next(claims)
+  process.send(last.reply, Ok(#(204, "")))
+  assert process.receive(claims, 300) == Error(Nil)
+  // A second worker is idle again, and the first hears of it at once.
+  let assert Ok(ends) = process.receive(short, 1000)
+  process.send(ends, Ok(#(409, "{\"error\":\"claim_lost\"}")))
+  let again = next(claims)
+  assert [last.body, again.body] == [people, any]
+  renewal.stop(tree)
+
+  let #(tree, claims) = start(2, fn(_) { personal.for_a_minute() })
+  let first = next(claims)
+  grant(first, "a", "a")
+  let second = next(claims)
+  renewal.stop(tree)
+  assert [first.body, second.body] == [any, people]
+
+  let #(tree, claims) = start(1, fn(_) { personal.for_a_minute() })
+  let only = next(claims)
+  renewal.stop(tree)
+  assert only.body == any
+}
+
 pub fn a_dead_worker_does_not_hold_up_the_others_test() -> Nil {
   let #(tree, claims) = start(2, fn(_) { fake_hub.no_reply })
   let first = next(claims)
@@ -292,7 +338,7 @@ pub fn repeatedly_killed_workers_exhaust_the_supervisor_test() -> Nil {
 pub fn the_death_of_the_line_does_not_end_the_engine_test() -> Nil {
   let claims = process.new_subject()
   let send = fn(call: Call) {
-    process.call_forever(claims, Attempt(process.self(), call.key, _))
+    process.call_forever(claims, Attempt(process.self(), call.key, call.body, _))
   }
   let line = process.new_name("test_line")
   let settings =

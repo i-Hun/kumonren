@@ -131,7 +131,8 @@ services:
       KUMONREN_MODEL_TIMEOUT_SECONDS: ${KUMONREN_MODEL_TIMEOUT_SECONDS:?run up.sh}
       # Passed on only when .env or the shell sets it; the hub has its default.
       KUMONREN_CLAIM_SECONDS:
-      # How many conversations of one person work at once, 10 without it.
+      # How many conversations of one person work at once, 10 without it, and how
+      # many cards, schedules and parts of split work beside them.
       KUMONREN_TURNS_PER_PERSON:
       # Days after which conversations and memory records are deleted; all is kept without it.
       KUMONREN_KEEP_CONVERSATIONS_DAYS:
