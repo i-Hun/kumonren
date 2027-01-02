@@ -87,6 +87,69 @@ pub fn a_replayed_final_journal_does_not_run_the_blocked_result_command_test() -
   assert !string.contains(finish.body, "\"check\"")
 }
 
+pub fn a_personal_goal_skips_its_result_command_after_a_blocked_answer_test() -> Nil {
+  let claimed =
+    claim_with_check(",\"precheck\":true,\"blocked_prefix\":true", [])
+  let replay = run_blocked_prefix(claimed, [])
+  assert_finished_without_check(replay, ["pre-check", "finish"])
+}
+
+pub fn a_team_goal_runs_its_result_command_after_the_same_blocked_answer_test() -> Nil {
+  let replay = run_blocked_prefix(marked_check([]), [command])
+  let assert [_] = calls_for(replay, "pre-check")
+  let assert [finish] = calls_for(replay, "finish")
+  assert string.contains(
+    finish.body,
+    "\"check\":{\"exit_code\":0,\"output\":\"green\"}",
+  )
+}
+
+fn run_blocked_prefix(
+  claimed: hub_client.Turn,
+  expected_commands: List(String),
+) -> List(hub_client.Call) {
+  let seen = process.new_subject()
+  let sandbox =
+    fake_sandbox.start(in: launcher.Running, seen:, answer: fn(_) {
+      fake_sandbox.printed("green")
+    })
+  let hub =
+    fake_hub.start(fn(action, _) {
+      case action {
+        "model-calls" -> personal_script.says("  Blocked: no access")
+        "pre-check" -> unblocked
+        "renew" -> personal_script.renewed
+        "finish" -> Ok(#(200, "{\"state\":\"done\"}"))
+        _ -> panic as "unexpected Hub request"
+      }
+    })
+  let first =
+    personal_script.run_turn(
+      fn(call) {
+        case fake_hub.action(call) {
+          "finish" -> lost
+          _ -> hub.send(call)
+        }
+      },
+      sandbox.launcher,
+      claimed,
+    )
+  let fresh = hub.calls()
+  let commands = personal_script.received(seen)
+  let next = hub_client.Turn(..claimed, token: "next-claim-token")
+  let end = personal_script.run_turn(hub.send, sandbox.launcher, next)
+  let replay = list.drop(hub.calls(), list.length(fresh))
+  let replayed_commands = personal_script.received(seen)
+  process.kill(hub.pid)
+  process.kill(sandbox.pid)
+  assert first == turn.ClaimLost
+  assert end == turn.Answered
+  assert commands == expected_commands
+  assert replayed_commands == expected_commands
+  assert calls_for(replay, "model-calls") == []
+  replay
+}
+
 pub fn an_unblocked_card_still_runs_its_result_command_test() -> Nil {
   let #(end, commands, calls) =
     with_card(False, fn(hub, sandbox, seen) {

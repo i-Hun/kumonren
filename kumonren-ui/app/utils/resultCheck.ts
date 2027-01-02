@@ -116,7 +116,6 @@ export function checkOptions(offered: ResultChecks) {
   }
   const reasons = {
     acceptance_required: t('resultCheck.acceptanceRequired'),
-    team_boards_only: t('resultCheck.teamBoardsOnly'),
     full_autonomy_required: t('resultCheck.fullAutonomyRequired'),
     no_agents: t('resultCheck.noAgents'),
   }

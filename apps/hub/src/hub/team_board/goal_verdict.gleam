@@ -8,7 +8,9 @@ import gleam/result
 import gleam/string
 import history
 import hub/task_evidence as evidence
+import hub/team_board/attempt_end
 import hub/team_board/cycles
+import hub/team_board/declared
 import hub/team_board/judge
 import hub/team_board/judge_actions
 import hub/team_board/settle
@@ -32,6 +34,27 @@ pub type Run {
     /// Of this attempt, oldest first.
     cycles: List(Cycle),
   )
+}
+
+/// Don't judge or retry a declared block, or a personal card's legacy block answer.
+pub fn unless_blocked(
+  run: Run,
+  turn_id: String,
+  answer: String,
+  otherwise: fn() -> Result(Nil, Problem),
+) -> Result(Nil, Problem) {
+  use reported <- result.try(declared.block(
+    run.board,
+    run.task.task_id,
+    turn_id,
+  ))
+  // The declared reason takes precedence. `settle` closes that attempt.
+  use <- bool.guard(reported != None, Ok(Nil))
+  use <- bool.lazy_guard(run.board.owner == None, otherwise)
+  case declared.fallback(answer) {
+    None -> otherwise()
+    Some(#(note, notice)) -> end_blocked(run, tasks.NeedsInput, note, notice)
+  }
 }
 
 /// Only a reported zero exit code passes.
@@ -201,4 +224,46 @@ pub fn message(run: Run, number: Int, judged: Judged) -> String {
       <> evidence,
     32_000,
   )
+}
+
+/// Ends the attempt of the goal and blocks its card.
+pub fn block(
+  run: Run,
+  reason: tasks.BlockReason,
+  note: String,
+) -> Result(Nil, Problem) {
+  block_noticed(run, reason, note, None)
+}
+
+pub fn block_noticed(
+  run: Run,
+  reason: tasks.BlockReason,
+  note: String,
+  notice: Option(tasks.SystemNotice),
+) -> Result(Nil, Problem) {
+  end_blocked(run, reason, settle.clip(note, 2000), notice)
+}
+
+fn end_blocked(
+  run: Run,
+  reason: tasks.BlockReason,
+  note: String,
+  notice: Option(tasks.SystemNotice),
+) -> Result(Nil, Problem) {
+  attempt_end.end_attempt(run.board, run.task, run.attempt, fn(claim_no) {
+    tasks.block_noticed(
+      run.board.store,
+      shared.id(run.board),
+      run.task.task_id,
+      claim_no,
+      reason,
+      note,
+      notice,
+    )
+  })
+  |> result.replace(Nil)
+}
+
+pub fn quarantined(run: Run) -> Result(Nil, Problem) {
+  block(run, tasks.NoAccess, "goal: the agent is quarantined")
 }

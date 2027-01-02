@@ -23,6 +23,10 @@ pub type Wanted {
     file: Option(String),
     project: Option(String),
     replacement: Option(String),
+    /// The card of the agent works until this command passes.
+    check_command: Option(String),
+    /// The card of the agent works until this holds.
+    done_when: Option(String),
   )
 }
 
@@ -57,6 +61,8 @@ pub fn decoder() -> decode.Decoder(Wanted) {
   use cards <- decode.optional_field("cards", [], decode.list(plan.item()))
   use project <- text("project")
   use replacement <- text("replacement")
+  use check_command <- text("check_command")
+  use done_when <- text("done_when")
   let card = Card(option.unwrap(title, ""), option.unwrap(body, ""))
   decode.success(Wanted(
     action:,
@@ -72,5 +78,7 @@ pub fn decoder() -> decode.Decoder(Wanted) {
     file:,
     project:,
     replacement:,
+    check_command:,
+    done_when:,
   ))
 }

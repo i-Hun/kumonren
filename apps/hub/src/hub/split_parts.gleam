@@ -17,7 +17,7 @@ import hub/executor_turn
 import hub/split_guard.{type Unread, Unread}
 import hub/split_rights
 import hub/split_start
-import hub/team_board/shared
+import hub/team_board/runs
 import hub/tool_call_id
 import session_activity
 import session_task.{ExecutorObservation}
@@ -109,7 +109,7 @@ pub fn stop(context: Context, found: List(Found)) -> Result(Nil, Unread) {
     case found.turn {
       None -> Ok(Nil)
       Some(turn) ->
-        shared.stop_turn(context, found.part.session_id, turn)
+        runs.stop_turn(context, found.part.session_id, turn)
         |> result.map_error(fn(problem) {
           wisp.log_warning("split: not stopped: " <> string.inspect(problem))
           Unread

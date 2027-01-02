@@ -138,11 +138,13 @@ pub fn every_field_of_a_call_reaches_the_hub_test() -> Nil {
     #("body", "Text"),
     #("part_of", "task-b"),
     #("model", "studio"),
+    #("check_command", "make test"),
+    #("done_when", "green"),
   ]
   let #(requests, models) = ask(Guided, arguments, Ok(#(200, done)))
   let assert [request] = requests
   assert request.body
-    == "{\"action\":\"add\",\"task\":\"task-a\",\"title\":\"Part\",\"body\":\"Text\",\"part_of\":\"task-b\",\"model\":\"studio\"}"
+    == "{\"action\":\"add\",\"task\":\"task-a\",\"title\":\"Part\",\"body\":\"Text\",\"part_of\":\"task-b\",\"check_command\":\"make test\",\"done_when\":\"green\",\"model\":\"studio\"}"
   let assert [_, second] = models
   assert string.contains(last_message(second), "model: m (card), revision: 1")
 }

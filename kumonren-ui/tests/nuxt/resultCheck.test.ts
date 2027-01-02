@@ -159,12 +159,7 @@ describe('who checks the result of a new card', () => {
   })
 
   it('shows an option that is not there with its reason', async () => {
-    const reasons = [
-      'acceptance_required',
-      'team_boards_only',
-      'full_autonomy_required',
-      null,
-    ] as const
+    const reasons = ['acceptance_required', null, 'full_autonomy_required', null] as const
     await newCard(
       {
         ...checks,
@@ -173,15 +168,35 @@ describe('who checks the result of a new card', () => {
       },
       own,
     )
-    for (const by of ['nobody', 'automatic', 'agent'])
-      expect(radio(by).attributes('disabled')).toBeDefined()
-    expect(radio('person').attributes('disabled')).toBeUndefined()
+    for (const by of ['nobody', 'agent']) expect(radio(by).attributes('disabled')).toBeDefined()
+    // The hub checks the result of a personal card too.
+    for (const by of ['automatic', 'person'])
+      expect(radio(by).attributes('disabled')).toBeUndefined()
     expect(form().text()).toContain('a person accepts every result here')
-    expect(form().text()).toContain('only on the board of a team')
     expect(form().text()).toContain('needs full autonomy')
     // The result of a personal card is accepted without evidence.
     expect(form().find('[role="checkbox"]').exists()).toBe(false)
   })
+
+  it.each(['make test', ''])(
+    'sends an automatic personal check with command %j',
+    async (command) => {
+      const hub = await newCard(checks, own)
+      await radio('automatic').trigger('click')
+      await field('Criterion').setValue('All tests pass')
+      if (command) await field('Check command').setValue(command)
+      expect(await sent(hub, own)).toEqual([
+        {
+          by: 'automatic',
+          criterion: 'All tests pass',
+          check_command: command || null,
+          max_cycles: 20,
+          deadline: null,
+          budget_micro: null,
+        },
+      ])
+    },
+  )
 
   it('sends the choice for a personal card too', async () => {
     const hub = await newCard(checks, own)

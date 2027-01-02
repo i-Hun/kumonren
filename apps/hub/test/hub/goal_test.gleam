@@ -22,6 +22,7 @@ pub fn a_command_goal_fails_is_fixed_and_passes_test() -> Nil {
   let #(turn, _) = goal.take(world, criterion)
   let #(_, claimed) = support.claim(world.context, turn.claim_key)
   assert string.contains(claimed, "\"check\":{\"command\":\"make test\"")
+  assert !string.contains(claimed, "\"blocked_prefix\"")
   goal.finish(world, turn, "Done", goal.exited(1, "one test is red"))
   // Its turn is done, but a look at the board does not finish it.
   assert board.status(world, id) == "running"
@@ -61,7 +62,7 @@ pub fn a_persons_goal_with_full_autonomy_ends_only_on_pass_and_tells_no_program_
   key_support.revoke(context, key)
 }
 
-pub fn a_judged_goal_fails_is_fixed_and_passes_test() -> Nil {
+pub fn a_judged_team_goal_retries_a_blocked_answer_and_passes_test() -> Nil {
   use world <- board.with_world
   let sends = process.new_subject()
   let world =
@@ -70,7 +71,7 @@ pub fn a_judged_goal_fails_is_fixed_and_passes_test() -> Nil {
   let #(turn, _) = goal.take(world, criterion)
   let #(_, claimed) = support.claim(world.context, turn.claim_key)
   assert !string.contains(claimed, "\"check\"")
-  goal.finish(world, turn, "Draft", [])
+  goal.finish(world, turn, "Blocked: no sources", [])
   goal.pass(world)
   let #(turn, message) = goal.take(world, criterion)
   assert string.contains(message, "no sources")

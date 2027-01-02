@@ -93,9 +93,9 @@ hub server list
 
 ### Autonomy
 
-[Personal settings](person.md#approvals) default to **Full**. Set `KUMONREN_AUTONOMY` (`hub.autonomy` in Helm); `full` (default) means no installation ceiling.
+[Personal settings](person.md#approvals) default to **Full**. `KUMONREN_AUTONOMY` (`hub.autonomy` in Helm) defaults to `full`: no installation ceiling.
 
-Installation-only `critical` asks even in **Yolo** for `ask_alone` tools, keyed DELETE, own-machine commands and browser sign-in. It alone leaves ordinary messages and team result checks unchanged. `reversible` adds messages and other irreversible actions; `read` adds reversible changes. [Team/card limits](agent-limits.md) and named approvers still apply.
+Installation-only `critical` asks even in **Yolo** for `ask_alone` tools, keyed DELETE, own-machine commands and browser sign-in. Ordinary messages and team result checks are unchanged. `reversible` adds messages and other irreversible actions; `read` adds reversible changes. [Team/card limits](agent-limits.md) and named approvers still apply.
 
 ## Chat, memory and programs
 

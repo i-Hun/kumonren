@@ -360,7 +360,7 @@ fn answer(
     Error(no_answer) ->
       give_up(send, turn, assignment.no_answer_code(no_answer))
     Ok(answer) ->
-      case script.check(send, turn, check_sandbox) {
+      case script.check(send, turn, check_sandbox, text) {
         Error(error) -> ended_without(error, fn() { Unconfirmed })
         Ok(checked) ->
           case hub_client.finish(send, turn, answer, check: checked) {

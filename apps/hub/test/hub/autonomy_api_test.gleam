@@ -71,7 +71,10 @@ pub fn a_person_changes_their_autonomy_test() -> Nil {
   )
   assert settings.set_aspect(context, ada, "review", "ask") == #(204, "")
   assert set_tool(context, ada, "a/free", json.string("agent")) == #(204, "")
-  assert string.contains(settings.read(context, ada, "autonomy"), "\"changes\":2,")
+  assert string.contains(
+    settings.read(context, ada, "autonomy"),
+    "\"changes\":2,",
+  )
   assert send(context, settings.change(ada, Delete, "autonomy/changes", []))
     == #(204, "")
   let shown = settings.read(context, ada, "autonomy")
@@ -84,7 +87,10 @@ pub fn a_person_changes_their_autonomy_test() -> Nil {
     "\"tools\":[{\"tool\":\"a/free\",\"value\":\"agent\"}]",
   )
   assert set_tool(context, ada, "a/free", json.null()) == #(204, "")
-  assert string.contains(settings.read(context, ada, "autonomy"), "\"tools\":[]")
+  assert string.contains(
+    settings.read(context, ada, "autonomy"),
+    "\"tools\":[]",
+  )
   assert settings.set_mode(context, ada, "yolo") == #(204, "")
   let shown = settings.read(context, ada, "autonomy")
   assert string.starts_with(shown, "{\"mode\":\"yolo\",")
@@ -139,7 +145,10 @@ pub fn a_default_ask_can_be_explicit_and_reset_on_its_own_test() -> Nil {
     "\"id\":\"review\",\"group\":\"cards\",\"value\":\"ask\",\"changed\":true",
   )
   let reset = [#("value", json.null())]
-  assert send(context, settings.change(ada, Put, "autonomy/aspects/review", reset))
+  assert send(
+      context,
+      settings.change(ada, Put, "autonomy/aspects/review", reset),
+    )
     == #(204, "")
   let shown = settings.read(context, ada, "autonomy")
   assert string.contains(shown, "\"changes\":1,")
@@ -160,7 +169,8 @@ pub fn browser_and_send_rules_use_the_names_of_the_tools_test() -> Nil {
     "browser_screenshot", "browser_sign_in",
   ])
   let fields = [#("tool", json.string(name)), #("value", json.string("ask"))]
-  assert send(context, settings.change(ada, Put, "autonomy/tools", fields)) == #(204, "")
+  assert send(context, settings.change(ada, Put, "autonomy/tools", fields))
+    == #(204, "")
   let shown = settings.read(context, ada, "autonomy")
   assert string.contains(
     shown,
@@ -281,7 +291,10 @@ pub fn a_saved_aspect_can_be_reset_when_the_company_locks_it_test() -> Nil {
     final <> "true,\"locked\":",
   )
   let reset = [#("value", json.null())]
-  assert send(context, settings.change(ada, Put, "autonomy/aspects/final", reset))
+  assert send(
+      context,
+      settings.change(ada, Put, "autonomy/aspects/final", reset),
+    )
     == #(204, "")
   assert string.contains(
     settings.read(context, ada, "autonomy"),
@@ -303,7 +316,10 @@ pub fn only_the_owner_gives_a_conversation_its_mode_test() -> Nil {
   assert send(context, settings.change(ada, Put, path, ask)) == #(204, "")
   assert settings.read(context, ada, path)
     == "{\"mode\":\"ask\",\"choices\":[\"limited\",\"full\",\"yolo\",\"ask\"]}"
-  assert send(context, settings.change(ada, Put, path, [#("mode", json.null())]))
+  assert send(
+      context,
+      settings.change(ada, Put, path, [#("mode", json.null())]),
+    )
     == #(204, "")
   assert settings.read(context, ada, path)
     == "{\"mode\":null,\"choices\":[\"limited\",\"full\",\"yolo\",\"ask\"]}"

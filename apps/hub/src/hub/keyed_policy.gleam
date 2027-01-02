@@ -24,10 +24,11 @@ pub fn review(
     |> result.replace_error(Unavailable),
   )
   // Only deletion is critical. Other writes still use the person's rules.
-  let context = case context.autonomy, method {
-    autonomy.Critical, method if method != "DELETE" ->
-      Context(..context, autonomy: autonomy.Full)
-    _, _ -> context
+  let context = case
+    context.autonomy == autonomy.Critical && method != "DELETE"
+  {
+    True -> Context(..context, autonomy: autonomy.Full)
+    False -> context
   }
   case autonomy.asks(context.autonomy, undo: autonomy.CannotBeTakenBack) {
     True -> Ok(HumanYes)
