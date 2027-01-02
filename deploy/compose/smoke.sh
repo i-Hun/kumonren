@@ -146,6 +146,15 @@ wait_for "$stop_session" '"state":"done"' 60 >/dev/null
 admin -X POST http://127.0.0.1:8080/__admin/mappings/reset
 echo "ok: a stopped turn has no answer, and the engine goes on"
 
+# The rest waits for the provider timeout, so the hub gets a short one.
+timeout=20
+restore_hub() {
+  admin -X POST http://127.0.0.1:8080/__admin/mappings/reset
+  docker compose up --detach --no-deps --wait hub
+}
+trap restore_hub EXIT
+KUMONREN_MODEL_TIMEOUT_SECONDS=$timeout docker compose up --detach --no-deps --wait hub
+
 # The hub is killed while the provider works on a model request, so no reply
 # reaches the engine. It repeats the call; once the send is older than the
 # provider timeout allows, the hub sends again under its own reservation, and
@@ -169,9 +178,9 @@ for _ in $(seq 60); do
   read_session "$hub_session" >/dev/null 2>&1 && break
   sleep 1
 done
-# The repeat waits for KUMONREN_MODEL_TIMEOUT_SECONDS and 6 s more.
+# The repeat waits for the provider timeout and 6 s more.
 orphaned="$(wait_for "$hub_session" '"state":"done"' \
-  "$((KUMONREN_MODEL_TIMEOUT_SECONDS + 70))")"
+  "$((timeout + 70))")"
 echo "$orphaned" | grep -q '"settled_micro":220,"held_micro":[1-9]' ||
   fail "the cost of the turn of a killed hub: $orphaned"
 answer_count="$(printf '%s' "$orphaned" | grep -o '"answer":' | wc -l | tr -d ' ')"
@@ -225,13 +234,13 @@ reply="$(stop_turn "$idle_session" "$turn_id")" || fail "stop was refused"
 docker compose start engine
 echo "ok: a turn that no engine holds stops at once"
 
-# Later than KUMONREN_MODEL_TIMEOUT_SECONDS.
+# Later than the provider timeout.
 admin -X POST http://127.0.0.1:8080/__admin/mappings -d '{"priority":1,
   "request":{"method":"POST","urlPath":"/v1/chat/completions"},
-  "response":{"status":200,"fixedDelayMilliseconds":'$((KUMONREN_MODEL_TIMEOUT_SECONDS * 1000 + 5000))'}}'
+  "response":{"status":200,"fixedDelayMilliseconds":'$((timeout * 1000 + 5000))'}}'
 before="$(provider_calls)"
 # Three sends, each as long as the timeout, and the pauses between them.
-late="$(ask "timeout-$(date +%s)" "$((KUMONREN_MODEL_TIMEOUT_SECONDS * 3 + 60))")"
+late="$(ask "timeout-$(date +%s)" "$((timeout * 3 + 60))")"
 echo "$late" | grep -q '"state":"failed","code":"model_no_answer"' || fail "timeout: $late"
 [ "$(($(provider_calls) - before))" -eq 3 ] ||
   fail "provider calls after timeouts: $(($(provider_calls) - before))"
