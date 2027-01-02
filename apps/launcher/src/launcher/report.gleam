@@ -4,6 +4,7 @@
 import ffi
 import gleam/bit_array
 import gleam/json
+import launcher/protocol
 
 const timeout_ms = 2000
 
@@ -49,6 +50,7 @@ fn send(
       headers: [
         #("authorization", "Bearer " <> token),
         #("connection", "close"),
+        protocol.header,
       ],
       content_type: "application/json",
       body: body |> json.to_string |> bit_array.from_string,

@@ -19,6 +19,7 @@ export function usePersonalBoard(): BoardAdapter {
     key: `person/${session.pagesOf}`,
     personal: true,
     models: useCardModels(),
+    people: useBoardPeople(),
     get title() {
       return t('personalBoard.title')
     },

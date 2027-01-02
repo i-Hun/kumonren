@@ -10,6 +10,7 @@ import TaskPage from '~/pages/teams/[team]/board/[task].vue'
 import BoardPage from '~/pages/teams/[team]/board/index.vue'
 import { useSessionStore } from '~/stores/session'
 import { hubStandIn, json, refused } from '../hubStandIn'
+import { boardPeople } from '../boardPeople'
 
 const board = '/api/v1/teams/ops/board'
 const task = {
@@ -277,6 +278,7 @@ it('distinguishes a shared bill for split work from a known zero cost', async ()
   const attempt = { who: 'agent', result: null, note: null, note_code: null, answer: null }
   page = await mountSuspended(TaskAttempts, {
     props: {
+      people: boardPeople(),
       attempts: [
         { ...attempt, revision: 1, model: 'Swift', cost_micro: null },
         { ...attempt, revision: 2, model: 'Atlas', cost_micro: 0 },

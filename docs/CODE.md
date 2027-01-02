@@ -110,6 +110,7 @@ The one allowed `panic` is in the `main` of an application, when it cannot start
 ## Database
 
 - Every write that can be repeated has a request key and a unique constraint.
+- A migration only adds, so hubs of the last release serve on. What they use may go one release later, with a raised `installation.state.oldest_hub`, which stops them. Name the newest in `hub/schema`.
 - Lock session before turn (claim, reclaim, release, Stop); renewals lock turns. Recheck leases after waiting. Serialize claims per sandbox.
 - Only `sessions.message` holds the inbox. Accept and schedule atomically. Bind `current` to the running turn. Position orders; sequence identifies. Replay by key and text, not target.
 - Poll under live claim. Mark corrections offered, not consumed. Journal and acknowledge the ordered prefix atomically. Before success check unread corrections under both locks. Stop/failure requeues unread corrections except executor updates. Commit terminal event and next opening together.
@@ -118,27 +119,24 @@ The one allowed `panic` is in the `main` of an application, when it cannot start
 ## Tests
 
 - **Slice test:** test pure rules without a database; use real adapters for stored behavior.
-- **Adapter test:** a real PostgreSQL, with equal and different requests at the same time.
+- **Adapter test:** a real PostgreSQL, with equal and different concurrent requests.
 - **Composition test:** Compose with real containers.
 - A test of a guard counts only after someone saw it fail on broken code.
 
 ## Offline turn replay
 
-From `apps/hub`, with dependencies installed, set `DATABASE_URL` to a
-PostgreSQL copy you may read (prefer a read-only role). Use the turn id, not
-session id:
+In `apps/hub`, set `DATABASE_URL` to a PostgreSQL copy (prefer a read-only
+role) and use the turn id:
 
 ```sh
 gleam run -- replay "$TURN_ID"
 ```
 
-This command only reads PostgreSQL. It starts neither server nor engine and
-needs no model, sandbox or service credentials. It runs the loop from its
-opening with recorded answers and tool outcomes. It checks the loop's ordered
-requests (including full messages, tools and output limits), dispatches,
-journal writes and final answer. It does not reproduce provider formatting,
-billing, context planning or tool effects. The finish is the engine's,
-not a provider stop reason.
+It only reads PostgreSQL and needs no model, sandbox or credentials. It runs
+the loop with recorded answers and tool outcomes, and checks the ordered
+requests (full messages, tools, output limits), dispatches, journal writes and
+final answer, not provider formatting, billing, context planning or tool
+effects. The finish is the engine's, not a provider stop reason.
 
 `finished` means a matching answer. `interrupted after event N` means only
 the durable prefix matched a stopped turn; a started call without a result
@@ -148,6 +146,6 @@ private text. Step 0 covers loading and the opening. Missing or old inputs,
 unfinished or failed turns, unanswered last sends, checkpoints and held calls
 are not replayable. Offline replay excludes synthesized unknown dispatch results.
 
-`gleam test` checks the [synthetic traces](../test/replay) without rewriting
-them. Only after an intentional behavior change, run `gleam run -m refresh_replay`
-from `apps/hub` and review the changed traces.
+`gleam test` checks the [synthetic traces](../test/replay). Only
+after an intentional behavior change, run `gleam run -m refresh_replay` there
+and review the changes.

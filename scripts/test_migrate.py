@@ -1,7 +1,7 @@
 """Check migration checksum continuity and waiting for locks.
 
-Needs no database, except the test of a real lock: that needs psql and DATABASE_URL
-of a server where the role may create databases.
+Real database tests need psql and DATABASE_URL of a server where the role may
+create databases and roles.
 """
 
 import hashlib
@@ -268,6 +268,20 @@ class MigrationLockTest(unittest.TestCase):
             ["sh", str(ROOT / "scripts/migrate.sh"), str(self.migrations)],
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
             env=dict(os.environ, DATABASE_URL=self.url))
+
+    def test_hub_can_check_migrations_without_reading_the_ledger(self):
+        (self.migrations / NAME).write_text("select 1;\n")
+        self.assertEqual(self.migrate().communicate(timeout=20)[0], f"applied {NAME}\n")
+        role = f"migration_hub_{os.getpid()}"
+        self.assertEqual(self.psql(self.url, f"""
+            begin;
+            create role {role};
+            set local role {role};
+            select has_table_privilege('public.schema_migration', 'select'),
+                   public.migration_applied('{NAME}'),
+                   public.migration_applied('missing.sql');
+            rollback;
+        """), "f|t|f\n")
 
     def test_readers_do_not_queue_behind_a_waiting_migration(self):
         (self.migrations / "9001_scenario__one.sql").write_text(
