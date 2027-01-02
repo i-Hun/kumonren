@@ -135,6 +135,23 @@ pub fn an_invalid_setting_names_the_affected_model_test() -> Nil {
   assert fast([#(name, value)]) == Error(Invalid(name))
 }
 
+pub fn only_a_model_of_ones_own_may_cost_nothing_test() -> Nil {
+  let free = fn(url, output) {
+    fast([
+      #("KUMONREN_FAST_MODEL_URL", url),
+      #("KUMONREN_FAST_INPUT_PRICE", "0"),
+      #("KUMONREN_FAST_OUTPUT_PRICE", output),
+    ])
+  }
+  let assert Ok(configuration) = free("http://ollama:11434/v1", "0")
+  let assert [model] = configuration.additional_models
+  assert models.smallest_request_micro(model.route) == 0
+  let refused = Error(Invalid("KUMONREN_FAST_INPUT_PRICE"))
+  assert free("https://api.openai.com/v1", "0") == refused
+  // Both or none: half a price is a mistake.
+  assert free("http://ollama:11434/v1", "5") == refused
+}
+
 pub fn cache_prices_are_checked_for_each_model_test() -> Nil {
   let mode = #("KUMONREN_FAST_PROMPT_CACHE", "cache_control")
   let cached = "KUMONREN_FAST_CACHED_INPUT_PRICE"

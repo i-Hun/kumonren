@@ -10,6 +10,7 @@ import agent_loop/run_turn/domain as turn
 import agent_loop/run_turn/handler as turn_handler
 import agent_loop/run_turn/processes
 import agent_loop/run_turn/repeats
+import agent_loop/run_turn/tool_diagnostics as diagnostics
 import agent_loop/run_turn/tool_search
 import agent_loop/sandbox_tools/catalog
 import agent_loop/sandbox_tools/commands
@@ -195,8 +196,7 @@ pub type Completion =
 pub type Finish =
   turn.Finish
 
-/// What `complete` has to send. `number` counts the replies of the turn from 1,
-/// so it is the same after a restart.
+/// `number` counts assistant replies from 1 and survives a restart.
 pub type ModelRequest =
   turn.ModelRequest
 
@@ -208,12 +208,11 @@ pub fn with_read_notices(
   repeats.for_model(messages, request.repeated_reads)
 }
 
-/// What people want from a running turn. The loop asks before each request and
-/// each batch of calls.
+pub const tool_diagnostics = diagnostics.select
+
 pub type Control =
   turn.Control
 
-/// What became of one call. The loop finds the call by its id.
 pub type ToolReport =
   tools.ToolReport
 
@@ -400,8 +399,9 @@ pub fn pause_turn() -> Control {
   turn.PauseRequested
 }
 
-/// Takes the id of the call and the content.
 pub const returned = tools.Returned
+
+pub const returned_with_diagnostic = tools.Diagnosed
 
 /// Takes the id of the call, the content and the name of the image.
 pub const showed = tools.Showed

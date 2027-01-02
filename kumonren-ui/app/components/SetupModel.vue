@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { t } from '~/utils/i18n'
+import { dollarInput, parseDollars } from '~/utils/money'
 import {
   checkModel,
   checkText,
@@ -22,8 +23,6 @@ const numbers = [
   'context_tokens',
   'max_output_tokens',
   'timeout_seconds',
-  'input_price',
-  'output_price',
   'budget_micro',
   'turn_limit_micro',
 ] as const
@@ -31,8 +30,6 @@ const labels = computed(() => ({
   context_tokens: t('setup.contextTokens'),
   max_output_tokens: t('setup.maxOutputTokens'),
   timeout_seconds: t('setup.timeoutSeconds'),
-  input_price: t('setup.inputPrice'),
-  output_price: t('setup.outputPrice'),
   budget_micro: t('setup.budget'),
   turn_limit_micro: t('setup.turnLimit'),
 }))
@@ -53,6 +50,23 @@ const profile = ref(setup.model.profile === 'free' ? 'free' : 'guided')
 const values = reactive(
   Object.fromEntries(numbers.map((name) => [name, String(setup.model[name] ?? '')])),
 )
+// Dollars per million tokens. Only the connected model has prices already: those
+// of another one are typed, never guessed.
+const kept = () =>
+  setup.connected && url.value === setup.model.url && model.value === setup.model.model
+const prices = reactive({ input_price: '', output_price: '' })
+const priceNames = ['input_price', 'output_price'] as const
+const priceLabels = computed(() => ({
+  input_price: t('providers.inputPrice'),
+  output_price: t('providers.outputPrice'),
+}))
+watch(
+  () => kept(),
+  (same) => {
+    for (const name of priceNames) prices[name] = same ? dollarInput(setup.model[name]) : ''
+  },
+  { immediate: true },
+)
 const preset = computed({
   get: () => presets.find((one) => one.url === url.value)?.id ?? 'other',
   set: (id: string) => (url.value = presets.find((one) => one.id === id)?.url ?? ''),
@@ -61,7 +75,12 @@ const pending = shallowRef<AbortSignal>()
 const working = computed(() => pending.value !== undefined && pending.value === captureAccess())
 const problem = ref('')
 const answered = ref(false)
-const complete = computed(() => url.value.trim() !== '' && model.value.trim() !== '')
+const complete = computed(
+  () =>
+    url.value.trim() !== '' &&
+    model.value.trim() !== '' &&
+    priceNames.every((name) => parseDollars(String(prices[name])) !== null),
+)
 
 function candidate(): Candidate {
   const given: Candidate = {
@@ -77,6 +96,10 @@ function candidate(): Candidate {
     if (value !== '') given[name] = Number(value)
     // Without one, the budgets limit a turn.
     else if (name === 'turn_limit_micro') given[name] = null
+  }
+  for (const name of priceNames) {
+    const value = parseDollars(String(prices[name]))
+    if (value !== null) given[name] = value
   }
   return given
 }
@@ -126,6 +149,10 @@ async function save() {
     <UFormField :label="t('setup.model')">
       <UInput v-model="model" name="model" class="w-full" />
     </UFormField>
+    <UFormField v-for="name in priceNames" :key="name" :label="priceLabels[name]">
+      <UInput v-model="prices[name]" :name="name" inputmode="decimal" class="w-full" />
+    </UFormField>
+    <p class="text-sm text-muted">{{ t('setup.freeHint') }}</p>
     <details>
       <summary class="cursor-pointer font-medium">{{ t('setup.advanced') }}</summary>
       <div class="mt-3 space-y-3">

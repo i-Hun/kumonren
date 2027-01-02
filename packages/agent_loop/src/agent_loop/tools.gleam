@@ -40,6 +40,8 @@ pub fn is_shared(tools: List(Tool), name: String) -> Bool {
 /// What became of one call. The loop pairs reports and calls by `call_id`.
 pub type ToolReport {
   Returned(call_id: String, content: String)
+  /// A returned baseline plus a display-only explanation for the next request.
+  Diagnosed(call_id: String, content: String, diagnostic: String)
   /// Returned with an image that the hub keeps under this name.
   Showed(call_id: String, content: String, image: String)
   Errored(call_id: String, message: String)

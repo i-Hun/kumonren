@@ -57,7 +57,7 @@ services:
     # index cannot be cleared or rebuilt.
     shm_size: 1gb
     security_opt: ["no-new-privileges:true"]
-    restart: on-failure
+    restart: unless-stopped
     # It ends when it finds no model at its start, and up.sh takes that for a failure.
     depends_on:
       embeddings:
@@ -94,7 +94,7 @@ services:
     volumes:
       - memory-models:/data
     security_opt: ["no-new-privileges:true"]
-    restart: on-failure
+    restart: unless-stopped
 
   # On a CPU this model takes many seconds for one question, longer than the hub
   # waits. With a GPU take the image tag 1.8
@@ -118,7 +118,7 @@ services:
     volumes:
       - memory-models:/data
     security_opt: ["no-new-privileges:true"]
-    restart: on-failure
+    restart: unless-stopped
 
 networks:
   memory:

@@ -161,6 +161,9 @@ pub fn the_stored_settings_follow_the_secret_test() -> Nil {
   )
 }
 
+/// A model that is not the connected one takes both prices.
+const priced = [#("input_price", Some(3)), #("output_price", Some(4))]
+
 pub fn what_does_not_open_is_named_and_stored_again_test() -> Nil {
   use database <- with_stored
   let setup = setup(database, "n")
@@ -211,7 +214,7 @@ pub fn what_does_not_open_is_named_and_stored_again_test() -> Nil {
         model: "m",
         key: Some("typed"),
         profile: None,
-        numbers: [],
+        numbers: priced,
       ),
     )
   let assert Ok(_) = flow.save_chat(setup, draft.AllOff)
@@ -234,7 +237,7 @@ pub fn voices_that_do_not_open_hold_nothing_back_test() -> Nil {
   use database <- with_stored
   let saves = [
     fn(setup) {
-      flow.save_model(setup, draft.Model(address, "m", Some("k"), None, []))
+      flow.save_model(setup, draft.Model(address, "m", Some("k"), None, priced))
     },
     flow.save_chat(_, draft.Telegram(Some("2:typed"))),
     flow.save_media(_, voice(media_settings.Speech)),

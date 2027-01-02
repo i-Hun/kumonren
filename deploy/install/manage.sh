@@ -77,16 +77,29 @@ place_release() { # VERSION
 }
 
 # Keeps every value that is there already.
-write_settings() { # VERSION
+write_settings() { # VERSION [INSTALL_RELEASE_DIRECTORY]
   local releases=${KUMONREN_RELEASES:-https://github.com/i-Hun/kumonren/releases}
   (
     cd "$home" || exit 1
     # Only a new installation gets the open hosts: an update opens nothing.
     new=
-    [ -s .env ] || new=1
-    # shellcheck source=../compose/secrets.sh
-    . "$home/releases/$1/secrets.sh" &&
-      { [ ! -s .env ] || [ -z "$(tail -c 1 .env)" ] || echo >>.env; } &&
+    if [ "$#" -eq 2 ]; then
+      # The installer handles opt-out even when restarting an older release.
+      # shellcheck source=../compose/secrets.sh
+      . "$here/secrets.sh" || exit 1
+      # Held until this subshell ends, over the choice and the other settings.
+      lock_web_search || exit 1
+      if env_needs_install_defaults; then new=1; fi
+      prepare_web_search || fail "could not record the installer web search choice in $home/.env"
+      # shellcheck source=../compose/secrets.sh
+      [ "$2" = "$here" ] || . "$2/secrets.sh" || exit 1
+    else
+      # Update uses the target release's settings, not its installer choices.
+      [ -s .env ] || new=1
+      # shellcheck source=../compose/secrets.sh
+      . "$home/releases/$1/secrets.sh" || exit 1
+    fi
+    { [ ! -s .env ] || [ -z "$(tail -c 1 .env)" ] || echo >>.env; } &&
       add_secrets &&
       add COMPOSE_PROJECT_NAME "$project" &&
       add KUMONREN_MCP_SECRET "$(secret)" &&
@@ -123,7 +136,7 @@ release_settings() (
 )
 
 cmd_install() {
-  local version recorded name
+  local version recorded name release=$here
   [ $# -eq 0 ] || fail "install takes no arguments; a version is chosen with install.sh --version X"
   version=$(cat "$here/version" 2>/dev/null) || fail "no release files beside $here/kumonren"
   mkdir -p "$home"
@@ -146,16 +159,27 @@ cmd_install() {
       fail "this installation is of version $recorded: run install.sh with --version $recorded"
     say "This installation is of version $recorded and stays so. A newer one: kumonren update"
     version=$recorded
-  else
+    release=$home/releases/$recorded
+  fi
+  # Record the choice before .env has other settings and before releases exists.
+  write_settings "$version" "$release"
+  if [ "$release" = "$here" ]; then
     place_release "$version"
   fi
-  write_settings "$version"
   point_current "$version"
   mkdir -p "$(dirname "$link")"
   ln -sfn "$home/current/kumonren" "$link"
   pull_images "$version" || fail "not every image is here; run the same command again"
   start_services "$version" ||
     fail "Kumonren did not start. See: kumonren status, and: docker compose -p $project logs"
+  if [ "$release" = "$here" ]; then
+    (
+      cd "$home" || exit 1
+      # shellcheck source=../compose/secrets.sh
+      . "$here/secrets.sh" || exit 1
+      configure_web_search "$here/web/server.json" compose "$version"
+    ) || :
+  fi
   installed_message
   # The wizard is a command of its own and takes the lock itself.
   exec 9>&-
@@ -209,7 +233,7 @@ cmd_uninstall() {
   [ -n "$version" ] || fail "Kumonren is not installed in $home"
   read_project
   if [ -f "$home/releases/$version/release.yaml" ]; then
-    compose "$version" down || fail "the containers were not removed"
+    compose "$version" --profile web down || fail "the containers were not removed"
   fi
   if [ -z "$delete" ]; then
     # OpenShell cannot start a sandbox again once its container is gone, and

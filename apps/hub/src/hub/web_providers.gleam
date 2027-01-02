@@ -119,6 +119,12 @@ fn one_model(
   let get = fn(wanted) {
     case wanted {
       "KUMONREN_MODEL" -> Some(name)
+      // Only a server of one's own may be free; the others are published.
+      "KUMONREN_MODEL_URL" ->
+        case stored.settings.kind == model_providers.openai {
+          True -> Some(stored.settings.address)
+          False -> None
+        }
       "KUMONREN_PRICE_VERSION" ->
         // Other prices are another version of them.
         ["input_price", "output_price", "cached_input_price"]

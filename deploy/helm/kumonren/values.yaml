@@ -22,6 +22,8 @@
 #     image, at most a quarter of its input; without it no images and no tool
 #     `view_image`
 #   KUMONREN_INPUT_PRICE, KUMONREN_OUTPUT_PRICE   microdollars per million tokens
+#     both may be 0 for a model at a private address: money limits then count
+#     nothing for it
 #   KUMONREN_CACHED_INPUT_PRICE, KUMONREN_CACHE_WRITE_PRICE   optional: the prices
 #     of input that the provider read from its prompt cache and wrote into it;
 #     without one that input costs KUMONREN_INPUT_PRICE
@@ -313,6 +315,10 @@ hub:
   # read: before the tools marked ask too. Rights, budgets, limits and the action log
   # are the same at each level.
   autonomy: full
+  # true: a tool that opens addresses refuses one that neither a person nor its
+  # server has shown, whatever the autonomy. false: it is opened where nobody has
+  # to be asked about a send, and the action log keeps mcp.new_address.
+  refuseNewAddresses: false
   # How many conversations of one person work at once, from 1 to 100: one on their
   # disk, the others in sandboxes of one turn. Such a sandbox takes
   # launcher.sandbox.memoryMb of a node from its first command to its end.

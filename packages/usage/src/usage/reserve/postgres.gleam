@@ -59,6 +59,34 @@ pub fn has_reservation(
   found.rows != []
 }
 
+/// The identity and maximum already bound to a request id, without its input.
+pub fn reservation(
+  database: pog.Connection,
+  request_id: String,
+) -> Result(Option(domain.Stored), storage.Failure) {
+  use found <- result.try(
+    sql.find_reservation(database, request_id)
+    |> result.map_error(storage.failure),
+  )
+  case found.rows {
+    [] -> Ok(None)
+    [row] -> Ok(Some(stored(row)))
+    _ -> Error(storage.Defect("expected at most one reservation"))
+  }
+}
+
+fn stored(row: sql.FindReservationRow) -> domain.Stored {
+  domain.Stored(
+    turn_id: row.turn_id,
+    account: row.account,
+    period: row.period,
+    route: row.route,
+    request_digest: row.request_digest,
+    price_version: row.price_version,
+    maximum_micro: row.maximum_micro,
+  )
+}
+
 /// A request id that was reserved.
 pub type Sent {
   Sent(request_id: String, route: String, state: String)
@@ -96,20 +124,7 @@ pub fn reserve_in(
   )
   case found.rows {
     [row] ->
-      case
-        domain.matches(
-          request,
-          domain.Stored(
-            turn_id: row.turn_id,
-            account: row.account,
-            period: row.period,
-            route: row.route,
-            request_digest: row.request_digest,
-            price_version: row.price_version,
-            maximum_micro: row.maximum_micro,
-          ),
-        )
-      {
+      case domain.matches(request, stored(row)) {
         True -> Ok(domain.AlreadyDone)
         False -> refuse(transaction, request, domain.RequestIdReused, 0)
       }

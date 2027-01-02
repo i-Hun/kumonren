@@ -12,6 +12,7 @@ import hub/model_profile.{type ModelProfile}
 import hub/model_retry
 import hub/provider_setting
 import hub/route_setting
+import model_providers
 import models
 import usage
 
@@ -260,14 +261,27 @@ fn usage_limit(get: Get, name: String) -> Result(Int, Problem) {
   }
 }
 
-/// Prices are microdollars per million tokens. None of them has a default.
+/// Prices are microdollars per million tokens. None of them has a default, and
+/// both are 0 only for a model of one's own.
 fn priced_route(
   get: Get,
   model: String,
 ) -> Result(#(models.Route, Int), Problem) {
   use price_version <- result.try(required(get, "KUMONREN_PRICE_VERSION"))
-  use input_price <- result.try(positive(get, "KUMONREN_INPUT_PRICE"))
-  use output_price <- result.try(positive(get, "KUMONREN_OUTPUT_PRICE"))
+  let free =
+    get("KUMONREN_INPUT_PRICE") == Some("0")
+    && get("KUMONREN_OUTPUT_PRICE") == Some("0")
+    && get("KUMONREN_MODEL_URL")
+    |> option.map(model_providers.own_endpoint)
+    == Some(True)
+  let price = fn(name) {
+    case free {
+      True -> Ok(1)
+      False -> positive(get, name)
+    }
+  }
+  use input_price <- result.try(price("KUMONREN_INPUT_PRICE"))
+  use output_price <- result.try(price("KUMONREN_OUTPUT_PRICE"))
   use max_output_tokens <- result.try(positive(
     get,
     "KUMONREN_MAX_OUTPUT_TOKENS",
@@ -285,7 +299,12 @@ fn priced_route(
       _ -> Invalid("KUMONREN_MODEL")
     }
   })
-  |> result.map(fn(route) { #(route, max_output_tokens) })
+  |> result.map(fn(route) {
+    case free {
+      True -> #(models.free(route), max_output_tokens)
+      False -> #(route, max_output_tokens)
+    }
+  })
 }
 
 fn input_tokens(get: Get, output: Int) -> Result(Int, Problem) {
