@@ -1,6 +1,7 @@
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import BulkActions from '~/components/BulkActions.vue'
 import TaskPage from '~/pages/teams/[team]/board/[task].vue'
 import BoardPage from '~/pages/teams/[team]/board/index.vue'
 import { useSessionStore } from '~/stores/session'
@@ -18,6 +19,9 @@ const team = [
   { id: bob, name: 'Bob', current: true },
   { id: cleo, name: 'Cleo', current: false },
 ]
+const left = json({
+  people: team.map((one) => (one.id === bob ? { ...one, current: false } : one)),
+})
 const task = {
   id: 't1',
   title: 'Write the report',
@@ -146,10 +150,69 @@ describe('a card for a colleague', () => {
   })
 
   it('keeps the name of somebody who has it and left the team', async () => {
-    await open('board/t1', { [`GET ${board}/t1`]: [card(cleo)] })
+    const hub = await open('board/t1', { [`GET ${board}/t1`]: [card(cleo)] })
 
     expect(page!.get('[role="radio"][value="colleague"]').attributes('aria-checked')).toBe('true')
     expect(choice().text()).toContain('Cleo')
+    expect(choice().props('items')).toContainEqual({ value: cleo, label: 'Cleo', disabled: true })
+    const form = formWith('Assign')
+    expect(form.get('[type="submit"]').attributes('disabled')).toBeDefined()
+    await form.trigger('submit')
+    await flushPromises()
+    expect(hub.to('POST', `${board}/t1/actions`)).toEqual([])
+  })
+
+  it.each(['board?view=table', 'board/t1'])('blocks a stale colleague on %s', async (at) => {
+    const hub = await open(at, {
+      [`GET ${names}`]: [json({ people: team }), left],
+      [`GET ${board}/t1`]: [card('p1')],
+    })
+    const creating = at.includes('table')
+    if (creating) await page!.get('input[aria-label="Title"]').setValue('New card')
+    await chooseColleague(bob)
+    const form = formWith(creating ? 'Add task' : 'Assign')
+    expect(form.get('[type="submit"]').attributes('disabled')).toBeUndefined()
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(form.get('[type="submit"]').attributes('disabled')).toBeDefined()
+    await form.trigger('submit')
+    await flushPromises()
+    expect(hub.to('POST', creating ? board : `${board}/t1/actions`)).toEqual([])
+  })
+
+  it('drops a stale bulk assignment even when the cards did not change', async () => {
+    const hub = await open('board', { [`GET ${names}`]: [json({ people: team }), left] }, [task])
+    await page!.get('[aria-label="Select card Write the report"]').trigger('click')
+    const bar = page!.getComponent(BulkActions)
+    const menu = bar.getComponent({ name: 'USelect' })
+    menu.vm.$emit('update:modelValue', `assign:${bob}`)
+    await flushPromises()
+    expect(bar.get('[type="submit"]').attributes('disabled')).toBeUndefined()
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(bar.get('[type="submit"]').attributes('disabled')).toBeDefined()
+    expect(menu.props('modelValue')).toBeUndefined()
+    await bar.get('form').trigger('submit')
+    await flushPromises()
+    expect(hub.to('POST', `${board}/t1/actions`)).toEqual([])
+  })
+
+  it('shares overlapping membership reads and recovers after an error', async () => {
+    const { promise: pending, resolve: finish } = Promise.withResolvers<Response>()
+    const hub = await open('board?view=table', {
+      [`GET ${names}`]: [refused('try_again', 503), () => pending],
+    })
+    expect(page!.text()).toContain('The hub cannot do this right now')
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    finish(json({ people: team })())
+    await flushPromises()
+    expect(hub.to('GET', names)).toHaveLength(2)
+    expect(hub.to('GET', names)[1]!.headers.get('x-unattended')).toBe('1')
+    expect(page!.text()).not.toContain('The hub cannot do this right now')
+    await chooseColleague(bob)
   })
 
   it('is not offered where nobody else is in the team', async () => {

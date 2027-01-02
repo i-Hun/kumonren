@@ -12,7 +12,7 @@ export interface BoardPeople {
   colleagues: Ref<{ value: string; label: string }[]>
   problem: Ref<string>
   nameOf(id: string): string
-  load(): Promise<void>
+  load(idle?: boolean): Promise<void>
   /** Reads the names again when a card names somebody new. */
   cover(ids: (string | null | undefined)[]): void
 }
@@ -28,22 +28,26 @@ export function useBoardPeople(team?: string): BoardPeople {
   const named = new Set<string>()
   const me = () => session.person?.id
   const colleagues = computed(() =>
-    [...(people.value?.values() ?? [])]
+    [...(failure.value ? [] : (people.value?.values() ?? []))]
       .filter((one) => one.current && one.id !== me())
       .map((one) => ({ value: one.id, label: one.name })),
   )
-  let asked = 0
+  let pending: Promise<void> | undefined
 
-  async function load() {
-    if (team === undefined) return
-    const mine = ++asked
-    const read = await outcome(
-      api.GET('/api/v1/teams/{team}/people', { params: { path: { team } } }),
-    )
-    if (mine !== asked) return
-    if (read.ok) people.value = new Map(read.data.people.map((one) => [one.id, one]))
-    failure.value = read.ok ? undefined : read
-    readNew()
+  function load(idle = false): Promise<void> {
+    if (team === undefined) return Promise.resolve()
+    return (pending ??= outcome(
+      api.GET('/api/v1/teams/{team}/people', {
+        params: { path: { team } },
+        headers: idle ? { 'x-unattended': '1' } : {},
+      }),
+    ).then((read) => {
+      pending = undefined
+      failure.value = read.ok ? undefined : read
+      if (!read.ok) return
+      people.value = new Map(read.data.people.map((one) => [one.id, one]))
+      readNew(idle)
+    }))
   }
 
   /** The cards may come before the names and after them. */
@@ -52,12 +56,12 @@ export function useBoardPeople(team?: string): BoardPeople {
     readNew()
   }
 
-  function readNew() {
+  function readNew(idle = true) {
     const known = people.value
-    if (!known) return
+    if (!known || pending || failure.value) return
     const added = [...named].filter((id) => !known.has(id) && !unknown.has(id))
     for (const id of added) unknown.add(id)
-    if (added.length) void load()
+    if (added.length) void load(idle)
   }
 
   function nameOf(id: string) {

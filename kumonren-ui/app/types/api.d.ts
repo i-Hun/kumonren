@@ -8038,6 +8038,8 @@ export interface paths {
                                 at: string;
                                 /** @description The name of a person, empty for one who is gone, or installation, directory or emergency. */
                                 by: string;
+                                /** @description True when by is a person's name rather than a system code. */
+                                by_person: boolean;
                                 /** @description Empty for a person who is gone. */
                                 member: string;
                                 /** @enum {string|null} */

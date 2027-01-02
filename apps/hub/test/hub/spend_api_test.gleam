@@ -150,6 +150,28 @@ pub fn only_the_lead_and_an_administrator_read_a_team_test() -> Nil {
     == #(403, "{\"error\":\"forbidden\"}")
 }
 
+pub fn only_editable_person_limits_always_show_the_short_id_test() -> Nil {
+  use database <- support.with_database
+  use first <- company_people.with_administrator(database)
+  let name = support.fresh("Robin")
+  let #(context, browser, id) =
+    session.company(support.hub(database, None), name)
+  let shown = fn(who) {
+    let assert #(200, body) = get(context, who, "/api/v1/limits")
+    let entry = {
+      use id <- decode.field("id", decode.string)
+      use name <- decode.field("name", decode.string)
+      decode.success(#(id, name))
+    }
+    let assert Ok(limits) =
+      json.parse(body, decode.at(["limits"], decode.list(entry)))
+    list.key_find(limits, id)
+  }
+  assert shown(Signed(browser, id)) == Ok(name)
+  use admin <- with_admin(context, database, first)
+  assert shown(admin) == Ok(name <> " (" <> string.slice(id, 0, 8) <> ")")
+}
+
 pub fn only_an_administrator_changes_a_limit_test() -> Nil {
   use context, _db, team, lead, member, _, _ <- with_spend
   let forbidden = #(403, "{\"error\":\"forbidden\"}")

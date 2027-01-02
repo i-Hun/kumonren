@@ -86,38 +86,32 @@ describe('who may not change the members of a team', () => {
 
 describe('the members of a team', () => {
   const at = '/api/v1/teams/ops/members'
+  const day = '2026-12-24T08:00:00Z'
   const roster = json({
     may_change: true,
     members: [{ id: 'p2', name: 'Bo', role: 'member', seen: 4 }],
     candidates: [{ id: 'p3', name: 'Cy', seen: 0 }],
-    history: [{ at: '2026-12-24T08:00:00Z', by: 'Ann', member: 'Bo', role: 'member' }],
+    history: [{ at: day, by: 'Ann', by_person: true, member: 'Bo', role: 'member' }],
   })
   const open = () => mountSuspended(MembersPage, { route: '/teams/ops/members' })
 
   it('show names as text even when they contain markup', async () => {
     const name = '<img src=x onerror=alert(1)>'
-    hub({
-      [`GET ${at}`]: [
-        json({
-          may_change: true,
-          members: [{ id: 'p2', name, role: 'member', seen: 4 }],
-          candidates: [],
-          history: [],
-        }),
-      ],
-    })
+    const members = [{ id: 'p2', name, role: 'member', seen: 4 }]
+    hub({ [`GET ${at}`]: [json({ may_change: true, members, candidates: [], history: [] })] })
     const page = await open()
     await vi.waitFor(() => expect(page.text()).toContain(name))
     expect(page.find('img[src="x"]').exists()).toBe(false)
   })
 
   it('says in words who changed a role when it was no person or nobody knows', async () => {
-    const day = '2026-12-24T08:00:00Z'
+    const promotion = { at: day, by_person: true, member: 'Cy', role: 'lead' }
     const history = [
-      { at: day, by: 'directory', member: 'Bo', role: 'member' },
-      { at: day, by: 'installation', member: 'Bo', role: 'lead' },
-      { at: day, by: 'emergency', member: '', role: null },
-      { at: day, by: '', member: 'Bo', role: 'member' },
+      { at: day, by: 'directory', by_person: false, member: 'Bo', role: 'member' },
+      { at: day, by: 'installation', by_person: false, member: 'Bo', role: 'lead' },
+      { at: day, by: 'emergency', by_person: false, member: '', role: null },
+      { at: day, by: '', by_person: true, member: 'Bo', role: 'member' },
+      ...['directory', 'emergency', 'installation'].map((by) => ({ ...promotion, by })),
     ]
     hub({ [`GET ${at}`]: [json({ may_change: true, members: [], candidates: [], history })] })
     const page = await open()
@@ -127,6 +121,9 @@ describe('the members of a team', () => {
       'The installation made Bo a lead',
       'Emergency access removed someone who is gone',
       'someone who is gone made Bo a member',
+      ': directory made Cy a lead',
+      ': emergency made Cy a lead',
+      ': installation made Cy a lead',
     ])
       expect(page.text()).toContain(line)
   })

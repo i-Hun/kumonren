@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { canAssign } from '~/utils/board'
 import { t } from '~/utils/i18n'
 import type { components } from '~/types/api'
 
@@ -37,8 +38,7 @@ const actions = computed(() =>
 const automatic = computed(() => props.board.personal && assignee.value === agent)
 const assignmentHeld = computed(
   () =>
-    !assignee.value ||
-    assignee.value === colleague ||
+    !canAssign(props.board, session.person?.id ?? '', assignee.value) ||
     (automatic.value &&
       (props.held ||
         !props.task.model ||

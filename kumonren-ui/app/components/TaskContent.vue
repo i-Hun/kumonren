@@ -37,6 +37,7 @@ let asked = 0
 async function load(idle = false) {
   const mine = ++asked
   if (!idle) refreshing.value = true
+  if (!snapshot) void board.people.load(idle)
   const read = await board.read(id, idle)
   // A later question has a newer answer.
   if (mine !== asked) return
@@ -98,7 +99,6 @@ useBoardRefresh(
 )
 useWhenSignedIn(load)
 useWhenSignedIn(board.models.load)
-useWhenSignedIn(board.people.load)
 onBeforeUnmount(() => ++asked)
 </script>
 

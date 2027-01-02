@@ -41,9 +41,15 @@ pub type Colleague {
 
 /// A role that was given or changed. `role` is `None` when it was taken away.
 /// `by` and `member` are names, empty for somebody who is gone. `by` is the code
-/// of `rights` where no person did it.
+/// of `rights` only when `by_person` is false.
 pub type Change {
-  Change(at: Timestamp, by: String, member: String, role: Option(rights.Role))
+  Change(
+    at: Timestamp,
+    by: String,
+    by_person: Bool,
+    member: String,
+    role: Option(rights.Role),
+  )
 }
 
 /// The people of a team, whom it may add, and every change so far. An auditor
@@ -227,12 +233,6 @@ fn roster(
       Error(Nil), Error(_) -> ""
     }
   }
-  let changer = fn(id) {
-    case id {
-      "installation" | "directory" | "emergency" -> id
-      _ -> called(id)
-    }
-  }
   // The changes come by member and number, so the last one of a member stays.
   let last =
     changes
@@ -279,9 +279,17 @@ fn roster(
       |> order.break_tie(int.compare(a.number, b.number))
     })
     |> list.map(fn(change) {
+      let #(by, by_person) = case change.changed_by {
+        "installation" | "directory" | "emergency" -> #(
+          change.changed_by,
+          False,
+        )
+        id -> #(called(id), True)
+      }
       Change(
         at: change.changed_at,
-        by: changer(change.changed_by),
+        by:,
+        by_person:,
         member: called(change.member),
         role: change.role,
       )

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { canAssign } from '~/utils/board'
 import { t } from '~/utils/i18n'
 import type { components } from '~/types/api'
 
@@ -25,7 +26,7 @@ const modelMissing = computed(
     automatic.value &&
     (!effectiveModel.value || !setting.value?.models.includes(effectiveModel.value)),
 )
-const held = computed(() => modelMissing.value || assignee.value === colleague)
+const held = computed(() => modelMissing.value || !canAssign(props.board, 'me', assignee.value))
 const priority = ref<Priority>('normal')
 const check = ref(emptyCheck())
 const offered = shallowRef<ResultChecks>()

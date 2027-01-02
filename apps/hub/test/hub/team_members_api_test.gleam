@@ -143,6 +143,33 @@ pub fn a_lead_manages_a_role_test() -> Nil {
   assert roles == [Some("member"), Some("lead"), None]
 }
 
+pub fn history_distinguishes_a_person_from_the_installation_test() -> Nil {
+  use context, team, lead, member <- with_team
+  let #(_, browser, id) = session.company(context, "installation")
+  assert give(context, lead, team, id, 0, json.string("lead")) == #(204, "")
+  assert give(context, Signed(browser, id), team, member.id, 1, json.null())
+    == #(204, "")
+  let assert Ok(Nil) =
+    rights.remove_person(
+      rights.postgres(context.database),
+      member: id,
+      by: "installation",
+    )
+  let assert #(200, roster) = get(context, lead, members(team))
+  let removed = {
+    use by <- decode.field("by", decode.string)
+    use person <- decode.field("by_person", decode.bool)
+    use role <- decode.field("role", decode.optional(decode.string))
+    decode.success(#(by, person, role))
+  }
+  let assert Ok(history) =
+    json.parse(roster, decode.at(["history"], decode.list(removed)))
+  assert list.contains(history, #("installation", False, None))
+  assert list.any(history, fn(change) {
+    change.1 && change.2 == None && string.starts_with(change.0, "installation")
+  })
+}
+
 pub fn a_member_learns_the_names_of_the_team_test() -> Nil {
   use context, team, lead, member <- with_team
   let path = teams <> "/" <> team <> "/people"

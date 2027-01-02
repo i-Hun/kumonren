@@ -68,6 +68,7 @@ function selectView(value: (typeof views.value)[number]['value']) {
 async function load(idle = false) {
   if (dragging.value) return
   const mine = ++asked
+  void board.people.load(idle)
   const read = await board.list(idle)
   if (mine !== asked) return
   missing.value = !read.ok && read.status === 404
@@ -155,7 +156,6 @@ useBoardRefresh(
 )
 useWhenSignedIn(load)
 useWhenSignedIn(board.models.load)
-useWhenSignedIn(board.people.load)
 onBeforeUnmount(() => ++asked)
 </script>
 

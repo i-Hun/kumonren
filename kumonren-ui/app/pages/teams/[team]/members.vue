@@ -30,15 +30,17 @@ const candidates = computed(() =>
 )
 
 /** Who changed a role. Not every change is made by a person. */
-function changedBy(by: string) {
+function changedBy({ by, by_person }: Roster['history'][number]) {
+  if (by_person) return by || t('library.formerUser')
   if (by === 'installation') return t('admin.installation')
   if (by === 'directory') return t('boards.byDirectory')
   if (by === 'emergency') return t('boards.byEmergency')
-  return by || t('library.formerUser')
+  return by
 }
 
-function historyLine({ by, member, role }: Roster['history'][number]) {
-  const names = { by: changedBy(by), member: member || t('library.formerUser') }
+function historyLine(change: Roster['history'][number]) {
+  const { member, role } = change
+  const names = { by: changedBy(change), member: member || t('library.formerUser') }
   if (role === 'lead') return t('boards.madeLead', names)
   return role === 'member' ? t('boards.madeMember', names) : t('boards.removed', names)
 }

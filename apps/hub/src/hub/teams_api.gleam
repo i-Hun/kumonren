@@ -141,6 +141,7 @@ fn show(roster: team_roles.Roster) -> Response {
     json.object([
       #("at", json.string(at)),
       #("by", json.string(change.by)),
+      #("by_person", json.bool(change.by_person)),
       #("member", json.string(change.member)),
       #("role", role_json(change.role)),
     ])

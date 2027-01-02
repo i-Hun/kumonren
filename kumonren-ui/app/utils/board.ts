@@ -105,6 +105,15 @@ export function taskAssignees(personal: boolean, me: string) {
   ]
 }
 
+/** An old assignment may still have a name without being a choice. */
+export function canAssign(board: BoardAdapter, me: string, value: string) {
+  return (
+    !!value &&
+    (taskAssignees(board.personal, me).some((item) => item.value === value) ||
+      board.people.colleagues.value.some((item) => item.value === value))
+  )
+}
+
 export function assigneeName(assignee: string | null, people: BoardPeople, personal = false) {
   if (assignee === null) return personal ? t('personalBoard.chatPlan') : t('boards.nobody')
   if (personal && assignee === 'draft') return t('personalBoard.draft')

@@ -33,7 +33,7 @@ const people = computed(() => {
   const now = person.value
   return !now || colleagues.value.some((one) => one.value === now)
     ? colleagues.value
-    : [...colleagues.value, { value: now, label: nameOf(now) }]
+    : [...colleagues.value, { value: now, label: nameOf(now), disabled: true }]
 })
 </script>
 
