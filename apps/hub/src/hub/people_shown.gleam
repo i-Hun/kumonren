@@ -13,6 +13,7 @@ import gleam/time/timestamp
 import hub/context.{type Context}
 import hub/record
 import hub/reply
+import hub/team_roles
 import people.{type Person}
 import rights
 import storage
@@ -75,7 +76,7 @@ pub fn listed_fields(
   }
   [
     #("id", json.string(person.id)),
-    #("name", json.string(person.name)),
+    #("name", json.string(team_roles.label(person))),
     #("subject", json.string(person.subject)),
     // The same name or subject at another provider is somebody else.
     #("issuer", json.string(person.issuer)),

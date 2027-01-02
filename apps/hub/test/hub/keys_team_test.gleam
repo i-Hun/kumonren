@@ -295,7 +295,11 @@ pub fn an_administrator_sees_and_ends_every_key_test() -> Nil {
     string.contains(listed(company, person), "\"id\":\"" <> key.id <> "\"")
   }
   assert #(sees(admin, hers), sees(admin, of_team)) == #(True, True)
-  assert string.contains(listed(company, admin), "\"owner_name\":\"Ann\"")
+  let owner = "Ann (" <> string.slice(ann.id, 0, 8) <> ")"
+  assert string.contains(
+    listed(company, admin),
+    "\"owner_name\":\"" <> owner <> "\"",
+  )
   assert #(sees(lead, hers), sees(lead, of_team)) == #(False, True)
   assert #(sees(ann.id, hers), sees(ann.id, of_team)) == #(True, False)
 

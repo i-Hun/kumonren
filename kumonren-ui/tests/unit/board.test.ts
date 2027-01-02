@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { laneMoves } from '../../app/utils/boardMoves'
 import { actionsFor, retryKeys, type Action, markName } from '../../app/utils/board'
+import { boardPeople } from '../boardPeople'
 
 const me = 'p1'
 
@@ -112,13 +113,13 @@ describe('idempotency keys', () => {
 })
 
 describe('the name behind the mark of an assignee', () => {
-  const me = { id: 'ada', name: 'Ada Lovelace' }
+  const people = boardPeople({ ada: 'Ada Lovelace', bob: 'Bob' }, 'ada')
   it.each([
     [null, ''],
     ['agent', 'Team ops'],
     ['ada', 'Ada Lovelace'],
-    ['bob', 'bob'],
+    ['bob', 'Bob'],
   ])('of %j is %j', (assignee, name) => {
-    expect(markName(assignee, 'Team ops', me)).toBe(name)
+    expect(markName(assignee, { agentName: 'Team ops', people })).toBe(name)
   })
 })

@@ -29,7 +29,7 @@ fn with_team(run: fn(Context, String, Signed, Signed) -> Nil) -> Nil {
   use database <- support.with_database
   use admin <- company_people.with_administrator(database)
   let #(context, lead, id) =
-    session.company(support.hub(database, None), "Lena Lead")
+    session.company(support.hub(database, None), support.fresh("Lena Lead"))
   let #(_, member, other) = session.company(context, "Mike Member")
   let team = company_people.team_of(database, admin, other)
   company_people.lead(database, admin, team, id)
@@ -100,7 +100,8 @@ fn listed(body: String, group: String) -> List(#(String, String, Int)) {
 
 pub fn a_lead_manages_a_role_test() -> Nil {
   use context, team, lead, _ <- with_team
-  let newcomer = company_people.someone(context.database, "Nina New").id
+  let plain = support.fresh("Nina New")
+  let newcomer = company_people.someone(context.database, plain).id
   let path = members(team)
   let assert #(200, index) = get(context, lead, teams)
   assert string.contains(index, team)
@@ -109,6 +110,7 @@ pub fn a_lead_manages_a_role_test() -> Nil {
   assert string.contains(roster, "Mike Member")
   let assert Ok(#(_, name, 0)) =
     list.find(listed(roster, "candidates"), fn(p) { p.0 == newcomer })
+  assert name == plain <> " (" <> string.slice(newcomer, 0, 8) <> ")"
   assert give(context, lead, team, newcomer, 0, json.string("member"))
     == #(204, "")
   assert may(context, newcomer, team, rights.Write) == Ok(Nil)
@@ -132,12 +134,85 @@ pub fn a_lead_manages_a_role_test() -> Nil {
     json.parse(roster, decode.at(["history"], decode.list(change)))
   let roles =
     history
-    |> list.filter(fn(entry) { entry.1 == name })
+    |> list.filter(fn(entry) { entry.1 == plain })
     |> list.map(fn(entry) {
       assert string.starts_with(entry.0, "Lena Lead")
+      assert !string.contains(entry.0, " (")
       entry.2
     })
   assert roles == [Some("member"), Some("lead"), None]
+}
+
+pub fn history_distinguishes_a_person_from_the_installation_test() -> Nil {
+  use context, team, lead, member <- with_team
+  let #(_, browser, id) = session.company(context, "installation")
+  assert give(context, lead, team, id, 0, json.string("lead")) == #(204, "")
+  assert give(context, Signed(browser, id), team, member.id, 1, json.null())
+    == #(204, "")
+  let assert Ok(Nil) =
+    rights.remove_person(
+      rights.postgres(context.database),
+      member: id,
+      by: "installation",
+    )
+  let assert #(200, roster) = get(context, lead, members(team))
+  let removed = {
+    use by <- decode.field("by", decode.string)
+    use person <- decode.field("by_person", decode.bool)
+    use role <- decode.field("role", decode.optional(decode.string))
+    decode.success(#(by, person, role))
+  }
+  let assert Ok(history) =
+    json.parse(roster, decode.at(["history"], decode.list(removed)))
+  assert list.contains(history, #("installation", False, None))
+  assert list.any(history, fn(change) {
+    change.1 && change.2 == None && string.starts_with(change.0, "installation")
+  })
+}
+
+pub fn a_member_learns_the_names_of_the_team_test() -> Nil {
+  use context, team, lead, member <- with_team
+  let path = teams <> "/" <> team <> "/people"
+  let name = support.fresh("Same Name")
+  let first = company_people.someone(context.database, name).id
+  let second =
+    company_people.someone(context.database, string.uppercase(name)).id
+  let alone = support.fresh("Nina New")
+  let left = company_people.someone(context.database, alone).id
+  // An outsider with the same name must not change what this team sees.
+  let _ = company_people.someone(context.database, alone)
+  let given = fn(id, seen, role) {
+    assert give(context, lead, team, id, seen, role) == #(204, "")
+  }
+  list.each([first, second, left], given(_, 0, json.string("member")))
+  given(left, 1, json.null())
+  let colleague = {
+    use id <- decode.field("id", decode.string)
+    use name <- decode.field("name", decode.string)
+    use current <- decode.field("current", decode.bool)
+    decode.success(#(id, #(name, current)))
+  }
+  let assert #(200, body) = get(context, member, path)
+  let assert Ok(found) =
+    json.parse(body, decode.at(["people"], decode.list(colleague)))
+  assert list.length(found) == 5
+  // Somebody who left is named and can no longer be chosen.
+  assert list.key_find(found, left) == Ok(#(alone, False))
+  // Two people with one name are told apart.
+  let told = fn(name, id) { name <> " (" <> string.slice(id, 0, 8) <> ")" }
+  assert list.key_find(found, first) == Ok(#(told(name, first), True))
+  assert list.key_find(found, second)
+    == Ok(#(told(string.uppercase(name), second), True))
+  let assert #(200, roster) = get(context, lead, members(team))
+  let changed = decode.at(["member"], decode.string)
+  let assert Ok(history) =
+    json.parse(roster, decode.at(["history"], decode.list(changed)))
+  assert list.contains(history, told(name, first))
+  assert list.contains(history, told(string.uppercase(name), second))
+  // Neither somebody of another team nor the one who left reads them.
+  let #(_, browser, id) = session.company(context, "Olga Outside")
+  assert get(context, Signed(browser, id), path)
+    == #(404, "{\"error\":\"unknown_team\"}")
 }
 
 pub fn a_member_and_an_outsider_cannot_manage_test() -> Nil {

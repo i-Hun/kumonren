@@ -35,7 +35,8 @@ fn with_spend(
     support.provider(process.new_subject(), support.model, fn() { Nil })
   let hub = support.hub(database, Some(provider))
   let #(context, lead, lead_id) = session.company(hub, "Lena Lead")
-  let #(_, member, member_id) = session.company(context, "Mike Member")
+  let #(_, member, member_id) =
+    session.company(context, support.fresh("Mike Member"))
   let #(_, stranger, stranger_id) = session.company(context, "Sam Stranger")
   let team = company_people.team_of(database, admin_id, member_id)
   company_people.lead(database, admin_id, team, lead_id)
@@ -141,8 +142,34 @@ pub fn only_the_lead_and_an_administrator_read_a_team_test() -> Nil {
   let assert [#(name, 1)] =
     rows(context, lead, "scope=team/" <> team <> "&by=person")
   assert string.starts_with(name, "Mike Member")
+  assert !string.contains(name, " (")
+  let _ = company_people.someone(context.database, name)
+  assert rows(context, lead, "scope=team/" <> team <> "&by=person")
+    == [#(name <> " (" <> string.slice(member.id, 0, 8) <> ")", 1)]
   assert get(context, lead, "/api/v1/spend/report?scope=company&by=team")
     == #(403, "{\"error\":\"forbidden\"}")
+}
+
+pub fn only_editable_person_limits_always_show_the_short_id_test() -> Nil {
+  use database <- support.with_database
+  use first <- company_people.with_administrator(database)
+  let name = support.fresh("Robin")
+  let #(context, browser, id) =
+    session.company(support.hub(database, None), name)
+  let shown = fn(who) {
+    let assert #(200, body) = get(context, who, "/api/v1/limits")
+    let entry = {
+      use id <- decode.field("id", decode.string)
+      use name <- decode.field("name", decode.string)
+      decode.success(#(id, name))
+    }
+    let assert Ok(limits) =
+      json.parse(body, decode.at(["limits"], decode.list(entry)))
+    list.key_find(limits, id)
+  }
+  assert shown(Signed(browser, id)) == Ok(name)
+  use admin <- with_admin(context, database, first)
+  assert shown(admin) == Ok(name <> " (" <> string.slice(id, 0, 8) <> ")")
 }
 
 pub fn only_an_administrator_changes_a_limit_test() -> Nil {
