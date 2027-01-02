@@ -175,16 +175,17 @@ class InstallWebSearchTest(unittest.TestCase):
         settings.touch()
         output = self.assert_install(machine.install(entry))
         self.assert_fresh_defaults(machine, entry)
-        for text in ("search queries", "requested page URLs", "sent to Exa", "docker: publishing web"):
+        for text in ("search queries", "public search engines", "reads pages from their sites", "docker: publishing web"):
             self.assertIn(text, output)
-        self.assertLess(output.index("sent to Exa"), output.index("docker: publishing web"), output)
-        self.assert_choice(machine, entry, "exa")
+        self.assertLess(output.index("public search engines"), output.index("docker: publishing web"), output)
+        self.assertTrue(any("web-search searxng web-egress" in call for call in machine.starts()))
+        self.assert_choice(machine, entry, "searxng")
         self.assertEqual(machine.server.read_text(), "true\n")
-        self.assertIn("https://mcp.exa.ai/mcp", (machine.work / "published").read_text())
+        self.assertIn("http://web-search:3000/mcp", (machine.work / "published").read_text())
         calls = machine.mutations()
         self.assertEqual(len(calls), 1, calls)
         self.assert_install(machine.install(entry, KUMONREN_WEB_SEARCH="off"))
-        self.assert_choice(machine, entry, "exa")
+        self.assert_choice(machine, entry, "searxng")
         self.assertEqual(machine.mutations(), calls)
         self.assertEqual(len(machine.publications()), 1)
 
@@ -210,7 +211,7 @@ class InstallWebSearchTest(unittest.TestCase):
         machine.refuse_marker_write("mv", "pending")
         self.assert_install(machine.install(entry))
         self.assert_fresh_defaults(machine, entry)
-        self.assert_choice(machine, entry, "exa")
+        self.assert_choice(machine, entry, "searxng")
         self.assertEqual(machine.server.read_text(), "true\n")
 
     @both_installers
@@ -286,9 +287,9 @@ class InstallWebSearchTest(unittest.TestCase):
         self.assertFalse(machine.server.exists())
         self.assertEqual(len(machine.publications()), 1)
         self.assertIn("may already be configured", output)
-        self.assertNotIn("Exa configured", output)
+        self.assertNotIn("Web search is on", output)
         self.assert_install(machine.install(entry))
-        self.assert_choice(machine, entry, "exa")
+        self.assert_choice(machine, entry, "searxng")
         self.assertEqual(len(machine.publications()), 2)
 
     @both_installers
@@ -313,12 +314,12 @@ class InstallWebSearchTest(unittest.TestCase):
         for tool in ("mv", "sed"):
             with self.subTest(tool=tool), tempfile.TemporaryDirectory(dir=machine.work) as work:
                 attempt = Machine(work)
-                attempt.refuse_marker_write(tool, "exa")
+                attempt.refuse_marker_write(tool, "searxng")
                 output = self.assert_install(attempt.install(entry))
                 self.assert_choice(attempt, entry, "pending")
                 self.assertEqual(attempt.server.read_text(), "true\n")
                 self.assertIn("could not record", output)
-                self.assertNotIn("Exa configured", output)
+                self.assertNotIn("Web search is on", output)
                 self.assertNotIn("is not on", output)
                 calls = attempt.mutations()
                 (attempt.bin / tool).unlink()
@@ -336,7 +337,7 @@ class InstallWebSearchTest(unittest.TestCase):
         self.assertEqual(machine.mutations(), [])
         self.assertEqual(len(machine.publications()), 1)
         self.assertIn("existing MCP configuration left unchanged", output)
-        self.assertNotIn("Exa configured", output)
+        self.assertNotIn("Web search is on", output)
 
     def test_manual_compose_off_cancels_pending_auto_setup(self):
         with tempfile.TemporaryDirectory(dir=ROOT) as work:

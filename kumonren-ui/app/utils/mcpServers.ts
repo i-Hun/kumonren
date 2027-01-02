@@ -42,6 +42,7 @@ export function readText(text: string): ServerText {
 /** Who answers for a yes, in words, under the level of the installation. */
 export function autonomyText(level: McpServers['autonomy']): string {
   if (level === 'full') return t('admin.full')
+  if (level === 'critical') return t('admin.critical')
   if (level === 'reversible') return t('admin.reversible')
   return t('admin.readMode')
 }

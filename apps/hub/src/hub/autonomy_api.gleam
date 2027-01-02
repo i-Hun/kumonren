@@ -84,9 +84,9 @@ fn read(
   person: Person,
   _values: List(String),
 ) -> Response {
-  case autonomy_store.settings(context.database, person: person.id) {
+  case autonomy_store.settings_snapshot(context.database, person: person.id) {
     Error(failure) -> failed(failure)
-    Ok(settings) -> {
+    Ok(autonomy_store.SettingsSnapshot(settings, resets_mode)) -> {
       let resolved = person_autonomy.resolve(level(context), settings, None)
       let tools =
         dict.to_list(resolved.tools)
@@ -98,6 +98,7 @@ fn read(
             "changes",
             json.int(list.count(resolved.aspects, fn(one) { one.changed })),
           ),
+          #("hasModeResetOverrides", json.bool(resets_mode)),
           #("aspects", json.array(resolved.aspects, setting_json)),
           #(
             "tools",
@@ -126,6 +127,9 @@ fn put_mode(
   |> result.replace_error(Unread)
   |> valid(fn(mode) {
     let entry = entry(person, "autonomy.mode_changed", "autonomy/mode")
+    let chosen = audit.Code(person_autonomy.mode_word(mode))
+    let entry =
+      audit.Action(..entry, facts: dict.insert(entry.facts, "mode", chosen))
     change(context, person, None, entry, autonomy_store.choose_mode(
       _,
       person.id,

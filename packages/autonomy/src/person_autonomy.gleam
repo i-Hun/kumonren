@@ -85,6 +85,9 @@ pub fn mode(word: String) -> Result(Mode, UnknownMode) {
 /// What the installation allows, and what a team or a card narrows it to.
 pub type Level {
   Unlimited
+  /// The person is always asked about critical actions, so no mode lets the
+  /// agent decide them alone.
+  CriticalOnly
   /// The person is always asked about what cannot be taken back.
   ReversibleOnly
   /// The person is also asked about every change.
@@ -93,18 +96,18 @@ pub type Level {
 
 /// What holds where two limits meet.
 pub fn strictest(one: Level, other: Level) -> Level {
-  case one, other {
-    ReadOnly, ReadOnly
-    | ReadOnly, ReversibleOnly
-    | ReadOnly, Unlimited
-    | ReversibleOnly, ReadOnly
-    | Unlimited, ReadOnly
-    -> ReadOnly
-    ReversibleOnly, ReversibleOnly
-    | ReversibleOnly, Unlimited
-    | Unlimited, ReversibleOnly
-    -> ReversibleOnly
-    Unlimited, Unlimited -> Unlimited
+  case strictness(one) >= strictness(other) {
+    True -> one
+    False -> other
+  }
+}
+
+fn strictness(level: Level) -> Int {
+  case level {
+    Unlimited -> 0
+    CriticalOnly -> 1
+    ReversibleOnly -> 2
+    ReadOnly -> 3
   }
 }
 
@@ -113,6 +116,7 @@ pub fn strictest(one: Level, other: Level) -> Level {
 pub fn level_word(level: Level) -> String {
   case level {
     Unlimited -> "full"
+    CriticalOnly -> "critical"
     ReversibleOnly -> "reversible"
     ReadOnly -> "read"
   }
@@ -125,6 +129,7 @@ pub type UnknownLevel {
 pub fn level(word: String) -> Result(Level, UnknownLevel) {
   case word {
     "full" -> Ok(Unlimited)
+    "critical" -> Ok(CriticalOnly)
     "reversible" -> Ok(ReversibleOnly)
     "read" -> Ok(ReadOnly)
     _ -> Error(UnknownLevel)
@@ -247,6 +252,7 @@ pub fn mode_value(mode: Mode, aspect: Aspect) -> Value {
 pub fn locked(level: Level, aspect: Aspect) -> Bool {
   case level {
     Unlimited -> False
+    CriticalOnly -> list.contains([Final, Machine], aspect)
     ReversibleOnly ->
       list.contains([Final, Send, Machine, Message, Sched], aspect)
     ReadOnly ->
@@ -340,10 +346,11 @@ pub fn held_to(resolved: Resolved) -> Level {
   let holds = fn(aspect) {
     list.any(resolved.aspects, fn(one) { one.aspect == aspect && one.locked })
   }
-  case holds(Undo), holds(Final) {
-    True, _ -> ReadOnly
-    False, True -> ReversibleOnly
-    False, False -> Unlimited
+  case holds(Undo), holds(Send), holds(Final) {
+    True, _, _ -> ReadOnly
+    False, True, _ -> ReversibleOnly
+    False, False, True -> CriticalOnly
+    False, False, False -> Unlimited
   }
 }
 

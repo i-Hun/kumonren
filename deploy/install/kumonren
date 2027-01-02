@@ -116,7 +116,9 @@ start_services() { # VERSION [UP OPTIONS]
   shift
   ! plan_is_on || plan=("${plan_services[@]}")
   compose "$version" up --detach --wait --no-build "$@" hub engine launcher mcp-gateway "${plan[@]}" </dev/null &&
-    healthy "$version"
+    healthy "$version" || return 1
+  [ "$(setting KUMONREN_WEB_SEARCH)" != searxng ] || compose "$version" up --detach --wait \
+    web-search searxng web-egress </dev/null || say "Web search did not start; the next start tries again."
 }
 
 # This single-host deployment has one OpenShell gateway and namespace.

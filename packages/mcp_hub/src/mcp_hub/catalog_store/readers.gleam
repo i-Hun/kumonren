@@ -3,8 +3,8 @@
 import gleam/list
 import gleam/result
 import mcp_hub/catalog.{type Entry, Entry}
-import mcp_hub/catalog_store/postgres
 import mcp_hub/catalog_store/sql
+import mcp_hub/catalog_store/texts
 import mcp_hub/ports
 import mcp_hub/store
 import pog
@@ -14,7 +14,8 @@ pub fn catalog(database: pog.Connection) -> ports.Catalog {
   ports.Catalog(
     database:,
     entries: fn() { entries(database) },
-    body: postgres.current_text(database, _),
+    body: texts.current(database, _),
+    bodies: texts.current_many(database, _),
     all: all(database, _),
     offers: fn(_, _) { True },
     modes: fn() { Ok(fn(_, mode) { mode }) },

@@ -67,3 +67,17 @@ pub fn keep_lease(
       }
   }
 }
+
+/// The result of a goal is checked first, by `team_board/goal_loop`.
+pub fn unless_goal(
+  board: Board,
+  task: tasks.Task,
+  attempt: task_assignments.Attempted,
+  finish: fn() -> Result(Nil, Problem),
+) -> Result(Nil, Problem) {
+  use goal <- result.try(shared.is_goal(board, task.task_id))
+  case goal {
+    True -> keep_lease(board, task.task_id, attempt.claim_no)
+    False -> finish()
+  }
+}

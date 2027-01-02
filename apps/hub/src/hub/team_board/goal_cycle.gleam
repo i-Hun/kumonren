@@ -15,14 +15,15 @@ import hub/answer_note
 import hub/card_model
 import hub/message_intake
 import hub/task_delivery
-import hub/team_board/attempt_end
 import hub/team_board/containment
 import hub/team_board/cycles
 import hub/team_board/goal_verdict.{type Run, Run} as verdict
 import hub/team_board/review
 import hub/team_board/review_notice
+import hub/team_board/runs
 import hub/team_board/settle
 import hub/team_board/shared.{type Problem}
+import hub/turn_sandbox
 import sessions
 import task_goals.{type Cycle, type Judged}
 import task_threads
@@ -78,10 +79,11 @@ fn follow(
         // `settle` blocks a failed turn and releases a stopped one.
         sessions.Stopping | sessions.Stopped | sessions.Failed(..) -> Ok(Nil)
         sessions.Done(answer:, ..) -> {
+          use <- verdict.unless_blocked(run, turn.turn_id, answer)
           // A worker may have missed both decisions. Do not even dispatch
           // a judge for a stopped attempt. Intake checks again before sending.
           use stopped <- result.try(containment.stopped(run))
-          use <- bool.lazy_guard(stopped, fn() { quarantined(run) })
+          use <- bool.lazy_guard(stopped, fn() { verdict.quarantined(run) })
           case current.judged {
             Some(judged) -> act(run, current, before, judged, answer)
             None -> check(run, current, before, turn.turn_id, answer)
@@ -91,12 +93,8 @@ fn follow(
   }
 }
 
-fn quarantined(run: Run) -> Result(Nil, Problem) {
-  block(run, tasks.NoAccess, "goal: the agent is quarantined")
-}
-
 fn cancelled(run: Run) -> Result(Nil, Problem) {
-  block(run, tasks.NeedsInput, "goal: the cycle message was cancelled")
+  verdict.block(run, tasks.NeedsInput, "goal: the cycle message was cancelled")
 }
 
 /// A correction that a turn of the starter took in needs another send when the
@@ -154,10 +152,15 @@ fn overdue(run: Run, turn: Option(sessions.Turn)) -> Result(Nil, Problem) {
     None -> Ok(Nil)
     Some(reason) -> {
       use _ <- result.try(case turn {
-        Some(turn) -> shared.stop_turn(run.board.context, run.session_id, turn)
+        Some(turn) -> runs.stop_turn(run.board.context, run.session_id, turn)
         None -> Ok(Nil)
       })
-      block_noticed(run, tasks.NeedsInput, reason, review_notice.of(reason))
+      verdict.block_noticed(
+        run,
+        tasks.NeedsInput,
+        reason,
+        review_notice.of(reason),
+      )
     }
   }
 }
@@ -229,11 +232,19 @@ fn act(
       settle.finish(run.board, run.task, run.attempt, thread, answer)
     }
     task_goals.Unreadable ->
-      block(run, tasks.Transient, "goal: unreadable judge: " <> judged.gaps)
+      verdict.block(
+        run,
+        tasks.Transient,
+        "goal: unreadable judge: " <> judged.gaps,
+      )
     task_goals.JudgeFailed ->
-      block(run, tasks.Transient, "goal: the judge failed: " <> judged.gaps)
+      verdict.block(
+        run,
+        tasks.Transient,
+        "goal: the judge failed: " <> judged.gaps,
+      )
     task_goals.CheckMissing ->
-      block(run, tasks.Transient, "goal: " <> judged.gaps)
+      verdict.block(run, tasks.Transient, "goal: " <> judged.gaps)
     task_goals.Failed -> {
       let number = current.key.cycle_no
       let limit = number >= run.goal.max_cycles
@@ -243,42 +254,18 @@ fn act(
           <> int.to_string(run.goal.max_cycles)
           <> " cycles is reached: "
           <> judged.gaps
-        block(run, tasks.NeedsInput, note)
+        verdict.block(run, tasks.NeedsInput, note)
       })
       use <- bool.lazy_guard(cycles.no_progress(run.goal, before, judged), fn() {
-        block(run, tasks.NeedsInput, "goal: no progress: " <> judged.gaps)
+        verdict.block(
+          run,
+          tasks.NeedsInput,
+          "goal: no progress: " <> judged.gaps,
+        )
       })
       send(run, number + 1, judged, None)
     }
   }
-}
-
-fn block(
-  run: Run,
-  reason: tasks.BlockReason,
-  note: String,
-) -> Result(Nil, Problem) {
-  block_noticed(run, reason, note, None)
-}
-
-fn block_noticed(
-  run: Run,
-  reason: tasks.BlockReason,
-  note: String,
-  notice: Option(tasks.SystemNotice),
-) -> Result(Nil, Problem) {
-  attempt_end.end_attempt(run.board, run.task, run.attempt, fn(claim_no) {
-    tasks.block_noticed(
-      run.board.store,
-      shared.id(run.board),
-      run.task.task_id,
-      claim_no,
-      reason,
-      settle.clip(note, 2000),
-      notice,
-    )
-  })
-  |> result.replace(Nil)
 }
 
 fn limit_reached(run: Run) -> Result(Option(String), Problem) {
@@ -305,18 +292,27 @@ fn send(
   use reason <- result.try(limit_reached(run))
   use <- bool.lazy_guard(reason != None, fn() {
     let reason = option.unwrap(reason, "")
-    block_noticed(run, tasks.NeedsInput, reason, review_notice.of(reason))
+    verdict.block_noticed(
+      run,
+      tasks.NeedsInput,
+      reason,
+      review_notice.of(reason),
+    )
   })
   case access.may_start_work(context, run.session_id) {
     Error(access.Unknown) -> Ok(Nil)
     Error(access.NotActive) ->
-      block(
+      verdict.block(
         run,
         tasks.NeedsInput,
         "goal: the member who started it may not work here any more",
       )
     Error(access.KeyEnded) ->
-      block(run, tasks.NeedsInput, "goal: the key of its program has ended")
+      verdict.block(
+        run,
+        tasks.NeedsInput,
+        "goal: the key of its program has ended",
+      )
     Ok(_) -> {
       let text = verdict.message(run, number, judged)
       // Read now: the starter may have written while the judge was asked.
@@ -332,7 +328,7 @@ fn send(
       use <- bool.lazy_guard(result.is_error(choice), fn() {
         let note = card_model.note(run.attempt.model)
         let notice = Some(card_model.notice(run.attempt.model))
-        block_noticed(run, tasks.NeedsInput, "goal: " <> note, notice)
+        verdict.block_noticed(run, tasks.NeedsInput, "goal: " <> note, notice)
       })
       use _ <- result.try(
         task_goals.open_cycle(goals, key, run.session_id) |> shared.refusable,
@@ -342,12 +338,14 @@ fn send(
         None -> prefix
         Some(sequence) -> prefix <> "-" <> int.to_string(sequence)
       }
+      // A card of a personal board works on its own disk until it is closed.
+      use sandbox <- result.try(turn_sandbox.for_card(run.board, task_id))
       let accepted =
         context.accept_with_choice(
           run.session_id,
           request,
           text,
-          sessions.per_turn_sandbox,
+          sandbox,
           message_intake.Task(
             message_intake.Board(task_id, run.origin, run.person),
             run.attempt.model,
@@ -366,7 +364,7 @@ fn send(
           ),
         )
       use <- bool.lazy_guard(accepted == Error(sessions.AgentQuarantined), fn() {
-        quarantined(run)
+        verdict.quarantined(run)
       })
       use receipt <- result.try(result.map_error(accepted, shared.Turn))
       // A Stop or a cancel may have won: then no cycle starts.
@@ -386,7 +384,7 @@ fn send(
         |> shared.refusable,
       )
       use <- bool.guard(continued, Ok(Nil))
-      shared.stop(run.board, run.person, run.origin, task_id)
+      runs.stop(run.board, run.person, run.origin, task_id)
     }
   }
 }

@@ -34,11 +34,13 @@ fn run_granted(
 
 pub fn callback_needs_launcher_and_turn_proof_test() -> Nil {
   let db = pog.named_connection(process.new_name("unused"))
-  let hub = context.build(db, support.configuration(), None)
   let hub =
-    Context(..hub, launcher_token: Some(fixture.launcher), record: fn(_) {
-      Ok(Nil)
-    })
+    Context(
+      ..context.build(db, support.configuration(), None),
+      launcher_token: Some(fixture.launcher),
+      record: fn(_) { Ok(Nil) },
+      refused_before: fn(_, _, _) { Ok(False) },
+    )
   let turn = support.Turn("turn", "forged", "claim")
   let call = fixture.callback(
     hub,

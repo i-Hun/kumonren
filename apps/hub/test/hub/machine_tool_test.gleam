@@ -151,13 +151,24 @@ fn confirms(
       )
     mark(context, turn)
     let start = action_log_support.mark(context.database)
-    process.spawn(fn() { dispatch(context, turn, arguments) })
+    let response = process.new_subject()
+    process.spawn(fn() {
+      process.send(response, dispatch(context, turn, arguments))
+    })
     let delivery = claim(context, secret, 200)
     assert support.text_of(delivery, "command") == "pwd"
     let asks = string.contains(delivery, "\"confirm\":true")
     let entries =
       action_log_support.after(context.database, start)
       |> action_log_support.named("agent.unasked")
+    let assert #(204, _) =
+      post(context, "machine/complete", secret, [
+        #("id", json.string(support.text_of(delivery, "id"))),
+        #("result", json.string("exit 0: /work")),
+      ])
+    let assert Ok(reply) = process.receive(response, 2000)
+    assert send_support.content(reply) == "exit 0: /work"
+    turns.finish(context, turn, "done")
     process.send(answers, #(asks, list.length(entries)))
   })
   let assert Ok(answer) = process.receive(answers, 0)
@@ -170,8 +181,33 @@ pub fn only_yolo_runs_a_command_without_the_terminal_test() -> Nil {
   assert confirms(Some(person_autonomy.Limited), autonomy.Full) == asks
   assert confirms(Some(person_autonomy.Full), autonomy.Full) == asks
   assert confirms(Some(person_autonomy.Yolo), autonomy.Full) == #(False, 1)
+  assert confirms(Some(person_autonomy.Yolo), autonomy.Critical) == asks
   assert confirms(Some(person_autonomy.Yolo), autonomy.Reversible) == asks
   assert confirms(Some(person_autonomy.Yolo), autonomy.Read) == asks
+}
+
+pub fn critical_requires_terminal_confirmation_despite_standing_permission_test() -> Nil {
+  use database <- support.with_database
+  let person = people.local_user.id
+  use <- exception.defer(fn() {
+    assert autonomy_store.reset_aspect(
+        database,
+        person:,
+        aspect: person_autonomy.Machine,
+      )
+      == Ok(Nil)
+  })
+  let assert Ok(Nil) =
+    autonomy_store.set_aspect(
+      database,
+      person:,
+      level: person_autonomy.Unlimited,
+      aspect: person_autonomy.Machine,
+      value: person_autonomy.AgentDecides,
+    )
+  assert confirms(None, autonomy.Full) == #(False, 1)
+  assert confirms(None, autonomy.Critical) == #(True, 0)
+  assert confirms(None, autonomy.Full) == #(False, 1)
 }
 
 pub fn the_person_can_ask_about_commands_at_yolo_test() -> Nil {

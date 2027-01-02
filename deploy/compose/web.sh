@@ -1,7 +1,6 @@
 #!/bin/sh
 # Lets agents search the web and read pages, or takes it away again, after up.sh.
-# `on` searches through SearXNG here: run it once more after a restore or
-# `docker compose down`.
+# A new installation has it on; up.sh starts it again.
 # The search engines are in web/searxng.yml. For another search service publish
 # the text of its MCP server in the place of web/server.json.
 set -eu
@@ -10,7 +9,7 @@ cd "$(dirname "$0")"
 server() { docker compose exec -T hub /app/entrypoint.sh run server "$@"; }
 case "${1:-}" in
   on)
-    record_web_search_choice kept
+    switch_web_search_choice searxng
     add_secrets
     # Again also when they run: they read their files only at the start.
     docker compose up --detach --wait --force-recreate web-search searxng web-egress
@@ -18,7 +17,7 @@ case "${1:-}" in
     server on local company web
     ;;
   off)
-    record_web_search_choice off
+    switch_web_search_choice off
     server off local company web
     docker compose stop web-search searxng web-egress
     ;;

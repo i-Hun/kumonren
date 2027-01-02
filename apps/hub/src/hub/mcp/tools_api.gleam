@@ -193,8 +193,13 @@ fn find(asker: Asker, text: String) -> Response {
     )
   {
     Error(refusal) -> unavailable(refusal)
-    Ok([]) -> send_reply.done("no tool fits. Try other words, in English too")
-    Ok(tools) ->
+    Ok(None) ->
+      send_reply.done(
+        "no MCP tools are available to you. An administrator can connect a server on the Tool servers page.",
+      )
+    Ok(Some([])) ->
+      send_reply.done("no tool fits. Try other words, in English too")
+    Ok(Some(tools)) ->
       list.map(tools, fn(tool) {
         tool.reference
         <> about(tool.mode)

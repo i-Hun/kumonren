@@ -51,6 +51,21 @@ fn code(reason: String) -> Option(String) {
   }
 }
 
+/// Whether the review ended without anybody judging the result, though no limit
+/// and no rule speaks against it. Such a card goes to a person.
+pub fn unjudged(reason: String) -> Bool {
+  case code(reason) {
+    Some("review_reviewer_failed")
+    | Some("review_reviewer_unavailable")
+    | Some("review_model_unavailable")
+    | Some("review_stopped")
+    | Some("review_missing_answer")
+    | Some("review_missing_reviewer_turn")
+    | Some("review_invalid_evidence") -> True
+    Some(_) | None -> False
+  }
+}
+
 /// The stop ends the note of the current attempt, as programs already read it.
 pub fn appended(
   attempts: List(Attempted),
@@ -74,6 +89,13 @@ pub fn appended(
   }
 }
 
+pub fn encode(reason: String) -> Json {
+  json.object([
+    #("note", json.string(reason)),
+    #("code", json.nullable(code(reason), json.string)),
+  ])
+}
+
 /// Names the part of that note the hub appended, apart from the written part.
 pub fn field(
   review: Option(Review),
@@ -82,13 +104,7 @@ pub fn field(
 ) -> List(#(String, Json)) {
   case review {
     Some(Review(stopped: Some(reason), ..)) if claim_no == revision -> [
-      #(
-        "review_stop",
-        json.object([
-          #("note", json.string(reason)),
-          #("code", json.nullable(code(reason), json.string)),
-        ]),
-      ),
+      #("review_stop", encode(reason)),
     ]
     Some(Review(stopped: Some(_), ..))
     | Some(Review(stopped: None, ..))

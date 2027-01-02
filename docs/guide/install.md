@@ -17,7 +17,7 @@ You need Docker 28 with Compose, on Linux 6.2 or newer.
 ./deploy/compose/smoke.sh   # sends messages and checks the answers
 ```
 
-Open <http://127.0.0.1:4000/app/> and sign in with `KUMONREN_TOKEN` of `deploy/compose/.env`. The hub listens on this computer only.
+Open <http://localhost:4000/app/> and sign in with `KUMONREN_TOKEN` of `deploy/compose/.env`. The hub listens on this computer only.
 
 The demo compares two reports without memory. Set a [model](operator.md#models) in `deploy/compose/.env` and restart:
 
@@ -25,7 +25,7 @@ The demo compares two reports without memory. Set a [model](operator.md#models) 
 ./deploy/compose/up.sh
 ```
 
-Fresh installs configure [web search through Exa](web-search.md) unless you opt out.
+A fresh install switches [web search](web-search.md) on, through SearXNG on your computer, unless you opt out.
 
 ## Object storage
 

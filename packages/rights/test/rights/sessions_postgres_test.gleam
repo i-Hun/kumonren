@@ -3,6 +3,7 @@
 
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/string
 import pog
 import rights
 import rights/database
@@ -167,13 +168,20 @@ pub fn the_right_of_a_session_follows_the_role_of_its_person_test() -> Nil {
   assert right(store, ours)
     == Ok(rights.SessionRight(member, Some(team), [own, "company"]))
 
+  let other_name = database.fresh()
+  let other = "team/" <> other_name
+  let assert Ok(rights.Done) =
+    rights.create_team(store, team: other_name, person: "eve")
+  let assert Ok(_) =
+    database.change(store, other, member, Some(rights.Lead), 0, "eve")
   let assert Ok(_) =
     database.change(store, team, member, Some(rights.Member), 0, "ann")
+  let teams = list.sort([team, other], string.compare)
   assert right(store, ours)
-    == Ok(rights.SessionRight(member, Some(team), [own, "company", team]))
+    == Ok(rights.SessionRight(member, Some(team), [own, "company", ..teams]))
   let assert Ok(_) = database.change(store, team, member, None, 1, "ann")
   assert right(store, ours)
-    == Ok(rights.SessionRight(member, Some(team), [own, "company"]))
+    == Ok(rights.SessionRight(member, Some(team), [own, "company", other]))
 }
 
 pub fn a_session_that_nobody_started_belongs_to_the_given_person_test() -> Nil {

@@ -8,6 +8,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/access
 import hub/agent_powers
+import hub/card_blocked
 import hub/context.{type Context}
 import hub/goal_check
 import hub/mcp/tools_api
@@ -254,8 +255,12 @@ fn grant(
     other || sandbox_name == session_sandboxes.turn_name(turn_id),
     personal_tools,
   )
+  // A helper reports to its lead: it does not end a card itself.
   let #(markers, offered) =
-    list.partition(personal_tools, fn(name) { name == "skills_read_only" })
+    list.filter(personal_tools, fn(name) {
+      !executor || name != card_blocked.tool
+    })
+    |> list.partition(fn(name) { name == "skills_read_only" })
   let tools =
     agent_powers.granted(
       option.map(written, fn(written) { written.agent }),

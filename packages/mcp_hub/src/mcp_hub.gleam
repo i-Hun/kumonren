@@ -244,7 +244,6 @@ pub const asks = catalog.asks
 pub type Catalog =
   ports.Catalog
 
-/// `reference`, `description` and `mode` of a tool, only for reading.
 pub type FoundTool =
   find.Found
 
@@ -426,6 +425,7 @@ pub fn switch_server(
   }
 }
 
+/// `None` means no caller-visible tools; `Some([])` means no match among visible tools.
 pub fn find_tools(
   store: Catalog,
   keys: Keys,
@@ -433,7 +433,7 @@ pub fn find_tools(
   person person: String,
   text text: String,
   report report: fn(String) -> Nil,
-) -> Result(List(FoundTool), CatalogRefusal) {
+) -> Result(Option(List(FoundTool)), CatalogRefusal) {
   find.handle(store, keys, find.Command(scopes:, person:, text:), report)
   |> result.map_error(catalog_error)
 }

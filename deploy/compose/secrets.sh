@@ -42,7 +42,7 @@ write_web_search_marker() ( # initial|replace CHOICE
   if [ "$1" = initial ]; then
     printf 'KUMONREN_WEB_SEARCH=%s\n' "$2" >"$web_tmp" || return 1
   else
-    sed "1s/^KUMONREN_WEB_SEARCH=pending$/KUMONREN_WEB_SEARCH=$2/" .env >"$web_tmp" || return 1
+    sed "1s/^KUMONREN_WEB_SEARCH=[a-z]*$/KUMONREN_WEB_SEARCH=$2/" .env >"$web_tmp" || return 1
   fi
   mv -fT -- "$web_tmp" .env || return 1
 )
@@ -50,6 +50,20 @@ write_web_search_marker() ( # initial|replace CHOICE
 record_web_search_choice() {
   web_pending=$(web_search_pending) || return 1
   [ "$web_pending" != pending ] || write_web_search_marker replace "$1"
+}
+
+# What `web.sh` was told, on an installation that has the marker.
+switch_web_search_choice() {
+  [ -f .env ] || return 0
+  web_line=$(sed -n 1p .env) || return 1
+  case $web_line in
+    KUMONREN_WEB_SEARCH=*) write_web_search_marker replace "$1" ;;
+  esac
+}
+
+# Whether the search on this computer is the one that is on.
+web_search_here() {
+  [ -f .env ] && [ "$(sed -n 1p .env)" = KUMONREN_WEB_SEARCH=searxng ]
 }
 
 # An interrupted installer may have saved only its initial web choice.
@@ -74,11 +88,13 @@ prepare_web_search() {
   fi
 }
 
-warn_about_exa() {
-  printf '%s\n' 'Web search: search queries and requested page URLs are sent to Exa, a third party.' >&2
+# The three services of the search. One that does not start does not stop the rest.
+start_web_search() { # COMPOSE [ARGUMENT...]
+  "$@" up --detach --wait web-search searxng web-egress </dev/null ||
+    echo "Web search did not start. Run the same command again." >&2
 }
 
-configure_web_search() ( # EXA_FILE COMPOSE [ARGUMENT...]
+configure_web_search() ( # SERVER_FILE COMPOSE [ARGUMENT...]
   web_pending=$(web_search_pending) || {
     echo "Web search setup: could not read the installer marker; no changes attempted." >&2
     return 1
@@ -87,16 +103,17 @@ configure_web_search() ( # EXA_FILE COMPOSE [ARGUMENT...]
   search=$1
   shift
   # The hub checks the catalog and enables a new entry in one transaction.
-  warn_about_exa || return 1
+  printf '%s\n' 'Web search: SearXNG runs on this computer. It sends search queries to public search engines and reads pages from their sites.' >&2 || return 1
   outcome=$("$@" exec -T hub /app/entrypoint.sh run server publish-if-empty local company web /dev/stdin \
     <"$search") || outcome=
   case "$outcome" in
     published)
-      if ! record_web_search_choice exa; then
+      if ! record_web_search_choice searxng; then
         echo "Web search setup: published to the hub, but could not record completion; check the hub's MCP servers." >&2
         return 1
       fi
-      echo "Exa configured in the hub; upstream availability was not checked."
+      echo "Web search is on."
+      start_web_search "$@"
       ;;
     occupied)
       if ! record_web_search_choice kept; then
@@ -106,7 +123,7 @@ configure_web_search() ( # EXA_FILE COMPOSE [ARGUMENT...]
       echo "Web search setup: existing MCP configuration left unchanged."
       ;;
     *)
-      echo "Exa setup did not complete; it may already be configured. Check the hub's MCP servers." >&2
+      echo "Web search setup did not complete; it may already be configured. Check the hub's MCP servers." >&2
       return 1
       ;;
   esac
