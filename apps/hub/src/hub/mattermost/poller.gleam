@@ -1,6 +1,6 @@
 //// Reads the direct messages of the bot, brings results back to them and tells
-//// approvers of waiting calls. One pass does all; nothing is kept between passes
-//// but what is in the store.
+//// people about waiting calls and team cards. Only the store keeps state between
+//// passes.
 //// Each chat has a poller, so a slow one holds up no other. With several hubs one
 //// of them runs a pass over a chat at a time, so each message is sent by one.
 
@@ -17,6 +17,7 @@ import hub/config
 import hub/context.{type Context, type Mattermost}
 import hub/mattermost/approver_notice
 import hub/mattermost/calls/manager as calls
+import hub/mattermost/card_notice
 import hub/mattermost/delivery
 import hub/mattermost/inbox
 import hub/mattermost/log
@@ -152,6 +153,7 @@ fn read_and_deliver(
       pushed_inbox.read(context, bot, still_mine)
       delivery.deliver(context, bot, still_mine)
       approver_notice.tell(context, bot, still_mine)
+      card_notice.tell(context, bot, still_mine)
     })
     |> log.failed("the lease of the chat")
   Nil
