@@ -74,7 +74,8 @@ pub fn shown(
   outcome: mcp_calls.Outcome,
 ) -> Nil {
   case outcome {
-    mcp_calls.Answered(text: result) -> {
+    mcp_calls.Answered(text: result)
+    | mcp_calls.AnsweredWithDiagnostic(stored: result, ..) -> {
       let kept =
         mcp_calls.keep_answer(
           context.database,

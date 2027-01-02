@@ -104,6 +104,8 @@ pub type Tool {
     input_schema: String,
     /// What of an answer the model may see.
     output: Output,
+    /// Whether a complete failure may show its text parts outside the schema.
+    show_error_text: Bool,
     mode: Mode,
     /// The argument that is an address, or a list of one, which the tool opens. Without a person's yes
     /// it is only one that they wrote or that this server showed (`mcp_calls`).

@@ -49,6 +49,7 @@ pub type ModelRequest {
     number: Int,
     messages: List(ports.Message),
     repeated_reads: Set(String),
+    tool_diagnostics: List(#(String, String)),
     tools: List(tools.Tool),
     max_output_tokens: Int,
   )
