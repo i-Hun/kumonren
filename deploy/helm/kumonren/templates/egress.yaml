@@ -3,7 +3,11 @@
 {{- $ports := list 443 }}
 {{- $privateNames := list }}
 {{- $privatePorts := list }}
-{{- range .Values.launcher.hosts }}
+{{- $every := has "*" .Values.launcher.hosts }}
+{{- if $every }}
+{{- $ports = append $ports 80 }}
+{{- end }}
+{{- range without .Values.launcher.hosts "*" }}
 {{- if not (regexMatch "^(private:|[*][.])?([a-z0-9]([a-z0-9-]*[a-z0-9])?[.])+[a-z0-9-]*[a-z][a-z0-9-]*(:[1-9][0-9]{0,4})?$" .) }}
 {{- fail (printf "launcher.hosts: %q is not the rule of a host" .) }}
 {{- end }}
@@ -19,7 +23,7 @@
 {{- $privatePorts = append $privatePorts $port }}
 {{- end }}
 {{- end }}
-{{- $proxies := list (dict "component" "egress" "names" $names "ports" $ports "ranges" list) }}
+{{- $proxies := list (dict "component" "egress" "every" $every "names" $names "ports" $ports "ranges" list) }}
 {{- if include "kumonren.privateEgress" . }}
 {{- $proxies = append $proxies (dict "component" "egress-private" "names" $privateNames "ports" $privatePorts "ranges" .Values.egress.privateRanges) }}
 {{- end }}
@@ -56,8 +60,13 @@ data:
     services: []
     default:
       project: sandboxes
+      {{- if $proxy.every }}
+      # The rule *: every host with a public address.
+      action: open
+      {{- else }}
       action: enforce
       allowed_domains: {{ $proxy.names | uniq | toJson }}
+      {{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -79,7 +88,7 @@ spec:
         {{- include "kumonren.component" (list . $proxy.component) | nindent 8 }}
       annotations:
         # The proxy reads the list only at its start.
-        kumonren.dev/hosts: {{ list $proxy.names $proxy.ranges | toJson | sha256sum }}
+        kumonren.dev/hosts: {{ list $proxy.names $proxy.ranges (default false $proxy.every) | toJson | sha256sum }}
     spec:
       automountServiceAccountToken: false
       {{- if gt (int .Values.egress.replicas) 1 }}
