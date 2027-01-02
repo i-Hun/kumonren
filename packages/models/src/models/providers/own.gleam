@@ -109,12 +109,24 @@ fn own_four(first: Int, second: Int) -> Bool {
   }
 }
 
-/// A name of one label, such as `ollama`, is resolved only close by.
 fn own_name(host: String) -> Bool {
-  host != ""
-  && {
-    !string.contains(host, ".")
-    || list.any(private_names, string.ends_with(host, _))
+  case string.contains(host, ".") {
+    True -> list.any(private_names, string.ends_with(host, _))
+    False -> host != "" && !top_level(host)
+  }
+}
+
+/// A name of one label, such as `ollama`, is resolved only close by, unless it
+/// may be a top-level domain: a country code of two letters or an `xn--` name.
+/// ICANN forbids generic top-level domains without a dot.
+fn top_level(label: String) -> Bool {
+  string.starts_with(label, "xn--")
+  || {
+    string.length(label) == 2
+    && list.all(string.to_graphemes(label), string.contains(
+      "abcdefghijklmnopqrstuvwxyz",
+      _,
+    ))
   }
 }
 

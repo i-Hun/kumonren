@@ -13,7 +13,8 @@ pub fn a_computer_or_network_of_ones_own_is_own_test() -> Nil {
     "http://vllm.models.svc.cluster.local:8000/v1",
     "https://models.corp.internal/v1", "http://box.lan./v1",
     "http://10.255.255.255/v1", "http://GPU.local/v1", "http://my_box:8000/v1",
-    "http://[fc00::1]/v1", "http://[fe80::1]/v1",
+    "http://[fc00::1]/v1", "http://[fe80::1]/v1", "http://litellm:4000/v1",
+    "http://provider/v1", "http://vllm-1/v1", "http://s3/v1", "http://ai.lan/v1",
   ]
   |> list.each(fn(url) {
     assert #(url, model_providers.own_endpoint(url)) == #(url, True)
@@ -33,6 +34,9 @@ pub fn a_public_address_is_not_own_test() -> Nil {
     // Names that a client may read as a public one.
     "http://example%2ecom/v1", "http://example。com/v1", "http://ai./v1",
     "http://user@localhost:11434/v1", "http://[fc::1]/v1", "http://[fd::1]/v1",
+    // Country codes and internationalized names may be top-level domains.
+    "http://ai/v1", "http://TO/v1", "http://ai./v1", "http://xn--p1ai/v1",
+    "http://XN--P1AI./v1",
   ]
   |> list.each(fn(url) {
     assert #(url, model_providers.own_endpoint(url)) == #(url, False)

@@ -5,6 +5,8 @@ import ProvidersPage from '~/pages/providers.vue'
 import { useChatStore } from '~/stores/chat'
 import { useSessionStore } from '~/stores/session'
 import {
+  followPrices,
+  modelPrices,
   providerChange,
   providerForm,
   wrongNumber,
@@ -158,6 +160,20 @@ describe('the page of model providers', () => {
     expect(page.text()).toContain('Someone else changed this provider.')
   })
 
+  it('asks for the prices again under another model name', async () => {
+    const { hub, page } = await open({ [`PUT ${path}`]: [json({ revision: 4 })] })
+    await press(page, 'Change work')
+    const price = () => (page.get('input[name="input_price-0"]').element as HTMLInputElement).value
+    await page.get('input[name="model-0"]').setValue('claude-y')
+    expect(price()).toBe('')
+    await page.get('form').trigger('submit')
+    await flushPromises()
+    expect(hub.to('PUT', path)).toHaveLength(0)
+    expect(page.text()).toContain('is not a usable number.')
+    await page.get('input[name="model-0"]').setValue('claude-x')
+    expect(price()).toBe('3.00')
+  })
+
   it('removes a provider after saying what that ends', async () => {
     const { hub, page } = await open({
       [`DELETE ${path}`]: [() => new Response(null, { status: 204 })],
@@ -176,6 +192,70 @@ describe('the page of model providers', () => {
     })
     expect(page.text()).toContain('This installation has no model gateway.')
     expect(page.text()).toContain('Only the model gateway can reach this provider')
+  })
+})
+
+describe('the prices of a stored model', () => {
+  const stored = ['3.00', '15.00', '0.30', '3.75']
+  const shown = (form: ReturnType<typeof providerForm>) => {
+    const { input_price, output_price, cached_input_price, cache_write_price } = form.models[0]!
+    return [input_price, output_price, cached_input_price, cache_write_price]
+  }
+  const opened = () => {
+    const form = providerForm(work)
+    const prices = modelPrices(work, form)
+    const follow = () => followPrices(form, prices)
+    return { form, follow }
+  }
+
+  it.each([
+    ['name', (form: ReturnType<typeof providerForm>) => (form.models[0]!.name = 'other')],
+    ['kind', (form: ReturnType<typeof providerForm>) => (form.kind = 'gemini')],
+  ])('are cleared with another %s', (_, change) => {
+    const { form, follow } = opened()
+    follow()
+    expect(shown(form)).toEqual(stored)
+    change(form)
+    follow()
+    expect(shown(form)).toEqual(['', '', '', ''])
+    expect(wrongNumber(form)?.field).toBe('input_price')
+  })
+
+  it.each(['address', 'region', 'project'] as const)('are cleared with another %s', (field) => {
+    const uses = { address: 'openai', region: 'bedrock', project: 'vertex' } as const
+    const provider = { ...work, kind: uses[field] }
+    const form = providerForm(provider)
+    const prices = modelPrices(provider, form)
+    form[field] = 'elsewhere'
+    followPrices(form, prices)
+    expect(shown(form)).toEqual(['', '', '', ''])
+  })
+
+  it('keep what is typed after the change and come back with the stored model', () => {
+    const { form, follow } = opened()
+    const model = form.models[0]!
+    model.name = 'claude'
+    follow()
+    Object.assign(model, { input_price: '1', output_price: '2' })
+    model.name = 'claude-'
+    follow()
+    expect(shown(form)).toEqual(['1', '2', '', ''])
+    // Passing through the stored name on the way to another loses neither.
+    model.name = 'claude-x'
+    follow()
+    expect(shown(form)).toEqual(stored)
+    model.name = 'claude-x-mini'
+    follow()
+    expect(shown(form)).toEqual(['1', '2', '', ''])
+  })
+
+  it('are left alone in a new provider and an added model', () => {
+    const form = providerForm()
+    form.models[0]!.input_price = '1'
+    const prices = modelPrices(undefined, form)
+    form.models[0]!.name = 'new'
+    followPrices(form, prices)
+    expect(shown(form)).toEqual(['1', '', '', ''])
   })
 })
 
