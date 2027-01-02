@@ -21,6 +21,7 @@ import people.{type Person}
 import people_background as away
 import pog
 import rights
+import sign_in_providers
 import storage
 import usage
 import webhooks
@@ -76,9 +77,21 @@ pub fn works_while_away(
 ) -> Result(Bool, Response) {
   let alone = context.company == None || person.id == people.local_user.id
   use <- bool.guard(alone, Ok(True))
-  away.grant(context.people, person.id)
+  usable_grant(context, person)
   |> result.map(fn(grant) { grant == people.Given })
   |> result.map_error(not_known(_, context))
+}
+
+/// The grant as the person sees it, with the provider that vouches for them.
+pub fn usable_grant(
+  context: Context,
+  person: Person,
+) -> Result(people.Grant, people.Refusal) {
+  use provider <- result.try(case context.company {
+    Some(first) -> sign_in_providers.of_issuer(first, person.issuer)
+    None -> Ok(None)
+  })
+  away.usable_grant(context.people, provider, person.id)
 }
 
 fn visible(
