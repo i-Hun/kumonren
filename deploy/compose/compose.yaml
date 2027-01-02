@@ -429,9 +429,9 @@ services:
       - /config/public.yaml
       # Ranges with commas between them. An empty value is no range for it.
       - --deny-range
-      - ${SANDBOX_OWN_ADDRESSES:-240.0.0.0/4}
+      - &own-addresses ${SANDBOX_OWN_ADDRESSES:-240.0.0.0/4}
       - --deny-range
-      - ${SANDBOX_REFUSED:-240.0.0.0/4}
+      - &refused ${SANDBOX_REFUSED:-240.0.0.0/4}
     networks: [proxies, egress]
     volumes:
       - ./egress:/config:ro
@@ -444,7 +444,13 @@ services:
   # SANDBOX_HOSTS names as private:<host>.
   egress-private:
     <<: *egress
-    command: ["--config-file", "/config/private.yaml"]
+    command:
+      - --config-file
+      - /config/private.yaml
+      - --deny-range
+      - *own-addresses
+      - --deny-range
+      - *refused
 
   # Sends the calls of MCP tools to their servers, only after a yes of the hub.
   # Someone else's service, Apache-2.0: github.com/agentgateway/agentgateway.

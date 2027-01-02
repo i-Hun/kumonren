@@ -198,6 +198,36 @@ class ComposeUpHostsTest(unittest.TestCase):
                                 f"http://localhost:{port}",
                             )
 
+    def test_both_proxies_refuse_the_own_and_the_named_addresses(self):
+        compose = ROOT / "deploy/compose"
+        defaults = self.up(None)[0]
+        own, refused = "198.51.100.7/32,203.0.113.5/32", "192.0.2.1/32,192.0.2.2/32"
+        # No address is no range, and smokescreen takes no empty one.
+        nothing = "240.0.0.0/4"
+        with tempfile.TemporaryDirectory() as work:
+            env_file = Path(work) / "compose.env"
+            for values, expected in (((own, refused), [own, refused]),
+                                     (("", ""), [nothing, nothing])):
+                env_file.write_text(defaults + "\nSANDBOX_OWN_ADDRESSES=%s\n"
+                                    "SANDBOX_REFUSED=%s\n" % values)
+                for overlay in ([], ["-f", compose / "team.yaml"]):
+                    done = subprocess.run(
+                        ["docker", "compose", "--env-file", env_file,
+                         "-f", compose / "compose.yaml", *overlay,
+                         "config", "--format", "json"],
+                        env={"PATH": os.environ["PATH"], "KUMONREN_VERSION": "0"},
+                        capture_output=True, text=True, timeout=15,
+                    )
+                    self.assertEqual(done.returncode, 0, done.stderr)
+                    services = json.loads(done.stdout)["services"]
+                    for name in ("egress", "egress-private"):
+                        with self.subTest(name=name, values=values, overlay=overlay):
+                            command = services[name]["command"]
+                            self.assertEqual(
+                                [command[at + 1] for at, word in enumerate(command)
+                                 if word == "--deny-range"], expected)
+
+
 class InterruptedFirstRunTest(unittest.TestCase):
     """A first run that ends between the budgets must not leave spending open."""
 
