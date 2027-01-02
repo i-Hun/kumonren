@@ -39,8 +39,10 @@ pub const place_label = "kumonren.dev/place"
 pub const user = "10001:10001"
 
 /// Bash is the first process of the container, so it collects ended programs
-/// that a command left behind.
-const main_process = ["bash", "-c", "trap 'exit 0' TERM; sleep infinity & wait"]
+/// that a command left behind. It goes on when a command ends its `sleep`.
+const main_process = [
+  "bash", "-c", "trap 'exit 0' TERM; while :; do sleep infinity & wait; done",
+]
 
 const processes = 512
 

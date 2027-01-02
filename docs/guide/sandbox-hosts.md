@@ -18,7 +18,7 @@ Administrators narrow it for teams on the pages of teams; a list there never add
 
 `*.` needs two labels after it and cannot be private. A port and `*.` can go together. No rule names an address, so `https://1.1.1.1` stays closed, with `*` too. In the list of a team or an agent `*` takes nothing away on its two ports.
 
-Private addresses, those of this computer and cloud metadata are refused whatever a name resolves to, unless the rule says `private:`.
+Private addresses, loopback and cloud metadata are refused whatever a name resolves to; `private:` opens the private ones only. A public address of this computer is public like any other: a service that listens there on port 443 or 80 is within reach of `*`.
 
 A host that fits both `*` or `*.example.com` and `private:wiki.example.com` follows the second: only the exact name may have a private address.
 

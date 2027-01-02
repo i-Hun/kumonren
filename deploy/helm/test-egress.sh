@@ -22,6 +22,9 @@ proxies=$(render "$all" "$range" egress)
 [ "$(count "$(render "$all" "$range" launcher)" 'value: team-egress-private}')" = 1 ] ||
   fail 'the launcher does not know the private proxy'
 
+# Cloud services of a node are on public addresses too.
+[ "$(count "$proxies" 'deny_ranges: [168.63.129.16/32,')" = 2 ] || fail 'a proxy reaches services of the cloud'
+
 # The rule * opens the public proxy alone, and port 80 beside the others.
 proxies=$(render '["*","private:wiki.example.com:8443"]' "$range" egress)
 [ "$(count "$proxies" 'action: open')" = 1 ] || fail 'the rule * opens not just one proxy'

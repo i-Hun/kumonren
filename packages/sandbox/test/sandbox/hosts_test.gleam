@@ -45,6 +45,8 @@ pub fn one_wrong_name_refuses_the_whole_list_test() -> Nil {
     "pypi.org/simple",
     "10.0.0.1",
     "1.1.1.1",
+    "127.0x1",
+    "0x7f.0x1",
     "::1",
     "localhost",
     "pypi..org",

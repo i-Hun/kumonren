@@ -17,13 +17,15 @@ For a second wall between the kernel and what an agent runs, install [gVisor](ht
 
 ## Sandboxes of release 0.2.0
 
-Release 0.2.0 ran sandboxes on Docker through OpenShell. The first start after the update finds the old volume, mounts it and notes its name in a label of the new one. Nothing is copied or deleted.
+Release 0.2.0 ran sandboxes on Docker through OpenShell, which limited them more in two ways. With Landlock a command could read only `/sandbox`, `/tmp`, `/etc`, `/proc` and the directories of programs, and could not write to `/dev/shm` or `/dev/mqueue`; now only file permissions decide. And fewer system calls were allowed than in Docker's own list, which holds now. If you need more than that, use gVisor as above.
+
+The first start after the update finds the old volume, mounts it and notes its name in a label of the new one. Nothing is copied or deleted.
 
 Only the old containers, `openshell-default--…`, say which volume belongs to which sandbox. Keep them until each sandbox has started once; then they may go. If they went earlier, the sandbox starts empty and its old volume, `openshell-workspace-…`, is still there. Look into the volumes, stop the sandbox and copy the right one:
 
 ```sh
 docker volume ls --filter label=openshell.ai/storage-role=workspace
 docker run --rm -v openshell-workspace-OLD:/from:ro alpine ls -la /from
-docker rm --force kumonren-sandbox-NAME
+docker rm --force --volumes kumonren-sandbox-NAME
 docker run --rm -v openshell-workspace-OLD:/from:ro -v kumonren-sandbox-NAME:/to alpine cp -a /from/. /to/
 ```

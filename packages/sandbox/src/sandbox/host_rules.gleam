@@ -108,7 +108,12 @@ fn host(text: String) -> Result(Host, InvalidHost) {
     && !string.starts_with(label, "-")
     && !string.ends_with(label, "-")
   }
-  let is_address = list.last(labels) |> result.try(int.parse) |> result.is_ok
+  // An address may also be written as `0x7f.1`. No domain ends like that.
+  let is_address = case list.last(labels) {
+    Ok("0x" <> _) -> True
+    Ok(label) -> result.is_ok(int.parse(label))
+    Error(Nil) -> False
+  }
   let short = case wildcard {
     True -> WideWildcard(text)
     False -> NoDomain(text)

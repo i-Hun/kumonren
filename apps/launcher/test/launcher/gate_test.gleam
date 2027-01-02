@@ -413,6 +413,7 @@ pub fn a_page_without_tls_goes_through_a_tunnel_of_the_gate_test() -> Nil {
 pub fn a_page_is_wanted_from_its_host_and_port_test() -> Nil {
   use #(address, host, line) <- list.each([
     #("http://a.org", "a.org:80", "GET / HTTP/1.1\r\nHost: a.org\r\n"),
+    #("http://a.org:/", "a.org:80", "GET / HTTP/1.1\r\nHost: a.org\r\n"),
     #("http://a.org?x", "a.org:80", "GET /?x HTTP/1.1\r\nHost: a.org\r\n"),
     #(
       "http://A.org:8080/x",
@@ -439,6 +440,8 @@ pub fn a_request_for_no_page_is_told_with_its_host_test() -> Nil {
     #("ftp://a.org:21/x", "a.org:21"),
     #("http://", "invalid-request"),
     #("http://:80/", "invalid-request"),
+    #("http://a.org:99999/", "invalid-request"),
+    #("http://private:a.org:443/", "private:a.org:443"),
     #("/x", "invalid-request"),
   ])
   let asked = "GET " <> address <> " HTTP/1.1\r\n\r\n"

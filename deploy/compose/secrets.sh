@@ -21,10 +21,13 @@ add_secrets() {
   done
 }
 # Release 0.2.0 ran sandboxes through a service that holds the Docker socket. It
-# is in no file any more, so Compose leaves it running.
+# is in no file any more, so Compose leaves it running. Its sandboxes stop with
+# it: nothing would end them later. Their files stay.
 remove_earlier_services() { # PROJECT
   docker ps --all --quiet --filter "label=com.docker.compose.project=$1" \
     --filter label=com.docker.compose.service=openshell | xargs -r docker rm --force >/dev/null
+  docker ps --quiet --filter label=openshell.ai/sandbox-namespace=kumonren |
+    xargs -r docker stop --time 1 >/dev/null
 }
 
 # The installer writes this exact first line before any other settings.

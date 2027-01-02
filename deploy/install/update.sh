@@ -106,7 +106,7 @@ remove_new_sandboxes() { # BACKUP
   containers=$(sandboxes --all) || return 1
   for container in $containers; do
     grep -Fxq -- "$container" "$1/sandbox-containers" ||
-      docker rm --force "$container" || return 1
+      docker rm --force --volumes "$container" || return 1
   done
 }
 

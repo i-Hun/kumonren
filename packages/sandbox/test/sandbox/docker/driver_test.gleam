@@ -166,9 +166,29 @@ pub fn the_disk_of_an_earlier_release_is_mounted_test() -> Nil {
   assert string.contains(sent, "\"Source\":\"openshell-workspace-7\"")
 }
 
+const noted =
+  "{\"Name\":\"home-sandbox-a\",\"Labels\":{\"kumonren.dev/disk\":\"openshell-workspace-7\"}}"
+
+/// Whoever returned to release 0.2.0 and came back has its containers again.
+pub fn no_start_shares_a_disk_with_an_earlier_release_test() -> Nil {
+  let docker =
+    engine.docker([
+      #(200, noted),
+      #(200, earlier),
+      done,
+      done,
+      engine.network(["home-gate"]),
+      #(201, "{}"),
+      done,
+    ])
+  assert engine.driver(docker).start(engine.name("a"), no_choice) == Ok(Nil)
+  let assert [_, _, stop, other_stop, _, create, _] = engine.requests(docker)
+  assert #(stop, other_stop)
+    == #("post /containers/s1/stop", "post /containers/b1/stop")
+  assert string.starts_with(create, "post /containers/create")
+}
+
 pub fn it_is_removed_with_the_sandbox_test() -> Nil {
-  let noted =
-    "{\"Name\":\"home-sandbox-a\",\"Labels\":{\"kumonren.dev/disk\":\"openshell-workspace-7\"}}"
   let docker =
     engine.docker([
       done,

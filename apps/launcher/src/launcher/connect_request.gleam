@@ -66,8 +66,8 @@ fn target(head: BitArray, rest: BitArray) -> Result(Wanted, Refused) {
     [method, "http://" <> _ as address, "HTTP/1." <> _] -> {
       let host = host_of(address)
       let headers = string.split(text, "\r\n") |> list.drop(1)
-      case host == unreadable {
-        True -> Error(NotATunnel(unreadable))
+      case host == unreadable || list.length(string.split(host, ":")) > 2 {
+        True -> Error(NotATunnel(host))
         False -> Ok(Page(host, page(method, address, host, headers, rest)))
       }
     }
@@ -82,8 +82,9 @@ const own_headers = [
   "upgrade",
 ]
 
-/// The host closes the connection after its answer, so the next request of the
-/// caller, perhaps to another host, comes to the gate again.
+/// The host is asked to close the connection after its answer, so the next
+/// request of the caller comes to the gate again. One that the caller sends
+/// before that goes to this host, as in a tunnel, and never to another.
 fn page(
   method: String,
   address: String,
@@ -129,7 +130,8 @@ pub fn host_of(address: String) -> String {
       let place = string.split(authority, "@") |> list.last |> result.unwrap("")
       case string.split(place, ":"), string.lowercase(scheme) {
         [host], "https" -> named(host)
-        [host], _ -> with_port(host, "80")
+        [host, ""], "https" -> named(host)
+        [host], _ | [host, ""], _ -> with_port(host, "80")
         [host, port], _ -> with_port(host, port)
         // An IPv6 address, as it was written.
         _, _ -> named(place)
@@ -141,7 +143,8 @@ pub fn host_of(address: String) -> String {
 fn with_port(host: String, port: String) -> String {
   let host = named(host)
   case port_of(port) {
-    Ok(443) | Error(NoPort) -> host
+    Error(NoPort) -> unreadable
+    Ok(443) -> host
     Ok(_) if host == unreadable -> host
     Ok(_) -> host <> ":" <> port
   }

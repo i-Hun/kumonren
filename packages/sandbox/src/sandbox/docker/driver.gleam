@@ -4,6 +4,7 @@
 //// and the network, so the next start has the image of today.
 
 import gleam/bit_array
+import gleam/bool
 import gleam/erlang/process
 import gleam/int
 import gleam/json.{type Json}
@@ -168,8 +169,8 @@ fn start(
 }
 
 /// The volume to mount. Makes ours, and notes in it the one of an earlier
-/// release. The containers of that release end first: two sandboxes must not
-/// write to one disk.
+/// release. The containers of that release end first, at every start, because a
+/// return to it runs them again: two sandboxes must not write to one disk.
 fn ready_disk(
   engine: Engine,
   settings: Settings,
@@ -177,13 +178,14 @@ fn ready_disk(
 ) -> Result(String, DriverError) {
   let object = manifest.object_name(settings, name)
   use own <- result.try(find(engine, "/volumes/" <> object, status.read_disk))
-  use <- option.lazy_unwrap(option.map(own, Ok))
+  use <- bool.guard(own == Some(object), Ok(object))
   use left <- result.try(left(engine, name))
   use _ <- result.try(
     list.try_each(left.containers, fn(id) {
       post(engine, "/containers/" <> id <> "/stop?t=1", None, [204, 304, 404])
     }),
   )
+  use <- option.lazy_unwrap(option.map(own, Ok))
   let volume = manifest.volume(settings, name, left.disk)
   post(engine, "/volumes/create", Some(volume), [200, 201])
   |> result.replace(option.unwrap(left.disk, object))
