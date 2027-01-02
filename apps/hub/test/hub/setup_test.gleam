@@ -198,7 +198,7 @@ pub fn a_turn_limit_is_absent_set_and_taken_away_in_setup_test() -> Nil {
     |> as_local(setup_support.with_setup(hub(), setup))
     |> simulate.read_body
   }
-  // One of the environment is not stored: it holds from there.
+  // One that nobody typed is not stored: it holds from the environment.
   assert string.contains(shown(setup), "\"turn_limit_micro\":1000000")
   assert put(setup, []) == Error(Nil)
   let new =
@@ -210,7 +210,7 @@ pub fn a_turn_limit_is_absent_set_and_taken_away_in_setup_test() -> Nil {
       ),
     )
   assert string.contains(shown(new), "\"turn_limit_micro\":null")
-  assert put(new, []) == Ok("")
+  assert put(new, []) == Error(Nil)
   assert put(new, [#("turn_limit_micro", json.null())]) == Ok("")
   assert put(new, [#("turn_limit_micro", json.int(500_000))]) == Ok("500000")
 }

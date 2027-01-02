@@ -128,17 +128,24 @@ pub fn model(
     <> of("KUMONREN_OUTPUT_PRICE")
     <> "-"
     <> of("KUMONREN_MAX_OUTPUT_TOKENS")
-  // An amount of the environment is not stored, so a change there arrives.
+  // The budget of the environment is not stored, so a change there arrives.
   use replaced <- result.try(
     list.try_fold(environment.ceilings, replaced, fn(replaced, name) {
       case environment.ceiling(inherited, name), int.parse(of(name)) {
         None, _ -> Ok(replaced)
-        Some(limit), Ok(given) if given < limit -> Ok(replaced)
-        Some(limit), Ok(given) if given == limit -> Ok([name, ..replaced])
+        Some(limit), Ok(given)
+          if given == limit && name == environment.budget_name
+        -> Ok([name, ..replaced])
+        Some(limit), Ok(given) if given <= limit -> Ok(replaced)
         Some(_), _ -> Error(Invalid(name))
       }
     }),
   )
+  // A turn limit that nobody typed stays as it is stored. It may be above that
+  // of the environment, and holds again when that one goes.
+  let typed = list.any(wanted.numbers, fn(one) { one.0 == "turn_limit_micro" })
+  let numbers =
+    list.filter(numbers, fn(one) { typed || one.0 != environment.turn_limit })
   let values =
     list.flatten([
       [

@@ -99,6 +99,8 @@ function candidate(): Candidate {
   if (secret) given.key = secret
   for (const name of numbers) {
     const value = String(values[name]).trim()
+    // Left out, a stored limit stays, also one that the installation caps now.
+    if (name === 'turn_limit_micro' && value === String(setup.model[name] ?? '')) continue
     if (value !== '') given[name] = Number(value)
     // Without one, the budgets limit a turn.
     else if (name === 'turn_limit_micro') given[name] = null
@@ -166,12 +168,7 @@ async function save() {
         <UFormField :label="t('setup.profile')">
           <USelect v-model="profile" :items="profiles" class="w-full" />
         </UFormField>
-        <UFormField
-          v-for="name in numbers"
-          :key="name"
-          :label="labels[name]"
-          :help="help[name]"
-        >
+        <UFormField v-for="name in numbers" :key="name" :label="labels[name]" :help="help[name]">
           <UInput v-model="values[name]" :name="name" type="number" min="1" class="w-full" />
         </UFormField>
       </div>
