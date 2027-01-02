@@ -12,6 +12,7 @@ import hub/key_access
 import hub/reply
 import hub/steps.{type Cursor}
 import hub/steps_json
+import pog
 import storage
 import turn_calls
 import turn_journals
@@ -51,7 +52,17 @@ fn page(
   after: Cursor,
   limit: Int,
 ) -> Result(Response, storage.Failure) {
-  let database = context.database
+  // The reply, its calls and the questions about them must be of one moment.
+  storage.snapshot(context.database, read_page(_, turn_id, after, limit))
+  |> result.flatten
+}
+
+fn read_page(
+  database: pog.Connection,
+  turn_id: String,
+  after: Cursor,
+  limit: Int,
+) -> Result(Response, storage.Failure) {
   use calls <- result.try(turn_calls.list(database, turn_id))
   use journal <- result.try(turn_journals.read(database, turn_id, steps.kinds))
   let #(page, next, more) = steps.page(steps.all(journal, calls), after, limit)

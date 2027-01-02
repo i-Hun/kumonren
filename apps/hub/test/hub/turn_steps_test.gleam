@@ -1,6 +1,7 @@
 //// A reader of `/api/v1/turns/{turn_id}/steps` that asks again with the cursor
 //// of the last answer has the same list as one who reads it all anew.
 
+import audit
 import gleam/dict
 import gleam/dynamic/decode.{type Decoder}
 import gleam/erlang/process
@@ -18,12 +19,13 @@ import hub/openapi
 import hub/openapi_calls
 import hub/steps
 import hub/support.{type Turn}
+import pog
 import sessions
 import turn_calls
 import turn_journals
 
 type Answer {
-  /// Of each step its number, name or kind, and outcome.
+  /// Of each step its number, name or kind, and outcome or event.
   Answer(steps: List(#(Int, String, String)), next: String, more: Bool)
 }
 
@@ -32,7 +34,8 @@ fn decoder() -> Decoder(Answer) {
     use number <- decode.field("number", decode.int)
     use kind <- decode.field("kind", decode.string)
     use name <- decode.optional_field("name", kind, decode.string)
-    use outcome <- decode.optional_field("outcome", "", decode.string)
+    use event <- decode.optional_field("event", "", decode.string)
+    use outcome <- decode.optional_field("outcome", event, decode.string)
     decode.success(#(number, name, outcome))
   }
   use steps <- decode.field("steps", decode.list(step))
@@ -129,6 +132,79 @@ pub fn a_reader_gets_only_what_is_new_or_changed_test() -> Nil {
   assert list.length(read(context, turn, "").steps) == 5
 }
 
+/// The reply of the model and two decisions about its call are written while a
+/// read is under way, after it has looked for calls and before the journal. The
+/// numbers of that answer must be those that a later reader gets.
+pub fn a_read_during_a_write_numbers_the_steps_as_a_later_one_test() -> Nil {
+  let provider =
+    support.provider(process.new_subject(), support.model, fn() { Nil })
+  use database <- support.with_database
+  let context = support.hub(database, Some(provider))
+  let turn = support.claimed(context, support.fresh("s"))
+  ask(context, turn, "model-1")
+  let reading = process.new_subject()
+  // The reader has the one connection of the other pool.
+  use write_database <- support.with_database
+  let assert Ok(Nil) =
+    pog.transaction(write_database, fn(writer) {
+      let assert Ok(_) =
+        pog.query("lock table audit.late_event in access exclusive mode")
+        |> pog.execute(writer)
+      process.spawn(fn() { process.send(reading, read(context, turn, "")) })
+      wait_for_the_journal(writer, 50)
+      let reply =
+        history.ModelReply("", "", [history.ToolCall("c1", "one", "{}")])
+      let events = [history.Said(reply)]
+      let assert Ok(_) =
+        history.record_batch(
+          writer,
+          turn_id: turn.id,
+          request_key: "a",
+          events:,
+          replay: None,
+        )
+      use kind <- list.try_each(["approval.requested", "approval.approved"])
+      let facts = dict.from_list([#("tool", audit.Code("one"))])
+      audit.record(writer, audit.Event(turn_id: turn.id, kind:, facts:))
+    })
+  let assert Ok(first) = process.receive(reading, 10_000)
+  let second = read(context, turn, "?after=" <> first.next)
+  let later = read(context, turn, "")
+  assert list.map(later.steps, fn(step) { #(step.1, step.2) })
+    == [
+      #("model_call", "answered"),
+      #("one", "not_yet"),
+      #("approval", "asked"),
+      #("approval", "approved"),
+    ]
+  let both =
+    list.fold(
+      list.append(first.steps, second.steps),
+      dict.new(),
+      fn(shown, step) { dict.insert(shown, step.0, step) },
+    )
+  assert list.sort(dict.values(both), fn(a, b) { int.compare(a.0, b.0) })
+    == later.steps
+}
+
+/// Until the reader waits for the lock.
+fn wait_for_the_journal(database: pog.Connection, tries: Int) -> Nil {
+  let assert Ok(found) =
+    pog.query(
+      "select count(*)::int from pg_locks where not granted
+       and relation = 'audit.late_event'::regclass",
+    )
+    |> pog.returning(decode.at([0], decode.int))
+    |> pog.execute(database)
+  case found.rows {
+    [0] if tries > 0 -> {
+      process.sleep(20)
+      wait_for_the_journal(database, tries - 1)
+    }
+    _ -> Nil
+  }
+}
+
 pub fn a_key_reads_the_steps_of_its_own_turns_only_test() -> Nil {
   use database <- support.with_database
   use _ <- company_people.with_administrator(database)
@@ -214,6 +290,68 @@ pub fn pages_of_changes_lose_no_step_test() -> Nil {
     assert steps.parse_cursor(steps.cursor_text(next)) == Some(next)
     #(next, shown)
   })
+}
+
+/// Only the steps that changed, also when they are more than a page.
+pub fn a_page_of_changes_has_no_other_step_test() -> Nil {
+  let all = fn(changed: List(Int)) {
+    list.repeat(Nil, 8)
+    |> list.index_map(fn(_, index) {
+      let number = index + 1
+      let late = case list.contains(changed, number) {
+        True -> 10
+        False -> 0
+      }
+      steps.Numbered(
+        number,
+        steps.Position(0, number + late),
+        steps.DocumentRead(int.to_string(late)),
+      )
+    })
+  }
+  let pages = fn(all, after) { pages(all, after, 2) }
+  let begun = list.take(all([]), 5)
+  let #(cursor, _) = pages(begun, steps.start)
+  assert cursor == steps.parse_cursor("5.0.5") |> option.unwrap(steps.start)
+  let changed = list.take(all([1, 3, 5]), 5)
+  let #(after, news) = pages(changed, cursor)
+  assert news == [[1, 3], [5]]
+  assert pages(changed, after).1 == [[]]
+  // New steps come behind the changed ones.
+  let #(after, news) = pages(all([2, 3, 5]), cursor)
+  assert news == [[2, 3], [5, 6], [7, 8]]
+  assert pages(all([2, 3, 5]), after).1 == [[]]
+
+  // A step that was passed over changes between two pages of one look.
+  let #(first, half, more) = steps.page(all([1, 3, 5]), cursor, 2)
+  assert more && list.map(first, fn(one) { one.number }) == [1, 3]
+  assert steps.parse_cursor(steps.cursor_text(half)) == Some(half)
+  let moved =
+    list.map(all([1, 3, 5]), fn(one) {
+      case one.number {
+        2 -> steps.Numbered(..one, changed: steps.Position(0, 20))
+        _ -> one
+      }
+    })
+  let #(after, news) = pages(moved, half)
+  assert news == [[5, 6], [2, 7], [8]]
+  assert pages(moved, after).1 == [[]]
+}
+
+fn pages(
+  all: List(steps.Numbered),
+  after: steps.Cursor,
+  limit: Int,
+) -> #(steps.Cursor, List(List(Int))) {
+  let #(page, next, more) = steps.page(all, after, limit)
+  let page = list.map(page, fn(one) { one.number })
+  case more {
+    False -> #(next, [page])
+    True -> {
+      let #(last, pages) = pages(all, next, limit)
+      #(last, [page, ..pages])
+    }
+  }
 }
 
 pub fn a_broken_cursor_is_refused_test() -> Nil {
