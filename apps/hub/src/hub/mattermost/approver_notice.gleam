@@ -76,7 +76,15 @@ fn question(
     team_approvers.current(context.database, asked.request_id, turn, recipients)
     |> log.failed("the approvers of a question"),
   )
-  let untold = list.filter(current, fn(one) { !told(bot, asked, one) })
+  let untold =
+    list.filter(current, fn(one) {
+      let id = mark(asked, one)
+      // The owner's latest chat can change while the card still waits.
+      case one == owner {
+        True -> !list.any(context.chats, told(_, id))
+        False -> !told(bot, id)
+      }
+    })
   use <- bool.guard(untold == [], Ok(Nil))
   // A stopped turn leaves its question open until it expires. A waiting one
   // reads as running here.
@@ -96,8 +104,8 @@ fn mark(asked: Asked, approver: String) -> String {
 }
 
 /// An unreadable mark counts as told: the next pass looks again.
-fn told(bot: Mattermost, asked: Asked, approver: String) -> Bool {
-  mattermost.is_handled(bot.store, mark(asked, approver))
+fn told(bot: Mattermost, id: String) -> Bool {
+  mattermost.is_handled(bot.store, id)
   |> log.failed("a notice")
   |> result.unwrap(True)
 }

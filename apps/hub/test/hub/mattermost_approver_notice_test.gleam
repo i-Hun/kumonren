@@ -16,6 +16,7 @@ import hub/context.{Context}
 import hub/delegation_support as turns
 import hub/mattermost/approver_notice
 import hub/mattermost/poller
+import hub/mattermost_card_receipt_test as receipt
 import hub/mattermost_support.{type Hub, type Person}
 import hub/named_approvers
 import hub/send_support
@@ -370,6 +371,20 @@ pub fn the_owner_is_told_once_about_a_question_of_their_card_test() -> Nil {
   assert string.contains(notice, "Approvals page of the web before ")
   assert !string.contains(notice, private_marker)
   assert told(hub, owner) == []
+}
+
+pub fn switching_to_telegram_does_not_repeat_a_card_approval_notice_test() -> Nil {
+  use hub, owner, grant <- with_turn(Card)
+  use <- with_link(hub, owner)
+  use context, other, switch <- receipt.with_chat_switch(hub, owner)
+  use question <- ask_owner(hub, owner, grant)
+  poller.pass(context)
+  let assert [notice] = mattermost_support.said(hub, owner)
+  assert string.contains(notice, question.tool)
+
+  switch()
+  poller.pass(context)
+  assert mattermost_support.said(hub, other) == []
 }
 
 pub fn chat_after_a_card_in_the_same_session_sends_no_owner_notice_test() -> Nil {
