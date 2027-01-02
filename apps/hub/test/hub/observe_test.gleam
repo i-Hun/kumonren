@@ -8,6 +8,7 @@ import gleam/option.{None, Some}
 import gleam/string
 import hub/context.{type Context, Context}
 import hub/observe
+import hub/schema
 import hub/support
 import metrics
 import models
@@ -34,7 +35,7 @@ pub fn without_a_database_the_hub_is_alive_but_not_ready_test() -> Nil {
   use nowhere <- support.nowhere
   let context = context.build(nowhere, support.configuration(), None)
   assert get(context, "/healthz") == 200
-  assert !observe.ready(context.database)
+  assert !schema.ready(context.database, ended: fn(why) { panic as why })
   // Nobody outside the cluster asks the hub whether its database answers.
   assert get(context, "/readyz") == 404
   let text = text(context)
@@ -50,7 +51,7 @@ pub fn a_waiting_turn_and_the_money_are_read_from_the_database_test() -> Nil {
   support.drain(context)
   let session = support.fresh("s")
   let assert #(202, _) = support.message(context, session, "hello")
-  assert observe.ready(context.database)
+  assert schema.ready(context.database, ended: fn(why) { panic as why })
   let text = text(context)
   assert string.contains(text, "\nkumonren_database_up 1\n")
   assert string.contains(text, "kumonren_turns{state=\"queued\"} 1\n")
