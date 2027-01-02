@@ -10,6 +10,7 @@ import gleam/uri
 import hub/company.{type Problem, Invalid, Missing}
 import hub/gateway
 import hub/local_address
+import mcp_calls
 import mcp_hub
 import mcp_vault
 import secret_store
@@ -37,6 +38,8 @@ pub type Settings {
     /// Who may sign the certificate of a server or of its provider, beside the
     /// authorities of the system.
     authorities: ffi.Authorities,
+    /// Whether a tool that opens addresses refuses one that nobody has shown.
+    refuse_new_addresses: Bool,
   )
 }
 
@@ -60,6 +63,21 @@ pub const decision_port = 4443
 
 /// Where the gateway takes calls.
 pub const gateway_port = 3000
+
+const refuse_name = "KUMONREN_REFUSE_NEW_ADDRESSES"
+
+/// Not set means off. Another word is an error, never off.
+pub fn refuses_new_addresses(get: Get) -> Result(Bool, Problem) {
+  case get(refuse_name) {
+    None | Some("") | Some("false") -> Ok(False)
+    Some("true") -> Ok(True)
+    Some(_) -> Error(Invalid(refuse_name))
+  }
+}
+
+pub fn gateway(settings: Settings, timeout_ms: Int) -> mcp_calls.Gateway {
+  mcp_calls.gateway(url: settings.gateway_url <> "/mcp", timeout_ms:)
+}
 
 pub const secret_name = "KUMONREN_MCP_SECRET"
 
@@ -103,6 +121,7 @@ pub fn read(
   let off =
     list.zip(names, values)
     |> list.all(fn(setting) { setting.0 == secret_name || setting.1 == "" })
+  use refuse_new_addresses <- result.try(refuses_new_addresses(get))
   use <- bool.lazy_guard(off, fn() { alone(get, others) })
   use _ <- result.try(
     list.zip(names, values)
@@ -141,6 +160,7 @@ pub fn read(
               gateway_url:,
               callback:,
               authorities:,
+              refuse_new_addresses:,
             )),
           )
         Ok(_), _, _ -> Error(Invalid(url_name))
