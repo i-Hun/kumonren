@@ -33,11 +33,12 @@ const labels = computed(() => ({
   budget_micro: t('setup.budget'),
   turn_limit_micro: t('setup.turnLimit'),
 }))
-const budgetHelp = computed(() =>
-  setup.budget_limit_micro === null
-    ? undefined
-    : t('setup.budgetLimit', { limit: setup.budget_limit_micro }),
-)
+const help = computed<Record<string, string>>(() => ({
+  turn_limit_micro: t('setup.turnLimitHelp'),
+  ...(setup.budget_limit_micro !== null && {
+    budget_micro: t('setup.budgetLimit', { limit: setup.budget_limit_micro }),
+  }),
+}))
 const choices = computed(() => [
   ...presets.map(({ id, name }) => ({ value: id as string, label: name })),
   { value: 'other', label: t('setup.otherProvider') },
@@ -169,7 +170,7 @@ async function save() {
           v-for="name in numbers"
           :key="name"
           :label="labels[name]"
-          :help="name === 'budget_micro' ? budgetHelp : undefined"
+          :help="help[name]"
         >
           <UInput v-model="values[name]" :name="name" type="number" min="1" class="w-full" />
         </UFormField>

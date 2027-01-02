@@ -37,6 +37,7 @@
     "budget": "Budget",
     "budgetLimit": "At most {limit}: KUMONREN_BUDGET_MICRO in the settings of the installation. A lower one holds too.",
     "turnLimit": "Limit of one answer, optional",
+    "turnLimitHelp": "Empty: none. One that KUMONREN_TURN_LIMIT_MICRO sets in the settings of the installation can only be lowered here.",
     "check": "Check",
     "save": "Check and save",
     "answered": "The model answered. Nothing is saved yet.",

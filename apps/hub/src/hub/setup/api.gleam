@@ -101,7 +101,7 @@ fn show(setup: Setup) -> Response {
           #("key_set", json.bool(text("KUMONREN_MODEL_KEY") != "")),
           #(
             "budget_limit_micro",
-            environment.budget_limit(setup.environment)
+            environment.ceiling(setup.environment, environment.budget_name)
               |> json.nullable(json.int),
           ),
           #(

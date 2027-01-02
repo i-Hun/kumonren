@@ -181,8 +181,7 @@ pub fn money_outside_the_ledger_range_is_unprocessable_in_setup_test() -> Nil {
   assert process.receive(restarts, 0) == Error(Nil)
 }
 
-/// An empty stored value stands over the one of the environment.
-pub fn a_turn_limit_is_kept_taken_away_and_absent_in_setup_test() -> Nil {
+pub fn a_turn_limit_is_absent_set_and_taken_away_in_setup_test() -> Nil {
   let limit = "KUMONREN_TURN_LIMIT_MICRO"
   let saved = process.new_subject()
   let setup = setup(Ok(Nil), saved, process.new_subject())
@@ -199,10 +198,9 @@ pub fn a_turn_limit_is_kept_taken_away_and_absent_in_setup_test() -> Nil {
     |> as_local(setup_support.with_setup(hub(), setup))
     |> simulate.read_body
   }
-  // One that an installation has stays until somebody changes it.
+  // One of the environment is not stored: it holds from there.
   assert string.contains(shown(setup), "\"turn_limit_micro\":1000000")
-  assert put(setup, []) == Ok("1000000")
-  assert put(setup, [#("turn_limit_micro", json.null())]) == Ok("")
+  assert put(setup, []) == Error(Nil)
   let new =
     flow.Setup(
       ..setup,
@@ -213,6 +211,7 @@ pub fn a_turn_limit_is_kept_taken_away_and_absent_in_setup_test() -> Nil {
     )
   assert string.contains(shown(new), "\"turn_limit_micro\":null")
   assert put(new, []) == Ok("")
+  assert put(new, [#("turn_limit_micro", json.null())]) == Ok("")
   assert put(new, [#("turn_limit_micro", json.int(500_000))]) == Ok("500000")
 }
 
@@ -240,7 +239,7 @@ pub fn an_unusable_stored_revision_is_not_applied_at_startup_test() -> Nil {
   let stored =
     dict.from_list([
       #("KUMONREN_MODEL", "m-new"),
-      #("KUMONREN_TURN_LIMIT_MICRO", "9007199254740992"),
+      #("KUMONREN_INPUT_PRICE", "9007199254740992"),
     ])
   let assert Ok(found) =
     environment.use_stored(get, stored, fn() { process.send(acknowledged, Nil) })

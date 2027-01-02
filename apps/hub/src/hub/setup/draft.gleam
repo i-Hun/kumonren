@@ -128,18 +128,16 @@ pub fn model(
     <> of("KUMONREN_OUTPUT_PRICE")
     <> "-"
     <> of("KUMONREN_MAX_OUTPUT_TOKENS")
-  // The budget of the environment is not stored, so a change there arrives.
+  // An amount of the environment is not stored, so a change there arrives.
   use replaced <- result.try(
-    case
-      int.parse(of(environment.budget_name)),
-      environment.budget_limit(inherited)
-    {
-      Ok(given), Some(limit) if given > limit ->
-        Error(Invalid(environment.budget_name))
-      Ok(given), Some(limit) if given == limit ->
-        Ok([environment.budget_name, ..replaced])
-      _, _ -> Ok(replaced)
-    },
+    list.try_fold(environment.ceilings, replaced, fn(replaced, name) {
+      case environment.ceiling(inherited, name), int.parse(of(name)) {
+        None, _ -> Ok(replaced)
+        Some(limit), Ok(given) if given < limit -> Ok(replaced)
+        Some(limit), Ok(given) if given == limit -> Ok([name, ..replaced])
+        Some(_), _ -> Error(Invalid(name))
+      }
+    }),
   )
   let values =
     list.flatten([
