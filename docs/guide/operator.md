@@ -73,13 +73,13 @@ Images, video: `KUMONREN_IMAGE_GENERATION_*`, `KUMONREN_VIDEO_GENERATION_*`, `KU
 
 ## Tools of MCP servers
 
-In Kubernetes set `mcp.enabled` for tools.
+In Kubernetes set `mcp.enabled`.
 
 Company servers: **Tool servers** (`/app/mcp-servers`) or shell:
 
 ```sh
 hub server read https://mcp.example/mcp > server.json   # its tools, as the server names them
-# Remove from server.json what agents must not have.
+# Remove what agents must not have. "hideErrors": true hides failures.
 hub server publish PERSON_ID SCOPE NAME /dev/stdin < server.json
 hub server on PERSON_ID SCOPE NAME
 hub server list
@@ -95,7 +95,7 @@ hub server list
 
 [Personal settings](person.md#approvals) default to **Full**. Other agents ask only under a [team or card limit](agent-limits.md).
 
-Set the company limit with `KUMONREN_AUTONOMY` (`hub.autonomy` in Helm): `reversible` requires approval for irreversible actions, messages sent on someone's behalf, and commands on their computer; `read` also covers reversible changes. Named approvers still apply. Consider tighter ones for agents reading strangers' messages.
+Set the company limit with `KUMONREN_AUTONOMY` (`hub.autonomy` in Helm): `reversible` requires approval for irreversible actions, messages sent on someone's behalf, and commands on their computer; `read` also covers reversible changes. Named approvers still apply. Consider tighter ones for agents reading strangers.
 
 ## Chat, memory and programs
 

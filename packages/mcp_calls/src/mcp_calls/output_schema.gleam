@@ -1,6 +1,7 @@
 //// Which part of an answer the model may see: only the fields that the JSON
 //// schema of the result names, at every depth. Whatever it does not name is left
-//// out, so a new field of a server reaches nobody. Pure.
+//// out, so a new field of a server reaches nobody. It limits successful answers:
+//// why a tool failed is shown, unless `hideErrors` says otherwise. Pure.
 
 import gleam/bit_array
 import gleam/bool
@@ -20,6 +21,8 @@ pub opaque type Schema {
     only: Option(List(String)),
     properties: Dict(String, Schema),
     items: Option(Schema),
+    /// `hideErrors`: the schema limits the words of a failure too.
+    hides_errors: Bool,
   )
 }
 
@@ -45,13 +48,26 @@ const remarks = [
 /// Takes no other keyword: a `pattern` that nobody checks, or a `writeOnly`, would
 /// look like a guard.
 pub fn decoder() -> Decoder(Schema) {
+  use hides_errors <- decode.optional_field("hideErrors", False, decode.bool)
+  use schema <- decode.map(part(["hideErrors"]))
+  Schema(..schema, hides_errors:)
+}
+
+pub fn hides_errors(schema: Schema) -> Bool {
+  schema.hides_errors
+}
+
+/// A schema or a part of one; `also` are keywords that the caller reads.
+fn part(also: List(String)) -> Decoder(Schema) {
   use <- decode.recursive
   use fields <- decode.then(decode.dict(decode.string, decode.dynamic))
   let unknown =
     dict.keys(fields)
     |> list.sort(string.compare)
     |> list.find(fn(keyword) {
-      !list.contains(checked, keyword) && !list.contains(remarks, keyword)
+      !list.contains(checked, keyword)
+      && !list.contains(remarks, keyword)
+      && !list.contains(also, keyword)
     })
   case unknown {
     Ok(keyword) -> refused("a schema without \"" <> keyword <> "\"")
@@ -70,7 +86,7 @@ fn known_keywords() -> Decoder(Schema) {
     None,
     optional(properties()),
   )
-  use items <- decode.optional_field("items", None, optional(decoder()))
+  use items <- decode.optional_field("items", None, optional(part([])))
   use others <- decode.optional_field(
     "additionalProperties",
     False,
@@ -82,7 +98,7 @@ fn known_keywords() -> Decoder(Schema) {
   use <- bool.guard(no_fields, refused("properties for an object"))
   use <- bool.guard(is(Array) && items == None, refused("items for an array"))
   let properties = option.unwrap(properties, dict.new())
-  decode.success(Schema(kinds:, only:, properties:, items:))
+  decode.success(Schema(kinds:, only:, properties:, items:, hides_errors: False))
 }
 
 /// One by one, so that an error names the field.
@@ -91,7 +107,7 @@ fn properties() -> Decoder(Dict(String, Schema)) {
   let names = dict.keys(fields) |> list.sort(string.compare)
   use schemas, name <- list.fold(names, decode.success(dict.new()))
   use schemas <- decode.then(schemas)
-  use schema <- decode.field(name, decoder())
+  use schema <- decode.field(name, part([]))
   decode.success(dict.insert(schemas, name, schema))
 }
 
@@ -106,7 +122,13 @@ fn values() -> Decoder(List(String)) {
 }
 
 fn refused(expected: String) -> Decoder(Schema) {
-  Schema(kinds: [], only: None, properties: dict.new(), items: None)
+  Schema(
+    kinds: [],
+    only: None,
+    properties: dict.new(),
+    items: None,
+    hides_errors: False,
+  )
   |> decode.failure(expected)
 }
 

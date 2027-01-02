@@ -180,10 +180,20 @@ pub fn an_error_says_nothing_about_the_server_test() -> Nil {
   assert answered("{}") == NoAnswer
 }
 
+pub fn why_a_tool_failed_goes_to_the_model_test() -> Nil {
+  let schema =
+    "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"}}}"
+  let failed =
+    "{\"id\":1,\"result\":{\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":\"no project 42, did you mean 24?\"}]}}"
+  assert answered_for(schema, failed)
+    == Answered("the tool failed: no project 42, did you mean 24?")
+}
+
 pub fn only_the_fields_of_the_schema_go_to_the_model_test() -> Nil {
   let answered = fn(result: String) -> mcp_calls.Outcome {
+    // `hideErrors`: also a failure says only what the schema names.
     let schema =
-      "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"}}}"
+      "{\"type\":\"object\",\"hideErrors\":true,\"properties\":{\"id\":{\"type\":\"integer\"}}}"
     answered_for(schema, "{\"id\":1,\"result\":{" <> result <> "}}")
   }
   let more = "{\"id\":7}\n[the answer had more, which you may not see]"
