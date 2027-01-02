@@ -142,7 +142,7 @@ check_clean() {
     --filter label=com.docker.compose.volume=postgres)"
   [ -z "$volume" ] || fail "there is a database already, in the volume $volume"
   [ -z "$(docker ps --all --quiet --filter label=openshell.ai/sandbox-name)" ] ||
-    fail "there are containers of sandboxes: remove them first"
+    fail "sandbox containers already exist. Removing them may permanently delete their files, including files retained by a personal uninstall. Use a clean Docker host or back up the files before removal."
   # Its keys would let an old sandbox in.
   [ ! -e "$gateway_dir" ] || fail "$gateway_dir is left of an earlier installation"
 }
