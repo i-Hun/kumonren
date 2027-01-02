@@ -34,7 +34,7 @@ fn claim_with_check(marker: String, tools: List(String)) -> hub_client.Turn {
     <> marker
     <> "}}"
   let assert hub_client.Claimed(claimed) =
-    hub_client.claim(fn(_) { Ok(#(200, body)) }, "engine-token", "claim")
+    hub_client.claim(fn(_) { Ok(#(200, body)) }, "engine-token", "claim", False)
   claimed
 }
 

@@ -157,11 +157,12 @@ pub fn http(
   }
 }
 
-/// Asks for a turn. The same `key` gives it again while its lease lives.
-pub fn claim(send: Send, engine_token: String, key: String) -> Claim {
+/// Asks for a turn, with `people` for one that a person started. The same `key`
+/// gives it again while its lease lives.
+pub fn claim(send: Send, token: String, key: String, people: Bool) -> Claim {
   let path = "/internal/v1/turns/claim"
-  let call = Call(path, engine_token, key, "{}", claim_timeout_ms)
-  case send(call) {
+  let body = json.to_string(json.object([#("people_only", json.bool(people))]))
+  case send(Call(path, token, key, body, claim_timeout_ms)) {
     Ok(#(204, _)) -> NothingToClaim
     Ok(#(200, body)) ->
       case json.parse(body, turn_decoder()) {

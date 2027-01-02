@@ -466,7 +466,9 @@ pub fn a_definite_refusal_does_not_repeat_a_model_call_test() -> Nil {
 }
 
 pub fn claim_tells_apart_a_turn_nothing_and_no_reply_test() -> Nil {
-  let claim = fn(reply) { hub_client.claim(fn(_) { reply }, "token", "k") }
+  let claim = fn(reply) {
+    hub_client.claim(fn(_) { reply }, "token", "k", False)
+  }
   let body =
     "{\"turn_id\":\"t1\",\"question\":\"Compare\",\"model\":\"m\",\"tools\":[],\"token\":\"turn-token\",\"reports\":[\"a\",\"b\"],\"claim_seconds\":60,\"sandbox\":null,\"model_profile\":\"guided\"}"
   assert claim(Ok(#(200, body))) == hub_client.Claimed(claimed(["a", "b"]))
@@ -485,7 +487,7 @@ pub fn a_claim_says_whose_files_are_in_the_sandbox_test() -> Nil {
       "{\"turn_id\":\"t1\",\"question\":\"q\",\"model\":\"m\",\"tools\":[],\"token\":\"k\",\"reports\":[],\"claim_seconds\":60,\"model_profile\":\"free\",\"sandbox\":{\"url\":\"http://launcher\",\"name\":\"t-t1\",\"key\":\"s\",\"home\":\""
       <> home
       <> "\"}}"
-    case hub_client.claim(fn(_) { Ok(#(200, body)) }, "token", "k") {
+    case hub_client.claim(fn(_) { Ok(#(200, body)) }, "token", "k", False) {
       hub_client.Claimed(hub_client.Turn(sandbox: Some(sandbox), ..)) ->
         Some(sandbox.home)
       hub_client.Claimed(hub_client.Turn(sandbox: None, ..))

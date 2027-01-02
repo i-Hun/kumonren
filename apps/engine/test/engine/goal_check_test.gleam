@@ -136,7 +136,7 @@ fn check_command(
     <> json.to_string(json.string(command))
     <> ",\"timeout_seconds\":300}}"
   let assert hub_client.Claimed(turn) =
-    hub_client.claim(fn(_) { Ok(#(200, body)) }, "token", "claim")
+    hub_client.claim(fn(_) { Ok(#(200, body)) }, "token", "claim", False)
   assert turn.vision == hub_client.SeesImages
   assert turn.check == Some(hub_client.Check(command, 300, False, False))
   assert turn.run_with(

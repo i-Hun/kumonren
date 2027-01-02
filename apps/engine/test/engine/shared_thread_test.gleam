@@ -44,7 +44,7 @@ fn claim(
     ])
     |> json.to_string
   let assert hub_client.Claimed(turn) =
-    hub_client.claim(fn(_) { Ok(#(200, body)) }, "engine", "claim")
+    hub_client.claim(fn(_) { Ok(#(200, body)) }, "engine", "claim", False)
   turn
 }
 

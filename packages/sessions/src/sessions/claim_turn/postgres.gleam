@@ -18,9 +18,10 @@ import storage
 pub fn claim(
   database: pog.Connection,
   turns_per_person turns_per_person: Int,
+  people_only people_only: Bool,
   request request: domain.Claim,
 ) -> Result(domain.Claimed, StoreError) {
-  // One of them has the disk of the person.
+  // One of them has the disk of the person, or is the automated one that asks.
   let beside_limit = turns_per_person - 1
   let #(key, lease_seconds, sandboxes) = domain.claim_parts(request)
   storage.transaction(
@@ -36,7 +37,7 @@ pub fn claim(
       use claimed <- result.try(claimed_turn(transaction, key, sandboxes))
       use found <- result.try(case claimed {
         Some(_) -> Ok(claimed)
-        None -> waiting_turn(transaction, sandboxes, beside_limit)
+        None -> waiting_turn(transaction, sandboxes, beside_limit, people_only)
       })
       let #(waiting, name) = case claimed, found {
         Some(#(_, name)), _ -> #(None, name)
@@ -149,48 +150,74 @@ type Place {
   Taken
 }
 
-/// Two replicas may both see the last free place beside the disk of a person.
-/// The lock of the person lets one of them count at a time, and the one that
-/// comes too late finds nothing to claim.
+/// Two replicas may both see the last free place of a person, beside their disk
+/// or for automated work. The lock of the person lets one of them count at a
+/// time, and the one that comes too late finds nothing to claim.
 fn place(
   transaction: pog.Connection,
   row: sql.TakeWaitingTurnRow,
   beside_limit: Int,
 ) -> Result(Place, StoreError) {
-  let sql.TakeWaitingTurnRow(turn_id:, main_sandbox:, sandbox_name:) = row
+  let sql.TakeWaitingTurnRow(
+    turn_id:,
+    main_sandbox:,
+    sandbox_name:,
+    counts_for:,
+  ) = row
   let beside =
     sandbox_name == domain.turn_sandbox_name(turn_id)
     && main_sandbox != domain.per_turn_sandbox
-  use <- bool.guard(!beside, Ok(Free))
-  use acquired <- result.try(
-    store.one(
-      sql.try_lock_claim_key(transaction, "beside/" <> main_sandbox),
-      fn(row) { row.acquired },
-    ),
-  )
-  use <- bool.guard(!acquired, Ok(Taken))
+  use place <- result.try(case beside {
+    False -> Ok(Free)
+    True -> {
+      use <- locked(transaction, "beside/" <> main_sandbox)
+      use working <- result.map(
+        store.one(sql.turns_beside(transaction, main_sandbox, turn_id), fn(row) {
+          row.working
+        }),
+      )
+      working < beside_limit
+    }
+  })
+  use <- bool.guard(place == Taken || counts_for == "", Ok(place))
+  use <- locked(transaction, "automated/" <> counts_for)
   use working <- result.map(
-    store.one(sql.turns_beside(transaction, main_sandbox, turn_id), fn(row) {
+    store.one(sql.automated_at_work(transaction, counts_for), fn(row) {
       row.working
     }),
   )
-  case working < beside_limit {
+  working <= beside_limit
+}
+
+fn locked(
+  transaction: pog.Connection,
+  key: String,
+  free: fn() -> Result(Bool, StoreError),
+) -> Result(Place, StoreError) {
+  use acquired <- result.try(
+    store.one(sql.try_lock_claim_key(transaction, key), fn(row) { row.acquired }),
+  )
+  use <- bool.guard(!acquired, Ok(Taken))
+  use free <- result.map(free())
+  case free {
     True -> Free
     False -> Taken
   }
 }
 
-/// The oldest turn that may start now and the name of its sandbox.
+/// The first turn that may start now and the name of its sandbox.
 fn waiting_turn(
   transaction: pog.Connection,
   sandboxes: domain.Sandboxes,
   beside_limit: Int,
+  people_only: Bool,
 ) -> Result(Option(#(decisions.TurnContent, String)), StoreError) {
   use found <- result.try(
     store.query(sql.take_waiting_turn(
       transaction,
       sandboxes == domain.WithSandboxes,
       beside_limit,
+      !people_only,
     )),
   )
   case found.rows {
