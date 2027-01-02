@@ -244,7 +244,7 @@ where s.person_id = $1
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type ReadGrantRow {
-  ReadGrantRow(withdrawn: Bool)
+  ReadGrantRow(sealed: Option(BitArray))
 }
 
 /// Runs the `read_grant` query
@@ -258,16 +258,40 @@ pub fn read_grant(
   arg_1: String,
 ) -> Result(pog.Returned(ReadGrantRow), pog.QueryError) {
   let decoder = {
-    use withdrawn <- decode.field(0, decode.bool)
-    decode.success(ReadGrantRow(withdrawn:))
+    use sealed <- decode.field(0, decode.optional(decode.bit_array))
+    decode.success(ReadGrantRow(sealed:))
   }
 
-  "select sealed is null as withdrawn
+  "select sealed
 from people.background_grant
 where person_id = $1;
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Nothing was asked, so the next caller may try at once.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn release_turn(
+  db: pog.Connection,
+  person_id: String,
+  arg_2: BitArray,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- Nothing was asked, so the next caller may try at once.
+update people.background_grant
+set asking_since = null
+where person_id = $1 and sealed = $2;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(person_id))
+  |> pog.parameter(pog.bytea(arg_2))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

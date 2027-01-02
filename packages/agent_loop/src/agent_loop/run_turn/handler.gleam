@@ -22,11 +22,11 @@ type State {
     entries: List(domain.Entry),
     reads: repeats.History,
     catalog: tool_search.Catalog,
+    diagnostics: List(#(String, String)),
   )
 }
 
-/// Start a new turn or continue a saved transcript with the same call.
-/// `entries` is the journal of one turn: `request_limit` counts its answers.
+/// Start a new turn or continue its saved journal.
 pub fn run(
   ports: domain.Ports,
   config: domain.Config,
@@ -35,8 +35,7 @@ pub fn run(
   let initial = tool_search.new(config.tools)
   let catalog = tool_search.record(initial, entries)
   let reads = repeats.restore(entries, config.tools, initial.search)
-  let state =
-    State(messages: calls.messages(entries), entries:, reads:, catalog:)
+  let state = State(calls.messages(entries), entries, reads, catalog, [])
   case start(ports, config, state) {
     #(outcome, final) ->
       domain.RunResult(outcome: outcome, entries: final.entries)
@@ -58,7 +57,6 @@ fn start(
   }
 }
 
-/// Look up a recorded call before corrections. Never rerun an unknown call.
 fn resume(
   ports: domain.Ports,
   config: domain.Config,
@@ -118,8 +116,6 @@ fn results_for(
   })
 }
 
-/// The model replied without calls. Queued input opens the next request;
-/// otherwise the turn is finished.
 fn stop_turn(
   ports: domain.Ports,
   config: domain.Config,
@@ -175,9 +171,11 @@ fn send_request(
       number: number,
       messages:,
       repeated_reads:,
+      tool_diagnostics: state.diagnostics,
       tools: visible.tools,
       max_output_tokens: output_budget.max_output_tokens(visible, messages),
     )
+  let state = State(..state, diagnostics: [])
   case ports.complete(request) {
     Error(ports.Unavailable) -> #(domain.Failed(domain.ModelUnavailable), state)
     Error(ports.Denied("budget_exhausted" as code))
@@ -279,8 +277,6 @@ fn with_control(
   }
 }
 
-/// A poll can outlive the control decision that allowed it. Finish mode
-/// skips the poll while calls remain, so the first check still applies.
 fn run_batches(
   ports: domain.Ports,
   config: domain.Config,
@@ -317,7 +313,6 @@ fn stop_remaining(
   }
 }
 
-/// Mark every call that will start, then start them.
 fn execute_batch(
   ports: domain.Ports,
   config: domain.Config,
@@ -346,7 +341,7 @@ fn execute_batch(
           runnable,
           ports.execute,
         )
-      let outcomes = calls.outcomes(batch, offered, reports)
+      let #(outcomes, diagnostics) = calls.outcomes(batch, offered, reports)
       // One write with the failure, so no restart can run what follows it.
       let #(outcomes, rest) = case calls.stops_queue(batch, offered, reports) {
         False -> #(outcomes, rest)
@@ -355,7 +350,8 @@ fn execute_batch(
           #(list.append(outcomes, skipped), [])
         }
       }
-      case commit(ports, marked, outcomes, []) {
+      let diagnostics = list.append(diagnostics, marked.diagnostics)
+      case commit(ports, State(..marked, diagnostics:), outcomes, []) {
         Error(error) -> #(domain.JournalLost(error), marked)
         Ok(next) ->
           case list.any(outcomes, domain.is_held) {
@@ -388,12 +384,15 @@ fn commit(
           list.append(entries, users)
         }
       }
-      Ok(State(
-        messages: list.append(state.messages, calls.messages(batch)),
-        entries: list.append(state.entries, batch),
-        reads: list.fold(batch, state.reads, repeats.observe),
-        catalog: tool_search.record(state.catalog, batch),
-      ))
+      Ok(
+        State(
+          ..state,
+          messages: list.append(state.messages, calls.messages(batch)),
+          entries: list.append(state.entries, batch),
+          reads: list.fold(batch, state.reads, repeats.observe),
+          catalog: tool_search.record(state.catalog, batch),
+        ),
+      )
     }
   }
 }

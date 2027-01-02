@@ -78,13 +78,14 @@ In Kubernetes set `mcp.enabled` for tools.
 Company servers: **Tool servers** (`/app/mcp-servers`) or shell:
 
 ```sh
-hub server read https://mcp.example/mcp > server.json   # its tools, as the server names them
-# Remove from server.json what agents must not have.
+hub server read https://mcp.example/mcp > server.json
+# Remove unwanted tools.
 hub server publish PERSON_ID SCOPE NAME /dev/stdin < server.json
 hub server on PERSON_ID SCOPE NAME
 hub server list
 ```
 
+- Per-tool `"show_error_text": true`: fresh-only model diagnostics (20,000 bytes; default false); replay unchanged.
 - `PERSON_ID`: `local` without company sign-in, else an id from `hub people`. `SCOPE`: `company`, `team/NAME` or `personal/PERSON_ID`.
 - One key for everybody: `hub server key PERSON_ID SCOPE NAME HEADER /dev/stdin`, or Vault. Reading a server with a key: `hub server read URL HEADER FILE`.
 - Personal credentials: [Your accounts](person.md#your-accounts). The hub discovers sign-in from the server URL, if it can. Airflow: `mcp.airflow` in [values.yaml](../../deploy/helm/kumonren/values.yaml).

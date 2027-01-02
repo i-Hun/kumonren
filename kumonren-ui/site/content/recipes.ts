@@ -34,9 +34,9 @@ const recipes: (Omit<Recipe, 'commands'> & { file: string; heading: string; bloc
     title: 'Let agents search the web',
     text: 'Needs the personal agent of the second recipe. Adds a search engine that runs on your computer and a tool server for it. The search needs no key.',
     file: 'docs/guide/web-search.md',
-    heading: 'SearXNG, the default',
+    heading: 'SearXNG, your own',
     block: 0,
-    page: '/docs/guide/web-search/#searxng-the-default',
+    page: '/docs/guide/web-search/#searxng-your-own',
     model: true,
   },
 ]

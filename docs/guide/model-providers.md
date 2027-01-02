@@ -1,6 +1,6 @@
 # Model providers in the web
 
-An administrator opens **Model providers**, adds the provider, names its models with their prices, presses **Test** and saves. People can choose the model at once, as `<provider>/<model>`. The models of the [configuration](operator.md) stay as they are. With more than one model, a new conversation or a direct message to a bot must name one, unless an administrator sets the "chat" purpose.
+An administrator opens **Model providers**, adds the provider, names its models with their prices, presses **Test** and saves. A model may cost 0 only at a private address, such as your own computer; spending limits then count nothing for it. People can choose the model at once, as `<provider>/<model>`. The models of the [configuration](operator.md) stay as they are. With more than one model, a new conversation or a direct message to a bot must name one, unless an administrator sets the "chat" purpose.
 
 ## What the installation needs
 

@@ -249,8 +249,8 @@ fn tool_decoder() -> Decoder(Tool) {
   })
 }
 
-/// The JSON schema of a tool, written again as it was read.
-fn tree_decoder() -> Decoder(Json) {
+/// A JSON value, written again as it was read.
+pub fn tree_decoder() -> Decoder(Json) {
   use <- decode.recursive
   let value =
     decode.one_of(decode.string |> decode.map(json.string), [

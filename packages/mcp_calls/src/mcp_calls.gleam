@@ -65,15 +65,13 @@ fn gateway_to_port(gateway: Gateway) -> ports.Gateway {
   }
 }
 
-/// What became of a call. After `Failed` and `NoAnswer` nobody knows whether
-/// the server did the work.
+/// What became of a call. `Failed` and `NoAnswer` leave the work uncertain.
 pub type Outcome {
-  /// What the model may see of the answer, as text.
   Answered(text: String)
-  /// The hub told the gateway not to send this one, or the server pretends that.
-  /// The record of the call says which.
+  /// Only `stored` may be kept or used as evidence; `display` is for the fresh model reply.
+  AnsweredWithDiagnostic(stored: String, display: String)
+  /// Only the call record says whether the hub or the server refused it.
   Refused(code: String)
-  /// The gateway reports an error. The server may have done the work.
   Failed
   NoAnswer
   /// Refused with this HTTP status: the work was not done.
@@ -119,9 +117,8 @@ pub const for_model = ports.ForModel
 pub const for_program = ports.ForProgram
 
 /// Sends one call through the gateway, once. `token` is that of the turn.
-/// `arguments` come from `read_call`, `protocol` and `output` from the catalog.
-/// `key` is a header for the gateway, if it wants the key of the server already.
-/// An answer `for_program` may be longer than the model's, and is JSON.
+/// `arguments` come from `read_call`. The catalog sets `protocol`, `output` and `show_error_text`.
+/// `key` is a server key header for the gateway. Answers `for_program` are JSON and ignore `show_error_text`.
 pub fn call_tool(
   gateway: Gateway,
   token token: String,
@@ -133,6 +130,7 @@ pub fn call_tool(
   arguments arguments: String,
   output output: OutputSchema,
   reader reader: Reader,
+  show_error_text show_error_text: Bool,
 ) -> Outcome {
   call_tool.Command(
     token:,
@@ -144,6 +142,7 @@ pub fn call_tool(
     arguments:,
     output:,
     reader:,
+    show_error_text:,
   )
   |> call_tool.handle(gateway_to_port(gateway), _)
   |> outcome
@@ -152,6 +151,8 @@ pub fn call_tool(
 fn outcome(sent: Result(reply.Reply, call_tool.CallError)) -> Outcome {
   case sent {
     Ok(reply.Answered(text:)) -> Answered(text:)
+    Ok(reply.AnsweredWithDiagnostic(stored:, display:)) ->
+      AnsweredWithDiagnostic(stored:, display:)
     Ok(reply.Refused(code:)) -> Refused(code:)
     Ok(reply.Failed) -> Failed
     Error(call_tool.NotAnswered(ports.TurnedAway(status))) -> Rejected(status)
@@ -189,7 +190,7 @@ pub fn wants_a_key(problem: ServerNotRead) -> Bool {
 
 /// Asks a server for its tools and writes the text that offers them, for a person to
 /// publish. A tool asks each time unless the server says that it only reads, and
-/// alone when it says that it destroys. `key` is the header with its key. With
+/// alone when it says that it destroys or, giving no hint, names it so. `key` is the header with its key. With
 /// `sign_in`, the client of its provider, each person gives their own key.
 pub fn read_server(
   url url: String,
