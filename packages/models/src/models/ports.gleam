@@ -154,6 +154,8 @@ pub type MeterError {
   TurnLimitReached
   TurnRequestsExhausted
   RequestIdReused
+  /// An earlier owner of the turn reserved another input under this id.
+  Superseded
   /// The request was sent but has not been settled.
   AlreadyRequested
   /// The request was paid for, even if its answer could not be saved.
@@ -166,10 +168,17 @@ pub type MeterError {
   MeterRefused(detail: String)
 }
 
+/// Only a turn that can change owners may have competing paid answers.
+pub type Replay {
+  InOrder
+  LastSaved(reserved: fn(List(String)) -> Result(List(String), AnswerError))
+}
+
 /// The steps of the money of one request: reserve, mark as sent, settle or
 /// refund. Each may be repeated.
 pub type Meter {
   Meter(
+    replay: Replay,
     reserve: fn(Reserve) -> Result(Nil, MeterError),
     /// Check the remaining time under the admission lock. If time ran out,
     /// roll back the send and return the unsent reservation.

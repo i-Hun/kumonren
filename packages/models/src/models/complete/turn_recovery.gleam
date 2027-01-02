@@ -4,6 +4,7 @@ import gleam/bool
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import models/complete/billing
 import models/domain
 import models/ports
 import models/turn_projection
@@ -26,16 +27,15 @@ pub fn new(
   turn: turn_projection.TurnInput,
   database: pog.Connection,
 ) -> Option(Recovery) {
-  case turn_projection.is_exact(turn) {
-    True -> None
-    False -> Some(Recovery(turn:, database:))
-  }
+  Some(Recovery(turn:, database:))
 }
 
 /// Whether the repeated input is the projected one of its first send.
 pub fn projected(recovery: Option(Recovery)) -> Bool {
   case recovery {
-    Some(recovery) -> !turn_projection.baseline_only(recovery.turn)
+    Some(recovery) ->
+      !turn_projection.is_exact(recovery.turn)
+      && !turn_projection.baseline_only(recovery.turn)
     None -> False
   }
 }
@@ -63,7 +63,7 @@ pub fn baseline_digest(
   }
 }
 
-pub fn matches(
+fn matches(
   recovery: Option(Recovery),
   route: domain.Route,
   stored: String,
@@ -74,19 +74,91 @@ pub fn matches(
   }
 }
 
-pub fn maximum(
+/// A paid answer from another claim can stand in for a reworded request,
+/// but not for a different route or a different input of the same owner.
+fn check_answer(
+  meter: ports.Meter,
+  request: ports.Reserve,
+  saved: ports.SavedAnswer,
+) -> Result(Nil, ports.MeterError) {
+  let same_model = saved.route == "" || saved.route == request.route
+  let same_input = saved.input_digest == request.request_digest
+  use <- bool.guard(same_model && same_input, Ok(Nil))
+  let reserved = meter.reserve(request)
+  use <- bool.guard(reserved == Error(ports.Superseded), case same_model {
+    True -> Ok(Nil)
+    False -> Error(ports.MeterRefused("answered by " <> saved.route))
+  })
+  use _ <- result.try(reserved)
+  Error(ports.RequestIdReused)
+}
+
+/// A replay is not a new purchase. Only retry an outstanding settlement
+/// when the reservation still identifies the same pricing terms.
+pub fn price(
   recovery: Option(Recovery),
-  id: String,
+  meter: ports.Meter,
+  request: ports.Reserve,
+  route: domain.Route,
+  saved: ports.SavedAnswer,
+) -> Result(billing.Price, ports.MeterError) {
+  let digest = saved.input_digest
+  let recovered =
+    matches(recovery, route, digest)
+    && { saved.route == "" || saved.route == request.route }
+  use _ <- result.try(case recovered {
+    True -> Ok(Nil)
+    False -> check_answer(meter, request, saved)
+  })
+  let ordinary = meter.replay == ports.InOrder
+  case recovery {
+    Some(recovery) if recovered || !ordinary ->
+      stored_price(recovery.database, request, digest, recovered, ordinary)
+    None | Some(_) -> Ok(billing.Current(request.maximum_micro))
+  }
+}
+
+fn stored_price(
+  database: pog.Connection,
+  request: ports.Reserve,
   digest: String,
-) -> Result(Int, ports.MeterError) {
-  use recovery <- result.try(option.to_result(recovery, ports.RequestIdReused))
-  use stored <- result.try(
-    usage.reservation(recovery.database, id)
+  recovered: Bool,
+  ordinary: Bool,
+) -> Result(billing.Price, ports.MeterError) {
+  let id = request.request_id
+  use found <- result.try(
+    usage.reservation(database, id)
     |> result.replace_error(ports.MeterUnavailable),
   )
-  case stored {
-    Some(stored) if stored.request_digest == digest -> Ok(stored.maximum_micro)
-    Some(_) | None -> Error(ports.RequestIdReused)
+  use stored <- result.try(option.to_result(found, ports.RequestIdReused))
+  use <- bool.guard(
+    stored.request_digest != digest
+      || stored.turn_id != request.turn_id
+      || stored.route != request.route,
+    Error(ports.RequestIdReused),
+  )
+  let maximum = stored.maximum_micro
+  use <- bool.guard(ordinary, Ok(billing.Current(maximum)))
+  use attempts <- result.try(
+    usage.attempts(database, stored.turn_id, id)
+    |> result.replace_error(ports.MeterUnavailable),
+  )
+  use attempt <- result.try(
+    list.find(attempts, fn(row) { row.request_id == id })
+    |> result.replace_error(ports.MeterUnavailable),
+  )
+  let unchanged =
+    stored.price_version == request.price_version
+    && {
+      recovered
+      || {
+        digest == request.request_digest && maximum == request.maximum_micro
+      }
+    }
+  case attempt.cost_micro {
+    Some(cost) -> Ok(billing.Recorded(cost))
+    None if unchanged -> Ok(billing.Current(maximum))
+    None -> Ok(billing.Unknown(maximum))
   }
 }
 
