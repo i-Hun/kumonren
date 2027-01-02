@@ -10,7 +10,7 @@ export default defineConfig({
   timeout: 120_000,
   expect: { timeout: 30_000 },
   use: {
-    baseURL: 'http://127.0.0.1:4000',
+    baseURL: 'http://localhost:4000',
     locale: 'en-US',
     colorScheme: 'light',
     viewport: { width: 1440, height: 900 },
