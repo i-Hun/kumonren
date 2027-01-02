@@ -302,3 +302,20 @@ pub fn reader(
     }
   }
 }
+
+/// The session of a turn that this caller may read, `None` if there is none for
+/// them. Of a lead the log tells which person it was.
+pub fn may_read_turn(
+  context: Context,
+  caller: Caller,
+  turn_id: String,
+) -> Result(Option(String), access.Undecided) {
+  use session_id <- access.may_open_stream(context, turn_id)
+  use reader <- result.try(reader(context, caller, session_id))
+  case reader {
+    None -> Ok(None)
+    Some(reader) ->
+      recorded(context, api_caller.person(caller), reader)
+      |> result.replace(Some(reader))
+  }
+}

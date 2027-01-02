@@ -2,7 +2,7 @@
 // person did not cause, and it does not keep their session.
 
 import type { useHub } from '~/composables/useHub'
-import type { Address, ChatFile, Conversation, ConversationPage } from '~/types/chat'
+import type { Address, ChatFile, Conversation, ConversationPage, StepsPage } from '~/types/chat'
 import { outcome, type Outcome } from '~/utils/outcome'
 
 type Hub = ReturnType<typeof useHub>
@@ -39,6 +39,21 @@ export function readConversation(
           headers,
         }),
       )
+}
+
+/** The steps of a turn that are new or changed after the cursor of the last page. */
+export function readSteps(
+  hub: Hub,
+  turnId: string,
+  after: string | undefined,
+  unattended: boolean,
+): Promise<Outcome<StepsPage>> {
+  return outcome(
+    hub.GET('/api/v1/turns/{turn_id}/steps', {
+      params: { path: { turn_id: turnId }, query: { limit: 200, after } },
+      headers: byItself(unattended),
+    }),
+  )
 }
 
 export function listFiles(

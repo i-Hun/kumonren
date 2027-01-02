@@ -17351,6 +17351,84 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/turns/{turn_id}/steps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the agent did in a turn, by the page. Without after it starts at the first step. To follow a turn, ask again with the next of the last answer: you get the steps that are new and those that changed since, such as a call that has its result now. Put each in the place of the one with the same number. */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description next of the last answer about this turn. */
+                    after?: string;
+                    /** @description At most 200 steps, 100 without it. */
+                    limit?: number;
+                };
+                header?: {
+                    /** @description The request was not caused by the person, as of a page that reads again by itself. It is answered as usual but does not count against the idle limit of the session. */
+                    "x-unattended"?: components["parameters"]["Unattended"];
+                };
+                path: {
+                    turn_id: components["parameters"]["TurnId"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The steps after the cursor. more says that others are there already: ask for them at once. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            steps: components["schemas"]["Steps"];
+                            /** @description A cursor for after. Send it back as it is. */
+                            next: string;
+                            more: boolean;
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description unknown_turn */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_turn";
+                        };
+                    };
+                };
+                /** @description invalid_after, invalid_limit */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_after" | "invalid_limit";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/wiki/settings": {
         parameters: {
             query?: never;
@@ -20885,7 +20963,9 @@ export interface components {
             turn_id: string;
             cost: components["schemas"]["Cost"];
             models: components["schemas"]["Models"];
-            steps: components["schemas"]["Steps"];
+            spare_models: components["schemas"]["SpareModels"];
+            step_count: components["schemas"]["StepCount"];
+            suggestions: components["schemas"]["SkillSuggestions"];
             /** @description The version of the written agent that the turn took, as scope/name:number. */
             agent: string | null;
             /** @enum {string} */
@@ -20895,7 +20975,9 @@ export interface components {
             turn_id: string;
             cost: components["schemas"]["Cost"];
             models: components["schemas"]["Models"];
-            steps: components["schemas"]["Steps"];
+            spare_models: components["schemas"]["SpareModels"];
+            step_count: components["schemas"]["StepCount"];
+            suggestions: components["schemas"]["SkillSuggestions"];
             /** @description The version of the written agent that the turn took, as scope/name:number. */
             agent: string | null;
             /** @enum {string} */
@@ -20904,7 +20986,9 @@ export interface components {
             turn_id: string;
             cost: components["schemas"]["Cost"];
             models: components["schemas"]["Models"];
-            steps: components["schemas"]["Steps"];
+            spare_models: components["schemas"]["SpareModels"];
+            step_count: components["schemas"]["StepCount"];
+            suggestions: components["schemas"]["SkillSuggestions"];
             /** @description The version of the written agent that the turn took, as scope/name:number. */
             agent: string | null;
             /** @enum {string} */
@@ -20922,7 +21006,9 @@ export interface components {
             turn_id: string;
             cost: components["schemas"]["Cost"];
             models: components["schemas"]["Models"];
-            steps: components["schemas"]["Steps"];
+            spare_models: components["schemas"]["SpareModels"];
+            step_count: components["schemas"]["StepCount"];
+            suggestions: components["schemas"]["SkillSuggestions"];
             /** @description The version of the written agent that the turn took, as scope/name:number. */
             agent: string | null;
             /** @enum {string} */
@@ -20934,7 +21020,9 @@ export interface components {
             turn_id: string;
             cost: components["schemas"]["Cost"];
             models: components["schemas"]["Models"];
-            steps: components["schemas"]["Steps"];
+            spare_models: components["schemas"]["SpareModels"];
+            step_count: components["schemas"]["StepCount"];
+            suggestions: components["schemas"]["SkillSuggestions"];
             /** @description The version of the written agent that the turn took, as scope/name:number. */
             agent: string | null;
             /** @enum {string} */
@@ -20945,9 +21033,23 @@ export interface components {
         ModelChoice: string;
         /** @description The models that answered in the turn, each once. */
         Models: string[];
-        /** @description What the agent did, in order. A long text is cut and says so. */
+        /** @description Those of models that were asked in place of the model of the turn: the spare, or another model of a chain. */
+        SpareModels: string[];
+        /** @description How many steps the turn has so far. GET /api/v1/turns/{turn_id}/steps gives them. */
+        StepCount: number;
+        /** @description Skills that the agent offers, in order. Nothing of them is saved; a person keeps one with the requests about skills. */
+        SkillSuggestions: {
+            name: string;
+            description: string;
+            /** @description SKILL.md, not cut. */
+            skill_md: string;
+        }[];
+        /** @description What the agent did, in the order of the numbers. A long text is cut and says so. */
         Steps: components["schemas"]["Step"][];
+        /** @description The place of the step in its turn. It never changes. */
+        StepNumber: number;
         Step: {
+            number: components["schemas"]["StepNumber"];
             /** @enum {string} */
             kind: "model_call";
             model: string;
@@ -20956,6 +21058,7 @@ export interface components {
             /** @description Whether it was asked in place of the model of the turn: the spare, or another model of a chain. */
             spare: boolean;
         } | {
+            number: components["schemas"]["StepNumber"];
             /** @enum {string} */
             kind: "tool_call";
             name: string;
@@ -20963,18 +21066,13 @@ export interface components {
             /** @enum {string} */
             outcome: "returned" | "started" | "not_yet" | "held" | "unknown" | "none";
             result: string | null;
-            /** @description A skill that the agent offers. Nothing of it is saved; a person keeps it with the requests about skills. */
-            suggestion?: {
-                name: string;
-                description: string;
-                /** @description SKILL.md, not cut. */
-                skill_md: string;
-            };
         } | {
+            number: components["schemas"]["StepNumber"];
             /** @enum {string} */
             kind: "document_read";
             name: string;
         } | {
+            number: components["schemas"]["StepNumber"];
             /** @enum {string} */
             kind: "approval";
             /** @enum {string} */

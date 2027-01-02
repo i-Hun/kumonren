@@ -4,7 +4,8 @@ import { sizeText, splitMessage } from '../../app/utils/attached'
 import { costText, dollars } from '../../app/utils/money'
 import { createOutbox } from '../../app/utils/outbox'
 import { stepsTitle } from '../../app/utils/turnState'
-import { turn } from '../hubStandIn'
+import type { Turn } from '../../app/types/chat'
+import { numbered, turn } from '../hubStandIn'
 
 describe('money', () => {
   it('is exact', () => {
@@ -100,13 +101,19 @@ describe('an answer', () => {
 })
 
 describe('the title of the steps', () => {
-  const steps = [
-    { kind: 'model_call' as const, model: 'm', outcome: 'answered' as const, spare: false },
-    { kind: 'model_call' as const, model: 'm', outcome: 'not_yet' as const, spare: false },
-  ]
+  const steps = numbered(
+    { kind: 'model_call', model: 'm', outcome: 'answered', spare: false },
+    { kind: 'model_call', model: 'm', outcome: 'not_yet', spare: false },
+  )
   it('counts what is over while the agent works', () => {
-    expect(stepsTitle(turn({ steps }), '$0.01')).toBe('Working, 1 step done')
-    expect(stepsTitle(turn({ steps, state: 'waiting' }), '$0.01')).toBe('2 steps so far, $0.01')
-    expect(stepsTitle(turn({ steps, state: 'stopped' }), '$0.01')).toBe('2 steps, $0.01')
+    const title = (fields: Partial<Turn>, read = steps) => stepsTitle(turn(fields), read, '$0.01')
+    expect(title({})).toBe('Working, 1 step done')
+    expect(title({ state: 'waiting' })).toBe('2 steps so far, $0.01')
+    expect(title({ state: 'stopped' })).toBe('2 steps, $0.01')
+  })
+  it('knows how many there are before they are read', () => {
+    const title = (fields: Partial<Turn>) => stepsTitle(turn(fields), [], '$0.01')
+    expect(title({ step_count: 1000 })).toBe('Working, 1,000 steps done')
+    expect(title({ step_count: 1000, state: 'stopped' })).toBe('1,000 steps, $0.01')
   })
 })

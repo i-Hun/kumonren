@@ -21,16 +21,7 @@ afterEach(() => {
 
 const skill = '---\nname: invoices\ndescription: "Reads."\n---\nRead the table.\n'
 const offered = done('Ready.', {
-  steps: [
-    {
-      kind: 'tool_call',
-      name: 'skills',
-      arguments: '{}',
-      outcome: 'returned',
-      result: 'Shown.',
-      suggestion: { name: 'invoices', description: 'Reads.', skill_md: skill },
-    },
-  ],
+  suggestions: [{ name: 'invoices', description: 'Reads.', skill_md: skill }],
 })
 
 const history = json({

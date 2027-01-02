@@ -2,19 +2,17 @@ import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { expect, it } from 'vitest'
 import ErrorNote from '~/components/ErrorNote.vue'
 import TurnSteps from '~/components/TurnSteps.vue'
-import { turn } from '../hubStandIn'
+import { numbered, turn } from '../hubStandIn'
 
 it('names a step in ink after its muted kind, with the same text', async () => {
-  const steps = [
-    {
-      kind: 'tool_call' as const,
-      name: 'send',
-      arguments: '{}',
-      result: null,
-      outcome: 'held' as const,
-    },
-  ]
-  const shown = await mountSuspended(TurnSteps, { props: { turn: turn({ steps }) } })
+  const steps = numbered({
+    kind: 'tool_call',
+    name: 'send',
+    arguments: '{}',
+    result: null,
+    outcome: 'held',
+  })
+  const shown = await mountSuspended(TurnSteps, { props: { turn: turn(), steps } })
   expect(shown.get('li').text()).toContain('Tool call: send')
   const name = shown.findAll('li span').find((span) => span.text() === 'send')!
   expect(name.classes()).toEqual(expect.arrayContaining(['font-medium', 'text-highlighted']))

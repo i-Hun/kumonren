@@ -67,21 +67,13 @@ export function disclosure(note: components['schemas']['TurnNote']): string {
   }
 }
 
-/** The models that stood in for the one of the turn so far, each once. */
-function standIns(turn: Turn): string[] {
-  const names = turn.steps.flatMap((step) =>
-    step.kind === 'model_call' && step.spare && step.outcome === 'answered' ? [step.model] : [],
-  )
-  return [...new Set(names)]
-}
-
 /**
  * What the hub says above the answer of a finished turn, and the models that
- * stood in, also before its end. The steps of an older answer name them too.
+ * stood in, also before its end.
  */
 export function notesOf(turn: Turn): string | undefined {
   const notes = (turn.state === 'done' && turn.presentation?.notes) || []
   const told = notes.some((note) => note.kind === 'spare' || note.kind === 'spare_step')
-  const steps = told ? [] : standIns(turn).map((model) => t('disclosures.spareStep', { model }))
+  const steps = told ? [] : turn.spare_models.map((model) => t('disclosures.spareStep', { model }))
   return [...steps, ...notes.map(disclosure)].join('\n') || undefined
 }

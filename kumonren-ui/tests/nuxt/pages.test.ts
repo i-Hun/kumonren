@@ -13,8 +13,16 @@ import NewConversation from '~/pages/index.vue'
 import NotFound from '~/pages/[...path].vue'
 import { useChatStore } from '~/stores/chat'
 import { useSessionStore } from '~/stores/session'
-import type { Step } from '~/types/chat'
-import { conversation, done, hubStandIn, json, noAnswer, refused, turn } from '../hubStandIn'
+import {
+  conversation,
+  done,
+  hubStandIn,
+  json,
+  noAnswer,
+  numbered,
+  refused,
+  turn,
+} from '../hubStandIn'
 
 const agents = {
   'GET /api/v1/agents': [
@@ -98,18 +106,18 @@ describe('what a model wrote', () => {
 })
 
 describe('a turn', () => {
-  const steps: Step[] = [
+  const steps = numbered(
     { kind: 'model_call', model: 'm-1', outcome: 'answered', spare: false },
     { kind: 'tool_call', name: '<b>', arguments: '{"a":1}', outcome: 'returned', result: markup },
     { kind: 'tool_call', name: 'send', arguments: '{}', outcome: 'unknown', result: null },
     { kind: 'document_read', name: 'a.json' },
     { kind: 'approval', event: 'approved', tool: 'send', person: 'local' },
     { kind: 'approval', event: 'denied', tool: 'send', person: 'bob' },
-  ]
+  )
 
   it('lists its steps in order, with who decided', async () => {
     useSessionStore().person = { id: 'local', name: 'Ada' }
-    const props = { turn: done('Ready', { steps, models: ['m-1', 'm-2'] }), liveText: '' }
+    const props = { turn: done('Ready', { models: ['m-1', 'm-2'] }), steps, liveText: '' }
     const shown = await mountSuspended(TurnView, { props })
     expect(shown.findAll('ol > li').map((step) => step.text().replace(/\s+/g, ' '))).toEqual([
       'Model call: m-1',
@@ -197,11 +205,11 @@ describe('the status line', () => {
     const poor = turn({ state: 'waiting', limit_looks_again_at: '2026-12-24T13:30:00Z' })
     expect(await text({ turn: poor })).toContain('Waiting for money')
     expect(await text({ turn: turn(), connected: false })).toContain('Connection lost')
-    const steps: Step[] = [
+    const steps = numbered(
       { kind: 'document_read', name: 'a' },
       { kind: 'model_call', model: 'm-2', outcome: 'not_yet', spare: false },
-    ]
-    expect(await text({ turn: turn({ steps }) })).toContain('m-2, 1 done')
+    )
+    expect(await text({ turn: turn({ step_count: 2 }), steps })).toContain('m-2, 1 done')
   })
 })
 

@@ -1,6 +1,7 @@
 //// The turns of a chat on the screen: the reply as it comes, the tools that
 //// it calls, and the yes or the answer that it waits for.
 
+import cli/api
 import cli/chat_ask.{type At, At}
 import cli/chat_screen.{type Screen, Closed, Typed}
 import cli/command.{type Place}
@@ -9,10 +10,11 @@ import cli/events
 import cli/follow.{type Watch}
 import cli/hub.{type Hub}
 import cli/view
+import gleam/bool
 import gleam/erlang/process.{type Subject}
-import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/result
 
 /// Whether the person goes on with the chat.
 pub type After {
@@ -23,9 +25,14 @@ pub type After {
 type Watched {
   Watched(
     at: At,
-    /// The turn and how many of its steps are on the screen.
-    steps: Subject(#(String, Int)),
+    /// The turn whose steps are on the screen.
+    steps: Subject(Seen),
   )
+}
+
+/// How many steps of a turn were read, and the cursor after them.
+type Seen {
+  Seen(turn: String, count: Int, after: String)
 }
 
 /// How a watched turn ended.
@@ -149,19 +156,41 @@ fn waiting_input(watched: Watched, turn: Option(String)) -> Bool {
   }
 }
 
+/// The tools that the turn called since the last look. A failed reading shows
+/// them at the next one.
 fn show_steps(watched: Watched, turn: Turn) -> Nil {
-  let shown = case chat_screen.cell(watched.steps, #(turn.id, 0)) {
-    #(id, count) if id == turn.id -> count
-    _ -> 0
+  let seen = case chat_screen.cell(watched.steps, Seen(turn.id, 0, "")) {
+    seen if seen.turn == turn.id -> seen
+    _ -> Seen(turn.id, 0, "")
   }
-  chat_screen.cell_set(watched.steps, #(
-    turn.id,
-    int.max(shown, list.length(turn.steps)),
-  ))
-  list.drop(turn.steps, shown)
-  |> list.each(fn(tool) {
-    chat_screen.say(watched.at.screen, "· " <> view.clean(tool))
-  })
+  chat_screen.cell_set(watched.steps, seen)
+  use <- bool.guard(turn.steps <= seen.count, Nil)
+  let read = {
+    let hub = watched.at.hub
+    use body <- result.try(
+      hub.call(hub, api.Steps(turn.id, seen.after), "", []),
+    )
+    hub.read(body, conversation.steps_decoder(), "steps")
+  }
+  case read {
+    Error(_) -> Nil
+    Ok(conversation.Steps(calls:, next:, more:)) -> {
+      let fresh = list.filter(calls, fn(call) { call.0 > seen.count })
+      list.each(fresh, fn(call) {
+        case call.1 {
+          Some(tool) ->
+            chat_screen.say(watched.at.screen, "· " <> view.clean(tool))
+          None -> Nil
+        }
+      })
+      let count = list.fold(fresh, seen.count, fn(_, call) { call.0 })
+      chat_screen.cell_set(watched.steps, Seen(turn.id, count, next))
+      case more {
+        True -> show_steps(watched, turn)
+        False -> Nil
+      }
+    }
+  }
 }
 
 /// `decided` are the cards and questions that the person is done with.

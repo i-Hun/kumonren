@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Turn } from '~/types/chat'
+import type { Step, Turn } from '~/types/chat'
 import { notesOf } from '~/utils/disclosures'
 import { t } from '~/utils/i18n'
 import { failedTurnText } from '~/utils/outcome'
@@ -7,10 +7,13 @@ import { clock, stallStep, until } from '~/utils/turnState'
 
 const {
   turn,
+  steps = [],
   model = null,
   team = null,
 } = defineProps<{
   turn: Turn
+  /** As far as they are read. */
+  steps?: Step[]
   model?: string | null
   /** The reply while it is being written. */
   liveText: string
@@ -33,18 +36,12 @@ const stallAdvice = computed(() => {
 
 /** The skills that the agent offers in this turn, the last one of each name. */
 const suggestions = computed(() => [
-  ...new Map(
-    turn.steps.flatMap((step) =>
-      step.kind === 'tool_call' && step.suggestion
-        ? [[step.suggestion.name, step.suggestion] as const]
-        : [],
-    ),
-  ).values(),
+  ...new Map(turn.suggestions.map((suggestion) => [suggestion.name, suggestion])).values(),
 ])
 </script>
 
 <template>
-  <TurnSteps :turn="turn" :model="model" />
+  <TurnSteps :turn="turn" :steps="steps" :model="model" />
   <p v-if="notes" class="wrap-anywhere whitespace-pre-wrap">{{ notes }}</p>
   <MarkdownText v-if="liveText" :text="liveText" />
   <ErrorNote

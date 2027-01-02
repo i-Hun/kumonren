@@ -1,4 +1,4 @@
-import type { ListedConversation, Turn, TurnEvent } from '../app/types/chat'
+import type { ListedConversation, Step, Turn, TurnEvent } from '../app/types/chat'
 
 /** What was asked of the hub, as the tests compare it. */
 export interface Asked {
@@ -34,6 +34,8 @@ export function hubStandIn(routes: Record<string, ((asked: Asked) => Reply)[]>) 
     const answers = routes[`${method} ${path}`]
     // Every reading of a conversation asks for its files too.
     if (!answers && method === 'GET' && path.endsWith('/files')) return json({ files: [] })()
+    // A turn that goes on or has failed asks for its steps.
+    if (!answers && method === 'GET' && /\/turns\/[^/]+\/steps$/.test(path)) return stepsPage([])()
     // The form of a new card asks who can check the result.
     if (!answers && method === 'GET' && path.endsWith('/board/checks')) return json(checks)()
     // A board asks for the names of its team.
@@ -165,8 +167,19 @@ export const page = (
 const cost = { settled_micro: 0, held_micro: 0 }
 
 export function turn(fields: Partial<Turn> = {}): Turn {
-  return { turn_id: 't1', cost, models: [], steps: [], state: 'running', ...fields } as Turn
+  const work = { agent: null, models: [], spare_models: [], step_count: 0, suggestions: [] }
+  return { turn_id: 't1', cost, ...work, state: 'running', ...fields } as Turn
 }
+
+type Unnumbered<Kind> = Kind extends Step ? Omit<Kind, 'number'> : never
+
+/** The steps of a turn from its first one. */
+export const numbered = (...steps: Unnumbered<Step>[]) =>
+  steps.map((step, index) => ({ ...step, number: index + 1 })) as Step[]
+
+/** What the hub answers about the steps of a turn. */
+export const stepsPage = (steps: Step[], next = '0.0.0', more = false) =>
+  json({ steps, next, more })
 
 export function conversation(...turns: (Turn | null)[]) {
   return {

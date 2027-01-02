@@ -4,10 +4,22 @@ import { t } from '~/utils/i18n'
 import { costText } from '~/utils/money'
 import { asksNow, isLive, stepsTitle } from '~/utils/turnState'
 
-const { turn, model = null } = defineProps<{ turn: Turn; model?: string | null }>()
+const {
+  turn,
+  steps = [],
+  model = null,
+} = defineProps<{ turn: Turn; steps?: Step[]; model?: string | null }>()
 const names = computed(() => (turn.models.length > 0 ? turn.models.join(', ') : model))
 
+const chat = useChatStore()
 const session = useSessionStore()
+
+const openAtFirst = computed(() => isLive(turn) || turn.state === 'failed')
+// An open list needs its steps.
+onMounted(() => openAtFirst.value && chat.showSteps(turn.turn_id))
+function toggled(event: Event) {
+  if ((event.target as HTMLDetailsElement).open) chat.showSteps(turn.turn_id)
+}
 
 /** The written agent that answered, from its `scope/name:number`. */
 const written = computed(() => {
@@ -81,8 +93,8 @@ const icons = {
 const asking = computed(() => asksNow(turn))
 /** The request that has no answer yet: the last of the approvals, if it asks. */
 const open = computed(() => {
-  const last = turn.steps.findLastIndex((step) => step.kind === 'approval')
-  const step = turn.steps[last]
+  const last = steps.findLastIndex((step) => step.kind === 'approval')
+  const step = steps[last]
   const asks = step?.kind === 'approval' && step.event === 'asked'
   return turn.state === 'waiting' && turn.approval && asks ? last : -1
 })
@@ -105,10 +117,7 @@ function sign(step: Step, index: number): { icon: string; class: string } {
 </script>
 
 <template>
-  <details
-    class="group rounded-lg border border-default"
-    :open="isLive(turn) || turn.state === 'failed'"
-  >
+  <details class="group rounded-lg border border-default" :open="openAtFirst" @toggle="toggled">
     <summary
       class="flex min-h-9 cursor-pointer list-none flex-wrap items-center gap-x-2 rounded-lg px-3 text-sm hover:bg-elevated"
     >
@@ -116,20 +125,28 @@ function sign(step: Step, index: number): { icon: string; class: string } {
         name="i-lucide-chevron-right"
         class="size-4 shrink-0 text-muted group-open:rotate-90 motion-safe:transition-transform"
       />
-      <span class="font-medium text-highlighted">{{ stepsTitle(turn, costText(turn.cost)) }}</span>
+      <span class="font-medium text-highlighted">{{
+        stepsTitle(turn, steps, costText(turn.cost))
+      }}</span>
       <span v-if="written" class="wrap-anywhere text-muted">{{ written }}</span>
       <span v-if="names" class="ml-auto wrap-anywhere text-muted">{{
         t('chat.modelName', { name: names })
       }}</span>
     </summary>
-    <ol v-if="turn.steps.length > 0" class="border-t border-default px-3 py-2 text-sm">
+    <p
+      v-if="steps.length === 0 && turn.step_count > 0"
+      class="border-t border-default px-3 py-2 text-sm text-muted"
+    >
+      {{ t('chat.loading') }}
+    </p>
+    <ol v-if="steps.length > 0" class="border-t border-default px-3 py-2 text-sm">
       <li
-        v-for="(step, index) in turn.steps"
-        :key="index"
+        v-for="(step, index) in steps"
+        :key="step.number"
         class="relative grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2.5 gap-y-0.5 py-1"
       >
         <span
-          v-if="index < turn.steps.length - 1"
+          v-if="index < steps.length - 1"
           class="absolute top-6 -bottom-1 left-2.5 w-px bg-accented"
           aria-hidden="true"
         />

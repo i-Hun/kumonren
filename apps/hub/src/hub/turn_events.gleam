@@ -10,9 +10,7 @@ import gleam/http/response.{type Response}
 import gleam/int
 import gleam/json
 import gleam/option.{type Option, None, Some}
-import gleam/result
 import gleam/string
-import hub/access
 import hub/api_caller.{type Caller}
 import hub/context.{type Context}
 import hub/key_access
@@ -98,19 +96,7 @@ fn read(
   caller: Caller,
   turn_id: String,
 ) -> Response(mist.ResponseData) {
-  let may = {
-    use session_id <- access.may_open_stream(context, turn_id)
-    use reader <- result.try(key_access.reader(context, caller, session_id))
-    case reader {
-      None -> Ok(None)
-      Some(reader) -> {
-        let person = api_caller.person(caller)
-        key_access.recorded(context, person, reader)
-        |> result.replace(Some(reader))
-      }
-    }
-  }
-  case may {
+  case key_access.may_read_turn(context, caller, turn_id) {
     Error(_) -> fail(503, "try_again")
     Ok(None) -> fail(404, "unknown_turn")
     Ok(Some(session_id)) ->

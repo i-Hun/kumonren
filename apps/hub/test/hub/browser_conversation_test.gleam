@@ -160,10 +160,11 @@ pub fn steps_model_and_cost_of_a_turn_test() -> Nil {
   assert string.contains(body, "\"models\":[\"synthetic-model\"]")
   assert !string.contains(body, "<later-model>")
   costs(body, 240, 0)
+  assert string.contains(body, "\"step_count\":5")
+  let body = read(later, user, "/api/v1/turns/" <> turn.id <> "/steps")
   let kind = decode.at(["kind"], decode.string)
-  let steps = decode.at(["turn", "steps"], decode.list(kind))
-  assert json.parse(body, decode.at(["messages"], decode.list(steps)))
-    == Ok([["model_call", "tool_call", "tool_call", "model_call", "tool_call"]])
+  assert json.parse(body, decode.at(["steps"], decode.list(kind)))
+    == Ok(["model_call", "tool_call", "tool_call", "model_call", "tool_call"])
   assert string.contains(body, "shell<b>")
   assert string.contains(body, json.to_string(json.string(arguments)))
   assert string.contains(body, "<img>xxx")
@@ -192,14 +193,16 @@ pub fn a_model_call_without_an_answer_is_held_test() -> Nil {
   let path = "/api/v1/sessions/" <> session
   let running = read(context, user, path)
   costs(running, 0, 9117)
-  assert string.contains(running, "\"outcome\":\"not_yet\"")
+  let steps = "/api/v1/turns/" <> turn.id <> "/steps"
+  let called = read(context, user, steps)
+  assert string.contains(called, "\"outcome\":\"not_yet\"")
   let assert Ok(_) =
     sessions.stop_turn(context.turns, session_id: session, turn_id: turn.id)
   let assert #(200, _) =
     support.call(context, turn, turn.token, "stopped", "stopped", [])
-  let ended = read(context, user, path)
-  assert string.contains(ended, "\"outcome\":\"unknown\"")
-  costs(ended, 0, 9117)
+  let called = read(context, user, steps)
+  assert string.contains(called, "\"outcome\":\"unknown\"")
+  costs(read(context, user, path), 0, 9117)
 }
 
 fn stop(context: Context, browser: Browser, path: String) -> #(Int, String) {

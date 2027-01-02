@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import ConversationView from '~/components/ConversationView.vue'
 import TurnSteps from '~/components/TurnSteps.vue'
 import { useChatStore } from '~/stores/chat'
-import { conversation, done, hubStandIn, json, turn } from '../hubStandIn'
+import { conversation, done, hubStandIn, json, numbered, turn } from '../hubStandIn'
 
 afterEach(() => {
   useChatStore().forget()
@@ -54,7 +54,7 @@ it('counts completed steps in Russian without changing model names', async () =>
   const { $i18n } = useNuxtApp()
   const previous = $i18n.locale.value
   const step = { kind: 'model_call', model: 'Ready', outcome: 'answered', spare: false } as const
-  const shown = await mountSuspended(TurnSteps, { props: { turn: turn({ steps: [step] }) } })
+  const shown = await mountSuspended(TurnSteps, { props: { turn: turn(), steps: numbered(step) } })
   try {
     $i18n.locale.value = 'ru'
     for (const [count, words] of [
@@ -64,7 +64,7 @@ it('counts completed steps in Russian without changing model names', async () =>
       [11, 'выполнено 11 шагов'],
       [21, 'выполнен 21 шаг'],
     ] as const) {
-      await shown.setProps({ turn: turn({ steps: Array.from({ length: count }, () => step) }) })
+      await shown.setProps({ steps: numbered(...Array.from({ length: count }, () => step)) })
       expect(shown.get('summary .font-medium').text()).toBe(`В работе, ${words}`)
     }
     expect(shown.get('li').text()).toContain('Ready')
@@ -77,7 +77,7 @@ it('counts completed steps in Russian without changing model names', async () =>
 it('tells a refused model call from one without a known outcome', async () => {
   const step = (outcome: 'refused' | 'unknown') =>
     ({ kind: 'model_call', model: 'm-1', outcome, spare: false }) as const
-  const props = { turn: turn({ steps: [step('refused'), step('unknown')] }) }
+  const props = { turn: turn(), steps: numbered(step('refused'), step('unknown')) }
   const shown = await mountSuspended(TurnSteps, { props })
   const notes = shown.findAll('li').map((line) => line.text())
   expect(notes[0]).toContain('Refused, nothing was charged')
@@ -86,7 +86,7 @@ it('tells a refused model call from one without a known outcome', async () => {
 })
 
 it('marks the request that waits with the hand, in the list of steps', async () => {
-  const steps = [{ kind: 'approval' as const, event: 'asked' as const, tool: 'send', person: null }]
+  const steps = numbered({ kind: 'approval', event: 'asked', tool: 'send', person: null })
   const hand = async (state: 'waiting' | 'done') => {
     const approval = {
       id: 'a',
@@ -97,7 +97,7 @@ it('marks the request that waits with the hand, in the list of steps', async () 
       earlier_outcome_unknown: false,
       waits_for: [],
     }
-    const props = { turn: turn({ state, steps, approval }) }
+    const props = { turn: turn({ state, approval }), steps }
     const shown = await mountSuspended(TurnSteps, { props })
     return shown.find('li .text-error').exists()
   }

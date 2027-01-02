@@ -60,10 +60,13 @@ type Twist {
 }
 
 fn body(state: String) -> String {
-  "{\"messages\":[{\"sequence\":1,\"text\":\"go\",\"cancelled\":false,\"correction_read\":null,\"turn\":{\"turn_id\":\"u1\",\"steps\":[{\"kind\":\"model_call\"},{\"kind\":\"tool_call\",\"name\":\"send\"}],"
+  "{\"messages\":[{\"sequence\":1,\"text\":\"go\",\"cancelled\":false,\"correction_read\":null,\"turn\":{\"turn_id\":\"u1\",\"step_count\":3,"
   <> state
   <> "}}]}"
 }
+
+const steps =
+  "{\"steps\":[{\"number\":1,\"kind\":\"model_call\"},{\"number\":2,\"kind\":\"tool_call\",\"name\":\"send\"},{\"number\":3,\"kind\":\"approval\"}],\"next\":\"3.1.1\",\"more\":false}"
 
 /// A hub that moves its turn to `first` at a send, and ends it at a decision.
 fn serve(
@@ -100,6 +103,10 @@ fn brain(
   let #(next, twist) = case method, string.split(path, "/") |> list.reverse {
     Get, ["events", ..] -> {
       process.send(to, #(200, ""))
+      #(phase, twist)
+    }
+    Get, ["steps", ..] -> {
+      process.send(to, #(200, steps))
       #(phase, twist)
     }
     Get, _ -> {
@@ -199,7 +206,7 @@ fn answering(line: String) -> fn(String, Subject(chat_screen.Input)) -> Nil {
 
 pub fn a_card_is_shown_with_the_steps_and_a_yes_allows_it_once_test() -> Nil {
   let #(screen, posts) = talk(card, Plain, [Typed("go")], answering("y"))
-  assert string.contains(screen, "· send")
+  let assert [_, _] = string.split(screen, "· send")
   assert string.contains(screen, "Tool: send")
   assert string.contains(screen, "All sent")
   let assert [#("messages", _), #("a1", decision)] = posts

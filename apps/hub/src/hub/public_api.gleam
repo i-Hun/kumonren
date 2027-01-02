@@ -56,6 +56,7 @@ import hub/team_board_api
 import hub/team_profile_api
 import hub/teams_api
 import hub/turn_events
+import hub/turn_steps
 import hub/webhook/api as webhook_api
 import hub/wiki_api
 import hub/wiki_settings_api
@@ -94,9 +95,8 @@ pub fn routes() -> List(Route) {
   let purposes = ["teams", "{team}", "model-purposes"]
   let version = ["skills", "{name}", "versions", "{version}"]
   let conversations = list.append(list_change_routes(), key_checked_routes())
-  let conversations = list.append(conversations, board_routes())
-  let conversations = list.append(conversations, operation_routes())
-  list.append(conversations, [
+  let others = list.append(board_routes(), operation_routes())
+  list.append(list.append(conversations, others), [
     Route(Get, ["sign-in"], WithoutSession(browser.ways)),
     Route(Post, ["browser-session"], WithoutSession(browser.sign_in)),
     Route(Delete, ["browser-session"], WithoutSession(browser.sign_out)),
@@ -252,6 +252,7 @@ pub fn routes() -> List(Route) {
     Route(Put, version, Answer(skills_api.save)),
     Route(Post, list.append(version, ["steps"]), Answer(skills_api.step)),
     Route(Get, ["turns", "{turn_id}", "events"], Stream(turn_events.route)),
+    Route(Get, ["turns", "{turn_id}", "steps"], ForPrograms(turn_steps.read)),
   ])
 }
 

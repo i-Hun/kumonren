@@ -1,10 +1,11 @@
-//// What the conversation in the public API tells about the work of a turn: its
-//// steps, the models that answered, and the agents that a person may ask.
+//// What the public API tells about the work of a turn: its steps, the models
+//// that answered, and the agents that a person may ask.
 
 import audit
 import gleam/dict
 import gleam/erlang/process
 import gleam/http.{Get}
+import gleam/int
 import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{None, Some}
@@ -77,10 +78,19 @@ fn stop(context: Context, session: String, turn: Turn) -> Nil {
   Nil
 }
 
-fn steps(body: String) -> String {
-  let assert Ok(#(_, rest)) = string.split_once(body, "\"steps\":[")
-  let assert Ok(#(steps, _)) = string.split_once(rest, "}],")
-  steps <> "}"
+/// The steps of a turn without their numbers, which a test of its own checks.
+fn steps(context: Context, turn: Turn) -> String {
+  let body =
+    openapi_calls.expect(
+      context,
+      openapi.documented(Get, "/api/v1/turns/{turn_id}/steps"),
+      200,
+      openapi_calls.get("/api/v1/turns/" <> turn.id <> "/steps"),
+    ).1
+  let assert Ok(#(_, rest)) = string.split_once(body, "{\"steps\":[")
+  let assert Ok(#(steps, _)) = string.split_once(rest, "],\"next\":")
+  use steps, number <- list.fold([1, 2, 3, 4, 5, 6], steps)
+  string.replace(steps, "\"number\":" <> int.to_string(number) <> ",", "")
 }
 
 fn tool(name: String, outcome: String, result: String) -> String {
@@ -108,7 +118,8 @@ pub fn the_api_tells_the_steps_and_models_of_a_turn_test() -> Nil {
   let turn = support.claimed(context, session)
   let before = read(context, session)
   assert string.contains(before, "\"models\":[]")
-  assert string.contains(before, "\"steps\":[]")
+  assert string.contains(before, "\"step_count\":0")
+  assert steps(context, turn) == ""
 
   assert model_call(context, turn, "model-1") == 200
   record(context, turn, [
@@ -118,7 +129,11 @@ pub fn the_api_tells_the_steps_and_models_of_a_turn_test() -> Nil {
     started("c2"),
   ])
   let running = read(context, session)
-  assert string.contains(running, "\"models\":[\"synthetic-model\"]")
+  assert string.contains(
+    running,
+    "\"models\":[\"synthetic-model\"],\"spare_models\":[],\"step_count\":4,",
+  )
+  assert !string.contains(running, "read_file")
   let long =
     "\"" <> string.repeat("x", 500) <> "… (cut: 500 of 2004 characters shown)\""
   let expected = fn(second, third) {
@@ -132,9 +147,9 @@ pub fn the_api_tells_the_steps_and_models_of_a_turn_test() -> Nil {
       ",",
     )
   }
-  assert steps(running) == expected("started", "not_yet")
+  assert steps(context, turn) == expected("started", "not_yet")
   stop(context, session, turn)
-  assert steps(read(context, session)) == expected("unknown", "none")
+  assert steps(context, turn) == expected("unknown", "none")
 }
 
 /// A timeout is sent three times, each a model call of its own.
@@ -152,9 +167,9 @@ pub fn a_model_call_without_an_answer_is_told_test() -> Nil {
   let session = support.fresh("s")
   let turn = support.claimed(context, session)
   assert model_call(context, turn, "model-1") == 502
-  assert steps(read(context, session)) == sent_thrice("not_yet")
+  assert steps(context, turn) == sent_thrice("not_yet")
   stop(context, session, turn)
-  assert steps(read(context, session)) == sent_thrice("unknown")
+  assert steps(context, turn) == sent_thrice("unknown")
 }
 
 pub fn a_refused_model_call_is_told_as_refused_test() -> Nil {
@@ -167,9 +182,9 @@ pub fn a_refused_model_call_is_told_as_refused_test() -> Nil {
   let session = support.fresh("s")
   let turn = support.claimed(context, session)
   let _ = model_call(context, turn, "model-1")
-  assert steps(read(context, session)) == model("refused")
+  assert steps(context, turn) == model("refused")
   stop(context, session, turn)
-  assert steps(read(context, session)) == model("refused")
+  assert steps(context, turn) == model("refused")
 }
 
 pub fn documents_and_decisions_are_told_test() -> Nil {
@@ -198,7 +213,7 @@ pub fn documents_and_decisions_are_told_test() -> Nil {
     <> event
     <> "\",\"tool\":\"send\",\"person\":\"somebody\"}"
   }
-  let told = steps(read(context, session))
+  let told = steps(context, turn)
   assert told
     == string.join(
       [
@@ -273,9 +288,9 @@ pub fn a_suggested_skill_is_told_in_full_test() -> Nil {
   let shown = read(context, session)
   assert string.contains(
     shown,
-    "\"suggestion\":{\"name\":\"invoices\",\"description\":\"Reads \\\"them\\\".\",\"skill_md\":\"---\\nname: invoices\\ndescription: \\\"Reads \\\\\\\"them\\\\\\\".\\\"\\n---\\n"
+    "\"suggestions\":[{\"name\":\"invoices\",\"description\":\"Reads \\\"them\\\".\",\"skill_md\":\"---\\nname: invoices\\ndescription: \\\"Reads \\\\\\\"them\\\\\\\".\\\"\\n---\\n"
       <> long
-      <> "\\n\"}",
+      <> "\\n\"}],",
   )
-  assert list.length(string.split(shown, "\"suggestion\":")) == 2
+  assert !string.contains(steps(context, turn), "yend")
 }

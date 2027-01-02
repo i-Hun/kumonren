@@ -69,30 +69,6 @@ pub fn open_tools(
   |> dict.from_list
 }
 
-/// By turn id the replies of the model and what became of their calls, in order.
-/// A turn without a reply is absent.
-pub fn steps(
-  database: pog.Connection,
-  turn_ids: List(String),
-) -> Result(Dict(String, List(Recorded)), StoreError) {
-  use found <- result.try(store.query(sql.list_steps(database, turn_ids)))
-  use turns, rows <- list.try_fold(
-    list.chunk(found.rows, fn(row) { row.turn_id }),
-    dict.new(),
-  )
-  use events <- result.map(
-    list.try_map(rows, fn(row) {
-      store.recorded(row.sequence, row.kind, row.body)
-      |> result.map(fn(recorded) { #(row.turn_id, recorded) })
-    }),
-  )
-  case events {
-    [] -> turns
-    [#(turn_id, _), ..] ->
-      dict.insert(turns, turn_id, list.map(events, fn(event) { event.1 }))
-  }
-}
-
 pub fn started_tools(
   transaction: pog.Connection,
   turn_id: String,

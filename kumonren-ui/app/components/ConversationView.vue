@@ -186,6 +186,7 @@ watch(
       </p>
       <StatusLine
         :turn="chat.liveTurn"
+        :steps="chat.liveTurn ? chat.steps[chat.liveTurn.turn_id] : undefined"
         :cost="chat.conversation?.cost ?? nothing"
         :connected="chat.connected"
       />
@@ -316,6 +317,7 @@ watch(
               <TurnView
                 v-if="reply.turn"
                 :turn="reply.turn"
+                :steps="chat.steps[reply.turn.turn_id]"
                 :model="reply.turn === chat.liveTurn ? chat.conversation?.model : null"
                 :live-text="reply.turn.turn_id === chat.liveTurn?.turn_id ? chat.liveText : ''"
                 :past="past?.has(reply.turn.turn_id)"

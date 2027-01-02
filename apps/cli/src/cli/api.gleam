@@ -29,6 +29,8 @@ pub type Operation {
   Spend
   Conversations(cursor: Option(String))
   Events(turn: String)
+  /// What is new after the cursor of the last answer, empty for the first one.
+  Steps(turn: String, after: String)
   Read(place: Place)
   Board(team: Option(String))
   Send(place: Place)
@@ -46,6 +48,7 @@ pub fn method(operation: Operation) -> Method {
     | Spend
     | Conversations(..)
     | Events(..)
+    | Steps(..)
     | Read(..)
     | Board(..) -> Get
     CheckModel
@@ -77,6 +80,7 @@ pub fn template(operation: Operation) -> String {
     Spend -> "/api/v1/spend"
     Conversations(..) -> "/api/v1/sessions"
     Events(..) -> "/api/v1/turns/{turn_id}/events"
+    Steps(..) -> "/api/v1/turns/{turn_id}/steps"
     Read(place) -> conversation(place)
     Board(None) -> "/api/v1/board"
     Board(Some(_)) -> "/api/v1/teams/{team}/board"
@@ -117,7 +121,11 @@ pub fn path(operation: Operation) -> String {
     | MachineComplete -> template
     Conversations(Some(cursor)) ->
       template <> "?cursor=" <> uri.percent_encode(cursor)
-    Events(turn) -> fill(template, "{turn_id}", turn)
+    Events(turn) | Steps(turn, "") -> fill(template, "{turn_id}", turn)
+    Steps(turn, after) ->
+      fill(template, "{turn_id}", turn)
+      <> "?after="
+      <> uri.percent_encode(after)
     Board(Some(team)) -> fill(template, "{team}", team)
     Read(place) | Send(place) -> at(template, place)
     StopTurn(place, turn) -> fill(at(template, place), "{turn_id}", turn)

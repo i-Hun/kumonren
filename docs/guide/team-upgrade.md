@@ -32,6 +32,10 @@ Back up and restore with a checkout or bundle whose backup scripts know these va
    deploy/compose/team-up.sh my-team "$HOME/kumonren-team"
    ```
 
+**Upgrading to 0.3.0:** Upgrade the CLI alongside the hub, then reload open tabs.
+
+Conversation turns now return `step_count` instead of `steps`. Fetch up to 200 steps per page with `GET /api/v1/turns/{turn_id}/steps`. Pass the latest `next` as `after` while `more` is true and on each subsequent live refresh. When a late result arrives, replace the step with the same `number`.
+
 ## Return to the old version
 
 Nothing undoes a migration, so the old version starts on the data of the backup. **What was written after the backup is lost**, and a restore [ends sessions and more](../BACKUP.md#what-a-restore-ends).

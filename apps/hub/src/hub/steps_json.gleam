@@ -1,41 +1,117 @@
-//// The steps and the models of a turn for the public API.
+//// What the public API tells of the work of a turn: a summary in its
+//// conversation, and its steps.
 
+import audit
 import gleam/dict.{type Dict}
 import gleam/int
 import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
-import gleam/string
 import hub/answer_note
 import hub/context.{type Context}
 import hub/reply
 import hub/skill_suggestion
-import hub/steps.{type Step, type Trace}
+import hub/steps
+import hub/written_agent
+import model_routes
 import pog
 import sessions
 import storage
+import turn_calls
+import turn_journals
 import turn_progress
 import usage
 import wisp
 
 const shown_characters = 500
 
-/// What the public API tells of each of these turns, by turn id: its steps and
-/// models, and a detail where there is one.
+/// What the public API tells of each of these turns beside its state and cost,
+/// by turn id. The steps themselves have a route of their own.
 pub fn read(
   context: Context,
   turns: List(sessions.Turn),
 ) -> Result(fn(String) -> List(#(String, Json)), wisp.Response) {
-  use traces <- result.try(steps.read(context, turns))
-  use details <- result.map(details(context.database, turns))
-  fn(turn_id) {
-    let trace =
-      dict.get(traces, turn_id) |> result.unwrap(steps.Trace(None, [], []))
-    case dict.get(details, turn_id) {
-      Ok(detail) -> [detail, ..fields(trace)]
-      Error(Nil) -> fields(trace)
-    }
+  let database = context.database
+  let ids = list.map(turns, fn(turn) { turn.turn_id })
+  use details <- result.try(details(database, turns))
+  result.map_error(
+    {
+      use events <- result.try(turn_journals.count(
+        database,
+        ids,
+        steps.step_kinds,
+      ))
+      use calls <- result.try(turn_calls.count(database, ids))
+      use agents <- result.try(turn_journals.first(
+        database,
+        ids,
+        written_agent.kind,
+      ))
+      use models <- result.try(turn_journals.models(
+        database,
+        ids,
+        model_routes.backup_ids,
+      ))
+      use offers <- result.map(turn_calls.answered_with(
+        database,
+        ids,
+        "skills",
+        skill_suggestion.shown,
+      ))
+      fn(turn_id) {
+        let count = fn(counts) { dict.get(counts, turn_id) |> result.unwrap(0) }
+        let models = dict.get(models, turn_id) |> result.unwrap([])
+        let spare = list.filter(models, fn(model) { model.1 })
+        let agent =
+          dict.get(agents, turn_id)
+          |> option.from_result
+          |> option.then(fn(pin) { agent_version(pin.event) })
+        let offers = dict.get(offers, turn_id) |> result.unwrap([])
+        let names = json.array(_, fn(model: #(String, Bool)) {
+          json.string(model.0)
+        })
+        list.append(
+          dict.get(details, turn_id)
+            |> result.map(list.wrap)
+            |> result.unwrap([]),
+          [
+            #("agent", json.nullable(agent, json.string)),
+            #("models", names(models)),
+            #("spare_models", names(spare)),
+            #("step_count", json.int(count(events) + count(calls))),
+            #(
+              "suggestions",
+              list.filter_map(offers, fn(arguments) {
+                skill_suggestion.of_call(arguments) |> option.to_result(Nil)
+              })
+                |> json.array(suggestion),
+            ),
+          ],
+        )
+      }
+    },
+    not_read,
+  )
+}
+
+fn agent_version(pin: audit.Event) -> Option(String) {
+  case steps.code(pin, "scope"), steps.code(pin, "name") {
+    Some(scope), Some(name) ->
+      case dict.get(pin.facts, "version") {
+        Ok(audit.Number(version)) ->
+          Some(scope <> "/" <> name <> ":" <> int.to_string(version))
+        Ok(audit.Code(_)) | Error(Nil) -> None
+      }
+    _, _ -> None
+  }
+}
+
+pub fn not_read(failure: storage.Failure) -> wisp.Response {
+  case failure {
+    storage.Unavailable -> reply.problem("try_again", 503)
+    storage.Constraint(name:) -> reply.defect("steps: " <> name)
+    storage.Defect(detail:) -> reply.defect("steps: " <> detail)
   }
 }
 
@@ -103,88 +179,105 @@ fn stall(warning: turn_progress.Warning) -> #(String, Json) {
   )
 }
 
-fn cut(text: String) -> String {
-  let length = string.length(text)
-  case length > shown_characters {
-    False -> text
+/// These steps of a turn with the start of their texts, cut in the database.
+pub fn listed(
+  database: pog.Connection,
+  turn_id: String,
+  page: List(steps.Numbered),
+) -> Result(Json, storage.Failure) {
+  let calls =
+    list.filter_map(page, fn(one) {
+      case one.step {
+        steps.ToolCall(reply:, outcome:, ..) -> Ok(#(reply, outcome))
+        steps.ModelCall(..) | steps.DocumentRead(..) | steps.Approval(..) ->
+          Error(Nil)
+      }
+    })
+  let replies = list.map(calls, fn(call) { call.0 }) |> list.unique
+  let results =
+    list.filter_map(calls, fn(call) {
+      case call.1 {
+        steps.Returned(result:) -> Ok(result)
+        steps.StartedNoResult
+        | steps.NoResultYet
+        | steps.Held
+        | steps.OutcomeUnknown
+        | steps.NoResult -> Error(Nil)
+      }
+    })
+  use requests <- result.try(turn_calls.requests(
+    database,
+    turn_id,
+    replies,
+    shown_characters,
+  ))
+  use results <- result.map(turn_calls.results(
+    database,
+    turn_id,
+    results,
+    shown_characters,
+  ))
+  json.array(page, step(_, requests, results))
+}
+
+fn cut(text: turn_calls.Cut) -> String {
+  case text.characters > shown_characters {
+    False -> text.text
     True ->
-      string.slice(text, 0, shown_characters)
+      text.text
       <> "… (cut: "
       <> int.to_string(shown_characters)
       <> " of "
-      <> int.to_string(length)
+      <> int.to_string(text.characters)
       <> " characters shown)"
   }
 }
 
-fn fields(trace: Trace) -> List(#(String, Json)) {
-  [
-    #("agent", json.nullable(trace.agent, json.string)),
-    #("models", json.array(trace.models, json.string)),
-    #("steps", json.array(trace.steps, step)),
-  ]
-}
-
-fn step(step: Step) -> Json {
-  let fields = case step {
+fn step(
+  numbered: steps.Numbered,
+  requests: Dict(#(Int, Int), #(String, turn_calls.Cut)),
+  results: Dict(Int, turn_calls.Cut),
+) -> Json {
+  let fields = case numbered.step {
     steps.ModelCall(outcome:, spare:) ->
       list.append(model_call(outcome), [#("spare", json.bool(spare))])
-    steps.ToolCall(name:, arguments:, outcome:) -> {
-      let suggested = suggestion(name, arguments, outcome)
-      let #(outcome, result) = tool_outcome(outcome)
-      let fields = [
+    steps.ToolCall(reply:, place:, outcome:) -> {
+      // Erased texts leave the call without a name.
+      let #(name, arguments) = case dict.get(requests, #(reply, place)) {
+        Ok(#(name, arguments)) -> #(name, cut(arguments))
+        Error(Nil) -> #("", "")
+      }
+      let #(outcome, result) = tool_outcome(outcome, results)
+      [
         #("kind", json.string("tool_call")),
-        #("name", json.string(cut(name))),
-        #("arguments", json.string(cut(arguments))),
+        #("name", json.string(name)),
+        #("arguments", json.string(arguments)),
         #("outcome", json.string(outcome)),
         #("result", json.nullable(result, json.string)),
       ]
-      list.append(fields, suggested)
     }
     steps.DocumentRead(name:) -> [
       #("kind", json.string("document_read")),
-      #("name", json.string(cut(name))),
+      #("name", json.string(name)),
     ]
     steps.Approval(kind:, tool:, person:) -> [
       #("kind", json.string("approval")),
       #("event", json.string(approval(kind))),
-      #("tool", json.string(cut(tool))),
+      #("tool", json.string(tool)),
       #("person", json.nullable(person, json.string)),
     ]
   }
-  json.object(fields)
+  json.object([#("number", json.int(numbered.number)), ..fields])
 }
 
-/// The skill that the step offers to the person, whole: what they keep is this
-/// text, so it is not cut like the arguments.
-fn suggestion(
-  name: String,
-  arguments: String,
-  outcome: steps.ToolOutcome,
-) -> List(#(String, Json)) {
-  case name, outcome {
-    "skills", steps.Returned(content:) if content == skill_suggestion.shown ->
-      case skill_suggestion.of_call(arguments) {
-        Some(found) -> [
-          #(
-            "suggestion",
-            json.object([
-              #("name", json.string(found.name)),
-              #("description", json.string(found.description)),
-              #("skill_md", json.string(found.skill_md)),
-            ]),
-          ),
-        ]
-        None -> []
-      }
-    _, steps.Returned(..)
-    | _, steps.StartedNoResult
-    | _, steps.NoResultYet
-    | _, steps.Held
-    | _, steps.OutcomeUnknown
-    | _, steps.NoResult
-    -> []
-  }
+/// The skill that the agent offers to the person, whole: what they keep is this
+/// text.
+fn suggestion(found: skill_suggestion.Suggestion) -> Json {
+  json.object([
+    #("name", json.string(found.name)),
+    #("description", json.string(found.description)),
+    #("skill_md", json.string(found.skill_md)),
+  ])
 }
 
 /// The model that answered, or the one that was asked.
@@ -203,9 +296,15 @@ fn model_call(outcome: steps.ModelOutcome) -> List(#(String, Json)) {
   ]
 }
 
-fn tool_outcome(outcome: steps.ToolOutcome) -> #(String, Option(String)) {
+fn tool_outcome(
+  outcome: steps.ToolOutcome,
+  results: Dict(Int, turn_calls.Cut),
+) -> #(String, Option(String)) {
   case outcome {
-    steps.Returned(content:) -> #("returned", Some(cut(content)))
+    steps.Returned(result:) -> #(
+      "returned",
+      dict.get(results, result) |> option.from_result |> option.map(cut),
+    )
     steps.StartedNoResult -> #("started", None)
     steps.NoResultYet -> #("not_yet", None)
     steps.Held -> #("held", None)

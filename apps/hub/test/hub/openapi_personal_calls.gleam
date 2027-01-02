@@ -7,7 +7,7 @@ import gleam/string
 import hub/agent_support
 import hub/api_session_support
 import hub/company_people
-import hub/context.{type Context}
+import hub/context.{type Context, Context}
 import hub/openapi.{type Operation}
 import hub/openapi_broken as broken
 import hub/openapi_calls
@@ -201,6 +201,41 @@ fn turn_of(context: Context, session: String) -> String {
   let assert Ok([sessions.Entry(turn: Some(turn), ..)]) =
     sessions.read_session(context.turns, session_id: session)
   turn.turn_id
+}
+
+pub fn steps(of: Operation) -> Nil {
+  use database <- support.with_database
+  let context = support.hub(database, None)
+  let turn = support.claimed(context, support.fresh("s"))
+  let request = fn(turn_id, query) {
+    openapi_calls.get("/api/v1/turns/" <> turn_id <> "/steps" <> query)
+  }
+  let read = fn(context, status, turn_id, query) {
+    openapi_calls.expect(context, of, status, request(turn_id, query))
+  }
+  let away = broken.owner_fails(context, rights.TryAgain)
+  // The tables are gone once the reader is let in.
+  use defect, lose_tables <- broken.database_defect_later(context)
+  let right = fn(session_id) {
+    lose_tables()
+    context.conversations.right(session_id)
+  }
+  let conversations = context.Conversations(..context.conversations, right:)
+  let defect = Context(..defect, conversations:)
+  openapi_calls.covered(of, [
+    read(context, 200, turn.id, "?after=1.2.3&limit=200"),
+    openapi_calls.expect(
+      context,
+      of,
+      401,
+      openapi_calls.without_token(request(turn.id, "")),
+    ),
+    read(context, 404, support.fresh("turn"), ""),
+    read(context, 422, turn.id, "?after=1.2"),
+    read(context, 422, turn.id, "?limit=201"),
+    read(defect, 500, turn.id, ""),
+    read(away, 503, turn.id, ""),
+  ])
 }
 
 pub fn stop_turn(of: Operation) -> Nil {

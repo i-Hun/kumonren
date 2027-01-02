@@ -30,7 +30,7 @@ type Asked {
 }
 
 const cost =
-  "\"cost\":{\"settled_micro\":0,\"held_micro\":0},\"models\":[],\"steps\":[]"
+  "\"cost\":{\"settled_micro\":0,\"held_micro\":0},\"models\":[],\"step_count\":0"
 
 fn conversation(turn: String, more: String) -> String {
   "{\"session_id\":\"c\",\"agent\":null,\"messages\":[{\"sequence\":1,\"text\":\"Hi\",\"cancelled\":false,\"correction_read\":null,\"turn\":{\"turn_id\":\"u1\","

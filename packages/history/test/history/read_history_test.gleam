@@ -1,6 +1,4 @@
-import gleam/dict
 import gleam/erlang/process
-import gleam/int
 import gleam/list
 import gleam/option.{None}
 import gleam/result
@@ -74,24 +72,6 @@ pub fn postgres_unavailability_stays_retriable_test() -> Nil {
     assert process.receive(inbox, within: 3000) == Ok(Error(history.TryAgain))
   })
   process.send_exit(pool.pid)
-}
-
-/// Openings are long and no step, so a list of steps leaves them out.
-pub fn many_turns_give_their_steps_test() -> Nil {
-  use store, _ <- support.with_store
-  let #(one, other) = #(support.fresh_turn(), support.fresh_turn())
-  let call = history.ToolCall("c1", "read_file", "{}")
-  let reply = history.Said(history.ModelReply("", "", [call]))
-  let record = fn(turn, events) {
-    use event, number <- list.index_map(events)
-    let request_key = int.to_string(number)
-    let assert Ok(_) =
-      history.record_event(store, turn_id: turn, request_key:, event:)
-  }
-  let _ = record(one, [history.Said(history.User("question")), reply])
-  let _ = record(other, [history.Said(history.User("nothing came of it"))])
-  assert history.steps(store, [one, other, support.fresh_turn()])
-    == Ok(dict.from_list([#(one, [reply])]))
 }
 
 fn prepare(

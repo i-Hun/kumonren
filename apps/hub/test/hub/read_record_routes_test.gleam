@@ -29,6 +29,7 @@ const elsewhere = [
   #("spend/report", "spend.read, for what is not one's own"),
   #("teams/{team}/members", "team.read"),
   #("turns/{turn_id}/events", "turn.read"),
+  #("turns/{turn_id}/steps", "turn.read"),
 ]
 
 /// Private routes for programs outside conversations, and who records them.
