@@ -31,6 +31,41 @@ afterEach(() => {
 })
 
 describe('the start page', () => {
+  it.each(['operator', 'alpha'])(
+    'shows the hub preview %s and sends without an explicit model when chat is unset',
+    async (preview) => {
+      const path = `/api/v1/sessions/${useChatStore().nextName}/messages`
+      const { page, hub } = await open(['operator', 'alpha'], {
+        'GET /api/v1/model-purposes': [
+          json({ purposes: [{ purpose: 'chat', model: null, effective_model: preview }] }),
+        ],
+        [`POST ${path}`]: [noAnswer],
+      })
+      await page.get('textarea').setValue('Hello')
+      const send = page.get('button[aria-label="Send"]')
+      expect(send.attributes('disabled')).toBeUndefined()
+      expect(page.get('[aria-label="Model"]').text()).toContain(preview)
+      await send.trigger('click')
+      await flushPromises()
+      expect(hub.to('POST', path).map(({ body }) => body)).toEqual([{ text: 'Hello' }])
+      page.unmount()
+    },
+  )
+
+  it.each([undefined, null, 'connect-a-model'])(
+    'does not default to the setup placeholder with preview %s',
+    async (preview) => {
+      const { page } = await open(['connect-a-model'], {
+        'GET /api/v1/model-purposes': [
+          json({ purposes: [{ purpose: 'chat', model: null, effective_model: preview }] }),
+        ],
+      })
+      await page.get('textarea').setValue('Hello')
+      expect(page.get('button[aria-label="Send"]').attributes('disabled')).toBeDefined()
+      page.unmount()
+    },
+  )
+
   it('waits for the team chat setting before using the only available model', async () => {
     const chat = useChatStore()
     const path = `/api/v1/teams/ops/sessions/${chat.nextName}/messages`

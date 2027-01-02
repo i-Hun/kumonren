@@ -401,7 +401,7 @@ pub fn it_speaks_both_ways_of_beginning_test() -> Nil {
   assert support.send(context, lying).0 == 400
 }
 
-pub fn the_first_message_names_a_model_when_there_are_several_test() -> Nil {
+pub fn a_first_message_may_name_one_of_several_models_test() -> Nil {
   use database <- support.with_database
   let config = model_choice_test.settings()
   let assert Ok(Nil) = budget_setting.write(database, config)
@@ -413,15 +413,16 @@ pub fn the_first_message_names_a_model_when_there_are_several_test() -> Nil {
     support.send(context, post(key.secret, rpc("tools/list", [])))
   assert string.contains(listed, "studio")
   let name = support.fresh("models")
-  assert send(context, key.secret, name, "first")
-    == #(True, "{\"error\":\"model_not_selected\"}")
   let assert #(False, _) =
     call(context, key.secret, "send", [
-      #("text", json.string("second")),
-      #("request_id", json.string("second")),
+      #("text", json.string("first")),
+      #("request_id", json.string("first")),
       #("model", json.string("studio")),
       ..conversation(name)
     ])
+  // Another conversation that names none takes the first model.
+  let assert #(False, _) =
+    send(context, key.secret, support.fresh("models"), "second")
   support.drain(context)
   key_support.revoke(context, key)
 }

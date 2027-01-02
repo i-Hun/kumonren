@@ -10,6 +10,7 @@ import hub/config
 import hub/context
 import hub/model_choice_test
 import hub/model_setting
+import hub/purpose
 import hub/support
 import hub/team_board_support as board
 import hub/trigger_loop_test
@@ -47,6 +48,15 @@ pub fn team_edit_requires_publish_and_binds_retries_test() -> Nil {
     settings,
     "\"purpose\":\"specialist\",\"model\":null,\"effective_model\":\"synthetic-model\",\"source\":\"subagent\"",
   )
+}
+
+pub fn setup_is_not_a_chat_model_test() -> Nil {
+  assert purpose.chat_default([], []) == None
+  assert purpose.chat_default([], ["connect-a-model"]) == None
+  assert purpose.chat_default([], ["connect-a-model", "z", "a"])
+    == Some(purpose.Choice("z", "operator"))
+  assert purpose.chat_default([#("chat", "retired")], ["z", "a"])
+    == Some(purpose.Choice("retired", "chat"))
 }
 
 pub fn one_available_model_is_used_only_when_chat_is_unset_test() -> Nil {
@@ -156,6 +166,13 @@ pub fn an_explicit_chat_setting_is_pinned_and_only_the_answering_provider_costs_
   assert choose(json.string("studio")).0 == 200
   assert support.message(primary, name, name)
     == #(409, "{\"error\":\"model_unavailable\"}")
+  let assert #(200, preview) =
+    support.send(primary, browser.ask(user, http.Get, path))
+  assert string.contains(
+    preview,
+    "\"purpose\":\"chat\",\"model\":\"studio\",\"effective_model\":\"studio\",\"source\":\"chat\"",
+  )
+  assert sessions.session_model(db, name) == Ok(None)
   assert support.message(ctx, name, name).0 == 202
   assert choose(json.null()).0 == 200
   let #(key, body) = support.claim_until(ctx, name, 100)
