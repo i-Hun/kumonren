@@ -10,6 +10,7 @@ cd "$(dirname "$0")"
 server() { docker compose exec -T hub /app/entrypoint.sh run server "$@"; }
 case "${1:-}" in
   on)
+    lock_web_search
     record_web_search_choice kept
     add_secrets
     # Again also when they run: they read their files only at the start.
@@ -19,9 +20,22 @@ case "${1:-}" in
     manage_web_search_choice searxng
     ;;
   off)
-    manage_web_search_choice off
-    server off local company web
-    docker compose stop web-search searxng web-egress
+    lock_web_search
+    # Each step is tried, whether or not the one before it worked.
+    failed=0
+    manage_web_search_choice off || {
+      echo "web.sh: could not save the choice in .env." >&2
+      failed=1
+    }
+    server off local company web || {
+      echo "web.sh: could not switch off the MCP server \`web\`: it may be missing, or the hub unavailable." >&2
+      failed=1
+    }
+    docker compose stop web-search searxng web-egress || {
+      echo "web.sh: could not stop the web search services." >&2
+      failed=1
+    }
+    exit "$failed"
     ;;
   *)
     echo "use: $0 on|off" >&2

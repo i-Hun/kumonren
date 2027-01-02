@@ -1,11 +1,13 @@
 """Run the single-machine installers without Docker, a hub, or the network."""
 
 from functools import wraps
+import fcntl
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,6 +32,10 @@ case "$*" in
   *'up --'*) [ "$failure" != startup ] ;;
   *'api/v1/mcp-servers'*) echo 'unexpected catalog HTTP lookup' >&2; exit 1 ;;
   *'run server publish-if-empty local company web /dev/stdin')
+    if [ "$failure" = hold-publish ]; then
+      : >"$HOME/publishing"
+      while [ ! -e "$HOME/release" ]; do "$REAL_SLEEP" 0.05; done
+    fi
     [ "$failure" != publish ] || exit 1
     if [ -s "$HOME/server" ]; then
       echo occupied
@@ -41,7 +47,10 @@ case "$*" in
     printf '%s\n' "$*" >>"$HOME/applied"
     [ "$failure" != lost-reply ] || exit 1
     echo published ;;
+  *'stop web-search searxng web-egress') [ "$failure" != stop ] ;;
+  *'run server publish local company web /dev/stdin') [ "$failure" != manual-publish ] ;;
   *'run server off local company web')
+    [ "$failure" != off ] || exit 1
     [ -s "$HOME/server" ] || exit 1
     echo false >"$HOME/server" ;;
 esac
@@ -82,13 +91,28 @@ class Machine:
         shutil.copyfile(ROOT / "deploy/compose/openshell/gateway.toml", self.bundle / "openshell/gateway.toml")
         (self.bundle / "version").write_text("1\n")
         self.env = {"HOME": str(self.work), "PATH": f"{self.bin}:{os.environ['PATH']}",
-                    "TMPDIR": str(self.work), "KUMONREN_PORT": "54989"}
+                    "TMPDIR": str(self.work), "KUMONREN_PORT": "54989",
+                    "REAL_SLEEP": shutil.which("sleep")}
         self.command("docker", DOCKER)
         self.command("curl", CURL)
         self.command("cat", '#!/bin/sh\n[ "$*" != "/proc/net/tcp /proc/net/tcp6" ] || exit 0\n'
                      f'exec "{shutil.which("cat")}" "$@"\n')
         self.command("sleep", "#!/bin/sh\nexit 0\n")
         self.server = self.work / "server"
+
+    def record_locks(self):
+        """Every call of flock is written down before the real one runs."""
+        self.command("flock", '#!/bin/sh\nprintf \'%s\\n\' "$*" >>"$HOME/locks"\n'
+                     f'exec "{shutil.which("flock")}" "$@"\n')
+
+    def directory_locks(self):
+        path = self.work / "locks"
+        return path.read_text().splitlines().count("-x 8") if path.exists() else 0
+
+    def start(self, command, **env):
+        return subprocess.Popen(command, cwd=self.work, env=self.env | env, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                start_new_session=True)
 
     def command(self, name, text):
         tool = self.bin / name
@@ -285,6 +309,137 @@ class InstallWebSearchTest(unittest.TestCase):
             machine.settings("compose").write_text(MARK + "off\n")
             self.assertNotEqual(self.web(machine, "on", DOCKER_TEST_FAILURE="startup").returncode, 0)
             self.assert_choice(machine, "compose", "off")
+
+    def wait_until(self, condition, process):
+        end = time.monotonic() + 20
+        while not condition():
+            if process.poll() is not None or time.monotonic() > end:
+                return
+            time.sleep(0.02)
+
+    def finish(self, process):
+        output = process.communicate(timeout=20)[0]
+        return process.returncode, output
+
+    def test_manual_off_during_installer_publication_waits_and_wins(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as work:
+            machine = Machine(work)
+            machine.record_locks()
+            installer = machine.start(["sh", machine.compose / "up.sh"], DOCKER_TEST_FAILURE="hold-publish")
+            off = None
+            try:
+                self.wait_until((machine.work / "publishing").exists, installer)
+                self.assertTrue((machine.work / "publishing").exists())
+                locks = machine.directory_locks()
+                off = machine.start(["sh", machine.compose / "web.sh", "off"])
+                self.wait_until(lambda: machine.directory_locks() > locks, off)
+                time.sleep(0.3)
+                self.assertIsNone(off.poll(), "web.sh off ran in the middle of the installer")
+                self.assert_choice(machine, "compose", "pending")
+            finally:
+                (machine.work / "release").touch()
+                results = [self.finish(process) for process in (installer, off) if process]
+            for code, output in results:
+                self.assertEqual(code, 0, output)
+            self.assert_choice(machine, "compose", "off")
+            self.assertEqual(machine.server.read_text(), "false\n")
+            self.assertTrue(machine.docker_calls()[-1].endswith("stop web-search searxng web-egress"))
+
+    @both_installers
+    def test_installer_choice_waits_for_the_lock_of_the_install_directory(self, entry, machine):
+        machine.record_locks()
+        directory = machine.settings(entry).parent
+        directory.mkdir(exist_ok=True)
+        command = (["sh", machine.compose / "up.sh"] if entry == "compose"
+                   else ["bash", machine.bundle / "kumonren", "install"])
+        held = os.open(directory, os.O_RDONLY)
+        installer = None
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            installer = machine.start(command)
+            self.wait_until(lambda: machine.directory_locks() > 0, installer)
+            time.sleep(0.3)
+            self.assertIsNone(installer.poll())
+            self.assertFalse(machine.settings(entry).exists())
+        finally:
+            os.close(held)
+            if installer:
+                code, output = self.finish(installer)
+        self.assertEqual(code, 0, output)
+        self.assert_choice(machine, entry, "searxng")
+
+    def test_failed_manual_off_persists_the_choice_and_still_stops(self):
+        for failure in ("off", "missing", "stop"):
+            with self.subTest(failure), tempfile.TemporaryDirectory(dir=ROOT) as work:
+                machine = Machine(work)
+                machine.settings("compose").write_text(MARK + "searxng\n")
+                if failure != "missing":
+                    machine.server.write_text("true\n")
+                result = self.web(machine, "off", DOCKER_TEST_FAILURE=failure)
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn("web.sh: could not", result.stdout)
+                self.assert_choice(machine, "compose", "off")
+                self.assertTrue(any(line.endswith("stop web-search searxng web-egress")
+                                    for line in machine.docker_calls()), machine.docker_calls())
+
+    def test_failed_manual_publication_does_not_enable_or_mark(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as work:
+            machine = Machine(work)
+            machine.settings("compose").write_text(MARK + "off\n")
+            self.assertNotEqual(self.web(machine, "on", DOCKER_TEST_FAILURE="manual-publish").returncode, 0)
+            self.assert_choice(machine, "compose", "off")
+            self.assertFalse(any("run server on " in line for line in machine.docker_calls()))
+
+    def backup(self, work, env_text, operator=None):
+        """Runs the real copy_settings and start_database of the Compose backup."""
+        work = Path(work)
+        (work / "old.env").write_text(env_text)
+        if operator is not None:
+            (work / "new.env").write_text(operator)
+        script = '''set -euo pipefail
+here=$1/deploy/backup
+export COMPOSE_ENV_FILES=$2/old.env
+. "$here/compose.sh"
+copy_settings "$2"
+env_file=$2/new.env
+compose() { :; }
+builds_images() { return 1; }
+start_database "$2"
+start_database "$2"'''
+        done = subprocess.run(["bash", "-c", script, "bash", ROOT, work], capture_output=True,
+                              text=True, timeout=20)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return (work / "config.env").read_text(), (work / "new.env").read_text()
+
+    def test_backup_and_restore_keep_a_valid_installer_choice_first(self):
+        for choice in ("pending", "kept", "off", "searxng"):
+            for operator in (None, "KUMONREN_MCP_SECRET=kept"):
+                with self.subTest(choice=choice, operator=operator), tempfile.TemporaryDirectory() as work:
+                    config, restored = self.backup(
+                        work, f"{MARK}{choice}\nKUMONREN_PORT=4001\nKUMONREN_TOKEN=private\n", operator)
+                    for text in (config, restored):
+                        self.assertEqual(text.splitlines()[0], MARK + choice)
+                        self.assertEqual(text.count("KUMONREN_WEB_SEARCH"), 1, text)
+                        self.assertNotIn("private", text)
+                    self.assertIn("KUMONREN_PORT=4001", restored)
+                    if operator:
+                        self.assertIn(operator + "\n", restored)
+
+    def test_backup_and_restore_do_not_enroll_other_installations(self):
+        first = MARK + "searxng\n"
+        for contents in ("KUMONREN_PORT=1\n", f"KUMONREN_PORT=1\n{first}", f" {first}", MARK + "exa\n",
+                         first + first, first + "NOTE='before\nKUMONREN_WEB_SEARCH\nafter'\n",
+                         f"NOTE='before\n{first}after'\n", first + "KUMONREN_TEAM_SETUP=\n"):
+            with self.subTest(contents=contents), tempfile.TemporaryDirectory() as work:
+                config, restored = self.backup(work, contents)
+                for text in (config, restored):
+                    self.assertNotIn("KUMONREN_WEB_SEARCH", text)
+
+    def test_restore_leaves_a_choice_of_the_operator_alone(self):
+        with tempfile.TemporaryDirectory() as work:
+            _, restored = self.backup(work, MARK + "searxng\n", MARK + "off\n")
+            self.assertEqual(restored.splitlines()[0], MARK + "off")
+            self.assertEqual(restored.count("KUMONREN_WEB_SEARCH"), 1)
 
     def interrupt_after_marker(self, entry, machine, choice, **env):
         machine.command("touch", "#!/bin/sh\nexit 1\n")

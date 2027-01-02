@@ -103,19 +103,45 @@ dump_database() {
 hub_command() { compose exec -T hub /app/entrypoint.sh run "$@" </dev/null; }
 hub_shell() { compose exec -T hub sh -c "$1" </dev/null; }
 
+# The installer's choice of web search for one computer, as its first line. A
+# team has none, and an unclear one is not kept.
+web_search_line() { # FILE
+  local state
+  ! grep -qs '^KUMONREN_TEAM_SETUP=' "$1" || return 0
+  state=$(web_search_state "$1") || fail "cannot read $1"
+  [ -z "$state" ] || printf 'KUMONREN_WEB_SEARCH=%s\n' "$state"
+}
+
 copy_settings() {
   local line name
+  {
+  web_search_line "$env_file"
   while IFS= read -r line || [ -n "$line" ]; do
     [[ $line =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]] || continue
     name="${BASH_REMATCH[1]}"
     is_s3_migration_setting "$name" && continue
+    [ "$name" != KUMONREN_WEB_SEARCH ] || continue
     # An address may hold a password: https://user:password@host.
     if [[ ${BASH_REMATCH[2]} != *@* ]] && is_one_of "$name" "$settings"; then
       printf '%s\n' "$line"
     else
       printf '# left out: %s\n' "$name"
     fi
-  done <"$env_file" >"$1/config.env"
+  done <"$env_file"
+  } >"$1/config.env"
+}
+
+# Puts the choice of the backup before the other lines. One that the operator
+# wrote into the new file stays as it is.
+restore_web_search() { # BACKUP
+  local line target new
+  line=$(web_search_line "$1/config.env")
+  [ -n "$line" ] || return 0
+  ! grep -q KUMONREN_WEB_SEARCH "$env_file" || return 0
+  target=$(realpath -m -- "$env_file")
+  new=$(mktemp "$target.web.XXXXXX") || fail "cannot write beside $env_file"
+  { printf '%s\n' "$line" && cat -- "$target"; } >"$new" || fail "cannot write $env_file"
+  mv -fT -- "$new" "$target" || fail "cannot write $env_file"
 }
 
 # Restore
@@ -161,8 +187,9 @@ start_database() {
   # The operator may have left the last line open.
   [ -z "$(tail -c 1 "$env_file")" ] || echo >>"$env_file"
   add_secrets
+  restore_web_search "$1"
   while IFS= read -r line; do
-    [[ $line != '#'* ]] || continue
+    [[ $line != '#'* && $line != KUMONREN_WEB_SEARCH=* ]] || continue
     add "${line%%=*}" "${line#*=}"
   done <"$1/config.env"
   if builds_images; then
