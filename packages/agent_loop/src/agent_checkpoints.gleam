@@ -85,7 +85,7 @@ pub fn take(turn_id: String) -> String {
       <> "/\" \"$store/missed\"' EXIT",
     "save \"$name\"",
     "sed -i '$d' \"$store/missed\"",
-    forget_old(),
+    forget_old(and: repack),
     // In the background it would keep the lock.
     "git -c gc.autoDetach=false -c gc.pruneExpire=now gc --auto -q >/dev/null 2>&1 || true",
   ])
@@ -94,7 +94,7 @@ pub fn take(turn_id: String) -> String {
 /// Long work must not push out the starts of turns, so its later checkpoints
 /// have a share of their own. What only a forgotten one held is deleted, because
 /// a turn may save large files many times.
-fn forget_old() -> String {
+fn forget_old(and more: String) -> String {
   "git for-each-ref --sort=-committerdate --format='%(refname:lstrip=2) %(committerdate:unix)' refs/checkpoints | awk -v most="
   <> int.to_string(later_limit)
   <> " -v limit="
@@ -106,9 +106,21 @@ if [ -s \"$store/old\" ]; then
   while read -r old; do
     for part in checkpoints left modes; do git update-ref -d \"refs/$part/$old\"; done
   done < \"$store/old\"
+  "
+  <> more
+  <> "
   git prune --expire=now
 fi"
 }
+
+/// A pack keeps what nothing needs any more. To write it anew reads the whole
+/// store, so that happens once a day at most, without a search for similar
+/// files, and never for longer than leaves time for the checkpoint itself.
+const repack =
+  "if ls \"$GIT_DIR\"/objects/pack/*.pack >/dev/null 2>&1 && [ -z \"$(find \"$store/packed\" -mmin -1440 2>/dev/null)\" ]; then
+    touch \"$store/packed\"
+    timeout 20 git -c pack.window=0 repack -adq || true
+  fi"
 
 /// One line for each checkpoint, the newest first: its name and Unix time. Then
 /// one for each try that saved nothing: `missed`, the turn, its time and the exit
@@ -199,6 +211,8 @@ pub fn restore(name: String, undo undo: String) -> String {
       <> worktree_selections
       <> " | git update-index -z --force-remove --stdin",
     "put_back " <> name,
+    // The files are back: no failure here may tell otherwise.
+    "( " <> forget_old(and: "") <> " ) || true",
   ])
 }
 

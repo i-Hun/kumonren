@@ -29,7 +29,7 @@ export GIT_DIR=\"$store/git\" GIT_WORK_TREE=\"$PWD\" GIT_CONFIG_GLOBAL=/dev/null
 export GIT_AUTHOR_NAME=kumonren GIT_AUTHOR_EMAIL=checkpoint@localhost GIT_COMMITTER_NAME=kumonren GIT_COMMITTER_EMAIL=checkpoint@localhost
 [ -d \"$GIT_DIR\" ] || git init -q
 rm -rf \"$GIT_DIR/config\" \"$GIT_DIR/commondir\" \"$GIT_DIR/info/attributes\"
-printf '[core]\\nrepositoryformatversion = 0\\nbare = false\\nautocrlf = false\\nhooksPath = /dev/null\\nfsmonitor = false\\nbigFileThreshold = 8m\\n' > \"$GIT_DIR/config\"
+printf '[core]\\nrepositoryformatversion = 0\\nbare = false\\nautocrlf = false\\nhooksPath = /dev/null\\nfsmonitor = false\\nbigFileThreshold = 8m\\ncommitGraph = false\\n[gc]\\nwriteCommitGraph = false\\n' > \"$GIT_DIR/config\"
 mkdir -p \"$GIT_DIR/info\"
 printf '* -text -eol -filter -ident -working-tree-encoding\\n' > \"$GIT_DIR/info/attributes\"
 # What vanishes meanwhile makes find fail, but it has listed all the rest.

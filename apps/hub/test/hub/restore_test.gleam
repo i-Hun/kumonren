@@ -4,6 +4,7 @@
 import api_keys
 import approvals
 import audit
+import autonomy_ceiling
 import browser
 import gleam/erlang/process
 import gleam/int
@@ -195,8 +196,13 @@ pub fn a_restored_database_is_safe_to_run_test() -> Nil {
   let file =
     rights_file(ended(newer, ["disabled\t" <> bob, "disabled\tnobody-known"]))
 
+  let assert Ok(True) = {
+    use tx <- storage.transaction(database, fn(failure) { failure })
+    autonomy_ceiling.set_team_asks(tx, team, False)
+  }
   let start = log.mark(database)
   let assert Ok(report) = operator.run(database, Restored(Some(file)))
+  assert autonomy_ceiling.team_asks(database, team) == Ok(True)
   assert string.contains(report, "2 roles withdrawn or lowered")
   assert string.contains(report, "1 people disabled")
   assert trigger_wakes.open(database) == Ok([])
@@ -255,6 +261,7 @@ pub fn a_restored_database_is_safe_to_run_test() -> Nil {
       <> "sign-in providers: 0 switched off\n"
       <> "mcp servers: 0 switched off, 0 keys of people deleted\n"
       <> "website sign-ins: 0 deleted\n"
+      <> "team questions: 0 teams ask again\n"
       <> "triggers: 0 paused\nwakes: 0 ended\n"
       <> "approvals: 0 cancelled\n"
       <> "cards: 0 blocked\n"

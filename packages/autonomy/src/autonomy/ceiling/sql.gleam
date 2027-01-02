@@ -96,6 +96,44 @@ pub fn drop_ceiling(
   |> pog.execute(db)
 }
 
+/// Runs the `drop_unasked_team` query
+/// defined in `./src/autonomy/ceiling/sql/drop_unasked_team.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn drop_unasked_team(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "delete from autonomy.unasked_team where team = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A restore asks again: a lead may have taken the permission back since.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn drop_unasked_teams(
+  db: pog.Connection,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "-- A restore asks again: a lead may have taken the permission back since.
+delete from autonomy.unasked_team;
+"
+  |> pog.query
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `hold_ceilings` query
 /// defined in `./src/autonomy/ceiling/sql/hold_ceilings.sql`.
 ///
@@ -123,6 +161,39 @@ pub fn hold_ceilings(
   "-- Keeps the limits of the board as they are until the transaction ends.
 select true as locked
 from pg_advisory_xact_lock_shared(hashtextextended('autonomy.ceiling:' || $1::text, 0));
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `is_unasked_team` query
+/// defined in `./src/autonomy/ceiling/sql/is_unasked_team.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type IsUnaskedTeamRow {
+  IsUnaskedTeamRow(team: String)
+}
+
+/// Runs the `is_unasked_team` query
+/// defined in `./src/autonomy/ceiling/sql/is_unasked_team.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn is_unasked_team(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(IsUnaskedTeamRow), pog.QueryError) {
+  let decoder = {
+    use team <- decode.field(0, decode.string)
+    decode.success(IsUnaskedTeamRow(team:))
+  }
+
+  "select team from autonomy.unasked_team where team = $1;
 "
   |> pog.query
   |> pog.parameter(pog.text(arg_1))
@@ -185,6 +256,57 @@ on conflict (board, task) do update set level = excluded.level;
   |> pog.parameter(pog.text(arg_1))
   |> pog.parameter(pog.text(arg_2))
   |> pog.parameter(pog.text(arg_3))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// Runs the `put_unasked_team` query
+/// defined in `./src/autonomy/ceiling/sql/put_unasked_team.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn put_unasked_team(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(Nil), pog.QueryError) {
+  let decoder = decode.map(decode.dynamic, fn(_) { Nil })
+
+  "insert into autonomy.unasked_team (team) values ($1) on conflict (team) do nothing;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `unasked_teams` query
+/// defined in `./src/autonomy/ceiling/sql/unasked_teams.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type UnaskedTeamsRow {
+  UnaskedTeamsRow(team: String)
+}
+
+/// Runs the `unasked_teams` query
+/// defined in `./src/autonomy/ceiling/sql/unasked_teams.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn unasked_teams(
+  db: pog.Connection,
+) -> Result(pog.Returned(UnaskedTeamsRow), pog.QueryError) {
+  let decoder = {
+    use team <- decode.field(0, decode.string)
+    decode.success(UnaskedTeamsRow(team:))
+  }
+
+  "select team from autonomy.unasked_team;
+"
+  |> pog.query
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

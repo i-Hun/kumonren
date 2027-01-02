@@ -21,6 +21,7 @@ import hub/image_api
 import hub/mattermost/press_api
 import hub/mattermost/webhook
 import hub/mcp_endpoint
+import hub/protocol
 import hub/public_api
 import hub/record
 import hub/routes
@@ -119,9 +120,12 @@ pub fn handle(request: Request, context: Context) -> Response {
       wisp.json_response(identity.public_keys(context.turn_key), 200)
       |> response.set_header("cache-control", "max-age=60")
     }
-    Some(routes.SandboxOperation(step:)) ->
+    Some(routes.SandboxOperation(step:)) -> {
+      use <- protocol.require(request)
       sandbox_operations.handle(request, context, step)
+    }
     Some(routes.ClaimTurn) -> {
+      use <- protocol.require(request)
       use <- record.require_token(
         context,
         request,
@@ -132,6 +136,7 @@ pub fn handle(request: Request, context: Context) -> Response {
       claim_api.claim(request, context)
     }
     Some(routes.TurnSignals) -> {
+      use <- protocol.require(request)
       use <- record.require_token(
         context,
         request,
@@ -142,6 +147,7 @@ pub fn handle(request: Request, context: Context) -> Response {
       turn_signals.poll(request, context.signals)
     }
     Some(routes.Turn(id: turn_id, action:)) -> {
+      use <- protocol.require(request)
       use <- wisp.require_method(request, http.Post)
       let limit = case action {
         "events" -> events_body_limit

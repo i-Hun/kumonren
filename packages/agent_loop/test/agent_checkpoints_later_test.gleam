@@ -138,18 +138,22 @@ for n in $(seq 40); do at turn-20.at-$n $((60 + n * 10)); done"
     == "40 39 38 37 36 35 34 33 32 31 30 29 28 23 17 11 5"
 }
 
-/// What only a forgotten checkpoint held takes no space.
-pub fn a_forgotten_checkpoint_gives_its_space_back_test() -> Nil {
+/// What only a forgotten checkpoint held takes no space, whether git has packed
+/// it or not.
+fn forgotten_is_deleted(packed: String) -> Nil {
   use home <- fixture.in_new_directory
-  let kilobytes = fn() {
-    let size = fixture.sh(home, "du -sk .kumonren-checkpoints/git | cut -f1").1
-    let assert Ok(size) = int.parse(string.trim(size))
-    size
-  }
-  assert fixture.sh(home, "head -c 3000000 /dev/urandom > big").0 == 0
+  let git = "GIT_DIR=.kumonren-checkpoints/git git "
+  assert fixture.sh(
+      home,
+      "head -c 3000000 /dev/urandom > big; mkdir -p .cache; cp big .cache/big",
+    ).0
+    == 0
+  let assert #(0, hash) = fixture.sh(home, "git hash-object .cache/big")
+  let held = fn() { fixture.sh(home, git <> "cat-file -e " <> hash).0 == 0 }
   assert fixture.sh(home, checkpoints.take("oldest")).0 == 0
   assert fixture.sh(home, "rm big\n" <> checkpoints.take("small")).0 == 0
-  assert kilobytes() > 2900
+  assert fixture.sh(home, git <> packed).0 == 0
+  assert held()
   let more =
     "at oldest 0 'refs/checkpoints/oldest^{tree}'; for n in $(seq 48); do at turn-$n $n; done"
   assert fixture.sh(home, at <> more).0 == 0
@@ -157,5 +161,73 @@ pub fn a_forgotten_checkpoint_gives_its_space_back_test() -> Nil {
   let names = names(home)
   assert list.length(names) == 50
   assert !list.contains(names, "oldest")
-  assert kilobytes() < 2900
+  assert !held()
+  assert fixture.sh(home, git <> "fsck 2>/dev/null").0 == 0
+}
+
+pub fn a_forgotten_checkpoint_gives_its_space_back_test() -> Nil {
+  forgotten_is_deleted("count-objects")
+}
+
+pub fn a_forgotten_checkpoint_in_a_pack_gives_its_space_back_test() -> Nil {
+  forgotten_is_deleted("gc -q")
+}
+
+/// A pack is written anew at most once a day: that reads the whole store.
+pub fn a_pack_is_not_written_anew_by_every_turn_test() -> Nil {
+  use home <- fixture.in_new_directory
+  let packs = fn() {
+    fixture.sh(home, "ls .kumonren-checkpoints/git/objects/pack/*.pack")
+  }
+  let take = fn(turn) {
+    assert fixture.sh(
+        home,
+        "echo " <> turn <> " > a\n" <> checkpoints.take(turn),
+      ).0
+      == 0
+  }
+  take("first")
+  let many = "for n in $(seq 50); do at turn-$n $n; done; git gc -q"
+  assert fixture.sh(home, at <> many).0 == 0
+  let before = packs()
+  take("second")
+  let after = packs()
+  assert after != before
+  take("third")
+  assert packs() == after
+  let old = "touch -d '25 hours ago' .kumonren-checkpoints/packed"
+  assert fixture.sh(home, old).0 == 0
+  take("fourth")
+  assert packs() != after
+}
+
+pub fn restores_keep_to_the_number_of_checkpoints_test() -> Nil {
+  use home <- fixture.in_new_directory
+  assert fixture.sh(home, "printf start > a\n" <> checkpoints.take("start")).0
+    == 0
+  let more =
+    "at start 0 'refs/checkpoints/start^{tree}'
+git update-ref refs/left/start $(git hash-object -w --stdin < /dev/null)
+git update-ref refs/modes/start $(git hash-object -w --stdin < /dev/null)
+for n in $(seq 49); do at turn-$n $n; done"
+  assert fixture.sh(home, at <> more).0 == 0
+  assert list.length(listed(home)) == 50
+
+  // The oldest one is read before it makes room for the undo.
+  let undo = "start.undo-1"
+  let restore = checkpoints.restore("start", undo:)
+  assert fixture.sh(home, "printf worked > a\n" <> restore).0 == 0
+  assert fixture.sh(home, "cat a") == #(0, "start")
+  let names = names(home)
+  assert list.length(names) == 50
+  assert list.contains(names, undo)
+  assert !list.contains(names, "start")
+
+  let again = checkpoints.restore(undo, undo: "start.undo-2")
+  assert fixture.sh(home, again).0 == 0
+  assert fixture.sh(home, "cat a") == #(0, "worked")
+  assert fixture.sh(home, checkpoints.restore("start.undo-2", undo: "last")).0
+    == 0
+  assert fixture.sh(home, "cat a") == #(0, "start")
+  assert list.length(listed(home)) == 50
 }

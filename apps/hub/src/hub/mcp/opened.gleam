@@ -67,7 +67,7 @@ fn unshown(
   use <- bool.guard(refused || locked, Refused)
   case governed {
     // A team has no person's mode.
-    person_calls.ByLevel -> Opened
+    person_calls.ByLevel(..) -> Opened
     // A conversation that a key pays for follows what its person asks about.
     person_calls.ByProgram(..) ->
       case person_calls.asks_about(governed, person_autonomy.Send) {
@@ -225,7 +225,8 @@ pub fn shown(
     mcp_calls.Refused(_)
     | mcp_calls.Failed
     | mcp_calls.NoAnswer
-    | mcp_calls.Rejected(_) -> Nil
+    | mcp_calls.Rejected(_)
+    | mcp_calls.ServerUnauthorized -> Nil
   }
 }
 

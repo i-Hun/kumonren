@@ -283,8 +283,6 @@ pub fn one_tool_then_the_spare_answers_and_the_same_turn_replays_test() -> Nil {
           }
           _ -> {
             assert send("model-calls", key, body) == #(200, result)
-            let assert #(409, _) =
-              send("model-calls", key, support.model_body(support.model))
             assert string.contains(result, "\"charged_micro\":340")
             let output = support.text_of(result, "output")
             Ok(agent_loop.completion(

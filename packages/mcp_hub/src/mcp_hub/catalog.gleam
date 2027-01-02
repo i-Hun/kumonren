@@ -28,6 +28,11 @@ pub type Entry {
   Entry(name: String, scope: String, audience: Audience)
 }
 
+/// A server as it is named, before its audience is known.
+pub fn entry(scope: String, name: String) -> Entry {
+  Entry(name:, scope:, audience: Everybody)
+}
+
 /// Whether whoever has these scopes may use the server.
 pub fn open_to(entry: Entry, scopes: List(String)) -> Bool {
   list.contains(scopes, entry.scope)

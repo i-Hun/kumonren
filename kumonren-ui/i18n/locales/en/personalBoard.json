@@ -22,7 +22,7 @@
     "notOpened": "Could not open the card conversation.",
     "deleted": "The card conversation was deleted.",
     "needsInput": "The agent needs input.",
-    "failedAfterActions": "The run failed after it had already done something ({reason}). Check what was done before you start it again.",
+    "failedAfterActions": "The run failed after it had already done something. Check what was done before you start it again. Reason: {reason}",
     "restored": "A restore from backup stopped this card. Check what was done before you start it again.",
     "runStopped": "The card run was stopped.",
     "modelNotSelected": "Choose a model for this card before starting it.",

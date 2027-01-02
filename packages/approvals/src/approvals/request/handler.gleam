@@ -32,7 +32,8 @@ pub fn handle(
     None -> Ok(domain.Allowed)
     Some(request) -> {
       let written = case store {
-        store.Requesting(transaction) -> postgres.within(transaction, request)
+        store.Requesting(transaction, card) ->
+          postgres.within(transaction, request, card)
         store.Pooled(database)
         | store.Deciding(database)
         | store.Reviewing(database, _) -> postgres.request(database, request)

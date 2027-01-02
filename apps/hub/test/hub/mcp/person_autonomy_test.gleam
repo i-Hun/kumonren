@@ -12,6 +12,8 @@ import hub/autonomy.{type Autonomy, Full, Reversible}
 import hub/context.{type Context, Context, Conversations}
 import hub/key_support
 import hub/mcp/tools_support.{type Hub, Works}
+import hub/policy_decision.{Ask, ByLevel, ByPerson, Decision, Example}
+import hub/policy_preview.{Draft}
 import hub/send_support
 import hub/support
 import person_autonomy.{AgentDecides, AskMe}
@@ -210,8 +212,15 @@ pub fn a_team_conversation_is_as_before_test() -> Nil {
   assert send_support.content(sent) == "delivered"
 }
 
-pub fn a_team_is_not_told_that_a_tool_waits_test() -> Nil {
+pub fn a_team_is_told_that_a_critical_tool_waits_test() -> Nil {
   use hub <- hub_at(Full, "ask_alone")
+  let #(_, turn) = send_support.claimed(hub.context)
+  let team = tools_support.Hub(..hub, context: of_a_team(hub.context))
+  assert says_that_it_waits(team, turn)
+}
+
+pub fn a_team_is_not_told_that_another_tool_waits_test() -> Nil {
+  use hub <- hub_at(Full, "ask")
   let #(_, turn) = send_support.claimed(hub.context)
   let team = tools_support.Hub(..hub, context: of_a_team(hub.context))
   assert !says_that_it_waits(team, turn)
@@ -239,6 +248,20 @@ pub fn a_program_is_not_asked_where_the_person_set_nothing_test() -> Nil {
   use hub <- hub_at(Full, "ask_alone")
   use paid <- with_key(hub)
   assert !waits(hub, "drop", paid)
+}
+
+pub fn a_programs_own_question_is_not_a_team_question_in_preview_test() -> Nil {
+  use hub <- hub_at(Full, "ask_alone")
+  use paid <- with_key(hub)
+  assert !waits(hub, "drop", paid)
+  use <- aspect(hub.database, person_autonomy.Final, AskMe)
+  let draft = Draft(Some(autonomy.Critical), [], [], [])
+  let assert Ok(found) = policy_preview.run(hub.context, draft, "local")
+  let example = Example("local", None, hub.server <> "/drop")
+  let assert [row] =
+    list.filter(found.rows, fn(row) { row.example == Some(example) })
+  assert row.before == Decision(Ask, ByPerson, ["local"], [])
+  assert row.after == Decision(Ask, ByLevel, ["local"], [])
 }
 
 pub fn a_conversation_of_a_key_follows_what_the_person_asks_about_test() -> Nil {

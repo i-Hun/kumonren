@@ -518,8 +518,6 @@ pub type Load =
 
 pub const load = measure_postgres.load
 
-pub const reachable = measure_postgres.reachable
-
 pub fn read_session(
   store: TurnStore,
   session_id session_id: String,
