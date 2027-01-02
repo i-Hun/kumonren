@@ -332,7 +332,7 @@ fn call_once(
 fn held(
   asker: Asker,
   about: mcp_hub.Tool,
-  key: Option(#(String, String)),
+  key: mcp_hub.CallKey,
   call: Call,
   arguments: String,
   owner: Option(String),
@@ -393,11 +393,7 @@ fn send(
       show_error_text: tool.show_error_text,
       meta: key.meta,
     )
-  // A key that can be renewed is, so that the next call has a new one.
   use <- bool.guard(outcome != mcp_calls.ServerUnauthorized, outcome)
-  case key.refused() {
-    Ok(Nil) -> Nil
-    Error(_) -> wisp.log_error("mcp key: a refused key was not marked old")
-  }
+  person_key.refused(key)
   outcome
 }

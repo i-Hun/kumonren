@@ -13,9 +13,9 @@ import gleam/result
 import gleam/string
 import hub/autonomy
 import hub/context.{type Context, type McpTools}
+import hub/mcp/person_key
 import mcp_hub
 import wiki_sources.{type Batch, type Change, type Job, type Page}
-import wisp
 
 /// No credential, source or reply detail goes to the reader or the scheduler.
 pub type Refusal {
@@ -193,10 +193,7 @@ fn call(
   case response {
     // The next read renews a refused key, where it can be. This one is over.
     ffi.HttpWhole(#(401, _, _)) -> {
-      case key.refused() {
-        Ok(Nil) -> Nil
-        Error(_) -> wisp.log_error("wiki: a refused key was not marked old")
-      }
+      person_key.refused(key)
       Error(Unavailable)
     }
     ffi.HttpWhole(_) | ffi.HttpStreamed(Error(Unavailable)) ->
