@@ -12,6 +12,7 @@ import hub/card_history
 import hub/card_model
 import hub/context.{type Context}
 import hub/team_board/personal
+import hub/team_board/runs
 import hub/team_board/shared.{type Problem}
 import hub/team_board/start
 import people
@@ -161,7 +162,7 @@ fn begun(board: shared.Board, due: Due) -> Result(Bool, Problem) {
       && attempt.worker_id == shared.agent <> "/" <> due.by
     })
   use <- bool.guard(!ours, Ok(True))
-  use found <- result.map(shared.turn(board, due.by, origin, due.task_id))
+  use found <- result.map(runs.turn(board, due.by, origin, due.task_id))
   found != None
 }
 

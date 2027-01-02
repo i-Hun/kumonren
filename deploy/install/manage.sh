@@ -176,7 +176,7 @@ cmd_install() {
       cd "$home" || exit 1
       # shellcheck source=../compose/secrets.sh
       . "$here/secrets.sh" || exit 1
-      configure_web_search "$here/web/exa.json" compose "$version"
+      configure_web_search "$here/web/server.json" compose "$version"
     ) || :
   fi
   installed_message
@@ -187,7 +187,7 @@ cmd_install() {
 
 installed_message() {
   say
-  say "Kumonren runs: http://127.0.0.1:$(setting KUMONREN_PORT)/app/"
+  say "Kumonren runs: http://localhost:$(setting KUMONREN_PORT)/app/"
   say "Sign in with this token: $(setting KUMONREN_TOKEN)"
   say "It is kept as KUMONREN_TOKEN in $home/.env"
   say "Then connect your model: kumonren setup, or the Models page."
@@ -205,7 +205,7 @@ cmd_status() {
   read_project
   port=$(setting KUMONREN_PORT)
   say "version:  $version"
-  say "address:  http://127.0.0.1:$port/app/"
+  say "address:  http://localhost:$port/app/"
   say "settings: $home/.env"
   [ ! -f "$home/update.state" ] ||
     say "An update was interrupted: kumonren update --continue, or kumonren update --undo"
@@ -232,7 +232,7 @@ cmd_uninstall() {
   [ -n "$version" ] || fail "Kumonren is not installed in $home"
   read_project
   if [ -f "$home/releases/$version/release.yaml" ]; then
-    compose "$version" down || fail "the containers were not removed"
+    compose "$version" --profile web down || fail "the containers were not removed"
   fi
   if [ -z "$delete" ]; then
     # OpenShell cannot start a sandbox again once its container is gone, and

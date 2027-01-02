@@ -314,7 +314,9 @@ select t.review_stop, t.review_class,
   coalesce((select sum(judge_cost_micro) from tasks.cycle where task_id = t.task_id), 0)::bigint as judges
 from tasks.task t
 left join tasks.claim c on c.task_id = t.task_id and c.claim_no = t.claim_no
-where t.board_id = $1 and t.task_id = $2 and t.claim_no = $3 and t.agent_review;
+-- A stopped review is still read after a person took the card over.
+where t.board_id = $1 and t.task_id = $2 and t.claim_no = $3
+  and (t.agent_review or t.review_stop is not null);
 "
   |> pog.query
   |> pog.parameter(pog.text(t_board_id))
@@ -325,7 +327,8 @@ where t.board_id = $1 and t.task_id = $2 and t.claim_no = $3 and t.agent_review;
 }
 
 /// The caller already holds the card lock. Leave a newly bound opening
-/// pending so the next pass can stop it before recording the reason.
+/// pending so the next pass can stop it before recording the reason. With $10 a
+/// result that waits for the review goes to a person: no agent will judge it.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -335,18 +338,22 @@ pub fn stop_review(
   t_board_id: String,
   t_ask_id: String,
   t_claim_no: Int,
-  review_stop: String,
+  arg_4: String,
   t_status: String,
   arg_6: String,
   arg_7: String,
   arg_8: String,
   arg_9: String,
+  arg_10: Bool,
 ) -> Result(pog.Returned(Nil), pog.QueryError) {
   let decoder = decode.map(decode.dynamic, fn(_) { Nil })
 
   "-- The caller already holds the card lock. Leave a newly bound opening
--- pending so the next pass can stop it before recording the reason.
-update tasks.task t set review_stop = $4
+-- pending so the next pass can stop it before recording the reason. With $10 a
+-- result that waits for the review goes to a person: no agent will judge it.
+update tasks.task t set review_stop = $4,
+  agent_review = not ($10::boolean and t.status = 'review'),
+  person_checks = t.person_checks or ($10::boolean and t.status = 'review')
 from tasks.claim c
 where t.board_id = $1 and t.task_id = $2 and t.claim_no = $3 and t.status = $5
   and t.agent_review and t.review_stop is null
@@ -360,12 +367,13 @@ where t.board_id = $1 and t.task_id = $2 and t.claim_no = $3 and t.status = $5
   |> pog.parameter(pog.text(t_board_id))
   |> pog.parameter(pog.text(t_ask_id))
   |> pog.parameter(pog.int(t_claim_no))
-  |> pog.parameter(pog.text(review_stop))
+  |> pog.parameter(pog.text(arg_4))
   |> pog.parameter(pog.text(t_status))
   |> pog.parameter(pog.text(arg_6))
   |> pog.parameter(pog.text(arg_7))
   |> pog.parameter(pog.text(arg_8))
   |> pog.parameter(pog.text(arg_9))
+  |> pog.parameter(pog.bool(arg_10))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

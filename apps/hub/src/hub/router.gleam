@@ -8,6 +8,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import gleam/uri
+import hub/card_blocked
 import hub/claim_api
 import hub/connections_api
 import hub/context.{type Context}
@@ -170,6 +171,7 @@ pub fn handle(request: Request, context: Context) -> Response {
         "release" -> engine_api.release(request, context, turn_id)
         "send" -> send.handle(request, context, turn_id)
         "wait" -> send.wait(request, context, turn_id)
+        "pre-check" -> card_blocked.precheck(request, context, turn_id)
         "finish" -> turn_end.finish(request, context, turn_id)
         "fail" -> turn_end.fail(request, context, turn_id)
         "stopped" -> turn_end.stopped(request, context, turn_id)
@@ -198,8 +200,8 @@ pub fn is_logged(request: Request, response: Response) -> Bool {
 /// The requests of a turn that never look at the model: some come every second,
 /// and the providers of the web UI cost a statement.
 const without_models = [
-  "events", "files", "history", "list-results", "release", "renew", "skills",
-  "steering", "stopped",
+  "events", "files", "history", "list-results", "pre-check", "release", "renew",
+  "skills", "steering", "stopped",
 ]
 
 /// What chooses a model or asks one also knows the providers of the web UI. The

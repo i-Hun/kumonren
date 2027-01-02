@@ -65,6 +65,7 @@ elif grep -q '^KUMONREN_REPORT_[AB]=$' .env; then
 fi
 docker build -f ../sandbox.Dockerfile -t kumonren-sandbox ../..
 docker compose up --build --detach --wait hub engine provider launcher mcp-gateway
-echo "Kumonren hub: http://127.0.0.1:4000 (token: KUMONREN_TOKEN in $(pwd)/.env)"
-configure_web_search web/exa.json docker compose || :
+published=$(docker compose port hub 4000)
+echo "Kumonren hub: http://localhost:${published##*:} (token: KUMONREN_TOKEN in $(pwd)/.env)"
+configure_web_search web/server.json docker compose || :
 echo "Web search for agents: ./deploy/compose/web.sh on|off"

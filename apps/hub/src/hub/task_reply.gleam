@@ -7,6 +7,7 @@ import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
+import hub/card_blocked
 import hub/context.{type Context}
 import hub/held_call.{type Call}
 import hub/prerequisite_read
@@ -36,6 +37,7 @@ pub fn of_claim(
   next: fn(List(String)) -> Response,
 ) -> Response {
   let next = fn(tools) {
+    use tools <- card_blocked.of_claim(context, turn_id, tools)
     prerequisite_read.of_claim(context, turn_id, tools, next)
   }
   case context.reports, team {

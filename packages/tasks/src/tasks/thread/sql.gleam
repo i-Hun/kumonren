@@ -218,6 +218,111 @@ where t.status = 'running' and t.lease_until > clock_timestamp()
   |> pog.execute(db)
 }
 
+/// A row you get from running the `declare_block` query
+/// defined in `./src/tasks/thread/sql/declare_block.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type DeclareBlockRow {
+  DeclareBlockRow(task_id: String)
+}
+
+/// Runs the `declare_block` query
+/// defined in `./src/tasks/thread/sql/declare_block.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn declare_block(
+  db: pog.Connection,
+  t_board_id: String,
+  t_ask_id: String,
+  t_claim_no: Int,
+  r_turn_id: String,
+  declared_reason: String,
+) -> Result(pog.Returned(DeclareBlockRow), pog.QueryError) {
+  let decoder = {
+    use task_id <- decode.field(0, decode.string)
+    decode.success(DeclareBlockRow(task_id:))
+  }
+
+  "with locked as (
+  select t.task_id, t.declared_turn, t.lease_until
+  from tasks.task t
+  where t.board_id = $1 and t.task_id = $2 and t.claim_no = $3
+    and t.status = 'running' and t.lease_until > clock_timestamp()
+    and exists (
+      select 1
+      from tasks.thread_run r
+      where r.task_id = t.task_id and r.claim_no = t.claim_no and r.turn_id = $4
+    )
+  for update of t
+), live as (
+  -- The lease may have expired while waiting for the lock.
+  select task_id, declared_turn
+  from locked
+  where lease_until > clock_timestamp()
+), saved as (
+  update tasks.task t
+  set declared_turn = $4, declared_reason = $5
+  from live
+  where t.task_id = live.task_id and live.declared_turn is distinct from $4
+  returning t.task_id
+)
+select task_id from saved
+union all
+select task_id from live where declared_turn = $4;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(t_board_id))
+  |> pog.parameter(pog.text(t_ask_id))
+  |> pog.parameter(pog.int(t_claim_no))
+  |> pog.parameter(pog.text(r_turn_id))
+  |> pog.parameter(pog.text(declared_reason))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `declared_block` query
+/// defined in `./src/tasks/thread/sql/declared_block.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type DeclaredBlockRow {
+  DeclaredBlockRow(reason: String)
+}
+
+/// Runs the `declared_block` query
+/// defined in `./src/tasks/thread/sql/declared_block.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn declared_block(
+  db: pog.Connection,
+  board_id: String,
+  task_id: String,
+  arg_3: String,
+) -> Result(pog.Returned(DeclaredBlockRow), pog.QueryError) {
+  let decoder = {
+    use reason <- decode.field(0, decode.string)
+    decode.success(DeclaredBlockRow(reason:))
+  }
+
+  "select coalesce(declared_reason, '') as reason
+from tasks.task
+where board_id = $1 and task_id = $2 and declared_turn = $3;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(board_id))
+  |> pog.parameter(pog.text(task_id))
+  |> pog.parameter(pog.text(arg_3))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A Done continuation keeps the exact price route saved on the prior claim.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
@@ -242,6 +347,49 @@ where next.task_id = $1 and next.claim_no = $3 and next.outcome is null
   |> pog.parameter(pog.text(next_task_id))
   |> pog.parameter(pog.int(prior_claim_no))
   |> pog.parameter(pog.int(next_claim_no))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
+/// A row you get from running the `live_block` query
+/// defined in `./src/tasks/thread/sql/live_block.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type LiveBlockRow {
+  LiveBlockRow(blocked: Bool)
+}
+
+/// Runs the `live_block` query
+/// defined in `./src/tasks/thread/sql/live_block.sql`.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn live_block(
+  db: pog.Connection,
+  t_board_id: String,
+  r_session_id: String,
+  r_turn_id: String,
+  r_starter: String,
+) -> Result(pog.Returned(LiveBlockRow), pog.QueryError) {
+  let decoder = {
+    use blocked <- decode.field(0, decode.bool)
+    decode.success(LiveBlockRow(blocked:))
+  }
+
+  "select coalesce(t.declared_turn = r.turn_id, false) as blocked
+from tasks.thread_run r join tasks.task t on t.task_id = r.task_id and t.claim_no = r.claim_no
+where t.board_id = $1 and r.session_id = $2 and r.turn_id = $3 and r.starter = $4
+  and t.assignee = 'agent' and t.status = 'running'
+  and (t.declared_turn = r.turn_id or t.lease_until > clock_timestamp());
+"
+  |> pog.query
+  |> pog.parameter(pog.text(t_board_id))
+  |> pog.parameter(pog.text(r_session_id))
+  |> pog.parameter(pog.text(r_turn_id))
+  |> pog.parameter(pog.text(r_starter))
   |> pog.returning(decoder)
   |> pog.execute(db)
 }

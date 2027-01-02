@@ -74,11 +74,12 @@ prepare_web_search() {
   fi
 }
 
-warn_about_exa() {
-  printf '%s\n' 'Web search: search queries and requested page URLs are sent to Exa, a third party.' >&2
+disclose_web_search() {
+  printf '%s\n' 'Web search: search queries go through the local SearXNG and its proxy to external search engines;' \
+    'page reads go through the proxy to the requested public sites.' >&2
 }
 
-configure_web_search() ( # EXA_FILE COMPOSE [ARGUMENT...]
+configure_web_search() ( # SERVER_FILE COMPOSE [ARGUMENT...]
   web_pending=$(web_search_pending) || {
     echo "Web search setup: could not read the installer marker; no changes attempted." >&2
     return 1
@@ -87,16 +88,20 @@ configure_web_search() ( # EXA_FILE COMPOSE [ARGUMENT...]
   search=$1
   shift
   # The hub checks the catalog and enables a new entry in one transaction.
-  warn_about_exa || return 1
+  disclose_web_search || return 1
+  "$@" up --detach --wait --no-build web-search searxng web-egress </dev/null || {
+    echo "Web search setup: the services did not start; nothing was published. Run the installer again to retry." >&2
+    return 1
+  }
   outcome=$("$@" exec -T hub /app/entrypoint.sh run server publish-if-empty local company web /dev/stdin \
     <"$search") || outcome=
   case "$outcome" in
     published)
-      if ! record_web_search_choice exa; then
+      if ! record_web_search_choice searxng; then
         echo "Web search setup: published to the hub, but could not record completion; check the hub's MCP servers." >&2
         return 1
       fi
-      echo "Exa configured in the hub; upstream availability was not checked."
+      echo "SearXNG web search configured in the hub; search engine availability was not checked."
       ;;
     occupied)
       if ! record_web_search_choice kept; then
@@ -106,7 +111,7 @@ configure_web_search() ( # EXA_FILE COMPOSE [ARGUMENT...]
       echo "Web search setup: existing MCP configuration left unchanged."
       ;;
     *)
-      echo "Exa setup did not complete; it may already be configured. Check the hub's MCP servers." >&2
+      echo "Web search setup did not complete; it may already be configured. Check the hub's MCP servers." >&2
       return 1
       ;;
   esac

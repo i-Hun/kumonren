@@ -2,9 +2,9 @@
 
 Agents search the web and read pages through an MCP server, so every call is in the journal and follows the [MCP approval rules](approvals.md).
 
-## Exa on one computer
+## The default on one computer
 
-A fresh `up.sh` or `kumonren install` configures [Exa](https://exa.ai) in the hub by default. When agents use it, search queries and requested page URLs are sent to Exa, a third party. No key is required for setup. The installer does not check upstream availability; Exa may limit or refuse requests.
+A fresh `up.sh` or `kumonren install` starts your own [SearXNG](#searxng-your-own) with its proxy and configures it in the hub. When agents use it, search queries go through the local SearXNG and its proxy to external search engines; page reads go through the proxy to the requested public sites. No key is required. The installer waits for the services to be ready, but does not check that the search engines answer; they may limit or refuse requests. If the services do not start, nothing is published: run the installer again.
 
 To opt out before the first install or while setup is still pending, use the command for your installation:
 
@@ -32,7 +32,7 @@ To switch an existing `web` server off, use the hub's MCP server settings or run
 
 ## Manual Exa
 
-In Kubernetes, set `mcp.enabled` first. To choose Exa manually, publish [exa.json](../../deploy/compose/web/exa.json) and switch it on:
+With [Exa](https://exa.ai), search queries and requested page URLs are sent to Exa, a third party. In Kubernetes, set `mcp.enabled` first. To choose Exa manually, publish [exa.json](../../deploy/compose/web/exa.json) and switch it on:
 
 ```sh
 hub server publish local company web /dev/stdin < deploy/compose/web/exa.json

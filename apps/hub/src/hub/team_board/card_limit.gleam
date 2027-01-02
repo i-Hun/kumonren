@@ -151,6 +151,8 @@ pub fn level(level: Level) -> Json {
 pub fn optional(limit: Level) -> Json {
   case limit {
     Unlimited -> json.null()
-    person_autonomy.ReversibleOnly | person_autonomy.ReadOnly -> level(limit)
+    person_autonomy.CriticalOnly
+    | person_autonomy.ReversibleOnly
+    | person_autonomy.ReadOnly -> level(limit)
   }
 }

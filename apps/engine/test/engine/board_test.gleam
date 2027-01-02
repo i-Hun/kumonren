@@ -138,11 +138,13 @@ pub fn every_field_of_a_call_reaches_the_hub_test() -> Nil {
     #("body", "Text"),
     #("part_of", "task-b"),
     #("model", "studio"),
+    #("check_command", "make test"),
+    #("done_when", "green"),
   ]
   let #(requests, models) = ask(Guided, arguments, Ok(#(200, done)))
   let assert [request] = requests
   assert request.body
-    == "{\"action\":\"add\",\"task\":\"task-a\",\"title\":\"Part\",\"body\":\"Text\",\"part_of\":\"task-b\",\"model\":\"studio\"}"
+    == "{\"action\":\"add\",\"task\":\"task-a\",\"title\":\"Part\",\"body\":\"Text\",\"part_of\":\"task-b\",\"check_command\":\"make test\",\"done_when\":\"green\",\"model\":\"studio\"}"
   let assert [_, second] = models
   assert string.contains(last_message(second), "model: m (card), revision: 1")
 }
@@ -217,7 +219,7 @@ pub fn a_card_run_hands_off_with_an_ordinary_final_answer_test() -> Nil {
       ..personal_script.claimed,
       question: "Personal card: report",
       sandbox: Some(hub_client.Sandbox(..disk, home: hub_client.OneTurn)),
-      tools: ["task_comment", "ask"],
+      tools: ["task_comment", "ask", "card_blocked"],
     )
   assert turn.run_with(
       send,
@@ -230,7 +232,8 @@ pub fn a_card_run_hands_off_with_an_ordinary_final_answer_test() -> Nil {
     )
     == turn.Answered
   let assert [model, finish] = personal_script.received(requests)
-  assert string.contains(model.body, "Blocked: ")
+  assert string.contains(model.body, "card_blocked")
+  assert !string.contains(model.body, "Blocked: ")
   let assert Ok(sent) =
     json.parse(finish.body, decode.at(["answer"], decode.string))
   assert json.parse(sent, decode.at(["text"], decode.string)) == Ok(answer)

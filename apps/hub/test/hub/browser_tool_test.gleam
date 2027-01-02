@@ -6,13 +6,7 @@ import audit
 import autonomy_store
 import browser
 import exception
-import gleam/bit_array
-import gleam/bytes_tree
 import gleam/erlang/process.{type Subject}
-import gleam/http
-import gleam/http/request
-import gleam/http/response
-import gleam/int
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -20,6 +14,7 @@ import gleam/string
 import hub/autonomy
 import hub/browser_setup.{Browser}
 import hub/browser_tool
+import hub/browser_tool_support.{type World, World}
 import hub/company_people
 import hub/context.{type Context, Context}
 import hub/delegation_support as turns
@@ -32,8 +27,6 @@ import hub/shut_out
 import hub/support.{type Turn}
 import mcp_hub
 import mcp_vault
-import mist
-import models
 import person_autonomy
 import storage
 
@@ -41,110 +34,8 @@ const password = "s3cret-of-ann"
 
 const denied = #(403, "{\"error\":\"tool_denied\"}")
 
-type World {
-  World(
-    context: Context,
-    asked: Subject(String),
-    recorded: Subject(audit.Action),
-  )
-}
-
-fn printed(script: String, origin: String) -> String {
-  let has = string.contains(script, _)
-  let there = [
-    #("url", json.string(origin <> "/login")),
-    #("origin", json.string(origin)),
-  ]
-  case has("# screenshot"), has("# sign_in"), has("# describe") {
-    True, _, _ -> bit_array.base64_encode(<<255, 216, 255, 224, 0, 16>>, True)
-    _, True, _ ->
-      json.to_string(
-        json.object([
-          #("url", json.string("https://site.test/?p=" <> password)),
-          #("title", json.string("Hello " <> password)),
-          #("filled", json.array(["password"], json.string)),
-        ]),
-      )
-    _, _, True ->
-      json.to_string(json.object([#("label", json.string("Buy now")), ..there]))
-    _, _, _ ->
-      json.to_string(json.object([#("title", json.string("Sign in")), ..there]))
-  }
-}
-
-fn launcher(
-  received: request.Request(mist.Connection),
-  asked: Subject(String),
-) -> response.Response(mist.ResponseData) {
-  let assert Ok(read) = mist.read_body(received, 200_000)
-  let assert Ok(body) = bit_array.to_string(read.body)
-  let #(status, reply) = case received.method {
-    http.Put -> {
-      process.send(asked, "start " <> received.path)
-      #(204, "")
-    }
-    _ -> {
-      let command = support.text_of(body, "command")
-      // The first line of a script names it.
-      let name = case string.split_once(command, "\n") {
-        Ok(#(line, _)) -> line
-        Error(Nil) -> command
-      }
-      process.send(asked, "look " <> received.path <> " " <> name)
-      // A browser of this token has gone on to another site.
-      let origin = case request.get_header(received, "authorization") {
-        Ok("Bearer moved") -> "https://other.test"
-        _ -> "https://site.test"
-      }
-      #(
-        200,
-        json.to_string(
-          json.object([
-            #("exit_code", json.int(0)),
-            #("timed_out", json.bool(False)),
-            #("cut", json.bool(False)),
-            #("output", json.string(printed(command, origin))),
-          ]),
-        ),
-      )
-    }
-  }
-  response.new(status)
-  |> response.set_body(mist.Bytes(bytes_tree.from_string(reply)))
-}
-
 fn with_browser(run: fn(World) -> Nil) -> Nil {
-  use database <- support.with_database
-  let asked = process.new_subject()
-  let recorded = process.new_subject()
-  let ports = process.new_subject()
-  let assert Ok(server) =
-    mist.new(launcher(_, asked))
-    |> mist.bind("127.0.0.1")
-    |> mist.port(0)
-    |> mist.after_start(fn(port, _, _) { process.send(ports, port) })
-    |> mist.start
-  let assert Ok(port) = process.receive(ports, 2000)
-  let assert Ok(vault) = mcp_hub.vault(string.repeat("v", 32))
-  let context = support.hub(database, None)
-  let assert Ok(route) = models.seeing(context.route, 1000)
-  let url = "http://127.0.0.1:" <> int.to_string(port)
-  let context =
-    Context(
-      ..context,
-      route:,
-      // The installation's default: what a person's own mode says shows.
-      autonomy: autonomy.Full,
-      browser: Some(Browser(url, "secret", vault)),
-      record: fn(action) {
-        process.send(recorded, action)
-        Ok(Nil)
-      },
-    )
-  support.drain(context)
-  run(World(context, asked, recorded))
-  process.unlink(server.pid)
-  process.send_exit(server.pid)
+  browser_tool_support.with_browser(password, run)
 }
 
 fn call(context: Context, turn: Turn, tool: String) -> #(Int, String) {
@@ -272,6 +163,57 @@ pub fn a_stored_sign_in_is_filled_and_never_told_test() -> Nil {
   let assert #(200, shot) = call(context, turn, "browser_screenshot")
   assert string.contains(shot, "\"image\":\"")
   turns.finish(context, turn, "done")
+}
+
+pub fn critical_sign_in_requires_a_human_despite_standing_permission_test() -> Nil {
+  use World(context:, asked:, ..) <- with_browser
+  let tool = "browser_sign_in"
+  let assert #(201, _) = store(context, "https://site.test/login")
+  let assert Ok(Nil) =
+    autonomy_store.set_tool(
+      context.database,
+      person: "local",
+      tool:,
+      value: Some(person_autonomy.AgentDecides),
+    )
+  use <- exception.defer(fn() {
+    let assert Ok(Nil) =
+      autonomy_store.set_tool(
+        context.database,
+        person: "local",
+        tool:,
+        value: None,
+      )
+  })
+
+  let draft =
+    policy_preview.Draft(Some(autonomy.Critical), [], [], [
+      policy_decision.Example("local", None, tool),
+    ])
+  let assert Ok(preview) = policy_preview.run(context, draft, "local")
+  let assert [row] = preview.rows
+  assert row.before.verdict == policy_decision.Allow
+  assert row.after.verdict == policy_decision.Ask
+  assert row.after.approvers == ["local"]
+
+  // The saved permission really does allow the sign-in at Full.
+  let #(_, turn) = chat(context, None)
+  let assert #(200, _) = call(context, turn, tool)
+  assert ran(asked, "sign_in") == 1
+  turns.finish(context, turn, "done")
+
+  let critical = Context(..context, autonomy: autonomy.Critical)
+  let #(session, turn) =
+    chat(critical, Some(person_autonomy.Chosen(person_autonomy.Yolo)))
+  let id = support.fresh("call")
+  assert call_as(critical, turn, id, tool, "{}") == send_support.waiting
+  assert ran(asked, "sign_in") == 0
+  let #(turn, card) = answered(critical, session, turn, "deny")
+  assert string.contains(card, "Sign in to https://site.test as ann")
+  let reply = call_as(critical, turn, id, tool, "{}")
+  assert string.contains(send_support.content(reply), "denied")
+  assert ran(asked, "sign_in") == 0
+  turns.finish(critical, turn, "done")
 }
 
 /// The first entry of this name; others come before it.

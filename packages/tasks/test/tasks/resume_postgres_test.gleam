@@ -11,23 +11,45 @@ import tasks
 import tasks/database
 
 fn started(db: pog.Connection) -> Run {
+  start(db, False)
+}
+
+fn start(db: pog.Connection, agent_review: Bool) -> Run {
   let store = tasks.postgres(db)
-  let board = database.fresh("team")
+  let board = "team/" <> database.fresh("team")
   let task = database.fresh("part")
-  let assert Ok(tasks.Applied) =
+  let acceptance = case agent_review {
+    True -> task_assignments.needs_review
+    False -> task_assignments.no_review
+  }
+  let create = fn(store) {
     tasks.create_card(
       store,
       board,
       task,
       "Part",
       "Work",
-      task_assignments.no_review,
+      acceptance,
       [],
       Some("agent"),
       model: Some("swift"),
       chat_model: None,
       priority: task_priority.normal,
     )
+  }
+  let assert Ok(tasks.Applied) = case agent_review {
+    True ->
+      task_assignments.with_review(
+        db,
+        "ann",
+        board,
+        task,
+        "legacy",
+        None,
+        create,
+      )
+    False -> create(store)
+  }
   let assert Ok(lease) =
     tasks.claim(
       store,
@@ -160,6 +182,86 @@ pub fn a_result_in_review_is_resumed_or_accepted_test() -> Nil {
       assert database.status(store, run.board, run.task) == tasks.Done
     }
   }
+}
+
+const submitted = "Result"
+
+fn submitted_for_agent_review(
+  db: pog.Connection,
+) -> #(Run, tasks.Task, task_assignments.Review) {
+  let store = tasks.postgres(db)
+  let run = start(db, True)
+  let assert Ok(tasks.Applied) =
+    task_threads.finish(store, run, run.claim_no, submitted, submitted)
+  let card = database.get(store, run.board, run.task)
+  let assert Ok(Nil) = {
+    use tx <- storage.transaction(db, tasks.failure)
+    task_assignments.bind_review(
+      tx,
+      run.board,
+      card,
+      task_assignments.IndependentReview,
+      database.fresh("review-session"),
+      database.fresh("review-turn"),
+      submitted,
+    )
+  }
+  let assert Ok(review) = task_assignments.review(db, run.board, card)
+  #(run, card, review)
+}
+
+pub fn valid_review_proof_cannot_accept_a_held_card_test() -> Nil {
+  use db <- database.with_db
+  let store = tasks.postgres(db)
+  let #(run, card, review) = submitted_for_agent_review(db)
+  let assert Ok(Nil) =
+    task_assignments.stop_review(
+      db,
+      run.board,
+      card,
+      review,
+      "review: budget exhausted",
+      to_person: False,
+    )
+  assert task_assignments.accept_review(
+      store,
+      run.board,
+      card,
+      submitted,
+      review,
+    )
+    == Error(tasks.NotAllowed)
+  assert database.status(store, run.board, run.task) == tasks.Review
+}
+
+pub fn reopening_a_handed_over_card_restores_agent_review_test() -> Nil {
+  use db <- database.with_db
+  let store = tasks.postgres(db)
+  let #(run, card, review) = submitted_for_agent_review(db)
+  let assert Ok(Nil) =
+    task_assignments.stop_review(
+      db,
+      run.board,
+      card,
+      review,
+      "review: missing or invalid review evidence",
+      to_person: True,
+    )
+  let assert Ok(next) = complete(db, run)
+  let origin = Run(..run, turn_id: next.turn_id)
+  let assert Ok(tasks.Applied) =
+    task_threads.finish(
+      store,
+      origin,
+      next.claim_no,
+      "New result",
+      "New result",
+    )
+  let card = database.get(store, run.board, run.task)
+  assert card.status == tasks.Review
+  assert card.agent_review
+  let assert Ok(review) = task_assignments.review(db, run.board, card)
+  assert review.stopped == None
 }
 
 fn complete(db: pog.Connection, run: Run) -> Result(Run, tasks.Refusal) {

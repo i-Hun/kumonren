@@ -10,6 +10,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 MARK = "KUMONREN_WEB_SEARCH="
+WEB_UP = "up --detach --wait --no-build web-search searxng web-egress"
 
 DOCKER = r'''#!/bin/sh
 set -eu
@@ -25,6 +26,7 @@ case "$*" in
   'inspect --format '*) echo 'true false 0' ;;
   *'config --images') echo test/hub:1 ;;
   *'ps --quiet engine') echo engine ;;
+  *'up --detach --wait --no-build web-search searxng web-egress') [ "$failure" != web-startup ] ;;
   *'up --'*) [ "$failure" != startup ] ;;
   *'api/v1/mcp-servers'*) echo 'unexpected catalog HTTP lookup' >&2; exit 1 ;;
   *'run server publish-if-empty local company web /dev/stdin')
@@ -118,6 +120,9 @@ class Machine:
     def starts(self):
         return [line for line in self.docker_calls() if " up --" in line]
 
+    def web_starts(self):
+        return [line for line in self.docker_calls() if line.endswith(WEB_UP)]
+
     def publications(self):
         return [line for line in self.docker_calls() if "run server publish-if-empty " in line]
 
@@ -174,18 +179,25 @@ class InstallWebSearchTest(unittest.TestCase):
         settings.touch()
         output = self.assert_install(machine.install(entry))
         self.assert_fresh_defaults(machine, entry)
-        for text in ("search queries", "requested page URLs", "sent to Exa", "docker: publishing web"):
+        for text in ("search queries go through the local SearXNG and its proxy to external search engines",
+                     "page reads go through the proxy to the requested public sites", "docker: publishing web"):
             self.assertIn(text, output)
-        self.assertLess(output.index("sent to Exa"), output.index("docker: publishing web"), output)
-        self.assert_choice(machine, entry, "exa")
+        self.assertLess(output.index("external search engines"), output.index("docker: publishing web"), output)
+        self.assertNotIn("Exa", output)
+        calls = machine.docker_calls()
+        self.assertEqual(len(machine.web_starts()), 1, calls)
+        self.assertLess(calls.index(machine.web_starts()[0]), calls.index(machine.publications()[0]))
+        self.assert_choice(machine, entry, "searxng")
         self.assertEqual(machine.server.read_text(), "true\n")
-        self.assertIn("https://mcp.exa.ai/mcp", (machine.work / "published").read_text())
+        self.assertEqual((machine.work / "published").read_text(),
+                         (ROOT / "deploy/compose/web/server.json").read_text())
         calls = machine.mutations()
         self.assertEqual(len(calls), 1, calls)
         self.assert_install(machine.install(entry, KUMONREN_WEB_SEARCH="off"))
-        self.assert_choice(machine, entry, "exa")
+        self.assert_choice(machine, entry, "searxng")
         self.assertEqual(machine.mutations(), calls)
         self.assertEqual(len(machine.publications()), 1)
+        self.assertEqual(len(machine.web_starts()), 1)
 
     def interrupt_after_marker(self, entry, machine, choice, **env):
         machine.command("touch", "#!/bin/sh\nexit 1\n")
@@ -209,7 +221,7 @@ class InstallWebSearchTest(unittest.TestCase):
         machine.refuse_marker_write("mv", "pending")
         self.assert_install(machine.install(entry))
         self.assert_fresh_defaults(machine, entry)
-        self.assert_choice(machine, entry, "exa")
+        self.assert_choice(machine, entry, "searxng")
         self.assertEqual(machine.server.read_text(), "true\n")
 
     @both_installers
@@ -223,6 +235,7 @@ class InstallWebSearchTest(unittest.TestCase):
             self.assert_fresh_defaults(machine, entry)
             self.assert_choice(machine, entry, "off")
             self.assertEqual(machine.mutations(), [])
+            self.assertEqual(machine.web_starts(), [])
 
     @both_installers
     def test_off_with_other_settings_does_not_get_fresh_defaults(self, entry, machine):
@@ -285,9 +298,9 @@ class InstallWebSearchTest(unittest.TestCase):
         self.assertFalse(machine.server.exists())
         self.assertEqual(len(machine.publications()), 1)
         self.assertIn("may already be configured", output)
-        self.assertNotIn("Exa configured", output)
+        self.assertNotIn("web search configured", output)
         self.assert_install(machine.install(entry))
-        self.assert_choice(machine, entry, "exa")
+        self.assert_choice(machine, entry, "searxng")
         self.assertEqual(len(machine.publications()), 2)
 
     @both_installers
@@ -312,12 +325,12 @@ class InstallWebSearchTest(unittest.TestCase):
         for tool in ("mv", "sed"):
             with self.subTest(tool=tool), tempfile.TemporaryDirectory(dir=machine.work) as work:
                 attempt = Machine(work)
-                attempt.refuse_marker_write(tool, "exa")
+                attempt.refuse_marker_write(tool, "searxng")
                 output = self.assert_install(attempt.install(entry))
                 self.assert_choice(attempt, entry, "pending")
                 self.assertEqual(attempt.server.read_text(), "true\n")
                 self.assertIn("could not record", output)
-                self.assertNotIn("Exa configured", output)
+                self.assertNotIn("web search configured", output)
                 self.assertNotIn("is not on", output)
                 calls = attempt.mutations()
                 (attempt.bin / tool).unlink()
@@ -335,7 +348,7 @@ class InstallWebSearchTest(unittest.TestCase):
         self.assertEqual(machine.mutations(), [])
         self.assertEqual(len(machine.publications()), 1)
         self.assertIn("existing MCP configuration left unchanged", output)
-        self.assertNotIn("Exa configured", output)
+        self.assertNotIn("web search configured", output)
 
     def test_manual_compose_off_cancels_pending_auto_setup(self):
         with tempfile.TemporaryDirectory(dir=ROOT) as work:
@@ -378,7 +391,37 @@ class InstallWebSearchTest(unittest.TestCase):
             self.assertIn("version:  2", status)
             self.assert_choice(machine, "release", "pending")
             self.assertEqual(len(machine.publications()), 1)
+            self.assertEqual(len(machine.web_starts()), 1)
             self.assertEqual(machine.mutations(), [])
+
+    @both_installers
+    def test_web_start_failure_publishes_nothing_and_retries(self, entry, machine):
+        output = self.assert_install(machine.install(entry, DOCKER_TEST_FAILURE="web-startup"))
+        self.assertIn("did not start", output)
+        self.assertNotIn("web search configured", output)
+        self.assert_choice(machine, entry, "pending")
+        self.assertEqual(machine.publications(), [])
+        self.assert_install(machine.install(entry))
+        self.assert_choice(machine, entry, "searxng")
+        self.assertEqual(len(machine.web_starts()), 2)
+
+    def test_nothing_is_activated_when_the_disclosure_cannot_be_written(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as work:
+            machine = Machine(work)
+            (machine.compose / ".env").write_text(MARK + "pending\n")
+            result = machine.run(["sh", "-c", 'cd compose && . ./secrets.sh && '
+                                  'configure_web_search web/server.json docker compose 2>&-'])
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertEqual(machine.docker_calls(), [])
+            self.assert_choice(machine, "compose", "pending")
+
+    def test_uninstall_removes_the_web_services_too(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as work:
+            machine = Machine(work)
+            self.assert_install(machine.install("release"))
+            self.assert_install(machine.run(["bash", machine.bundle / "kumonren", "uninstall"]))
+            self.assertTrue(any(line.endswith("--profile web down") for line in machine.docker_calls()),
+                            machine.docker_calls())
 
     def test_new_installer_can_restart_an_unmarked_old_release_without_the_helper(self):
         with tempfile.TemporaryDirectory(dir=ROOT) as work:
