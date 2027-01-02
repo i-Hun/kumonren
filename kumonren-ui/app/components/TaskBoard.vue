@@ -68,6 +68,7 @@ function selectView(value: (typeof views.value)[number]['value']) {
 async function load(idle = false) {
   if (dragging.value) return
   const mine = ++asked
+  void board.people.load(idle)
   const read = await board.list(idle)
   if (mine !== asked) return
   missing.value = !read.ok && read.status === 404
@@ -80,6 +81,7 @@ async function load(idle = false) {
   }
   if (read.ok) {
     tasks.value = read.data.tasks
+    board.people.cover(read.data.tasks.map((task) => task.assignee))
     plans.value = read.data.plans ?? []
     asks.value = read.data.ask_before_plan
     // After reconciliation a gesture is relative to this order, not the old one.
@@ -191,7 +193,7 @@ onBeforeUnmount(() => ++asked)
           >{{ cancelled ? t('boards.hideCancelled') : t('boards.showCancelled') }}</UButton
         >
       </div>
-      <BoardFilters v-if="tasks" :tasks="tasks" :personal="board.personal" />
+      <BoardFilters v-if="tasks" :tasks="tasks" :people="board.people" :personal="board.personal" />
       <BoardPlans
         v-if="board.plans && asks !== undefined"
         :plans="plans"
@@ -216,6 +218,7 @@ onBeforeUnmount(() => ++asked)
       <BoardGraph
         v-else-if="view === 'graph'"
         class="flex-1"
+        :people="board.people"
         :personal="board.personal"
         :tasks="visible"
         :busy="busy"
