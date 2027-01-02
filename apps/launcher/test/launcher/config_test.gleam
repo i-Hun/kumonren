@@ -297,3 +297,16 @@ pub fn an_election_needs_a_lease_and_a_pod_test() -> Nil {
   assert read([#("SANDBOX_LEASE", "l"), #("POD_NAME", "p")])
     == Error(Invalid("SANDBOX_LEASE"))
 }
+
+pub fn a_setting_that_nothing_reads_is_named_without_its_value_test() -> Nil {
+  envoy.set("KUMONREN_LAUNCHER_TOKN", "secret")
+  envoy.set("SANDBOX_HOST", "example.com")
+  let warnings = config.warnings()
+  envoy.unset("KUMONREN_LAUNCHER_TOKN")
+  envoy.unset("SANDBOX_HOST")
+  assert warnings
+    == [
+      "nothing reads the setting KUMONREN_LAUNCHER_TOKN",
+      "nothing reads the setting SANDBOX_HOST",
+    ]
+}

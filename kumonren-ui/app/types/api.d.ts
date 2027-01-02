@@ -33,6 +33,8 @@ export interface paths {
                             live: boolean;
                             /** @description The names of stored secrets that KUMONREN_MCP_SECRET does not open. What is stored of their services counts as not set until they are stored again. */
                             unreadable: string[];
+                            /** @description The names of KUMONREN_ variables of the hub that nothing reads, mostly mistyped ones. */
+                            unknown_settings: string[];
                             model: {
                                 url: string;
                                 model: string;
@@ -108,7 +110,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description The wizard's recorded status, not a live health check. It contains no settings or secrets. */
+                /** @description The wizard's recorded status, not a live health check, and the names of settings that nothing reads. It contains no values of settings and no secrets. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -118,6 +120,8 @@ export interface paths {
                             skipped: ("chat" | "public_address")[];
                             /** @description The wizard did not test an actual sign-in. This does not mean sign-in is unavailable. */
                             not_checked: "sign_in"[];
+                            /** @description The names of KUMONREN_ variables of the hub that nothing reads, mostly mistyped ones. */
+                            unknown_settings: string[];
                         };
                     };
                 };

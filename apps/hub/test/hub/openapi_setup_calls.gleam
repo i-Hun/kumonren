@@ -1,5 +1,6 @@
 //// Setup and version answers from the router.
 
+import envoy
 import exception
 import gleam/dict
 import gleam/http.{Delete, Get, Post, Put}
@@ -282,12 +283,19 @@ pub fn team_status(of: Operation) -> Nil {
     setup_support.with_setup(company, Setup(..setup, environment:))
   }
   let enabled = configured(Some("public_address, chat,chat,unexpected-setting"))
+  envoy.set("KUMONREN_ADMISION", "a-secret-perhaps")
+  use <- exception.defer(fn() { envoy.unset("KUMONREN_ADMISION") })
   let request = api_session_support.ask(admin, Get, of.path)
   let answer = calls.expect(enabled, of, 200, request)
   let details = openapi.parse(answer.1)
   assert openapi.at(details, ["skipped"]) |> openapi.texts
     == ["chat", "public_address"]
   assert !string.contains(answer.1, "unexpected-setting")
+  // The name of a setting that nothing reads is told and its value is not.
+  assert openapi.at(details, ["unknown_settings"])
+    |> openapi.texts
+    |> list.contains("KUMONREN_ADMISION")
+  assert !string.contains(answer.1, "a-secret-perhaps")
   let complete = calls.expect(configured(Some("")), of, 200, request)
   let details = openapi.parse(complete.1)
   assert openapi.at(details, ["skipped"]) |> openapi.texts == []

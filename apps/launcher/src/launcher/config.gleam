@@ -11,6 +11,7 @@ import metrics
 import offers
 import sandbox
 import secret_store
+import setting_names
 
 /// The settings of the launcher.
 pub type Config {
@@ -98,6 +99,11 @@ const token_minimum = 32
 
 /// Where Kubernetes puts the token of a pod.
 const account = "/var/run/secrets/kubernetes.io/serviceaccount"
+
+/// What is wrong with the names of the settings, without their values.
+pub fn warnings() -> List(String) {
+  setting_names.warnings(envoy.all(), ["KUMONREN_", "SANDBOX_"])
+}
 
 /// Reads the environment of the process, and from the secret store of the company
 /// what stays there.

@@ -9,6 +9,7 @@ import engine/workers
 import ffi
 import gleam/erlang/process
 import gleam/io
+import gleam/list
 import gleam/option.{None, Some}
 import gleam/otp/actor
 import gleam/otp/static_supervisor as supervisor
@@ -41,6 +42,8 @@ fn start_failure_to_string(failure: StartFailure) -> String {
 /// Both end with exit status 1.
 pub fn main() -> Nil {
   logging.configure()
+  // Before the settings are read: a mistyped name may be why one is missing.
+  list.each(config.warnings(), logging.log(logging.Warning, _))
   case config.load() |> result.map_error(InvalidConfig) |> result.try(serve) {
     Error(failure) ->
       panic as { "engine did not start: " <> start_failure_to_string(failure) }

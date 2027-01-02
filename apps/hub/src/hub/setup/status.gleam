@@ -10,6 +10,7 @@ import hub/context.{type Context}
 import hub/person_answers
 import hub/reply
 import hub/setup/verification
+import hub/unread_settings
 import people.{type Person}
 import rights
 import wisp.{type Request, type Response}
@@ -73,6 +74,7 @@ fn show(marked: String, checked: Bool) -> Response {
     [
       #("skipped", json.array(skipped, json.string)),
       #("not_checked", json.array(not_checked, json.string)),
+      unread_settings.field(),
     ],
     200,
   )

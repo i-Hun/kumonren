@@ -20,6 +20,7 @@ import hub/setup/flow.{type Setup}
 import hub/setup/langfuse
 import hub/setup/media_settings
 import hub/setup_vault
+import hub/unread_settings
 import installation
 import model_probe
 import people.{type Person}
@@ -98,6 +99,7 @@ fn show(setup: Setup) -> Response {
           #("revision", json.int(stored.revision)),
           #("live", json.bool(stored.applied >= stored.revision)),
           #("unreadable", json.array(stored.closed, json.string)),
+          unread_settings.field(),
           #("model", json.object(model)),
           #("key_set", json.bool(text("KUMONREN_MODEL_KEY") != "")),
           #(

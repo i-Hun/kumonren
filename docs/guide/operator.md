@@ -11,7 +11,7 @@ hub() { docker compose --project-directory deploy/compose exec -T hub /app/entry
 hub() { kubectl --namespace kumonren exec -i deploy/kumonren-hub -c hub -- /app/entrypoint.sh run "$@"; }
 ```
 
-Settings: [values.yaml](../../deploy/helm/kumonren/values.yaml). Secrets: also [Vault or OpenBao](secrets.md).
+Settings: [values.yaml](../../deploy/helm/kumonren/values.yaml). Secrets: [Vault or OpenBao](secrets.md).
 
 | | One computer | Kubernetes |
 |---|---|---|
@@ -47,8 +47,8 @@ hub disable PERSON_ID               # revoke access and roles
 hub erase PERSON_ID                 # delete content for good
 hub administrator PERSON_ID         # first administrator only
 hub team ADMIN_ID TEAM PERSON_ID    # add member, create team
-hub emergency on                    # emergency.md
-hub audit                           # action log
+hub emergency on
+hub audit
 ```
 
 ## Models
@@ -112,8 +112,8 @@ Installation-only `critical` asks even in **Yolo** for `ask_alone` tools, keyed 
 Allow [sandbox hosts](sandbox-hosts.md) with `SANDBOX_HOSTS` (`.env`) or `launcher.hosts` (chart). The `.env` that Compose setup creates allows code and package hosts; data can leave through them; empty the list to close. [Keyed requests](keyed-requests.md) require a grant. Check refusals:
 
 ```sh
-docker compose --project-directory deploy/compose logs launcher    # Compose
-kubectl --namespace kumonren logs -l app.kubernetes.io/component=launcher --tail=-1    # Kubernetes
+docker compose --project-directory deploy/compose logs launcher
+kubectl --namespace kumonren logs -l app.kubernetes.io/component=launcher --tail=-1
 ```
 
 ## Limits and spend
@@ -165,6 +165,7 @@ Logs: `docker compose --project-directory deploy/compose logs hub` (or `engine`,
 | What you see | What to do |
 |---|---|
 | `hub did not start: NAME is not set`, `has an invalid value` or `is too low` | Correct it and apply. |
+| `nothing reads the setting NAME` | Correct the name. |
 | `helm upgrade` fails | Check `kubectl --namespace kumonren logs job/kumonren-migrate` or the new hub's `migrate` logs. |
 | Card: `model_not_selected` | [Choose a model](task-evidence.md#choose-a-model). |
 | `model_unavailable` | Check model name, key, URL, access. |
@@ -172,6 +173,6 @@ Logs: `docker compose --project-directory deploy/compose logs hub` (or `engine`,
 | `budget_exhausted` | Either budget: await the next UTC day, raise `KUMONREN_DAY_BUDGET_MICRO` or `KUMONREN_BUDGET_MICRO`. |
 | `person_limit_reached`, `team_limit_reached` | `hub limits`, raise or remove it. |
 | `turn_limit_reached`, `turn_request_limit_reached` | Raise the turn limit or shrink the task. |
-| Files answer `try_again` | Check S3 availability. |
+| Files answer `try_again` | Check S3. |
 | `no_sandbox` for a file | Check `launcher.enabled`. |
 | Tools gone after restore | Check servers, run `hub server on`, and reconnect personal accounts. |

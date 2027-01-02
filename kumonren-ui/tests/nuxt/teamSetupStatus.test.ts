@@ -33,7 +33,11 @@ it('only lets administrators see team setup checks, without editing them', async
   const hub = hubStandIn({
     'GET /api/v1/me': [me(true, 'key-1'), me(false, 'key-2')],
     'GET /api/v1/setup/status': [
-      json({ skipped: ['chat', 'public_address'], not_checked: ['sign_in'] }),
+      json({
+        skipped: ['chat', 'public_address'],
+        not_checked: ['sign_in'],
+        unknown_settings: ['KUMONREN_ADMISION'],
+      }),
     ],
     'GET /api/v1/agents': [
       json({ model: 'team-model', models: ['team-model'], teams: [], autonomy: 'full' }),
@@ -55,6 +59,7 @@ it('only lets administrators see team setup checks, without editing them', async
   expect(app.find('nav a[href$="/setup"]').exists()).toBe(true)
   expect(app.text()).toContain('The public address was not checked.')
   expect(app.text()).toContain('The setup wizard did not test signing in.')
+  expect(app.text()).toContain('KUMONREN_ADMISION')
   expect(app.find('form[data-test="model"]').exists()).toBe(false)
   expect(app.find('form[data-test="chat"]').exists()).toBe(false)
   await useSessionStore().load()

@@ -10,6 +10,7 @@ import gleam/result
 import gleam/string
 import metrics
 import secret_store
+import setting_names
 
 /// The settings of one engine process.
 pub type Config {
@@ -36,6 +37,11 @@ pub type ConfigError {
   Invalid(name: String)
   /// The setting names a place in the secret store, which did not give it.
   NotRead(secret_store.NotRead)
+}
+
+/// What is wrong with the names of the settings, without their values.
+pub fn warnings() -> List(String) {
+  setting_names.warnings(envoy.all(), ["KUMONREN_"])
 }
 
 /// Reads the environment of the process, and from the secret store of the company

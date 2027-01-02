@@ -41,6 +41,7 @@ import hub/serving_memory
 import hub/setting_lines
 import hub/setup/environment as setup_environment
 import hub/turn_wakes
+import hub/unread_settings
 import jobs
 import metrics
 import mist
@@ -241,6 +242,8 @@ fn serve(
   start: fn(Config) -> Result(Nil, StartFailure),
 ) -> Result(Nil, Failure) {
   wisp.configure_logger()
+  // Before the settings are read: a mistyped name may be why one is missing.
+  list.each(unread_settings.warnings(), wisp.log_warning)
   let configured = setup_environment.load() |> result.map_error(NotConfigured)
   let started = result.try(configured, start) |> result.map_error(NotServing)
   result.map(started, fn(_) { process.sleep_forever() })

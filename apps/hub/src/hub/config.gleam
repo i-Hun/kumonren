@@ -142,7 +142,7 @@ pub fn settings() -> Result(Get, ConfigError) {
   resolved(envoy.all())
 }
 
-/// For a command that reads a few settings and no others.
+/// As they were given, for a few settings or their names alone.
 pub fn variables() -> Dict(String, String) {
   envoy.all()
 }

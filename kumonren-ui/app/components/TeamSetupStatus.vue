@@ -41,6 +41,9 @@ onScopeDispose(() => request?.abort())
         {{ t('setup.publicAddressNotChecked') }}
       </li>
       <li v-if="status.not_checked.includes('sign_in')">{{ t('setup.signInNotChecked') }}</li>
+      <li v-if="status.unknown_settings.length">
+        {{ t('setup.unknownSettings', { names: status.unknown_settings.join(', ') }) }}
+      </li>
     </ul>
     <p v-else role="status" class="text-muted">{{ t('shell.loading') }}</p>
   </section>

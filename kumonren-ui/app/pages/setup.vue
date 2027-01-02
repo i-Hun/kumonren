@@ -50,6 +50,9 @@ async function apply(revision: number, access: AbortSignal) {
           v-if="setup?.unreadable?.length"
           :text="t('setup.unreadable', { names: setup.unreadable.join(', ') })"
         />
+        <p v-if="setup?.unknown_settings?.length" role="status" class="text-sm">
+          {{ t('setup.unknownSettings', { names: setup.unknown_settings.join(', ') }) }}
+        </p>
       </section>
       <template v-if="formSetup">
         <PageSection v-show="available" :title="t('setup.modelSection')">

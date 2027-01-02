@@ -6,6 +6,7 @@
 //// Of several launchers one works, see `launcher/replicas`.
 
 import gleam/erlang/process
+import gleam/list
 import gleam/option.{None, Some}
 import gleam/otp/actor
 import gleam/otp/static_supervisor as supervisor
@@ -49,6 +50,8 @@ fn start_failure_to_string(failure: StartFailure) -> String {
 /// Serves until the process is killed. It panics when it cannot start.
 pub fn main() -> Nil {
   wisp.configure_logger()
+  // Before the settings are read: a mistyped name may be why one is missing.
+  list.each(config.warnings(), wisp.log_warning)
   let started =
     config.load() |> result.map_error(InvalidConfig) |> result.try(start)
   case started {

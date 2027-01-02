@@ -88,3 +88,13 @@ pub fn the_token_may_stay_in_the_secret_store_test() -> Nil {
     == name
     <> " cannot be read from the secret store: KUMONREN_VAULT_ADDR is not set"
 }
+
+pub fn a_setting_that_nothing_reads_is_named_without_its_value_test() -> Nil {
+  envoy.set("KUMONREN_ENGINE_TOKN", "secret")
+  // Of the launcher.
+  envoy.set("SANDBOX_HOST", "example.com")
+  let warnings = config.warnings()
+  envoy.unset("KUMONREN_ENGINE_TOKN")
+  envoy.unset("SANDBOX_HOST")
+  assert warnings == ["nothing reads the setting KUMONREN_ENGINE_TOKN"]
+}
