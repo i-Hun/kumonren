@@ -323,6 +323,19 @@ pub fn drain(context: Context) -> Nil {
   drain_of(context.turns, sessions.with_sandboxes)
 }
 
+/// Ends in one statement what other tests left in the queue. A claim walks the
+/// queue turn by turn, so thousands of leftovers take the whole time of a test.
+pub fn empty_queue(database: pog.Connection) -> Nil {
+  let assert Ok(_) =
+    pog.query(
+      "update sessions.turn set state = 'failed', failure_code = 'drained',"
+      <> " stop_requested_at = null, finished_at = clock_timestamp()"
+      <> " where state = 'running'",
+    )
+    |> pog.execute(database)
+  Nil
+}
+
 fn bring_due(database: pog.Connection) -> Nil {
   let assert Ok(_) =
     pog.query(

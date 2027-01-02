@@ -167,10 +167,10 @@ limit 1;
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type HeldByRow {
-  HeldByRow(scope: String, role: Option(String))
+  HeldByRow(scopes: List(String), roles: List(String))
 }
 
-/// The last change of the role of one person in every scope. No role: out.
+/// The active roles of one person in one row.
 ///
 /// > 🐿️ This function was generated automatically using v4.7.0 of
 /// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
@@ -180,16 +180,22 @@ pub fn held_by(
   person: String,
 ) -> Result(pog.Returned(HeldByRow), pog.QueryError) {
   let decoder = {
-    use scope <- decode.field(0, decode.string)
-    use role <- decode.field(1, decode.optional(decode.string))
-    decode.success(HeldByRow(scope:, role:))
+    use scopes <- decode.field(0, decode.list(decode.string))
+    use roles <- decode.field(1, decode.list(decode.string))
+    decode.success(HeldByRow(scopes:, roles:))
   }
 
-  "-- The last change of the role of one person in every scope. No role: out.
-select distinct on (scope) scope, role
-from rights.role_change
-where person = $1
-order by scope, change desc;
+  "-- The active roles of one person in one row.
+select
+  coalesce(array_agg(latest.scope order by latest.scope), '{}') as scopes,
+  coalesce(array_agg(latest.role order by latest.scope), '{}') as roles
+from (
+  select distinct on (scope) scope, role
+  from rights.role_change
+  where person = $1
+  order by scope, change desc
+) latest
+where latest.role is not null;
 "
   |> pog.query
   |> pog.parameter(pog.text(person))

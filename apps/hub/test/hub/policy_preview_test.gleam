@@ -41,7 +41,11 @@ import wisp/simulate
 
 /// A hub at full autonomy with one server: `find` is marked `allow`, `drop` `ask`.
 fn full(run: fn(Hub) -> Nil) -> Nil {
-  tools_support.hub_at(autonomy.Full, tools_support.Works, fn(_) { Nil }, run)
+  use hub <- tools_support.hub_at(autonomy.Full, tools_support.Works, fn(_) {
+    Nil
+  })
+  support.empty_queue(hub.database)
+  run(hub)
 }
 
 fn examples(hub: Hub) -> List(policy_decision.Example) {
