@@ -209,7 +209,8 @@ pub fn the_model_reads_what_is_left_of_its_turn_test() -> Nil {
   ])
   let copy = working_copy(context, turn, 0)
   assert string.contains(copy, "Model requests: 1 of 9 used.")
-  assert string.ends_with(copy, "without your answer.\"}]}")
+  // The line is the last message, and the engine is told of it.
+  assert string.contains(copy, "without your answer.\"}],\"status_line\":true")
 
   // The answer of the second request is saved, but its engine is gone. The next
   // engine must send the same input, or the hub refuses the repeat.
