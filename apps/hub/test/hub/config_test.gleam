@@ -440,6 +440,13 @@ pub fn the_settings_of_mcp_servers_come_together_test() -> Nil {
   let assert Ok(only) = alone(string.repeat("m", 32))
   assert only.mcp == None
   assert alone("short") == Error(Invalid("KUMONREN_MCP_SECRET"))
+  // On one computer the address of the installation itself serves a sign-in.
+  let local = [#("KUMONREN_LOCAL_URL", "http://localhost:4100"), ..settings]
+  let assert Ok(config.Config(mcp: Some(mcp), ..)) = with(local)
+  assert mcp.callback == Some("http://localhost:4100/connections/callback/")
+  let given = [#("KUMONREN_PUBLIC_URL", "https://hub.example.com"), ..local]
+  let assert Ok(config.Config(mcp: Some(mcp), ..)) = with(given)
+  assert mcp.callback == Some("https://hub.example.com/connections/callback/")
   let public = [#("KUMONREN_PUBLIC_URL", "http://localhost:4000"), ..settings]
   let assert Ok(config.Config(mcp: Some(mcp), ..)) = with(public)
   assert mcp.callback == Some("http://localhost:4000/connections/callback/")

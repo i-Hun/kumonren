@@ -4,6 +4,7 @@ import gleam/bit_array
 import gleam/crypto
 import gleam/dict
 import gleam/http.{Get, Post}
+import gleam/http/request
 import gleam/http/response
 import gleam/list
 import gleam/option.{None, Some}
@@ -256,4 +257,23 @@ pub fn the_setting_needs_a_built_interface_test() -> Nil {
   let invalid = Error(config.Invalid("KUMONREN_UI_DIR"))
   assert read("/tmp/" <> support.fresh("kumonren-no-such")) == invalid
   assert read("") == invalid
+}
+
+/// The way back from a sign-in is `localhost`, so the page opened by number goes
+/// there, or the session would not come along.
+pub fn a_page_opened_by_number_moves_to_the_local_address_test() -> Nil {
+  let context = hub(built())
+  let assert Some(ui) = context.web_ui
+  let home = Some("http://localhost:4000")
+  let context = Context(..context, web_ui: Some(web_ui.Ui(..ui, home:)))
+  let opened = fn(host, path) {
+    let asked = simulate.request(Get, path)
+    router.handle(request.Request(..asked, host:, port: Some(4000)), context)
+  }
+  let moved = opened("127.0.0.1", "/app/skills?a=1")
+  assert moved.status == 303
+  assert header(moved, "location") == "http://localhost:4000/app/skills?a=1"
+  assert opened("localhost", "/app/skills").status == 200
+  assert opened("hub", "/app/skills").status == 200
+  assert opened("127.0.0.1", "/app/_nuxt/entry.js").status == 200
 }
