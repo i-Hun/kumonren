@@ -13,6 +13,8 @@ pub type GatewayError {
   ReplyNotText
   /// The status 401, 403 or 429 in place of a reply.
   TurnedAway(status: Int)
+  /// A 401 from the server itself, behind a call that the gateway admitted.
+  ProviderUnauthorized
 }
 
 /// The status, the headers with small letters and the body.

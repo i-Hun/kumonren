@@ -3,6 +3,7 @@
 
 import engine/http_reply.{type Reply}
 import engine/idle_workers
+import engine/protocol
 import ffi
 import gleam/bit_array
 import gleam/dynamic/decode
@@ -21,6 +22,7 @@ pub fn http(hub_url: String, token: String) -> Wait {
   let headers = [
     #("authorization", "Bearer " <> token),
     #("connection", "close"),
+    protocol.header,
   ]
   fn(body) {
     ffi.http_wait(

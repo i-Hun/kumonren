@@ -332,7 +332,7 @@ fn call_once(
 fn held(
   asker: Asker,
   about: mcp_hub.Tool,
-  key: Option(#(String, String)),
+  key: mcp_hub.CallKey,
   call: Call,
   arguments: String,
   owner: Option(String),
@@ -356,7 +356,7 @@ fn held(
 fn send(
   asker: Asker,
   tool: mcp_hub.Tool,
-  key: Option(#(String, String)),
+  key: mcp_hub.CallKey,
   call: Call,
   owner: Option(String),
 ) -> mcp_calls.Outcome {
@@ -378,17 +378,22 @@ fn send(
       != Ok(bindings.Permitted(owner)),
     mcp_calls.Refused("unknown_tool"),
   )
-  mcp_calls.call_tool(
-    mcp.gateway,
-    token:,
-    call_id: call.id,
-    server: tool.server,
-    tool: tool.name,
-    protocol: tool.protocol,
-    key:,
-    arguments: call.arguments,
-    output: tool.output,
-    reader: asker.reader,
-    show_error_text: tool.show_error_text,
-  )
+  let outcome =
+    mcp_calls.call_tool(
+      mcp.gateway,
+      token:,
+      call_id: call.id,
+      server: tool.server,
+      tool: tool.name,
+      protocol: tool.protocol,
+      key: key.header,
+      arguments: call.arguments,
+      output: tool.output,
+      reader: asker.reader,
+      show_error_text: tool.show_error_text,
+      meta: key.meta,
+    )
+  use <- bool.guard(outcome != mcp_calls.ServerUnauthorized, outcome)
+  person_key.refused(key)
+  outcome
 }
