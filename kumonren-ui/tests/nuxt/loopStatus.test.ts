@@ -80,6 +80,10 @@ it('says in words why a turn hit a limit, and what to do', () => {
   expect(failedTurnText('budget_exhausted')).toBe('The budget is used up.')
 })
 
+it('says that a completed answer was not accepted', () => {
+  expect(failedTurnText('answer_refused')).toBe('The answer was not accepted.')
+})
+
 it('shows the public no_reports code only for an exact match', () => {
   expect(failedTurnText('no_reports')).toBe('Failed: no_reports')
   expect(failedTurnText('no_reports_internal')).toBe('Failed')

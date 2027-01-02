@@ -151,7 +151,7 @@
     "key_limit_reached": "The spending limit of this key is reached.",
     "context_overflow": "The conversation no longer fits the model. Start a new one or summarise it.",
     "output_limit_reached": "The answer grew longer than the model may write. Ask for it in parts.",
-    "answer_refused": "The model refused to answer.",
+    "answer_refused": "The answer was not accepted.",
     "empty_answer": "The model gave an empty answer. Write “continue” to try again.",
     "images_not_allowed": "This model cannot see images.",
     "budget_exhausted": "The budget is used up.",
