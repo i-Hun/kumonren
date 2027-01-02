@@ -2,6 +2,7 @@
 //// result of the executor and the actions of the attempt are data to it. Its answer
 //// is saved by its request id, so a repeat pays nothing.
 
+import gleam/bool
 import gleam/dict
 import gleam/dynamic/decode
 import gleam/json
@@ -15,12 +16,15 @@ import hub/context.{type Context} as hub
 import hub/model_chain
 import hub/model_choice
 import hub/model_record
+import hub/money_wait
 import hub/purpose
 import hub/team_board/cycles
 import hub/team_board/shared.{type Board, type Problem}
 import identity
+import model_routes
 import models
 import task_models
+import tasks
 import wisp
 
 /// The characters of a result that the judge reads.
@@ -56,7 +60,15 @@ pub fn usage_turn(turn_id: String) -> String {
   "judge-" <> turn_id
 }
 
-/// `None` means the outcome or its cost is not known yet. Ask again later.
+/// Whether the judge of this turn waits for money, so there is nothing to ask.
+pub fn sleeps(context: Context, turn_id: String) -> Result(Bool, Problem) {
+  model_routes.money_wait(context.database, [usage_turn(turn_id)])
+  |> result.map(option.is_some)
+  |> result.replace_error(shared.Refused(tasks.TryAgain))
+}
+
+/// `None` means the outcome or its cost is not known yet, or that there is no
+/// money now. Ask again later.
 pub fn ask(
   board: Board,
   session_id: String,
@@ -230,7 +242,14 @@ fn complete(
             True -> spent(read(completion.output))
             False -> spent(Refused("model_mismatch"))
           }
-        Error(model_chain.Refused(refusal)) -> refused(refusal, spent)
+        Error(model_chain.Refused(refusal)) -> {
+          use <- bool.lazy_guard(!money_wait.may_end(refusal), fn() {
+            refused(refusal, spent)
+          })
+          // Without the note the next pass only asks sooner.
+          let _ = money_wait.start(context.database, judge_turn)
+          None
+        }
       }
     }
   }

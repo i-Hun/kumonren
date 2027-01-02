@@ -1,4 +1,3 @@
-import gleam/dict
 import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/int
@@ -285,7 +284,7 @@ pub fn a_removed_submission_model_never_opens_an_operator_review_test() -> Nil {
   assert support.claim(world.context, support.fresh("extra")).0 == 204
 }
 
-pub fn reviewer_failure_does_not_disclose_the_payers_limit_test() -> Nil {
+pub fn a_reviewer_without_room_leaves_the_card_to_a_person_and_names_no_limit_test() -> Nil {
   use world <- board.with_world
   let world = autonomous(world)
   let #(id, worker) = start(world, 3)
@@ -298,24 +297,17 @@ pub fn reviewer_failure_does_not_disclose_the_payers_limit_test() -> Nil {
       world.context.turns,
       turn_id: turn.id,
       claim_number: 1,
-      code: "person_limit_reached",
+      code: "turn_limit_reached",
     )
   settle.pass(world.context)
   let shown = board.read(world, id)
   assert board.text(shown, ["stop_reason"]) == "review: reviewer turn failed"
-  let assert Ok(check) =
-    json.parse(
-      shown,
-      decode.at(["check"], decode.dict(decode.string, decode.dynamic)),
-    )
-  assert !dict.has_key(check, "handoff")
   let steps = decode.list(decode.string)
-  assert json.parse(shown, decode.at(["check", "by"], steps))
-    == Ok(["reviewer"])
-  assert json.parse(shown, decode.at(["check", "missing"], steps))
-    == Ok(["reviewer"])
-  assert !string.contains(shown, "person_limit_reached")
-  assert board.act(world, id, "accept", board.at(1)).0 == 409
+  assert json.parse(shown, decode.at(["check", "by"], steps)) == Ok(["person"])
+  assert board.text(shown, ["check", "handoff", "code"])
+    == "review_reviewer_failed"
+  assert !string.contains(shown, "turn_limit_reached")
+  assert board.act(world, id, "accept", board.at(1)).0 == 200
 }
 
 pub fn quarantining_a_running_reviewer_keeps_the_card_held_test() -> Nil {

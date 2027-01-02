@@ -16,6 +16,7 @@ import hub/model_choice
 import hub/model_park
 import hub/model_retry
 import hub/model_setting
+import hub/money_wait
 import hub/refused_call
 import hub/reply
 import hub/turn_access
@@ -204,7 +205,7 @@ pub fn run(
           let failed = model_routes.Failed(..primary, refused:)
           Some(asleep(context, grant, failed, pause, ended))
         }
-        _, _ -> None
+        _, _ -> money_wait.asleep(context, grant, payer, refusal)
       }
     }
     Ok(completion) -> woken(context, grant, completion, next)

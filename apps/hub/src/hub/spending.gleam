@@ -9,6 +9,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/context
+import hub/money_wait
 import hub/spend_limits
 import people
 import pog
@@ -212,6 +213,7 @@ fn set_limit(
     limit_micro:,
   )
   |> result.map(fn(_) {
+    money_wait.limit_changed(database)
     case limit_micro {
       Some(limit) ->
         account
