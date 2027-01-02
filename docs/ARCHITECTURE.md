@@ -77,7 +77,7 @@ See [what a tool approval permits](guide/approvals.md).
 
 The working copy shortens large tool results. The model can read them in parts or remove, shorten or retell them with `edit_result`. Paid summaries keep people's words; session summaries carry forward. Under `KUMONREN_CONTEXT_TOKENS`, measured content uses the provider's last token density plus 10%; else bytes are tokens, tool definitions half. Only explicit context refusals trigger up to three smaller retries after compaction. If nothing fits, `context_too_large` ends the turn.
 
-**Two profiles.** Required `KUMONREN_MODEL_PROFILE`: `free` for strong models, `guided` for weaker or local ones. It changes no right or limit. The comparison agent keeps prompt and tools; shortening and summaries still follow the profile. Upgrade the hub first. Finish running turns before upgrading or switching.
+**Two profiles.** Required `KUMONREN_MODEL_PROFILE`: `free` for strong models, `guided` for weaker or local ones. It changes no right or limit. The comparison agent keeps prompt and tools; shortening and summaries follow the profile. Upgrade the hub first; running turns go on. Finish them before switching.
 
 | | `free` | `guided` |
 |---|---|---|
