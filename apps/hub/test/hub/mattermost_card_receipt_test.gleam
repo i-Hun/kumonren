@@ -74,18 +74,30 @@ pub fn a_late_receipt_cannot_cover_an_entry_one_microsecond_later_test() -> Nil 
   assert card.poll(hub, owner, title) == []
 }
 
-pub fn a_receipt_survives_a_sequential_reroute_to_a_newer_direct_message_test() -> Nil {
-  use hub, world, owner <- card.with_starter
+/// Both bots stay configured while the owner moves from Mattermost to Telegram.
+pub fn with_chat_switch(
+  hub: Hub,
+  owner: Person,
+  run: fn(Context, Person, fn() -> Nil) -> Nil,
+) -> Nil {
   use telegram, other <- with_telegram(hub, owner)
-  let #(_, title) = card.waiting(world)
   let context = both(hub, telegram, record(hub))
   assert home_channel(context, owner) == owner.channel.id
+  run(context, other, fn() {
+    write_to_telegram(telegram, other)
+    assert home_channel(context, owner) == other.channel.id
+  })
+}
+
+pub fn a_receipt_survives_a_sequential_reroute_to_a_newer_direct_message_test() -> Nil {
+  use hub, world, owner <- card.with_starter
+  use context, other, switch <- with_chat_switch(hub, owner)
+  let #(_, title) = card.waiting(world)
   poller.pass(context)
   let assert [_] = card.news(mattermost_support.said(hub, owner), title)
   assert card.poll(hub, owner, title) == []
 
-  write_to_telegram(telegram, other)
-  assert home_channel(context, owner) == other.channel.id
+  switch()
   poller.pass(context)
   assert card.news(mattermost_support.said(hub, other), title) == []
 }
