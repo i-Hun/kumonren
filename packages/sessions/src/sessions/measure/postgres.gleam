@@ -56,10 +56,3 @@ pub fn load(
     _ -> Error(storage.Defect(detail: "expected one row"))
   }
 }
-
-/// Whether the database answers and holds the tables.
-pub fn reachable(database: pog.Connection) -> Result(Nil, storage.Failure) {
-  sql.reachable(database)
-  |> result.map_error(storage.failure)
-  |> result.replace(Nil)
-}

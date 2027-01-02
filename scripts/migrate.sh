@@ -69,6 +69,14 @@ select pg_advisory_xact_lock(hashtextextended('kumonren.migrations', 0));
 set local client_min_messages = warning;
 create table if not exists public.schema_migration (
   name text primary key, sha256 text not null, applied_at timestamptz not null default now());
+-- The ledger belongs to this script. The hub asks it with this function.
+select to_regprocedure('public.migration_applied(text)') is null as no_function \gset
+\if :no_function
+  create function public.migration_applied(file text) returns boolean
+    language sql stable as $$
+      select exists (select 1 from public.schema_migration where name = file)
+    $$;
+\endif
 END
 fi
 # Applies $file. What PostgreSQL says comes before the word about the outcome.

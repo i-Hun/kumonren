@@ -126,7 +126,7 @@ Amounts are microdollars (millionths of a dollar). Person and team limits can re
 | `KUMONREN_TURN_LIMIT_MICRO` | turn cost |
 | `KUMONREN_TURN_REQUEST_LIMIT` | model requests per turn |
 
-Unset/empty `KUMONREN_DAY_BUDGET_MICRO`: no day limit, as in Helm and team setup. `up.sh` and `install.sh` set 1000 dollars a day, practically endless all-time, only without a `.env`; restore keeps the backup's. A day limit counts only requests made while set: added or restored mid-day, it counts later spend.
+Unset/empty `KUMONREN_DAY_BUDGET_MICRO`: no day limit, as in Helm and team setup. `up.sh` and `install.sh` set 1000 dollars a day, practically endless all-time, only without a `.env`; restore keeps the backup's. A day limit added or restored mid-day counts only later spend.
 
 **Spend** page, or:
 
@@ -138,7 +138,7 @@ hub limit team TEAM 20000000 month   # or `day`
 hub limits
 ```
 
-`hub spend` counts unknown outcomes at their maximum, surely unbilled ones not. Once confirmed, run `hub settle REQUEST_ID MODEL INPUT_TOKENS OUTPUT_TOKENS COST_MICRO`.
+`hub spend` counts unknown outcomes at their maximum, unbilled ones not. Once confirmed, run `hub settle REQUEST_ID MODEL INPUT_TOKENS OUTPUT_TOKENS COST_MICRO`.
 
 ## Backup
 
@@ -148,7 +148,7 @@ Rehearse [backup and restore](../BACKUP.md) before launch. Save `.env` or `kumon
 
 **Before 0110**, scale unfenced hub Deployments to zero and await termination before Helm's migration. After election, upgrade or restore a backup offline (losing later writes); never roll back to builds that bypass epoch checks.
 
-**Before 0118 or 0169**, stop every hub first: old ones bypass new limits and still change chat records. `helm rollback` undoes no migration: restore. A number link with no messages, or those of two chats, becomes `unknown`: link again.
+**Before 0118 or 0169**, stop every hub first: old ones bypass new limits and change chat records. `helm rollback` undoes no migration: restore. A hub unfit for the database stops and says why. A number link with no messages, or those of two chats, becomes `unknown`: link again.
 
 1. [Back up](../BACKUP.md#make-one), then `git pull`.
 2. Compose ([team installs](team-upgrade.md)): `docker compose --project-directory deploy/compose stop hub` (HA: `stop hub hub-a hub-b`), check `ps` shows no hub, then `./deploy/compose/up.sh`.
@@ -164,7 +164,7 @@ Logs: `docker compose --project-directory deploy/compose logs hub` (or `engine`,
 
 | What you see | What to do |
 |---|---|
-| `hub did not start: NAME is not set`, `has an invalid value` or `is too low` | Correct it and apply. |
+| `hub did not start: NAME is not set`, `has an invalid value` or `is too low` | Correct, apply. |
 | `helm upgrade` fails | Check `kubectl --namespace kumonren logs job/kumonren-migrate` or the new hub's `migrate` logs. |
 | Card: `model_not_selected` | [Choose a model](task-evidence.md#choose-a-model). |
 | `model_unavailable` | Check model name, key, URL, access. |

@@ -37,6 +37,7 @@ import hub/replay/divergence
 import hub/reports
 import hub/retention_setting
 import hub/router
+import hub/schema
 import hub/serving_memory
 import hub/setting_lines
 import hub/setup/environment as setup_environment
@@ -81,6 +82,7 @@ type StartFailure {
   RetentionNotSet(company.Problem)
   BucketRefused(objects_setting.Refusal)
   TreeNotStarted(actor.StartError)
+  SchemaUnfit(schema.Misfit)
   BudgetNotSet(usage.Refusal)
   AdministratorNotNamed(rights.Refusal)
   ReportNotLoaded(reports.LoadError)
@@ -195,6 +197,7 @@ fn start_failure_to_string(failure: StartFailure) -> String {
     RetentionNotSet(problem) -> string.inspect(problem)
     BucketRefused(refusal) -> objects_setting.refusal_to_string(refusal)
     TreeNotStarted(error) -> string.inspect(error)
+    SchemaUnfit(misfit) -> schema.misfit_to_string(misfit)
     BudgetNotSet(refusal) -> "budget: " <> string.inspect(refusal)
     AdministratorNotNamed(refusal) ->
       "administrator: " <> string.inspect(refusal)
@@ -251,8 +254,12 @@ fn start_events(config: Config) -> Result(Nil, StartFailure) {
   let pool =
     storage.pool(name, config.database_url, config.database_connections)
   use pool <- result.try(result.replace_error(pool, BadDatabaseUrl))
-  event_server.start(config, pool, pog.named_connection(name))
-  |> result.map_error(TreeNotStarted)
+  let database = pog.named_connection(name)
+  use _ <- result.try(
+    event_server.start(config, pool, database)
+    |> result.map_error(TreeNotStarted),
+  )
+  schema.check(database) |> result.map_error(SchemaUnfit)
 }
 
 /// Serves requests at once and stands for election beside that.
@@ -316,6 +323,7 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
     |> supervisor.start
     |> result.map_error(TreeNotStarted),
   )
+  use _ <- result.try(schema.check(database) |> result.map_error(SchemaUnfit))
   use _ <- result.try(
     local_administrator.appoint(database, config)
     |> result.map_error(AdministratorNotNamed),
