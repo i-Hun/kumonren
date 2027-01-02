@@ -43,6 +43,12 @@ pub const park = postgres.park
 
 pub const parked = postgres.parked
 
+pub const park_for_money = postgres.park_for_money
+
+pub const money_wait = postgres.money_wait
+
+pub const end_money_waits = postgres.end_money_waits
+
 pub const unpark = postgres.unpark
 
 pub const record_skip = postgres.skip

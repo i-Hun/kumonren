@@ -21,12 +21,10 @@ import hub/team_board/goal_verdict.{type Run, Run} as verdict
 import hub/team_board/review
 import hub/team_board/review_notice
 import hub/team_board/runs
-import hub/team_board/settle
 import hub/team_board/shared.{type Problem}
 import hub/turn_sandbox
 import sessions
 import task_goals.{type Cycle, type Judged}
-import task_threads
 import tasks
 
 /// Advance the current cycle using the messages and verdicts already stored.
@@ -182,7 +180,10 @@ fn check(
     }
     task_goals.Judge -> {
       let original = answer_note.original(answer)
-      verdict.by_result(run, turn_id, original, before)
+      use found <- result.try(verdict.by_result(run, turn_id, original, before))
+      use <- bool.guard(found != None, Ok(found))
+      use limit <- result.map(limit_reached(run))
+      option.then(limit, verdict.unchecked(turn_id, _))
     }
   })
   case judged {
@@ -219,29 +220,22 @@ fn act(
   answer: String,
 ) -> Result(Nil, Problem) {
   case judged.verdict {
-    task_goals.Passed -> {
-      let thread =
-        task_threads.Run(
-          shared.id(run.board),
-          run.task.task_id,
-          run.origin,
-          run.session_id,
-          judged.turn_id,
-          run.person,
-        )
-      settle.finish(run.board, run.task, run.attempt, thread, answer)
-    }
+    task_goals.Passed -> verdict.submit(run, run.task, judged, answer)
+    task_goals.JudgeFailed ->
+      case review_notice.unjudged(judged.gaps) {
+        True -> verdict.hand_over(run, judged, answer)
+        False ->
+          verdict.block(
+            run,
+            tasks.Transient,
+            "goal: the judge failed: " <> judged.gaps,
+          )
+      }
     task_goals.Unreadable ->
       verdict.block(
         run,
         tasks.Transient,
         "goal: unreadable judge: " <> judged.gaps,
-      )
-    task_goals.JudgeFailed ->
-      verdict.block(
-        run,
-        tasks.Transient,
-        "goal: the judge failed: " <> judged.gaps,
       )
     task_goals.CheckMissing ->
       verdict.block(run, tasks.Transient, "goal: " <> judged.gaps)

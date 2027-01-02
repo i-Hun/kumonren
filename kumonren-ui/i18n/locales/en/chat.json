@@ -155,6 +155,8 @@
     "approvalUsed": "Approval used",
     "approvalCancelled": "Approval cancelled",
     "modelsResume": "No model of this turn can answer now: a quota is used up or the model is unavailable. Nothing to do for you: the agent goes on after",
+    "limitLooksAgain": "The spending limit is used up. Nothing to do for you: the agent goes on by itself when there is money again. It looks next at",
+    "waitingForMoney": "Waiting for money",
     "waitingForModels": "Waiting for a model",
     "planLooksAgain": "Nothing to do for you: the plan looks again at",
     "questionClosed": "The question no longer takes an answer.",

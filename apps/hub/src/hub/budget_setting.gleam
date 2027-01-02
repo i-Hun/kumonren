@@ -7,6 +7,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/config.{type Config}
 import hub/context
+import hub/money_wait
 import limit_windows
 import pog
 import usage
@@ -27,12 +28,13 @@ pub fn write(
     period: context.period,
     limit_micro: config.budget_micro,
   ))
-  usage.set_limit(
+  use _ <- result.map(usage.set_limit(
     store,
     account: usage.installation,
     period: limit_windows.day,
     limit_micro: day,
-  )
+  ))
+  money_wait.limit_changed(database)
 }
 
 /// A value that is no amount stops the start, as one of the budget does.
