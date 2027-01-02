@@ -21,6 +21,7 @@ import hub/mcp/tools_support.{Works}
 import hub/openapi.{type Operation}
 import hub/openapi_broken as broken
 import hub/openapi_calls
+import hub/openapi_own_server_calls
 import hub/router
 import mcp_hub
 import mist
@@ -28,6 +29,14 @@ import wisp.{type Request}
 import wisp/simulate
 
 pub fn server_operation(of: Operation) -> Nil {
+  case of.path {
+    "/api/v1/own-tool-servers" <> _ ->
+      openapi_own_server_calls.own_operation(of)
+    _ -> company_operation(of)
+  }
+}
+
+fn company_operation(of: Operation) -> Nil {
   use hub <- tools_support.hub(Works)
   tools_support.publish(hub, tools_support.text("ask"))
   let server = "/api/v1/mcp-servers/" <> hub.server

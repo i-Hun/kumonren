@@ -363,7 +363,7 @@ fn refused(refusal: mcp_hub.CatalogRefusal) -> Response {
 }
 
 /// A refusal with words that say what is wrong with what the person wrote.
-fn explained(code: String, problem: String) -> Response {
+pub fn explained(code: String, problem: String) -> Response {
   reply.ok(
     [#("error", json.string(code)), #("problem", json.string(problem))],
     422,

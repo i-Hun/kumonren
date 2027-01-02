@@ -16453,6 +16453,244 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/own-tool-servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The MCP servers that the person added for their own agent, and whether they may add one. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The servers, by name. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["OwnToolServers"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/own-tool-servers/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Add an MCP server for the person's own agent, or read its tools again. The hub reads the tools itself and switches the server on. Who is no administrator gives a public https address. header and value are its key, if it wants one. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description The name of the server. The hub ends it in a mark of the person, and the answer has the whole name. */
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        url: string;
+                        header?: string;
+                        value?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description The whole name of the server. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            name: string;
+                        };
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden: only administrators may add a server. invalid_form_key: with the session cookie, a wrong form key. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden" | "invalid_form_key";
+                        };
+                    };
+                };
+                /** @description mcp_off: the installation has no MCP servers. too_many_servers: the person has as many as one may have. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "mcp_off" | "too_many_servers" | "server_name_taken";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_url and server_not_read carry what is wrong in problem. hidden_text: the server's text has characters that nobody sees. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body" | "invalid_server_name" | "invalid_url" | "invalid_header" | "invalid_key" | "invalid_server" | "server_not_read" | "hidden_text";
+                            problem?: string;
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/own-tool-servers/{name}/on": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Switch one of the person's own MCP servers on or off. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description The name of the server. The hub ends it in a mark of the person, and the answer has the whole name. */
+                    name: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        on: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description As asked. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            on: boolean;
+                        };
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description forbidden: only administrators may switch a server on. invalid_form_key: with the session cookie, a wrong form key. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "forbidden" | "invalid_form_key";
+                        };
+                    };
+                };
+                /** @description server_off: the person has no such server. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "server_off";
+                        };
+                    };
+                };
+                /** @description mcp_off: the installation has no MCP servers. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "mcp_off";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description The body has no on. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/memories": {
         parameters: {
             query?: never;
@@ -21204,6 +21442,17 @@ export interface components {
                  */
                 code: "model_not_selected" | "model_unavailable" | "model_no_answer" | "agent_needs_input" | "run_stopped" | "conversation_used" | "conversation_not_opened" | "conversation_deleted" | "failed_after_actions" | "restored" | "agent_quarantined" | "part_stopped" | "agent_gone" | "card_files_not_copied" | "review_deadline" | "review_budget" | "review_unauthorized" | "review_attempt_limit" | "review_repeated_failure" | "review_missing_agent_submission" | "review_missing_submission" | "review_agent_quarantined" | "review_conversation_owned" | "review_missing_reviewer" | "review_invalid_evidence" | "review_missing_answer" | "review_missing_reviewer_turn" | "review_missing_verification" | "review_missing_evidence" | "review_missing_worker_turn" | "review_conversation_used" | "review_model_unavailable" | "review_stopped" | "review_reviewer_failed" | "review_reviewer_unavailable" | "review_stale_pin" | "review_stale_revision" | "review_too_long" | "review_self" | "review_model_not_selected" | null;
             } | null;
+        };
+        OwnToolServers: {
+            /** @description Whether the installation runs MCP servers. */
+            configured: boolean;
+            /** @description Whether the person may add one (KUMONREN_PERSONAL_TOOL_SERVERS). */
+            allowed: boolean;
+            servers: {
+                name: string;
+                url: string | null;
+                on: boolean;
+            }[];
         };
         Connection: {
             server: string;

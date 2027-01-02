@@ -29,6 +29,7 @@ import hub/model_meter
 import hub/model_profile.{type ModelProfile}
 import hub/model_setting
 import hub/observe
+import hub/own_servers
 import hub/reports
 import hub/setup/service as setup_service
 import hub/skill_source
@@ -100,6 +101,7 @@ pub type McpTools {
     timeout_ms: Int,
     callback: Option(String),
     authorities: ffi.Authorities,
+    own: own_servers.Policy,
   )
 }
 
@@ -107,18 +109,15 @@ pub type McpTools {
 pub type Owned =
   #(String, String, Option(String))
 
-/// Whose conversation is whose: the functions of `rights` for sessions.
+/// Whose conversation is whose: the functions of `rights` for sessions. They
+/// take the person, then the team, the name and a new id, as far as they need.
 pub type Conversations {
   Conversations(
-    /// Person, name and the id of a new session.
     open: fn(String, String, String) -> Result(String, rights.Refusal),
-    /// Person and name.
     find: fn(String, String) -> Result(String, rights.Refusal),
     owner: fn(String) -> Result(String, rights.Refusal),
-    /// Person, team, name and the id of a new session.
     open_team: fn(String, String, String, String) ->
       Result(String, rights.Refusal),
-    /// Person, team and name.
     find_team: fn(String, String, String) -> Result(String, rights.Refusal),
     /// Current owner, team and permissions; unowned sessions are local.
     right: fn(String) -> Result(rights.SessionRight, rights.Refusal),
@@ -350,6 +349,7 @@ pub fn build(
         timeout_ms: mcp_timeout_ms,
         callback: settings.callback,
         authorities: settings.authorities,
+        own: own_servers.Policy(settings.own_open, ffi.addresses),
       )
     }),
     airflow: config.airflow,

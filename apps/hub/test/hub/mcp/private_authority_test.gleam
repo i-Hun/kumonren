@@ -15,6 +15,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import hub/company
+import hub/context.{type Context, Context, McpTools}
 import hub/mcp/gateway_file
 import hub/mcp/operator
 import hub/mcp/settings.{Settings}
@@ -118,6 +119,7 @@ pub fn the_gateway_gets_the_authorities_of_the_hub_test() -> Nil {
       gateway_url: "http://gateway:3000",
       callback: None,
       authorities:,
+      own_open: True,
     )
   let assert Ok(key) = identity.signing_key(string.repeat("k", 32))
   let catalog = mcp_hub.catalog(database)
@@ -180,11 +182,18 @@ fn env(authorities: String) -> fn(String) -> option.Option(String) {
   }
 }
 
-fn address(host: String, port: Int) -> String {
+pub fn address(host: String, port: Int) -> String {
   "https://" <> host <> ":" <> int.to_string(port) <> "/mcp"
 }
 
-fn serve(directory: String) -> Int {
+/// The same hub, which trusts the authority made in `directory`.
+pub fn trusting(context: Context, directory: String) -> Context {
+  let assert Some(mcp) = context.mcp
+  let assert Ok(authorities) = settings.authorities(env(directory <> "/ca.crt"))
+  Context(..context, mcp: Some(McpTools(..mcp, authorities:)))
+}
+
+pub fn serve(directory: String) -> Int {
   let port = process.new_subject()
   let assert Ok(_) =
     mist.new(fn(received: Request(mist.Connection)) {
@@ -214,7 +223,7 @@ fn serve(directory: String) -> Int {
 
 /// `ca` has signed `server`, which is for `localhost`. `stranger` has signed
 /// nothing.
-fn with_certificates(run: fn(String) -> Nil) -> Nil {
+pub fn with_certificates(run: fn(String) -> Nil) -> Nil {
   let assert Ok(path) = shellout.command("mktemp", ["-d"], in: ".", opt: [])
   let directory = string.trim(path)
   use <- exception.defer(fn() {

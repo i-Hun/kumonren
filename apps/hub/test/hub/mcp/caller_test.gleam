@@ -10,6 +10,7 @@ import hub/context.{type Context, Context, McpTools}
 import hub/delegation_support as split
 import hub/mcp/caller.{Caller}
 import hub/mcp/tools_support
+import hub/own_servers
 import hub/support
 import hub/team_board/shared
 import hub/team_board_support.{World} as board
@@ -55,6 +56,7 @@ fn with_servers(context: Context) -> Context {
       timeout_ms: context.mcp_timeout_ms,
       callback: None,
       authorities: ffi.trust.system,
+      own: own_servers.Policy(True, ffi.addresses),
     )
   Context(..context, mcp: Some(mcp))
 }

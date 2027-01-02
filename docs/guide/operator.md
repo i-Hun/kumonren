@@ -73,7 +73,7 @@ Images, video: `KUMONREN_IMAGE_GENERATION_*`, `KUMONREN_VIDEO_GENERATION_*`, `KU
 
 ## Tools of MCP servers
 
-In Kubernetes set `mcp.enabled` for tools.
+In Kubernetes set `mcp.enabled`.
 
 Company servers: **Tool servers** (`/app/mcp-servers`) or shell:
 
@@ -87,22 +87,23 @@ hub server list
 
 - `PERSON_ID`: `local` without company sign-in, else an id from `hub people`. `SCOPE`: `company`, `team/NAME` or `personal/PERSON_ID`.
 - One key for everybody: `hub server key PERSON_ID SCOPE NAME HEADER /dev/stdin`, or Vault. Reading a server with a key: `hub server read URL HEADER FILE`.
-- Personal credentials: [Your accounts](person.md#your-accounts). The hub discovers sign-in from the server URL, if it can. Airflow: `mcp.airflow` in [values.yaml](../../deploy/helm/kumonren/values.yaml).
-- Private certificate authorities of MCP servers or their sign-in providers: set Compose `KUMONREN_MCP_AUTHORITIES` to the PEM path, or Helm `mcp.authorities` to a ConfigMap with PEM certificates under `ca.crt`. Restart the hub after changes.
+- Anyone adds public HTTPS servers for their agent on **Your accounts** (`KUMONREN_PERSONAL_TOOL_SERVERS`).
+- Personal credentials: [Your accounts](person.md#your-accounts); the hub finds sign-in from the URL. Airflow: `mcp.airflow` in [values.yaml](../../deploy/helm/kumonren/values.yaml).
+- Private certificate authorities of MCP servers or sign-in providers: set Compose `KUMONREN_MCP_AUTHORITIES` to the PEM path, or Helm `mcp.authorities` to a ConfigMap with PEM certificates under `ca.crt`. Restart the hub after changes.
 - [Web search](web-search.md): SearXNG or Exa.
 
 ### Autonomy
 
 [Personal settings](person.md#approvals) default to **Full**. Other agents ask only under a [team or card limit](agent-limits.md).
 
-Set the company limit with `KUMONREN_AUTONOMY` (`hub.autonomy` in Helm): `reversible` requires approval for irreversible actions, messages sent on someone's behalf, and commands on their computer; `read` also covers reversible changes. Named approvers still apply. Consider tighter ones for agents reading strangers' messages.
+Set the company limit with `KUMONREN_AUTONOMY` (`hub.autonomy` in Helm): `reversible` requires approval for irreversible actions, messages sent on someone's behalf, and commands on their computer; `read` also covers reversible changes. Named approvers still apply. Consider tighter ones for agents reading strangers.
 
 ## Chat, memory and programs
 
 - Configure bots, one per kind, in [Helm](../../deploy/helm/kumonren/values.yaml) or [Compose](../../deploy/compose/compose.yaml): Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp. Approval buttons need Slack interactivity; Mattermost must reach the hub.
 - Set shared chats, files (Slack `files:read`) and card approval in `/app/mattermost`. Telegram: disable BotFather privacy (`/setprivacy`) and re-add the bot to groups.
 - Mattermost calls: [live voice](mattermost-calls.md).
-- [Memory search](memory.md): opt in to semantic recall, switch engines or erase old banks.
+- [Memory search](memory.md): semantic recall, engines, old banks.
 - Programs use keys or MCP.
 
 [Quarantine a faulty agent](quarantine.md).

@@ -13,6 +13,7 @@ import gleam/string
 import hub/autonomy.{type Autonomy}
 import hub/context.{type Context, Context, McpTools}
 import hub/mcp/approval
+import hub/own_servers
 import hub/send_support
 import hub/support.{type Turn}
 import mcp_calls
@@ -137,6 +138,7 @@ pub fn hub_at(
       timeout_ms: context.mcp_timeout_ms,
       callback:,
       authorities: ffi.trust.system,
+      own: own_servers.Policy(True, ffi.addresses),
     )
   let context = Context(..context, mcp: option.Some(tools))
   let hub = Hub(context:, database: plain.database, server:, sent:)

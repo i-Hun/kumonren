@@ -392,6 +392,9 @@ mcp:
   # not enough for a call. Restart the hub after a change of it. The hub does not
   # start with a file that it cannot read whole.
   authorities: ""
+  # Who may add a public HTTPS server for their own agent: everybody or
+  # administrators.
+  personalServers: everybody
   # Each Airflow 2 or 3 of your company, in which every person works with their
   # own rights. Airflow itself does not change. Its proxy sends /kumonren/ to port
   # 4000 of the hub:

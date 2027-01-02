@@ -19,7 +19,6 @@ import hub/card_model_api
 import hub/card_proposal
 import hub/company_role_api as roles
 import hub/connect_accounts
-import hub/connections_api
 import hub/context.{type Context}
 import hub/conversation_api
 import hub/conversation_list_api
@@ -30,8 +29,6 @@ import hub/instructions_api
 import hub/key_access
 import hub/keys_api
 import hub/machine_api
-import hub/mcp_server_draft
-import hub/mcp_servers_api
 import hub/memory_api
 import hub/new_key_api
 import hub/operations
@@ -55,6 +52,7 @@ import hub/task_thread_api
 import hub/team_board_api
 import hub/team_profile_api
 import hub/teams_api
+import hub/tool_routes
 import hub/turn_events
 import hub/webhook/api as webhook_api
 import hub/wiki_api
@@ -88,7 +86,6 @@ pub type Run {
 }
 
 pub fn routes() -> List(Route) {
-  let mcp_key = ["mcp-servers", "{name}", "key"]
   let team_hosts = ["teams", "{team}", "sandbox-hosts"]
   let profile = ["teams", "{team}", "profile"]
   let purposes = ["teams", "{team}", "model-purposes"]
@@ -130,17 +127,6 @@ pub fn routes() -> List(Route) {
     Route(Get, ["approval-rules"], Answer(approval_rules_api.index)),
     Route(Put, ["approval-rules"], Answer(approval_rules_api.put)),
     Route(Post, ["policy-preview"], Answer(policy_preview_api.run)),
-    Route(Get, ["mcp-servers"], Answer(mcp_servers_api.index)),
-    Route(Post, ["mcp-server-drafts"], Answer(mcp_server_draft.draft)),
-    Route(
-      Post,
-      ["mcp-server-drafts", "signed-in"],
-      Answer(mcp_server_draft.signed_in),
-    ),
-    Route(Put, ["mcp-servers", "{name}"], Answer(mcp_servers_api.put)),
-    Route(Put, ["mcp-servers", "{name}", "on"], Answer(mcp_servers_api.switch)),
-    Route(Put, mcp_key, Answer(mcp_servers_api.put_key)),
-    Route(Delete, mcp_key, Answer(mcp_servers_api.forget_key)),
     Route(Get, ["teams"], Answer(teams_api.index)),
     Route(Post, ["teams"], Answer(teams_api.create)),
     Route(Get, ["team-profiles"], Answer(team_profile_api.index)),
@@ -189,9 +175,6 @@ pub fn routes() -> List(Route) {
     Route(Post, ["dictation"], Answer(dictation_api.transcribe)),
     Route(Post, ["speech"], Answer(speech_api.speak)),
     Route(Post, ["login", "accounts"], WithoutSession(connect_accounts.advance)),
-    Route(Get, ["connections"], Answer(connections_api.index)),
-    Route(Post, ["connections", "{server}"], Answer(connections_api.begin)),
-    Route(Delete, ["connections", "{server}"], Answer(connections_api.forget)),
     Route(Post, ["board", "plans"], Answer(plan_api.configure)),
     Route(Post, ["board", "plans", "{plan}"], Answer(plan_api.act)),
     Route(
@@ -255,9 +238,10 @@ pub fn routes() -> List(Route) {
 }
 
 fn operation_routes() -> List(Route) {
+  let operations = list.append(operations.all(), schedule_runs_api.routes())
   use #(method, path, run) <- list.map(list.append(
-    operations.all(),
-    schedule_runs_api.routes(),
+    operations,
+    tool_routes.all(),
   ))
   Route(method, path, Answer(run))
 }

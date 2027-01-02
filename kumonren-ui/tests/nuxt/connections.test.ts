@@ -16,6 +16,7 @@ function hub(connections: unknown[], begun = json({ address: 'https://login.exam
   const standIn = hubStandIn({
     'GET /api/v1/connections': [json({ connections })],
     'GET /api/v1/sign-ins': [refused('browser_not_set_up', 404)],
+    'GET /api/v1/own-tool-servers': [json({ configured: false, allowed: false, servers: [] })],
     'POST /api/v1/connections/crm': [begun],
     'DELETE /api/v1/connections/mail': [json({ connected: false })],
   })

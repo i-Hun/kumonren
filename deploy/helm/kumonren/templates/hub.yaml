@@ -296,6 +296,7 @@ spec:
             - {name: KUMONREN_MCP_GATEWAY_CONFIG, value: /gateway/config.json}
             - {name: KUMONREN_MCP_HOST, value: localhost}
             - {name: KUMONREN_MCP_GATEWAY_URL, value: "http://127.0.0.1:3000"}
+            - {name: KUMONREN_PERSONAL_TOOL_SERVERS, value: {{ .Values.mcp.personalServers | default "everybody" | quote }}}
             {{- if .Values.mcp.authorities }}
             - {name: KUMONREN_MCP_AUTHORITIES, value: /mcp-authorities/ca.crt}
             {{- end }}

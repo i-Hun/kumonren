@@ -9,6 +9,7 @@ import gleam/result
 import gleam/uri
 import hub/company.{type Problem, Invalid, Missing}
 import hub/gateway
+import hub/own_servers
 import mcp_hub
 import mcp_vault
 import secret_store
@@ -35,6 +36,8 @@ pub type Settings {
     /// Who may sign the certificate of a server or of its provider, beside the
     /// authorities of the system.
     authorities: ffi.Authorities,
+    /// Whether everybody may add a server for themselves.
+    own_open: Bool,
   )
 }
 
@@ -113,6 +116,10 @@ pub fn read(
   )
   use public_url <- result.try(company.public_url(get))
   use authorities <- result.try(authorities(get))
+  use own_open <- result.try(
+    own_servers.open(get(own_servers.setting_name))
+    |> result.replace_error(Invalid(own_servers.setting_name)),
+  )
   let callback = option.map(public_url, fn(url) { url <> callback_path })
   case values {
     [certificates, secret, gateway_config, host, gateway_url] ->
@@ -132,6 +139,7 @@ pub fn read(
               gateway_url:,
               callback:,
               authorities:,
+              own_open:,
             )),
           )
         Ok(_), _, _ -> Error(Invalid(url_name))
