@@ -15,6 +15,7 @@ import hub/autonomy
 import hub/context.{type Context, type McpTools}
 import mcp_hub
 import wiki_sources.{type Batch, type Change, type Job, type Page}
+import wisp
 
 /// No credential, source or reply detail goes to the reader or the scheduler.
 pub type Refusal {
@@ -162,7 +163,11 @@ fn call(
   limit: Int,
   decoder: Decoder(a),
 ) -> Result(a, Refusal) {
-  use header <- result.try(credential(source, person))
+  use key <- result.try(
+    mcp_hub.key_for_call(source.tools.keys, source.tool, person:)
+    |> result.replace_error(Unavailable),
+  )
+  use header <- result.try(option.to_result(key.own, Unavailable))
   let headers = [
     header,
     #("accept", "application/json, text/event-stream"),
@@ -186,6 +191,14 @@ fn call(
     |> result.replace_error(Unavailable),
   )
   case response {
+    // The next read renews a refused key, where it can be. This one is over.
+    ffi.HttpWhole(#(401, _, _)) -> {
+      case key.refused() {
+        Ok(Nil) -> Nil
+        Error(_) -> wisp.log_error("wiki: a refused key was not marked old")
+      }
+      Error(Unavailable)
+    }
     ffi.HttpWhole(_) | ffi.HttpStreamed(Error(Unavailable)) ->
       Error(Unavailable)
     ffi.HttpStreamed(Ok(bytes)) ->

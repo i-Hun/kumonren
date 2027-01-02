@@ -7,6 +7,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import mcp_hub/catalog.{type Server}
 import mcp_hub/gateway_config
+import mcp_hub/key_version
 import mcp_hub/ports
 import mcp_hub/renewal
 import mcp_hub/server_key
@@ -19,6 +20,12 @@ pub type Command {
 pub type CallKey {
   CallKey(
     header: Option(#(String, String)),
+    /// The header for a request that the hub sends itself: only a person's key
+    /// of a stateless server.
+    own: Option(#(String, String)),
+    /// A field for `params._meta` of the request, for a key that the gateway
+    /// gets only at its decision.
+    meta: Option(#(String, String)),
     refused: fn() -> Result(Nil, server_key.Refusal),
   )
 }
@@ -66,18 +73,9 @@ fn renew(
   }
 }
 
-/// A header that only the gateway reads.
-pub fn handle(
-  keys: ports.Keys,
-  command: Command,
-) -> Result(Option(#(String, String)), server_key.Refusal) {
-  current(keys, command)
-  |> result.map(for_gateway(command.server, _))
-}
-
-/// The same for a call that the hub is about to make. The header and the key to
-/// watch come from one read. The gateway reads the key of a stateless server
-/// later, at its decision: one that changed before that is not marked.
+/// The key of a call that the hub is about to make through the gateway. The
+/// header and the key to watch come from one read. The gateway gets the key of a
+/// stateless server later, at its decision, which takes only the same one.
 pub fn for_call(
   keys: ports.Keys,
   name: String,
@@ -88,14 +86,21 @@ pub fn for_call(
   case server.key {
     catalog.Shared -> {
       use key <- result.map(server_key.read(keys, name, server, person))
-      CallKey(header: for_gateway(server, key), refused: fn() { Ok(Nil) })
+      let refused = fn() { Ok(Nil) }
+      CallKey(header: for_gateway(server, key), own: None, meta: None, refused:)
     }
     catalog.Personal(_) -> {
       let read = server_key.grant(keys, name, server.url, person)
       use #(sealed, grant) <- result.map(read)
       let key = Some(server_key.header(sealed, grant))
+      let #(own, meta) = case server.protocol {
+        catalog.Stateless -> #(key, Some(key_version.of(sealed)))
+        catalog.WithSession -> #(None, None)
+      }
       CallKey(
         header: for_gateway(server, key),
+        own:,
+        meta:,
         refused: renewal.refused(keys, sealed, grant),
       )
     }

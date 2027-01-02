@@ -64,6 +64,7 @@ fn call_to(
     output:,
     reader:,
     show_error_text:,
+    meta: None,
   )
 }
 
@@ -393,14 +394,14 @@ pub fn a_text_file_in_the_answer_is_text_test() -> Nil {
 /// The gateway passes on what a server answers when it refuses a request.
 pub fn a_status_of_refusal_says_that_the_work_was_not_done_test() -> Nil {
   let page = <<"<title>Attention Required! | Cloudflare</title>":utf8>>
-  assert gateway.read(403, page) == Error(ports.TurnedAway(403))
-  assert gateway.read(401, <<255>>) == Error(ports.TurnedAway(401))
-  assert gateway.read(429, <<"{\"error\":{}}":utf8>>)
+  assert gateway.read(403, [], page) == Error(ports.TurnedAway(403))
+  assert gateway.read(401, [], <<255>>) == Error(ports.TurnedAway(401))
+  assert gateway.read(429, [], <<"{\"error\":{}}":utf8>>)
     == Error(ports.TurnedAway(429))
   let hub = "{\"result\":\"kumonren refused: needs_yes\"}"
-  assert gateway.read(403, <<hub:utf8>>) == Ok(hub)
-  assert gateway.read(500, <<"broken":utf8>>) == Ok("broken")
-  assert gateway.read(200, <<255>>) == Error(ports.ReplyNotText)
+  assert gateway.read(403, [], <<hub:utf8>>) == Ok(hub)
+  assert gateway.read(500, [], <<"broken":utf8>>) == Ok("broken")
+  assert gateway.read(200, [], <<255>>) == Error(ports.ReplyNotText)
   let refusing = fn(_, _) { Error(TurnedAway(403)) }
   assert call(refusing, "2025-11-25", "{}") == Rejected(403)
 }
