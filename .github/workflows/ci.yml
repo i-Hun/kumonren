@@ -171,8 +171,6 @@ jobs:
         working-directory: kumonren-ui
       - run: pnpm e2e
         working-directory: kumonren-ui
-        env:
-          E2E_BASE_URL: http://127.0.0.1:4000
       - if: failure()
         run: docker compose --project-directory deploy/compose logs hub
 
