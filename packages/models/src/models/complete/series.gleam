@@ -2,6 +2,7 @@
 //// Pure: it only asks the ports.
 
 import gleam/bit_array
+import gleam/bool
 import gleam/dict
 import gleam/int
 import gleam/list
@@ -57,57 +58,66 @@ pub fn switch(command: Command, spare: Spare) -> Command {
   )
 }
 
-pub fn prepare(
-  meter: ports.Meter,
+pub fn reservation(
   command: Command,
   id: String,
   route: domain.Route,
   digest: String,
   maximum: Int,
+) -> ports.Reserve {
+  ports.Reserve(
+    request_id: id,
+    turn_id: command.turn_id,
+    account: command.account,
+    period: command.period,
+    route: domain.name(route),
+    request_digest: digest,
+    price_version: domain.price_version(route),
+    maximum_micro: maximum,
+    turn_limit_micro: command.turn_limit_micro,
+    turn_request_limit: command.turn_request_limit,
+  )
+}
+
+pub fn prepare(
+  meter: ports.Meter,
+  command: Command,
+  request: ports.Reserve,
+  route: domain.Route,
   policy: retry.Policy,
   in_time: Option(fn() -> Bool),
   go_on: fn() -> Bool,
 ) -> Result(Permission, ports.MeterError) {
-  let request =
-    ports.Reserve(
-      request_id: id,
-      turn_id: command.turn_id,
-      account: command.account,
-      period: command.period,
-      route: domain.name(route),
-      request_digest: digest,
-      price_version: domain.price_version(route),
-      maximum_micro: maximum,
-      turn_limit_micro: command.turn_limit_micro,
-      turn_request_limit: command.turn_request_limit,
-    )
   case meter.reserve(request) {
     Ok(Nil) -> {
       // A young send of a projected input may have a saved later attempt.
-      let permitted = permit(meter, policy, id, in_time)
+      let permitted = permit(meter, policy, request.request_id, in_time)
       let sent = permitted == Error(ports.AlreadyRequested)
       case sent && turn_recovery.projected(command.recovery) {
         True -> Ok(ReplayOnly)
         False -> permitted
       }
     }
-    Error(ports.RequestIdReused as refusal)
-    | Error(ports.BudgetExhausted as refusal) ->
-      turn_recovery.recover(
-        command.recovery,
-        route,
-        meter,
-        request,
-        spare_id(id),
-        go_on,
-        refusal,
-      )
-      |> result.map(fn(recovered) {
-        case recovered {
-          turn_recovery.Released -> Released
-          turn_recovery.ReplayOnly -> ReplayOnly
-        }
-      })
+    Error(ports.Superseded as refusal)
+    | Error(ports.RequestIdReused as refusal)
+    | Error(ports.BudgetExhausted as refusal) -> {
+      let recovered =
+        turn_recovery.recover(
+          command.recovery,
+          route,
+          meter,
+          request,
+          spare_id(request.request_id),
+          go_on,
+          refusal,
+        )
+      use <- bool.guard(recovered == Error(ports.Superseded), Ok(Superseded))
+      use decision <- result.map(recovered)
+      case decision {
+        turn_recovery.Released -> Released
+        turn_recovery.ReplayOnly -> ReplayOnly
+      }
+    }
     Error(ports.AdmissionDenied(_) as refusal)
     | Error(ports.PersonLimitReached as refusal)
     | Error(ports.TeamLimitReached as refusal)
@@ -178,43 +188,83 @@ pub fn save(
   }
 }
 
-/// The answer to replay, with its send id. A caller that does not follow
-/// abandoned sends would never come to that of a repeat, so it looks first.
+/// Replay a saved answer or resume at the last reservation, never an older one.
+pub type Lookup {
+  Saved(id: String, answer: ports.SavedAnswer)
+  SpareUnavailable
+  Missing(number: Int)
+}
+
 pub fn saved_answer(
   policy: retry.Policy,
   answers: ports.Answers,
-  request_id: String,
-) -> Result(Option(#(String, ports.SavedAnswer)), ports.AnswerError) {
-  let ids = case retry.only_refusals(policy) {
-    True -> list.map(numbers, attempt_id(request_id, _))
-    False -> [request_id]
+  command: Command,
+  replay: ports.Replay,
+) -> Result(Lookup, ports.AnswerError) {
+  let base = command.request_id
+  case replay {
+    ports.InOrder -> {
+      let ids = case retry.only_refusals(policy) {
+        True -> list.map(numbers, attempt_id(base, _))
+        False -> [base]
+      }
+      first_saved(answers, ids, Missing(1))
+    }
+    ports.LastSaved(reserved) -> {
+      let spare = spare_id(base)
+      let ids = list.map(numbers, attempt_id(base, _))
+      use found <- result.try(reserved([spare, ..ids]))
+      use answer <- result.map(last_saved(answers, ids, found))
+      let blocked = command.spare == None && list.contains(found, spare)
+      case answer {
+        Missing(_) if blocked -> SpareUnavailable
+        Missing(_) | Saved(..) | SpareUnavailable -> answer
+      }
+    }
   }
-  first_saved(answers, ids)
 }
 
-/// The first saved answer of an attempt after `number`, with its send id.
 pub fn later_answer(
   answers: ports.Answers,
-  request_id: String,
-  number: Int,
-) -> Result(Option(#(String, ports.SavedAnswer)), ports.AnswerError) {
-  list.filter(numbers, fn(later) { later > number })
-  |> list.map(attempt_id(request_id, _))
-  |> first_saved(answers, _)
+  base: String,
+  after: String,
+  replay: ports.Replay,
+) -> Result(Lookup, ports.AnswerError) {
+  let ids = list.map(numbers, attempt_id(base, _))
+  let later = list.drop_while(ids, fn(id) { id != after }) |> list.drop(1)
+  case replay {
+    ports.InOrder -> first_saved(answers, later, Missing(1))
+    ports.LastSaved(reserved) -> {
+      use found <- result.try(reserved(later))
+      last_saved(answers, later, found)
+    }
+  }
+}
+
+fn last_saved(
+  answers: ports.Answers,
+  ids: List(String),
+  reserved: List(String),
+) -> Result(Lookup, ports.AnswerError) {
+  // `ids` is a suffix ending at last_number. Keep released ids for prepare.
+  let offset = last_number - list.length(ids)
+  let #(number, kept) =
+    list.index_fold(ids, #(1, []), fn(acc, id, index) {
+      use <- bool.guard(!list.contains(reserved, id), acc)
+      #(offset + index + 1, [id, ..acc.1])
+    })
+  first_saved(answers, kept, Missing(number))
 }
 
 fn first_saved(
   answers: ports.Answers,
   ids: List(String),
-) -> Result(Option(#(String, ports.SavedAnswer)), ports.AnswerError) {
-  list.try_fold(ids, None, fn(found, id) {
-    case found {
-      Some(_) -> Ok(found)
-      None ->
-        answers.find(id)
-        |> result.map(option.map(_, fn(saved) { #(id, saved) }))
-    }
-  })
+  missing: Lookup,
+) -> Result(Lookup, ports.AnswerError) {
+  use found, id <- list.try_fold(ids, missing)
+  use <- bool.guard(found != missing, Ok(found))
+  use answer <- result.map(answers.find(id))
+  option.map(answer, Saved(id, _)) |> option.unwrap(missing)
 }
 
 pub fn answer_of(saved: ports.SavedAnswer) -> domain.Answer {
@@ -238,6 +288,8 @@ pub type Permission {
   /// Held for a sent projected input. Nothing is sent: only a saved later
   /// attempt may answer.
   ReplayOnly
+  /// An earlier owner of the turn sent another input. Its money stays held.
+  Superseded
 }
 
 pub fn check_time(
@@ -254,7 +306,7 @@ pub fn check_time(
 }
 
 /// Only an unsettled send can be abandoned. A young send may still answer.
-pub fn permit(
+fn permit(
   meter: ports.Meter,
   policy: retry.Policy,
   request_id: String,
@@ -280,6 +332,7 @@ pub fn permit(
         | ports.TurnLimitReached
         | ports.TurnRequestsExhausted
         | ports.RequestIdReused
+        | ports.Superseded
         | ports.AlreadySettled
         | ports.MeterUnavailable
         | ports.MeterRefused(..) -> Error(error)
@@ -287,11 +340,12 @@ pub fn permit(
   }
 }
 
-/// More than a request can use: a parked turn resumes up to 8 times, and each
-/// resume may add sends.
+/// A parked turn resumes up to 8 times, and each resume may add sends.
+pub const last_number = 32
+
 pub const numbers = [
   1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
-  23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
+  23, 24, 25, 26, 27, 28, 29, 30, 31, last_number,
 ]
 
 /// One lookup covers the original input, its three smaller replacements,
@@ -305,9 +359,7 @@ pub fn attempt_ids(request_id: String) -> List(String) {
   )
 }
 
-/// The first attempt keeps the request id of the caller, every next one adds
-/// its number. A repeat starts at attempt 1 and passes on only over abandoned
-/// and released ids.
+/// The first attempt keeps the caller's id. Later attempts add their number.
 pub fn attempt_id(request_id: String, number: Int) -> String {
   case number {
     1 -> request_id

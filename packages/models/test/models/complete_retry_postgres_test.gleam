@@ -587,6 +587,7 @@ pub fn a_lost_settlement_reply_is_counted_at_the_real_price_test() -> Nil {
       },
       refund: inner.refund,
       sent_age_ms: inner.sent_age_ms,
+      replay: inner.replay,
     )
   let provider = models.provider(fn(_request) { Ok(answer()) })
   let assert Ok(completion) =
@@ -796,6 +797,7 @@ fn observed_meter(
     },
     refund: inner.refund,
     sent_age_ms: inner.sent_age_ms,
+    replay: inner.replay,
   )
 }
 

@@ -72,6 +72,34 @@ pub fn set(
   |> result.replace(before)
 }
 
+/// Whether the agent of this team asks before a critical action, as it does
+/// unless a lead said otherwise.
+pub fn team_asks(
+  database: pog.Connection,
+  board: String,
+) -> Result(Bool, storage.Failure) {
+  postgres.is_unasked_team(database, board)
+  |> result.map(fn(unasked) { !unasked })
+}
+
+/// Sets it, and gives what held before.
+pub fn set_team_asks(
+  transaction: pog.Connection,
+  board: String,
+  asks: Bool,
+) -> Result(Bool, storage.Failure) {
+  use Nil <- result.try(postgres.lock(transaction, board))
+  use before <- result.try(team_asks(transaction, board))
+  postgres.set_unasked_team(transaction, board, !asks)
+  |> result.replace(before)
+}
+
+/// The teams whose agent does not ask.
+pub const unasked_teams = postgres.unasked_teams
+
+/// Makes every team ask again, and says how many did not.
+pub const ask_every_team = postgres.drop_unasked_teams
+
 /// Keeps the limits of the board as they are until the transaction ends.
 pub fn hold(
   transaction: pog.Connection,

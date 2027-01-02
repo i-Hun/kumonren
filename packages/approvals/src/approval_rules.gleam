@@ -137,22 +137,59 @@ pub fn approvers(rules: List(Rule), tool: String) -> Option(List(String)) {
   }
 }
 
-/// The questions that this person may answer now, the oldest first.
+pub const waiting_limit = 200
+
+pub opaque type WaitingCursor {
+  WaitingCursor(created_at: String, request_id: String)
+}
+
+pub type WaitingPage {
+  WaitingPage(questions: List(Waiting), next: Option(WaitingCursor))
+}
+
+/// The first page of open questions that name this person, oldest first.
 pub fn waiting_for(
   database: pog.Connection,
   person: String,
 ) -> Result(List(Waiting), storage.Failure) {
-  use found <- result.map(postgres.waiting_for(database, person))
-  list.map(found, fn(row) {
-    Waiting(
-      request_id: row.request_id,
-      turn_id: row.turn_id,
-      tool: row.tool,
-      arguments: row.arguments,
-      action_digest: row.action_digest,
-      expires_at: row.expires_at,
-    )
-  })
+  use page <- result.map(waiting_page(database, person, None))
+  page.questions
+}
+
+/// A bounded page of recorded recipients, before the hub checks current access.
+pub fn waiting_page(
+  database: pog.Connection,
+  person: String,
+  after: Option(WaitingCursor),
+) -> Result(WaitingPage, storage.Failure) {
+  let WaitingCursor(created_at, request_id) =
+    option.unwrap(after, WaitingCursor("", ""))
+  use found <- result.map(postgres.waiting_for(
+    database,
+    person,
+    created_at,
+    request_id,
+    waiting_limit,
+  ))
+  let next = case found.count == waiting_limit {
+    True ->
+      list.last(found.rows)
+      |> option.from_result
+      |> option.map(fn(row) { WaitingCursor(row.cursor_time, row.request_id) })
+    False -> None
+  }
+  let questions =
+    list.map(found.rows, fn(row) {
+      Waiting(
+        request_id: row.request_id,
+        turn_id: row.turn_id,
+        tool: row.tool,
+        arguments: row.arguments,
+        action_digest: row.action_digest,
+        expires_at: row.expires_at,
+      )
+    })
+  WaitingPage(questions, next)
 }
 
 /// One open question and who may answer it.

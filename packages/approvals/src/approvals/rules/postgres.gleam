@@ -60,10 +60,12 @@ pub fn delete(
 pub fn waiting_for(
   database: pog.Connection,
   person: String,
-) -> Result(List(sql.WaitingForRow), storage.Failure) {
-  sql.waiting_for(database, person)
+  created_at: String,
+  request_id: String,
+  limit: Int,
+) -> Result(pog.Returned(sql.WaitingForRow), storage.Failure) {
+  sql.waiting_for(database, person, created_at, request_id, limit)
   |> result.map_error(storage.failure)
-  |> result.map(fn(returned) { returned.rows })
 }
 
 pub fn all_waiting(
