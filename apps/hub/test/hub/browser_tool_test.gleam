@@ -6,15 +6,16 @@ import audit
 import autonomy_store
 import browser
 import exception
+import gleam/dict
 import gleam/erlang/process.{type Subject}
 import gleam/json
 import gleam/list
-import gleam/option.{type Option, None, Some}
+import gleam/option.{None, Some}
 import gleam/string
 import hub/autonomy
 import hub/browser_setup.{Browser}
 import hub/browser_tool
-import hub/browser_tool_support.{type World, World}
+import hub/browser_tool_support.{type World, World} as fixture
 import hub/company_people
 import hub/context.{type Context, Context}
 import hub/delegation_support as turns
@@ -28,14 +29,13 @@ import hub/support.{type Turn}
 import mcp_hub
 import mcp_vault
 import person_autonomy
-import storage
 
 const password = "s3cret-of-ann"
 
 const denied = #(403, "{\"error\":\"tool_denied\"}")
 
 fn with_browser(run: fn(World) -> Nil) -> Nil {
-  browser_tool_support.with_browser(password, run)
+  fixture.with_browser(password, run)
 }
 
 fn call(context: Context, turn: Turn, tool: String) -> #(Int, String) {
@@ -54,49 +54,6 @@ fn call_as(
     #("tool", json.string(tool)),
     #("arguments", json.string(arguments)),
   ])
-}
-
-/// A conversation with a turn that an engine holds, in this mode if any.
-fn chat(
-  context: Context,
-  mode: Option(person_autonomy.ConversationMode),
-) -> #(String, Turn) {
-  let session = support.fresh("chat")
-  let assert #(202, _) =
-    support.message(context, session, "Compare " <> session)
-  case mode {
-    None -> Nil
-    Some(mode) -> {
-      let assert Ok(Nil) = {
-        use tx <- storage.transaction(
-          context.database,
-          autonomy_store.NotStored,
-        )
-        autonomy_store.set_conversation(
-          tx,
-          person: "local",
-          session_id: session,
-          value: Some(person_autonomy.Conversation(mode:, quote: None)),
-        )
-      }
-      Nil
-    }
-  }
-  #(session, turns.take(context, session).0)
-}
-
-/// Ends the claim of a waiting turn, answers its one card and claims it again.
-fn answered(
-  context: Context,
-  session: String,
-  turn: Turn,
-  decision: String,
-) -> #(Turn, String) {
-  let assert #(200, _) = send_support.wait(context, turn)
-  let assert [card] = send_support.cards(context, session)
-  let assert #(200, _) =
-    send_support.answer(context, session, turn.id, card, decision)
-  #(send_support.resume(context, session), card.arguments)
 }
 
 /// The scripts of this name that ran, of all that were asked for until now.
@@ -147,7 +104,7 @@ pub fn a_stored_sign_in_is_filled_and_never_told_test() -> Nil {
     == send_support.waiting
   let assert Ok("start /v1/sandboxes/w-" <> _) = process.receive(asked, 1000)
   assert ran(asked, "sign_in") == 0
-  let #(turn, card) = answered(context, session, turn, "approve")
+  let #(turn, card) = fixture.answered(context, session, turn, "approve")
   assert string.contains(card, "Sign in to https://site.test as ann")
   assert !string.contains(card, password)
   let #(status, reply) = call_as(context, turn, id, "browser_sign_in", "{}")
@@ -156,7 +113,7 @@ pub fn a_stored_sign_in_is_filled_and_never_told_test() -> Nil {
   assert !string.contains(reply, password)
   assert call_as(context, turn, id, "browser_sign_in", "{}") == #(status, reply)
   assert ran(asked, "sign_in") == 1
-  let action = entry(recorded, "browser.sign_in")
+  let action = fixture.entry(recorded, "browser.sign_in")
   assert #(action.name, action.target, action.outcome)
     == #("browser.sign_in", "turn/" <> turn.id, audit.Allowed)
 
@@ -197,18 +154,18 @@ pub fn critical_sign_in_requires_a_human_despite_standing_permission_test() -> N
   assert row.after.approvers == ["local"]
 
   // The saved permission really does allow the sign-in at Full.
-  let #(_, turn) = chat(context, None)
+  let #(_, turn) = fixture.chat(context, None)
   let assert #(200, _) = call(context, turn, tool)
   assert ran(asked, "sign_in") == 1
   turns.finish(context, turn, "done")
 
   let critical = Context(..context, autonomy: autonomy.Critical)
   let #(session, turn) =
-    chat(critical, Some(person_autonomy.Chosen(person_autonomy.Yolo)))
+    fixture.chat(critical, Some(person_autonomy.Chosen(person_autonomy.Yolo)))
   let id = support.fresh("call")
   assert call_as(critical, turn, id, tool, "{}") == send_support.waiting
   assert ran(asked, "sign_in") == 0
-  let #(turn, card) = answered(critical, session, turn, "deny")
+  let #(turn, card) = fixture.answered(critical, session, turn, "deny")
   assert string.contains(card, "Sign in to https://site.test as ann")
   let reply = call_as(critical, turn, id, tool, "{}")
   assert string.contains(send_support.content(reply), "denied")
@@ -216,34 +173,74 @@ pub fn critical_sign_in_requires_a_human_despite_standing_permission_test() -> N
   turns.finish(critical, turn, "done")
 }
 
-/// The first entry of this name; others come before it.
-fn entry(recorded: Subject(audit.Action), name: String) -> audit.Action {
-  let assert Ok(action) = process.receive(recorded, 1000)
-  case action.name == name {
-    True -> action
-    False -> entry(recorded, name)
-  }
-}
-
 pub fn a_click_goes_without_a_question_in_normal_mode_test() -> Nil {
-  use World(context:, asked:, ..) <- with_browser
-  let #(_, turn) = chat(context, None)
+  use World(context:, asked:, recorded:) <- with_browser
+  let #(_, turn) = fixture.chat(context, None)
   let id = support.fresh("call")
   let assert #(200, reply) =
     call_as(context, turn, id, "browser_click", element)
   assert string.contains(reply, "done")
   assert ran(asked, "click") == 1
+  let action = fixture.entry(recorded, "browser.click")
+  assert #(action.target, action.outcome)
+    == #("turn/" <> turn.id, audit.Allowed)
+  assert dict.to_list(action.facts)
+    == [#("host", audit.Code("checkout.test:8443"))]
   turns.finish(context, turn, "done")
+}
+
+const typing = "{\"ref\":1,\"text\":\"private typed text\",\"submit\":true}"
+
+pub fn approved_steps_log_only_the_resulting_host_not_the_preview_test() -> Nil {
+  use #(step, arguments, host) <- list.each([
+    #("click", element, "checkout.test:8443"),
+    #("type", typing, "results.test:9443"),
+  ])
+  use World(context:, asked:, recorded:) <- with_browser
+  let #(session, turn) =
+    fixture.chat(context, Some(person_autonomy.AskAboutAll))
+  let id = support.fresh("call")
+  let act = fn(turn) {
+    call_as(context, turn, id, "browser_" <> step, arguments)
+  }
+  assert act(turn) == send_support.waiting
+  let #(turn, card) = fixture.answered(context, session, turn, "approve")
+  assert string.contains(card, "https://site.test/login")
+  let reply = send_support.content(act(turn))
+  assert string.contains(reply, "https://" <> host <> "/private-")
+  assert ran(asked, step) == 1
+  let action = fixture.entry(recorded, "browser." <> step)
+  assert #(action.target, action.outcome)
+    == #("turn/" <> turn.id, audit.Allowed)
+  assert dict.to_list(action.facts) == [#("host", audit.Code(host))]
+  turns.finish(context, turn, "done")
+}
+
+pub fn a_page_without_a_host_leaves_no_host_fact_test() -> Nil {
+  let pages = [#("blank", "about:blank"), #("ftp", "ftp://files.test")]
+  use #(token, url) <- list.each(pages)
+  use World(context:, recorded:, ..) <- with_browser
+  let assert Some(setup) = context.browser
+  let hub = Context(..context, browser: Some(Browser(..setup, token:)))
+  let #(_, turn) = fixture.chat(hub, None)
+  let reply =
+    call_as(hub, turn, support.fresh("call"), "browser_click", element)
+  assert string.contains(send_support.content(reply), url)
+  let action = fixture.entry(recorded, "browser.click")
+  assert action.outcome == audit.Allowed
+  assert action.facts == dict.new()
+  turns.finish(hub, turn, "done")
 }
 
 pub fn a_click_waits_when_the_person_asks_about_everything_test() -> Nil {
   use World(context:, asked:, ..) <- with_browser
-  let #(session, turn) = chat(context, Some(person_autonomy.AskAboutAll))
+  let #(session, turn) =
+    fixture.chat(context, Some(person_autonomy.AskAboutAll))
   let id = support.fresh("call")
   assert call_as(context, turn, id, "browser_click", element)
     == send_support.waiting
   assert ran(asked, "click") == 0
-  let #(turn, card) = answered(context, session, turn, "deny")
+  let #(turn, card) = fixture.answered(context, session, turn, "deny")
   assert string.contains(card, "Buy now")
   assert string.contains(card, "https://site.test/login")
   let denied = call_as(context, turn, id, "browser_click", element)
@@ -255,7 +252,7 @@ pub fn a_click_waits_when_the_person_asks_about_everything_test() -> Nil {
 pub fn a_click_waits_on_an_installation_that_asks_about_all_test() -> Nil {
   use World(context:, asked:, ..) <- with_browser
   let context = Context(..context, autonomy: autonomy.Read)
-  let #(_, turn) = chat(context, None)
+  let #(_, turn) = fixture.chat(context, None)
   let id = support.fresh("call")
   assert call_as(context, turn, id, "browser_click", element)
     == send_support.waiting
@@ -276,7 +273,7 @@ pub fn a_preview_says_what_a_call_of_the_browser_meets_test() -> Nil {
     list.zip(browser.tools, found.rows)
   }
   let verdicts = fn() {
-    let #(_, turn) = chat(context, None)
+    let #(_, turn) = fixture.chat(context, None)
     list.map(browser.tools, fn(tool) {
       let reply = call_as(context, turn, support.fresh("call"), tool, element)
       case reply == send_support.waiting {
@@ -328,19 +325,22 @@ pub fn a_preview_says_what_a_call_of_the_browser_meets_test() -> Nil {
 }
 
 pub fn a_yes_does_not_follow_the_browser_to_another_site_test() -> Nil {
-  use World(context:, asked:, ..) <- with_browser
-  let #(session, turn) = chat(context, Some(person_autonomy.AskAboutAll))
+  use World(context:, asked:, recorded:) <- with_browser
+  let #(session, turn) =
+    fixture.chat(context, Some(person_autonomy.AskAboutAll))
   let id = support.fresh("call")
-  let typing = "{\"ref\":1,\"text\":\"hi\",\"submit\":true}"
   assert call_as(context, turn, id, "browser_type", typing)
     == send_support.waiting
-  let #(turn, _) = answered(context, session, turn, "approve")
+  let #(turn, _) = fixture.answered(context, session, turn, "approve")
   let assert Some(setup) = context.browser
   let moved =
     Context(..context, browser: Some(Browser(..setup, token: "moved")))
   let reply = call_as(moved, turn, id, "browser_type", typing)
   assert string.contains(send_support.content(reply), "browser_read")
   assert ran(asked, "type") == 0
+  let action = fixture.entry(recorded, "browser.type")
+  assert action.outcome == audit.Denied
+  assert action.facts == dict.new()
   turns.finish(context, turn, "done")
 }
 

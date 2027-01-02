@@ -94,6 +94,39 @@ pub fn refused_finish(operation_id: String) -> audit.Action {
   )
 }
 
+/// Preparing a question is a completed action, not a dispatch. The caller
+/// supplies a host only for a checked destination. Never log an unknown method.
+pub fn keyed(
+  person: String,
+  turn_id: String,
+  method: String,
+  host: Option(String),
+  outcome: audit.Outcome,
+) -> audit.Action {
+  let name = case outcome {
+    audit.Done -> "sandbox.keyed_wait"
+    audit.Allowed | audit.Denied | audit.Unconfirmed -> "sandbox.keyed_get"
+  }
+  let effect = case method {
+    "GET" | "HEAD" -> [#("effect", audit.Code("read"))]
+    "POST" | "PUT" | "PATCH" -> [#("effect", audit.Code("change"))]
+    "DELETE" -> [#("effect", audit.Code("removal"))]
+    _ -> []
+  }
+  let facts = case host {
+    None -> effect
+    Some(host) -> [#("host", host_fact(host)), ..effect]
+  }
+  audit.Action(
+    actor: audit.Engine,
+    on_behalf_of: Some(person),
+    name:,
+    target: "turn/" <> turn_id,
+    outcome:,
+    facts: dict.from_list(facts),
+  )
+}
+
 /// A connection that the proxy of a sandbox refused.
 pub fn denied_host(sandbox: String, host: String) -> audit.Action {
   network("sandbox.network", sandbox, host, audit.Denied)

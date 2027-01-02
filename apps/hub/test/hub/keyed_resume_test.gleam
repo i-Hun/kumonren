@@ -1,8 +1,6 @@
 import approval_rules
 import approvals
 import audit
-import autonomy_store
-import exception
 import gleam/bit_array
 import gleam/dict
 import gleam/erlang/process
@@ -23,7 +21,6 @@ import hub/keyed_get_support as fixture
 import hub/send_support
 import hub/support.{type Turn}
 import mcp_hub
-import person_autonomy
 import storage
 import wisp/simulate
 
@@ -36,35 +33,6 @@ pub fn a_confirmed_prepared_write_runs_once_test() -> Nil {
   assert send_prepared(hub, name, resumed) == expected
   assert send_prepared(hub, name, resumed) == expected
   sent_once(sent, "PATCH")
-}
-
-pub fn each_other_write_can_resume_with_an_explicit_rule_test() -> Nil {
-  use method <- list.each(["POST", "PUT", "DELETE"])
-  use hub, name, first, sent <- granted(autonomy.Full, filtered)
-  fixture.choose_mode(hub, first, person_autonomy.Yolo)
-  let assert Ok(Nil) =
-    autonomy_store.set_tool(
-      hub.database,
-      "local",
-      "bash",
-      Some(person_autonomy.AskMe),
-    )
-  use <- exception.defer(fn() {
-    assert autonomy_store.set_tool(hub.database, "local", "bash", None)
-      == Ok(Nil)
-  })
-  let resumed = confirm(hub, name, first, sent, method)
-  let start = action_log_support.mark(hub.database)
-  assert send_prepared(hub, name, resumed) == #(200, "201\n{\"id\":7}")
-  sent_once(sent, method)
-  let effect = case method {
-    "DELETE" -> "removal"
-    _ -> "change"
-  }
-  let assert [entry] =
-    action_log_support.after(hub.database, start)
-    |> action_log_support.named("sandbox.keyed_get")
-  assert dict.to_list(entry.action.facts) == [#("effect", audit.Code(effect))]
 }
 
 pub fn an_uncertain_result_is_not_dispatched_again_test() -> Nil {
@@ -325,9 +293,16 @@ pub fn confirm(
   sent: Sent,
   method: String,
 ) -> Turn {
+  let mark = action_log_support.mark(hub.database)
   assert start(hub, name, first, method, []) == #(202, "")
   assert process.receive(sent, within: 0) == Error(Nil)
   let assert Ok(Some(card)) = approval_api.card(hub, first.id)
+  let actions = action_log_support.after(hub.database, mark)
+  assert action_log_support.named(actions, "sandbox.keyed_get") == []
+  let assert [waiting] = action_log_support.named(actions, "sandbox.keyed_wait")
+  assert waiting.action.target == "turn/" <> first.id
+  assert waiting.action.outcome == audit.Done
+  assert dict.get(waiting.action.facts, "host") == Ok(audit.Code(fixture.host))
   assert string.contains(
     card.question.arguments,
     "https://api.example.com/status",
@@ -363,7 +338,7 @@ pub fn send_prepared(hub: Context, name: String, turn: Turn) -> #(Int, String) {
   reply
 }
 
-fn sent_once(sent: Sent, method: String) -> Nil {
+pub fn sent_once(sent: Sent, method: String) -> Nil {
   assert process.receive(sent, within: 0)
     == Ok(#(method, "https://93.184.216.34/status", None))
   assert process.receive(sent, within: 0) == Error(Nil)

@@ -8,12 +8,15 @@ import ffi
 import gleam/bit_array
 import gleam/bool
 import gleam/crypto
+import gleam/dict
 import gleam/dynamic/decode
+import gleam/int
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import gleam/uri
 import hub/browser_approval
 import hub/browser_setup.{type Browser}
 import hub/context.{type Context}
@@ -24,6 +27,7 @@ import hub/personal_tools
 import hub/record
 import hub/reply
 import hub/sandbox_allowance
+import hub/sandbox_record
 import hub/send_reply
 import hub/turn_access
 import identity
@@ -106,7 +110,7 @@ fn serve(
             )
           let act = fn(input) {
             let output = browser.run_tool(ports, input)
-            audit_sign_in(context, call, person, output)
+            audit_step(context, call, person, output)
             #(output, fn() { answer(context, grant, output) })
           }
           browser_approval.run(context, call, card, ports, input, act)
@@ -205,29 +209,61 @@ fn login(
   }
 }
 
-fn audit_sign_in(
+fn audit_step(
   context: Context,
   call: Call,
   person: String,
   output: browser.Output,
 ) -> Nil {
-  use <- bool.guard(call.tool != browser.sign_in_tool, Nil)
-  let outcome = case output {
-    browser.Done(_) | browser.Shown(..) -> audit.Allowed
-    browser.Refused(_) -> audit.Denied
-    browser.Unknown -> audit.Unconfirmed
+  use name <- step_name(call.tool)
+  let #(outcome, host) = case output {
+    browser.Done(text) if call.tool != browser.sign_in_tool -> #(
+      audit.Allowed,
+      page_host(text),
+    )
+    browser.Done(_) | browser.Shown(..) -> #(audit.Allowed, None)
+    browser.Refused(_) -> #(audit.Denied, None)
+    browser.Unknown -> #(audit.Unconfirmed, None)
   }
   let target = "turn/" <> call.grant.turn_id
-  record.keep(
-    context,
-    record.action(
-      audit.Engine,
-      Some(person),
-      "browser.sign_in",
-      target,
-      outcome,
-    ),
-  )
+  let entry = record.action(audit.Engine, Some(person), name, target, outcome)
+  let facts = case host {
+    None -> entry.facts
+    Some(host) ->
+      dict.insert(entry.facts, "host", sandbox_record.host_fact(host))
+  }
+  record.keep(context, audit.Action(..entry, facts:))
+}
+
+fn step_name(tool: String, then: fn(String) -> Nil) -> Nil {
+  case tool {
+    tool if tool == browser.sign_in_tool -> then("browser.sign_in")
+    "browser_click" -> then("browser.click")
+    "browser_type" -> then("browser.type")
+    _ -> Nil
+  }
+}
+
+/// Only the resulting web page, never the preview or the submitted arguments.
+/// Host rules omit port 443 and spell out every other port.
+fn page_host(printed: String) -> Option(String) {
+  option.from_result({
+    use url <- result.try(
+      json.parse(printed, decode.at(["url"], decode.string))
+      |> result.replace_error(Nil),
+    )
+    use page <- result.try(uri.parse(url))
+    use host <- result.try(option.to_result(page.host, Nil))
+    use <- bool.guard(host == "", Error(Nil))
+    case page.scheme, page.port {
+      Some("https"), None -> Ok(host)
+      Some("http"), None -> Ok(host <> ":80")
+      Some("https"), Some(443) | Some("http"), Some(443) -> Ok(host)
+      Some("https"), Some(port) | Some("http"), Some(port) ->
+        Ok(host <> ":" <> int.to_string(port))
+      _, _ -> Error(Nil)
+    }
+  })
 }
 
 fn answer(
