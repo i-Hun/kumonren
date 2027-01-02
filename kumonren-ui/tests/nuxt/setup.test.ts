@@ -299,15 +299,6 @@ describe('connecting a model', () => {
     expect(page.find('input[name="key"]').exists()).toBe(true)
   })
 
-  it('names the settings that nothing reads', async () => {
-    const without = await open(Setup, { 'GET /api/v1/setup': [json(setup)] })
-    expect(without.page.text()).not.toContain('typing mistakes')
-    const { page } = await open(Setup, {
-      'GET /api/v1/setup': [json({ ...setup, unknown_settings: ['KUMONREN_AUTONOMI'] })],
-    })
-    expect(page.text()).toContain('KUMONREN_AUTONOMI. Look for typing mistakes')
-  })
-
   it('checks a candidate and says plainly why it did not answer', async () => {
     const { page, hub } = await open(Setup, {
       'GET /api/v1/setup': [json(setup)],

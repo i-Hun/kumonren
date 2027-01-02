@@ -34,6 +34,23 @@ const setup = {
   chats: [{ kind: 'mattermost', url: 'https://chat.example', token_set: true }],
 }
 
+it.each([[[]], [['KUMONREN_AUTONOMI']]])(
+  'names the settings that nothing reads: %j',
+  async (names) => {
+    const hub = hubStandIn({
+      'GET /api/v1/me': [me('key-1')],
+      'GET /api/v1/setup': [json({ ...setup, unknown_settings: names })],
+    })
+    vi.stubGlobal('fetch', hub.fetch)
+    await useSessionStore().load()
+    const page = await mountSuspended(Setup)
+    onTestFinished(() => page.unmount())
+    await flushPromises()
+    const told = page.text().includes('KUMONREN_AUTONOMI. Look for typing mistakes')
+    expect(told).toBe(names.length > 0)
+  },
+)
+
 it('switches a speech provider without showing or reusing the previous key', async () => {
   const url = 'https://voice.example/v1'
   let current = {
