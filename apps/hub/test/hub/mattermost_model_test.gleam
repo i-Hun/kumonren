@@ -26,21 +26,21 @@ fn refused(hub: Hub, person: Person, text: String) -> String {
   reply
 }
 
-pub fn the_first_post_needs_an_offered_model_test() -> Nil {
+pub fn a_named_model_has_to_be_offered_test() -> Nil {
   use single <- mm.hub
   let hub = mm.with_models(single)
   let person = mm.linked(hub)
-  let reply = refused(hub, person, "Explain\nmodel: studio")
-  assert string.contains(reply, "model: NAME")
-  assert string.contains(reply, "studio")
-  assert string.contains(reply, support.model)
-  assert !string.contains(reply, "studio-secret")
   assert string.contains(
     refused(hub, person, "model: unknown\nHi"),
     "unavailable",
   )
   let id = mm.session(hub, person)
   assert sessions.session_model(hub.database, session_id: id) == Ok(None)
+  // A post that names none takes the first model.
+  mm.pass(hub, person, [mm.post(person, "Explain\nmodel: studio")])
+  assert sessions.session_model(hub.database, session_id: id)
+    == Ok(Some(support.model))
+  support.drain(hub.context)
 }
 
 pub fn the_choice_reaches_the_engine_but_not_the_message_test() -> Nil {
@@ -48,15 +48,7 @@ pub fn the_choice_reaches_the_engine_but_not_the_message_test() -> Nil {
   let hub = mm.with_models(single)
   let person = mm.linked(hub)
   let text = support.fresh("question") <> "\nmodel: prose"
-  let first = mm.post(person, "Choose for me")
-  let next =
-    mattermost.Post(
-      ..mm.post(person, "model: studio\r\n" <> text),
-      create_at: first.create_at + 1,
-    )
-  mm.pass(hub, person, [next, first])
-  let assert [reply] = mm.said(hub, person)
-  assert string.contains(reply, "model: NAME")
+  mm.pass(hub, person, [mm.post(person, "model: studio\r\n" <> text)])
   let assert [entry] = mm.entries(hub, person)
   assert entry.text == text
   let #(key, body) = support.claim_until(hub.context, text, 100)

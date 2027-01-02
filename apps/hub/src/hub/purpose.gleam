@@ -89,15 +89,23 @@ pub fn configured(
   }
 }
 
-/// A sole route is unambiguous only in the absence of a saved choice.
+/// Without a saved choice the first model serves: the one of the configuration,
+/// unless that is the stand-in of an installation without a model.
 /// Never filter a configured name through the catalogue before deciding.
 pub fn chat_default(
   settings: List(#(String, String)),
   available: List(String),
 ) -> Option(Choice) {
-  case configured(settings, "chat"), available {
-    None, [only] -> Some(Choice(only, "operator"))
-    choice, _ -> choice
+  case configured(settings, "chat") {
+    Some(choice) -> Some(choice)
+    None ->
+      case list.filter(available, fn(name) { name != "connect-a-model" }) {
+        [first, ..] -> Some(Choice(first, "operator"))
+        [] ->
+          list.first(available)
+          |> option.from_result
+          |> option.map(Choice(_, "operator"))
+      }
   }
 }
 

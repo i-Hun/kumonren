@@ -97,46 +97,43 @@ fn choose_with_token(
   |> support.send(context, _)
 }
 
-pub fn the_local_token_cannot_skip_the_first_choice_test() -> Nil {
+pub fn without_a_choice_the_first_model_answers_test() -> Nil {
   use database <- support.with_database
   let config = settings()
   let assert Ok(Nil) = budget_setting.write(database, config)
   let context = context.build(database, config, None)
   let name = support.fresh("local")
-  let before = budget(context)
   assert support.message(context, name, name)
-    == #(409, "{\"error\":\"model_not_selected\"}")
-  assert sessions.session_model(database, session_id: name) == Ok(None)
-  assert budget(context) == before
-  assert choose_with_token(context, support.access_token, name, "r-1", second)
     == #(202, "{\"sequence\":1,\"replayed\":false}")
-  assert sessions.session_model(database, session_id: name) == Ok(Some(second))
+  assert sessions.session_model(database, session_id: name)
+    == Ok(Some(support.model))
+  // The choice is made with the first message.
+  assert choose_with_token(context, support.access_token, name, "r-1", second)
+    == #(412, "{\"error\":\"other_model\"}")
   support.drain(context)
 }
 
-pub fn a_program_key_cannot_skip_the_first_choice_test() -> Nil {
+pub fn a_program_key_without_a_choice_gets_the_first_model_test() -> Nil {
   use database <- support.with_database
   let config = settings()
   let assert Ok(Nil) = budget_setting.write(database, config)
   let context = context.build(database, config, None)
   let owner = company_people.someone(database, "Ann")
   let key = key_support.key(context, owner.id)
-  let before = budget(context)
   let name = support.fresh("program")
   assert key_support.say(context, key, name, name)
-    == #(409, "{\"error\":\"model_not_selected\"}")
-  let id = key_support.session(context, key, owner.id, name)
-  assert sessions.session_model(database, session_id: id) == Ok(None)
-  assert budget(context) == before
-  assert choose_with_token(context, key.secret, name, name, second)
     == #(202, "{\"sequence\":1,\"replayed\":false}")
-  assert sessions.session_model(database, session_id: id) == Ok(Some(second))
+  let id = key_support.session(context, key, owner.id, name)
+  assert sessions.session_model(database, session_id: id)
+    == Ok(Some(support.model))
+  assert choose_with_token(context, key.secret, name, name, second)
+    == #(412, "{\"error\":\"other_model\"}")
   assert key_support.say(context, key, name, "later")
     == #(202, "{\"sequence\":2,\"replayed\":false}")
   support.drain(context)
 }
 
-pub fn a_choice_is_required_and_even_a_replay_cannot_switch_it_test() -> Nil {
+pub fn not_even_a_replay_can_switch_the_model_test() -> Nil {
   use database <- support.with_database
   let config = settings()
   let assert Ok(Nil) = budget_setting.write(database, config)
@@ -145,11 +142,10 @@ pub fn a_choice_is_required_and_even_a_replay_cannot_switch_it_test() -> Nil {
   let name = support.fresh("choice")
   let say = fn(key, model) { send(context, user, name, key, model) }
   let before = budget(context)
-  assert say("first", None) == #(409, "{\"error\":\"model_not_selected\"}")
-  assert sessions.session_model(database, session_id: name) == Ok(None)
-  assert budget(context) == before
   assert say("first", Some("missing"))
     == #(409, "{\"error\":\"model_unavailable\"}")
+  assert sessions.session_model(database, session_id: name) == Ok(None)
+  assert budget(context) == before
   assert say("first", Some(second))
     == #(202, "{\"sequence\":1,\"replayed\":false}")
   let other = #(412, "{\"error\":\"other_model\"}")
