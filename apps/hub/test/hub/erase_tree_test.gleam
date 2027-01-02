@@ -14,6 +14,7 @@ import hub/delegation_support as turns
 import hub/erase
 import hub/erase_test
 import hub/openapi_broken as broken
+import hub/quiet_conversations
 import hub/sql
 import hub/stuck_support.{type Owner} as board
 import hub/support.{type Turn}
@@ -179,7 +180,12 @@ pub fn a_conversation_past_its_period_takes_the_whole_tree_test() -> Nil {
     )
     |> pog.parameter(pog.text(tree.chat))
     |> pog.execute(tree.database)
-  let assert Ok(_) = erase.quiet_conversations(tree.database, days: 800)
+  let assert Ok(_) =
+    quiet_conversations.erase(
+      tree.database,
+      days: 800,
+      for_ms: quiet_conversations.run_ms,
+    )
   assert left(tree) == []
 }
 

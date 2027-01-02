@@ -202,6 +202,11 @@ fn tool_decoder() -> Decoder(Tool) {
     decode.dict(decode.string, value_decoder()),
   )
   use output <- decode.field("output_schema", mcp_calls.output_schema_decoder())
+  use show_error_text <- decode.optional_field(
+    "show_error_text",
+    False,
+    decode.bool,
+  )
   use mode <- decode.field(
     "mode",
     one_of("allow, ask or ask_alone", catalog.Ask, [
@@ -226,6 +231,7 @@ fn tool_decoder() -> Decoder(Tool) {
     description:,
     input_schema:,
     output:,
+    show_error_text:,
     mode:,
     opens:,
     turn_limit:,

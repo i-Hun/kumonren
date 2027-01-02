@@ -156,6 +156,18 @@ pub fn route(
   ))
 }
 
+/// The same route at no cost, for a model of one's own: its requests hold and
+/// charge nothing, so no limit on money counts them.
+pub fn free(route: Route) -> Route {
+  Route(
+    ..route,
+    input_price: 0,
+    output_price: 0,
+    cached_input_price: 0,
+    cache_write_price: 0,
+  )
+}
+
 /// The same route with the prices of its prompt cache. `hints` marks the parts
 /// of a request that the provider should keep.
 pub fn caching(
@@ -295,6 +307,11 @@ pub fn smallest_request_micro(route: Route) -> Int {
 
 /// Identifies the input in the reservation: the text itself is not stored and
 /// a repeat with another input is refused.
+pub fn compact_digest(input: String) -> String {
+  crypto.hash(crypto.Sha256, bit_array.from_string(input))
+  |> bit_array.base64_url_encode(False)
+}
+
 pub fn digest(input: String) -> String {
   crypto.hash(crypto.Sha256, bit_array.from_string(input))
   |> bit_array.base16_encode

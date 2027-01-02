@@ -12,6 +12,7 @@ import engine/send_tool
 import gleam/dynamic/decode
 import gleam/json.{type Json}
 import gleam/list
+import gleam/option.{None, Some}
 
 pub const task_comment = "task_comment"
 
@@ -370,13 +371,16 @@ pub fn run_or(
 ) -> ToolReport {
   case list.key_find(all(), call.name) {
     Ok(_) ->
-      case send_tool.request(send, turn, call, whole: False) {
-        send_tool.Waiting -> agent_loop.needs_human(call.id)
-        send_tool.Done(content) -> agent_loop.returned(call.id, content)
-        send_tool.Failed(message) -> agent_loop.errored(call.id, message)
-        send_tool.Ready(_) ->
+      case send_tool.model_request(send, turn, call) {
+        #(send_tool.Waiting, _) -> agent_loop.needs_human(call.id)
+        #(send_tool.Done(content), Some(diagnostic)) ->
+          agent_loop.returned_with_diagnostic(call.id, content, diagnostic)
+        #(send_tool.Done(content), None) ->
+          agent_loop.returned(call.id, content)
+        #(send_tool.Failed(message), _) -> agent_loop.errored(call.id, message)
+        #(send_tool.Ready(_), _) ->
           agent_loop.errored(call.id, "error: invalid_reply")
-        send_tool.Showed(content, image) ->
+        #(send_tool.Showed(content, image), _) ->
           agent_loop.showed(call.id, content, image)
       }
     Error(Nil) -> otherwise()

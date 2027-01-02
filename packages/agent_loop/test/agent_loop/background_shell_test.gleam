@@ -46,8 +46,10 @@ fn follow(directory: String, action: String, id: Int) -> String {
   case report {
     Returned(_, content) -> string.trim_end(content)
     Errored(_, content) -> "error: " <> content
-    tools.Showed(..) | tools.Aborted(..) | tools.NeedsHuman(..) ->
-      "another report"
+    tools.Showed(..)
+    | tools.Diagnosed(..)
+    | tools.Aborted(..)
+    | tools.NeedsHuman(..) -> "another report"
   }
 }
 

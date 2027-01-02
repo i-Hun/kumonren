@@ -272,8 +272,8 @@ fn lead(request: Request, address: String) -> Response {
   wisp.redirect(address) |> attempt_cookie.forget(request)
 }
 
-/// Leads to the provider, unless the person has a grant or withdrew it, or nobody
-/// can tell now.
+/// Leads to the provider, unless the person has a grant that opens or withdrew
+/// it, or nobody can tell now.
 fn ask_for_grant(
   request: Request,
   context: Context,
@@ -281,9 +281,13 @@ fn ask_for_grant(
   silent silent: Bool,
 ) -> Option(Response) {
   let led_away = {
-    use wanted <- result.try(away.wants_grant(context.people, person.id))
-    use <- bool.guard(!wanted, Ok(None))
     use provider <- result.try(own_provider(context.company, person))
+    use wanted <- result.try(away.wants_grant(
+      context.people,
+      provider,
+      person.id,
+    ))
+    use <- bool.guard(!wanted, Ok(None))
     attempt_cookie.lead_away(
       request,
       attempt_cookie.ForGrant(silent:),

@@ -8,6 +8,7 @@ import engine/hub_repeat
 import engine/wire
 import gleam/dynamic/decode.{type Decoder}
 import gleam/json.{type Json}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 
 /// Longer than the longest series of sends of one model request in the hub
@@ -74,12 +75,28 @@ pub fn ask_model(
   turn: Turn,
   key key: String,
   input input: String,
+  tool_diagnostics tool_diagnostics: Option(List(#(String, String))),
   visibility visibility: Visibility,
   pause_ms model_pause_ms: Int,
 ) -> Result(Reply, PortError) {
+  let diagnostics = case tool_diagnostics {
+    None -> []
+    Some(items) -> [
+      #(
+        "tool_diagnostics",
+        json.array(items, fn(item) {
+          json.object([
+            #("call_id", json.string(item.0)),
+            #("text", json.string(item.1)),
+          ])
+        }),
+      ),
+    ]
+  }
   let fields = [
     #("model", json.string(turn.model)),
     #("input", json.string(input)),
+    ..diagnostics
   ]
   use output <- result.try(model_post(
     send,
