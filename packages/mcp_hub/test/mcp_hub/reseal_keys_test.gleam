@@ -2,12 +2,14 @@
 
 import envoy
 import gleam/erlang/process
+import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import mcp_hub
 import mcp_hub/catalog.{Entry, Everybody}
 import mcp_hub/catalog_support
+import mcp_hub/decide_call/handler as decide
 import mcp_hub/ports
 import mcp_hub/reseal_keys/postgres
 import mcp_hub/rotation
@@ -67,6 +69,88 @@ fn stored(
 ) -> vault.Sealed {
   let assert Ok(Some(sealed)) = keys.find(server, owner)
   sealed
+}
+
+/// Prepare a real stateless call, then change the row before the gateway
+/// decides and before the refusal comes back.
+fn in_flight(
+  same_grant: Bool,
+  change: fn(mcp_hub.Keys, vault.Sealed) -> Nil,
+) -> Nil {
+  use database <- support.with_database
+  let #(_, secret) = secret()
+  let keys = mcp_hub.keys(database, secret, mcp_hub.ask_provider)
+  let server = publish(database, catalog_support.personal(catalog_support.crm))
+  let grant = catalog_support.grant("access", Some("refresh"))
+  let owner = vault.Person("ada")
+  let sealed = keep(keys, server, owner, sign_in.grant_to_text(grant), None)
+  let catalog = mcp_hub.catalog(database)
+  let scopes = ["installation"]
+  let assert Ok(tool) =
+    mcp_hub.describe_tool(catalog, scopes, server <> "/find_customer")
+  let assert Ok(call) = mcp_hub.key_for_call(keys, tool, person: "ada")
+  let assert Some(#(field, value)) = call.meta
+  let params =
+    json.object([
+      #("name", json.string("find_customer")),
+      #("_meta", json.object([#(field, json.string(value))])),
+    ])
+    |> json.to_string
+  let calls =
+    ports.Calls(
+      caller: fn(_) { Ok(#("ada", scopes, None)) },
+      catalog:,
+      keys:,
+      approve: fn(_, _, _, _, _) { Ok(ports.Approved) },
+    )
+  let command =
+    decide.Command([server], "tools/call", params, "token", [
+      #(server, tool.place),
+    ])
+  change(keys, sealed)
+  let decision = decide.handle(calls, command)
+  assert call.refused() == Ok(Nil)
+  let current = stored(keys, server, owner)
+  case same_grant {
+    True -> {
+      assert current.bytes != sealed.bytes
+      assert keys.age(current) == Ok(ports.Old)
+      assert decision == Ok(Some(#("authorization", "Bearer access")))
+    }
+    False -> {
+      assert keys.age(current) == Ok(ports.Fresh)
+      assert decision == Error(decide.KeyReplaced)
+    }
+  }
+}
+
+pub fn resealing_preserves_the_grant_of_a_call_test() -> Nil {
+  use keys, sealed <- in_flight(True)
+  let entry = Entry(sealed.server, "installation", Everybody)
+  let assert Ok(text) = vault.open(keys.vault, sealed)
+  let assert Ok(next) =
+    vault.seal(
+      keys.vault,
+      sealed.server,
+      sealed.owner,
+      sealed.header,
+      url,
+      text,
+    )
+  assert postgres.replace(keys.database, postgres.Stored(sealed, entry), next)
+    == Ok(True)
+}
+
+pub fn renewal_replaces_the_grant_even_with_identical_bytes_test() -> Nil {
+  use keys, sealed <- in_flight(False)
+  assert keys.renew(sealed, sealed, None) == Ok(True)
+}
+
+pub fn reconnect_replaces_the_grant_even_with_identical_bytes_test() -> Nil {
+  use keys, sealed <- in_flight(False)
+  let entry = Entry(sealed.server, "installation", Everybody)
+  assert keys.keep(sealed, None, entry, catalog_support.personal_key(), "ada")
+    == Ok(ports.KeyKept)
 }
 
 /// What is left of these servers: server, person, whether another run takes it.

@@ -4,9 +4,7 @@
 import agent_loop
 import delegation
 import gleam/bool
-import gleam/dynamic/decode
 import gleam/int
-import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -15,11 +13,12 @@ import history.{type Batch, CallStarted, ModelReply, Said, ToolResult}
 import hub/answer_note
 import hub/context_retry
 import hub/model_receipt
+import hub/replay/completion.{type Answers, Answers}
 import hub/replay/divergence.{type Divergence, Divergence}
 import hub/replay/ending
 import hub/replay/input
 import hub/replay/opening_notes
-import hub/replay/run.{type Step, Ask, Execute, Save}
+import hub/replay/run.{type Step, Execute, Save}
 import hub/session_summary
 import hub/steps
 import models
@@ -59,14 +58,14 @@ pub fn saved(
       |> option.to_result(Nil)
     })
   use replies <- result.try(
-    list.try_map(sent, fn(row) {
+    list.try_fold(sent, [], fn(replies, row) {
       let missing = Error(Divergence(row.sequence, divergence.NoPaidAnswer))
       case steps.code(row.event, "request_id") {
         Some(id) -> {
           // Replay the tool report, not a second model reply.
           use <- bool.lazy_guard(string.starts_with(id, "consult/"), fn() {
             case delegation.consulted(database, turn_id, id) {
-              Ok(True) -> Ok([])
+              Ok(True) -> Ok(replies)
               Ok(False) | Error(_) -> missing
             }
           })
@@ -75,7 +74,7 @@ pub fn saved(
           let summary = string.starts_with(base, turn_id <> "/summary--")
           use <- bool.lazy_guard(summary, fn() {
             case session_summary.accounted(database, turn_id, base, id) {
-              True -> Ok([])
+              True -> Ok(replies)
               False -> missing
             }
           })
@@ -87,27 +86,25 @@ pub fn saved(
                 fn() {
                   let next = context_retry.replacement(base)
                   case list.any(places, fn(other) { Some(other.0) == next }) {
-                    True -> Ok([])
+                    True -> Ok(replies)
                     False -> missing
                   }
                 },
               )
-              case number {
+              use primary <- result.map(case number {
                 0 -> {
                   let wrong = Divergence(row.sequence, divergence.OtherAnswer)
-                  use primary <- result.map(
-                    model_receipt.primary(
-                      events,
-                      #(base, id),
-                      model_receipt.passed_over(database, base),
-                      #(answer.route, answer.model),
-                    )
-                    |> result.replace_error(wrong),
+                  model_receipt.primary(
+                    events,
+                    #(base, id),
+                    model_receipt.passed_over(database, base),
+                    #(answer.route, answer.model),
                   )
-                  [Reply(logical, primary, answer.output)]
+                  |> result.replace_error(wrong)
                 }
-                _ -> Ok([Reply(logical, answer.model, answer.output)])
-              }
+                _ -> Ok(answer.model)
+              })
+              completion.paid(replies, logical, primary, answer.output)
             }
             // A later id of the same series took the place of this send.
             Ok(None) ->
@@ -118,7 +115,7 @@ pub fn saved(
                   && { other.1 == 0 || other.1 > number }
                 })
               {
-                True -> Ok([])
+                True -> Ok(replies)
                 False -> missing
               }
             Error(_) -> missing
@@ -133,7 +130,7 @@ pub fn saved(
     |> result.replace_error(Divergence(0, divergence.NotesNotRead)),
   )
   let terminal = answer_note.as_the_engine_ended(terminal, lines)
-  check(turn_id, batches, list.flatten(replies), terminal)
+  verify(turn_id, batches, list.reverse(replies), terminal)
 }
 
 /// Runs the loop again over the saved batches and answers. It reads no database
@@ -142,6 +139,17 @@ pub fn check(
   turn_id: String,
   batches: List(Batch),
   replies: List(Reply),
+  terminal: sessions.State,
+) -> Result(run.Outcome, Divergence) {
+  let answers =
+    list.map(replies, fn(r) { Answers(r.key, r.model, r.output, []) })
+  verify(turn_id, batches, answers, terminal)
+}
+
+fn verify(
+  turn_id: String,
+  batches: List(Batch),
+  replies: List(Answers),
   terminal: sessions.State,
 ) -> Result(run.Outcome, Divergence) {
   use <- bool.guard(
@@ -169,7 +177,12 @@ pub fn check(
             ..notes
           ]
           let search = agent_loop.tool_catalog(config.tools).search
-          let source = Source(turn_id <> "/model-", model, terminal, search)
+          let matches = fn(prefix) {
+            run.verify(opening, config, reports, prefix, sessions.Stopped)
+            |> result.is_ok
+          }
+          let source =
+            Source(turn_id <> "/model-", model, terminal, search, matches)
           use steps <- result.try(compile(source, rest, replies, [], 1, []))
           run.verify(opening, config, reports, steps, terminal)
         }
@@ -188,13 +201,14 @@ type Source {
     model: String,
     terminal: sessions.State,
     search: Option(String),
+    matches: fn(List(Step)) -> Bool,
   )
 }
 
 fn compile(
   source: Source,
   batches: List(Batch),
-  replies: List(Reply),
+  replies: List(Answers),
   calls: List(agent_loop.ToolCall),
   step: Int,
   acc: List(Step),
@@ -214,15 +228,13 @@ fn compile(
                 reply.key != key || reply.model != source.model,
                 Error(Divergence(step, divergence.OtherAnswer)),
               )
-              use completion <- result.try(
-                json.parse(reply.output, completion_decoder(finish))
-                |> result.replace_error(Divergence(
-                  step,
-                  divergence.AnswerNotDecoded,
-                )),
-              )
               use write <- result.try(save(batch.events, step + 1))
-              let next = [write, Ask(number, maximum, completion), ..acc]
+              use ask <- result.try(
+                completion.ask(reply, number, maximum, finish, step, fn(ask) {
+                  source.matches(list.reverse([write, ask, ..acc]))
+                }),
+              )
+              let next = [write, ask, ..acc]
               compile(
                 source,
                 rest,
@@ -379,19 +391,4 @@ fn tool_reports(
     | Ok(input.Record)
     | Error(_) -> Error(invalid)
   }
-}
-
-fn completion_decoder(
-  finish: agent_loop.Finish,
-) -> decode.Decoder(agent_loop.Completion) {
-  let raw = {
-    use id <- decode.field("id", decode.string)
-    use name <- decode.field("name", decode.string)
-    use arguments <- decode.field("arguments", decode.string)
-    decode.success(agent_loop.tool_call(id:, name:, arguments:))
-  }
-  use text <- decode.field("content", decode.string)
-  use reasoning <- decode.field("reasoning", decode.string)
-  use calls <- decode.field("tool_calls", decode.list(raw))
-  decode.success(agent_loop.completion(text, reasoning, calls, finish))
 }

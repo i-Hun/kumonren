@@ -37,6 +37,7 @@ pub fn keys(
     ask:,
     web:,
     find: fn(server, owner) { find(database, server, owner) },
+    find_grant: fn(server, person) { find_grant(database, server, person) },
     headers: headers(database, _),
     connected: connected(database, _),
     left: fn(person) {
@@ -51,6 +52,17 @@ pub fn keys(
     pause: fn() { process.sleep(500) },
     renew: fn(last, next, seconds) { renew(database, last, next, seconds) },
     drop: fn(sealed) { drop(database, sealed) },
+    expire: fn(server, person, version) {
+      query(
+        storage.write(database, sql.expire_person_key(
+          _,
+          server,
+          person,
+          version,
+        )),
+      )
+      |> result.replace(Nil)
+    },
   )
 }
 
@@ -109,15 +121,24 @@ fn find(
       Sealed(server:, owner:, header:, url:, bytes: sealed)
     }
     vault.Person(id:) -> {
-      use returned <- result.map(
-        query(sql.find_person_key(database, server, id)),
-      )
-      use row <- option.map(first(returned.rows))
-      let sql.FindPersonKeyRow(url:, sealed:) = row
-      let header = vault.personal_header
-      Sealed(server:, owner:, header:, url:, bytes: sealed)
+      use found <- result.map(find_grant(database, server, id))
+      option.map(found, fn(pair) { pair.0 })
     }
   }
+}
+
+fn find_grant(
+  database: pog.Connection,
+  server: String,
+  person: String,
+) -> Result(Option(#(Sealed, BitArray)), ports.StoreError) {
+  use returned <- result.map(
+    query(sql.find_person_key(database, server, person)),
+  )
+  use row <- option.map(first(returned.rows))
+  let owner = vault.Person(person)
+  let sealed = Sealed(server, owner, vault.personal_header, row.url, row.sealed)
+  #(sealed, row.grant_version)
 }
 
 fn first(rows: List(row)) -> Option(row) {

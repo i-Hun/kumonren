@@ -123,8 +123,9 @@ pub fn another_engine_replays_the_saved_answer_and_pays_once_test() -> Nil {
       support.model,
       "{\"messages\":[{\"role\":\"user\",\"content\":\"other\"}]}",
     )
+  // Nobody has used the answer yet, and another engine words a request its way.
   assert support.call(context, b, b.token, "model-calls", "m-1", other)
-    == #(409, "{\"error\":\"idempotency_key_reused\"}")
+    == #(200, answered)
   assert support.count(sends) == 0
 
   let assert #(200, _) =

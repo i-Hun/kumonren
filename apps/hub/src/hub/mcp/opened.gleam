@@ -225,7 +225,8 @@ pub fn shown(
     mcp_calls.Refused(_)
     | mcp_calls.Failed
     | mcp_calls.NoAnswer
-    | mcp_calls.Rejected(_) -> Nil
+    | mcp_calls.Rejected(_)
+    | mcp_calls.ServerUnauthorized -> Nil
   }
 }
 

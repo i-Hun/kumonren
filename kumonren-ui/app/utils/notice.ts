@@ -1,10 +1,15 @@
 import type { components } from '~/types/api'
 import { t } from './i18n'
+import { reasonText } from './outcome'
 
 type Code = components['schemas']['Attempt']['note_code']
 
+/** How the hub begins the note about a judge, before the code of its failure. */
+const judgeFailed = 'goal: the judge failed: '
+
 /** A note of a card or an attempt. Only the hub's code says that the hub wrote
- * it; written words are shown as they are, whatever they say. */
+ * it; written words are shown as they are, whatever they say. Without a code of
+ * its own the hub leaves the bare code of the failed turn. */
 export function noticeText(note: string, code: Code): string {
   if (code?.startsWith('review_')) return t(`reviewStops.${code.slice('review_'.length)}`)
   switch (code) {
@@ -25,7 +30,7 @@ export function noticeText(note: string, code: Code): string {
     case 'conversation_deleted':
       return t('personalBoard.deleted')
     case 'failed_after_actions':
-      return t('personalBoard.failedAfterActions', { reason: note })
+      return t('personalBoard.failedAfterActions', { reason: reasonText(note) })
     case 'restored':
       return t('personalBoard.restored')
     case 'agent_quarantined':
@@ -36,8 +41,12 @@ export function noticeText(note: string, code: Code): string {
       return t('personalBoard.agentGone')
     case 'card_files_not_copied':
       return t('boardTools.filesNotCopied')
-    default:
-      return note
+    default: {
+      if (!note.startsWith(judgeFailed)) return reasonText(note)
+      const suffix = note.slice(judgeFailed.length)
+      const reason = reasonText(suffix)
+      return reason === suffix ? note : `${t('boards.judgeFailed')}: ${reason}`
+    }
   }
 }
 
