@@ -102,9 +102,13 @@ pub fn model(
       case list.key_find(wanted.numbers, field) {
         Ok(given) -> Ok(#(name, int.to_string(given)))
         Error(Nil) ->
-          case connected || !list.contains(prices, field) {
-            True -> Ok(#(name, current(name, int.to_string(default))))
-            False -> Error(Invalid(name))
+          case list.contains(prices, field) {
+            False -> Ok(#(name, current(name, int.to_string(default))))
+            True ->
+              case connected, get(name) {
+                True, Some(price) -> Ok(#(name, price))
+                _, _ -> Error(Invalid(name))
+              }
           }
       }
     }),

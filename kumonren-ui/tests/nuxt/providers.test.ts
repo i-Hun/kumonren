@@ -4,7 +4,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import ProvidersPage from '~/pages/providers.vue'
 import { useChatStore } from '~/stores/chat'
 import { useSessionStore } from '~/stores/session'
-import { providerChange, providerForm, type ModelProvider } from '~/utils/modelProviders'
+import {
+  providerChange,
+  providerForm,
+  wrongNumber,
+  type ModelProvider,
+} from '~/utils/modelProviders'
 import { hubStandIn, json, refused } from '../hubStandIn'
 
 const model = {
@@ -175,6 +180,17 @@ describe('the page of model providers', () => {
 })
 
 describe('what is sent about a provider', () => {
+  it('lets only the input and output prices be 0', () => {
+    const form = providerForm(work)
+    Object.assign(form.models[0]!, { input_price: '0', output_price: '0' })
+    expect(wrongNumber(form)).toBeNull()
+    for (const field of ['cached_input_price', 'cache_write_price'] as const) {
+      const cached = providerForm(work)
+      cached.models[0]![field] = '0'
+      expect(wrongNumber(cached)?.field).toBe(field)
+    }
+  })
+
   it('has a cloud role and never a key that was typed before', () => {
     const form = providerForm(work)
     form.key = 'typed'

@@ -202,6 +202,25 @@ pub fn the_price_of_a_new_model_is_never_guessed_test() -> Nil {
   )
 }
 
+pub fn a_model_that_costs_nothing_is_said_to_count_for_no_limit_test() -> Nil {
+  let note = "Spending limits count nothing for a model that costs 0."
+  use #(input, output, noted) <- list.each([
+    #("0", "0", True),
+    #("0", "1", False),
+    #("1", "0", False),
+  ])
+  let #(url, _) = serve(False, passed)
+  let #(world, said) =
+    world(url, [], [
+      #("KUMONREN_SETUP_KEY", "sk"),
+      #("KUMONREN_SETUP_INPUT_PRICE", input),
+      #("KUMONREN_SETUP_OUTPUT_PRICE", output),
+    ])
+  assert flow.run(world, unattended(Some(command.OpenAi), Some("gpt")))
+    == exit.Success
+  assert list.contains(drain(said), note) == noted
+}
+
 pub fn a_provider_key_can_be_used_at_the_providers_https_origin_test() -> Nil {
   let #(url, seen) = serve(False, passed)
   let address = "https://API.OPENAI.COM:443/v1"

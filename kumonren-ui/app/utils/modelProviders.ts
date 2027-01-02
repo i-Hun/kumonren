@@ -128,7 +128,7 @@ export function wrongNumber(form: ProviderForm): { model: ModelForm; field: Numb
 
 function number(field: NumberName, text: string): number | undefined {
   // A price may be 0, which the hub takes only of a server of one's own.
-  if (field.endsWith('_price')) return price(text)
+  if (field === 'input_price' || field === 'output_price') return price(text)
   if (isMoney(field)) return microdollars(text)
   return /^\d{1,9}$/.test(text) ? Number(text) : undefined
 }

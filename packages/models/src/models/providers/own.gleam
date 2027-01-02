@@ -3,7 +3,7 @@
 
 import gleam/int
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/string
 import gleam/uri
 
@@ -12,28 +12,91 @@ const private_names = [
   ".localhost", ".local", ".internal", ".lan", ".home.arpa", ".svc",
 ]
 
+/// An address with userinfo is not own: it reads like one host and may be another.
 pub fn endpoint(url: String) -> Bool {
   case uri.parse(url) {
-    Ok(uri.Uri(host: Some(host), ..)) -> own(string.lowercase(host))
+    Ok(uri.Uri(userinfo: None, host: Some(host), ..)) -> own(host)
     Ok(_) | Error(Nil) -> False
   }
 }
 
 fn own(host: String) -> Bool {
-  let host = host |> without_end(".") |> without_start("[") |> without_end("]")
-  case string.contains(host, ":") {
-    True -> own_six(host)
-    False ->
-      case list.try_map(string.split(host, "."), int.parse) {
-        Ok([first, second, _, _]) -> own_four(first, second)
-        Ok(_) | Error(Nil) -> own_name(host)
+  let bare = host |> without_start("[") |> without_end("]")
+  case string.contains(bare, ":") {
+    True -> own_six(string.lowercase(bare))
+    False -> plain(host) && own_host(string.lowercase(host))
+  }
+}
+
+/// No percent escape and no other dot than `.`, which a client may decode into a
+/// public name. Checked before lowercasing, which turns some other letters into
+/// these.
+fn plain(host: String) -> Bool {
+  host
+  |> string.to_graphemes
+  |> list.all(string.contains(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.",
+    _,
+  ))
+}
+
+/// A last label that starts with a digit makes the host a spelling of an IPv4
+/// address.
+fn own_host(host: String) -> Bool {
+  let bare = without_end(host, ".")
+  let labels = string.split(bare, ".")
+  case list.last(labels) {
+    Ok(last) ->
+      case starts_with_digit(last) {
+        True -> own_octets(labels)
+        // One label with a dot after it is a whole public name, such as `ai.`.
+        False -> own_name(bare) && { bare == host || list.length(labels) > 1 }
       }
+    Error(Nil) -> False
+  }
+}
+
+fn starts_with_digit(label: String) -> Bool {
+  case string.first(label) {
+    Ok(first) -> string.contains("0123456789", first)
+    Error(Nil) -> False
+  }
+}
+
+type NotOctet {
+  NotOctet
+}
+
+/// Only four decimal numbers without leading zeros are read alike everywhere.
+fn own_octets(labels: List(String)) -> Bool {
+  case list.try_map(labels, octet) {
+    Ok([first, second, _, _]) -> own_four(first, second)
+    Ok(_) | Error(NotOctet) -> False
+  }
+}
+
+fn octet(label: String) -> Result(Int, NotOctet) {
+  case int.parse(label) {
+    Ok(number) if number >= 0 && number <= 255 ->
+      case int.to_string(number) == label {
+        True -> Ok(number)
+        False -> Error(NotOctet)
+      }
+    Ok(_) | Error(Nil) -> Error(NotOctet)
   }
 }
 
 /// Loopback, link-local and unique local addresses.
 fn own_six(host: String) -> Bool {
-  host == "::1" || list.any(["fc", "fd", "fe80:"], string.starts_with(host, _))
+  host == "::1"
+  || string.starts_with(host, "fe80:")
+  || case string.split_once(host, ":") {
+    // A shorter first group has zeros in front: `fc::1` is `00fc::1`.
+    Ok(#(group, _)) ->
+      string.length(group) == 4
+      && list.any(["fc", "fd"], string.starts_with(group, _))
+    Error(Nil) -> False
+  }
 }
 
 /// Loopback, link-local, private and shared addresses.
