@@ -32,8 +32,8 @@ crash() {
 }
 extra() {
   local direct
-  expect "the last end is told" '"Error" 137' "$(
-    api GET "$one/diagnostics" | sed 's/ 200$//' | jq -r '.previous.container | "\"\(.reason)\" \(.exit_code)"')"
+  expect "the last end is told" 'Error 137' "$(api GET "$one/diagnostics" | sed 's/ 200$//' |
+    jq -r '.previous.container.end | "\(.reason) \(.exit_code)"')"
   direct="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(container "$two")")"
   run "$two" 10 'python3 -m http.server 8000 >/dev/null 2>&1 &
     sleep 1' >/dev/null
