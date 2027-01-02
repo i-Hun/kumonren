@@ -1,6 +1,7 @@
 //// Slice: the tools that answer a question of the model, best first. Their
 //// schemas are not here: hundreds of them would fill the context.
 
+import gleam/bool
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -43,7 +44,7 @@ pub fn handle(
   keys: ports.Keys,
   command: Command,
   report: fn(String) -> Nil,
-) -> Result(List(Found), ports.StoreError) {
+) -> Result(Option(List(Found)), ports.StoreError) {
   let words = ranking.words(command.text)
   let which = fn(entry: catalog.Entry) {
     catalog.open_to(entry, command.scopes)
@@ -66,6 +67,7 @@ pub fn handle(
         #(string.length(tool.name), describe(entry, tool, not_connected)),
       )
     })
+  use <- bool.guard(list.is_empty(answers), None)
   let weights = weights(list.map(answers, fn(answer) { answer.0 }))
   list.map(answers, fn(answer) {
     let weighed = list.map2(answer.0, weights, int.multiply)
@@ -82,6 +84,7 @@ pub fn handle(
   })
   |> list.take(found_limit)
   |> list.map(fn(scored) { scored.1.1 })
+  |> Some
 }
 
 /// A word says more when fewer tools have it: `the` is in most of them.
