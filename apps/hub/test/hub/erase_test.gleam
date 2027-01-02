@@ -22,6 +22,7 @@ import hub/gateway
 import hub/maintenance
 import hub/operator
 import hub/question_support
+import hub/quiet_conversations
 import hub/restore
 import hub/retention_setting
 import hub/support.{type Turn}
@@ -470,7 +471,12 @@ pub fn one_conversation_that_cannot_go_does_not_keep_the_others_test() -> Nil {
      for each row when (old.session_id = '" <> bad <> "')
      execute function public.refuse_one()")
   let turns = sessions.postgres_turns(database)
-  let outcome = erase.quiet_conversations(database, days: 800)
+  let outcome =
+    quiet_conversations.erase(
+      database,
+      days: 800,
+      for_ms: quiet_conversations.run_ms,
+    )
   run("drop trigger refuse_one on sessions.session")
   let assert Error(erase.NotStored(_)) = outcome
   assert holding(database, gone) == []
@@ -516,13 +522,86 @@ fn old_conversation(
 pub fn one_run_of_retention_takes_all_that_is_due_test() -> Nil {
   use context, database, marker <- with_hub
   let gone = marker <> "gone"
-  list.repeat(Nil, erase.pass_limit + 1)
-  |> list.each(fn(_) {
-    old_conversation(context, database, support.fresh("b"), gone)
-  })
+  old_conversations(context, database, quiet_conversations.pass_limit + 1, gone)
   let retention = retention_setting.Retention(Some(800), None)
   run_retention(context, database, retention)
   assert holding(database, gone) == []
+}
+
+pub fn one_that_cannot_go_does_not_end_the_pass_test() -> Nil {
+  use context, database, marker <- with_hub
+  // The first of one full pass. A pass with a failure is the last one.
+  let bad = support.fresh("a0")
+  let gone = marker <> "gone"
+  old_conversation(context, database, bad, marker <> "kept")
+  old_conversations(context, database, quiet_conversations.pass_limit - 1, gone)
+  let run = fn(text) {
+    let assert Ok(_) = pog.query(text) |> pog.execute(database)
+    Nil
+  }
+  run(
+    "create or replace function public.refuse_one() returns trigger
+     language plpgsql as $$ begin raise exception 'refused'; end $$",
+  )
+  run("create trigger refuse_one before delete on sessions.session
+     for each row when (old.session_id = '" <> bad <> "')
+     execute function public.refuse_one()")
+  let retention = retention_setting.Retention(Some(800), None)
+  let assert Ok(task) =
+    list.find(maintenance.tasks(retention), fn(task) {
+      task.name == "maintenance_retention"
+    })
+  let outcome = task.run(database, context.bucket)
+  run("drop trigger refuse_one on sessions.session")
+  let assert Error(maintenance.NotExpired(erase.NotStored(_))) = outcome
+  assert holding(database, gone) == []
+  let turns = sessions.postgres_turns(database)
+  let assert Ok(Nil) =
+    erase.conversation(database, turns, bad, by: audit.Installation)
+  Nil
+}
+
+pub fn a_run_that_ran_out_of_time_leaves_the_rest_test() -> Nil {
+  use context, database, marker <- with_hub
+  let gone = marker <> "gone"
+  old_conversations(context, database, quiet_conversations.pass_limit + 1, gone)
+  assert quiet_conversations.erase(database, days: 800, for_ms: 0) == Ok(0)
+  assert holding(database, gone) != []
+  let assert Ok(erased) =
+    quiet_conversations.erase(
+      database,
+      days: 800,
+      for_ms: quiet_conversations.run_ms,
+    )
+  assert erased >= quiet_conversations.pass_limit + 1
+  assert holding(database, gone) == []
+}
+
+pub fn a_second_run_finds_nothing_and_does_not_fail_test() -> Nil {
+  use context, database, marker <- with_hub
+  let gone = marker <> "gone"
+  old_conversations(context, database, 2, gone)
+  let run = fn() {
+    quiet_conversations.erase(
+      database,
+      days: 800,
+      for_ms: quiet_conversations.run_ms,
+    )
+  }
+  let assert Ok(erased) = run()
+  assert erased >= 2
+  assert holding(database, gone) == []
+  assert run() == Ok(0)
+}
+
+fn old_conversations(
+  context: Context,
+  database: pog.Connection,
+  count: Int,
+  text: String,
+) -> Nil {
+  use _ <- list.each(list.repeat(Nil, count))
+  old_conversation(context, database, support.fresh("b"), text)
 }
 
 fn run_retention(

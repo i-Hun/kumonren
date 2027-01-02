@@ -4,6 +4,7 @@
 //// task is safe to repeat.
 
 import approvals
+import ffi
 import gleam/erlang/process.{type Subject}
 import gleam/int
 import gleam/list
@@ -16,6 +17,7 @@ import gleam/time/timestamp
 import hub/erase
 import hub/guard
 import hub/kept_objects
+import hub/quiet_conversations
 import hub/retention_setting.{type Retention}
 import hub/spent_images
 import jobs
@@ -54,9 +56,9 @@ const keep_route_marks = 2_592_000
 /// How long a program can read what it was told.
 const keep_notices = 2_592_000
 
-/// How many passes of retention one run takes at most, so that it ends within its
-/// lease and the next period goes on.
-const retention_passes = 50
+/// How long a job is held before another copy of the hub takes it as orphaned.
+/// A run of retention stops sooner: `quiet_conversations.run_ms`.
+const lease_seconds = 300
 
 /// Attempts.
 const usual = 3
@@ -148,8 +150,10 @@ pub fn tasks(retention: Retention) -> List(Task) {
     }),
     Task("maintenance_retention", hour, usual, fn(database, _) {
       // Telegram's limit applies even if the bot is no longer configured.
+      // The conversations stop before the lease, whatever went before them.
+      let until = ffi.monotonic_ms() + quiet_conversations.run_ms
       let history = mattermost_rooms.prune(database)
-      let expired = expire(database, retention)
+      let expired = expire(database, retention, until)
       use Nil <- result.try(result.map_error(history, TelegramHistoryNotPruned))
       result.map_error(expired, NotExpired)
     }),
@@ -160,15 +164,13 @@ pub fn tasks(retention: Retention) -> List(Task) {
   ]
 }
 
-/// Deletes what is older than the installation keeps it.
+/// Deletes what is older than the installation keeps it. No conversation starts
+/// after `until` of the monotonic clock.
 fn expire(
   database: pog.Connection,
   retention: Retention,
+  until until: Int,
 ) -> Result(Int, erase.Failure) {
-  let conversations = case retention.conversation_days {
-    Some(days) -> quiet_conversations(database, days, retention_passes)
-    None -> Ok(0)
-  }
   let curations = case retention.conversation_days {
     Some(days) -> erase.old_curations(database, days:)
     None -> Ok(0)
@@ -178,25 +180,20 @@ fn expire(
     Some(days) -> erase.old_memories(database, days:)
     None -> Ok(0)
   }
+  // Last: a large backlog may take what is left of the attempt.
+  let conversations = case retention.conversation_days {
+    Some(days) ->
+      quiet_conversations.erase(
+        database,
+        days:,
+        for_ms: int.max(0, until - ffi.monotonic_ms()),
+      )
+    None -> Ok(0)
+  }
   use conversations <- result.try(conversations)
   use curations <- result.try(curations)
   use memories <- result.map(memories)
   conversations + curations + memories
-}
-
-/// A full pass says that more may be due.
-fn quiet_conversations(
-  database: pog.Connection,
-  days: Int,
-  passes: Int,
-) -> Result(Int, erase.Failure) {
-  use deleted <- result.try(erase.quiet_conversations(database, days:))
-  case deleted >= erase.pass_limit && passes > 1 {
-    True ->
-      quiet_conversations(database, days, passes - 1)
-      |> result.map(int.add(deleted, _))
-    False -> Ok(deleted)
-  }
 }
 
 /// Returns the money of the requests that will not be sent.
@@ -268,7 +265,7 @@ pub fn worker(
   database: pog.Connection,
   bucket: Bucket,
 ) -> jobs.Worker {
-  use _ <- jobs.worker(queue: task.name, lease_seconds: 300, idle_ms: 5000)
+  use _ <- jobs.worker(queue: task.name, lease_seconds:, idle_ms: 5000)
   case task.run(database, bucket) {
     Ok(_) -> jobs.done
     Error(failure) -> {

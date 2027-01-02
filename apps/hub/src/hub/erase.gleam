@@ -8,11 +8,9 @@ import delegation
 import erasure.{type Tombstone}
 import files
 import gleam/bool
-import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
-import gleam/set
 import gleam/string
 import history
 import hub/browser_tool
@@ -43,9 +41,6 @@ import trigger_erasure
 import usage_requests
 import webhook_erasure
 import wiki_collection
-
-/// Limits for a single retention pass.
-pub const pass_limit = 200
 
 const memory_limit = 1000
 
@@ -271,29 +266,6 @@ fn own_content(
   person_content.erase(transaction, person_id)
 }
 
-/// Deletes conversations in which nothing has happened for this many days.
-/// Returns how many went.
-pub fn quiet_conversations(
-  database: pog.Connection,
-  days days: Int,
-) -> Result(Int, Failure) {
-  use candidates <- result.try(stored(quiet(database, days)))
-  let turns = sessions.postgres_turns(database)
-  // All are tried first: one bad conversation must not keep the ones after it.
-  list.map(candidates, fn(id) {
-    case conversation(database, turns, id, by: audit.Installation) {
-      Ok(Nil) -> Ok(1)
-      // It woke up meanwhile.
-      Error(Busy) -> Ok(0)
-      Error(NotStored(_) as failure)
-      | Error(Refused(_) as failure)
-      | Error(UnknownPerson as failure) -> Error(failure)
-    }
-  })
-  |> result.all
-  |> result.map(int.sum)
-}
-
 /// Deletes the saved answers of the curator of skills that are this many days
 /// old. No conversation has them.
 pub fn old_curations(
@@ -302,31 +274,6 @@ pub fn old_curations(
 ) -> Result(Int, Failure) {
   use transaction <- storage.transaction(database, on_failure: NotStored)
   stored(proposal_record.old_curations(transaction, days:))
-}
-
-/// A file is as much a sign of life as a message. One may also be all that a
-/// conversation has.
-fn quiet(
-  database: pog.Connection,
-  days: Int,
-) -> Result(List(String), storage.Failure) {
-  use messages <- result.try(session_erasure.quiet(
-    database,
-    older_than_days: days,
-    limit: pass_limit,
-  ))
-  use ages <- result.try(files.ages(database, older_than_days: days))
-  let #(old, fresh) = list.partition(ages, fn(age) { age.quiet })
-  let fresh = set.from_list(list.map(fresh, fn(age) { age.session_id }))
-  let old = list.map(old, fn(age) { age.session_id })
-  use known <- result.try(session_erasure.known(database, old))
-  let known = set.from_list(known)
-  // A conversation of a proposal has neither a message nor a file.
-  use proposals <- result.map(usage_requests.quiet_proposals(database, days))
-  list.filter(messages, fn(id) { !set.contains(fresh, id) })
-  |> list.append(list.filter(old, fn(id) { !set.contains(known, id) }))
-  |> list.append(proposals)
-  |> list.unique
 }
 
 /// Deletes memory records that nobody has changed for this many days.
