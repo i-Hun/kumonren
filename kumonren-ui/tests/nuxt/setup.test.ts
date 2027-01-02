@@ -327,6 +327,11 @@ describe('connecting a model', () => {
     await page.get('input[name="url"]').setValue('https://api.openai.com/v1')
     await page.get('input[name="model"]').setValue('gpt')
     await page.get('input[name="key"]').setValue('sk-1')
+    // A price of another model is typed, never guessed.
+    const check = () => page.get<HTMLButtonElement>('button[data-test="check"]').element
+    expect(check().disabled).toBe(true)
+    await page.get('input[name="input_price"]').setValue('1')
+    await page.get('input[name="output_price"]').setValue('2.5')
     expect(page.get('input[name="key"]').attributes('type')).toBe('password')
     await page.get('button[data-test="check"]').trigger('click')
     await flushPromises()
@@ -336,6 +341,7 @@ describe('connecting a model', () => {
       model: 'gpt',
       key: 'sk-1',
       input_price: 1000000,
+      output_price: 2500000,
     })
   })
 
@@ -348,6 +354,8 @@ describe('connecting a model', () => {
     await page.get('input[name="url"]').setValue('https://api.openai.com/v1')
     await page.get('input[name="model"]').setValue('gpt')
     await page.get('input[name="key"]').setValue('sk-1')
+    await page.get('input[name="input_price"]').setValue('0')
+    await page.get('input[name="output_price"]').setValue('0')
     await page.get('form[data-test="model"]').trigger('submit')
     await vi.waitFor(() => expect(page.text()).toContain('The new settings are in effect'), 5000)
     expect(hub.to('PUT', '/api/v1/setup/model')).toHaveLength(1)

@@ -14,6 +14,7 @@ import gleam/time/calendar
 import gleam/time/timestamp
 import hub/card_thread_api
 import hub/context.{type Context, type Mattermost}
+import hub/keys_api
 import hub/mattermost/account
 import hub/reply
 import hub/shared_chats_api
@@ -153,7 +154,7 @@ pub fn background(
   _values: List(String),
 ) -> Response {
   use <- with_background(context, person)
-  case away.grant(context.people, person.id) {
+  case keys_api.usable_grant(context, person) {
     Ok(grant) -> {
       let name = case grant {
         people.Absent -> "absent"

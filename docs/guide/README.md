@@ -16,7 +16,7 @@ These guides describe the code in this checkout. Published releases may behave d
 - [Hosts of sandboxes](sandbox-hosts.md): ports, wildcards, private hosts and a preview of them.
 - [Keyed requests](keyed-requests.md): let a command call an API with a token that the sandbox never holds.
 - [Speech, images and video](media-models.md): send them through the model gateway.
-- [Web search](web-search.md): switch it on, with SearXNG or Exa.
+- [Web search](web-search.md): single-machine defaults, opting out, and SearXNG.
 - [Browser](browser.md): test forms and take screenshots in the standard sandbox.
 - [Documents](documents.md): text of PDF, Word, Excel and PowerPoint files in the standard sandbox.
 - [Commands on a host over SSH](ssh-sandbox.md): keep the sandboxes on one machine of your own.

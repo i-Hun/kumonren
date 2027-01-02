@@ -322,23 +322,28 @@ pub fn outcomes(
   calls: List(ports.ToolCall),
   tools: List(tools.Tool),
   reports: List(tools.ToolReport),
-) -> List(domain.Entry) {
+) -> #(List(domain.Entry), List(#(String, String))) {
   let found = by_call(reports)
-  list.map(calls, fn(call) {
+  list.fold_right(calls, #([], []), fn(acc, call) {
     let said = fn(content) {
       domain.Said(ports.ToolResult(call.id, content, None))
     }
+    let keep = fn(entry) { #([entry, ..acc.0], acc.1) }
     case check_call(call, tools) {
-      Error(invalid) -> said(invalid_call_to_string(invalid))
+      Error(invalid) -> keep(said(invalid_call_to_string(invalid)))
       Ok(Nil) ->
         case dict.get(found, call.id) {
-          Ok(tools.Returned(_, content)) -> said(content)
+          Ok(tools.Returned(_, content)) -> keep(said(content))
+          Ok(tools.Diagnosed(_, content, diagnostic)) -> #(
+            [said(content), ..acc.0],
+            [#(call.id, diagnostic), ..acc.1],
+          )
           Ok(tools.Showed(_, content, image)) ->
-            domain.Said(ports.ToolResult(call.id, content, Some(image)))
-          Ok(tools.Errored(_, message)) -> said(message)
-          Ok(tools.Aborted(_)) -> said(domain.aborted_text)
-          Ok(tools.NeedsHuman(_)) -> domain.Held(call.id)
-          Error(_) -> said(domain.missing_report_text)
+            keep(domain.Said(ports.ToolResult(call.id, content, Some(image))))
+          Ok(tools.Errored(_, message)) -> keep(said(message))
+          Ok(tools.Aborted(_)) -> keep(said(domain.aborted_text))
+          Ok(tools.NeedsHuman(_)) -> keep(domain.Held(call.id))
+          Error(_) -> keep(said(domain.missing_report_text))
         }
     }
   })
@@ -359,6 +364,7 @@ pub fn stops_queue(
       Ok(Nil) ->
         case dict.get(found, call.id) {
           Ok(tools.Returned(..))
+          | Ok(tools.Diagnosed(..))
           | Ok(tools.Showed(..))
           | Ok(tools.NeedsHuman(_)) -> False
           Ok(tools.Errored(_, message)) -> change || domain.uncertain(message)

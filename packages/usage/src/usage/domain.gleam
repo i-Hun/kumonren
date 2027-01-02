@@ -155,7 +155,7 @@ pub fn request(
   use _ <- result.try(check_identifier(route, "route"))
   use _ <- result.try(check_identifier(request_digest, "request_digest"))
   use _ <- result.try(check_identifier(price_version, "price_version"))
-  use _ <- result.try(check_amount(maximum_micro, 1, "maximum_micro"))
+  use _ <- result.try(check_amount(maximum_micro, 0, "maximum_micro"))
   use _ <- result.try(check_amount(turn_limit_micro, 0, "turn_limit_micro"))
   use _ <- result.try(check_amount(turn_request_limit, 1, "turn_request_limit"))
   use _ <- result.try(list.try_each(shares, check_identifier(_, "share")))
@@ -255,7 +255,7 @@ pub fn measured(
     when: cached_input_tokens + cache_write_tokens > input_tokens,
     return: Error(Invalid(field: "cached_input_tokens")),
   )
-  use _ <- result.try(check_amount(cost_micro, 1, "cost_micro"))
+  use _ <- result.try(check_amount(cost_micro, 0, "cost_micro"))
   Ok(Measured(
     model_actual:,
     input_tokens:,
@@ -289,8 +289,8 @@ pub fn cache_write_tokens(measured: Measured) -> Int {
   measured.cache_write_tokens
 }
 
-/// The price in microdollars, at least 1. It may be above the maximum that was
-/// held.
+/// The price in microdollars, 0 for a free model. It may be above the maximum
+/// that was held.
 pub fn cost_micro(measured: Measured) -> Int {
   measured.cost_micro
 }
