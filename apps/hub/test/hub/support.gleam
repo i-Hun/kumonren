@@ -245,7 +245,10 @@ pub fn claim_until(
       assert status == 200
       case text_of(body, "question") == question {
         True -> #(key, body)
-        False -> claim_until(context, question, left - 1)
+        False -> {
+          end_claimed(context.database, key)
+          claim_until(context, question, left - 1)
+        }
       }
     }
   }
@@ -321,6 +324,20 @@ pub fn drain(context: Context) -> Nil {
   close_stopped(context.turns)
   drain_of(context.turns, sessions.without_sandboxes)
   drain_of(context.turns, sessions.with_sandboxes)
+}
+
+/// A turn of another test is ended, not only leased: its lease would run out in
+/// a long run, and every later claim would walk through all of them again.
+fn end_claimed(database: pog.Connection, claim_key: String) -> Nil {
+  let assert Ok(_) =
+    pog.query(
+      "update sessions.turn set state = 'failed', failure_code = 'drained',"
+      <> " stop_requested_at = null, finished_at = clock_timestamp()"
+      <> " where claim_key = $1 and state = 'running'",
+    )
+    |> pog.parameter(pog.text(claim_key))
+    |> pog.execute(database)
+  Nil
 }
 
 /// Ends in one statement what other tests left in the queue. A claim walks the
