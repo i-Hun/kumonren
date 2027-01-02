@@ -62,6 +62,7 @@ fn claim(
       fn(_) { Ok(#(200, json.to_string(body))) },
       "token",
       "claim",
+      False,
     )
   claimed
 }

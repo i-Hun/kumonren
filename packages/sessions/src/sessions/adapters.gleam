@@ -21,6 +21,7 @@ pub type TurnStore {
     database: pog.Connection,
     route: TurnRoute,
     limit: Int,
+    people_only: Bool,
     pending: store.Pending,
     tell: store.Tell,
   )
@@ -43,6 +44,10 @@ pub fn turns_limited(
   default_turns(database, Default, limit)
 }
 
+pub fn for_people(store: TurnStore) -> TurnStore {
+  TurnStore(..store, people_only: True)
+}
+
 /// The same, and `tell` hears of every turn that ends.
 pub fn turns_telling(
   database: pog.Connection,
@@ -50,7 +55,7 @@ pub fn turns_telling(
   pending pending: store.Pending,
   tell tell: store.Tell,
 ) -> TurnStore {
-  TurnStore(database:, route: Default, limit:, pending:, tell:)
+  TurnStore(..default_turns(database, Default, limit), pending:, tell:)
 }
 
 fn default_turns(
@@ -62,6 +67,7 @@ fn default_turns(
     database:,
     route:,
     limit:,
+    people_only: False,
     pending: fn(_, _) { Ok(False) },
     tell: store.tell_nobody,
   )

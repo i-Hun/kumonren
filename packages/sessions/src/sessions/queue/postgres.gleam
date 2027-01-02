@@ -55,3 +55,23 @@ pub fn reorder(
   |> result.map_error(storage.failure)
   |> result.replace(Nil)
 }
+
+pub fn keep_person(
+  transaction: pog.Connection,
+  session: String,
+  person: String,
+) -> Result(Nil, storage.Failure) {
+  sql.keep_person(transaction, session, person)
+  |> result.map_error(storage.failure)
+  |> result.replace(Nil)
+}
+
+pub fn follow_lead(
+  transaction: pog.Connection,
+  session: String,
+  lead_turn: String,
+) -> Result(Nil, storage.Failure) {
+  sql.follow_lead(transaction, session, lead_turn)
+  |> result.map_error(storage.failure)
+  |> result.replace(Nil)
+}

@@ -40,6 +40,17 @@ pub fn an_older_hub_serves_on_a_newer_schema_test() -> Nil {
   assert schema.check(database) == Ok(Nil)
 }
 
+pub fn the_hub_needs_legacy_turn_classification_before_serving_test() -> Nil {
+  let previous = "0219_approvals__card_scope.sql"
+  use database <- after(
+    "delete from public.schema_migration where name > '" <> previous <> "'",
+  )
+  assert schema.check_for(database, previous) == Ok(Nil)
+  assert schema.check(database) == Error(schema.Behind)
+  let assert #(False, Some(_)) = ends(database)
+  Nil
+}
+
 pub fn a_hub_without_its_migration_stops_test() -> Nil {
   use database <- after(
     "delete from public.schema_migration where name = '" <> schema.newest <> "'",

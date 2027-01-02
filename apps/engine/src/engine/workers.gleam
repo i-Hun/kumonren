@@ -31,7 +31,7 @@ type Worker {
     draining: fn() -> Bool,
     note: fn(Event) -> Nil,
     line: Name(idle_workers.Message),
-    wake: Subject(Nil),
+    head: Name(Nil),
     renewer: Name(Nil),
   )
 }
@@ -66,12 +66,12 @@ pub fn start_with_line(
 ) -> actor.StartResult(supervisor.Supervisor) {
   // A crash restarts just this slot with no knowledge of its last claim.
   // A normal return means drained, so the last such return ends the tree.
+  let head = process.new_name("engine_idle_head")
   let child = fn(renewer) {
     supervision.worker(fn() {
       let pid =
         process.spawn(fn() {
-          let wake = process.new_subject()
-          serve(Worker(config, send, draining, note, line, wake, renewer))
+          serve(Worker(config, send, draining, note, line, head, renewer))
         })
       Ok(actor.Started(pid:, data: Nil))
     })
@@ -83,7 +83,7 @@ pub fn start_with_line(
     int.range(0, config.concurrency, [], fn(names, _) {
       [process.new_name("engine_renewer"), ..names]
     })
-  // Every idle worker ends with the line: that many restarts at once, and one
+  // Workers waiting behind the head end with the line: those restarts and one
   // for the line, are no reason to end the engine with the turns that it runs.
   let tree =
     supervisor.new(supervisor.OneForOne)
@@ -92,7 +92,7 @@ pub fn start_with_line(
       period: 5,
     )
     |> supervisor.auto_shutdown(supervisor.AllSignificant)
-    |> supervisor.add(idle_workers.supervised(line))
+    |> supervisor.add(idle_workers.supervised(line, head, config.concurrency))
   let tree = case wait {
     Some(wait) -> supervisor.add(tree, signals.supervised(wait, line, renewers))
     None -> tree
@@ -102,13 +102,12 @@ pub fn start_with_line(
 }
 
 fn serve(worker: Worker) -> Nil {
-  use <- bool.guard(worker.draining(), Nil)
-  idle_workers.enter(worker.line, worker.wake)
+  idle_workers.enter(worker.line)
   case ask(worker, None) {
     // This process ends, which lets the next idle worker see the same.
     None -> Nil
     Some(claimed) -> {
-      idle_workers.leave(worker.line)
+      idle_workers.leave(worker.line, worker.head)
       worker.note(observe.Began)
       let end =
         turn.run(
@@ -135,8 +134,10 @@ fn ask(worker: Worker, unresolved: Option(String)) -> Option(Turn) {
   let key = option.lazy_unwrap(unresolved, new_key)
   // This attempt covers all earlier hints. A wake during the request must
   // survive until its answer: a 204 may have been decided before that wake.
-  clear(worker.wake)
-  case hub_client.claim(worker.send, worker.config.engine_token, key) {
+  clear(process.named_subject(worker.head))
+  let people_only = idle_workers.few_are_left(worker.line)
+  let token = worker.config.engine_token
+  case hub_client.claim(worker.send, token, key, people_only) {
     hub_client.Claimed(claimed) -> {
       worker.note(observe.HubAnswered)
       Some(claimed)
@@ -174,7 +175,7 @@ fn clear(wake: Subject(Nil)) -> Nil {
 // Check the admission gate as often as before, even on a long idle wait.
 fn pause(worker: Worker, remaining: Int) -> Nil {
   use <- bool.guard(remaining <= 0 || worker.draining(), Nil)
-  case process.receive(worker.wake, within: pause_ms) {
+  case process.receive(process.named_subject(worker.head), within: pause_ms) {
     Ok(Nil) -> Nil
     Error(Nil) -> pause(worker, remaining - pause_ms)
   }
