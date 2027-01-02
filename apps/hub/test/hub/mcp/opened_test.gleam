@@ -1,17 +1,22 @@
 //// A tool that opens addresses opens only those that the conversation knows, and
 //// only so often in one turn.
 
+import audit
 import autonomy_store
 import files
+import gleam/dict
 import gleam/json
+import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import history
+import hub/action_log_support as log
 import hub/autonomy.{type Autonomy}
-import hub/context.{type Context, Context, Conversations}
+import hub/context.{type Context, Context, Conversations, McpTools}
 import hub/file_api
 import hub/mcp/tools_support.{type Hub, Says}
 import hub/previous_result
+import hub/send_record
 import hub/send_support
 import hub/support.{type Turn}
 import person_autonomy
@@ -302,6 +307,65 @@ pub fn a_person_who_is_asked_about_sends_is_asked_about_a_new_address_test() -> 
   assert tools_support.sends(hub) == 1
 }
 
+pub fn full_and_yolo_open_a_new_address_and_write_it_down_test() -> Nil {
+  use mode <- list.each([person_autonomy.Full, person_autonomy.Yolo])
+  use hub <- hub_at(autonomy.Full, "allow")
+  let #(session, turn) = send_support.claimed(hub.context)
+  chosen(hub.database, session, mode)
+  let before = log.mark(hub.database)
+  assert open(hub, turn, "c1", unshown) == page
+  assert tools_support.sends(hub) == 1
+  let assert [entry] =
+    log.named(log.after(hub.database, before), "mcp.new_address")
+    |> log.targeting(send_record.request_id(turn.id, "c1"))
+  assert entry.action.outcome == audit.Allowed
+  assert dict.get(entry.action.facts, "tool")
+    == Ok(audit.Code(hub.server <> "/find"))
+}
+
+pub fn the_installation_can_refuse_a_new_address_in_every_mode_test() -> Nil {
+  use mode <- list.each([
+    person_autonomy.Limited,
+    person_autonomy.Full,
+    person_autonomy.Yolo,
+  ])
+  use hub <- hub_at(autonomy.Full, "allow")
+  let #(session, turn) = send_support.claimed(hub.context)
+  chosen(hub.database, session, mode)
+  let hub = refusing(hub)
+  let before = log.mark(hub.database)
+  assert string.starts_with(
+    open(hub, turn, "c1", unshown),
+    "not opened: neither",
+  )
+  assert tools_support.sends(hub) == 0
+  assert log.named(log.after(hub.database, before), "mcp.new_address") == []
+  assert string.contains(described(hub, turn), "Any other address is refused")
+  // What the server showed is still opened.
+  assert send_support.content(tools_support.call(hub, turn, "c2", "drop", "{}"))
+    == page
+  assert open(hub, turn, "c3", "https://docs.example/a") == page
+}
+
+/// A team, as a conversation that a key pays for, has no mode of a person.
+pub fn the_installation_can_refuse_a_new_address_of_a_team_test() -> Nil {
+  use hub <- hub_at(autonomy.Full, "allow")
+  let #(_, turn) = send_support.claimed(hub.context)
+  let team = refusing(tools_support.Hub(..hub, context: of_a_team(hub.context)))
+  assert string.starts_with(
+    open(team, turn, "c1", unshown),
+    "not opened: neither",
+  )
+  assert tools_support.sends(hub) == 0
+}
+
+fn refusing(hub: Hub) -> Hub {
+  let assert Some(mcp) = hub.context.mcp
+  let mcp = McpTools(..mcp, refuse_new_addresses: True)
+  let context = Context(..hub.context, mcp: Some(mcp))
+  tools_support.Hub(..hub, context:)
+}
+
 /// A team has no mode of a person: the limits alone say.
 pub fn a_team_opens_a_new_page_unless_it_is_limited_test() -> Nil {
   use hub <- hub_at(autonomy.Full, "allow")
@@ -339,9 +403,17 @@ fn of_a_team(context: Context) -> Context {
 }
 
 fn limited(database: pog.Connection, session_id: String) -> Nil {
+  chosen(database, session_id, person_autonomy.Limited)
+}
+
+fn chosen(
+  database: pog.Connection,
+  session_id: String,
+  mode: person_autonomy.Mode,
+) -> Nil {
   let conversation =
     person_autonomy.Conversation(
-      mode: person_autonomy.Chosen(person_autonomy.Limited),
+      mode: person_autonomy.Chosen(mode),
       quote: None,
     )
   let assert Ok(Nil) = {

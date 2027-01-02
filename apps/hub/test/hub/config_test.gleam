@@ -5,7 +5,9 @@ import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 import hub/autonomy
+import hub/company
 import hub/config.{Invalid, Missing}
+import hub/mcp/settings as mcp_settings
 import hub/model_profile.{Free, Guided}
 import hub/support
 import hub/traces/settings.{Settings, TextsLeftOut, TextsSent}
@@ -304,6 +306,18 @@ pub fn launcher_requires_a_base_url_and_a_secret_test() -> Nil {
     base <> "#fragment",
   ])
   assert with(url, bad) == Error(Invalid(url))
+}
+
+pub fn new_addresses_are_refused_only_when_the_setting_says_so_test() -> Nil {
+  let name = "KUMONREN_REFUSE_NEW_ADDRESSES"
+  let said = fn(value) { mcp_settings.refuses_new_addresses(fn(_) { value }) }
+  assert said(None) == Ok(False)
+  assert said(Some("")) == Ok(False)
+  assert said(Some("false")) == Ok(False)
+  assert said(Some("true")) == Ok(True)
+  assert said(Some("yes")) == Error(company.Invalid(name))
+  // A wrong word stops the start, with or without MCP servers.
+  assert with(name, "yes") == Error(Invalid(name))
 }
 
 pub fn an_agent_is_fully_autonomous_unless_the_company_says_less_test() -> Nil {

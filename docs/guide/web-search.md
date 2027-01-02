@@ -2,7 +2,11 @@
 
 Agents search the web and read pages through an MCP server, so every call is in the journal and follows the [MCP approval rules](approvals.md). Web access is off by default. The personal agent gets instructions to explain how to enable it.
 
-A page can tell a model to carry what it knows into an address. The agent still opens an address that no person or server has shown, and the [action log](action-log.md) keeps `mcp.new_address`. To restrict it: in **Limited**, or when [your settings](person.md#approvals) ask about sending, you are asked first; where the installation, the team or the card asks about sending (`KUMONREN_AUTONOMY=reversible`), it is refused.
+A page can tell a model to carry what it knows into an address, and whoever runs that host then receives it. By default the agent still opens an address that no person or server has shown, also in the **Full** and **Yolo** modes, and the [action log](action-log.md) keeps `mcp.new_address` with the call. The entry does not hold the address and does not stop anything: it only says which call to look at.
+
+In **Limited**, or when [your settings](person.md#approvals) ask about sending, you are asked first. Where the installation, the team or the card asks about sending (for example `KUMONREN_AUTONOMY=reversible`), such an address is refused.
+
+To refuse it everywhere, in personal, team and key-paid conversations and in every mode, set `KUMONREN_REFUSE_NEW_ADDRESSES=true` (`hub.refuseNewAddresses` in Helm). It is off by default. Neither choice changes which hosts the network lets a server reach. A tool that already asks a person before each call shows them the address, and their yes opens it.
 
 ## SearXNG, the default
 

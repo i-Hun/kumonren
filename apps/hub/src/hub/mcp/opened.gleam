@@ -2,7 +2,8 @@
 //// showed. Any other one was made up by the model, and with it a page could make
 //// the model carry what it knows to the owner of a host. By default it is opened
 //// and written down: a person who is asked about sends is asked, and where the
-//// installation, the team or the card asks about them, it is refused.
+//// installation, the team or the card asks about them, it is refused. The
+//// installation can refuse it everywhere instead.
 
 import audit
 import gleam/bool
@@ -58,7 +59,11 @@ fn unshown(
       autonomy.ceiling(limited.autonomy),
       person_autonomy.Send,
     )
-  use <- bool.guard(locked, Refused)
+  let refused = case context.mcp {
+    Some(mcp) -> mcp.refuse_new_addresses
+    None -> False
+  }
+  use <- bool.guard(refused || locked, Refused)
   case governed {
     // A team, or a conversation that a key pays for, has no person's mode.
     person_calls.ByLevel -> Opened
