@@ -173,7 +173,9 @@ pub fn invalid_amounts_are_named_test() -> Nil {
       shares: [],
     )
   }
-  assert field_of(request_with(0, 1000, 3)) == "maximum_micro"
+  // A free model holds nothing.
+  let assert Ok(free) = request_with(0, 1000, 3)
+  assert domain.maximum_micro(free) == 0
   assert field_of(request_with(-1, 1000, 3)) == "maximum_micro"
   assert field_of(request_with(domain.max_micro + 1, 1000, 3))
     == "maximum_micro"
@@ -205,7 +207,9 @@ pub fn invalid_measure_is_named_test() -> Nil {
   assert field_of(measure("a b", 10, 20, 50)) == "model_actual"
   assert field_of(measure("model-1", 0, 20, 50)) == "input_tokens"
   assert field_of(measure("model-1", 10, -1, 50)) == "output_tokens"
-  assert field_of(measure("model-1", 10, 20, 0)) == "cost_micro"
+  assert field_of(measure("model-1", 10, 20, -1)) == "cost_micro"
+  let assert Ok(free) = measure("model-1", 10, 20, 0)
+  assert domain.cost_micro(free) == 0
   let assert Ok(zero_output) = measure("model-1", 10, 0, 50)
   assert domain.output_tokens(zero_output) == 0
 }

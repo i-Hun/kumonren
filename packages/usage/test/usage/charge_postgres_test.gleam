@@ -69,3 +69,20 @@ pub fn the_charge_journal_is_append_only_test() -> Nil {
       settled_micro: 120,
     ))
 }
+
+pub fn a_free_request_holds_and_charges_nothing_test() -> Nil {
+  use database <- database.with_db
+  let store = usage.postgres(database)
+  let account = database.fresh("a")
+  let period = "2026-12"
+  let turn = database.fresh("t")
+  let id = database.fresh("r")
+  // Also when nothing is left to spend.
+  assert usage.set_budget(store, account:, period:, limit_micro: 0) == Ok(Nil)
+  assert database.reserve(store, id, turn, account, period, 0, 0)
+    == Ok(usage.Done)
+  assert database.mark_sent(store, id) == Ok(Nil)
+  assert database.settle(store, id, 0) == Ok(usage.Done)
+  assert database.budget(database, account, period)
+    == Some(usage.Budget(limit_micro: 0, reserved_micro: 0, settled_micro: 0))
+}
