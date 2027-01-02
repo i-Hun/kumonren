@@ -3,6 +3,7 @@
 import cli/command.{type Provider, type Wizard}
 import cli/exit
 import cli/setup/world.{type Terminal, type World}
+import gleam/bool
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -43,6 +44,23 @@ pub fn typed_key(world: World, wizard: Wizard) -> Option(String) {
         Ok(key) -> Some(key)
       }
   }
+}
+
+/// A price in dollars with at most six decimals, as microdollars.
+pub fn microdollars(text: String) -> Option(Int) {
+  let text = string.replace(string.trim(text), ",", ".")
+  let #(dollars, fraction) =
+    string.split_once(text, ".") |> result.unwrap(#(text, "0"))
+  let digits = fn(part) {
+    part != ""
+    && list.all(string.to_graphemes(part), string.contains("0123456789", _))
+  }
+  use <- bool.guard(
+    !digits(dollars) || !digits(fraction) || string.length(fraction) > 6,
+    None,
+  )
+  int.parse(dollars <> string.pad_end(fraction, 6, "0"))
+  |> option.from_result
 }
 
 pub fn yes(world: World, question: String) -> Bool {

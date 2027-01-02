@@ -73,7 +73,7 @@ pub fn without_a_key_of_the_person_nothing_is_sent_test() -> Nil {
 }
 
 /// The server shows each person what their account at the provider may see.
-fn server_of_rights(hub: Hub) -> Hub {
+pub fn server_of_rights(hub: Hub) -> Hub {
   let assert Ok(vault) = mcp_hub.vault(string.repeat("s", 32))
   // The provider puts into the key what the account that signed in may do.
   let keys =
@@ -200,7 +200,7 @@ fn approved(hub: Hub) -> #(String, Turn) {
   #(session, turn)
 }
 
-fn disconnect(hub: Hub) -> Nil {
+pub fn disconnect(hub: Hub) -> Nil {
   assert mcp_hub.disconnect_person_key(hub.database, hub.server, "local")
     == Ok(True)
 }

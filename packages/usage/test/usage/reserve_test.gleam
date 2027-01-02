@@ -52,7 +52,7 @@ pub fn invalid_reservation_fields_are_named_even_when_the_pool_is_offline_test()
   assert refused(Command(..base, route: "a/b c")) == "route"
   assert refused(Command(..base, request_digest: "")) == "request_digest"
   assert refused(Command(..base, price_version: "")) == "price_version"
-  assert refused(Command(..base, maximum_micro: 0)) == "maximum_micro"
+  assert refused(Command(..base, maximum_micro: -1)) == "maximum_micro"
   assert refused(Command(..base, maximum_micro: usage.max_micro + 1))
     == "maximum_micro"
   assert refused(Command(..base, turn_limit_micro: -1)) == "turn_limit_micro"

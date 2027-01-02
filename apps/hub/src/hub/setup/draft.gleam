@@ -62,10 +62,12 @@ pub const numbers = [
   #("turn_limit_micro", "KUMONREN_TURN_LIMIT_MICRO", 2_000_000),
 ]
 
-/// `get` is what is in effect now.
+const prices = ["input_price", "output_price"]
+
+/// `get` is what is in effect now, `inherited` what the environment has of it.
 pub fn model(
   get: Get,
-  environment: Get,
+  inherited: Get,
   stored: Dict(String, String),
   wanted: Model,
 ) -> Result(Draft, Invalid) {
@@ -80,7 +82,7 @@ pub fn model(
     _ -> {
       let same = get("KUMONREN_MODEL_URL") == Some(url)
       let named =
-        option.map(environment("KUMONREN_MODEL_URL"), string.trim) == Some(url)
+        option.map(inherited("KUMONREN_MODEL_URL"), string.trim) == Some(url)
       case same, dict.has_key(stored, "KUMONREN_MODEL_KEY") {
         True, True -> Ok(#([], []))
         True, False if named ->
@@ -89,15 +91,30 @@ pub fn model(
       }
     }
   })
-  let numbers =
-    list.map(numbers, fn(number) {
+  // A price is never guessed: without one only the connected model keeps its,
+  // and only both, so a stored price never stands beside a typed one.
+  let typed = list.any(prices, fn(field) { has(wanted.numbers, field) })
+  let connected =
+    get("KUMONREN_MODEL_URL") == Some(url)
+    && get("KUMONREN_MODEL") == Some(model)
+    && get("KUMONREN_PRICE_VERSION") != Some("unset-1")
+  use numbers <- result.try(
+    list.try_map(numbers, fn(number) {
       let #(field, name, default) = number
-      let value = case list.key_find(wanted.numbers, field) {
-        Ok(given) -> int.to_string(given)
-        Error(Nil) -> current(name, int.to_string(default))
+      case list.key_find(wanted.numbers, field) {
+        Ok(given) -> Ok(#(name, int.to_string(given)))
+        Error(Nil) ->
+          case list.contains(prices, field) {
+            False -> Ok(#(name, current(name, int.to_string(default))))
+            True ->
+              case connected && !typed, get(name) {
+                True, Some(price) -> Ok(#(name, price))
+                _, _ -> Error(Invalid(name))
+              }
+          }
       }
-      #(name, value)
-    })
+    }),
+  )
   let of = fn(name) { list.key_find(numbers, name) |> result.unwrap("") }
   // Another price is another version of it.
   let price_version =
@@ -107,6 +124,19 @@ pub fn model(
     <> of("KUMONREN_OUTPUT_PRICE")
     <> "-"
     <> of("KUMONREN_MAX_OUTPUT_TOKENS")
+  // The budget of the environment is not stored, so a change there arrives.
+  use replaced <- result.try(
+    case
+      int.parse(of(environment.budget_name)),
+      environment.budget_limit(inherited)
+    {
+      Ok(given), Some(limit) if given > limit ->
+        Error(Invalid(environment.budget_name))
+      Ok(given), Some(limit) if given == limit ->
+        Ok([environment.budget_name, ..replaced])
+      _, _ -> Ok(replaced)
+    },
+  )
   let values =
     list.flatten([
       [
@@ -132,6 +162,10 @@ pub fn model(
   let values =
     list.filter(draft.values, fn(value) { !list.contains(replaced, value.0) })
   Draft(..draft, values:, replaced:)
+}
+
+fn has(numbers: List(#(String, Int)), field: String) -> Bool {
+  list.any(numbers, fn(number) { number.0 == field })
 }
 
 fn chat_names() -> List(String) {

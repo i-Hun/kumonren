@@ -121,24 +121,45 @@ pub fn another_provider_is_not_asked_about_a_grant_test() -> Nil {
   assert process.receive(asked, 0) == Error(Nil)
 }
 
-pub fn a_changed_secret_loses_the_grant_but_not_the_recent_browser_word_test() -> Nil {
+pub fn a_changed_secret_keeps_the_grant_for_the_right_one_test() -> Nil {
   use database <- test_database.with_db
   let assert Ok(_) = sql.forget_silence(database)
   let store = people.postgres(database)
+  let asked = process.new_subject()
+  let subject = test_database.fresh()
   let provider =
-    test_database.provider(process.new_subject(), test_database.fresh(), fn() {
-      panic as "unexpected refresh"
+    test_database.provider(asked, subject, fn() {
+      Ok(ports.Confirmed(subject, "Ada", None, None))
     })
   let assert Ok(people.SignedIn(person:, ..)) =
     test_database.sign_in(store, provider)
   assert test_database.give(store, provider, person.id) == Ok(Nil)
   let changed = ports.Provider(..provider, vault: vault.vault("changed"))
+  assert away.wants_grant(store, Some(provider), person.id) == Ok(False)
+  assert away.wants_grant(store, Some(changed), person.id) == Ok(True)
+  assert away.wants_grant(store, None, person.id) == Ok(False)
   test_database.age_word(database, person.id, 400.0)
   assert away.may_start(store, Some(changed), person.id) == Ok(people.MayStart)
-  assert away.grant(store, person.id) == Ok(people.Absent)
+  assert away.grant(store, person.id) == Ok(people.Given)
+  assert away.usable_grant(store, Some(changed), person.id) == Ok(people.Absent)
+  assert away.usable_grant(store, Some(provider), person.id) == Ok(people.Given)
+  assert away.usable_grant(store, None, person.id) == Ok(people.Given)
   test_database.age_word(database, person.id, 5000.0)
   assert away.may_start(store, Some(changed), person.id)
     == Error(people.NotSignedIn)
+  // The next call hears the same at once: nobody holds the turn.
+  assert away.may_start(store, Some(changed), person.id)
+    == Error(people.NotSignedIn)
+  assert process.receive(asked, 0) == Error(Nil)
+  assert away.may_start(store, Some(provider), person.id) == Ok(people.MayStart)
+  assert process.receive(asked, 0) == Ok("refresh-token")
+  // A sign-in under the new secret replaces the kept grant.
+  let assert Ok(_) = test_database.sign_in(store, changed)
+  assert test_database.give(store, changed, person.id) == Ok(Nil)
+  assert away.wants_grant(store, Some(changed), person.id) == Ok(False)
+  test_database.age_word(database, person.id, 400.0)
+  assert away.may_start(store, Some(changed), person.id) == Ok(people.MayStart)
+  assert process.receive(asked, 0) == Ok("refresh-token")
 }
 
 pub fn the_local_user_needs_no_provider_but_an_unknown_person_cannot_work_test() -> Nil {

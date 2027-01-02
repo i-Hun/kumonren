@@ -310,19 +310,40 @@ pub fn the_answer_may_come_as_a_stream_test() -> Nil {
   assert answered(stream) == Answered("late")
 }
 
-pub fn a_long_answer_is_cut_between_letters_test() -> Nil {
-  let body = fn(text) {
-    "{\"id\":1,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\""
-    <> text
-    <> "\"}]}}"
-  }
-  let whole = string.repeat("a", 20_000)
-  assert answered(body(whole)) == Answered(whole)
-  let assert Answered(cut) = answered(body("a" <> string.repeat("й", 10_000)))
-  assert string.starts_with(cut, "a" <> string.repeat("й", 9999) <> "\n[cut")
-  assert string.contains(cut, "20001 bytes")
-  assert answered(body("a\\u0000b")) == Answered("ab")
-  assert answered(body("\\u0000")) == Answered("done, without a text")
+pub fn a_long_answer_is_kept_whole_and_cut_between_letters_test() -> Nil {
+  let whole = string.repeat("a", 262_144)
+  assert answered(said(whole, "false")) == Answered(whole)
+  let assert Answered(cut) =
+    answered(said("a" <> string.repeat("й", 131_072), "false"))
+  assert string.starts_with(cut, "a" <> string.repeat("й", 131_071) <> "\n[cut")
+  assert string.contains(cut, "the first 262144 of 262145 bytes")
+  assert answered(said("a\\u0000b", "false")) == Answered("ab")
+  assert answered(said("\\u0000", "false")) == Answered("done, without a text")
+}
+
+pub fn a_long_failure_is_cut_as_before_test() -> Nil {
+  let assert Answered(cut) =
+    answered(said("a" <> string.repeat("й", 10_000), "true"))
+  assert string.starts_with(
+    cut,
+    "the tool failed: a" <> string.repeat("й", 9999) <> "\n[cut",
+  )
+  assert string.contains(cut, "the first 20000 of 20001 bytes")
+}
+
+/// An event of the history counts the bytes of the text, not of its JSON.
+pub fn a_long_answer_of_control_characters_is_kept_whole_test() -> Nil {
+  assert answered(said(string.repeat("\\u0001", 140_000), "false"))
+    == Answered(string.repeat("\u{0001}", 140_000))
+}
+
+/// `text` is as JSON writes it.
+fn said(text: String, failed: String) -> String {
+  "{\"id\":1,\"result\":{\"isError\":"
+  <> failed
+  <> ",\"content\":[{\"type\":\"text\",\"text\":\""
+  <> text
+  <> "\"}]}}"
 }
 
 /// A program reads the answer out of a file: it needs all of it, and has to know
@@ -344,10 +365,7 @@ pub fn an_answer_for_a_program_test() -> Nil {
   let long = string.repeat("a", 262_144)
   assert answer(any_text, says(long, "false"), mcp_calls.for_program)
     == "{\"answer\":\"" <> long <> "\"}"
-  assert string.contains(
-    answer(any_text, says(long, "false"), mcp_calls.for_model),
-    "\n[cut",
-  )
+  assert answer(any_text, says(long, "false"), mcp_calls.for_model) == long
   assert answer(any_text, says(long <> "a", "false"), mcp_calls.for_program)
     == "{\"error\":\"done. The answer is not here: it has 262145 bytes, the limit is 262144\"}"
   assert answer(any_text, says("no", "true"), mcp_calls.for_program)

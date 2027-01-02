@@ -49,7 +49,7 @@ fn asks(governed: person_calls.Governed, method: String) -> Bool {
   let asks = person_calls.asks(governed, "bash", Some(Final))
   case governed {
     person_calls.ByLevel -> asks
-    person_calls.ByPerson(resolved:, ..) ->
+    person_calls.ByPerson(resolved:, ..) | person_calls.ByProgram(resolved:) ->
       asks
       && {
         method == "DELETE"

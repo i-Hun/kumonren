@@ -14,7 +14,7 @@ pub const read_grant = grant_store.read
 
 pub const take_turn = grant_store.take_turn
 
-pub const lose = grant_store.lose
+pub const release = grant_store.release
 
 pub const renew = grant_store.renew
 
