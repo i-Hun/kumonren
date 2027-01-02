@@ -164,6 +164,72 @@ order by sequence;
   |> pog.execute(db)
 }
 
+/// A row you get from running the `list_newest` query
+/// defined in `./src/history/read_history/sql/list_newest.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type ListNewestRow {
+  ListNewestRow(sequence: Int, kind: String, body: String)
+}
+
+/// The newest summary of a turn, and its newest $2 replies with what became of
+/// their calls. A long result comes without its middle. PostgreSQL cannot take
+/// apart JSON with a null character, so such a row comes whole.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn list_newest(
+  db: pog.Connection,
+  turn_id: String,
+  arg_2: Int,
+) -> Result(pog.Returned(ListNewestRow), pog.QueryError) {
+  let decoder = {
+    use sequence <- decode.field(0, decode.int)
+    use kind <- decode.field(1, decode.string)
+    use body <- decode.field(2, decode.string)
+    decode.success(ListNewestRow(sequence:, kind:, body:))
+  }
+
+  "-- The newest summary of a turn, and its newest $2 replies with what became of
+-- their calls. A long result comes without its middle. PostgreSQL cannot take
+-- apart JSON with a null character, so such a row comes whole.
+with summary as (
+  select sequence
+  from history.event
+  where turn_id = $1 and kind = 'checkpoint'
+    and strpos(body, '\"change\":\"summarized\"') > 0
+  order by sequence desc
+  limit 1
+), reply as (
+  select sequence
+  from history.event
+  where turn_id = $1 and kind = 'model_reply'
+  order by sequence desc
+  limit $2
+)
+select sequence, kind,
+       case when kind = 'tool_result' and length(body) > 8000 and strpos(body, '\\u0000') = 0
+            then jsonb_set(body::jsonb, '{content}', to_jsonb(
+                   left(body::jsonb ->> 'content', 2000) || right(body::jsonb ->> 'content', 2000)
+                 ))::text
+            else body end as body
+from history.event
+where turn_id = $1
+  and (sequence = (select sequence from summary)
+       or kind in ('model_reply', 'tool_result', 'call_started', 'call_held')
+       and sequence >= (select min(sequence) from reply))
+order by sequence;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(turn_id))
+  |> pog.parameter(pog.int(arg_2))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `list_steps` query
 /// defined in `./src/history/read_history/sql/list_steps.sql`.
 ///

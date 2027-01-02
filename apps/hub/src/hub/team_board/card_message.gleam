@@ -10,14 +10,18 @@ import hub/previous_result
 import hub/task_evidence as evidence
 import hub/team_board/review_policy
 import hub/team_board/shared.{type Board, type Problem}
+import hub/unfinished
 import task_assignments
 import task_comments
 import task_goals
+import task_personal
 import tasks
 
 const message_limit = 32_000
 
 const body_limit = 21_000
+
+const notes_bytes = 6000
 
 pub fn build(
   board: Board,
@@ -84,7 +88,7 @@ fn personal(
     }),
   )
   // Human corrections arrive separately, through the versioned delivery path.
-  use posts <- result.map(
+  use posts <- result.try(
     task_comments.list(board.context.database, shared.id(board), id)
     |> shared.refusable,
   )
@@ -96,6 +100,13 @@ fn personal(
       }
     })
     |> list.reverse
+  let last =
+    list.filter(attempts, fn(attempt) { attempt.claim_no < revision })
+    |> list.last
+  use notes <- result.map(case last {
+    Ok(attempt) if attempt.result == None -> notes(board, id, attempt.claim_no)
+    Ok(_) | Error(Nil) -> Ok("")
+  })
   let context = case previous, parents, discussion {
     [], [], [] -> ""
     _, _, _ ->
@@ -104,6 +115,7 @@ fn personal(
       <> bounded(previous, 4000)
       <> bounded(parents, 4000)
       <> bounded(discussion, 3000)
+      <> notes
   }
   clip(
     guide
@@ -114,6 +126,32 @@ fn personal(
       <> context,
     message_limit,
   )
+}
+
+/// The next attempt starts a conversation of its own, and the last one ended
+/// without a result: what it had found out is only in the journal.
+fn notes(
+  board: Board,
+  task_id: String,
+  revision: Int,
+) -> Result(String, Problem) {
+  let database = board.context.database
+  use opening <- result.try(
+    task_personal.opening(database, shared.id(board), task_id, revision)
+    |> shared.refusable,
+  )
+  case opening {
+    task_personal.Unsent | task_personal.Erased -> Ok("")
+    task_personal.Bound(_, turn) ->
+      unfinished.notes(database, turn, notes_bytes)
+      |> result.map_error(fn(refusal) {
+        shared.Refused(case refusal == history.TryAgain {
+          True -> tasks.TryAgain
+          False ->
+            tasks.Failed("journal of attempt: " <> string.inspect(refusal))
+        })
+      })
+  }
 }
 
 fn bounded(items: List(String), limit: Int) -> String {

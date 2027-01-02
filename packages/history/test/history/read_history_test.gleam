@@ -14,7 +14,8 @@ pub fn each_turn_read_refuses_an_invalid_id_test() -> Nil {
   use store, database <- support.with_store
   assert history.read_history(store, turn_id: "a b")
     == Error(history.InvalidTurnId)
-  assert history.read_reported(database, "a b") == Error(history.InvalidTurnId)
+  assert history.read_reported(database, "a b", None)
+    == Error(history.InvalidTurnId)
 }
 
 pub fn an_unreadable_row_is_a_defect_not_empty_history_test() -> Nil {

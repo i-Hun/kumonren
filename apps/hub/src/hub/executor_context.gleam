@@ -54,7 +54,7 @@ pub fn handoff(
   completed: Option(String),
 ) -> Result(Snapshot, storage.Failure) {
   use rows <- result.try(
-    history.read_reported(tx, turn_id) |> result.map_error(unread),
+    history.read_reported(tx, turn_id, None) |> result.map_error(unread),
   )
   let review = summary_evidence.review(rows, list.length(rows))
   use uncertain <- result.try(case review.uncertain {
@@ -94,7 +94,7 @@ pub fn partial(
   turn_id: String,
 ) -> Result(Option(String), storage.Failure) {
   use rows <- result.try(
-    history.read_reported(db, turn_id) |> result.map_error(unread),
+    history.read_reported(db, turn_id, None) |> result.map_error(unread),
   )
   use sensitive <- result.try(
     regexp.from_string("(?i)" <> wiki_extract.credentials)

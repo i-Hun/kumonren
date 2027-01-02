@@ -38,7 +38,7 @@ pub fn read(
   database: pog.Connection,
   turn_id: String,
 ) -> Result(List(Action), history.Refusal) {
-  history.read_reported(database, turn_id)
+  history.read_reported(database, turn_id, None)
   |> result.map(summary_evidence.actions)
 }
 

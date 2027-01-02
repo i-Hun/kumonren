@@ -39,9 +39,11 @@ pub fn started_tools(
 pub fn reported(
   database: Connection,
   turn_id: String,
+  newest: Option(Int),
 ) -> Result(List(#(domain.Recorded, Option(String))), Refusal) {
   use _ <- result.try(check_turn(turn_id))
-  postgres.reported(database, turn_id) |> result.map_error(store_refusal)
+  postgres.reported(database, turn_id, newest)
+  |> result.map_error(store_refusal)
 }
 
 pub fn opening(

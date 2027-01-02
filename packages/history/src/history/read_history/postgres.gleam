@@ -117,21 +117,35 @@ pub fn read(
 }
 
 /// Only the first member carries replay metadata. Never carry it into
-/// another batch or a legacy event.
+/// another batch or a legacy event. With `newest`, only the last summary and
+/// that many replies with what became of their calls.
 pub fn reported(
   database: pog.Connection,
   turn_id: String,
+  newest: Option(Int),
 ) -> Result(List(#(Recorded, Option(String))), StoreError) {
-  use found <- result.try(store.query(sql.list_events(database, turn_id)))
+  use found <- result.try(case newest {
+    None -> {
+      use found <- result.map(store.query(sql.list_events(database, turn_id)))
+      list.map(found.rows, fn(row) { #(row.sequence, row.kind, row.body) })
+    }
+    Some(replies) -> {
+      use found <- result.map(
+        store.query(sql.list_newest(database, turn_id, replies)),
+      )
+      list.map(found.rows, fn(row) { #(row.sequence, row.kind, row.body) })
+    }
+  })
   let initial = #(None, [])
   use #(_, rows) <- result.map(
-    list.try_fold(found.rows, initial, fn(state, row) {
+    list.try_fold(found, initial, fn(state, row) {
       let #(expected, rows) = state
+      let #(sequence, kind, body) = row
       use #(event, member) <- result.try(
-        codec.stored(row.kind, row.body, codec.Reading)
+        codec.stored(kind, body, codec.Reading)
         |> result.replace_error(store.StoreDefect("invalid journal member")),
       )
-      let recorded = domain.Recorded(row.sequence, event)
+      let recorded = domain.Recorded(sequence, event)
       case member {
         None -> Ok(#(None, [#(recorded, None), ..rows]))
         Some(current) -> {

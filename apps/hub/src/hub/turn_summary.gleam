@@ -169,7 +169,8 @@ fn prepare(
       history: history.postgres(transaction),
     )
   use rows <- result.try(
-    history.read_reported(transaction, id) |> result.map_error(EventRefused),
+    history.read_reported(transaction, id, None)
+    |> result.map_error(EventRefused),
   )
   use taken <- result.try(
     history.has_batch(transaction, id, order.key)

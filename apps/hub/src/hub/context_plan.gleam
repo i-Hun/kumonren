@@ -144,7 +144,7 @@ pub fn plan_with_limit(
     |> result.map_error(refusal),
   )
   use exchanges <- result.try(unfinished.told(
-    context.history,
+    context.database,
     prior.unfinished,
     checked(prior.exchanges),
     context.input_tokens,
@@ -235,7 +235,7 @@ pub fn snapshots(
   use past <- result.try(sessions.prior_exchanges(context.database, turn_id))
   use exchanges <- result.map(
     unfinished.told(
-      context.history,
+      context.database,
       past.unfinished,
       checked(past.exchanges),
       context.input_tokens,

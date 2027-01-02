@@ -1,8 +1,10 @@
 import gleam/int
+import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/string
 import history.{
   Batch, CallHeld, CallStarted, Compacted, ModelReply, Recorded, ResultRemoved,
-  Said, System, ToolCall, ToolResult, User,
+  ResultRetold, Said, Summarized, System, ToolCall, ToolResult, User,
 }
 import history/codec
 import history/domain
@@ -70,7 +72,7 @@ pub fn a_batch_round_trips_without_changing_the_normal_history_test() -> Nil {
     == Ok([Batch(metadata, [system, user]), Batch("stop", [reply])])
   assert history.read_history(store, turn_id:)
     == Ok([Recorded(1, system), Recorded(2, user), Recorded(3, reply)])
-  assert history.read_reported(database, turn_id)
+  assert history.read_reported(database, turn_id, None)
     == Ok([
       #(Recorded(1, system), Some(metadata)),
       #(Recorded(2, user), Some(metadata)),
@@ -99,7 +101,7 @@ pub fn transaction_reads_see_uncommitted_batch_events_test() -> Nil {
         assert history.has_batch(transaction, turn_id, "k") == Ok(True)
         assert history.read_history(history.postgres(transaction), turn_id:)
           == Ok([Recorded(1, reply), Recorded(2, started)])
-        assert history.read_reported(transaction, turn_id)
+        assert history.read_reported(transaction, turn_id, None)
           == Ok([
             #(Recorded(1, reply), Some("replay")),
             #(Recorded(2, started), Some("replay")),
@@ -250,4 +252,54 @@ pub fn a_missing_or_mismatched_member_invalidates_the_whole_batch_test() -> Nil 
   check(2, Some(domain.Member("k", 2, 2, Some("two"))))
   check(2, Some(domain.Member("k", 2, 3, None)))
   check(2, None)
+}
+
+/// A long journal stays in the database, apart from its newest part.
+pub fn the_newest_part_is_the_last_summary_and_the_last_replies_test() -> Nil {
+  use _, database <- support.with_store
+  let turn_id = support.fresh_turn()
+  let add = fn(key, events, replay) {
+    assert append(database, turn_id, key, events, replay) == Ok(history.Written)
+  }
+  let step = fn(id, output) {
+    let reply = Said(ModelReply("", "", [ToolCall(id, "read", "{}")]))
+    add(id, [reply, CallStarted(id)], None)
+    add(id <> "-result", [Said(ToolResult(id, output, None))], Some(id))
+  }
+  let summary = fn(through, text) {
+    let event = Compacted(Summarized(through:, summary: text))
+    add("summary-" <> text, [event], None)
+    event
+  }
+  // A retelling is a checkpoint too, and may speak of summaries.
+  let retold = "{\"change\":\"summarized\"}"
+  let long = string.repeat("a", 5000) <> string.repeat("z", 5000)
+  add("open", [Said(System("rules")), Said(User("task"))], None)
+  step("a", "one")
+  step("b", "two")
+  let _ = summary(5, "old")
+  step("c", long)
+  let newest = summary(8, "new")
+  step("d", "three")
+  add("retold", [Compacted(ResultRetold(12, retold))], None)
+  step("e", "null \u{0000}" <> long)
+
+  let assert Ok(rows) = history.read_reported(database, turn_id, Some(2))
+  let assert [
+    #(Recorded(13, summary), None),
+    #(Recorded(14, Said(ModelReply(..))), None),
+    #(Recorded(15, CallStarted("d")), None),
+    #(Recorded(16, Said(ToolResult("d", "three", None))), Some("d")),
+    #(Recorded(18, Said(ModelReply(..))), None),
+    #(Recorded(19, CallStarted("e")), None),
+    #(Recorded(20, Said(ToolResult("e", whole, None))), Some("e")),
+  ] = rows
+  assert summary == newest
+  assert string.length(whole) == 10_006
+  let assert Ok(rows) = history.read_reported(database, turn_id, Some(3))
+  let assert Ok(#(Recorded(_, Said(ToolResult("c", cut, None))), _)) =
+    list.find(rows, fn(row) { { row.0 }.sequence == 12 })
+  assert cut == string.repeat("a", 2000) <> string.repeat("z", 2000)
+  assert history.read_reported(database, support.fresh_turn(), Some(2))
+    == Ok([])
 }

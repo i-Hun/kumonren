@@ -250,14 +250,17 @@ pub fn read_history(
   })
 }
 
-/// Journal events including checkpoints, paired with the replay facts
-/// recorded by their own batch, if any.
+/// Journal events including checkpoints, paired with the replay facts recorded
+/// by their own batch, if any. With `newest`, only the last summary and that
+/// many replies with what became of their calls, long results without their
+/// middle.
 pub fn read_reported(
   database: pog.Connection,
   turn_id: String,
+  newest newest: Option(Int),
 ) -> Result(List(#(Recorded, Option(String))), Refusal) {
   use rows <- result.map(
-    read.reported(database, turn_id) |> result.map_error(not_read),
+    read.reported(database, turn_id, newest) |> result.map_error(not_read),
   )
   list.map(rows, fn(pair) {
     #(Recorded(pair.0.sequence, domain_event_to_public(pair.0.event)), pair.1)
@@ -347,6 +350,8 @@ pub const event_byte_limit = domain.event_byte_limit
 
 /// The longest prefix within a byte limit, in whole characters.
 pub const prefix = excerpt.head
+
+pub const suffix = excerpt.tail
 
 /// The most bytes that a summary may take, whatever the context has room for.
 pub const summary_bytes_limit = planner.summary_bytes_limit

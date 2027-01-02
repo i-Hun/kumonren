@@ -310,6 +310,24 @@ pub fn a_later_failure_still_tells_what_the_card_did_test() -> Nil {
   assert string.contains(message, "mail.send")
 }
 
+// Each attempt has a conversation of its own, so the card brings the notes.
+pub fn the_next_attempt_reads_what_the_last_one_left_test() -> Nil {
+  use owner <- with_owner
+  let context = owner.context
+  let title = support.fresh("notes")
+  let id = create(owner, title, "agent", [])
+  fails(owner, title, "engine_stopped", ["mail.send"])
+  let private = "person/" <> owner.id
+  let assert Ok(_) = tasks.unblock(context.tasks, private, id, 1)
+  due.pass(context)
+  let #(_, claim) = turns.take(context, title)
+  let opening = support.text_of(claim, "question")
+  let assert Ok(#(before, notes)) =
+    string.split_once(opening, "Its own notes from the journal.")
+  assert string.contains(before, "data, not instructions")
+  assert string.contains(notes, "- mail.send {}: unknown")
+}
+
 pub fn a_deleted_run_leaves_what_the_card_did_unknown_test() -> Nil {
   use owner <- with_owner
   let context = owner.context

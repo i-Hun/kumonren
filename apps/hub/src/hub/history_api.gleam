@@ -202,12 +202,11 @@ fn echo_summary(
     Error(EventRefused(history.UnsafeCut)),
   )
   use rows <- result.try(
-    history.read_reported(transaction, id) |> result.map_error(EventRefused),
+    history.read_reported(transaction, id, None)
+    |> result.map_error(EventRefused),
   )
-  case history_wire.has_receipt(rows, cut, text) {
-    True -> Ok(Nil)
-    False -> Error(EventRefused(history.UnsafeCut))
-  }
+  use <- bool.guard(history_wire.has_receipt(rows, cut, text), Ok(Nil))
+  Error(EventRefused(history.UnsafeCut))
 }
 
 /// The summary that this key has written already. A key that belongs to a batch
