@@ -92,14 +92,16 @@ fn limited(values: Dict(String, String), get: Get) -> Dict(String, String) {
 
 /// A save leaves what was not typed to the environment. When that goes from
 /// there, the stored rest of its service would be a part that no start and no
-/// save accepts, so it waits until the environment has the service again.
+/// save accepts, so it waits until the environment has the service again. A
+/// turn limit is no such part: a model is whole without one.
 fn whole(values: Dict(String, String), get: Get) -> Dict(String, String) {
   use values, names <- list.fold(installation.services, values)
+  let needed = list.filter(names, fn(name) { name != turn_limit })
   let set =
-    list.filter(names, fn(name) {
+    list.filter(needed, fn(name) {
       option.unwrap(over(values, get)(name), "") != ""
     })
-  case set == [] || set == names {
+  case set == [] || set == needed {
     True -> values
     False -> dict.drop(values, names)
   }
