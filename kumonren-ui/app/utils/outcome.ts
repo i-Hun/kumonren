@@ -76,15 +76,9 @@ export const modelUnavailable = () => t('errors.model_unavailable')
 
 /** Why a turn failed, in words for the codes that a person can act on. */
 export function failedTurnText(code: string): string {
-  const worded = [
-    'model_unavailable',
-    'model_no_answer',
-    'agent_quarantined',
-    'agent_not_available',
-    'delegation_depth',
-    'loop_spend_limit',
-  ]
-  if ([...worded, 'models_exhausted', 'no_model_route'].includes(code)) return t(`errors.${code}`)
+  const key = `errors.${code}`
+  if (/^[a-z_]+$/.test(code) && code !== 'field' && code !== 'refused' && hasMessage(key))
+    return t(key)
   return t('chat.failedCode', { code })
 }
 export const invalidComparison = () => t('errors.invalid_comparison')
