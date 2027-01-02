@@ -16,8 +16,7 @@ import hub/support.{type Turn}
 import mattermost
 import sessions
 
-/// A hub with a chat where some rule exists, as without one nobody but the
-/// person of a conversation is ever asked.
+/// A hub with a linked-chat surface on an installation using named rules.
 fn chat(run: fn(Hub) -> Nil) -> Nil {
   use hub <- mattermost_support.hub
   let tool = support.fresh("server") <> "/write"

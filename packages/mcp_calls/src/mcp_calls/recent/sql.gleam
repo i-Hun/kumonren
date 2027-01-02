@@ -15,7 +15,11 @@ import pog
 /// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
 ///
 pub type RecentToolsRow {
-  RecentToolsRow(session_id: Option(String), tool: Option(String))
+  RecentToolsRow(
+    session_id: Option(String),
+    tool: Option(String),
+    turn_id: String,
+  )
 }
 
 /// The tools that conversations called, the last called first: no argument and
@@ -30,18 +34,22 @@ pub fn recent_tools(
   let decoder = {
     use session_id <- decode.field(0, decode.optional(decode.string))
     use tool <- decode.field(1, decode.optional(decode.string))
-    decode.success(RecentToolsRow(session_id:, tool:))
+    use turn_id <- decode.field(2, decode.string)
+    decode.success(RecentToolsRow(session_id:, tool:, turn_id:))
   }
 
   "-- The tools that conversations called, the last called first: no argument and
 -- no answer.
-select session_id, tool
-from mcp_calls.call
-where session_id is not null
-  -- A list of calls is no call of a tool: its rows are kept beside it.
-  and (tool = 'send' or tool like '%/%')
-group by session_id, tool
-order by max(created_at) desc
+select session_id, tool, turn_id
+from (
+  select distinct on (session_id, tool) session_id, tool, turn_id, created_at
+  from mcp_calls.call
+  where session_id is not null
+    -- A list of calls is no call of a tool: its rows are kept beside it.
+    and (tool = 'send' or tool like '%/%')
+  order by session_id, tool, created_at desc, turn_id desc, call_id desc
+) latest
+order by created_at desc
 limit 200;
 "
   |> pog.query

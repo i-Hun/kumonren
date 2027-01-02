@@ -34,7 +34,7 @@ pub fn scoped_ask_and_installation_ceiling_hold_test() -> Nil {
   )
   assert call_review.human_policy(
     person_autonomy.ReadOnly,
-    person_calls.ByLevel,
+    person_calls.ByLevel(asks_critical: False),
     "warehouse/change",
     aspect,
   )

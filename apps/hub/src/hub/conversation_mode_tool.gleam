@@ -88,7 +88,7 @@ pub fn run(context: Context, call: Call) -> Response {
 fn record(context: Context, call: Call, wanted: Wanted) -> Response {
   use governed <- person_calls.governed(context, wanted.session_id)
   case governed {
-    person_calls.ByLevel | person_calls.ByProgram(..) ->
+    person_calls.ByLevel(..) | person_calls.ByProgram(..) ->
       send_reply.done("not recorded: this conversation takes no mode")
     person_calls.ByPerson(card: Some(_), ..) if wanted.mode != AskAboutAll ->
       send_reply.done(card_text)

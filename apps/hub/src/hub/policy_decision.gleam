@@ -17,9 +17,11 @@ import hub/call_standing.{type Standing}
 import hub/context.{type Context, Context}
 import hub/named_approvers
 import hub/person_calls.{type Governed}
+import hub/team_approvers.{type Turn}
 import mcp_hub
 import mcp_preview
 import person_autonomy.{type Aspect, Send}
+import pog
 
 pub const send = "send"
 
@@ -60,6 +62,8 @@ pub type Reason {
   ByLevel
   /// The person asks to be asked, in their settings or in the conversation.
   ByPerson
+  /// The agent of a team asks before a critical action.
+  ByTeam
   /// A rule names who may allow it.
   ByRule
   /// The person may not sign in.
@@ -106,7 +110,7 @@ pub type Policy {
 pub fn governed(policy: Policy, standing: Standing) -> #(Governed, Policy) {
   let within = person_autonomy.strictest(autonomy.ceiling(policy.autonomy), _)
   let governed = case standing.own {
-    None -> person_calls.ByLevel
+    None -> person_calls.ByLevel(standing.asks_critical)
     Some(own) ->
       person_calls.of_settings(
         within(own.limit),
@@ -119,13 +123,6 @@ pub fn governed(policy: Policy, standing: Standing) -> #(Governed, Policy) {
   #(governed, Policy(..policy, autonomy:))
 }
 
-fn of_a_person(governed: Governed) -> Bool {
-  case governed {
-    person_calls.ByPerson(..) -> True
-    person_calls.ByLevel | person_calls.ByProgram(..) -> False
-  }
-}
-
 /// `scopes` is what the person of the example may use now.
 pub fn decide(
   context: Context,
@@ -133,21 +130,16 @@ pub fn decide(
   governed: Governed,
   presence: fn(String) -> Presence,
   scopes: List(String),
-  example: Example,
+  call: #(Example, Option(Turn)),
 ) -> Result(Decision, Unknown) {
-  let person = example.person
-  case presence(person) {
+  let present = fn() {
+    present(context, policy, governed, presence, scopes, call)
+  }
+  case presence(call.0.person) {
     Out -> Ok(denied(ShutOut))
-    Here -> present(context, policy, governed, presence, scopes, example)
+    Here -> present()
     Away -> {
-      use found <- result.map(present(
-        context,
-        policy,
-        governed,
-        presence,
-        scopes,
-        example,
-      ))
+      use found <- result.map(present())
       case found.verdict {
         Deny -> found
         Allow | Ask ->
@@ -163,9 +155,9 @@ fn present(
   governed: Governed,
   presence: fn(String) -> Presence,
   scopes: List(String),
-  example: Example,
+  call: #(Example, Option(Turn)),
 ) -> Result(Decision, Unknown) {
-  let Example(person:, team:, tool:) = example
+  let Example(person:, team:, tool:) = call.0
   // As `caller.of_grant`: an agent of a team has the servers of its team and of
   // the company.
   let right = case team {
@@ -195,8 +187,11 @@ fn present(
     Ok(_), _, True -> {
       let changes = call_review.browser_change(tool)
       // As `browser_tool.run`: only a person in a conversation of their own.
-      let there = context.browser != None && team == None
-      use <- bool.guard(!there || !of_a_person(governed), Ok(denied(NoTool)))
+      let there = case governed {
+        person_calls.ByPerson(..) -> context.browser != None && team == None
+        person_calls.ByLevel(..) | person_calls.ByProgram(..) -> False
+      }
+      use <- bool.guard(!there, Ok(denied(NoTool)))
       let waits =
         browser_approval.waits(policy.autonomy, governed, tool, ruled:)
       Ok(case waits, changes {
@@ -206,7 +201,7 @@ fn present(
       })
     }
     Ok(scopes), False, False ->
-      of_catalog(context, policy, governed, scopes, presence, example)
+      of_catalog(context, policy, governed, scopes, presence, call)
   }
 }
 
@@ -216,9 +211,9 @@ fn of_catalog(
   governed: Governed,
   scopes: List(String),
   presence: fn(String) -> Presence,
-  example: Example,
+  call: #(Example, Option(Turn)),
 ) -> Result(Decision, Unknown) {
-  let Example(person:, tool:, ..) = example
+  let #(Example(person:, team:, tool:), turn) = call
   case context.mcp, policy.marked {
     Some(mcp), Some(marked) -> {
       let asked =
@@ -245,7 +240,7 @@ fn of_catalog(
             True -> []
             False -> [Connection]
           }
-          use mark <- result.map(
+          use mark <- result.try(
             mcp_hub.describe_tool(marked, scopes:, reference: tool)
             |> result.map_error(catalog_stop),
           )
@@ -262,6 +257,13 @@ fn of_catalog(
                   presence,
                   _,
                 )
+              use found <- result.map(team_question(
+                context.database,
+                team,
+                turn,
+                presence,
+                found,
+              ))
               let missing = list.append(unconnected, found.missing)
               Decision(..found, missing:)
             }
@@ -278,7 +280,7 @@ fn of_catalog(
                   option.map(about.turn_limit, fn(_) { [CallCount] })
                     |> option.unwrap([]),
                 ])
-              Decision(Allow, reason, [], missing)
+              Ok(Decision(Allow, reason, [], missing))
             }
           }
         }
@@ -305,7 +307,11 @@ fn question(
   {
     Some(_), _ -> ByRule
     None, True -> ByLevel
-    None, False -> ByPerson
+    None, False ->
+      case governed {
+        person_calls.ByLevel(..) -> ByTeam
+        person_calls.ByPerson(..) | person_calls.ByProgram(..) -> ByPerson
+      }
   }
   let level = autonomy_api.level(Context(..context, autonomy: policy.autonomy))
   // Who asked to be asked gets no answer of the automatic approver.
@@ -320,6 +326,36 @@ fn question(
     False -> []
   }
   Decision(Ask, reason, approvers, missing)
+}
+
+fn team_question(
+  database: pog.Connection,
+  team: Option(String),
+  turn: Option(Turn),
+  presence: fn(String) -> Presence,
+  decision: Decision,
+) -> Result(Decision, Unknown) {
+  case team, turn, decision.approvers {
+    Some(team), Some(turn), [principal] if decision.reason == ByTeam -> {
+      use candidates <- result.map(
+        team_approvers.on_behalf_of(database, team, turn, principal)
+        |> result.replace_error(Unread),
+      )
+      let active =
+        list.filter(candidates.people, fn(id) { presence(id) == Here })
+      let approvers = team_approvers.manual_targets(candidates, active)
+      let approvers = case active {
+        [] -> approvers
+        _ -> list.sort(approvers, string.compare)
+      }
+      let missing = case list.all(approvers, fn(id) { presence(id) == Out }) {
+        True -> [NoApprover]
+        False -> []
+      }
+      Decision(..decision, approvers:, missing:)
+    }
+    _, _, _ -> Ok(decision)
+  }
 }
 
 fn denied(reason: Reason) -> Decision {

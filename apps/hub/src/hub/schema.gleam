@@ -11,7 +11,7 @@ import pog
 import storage
 
 /// The last file of `migrations/`. Each new one goes here too.
-pub const newest = "0217_mcp_hub__grant_version.sql"
+pub const newest = "0219_approvals__card_scope.sql"
 
 /// Why this hub must not work on the database.
 pub type Misfit {
