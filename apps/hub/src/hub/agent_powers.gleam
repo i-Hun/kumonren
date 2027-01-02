@@ -13,6 +13,9 @@ pub const sandbox = "sandbox"
 
 pub const ask_agent = "ask_agent"
 
+/// The card tool by which the agent says that it cannot finish.
+pub const card_blocked = "card_blocked"
+
 pub const split_task = "split_task"
 
 pub const message_helper = "message_helper"
@@ -47,6 +50,8 @@ pub fn granted(
         list.filter(offered, fn(tool) {
           case for_servers(tool) {
             True -> servers
+            // Any agent that runs a card may say that it cannot finish it.
+            False if tool == card_blocked -> True
             False if tool == ask_agent -> may_ask(agent)
             False if tool == split_task || tool == control_executor ->
               may_split(agent)

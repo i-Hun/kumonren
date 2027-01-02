@@ -11,6 +11,7 @@ import hub/answer_note
 import hub/card_model
 import hub/context.{type Context}
 import hub/team_board/card_actions
+import hub/team_board/declared
 import hub/team_board/part_run
 import hub/team_board/review_notice
 import hub/team_board/review_policy
@@ -280,8 +281,11 @@ pub fn follow(
     sessions.Done(stored, _) -> {
       let presented = answer_note.present(stored)
       let summary = answer.personal(presented) |> result.unwrap(presented)
-      case string.trim(summary) {
-        "Blocked:" <> reason ->
+      use declared <- result.try(declared.block(board, run.task, run.turn_id))
+      // Many models write the word instead of calling the tool.
+      case declared, string.trim(summary) {
+        Some(reason), _ -> block(board, task, reason, None)
+        None, "Blocked:" <> reason ->
           case string.trim(reason) {
             "" ->
               block(
@@ -292,7 +296,7 @@ pub fn follow(
               )
             reason -> block(board, task, string.slice(reason, 0, 4000), None)
           }
-        _ -> finish(stored)
+        None, _ -> finish(stored)
       }
     }
     // A new attempt starts from the beginning: it would run the completed tool

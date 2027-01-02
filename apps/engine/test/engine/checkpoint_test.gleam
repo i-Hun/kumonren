@@ -112,9 +112,15 @@ pub fn a_checkpoint_that_fails_does_not_stop_the_call_test() -> Nil {
 
 /// Both are commands that the model does not call, and both may change files.
 pub fn a_checkpoint_is_taken_before_a_script_and_a_goal_check_test() -> Nil {
-  assert outside_the_model(Some(hub_client.Check("a-script", 5)), None)
+  assert outside_the_model(
+      Some(hub_client.Check("a-script", 5, precheck: False)),
+      None,
+    )
     == ["take", "a-script"]
-  assert outside_the_model(None, Some(hub_client.Check("a-goal-check", 5)))
+  assert outside_the_model(
+      None,
+      Some(hub_client.Check("a-goal-check", 5, precheck: False)),
+    )
     == ["take", "a-goal-check"]
 }
 
