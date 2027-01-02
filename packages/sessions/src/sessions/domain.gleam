@@ -37,7 +37,7 @@ pub fn task_disk_name(digest: String) -> String {
 }
 
 /// The name of the sandbox of one turn, as `sessions.turn_sandbox` in SQL.
-/// OpenShell takes no name longer than 19 characters.
+/// 19 characters, as short as the names that SQL makes.
 pub fn turn_sandbox_name(turn_id: String) -> String {
   "t-" <> string.slice(turn_id, at_index: 0, length: 17)
 }

@@ -26,7 +26,7 @@ KUMONREN_TOKEN="$(secret KUMONREN_TOKEN)" LAUNCHER_TOKEN="$(secret LAUNCHER_TOKE
 KUMONREN_ENGINE_TOKEN="$(secret KUMONREN_ENGINE_TOKEN)"
 team="drill-$id"
 # Other people need a company to sign in, so the database gets their sessions by
-# hand. The first name is too long for OpenShell.
+# hand. The first name is a long one.
 second="drill-$id-of-a-company-id" diskless="drill-$id-none" late="drill-$id-late"
 
 fail() { echo "restore drill: $*" >&2; exit 1; }
