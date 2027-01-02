@@ -46,6 +46,8 @@ export interface paths {
                                 turn_limit_micro: number;
                             };
                             key_set: boolean;
+                            /** @description KUMONREN_BUDGET_MICRO in the environment of the hub: the most that budget_micro may be. */
+                            budget_limit_micro: number | null;
                             /** @description The first of chats, for a client of the version with one chat; none without any. */
                             chat: {
                                 /** @enum {string} */
