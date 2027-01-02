@@ -249,9 +249,8 @@ pub fn the_model_gets_no_field_that_the_schema_does_not_name_test() -> Nil {
     #(error, unknown),
   ])
   use hub <- tools_support.hub(Says(answer))
-  // Without `hideErrors` a failure tells its words.
   let schema =
-    "{\"type\":\"object\",\"hideErrors\":true,\"properties\":{\"id\":{\"type\":\"integer\"}}}"
+    "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"}}}"
   tools_support.text("ask")
   |> string.replace("{\"type\":\"string\"}", schema)
   |> tools_support.publish(hub, _)

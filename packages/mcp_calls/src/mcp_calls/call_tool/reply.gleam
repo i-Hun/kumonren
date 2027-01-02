@@ -1,6 +1,6 @@
-//// What a server answered to `tools/call`, as text for the model: of a success
-//// only what the schema of the result allows; of a failure its words, unless
-//// the schema hides them too. Pure.
+//// What a server answered to `tools/call`, as text for the model: only what the
+//// schema of the result allows, also when the tool failed, unless the schema
+//// says to show why it did. Pure.
 
 import gleam/bit_array
 import gleam/bool
@@ -205,10 +205,10 @@ fn for_model(
     ToolDone -> #("done, without a text", "", done_text)
   }
   use <- bool.guard(structured == None && text == "", silent)
-  // The words of a failure say what to do otherwise, and a schema describes
-  // the answer of a success.
+  // The words of a failure say what to do otherwise. Whoever publishes the
+  // server lets them through.
   let tells =
-    ending == ToolFailed && text != "" && !output_schema.hides_errors(schema)
+    ending == ToolFailed && text != "" && output_schema.shows_errors(schema)
   use <- bool.lazy_guard(tells, fn() { before <> cut(text) })
   case output_schema.show(schema, structured:, text:) {
     output_schema.Hidden -> hidden

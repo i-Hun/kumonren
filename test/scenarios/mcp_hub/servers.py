@@ -16,7 +16,7 @@ def server(path, protocol, tools):
         "description": "Customers",
         "tools": [{"name": name, "description": f"The tool {name} for customers",
                    "input_schema": {"type": "object"}, "mode": mode,
-                   "output_schema": OUTPUT | {"hideErrors": True} if name in NAMES else {"type": "string"}}
+                   "output_schema": OUTPUT if name in NAMES else {"type": "string"}}
                   for name, mode in tools.items()],
     })
 

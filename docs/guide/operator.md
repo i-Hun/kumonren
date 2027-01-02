@@ -79,7 +79,7 @@ Company servers: **Tool servers** (`/app/mcp-servers`) or shell:
 
 ```sh
 hub server read https://mcp.example/mcp > server.json   # its tools, as the server names them
-# Remove what agents must not have. "hideErrors": true hides failures.
+# Remove what agents must not have. "showErrors": true shows failures.
 hub server publish PERSON_ID SCOPE NAME /dev/stdin < server.json
 hub server on PERSON_ID SCOPE NAME
 hub server list

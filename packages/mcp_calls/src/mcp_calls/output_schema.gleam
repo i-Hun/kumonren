@@ -1,7 +1,7 @@
 //// Which part of an answer the model may see: only the fields that the JSON
 //// schema of the result names, at every depth. Whatever it does not name is left
-//// out, so a new field of a server reaches nobody. It limits successful answers:
-//// why a tool failed is shown, unless `hideErrors` says otherwise. Pure.
+//// out, so a new field of a server reaches nobody. That holds for the words of
+//// a failure too, unless `showErrors` says to show them. Pure.
 
 import gleam/bit_array
 import gleam/bool
@@ -21,8 +21,8 @@ pub opaque type Schema {
     only: Option(List(String)),
     properties: Dict(String, Schema),
     items: Option(Schema),
-    /// `hideErrors`: the schema limits the words of a failure too.
-    hides_errors: Bool,
+    /// `showErrors`: the words of a failure are shown whole.
+    shows_errors: Bool,
   )
 }
 
@@ -48,13 +48,13 @@ const remarks = [
 /// Takes no other keyword: a `pattern` that nobody checks, or a `writeOnly`, would
 /// look like a guard.
 pub fn decoder() -> Decoder(Schema) {
-  use hides_errors <- decode.optional_field("hideErrors", False, decode.bool)
-  use schema <- decode.map(part(["hideErrors"]))
-  Schema(..schema, hides_errors:)
+  use shows_errors <- decode.optional_field("showErrors", False, decode.bool)
+  use schema <- decode.map(part(["showErrors"]))
+  Schema(..schema, shows_errors:)
 }
 
-pub fn hides_errors(schema: Schema) -> Bool {
-  schema.hides_errors
+pub fn shows_errors(schema: Schema) -> Bool {
+  schema.shows_errors
 }
 
 /// A schema or a part of one; `also` are keywords that the caller reads.
@@ -98,7 +98,7 @@ fn known_keywords() -> Decoder(Schema) {
   use <- bool.guard(no_fields, refused("properties for an object"))
   use <- bool.guard(is(Array) && items == None, refused("items for an array"))
   let properties = option.unwrap(properties, dict.new())
-  decode.success(Schema(kinds:, only:, properties:, items:, hides_errors: False))
+  decode.success(Schema(kinds:, only:, properties:, items:, shows_errors: False))
 }
 
 /// One by one, so that an error names the field.
@@ -127,7 +127,7 @@ fn refused(expected: String) -> Decoder(Schema) {
     only: None,
     properties: dict.new(),
     items: None,
-    hides_errors: False,
+    shows_errors: False,
   )
   |> decode.failure(expected)
 }
