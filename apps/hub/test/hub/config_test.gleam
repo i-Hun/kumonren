@@ -412,6 +412,26 @@ pub fn marks_for_the_prompt_cache_need_both_of_its_prices_test() -> Nil {
   assert with(mode, "cache_control") == Error(Invalid(cached))
 }
 
+pub fn a_local_url_needs_a_decimal_port_in_range_test() -> Nil {
+  let name = "KUMONREN_LOCAL_URL"
+  use port <- list.each(["1", "00080", "65535"])
+  let assert Ok(_) = with(name, "http://localhost:" <> port)
+  use address <- list.each([
+    "http://localhost:",
+    "http://localhost:+4000",
+    "http://localhost:-1",
+    "http://localhost:0",
+    "http://localhost:65536",
+    "http://localhost:4_000",
+    "http://localhost:４０００",
+    "http://localhost:4000/",
+    "http://localhost:4000 ",
+    "http://127.0.0.1:4000",
+    "https://localhost:4000",
+  ])
+  assert with(name, address) == Error(Invalid(name))
+}
+
 /// A part of them would leave the hub without servers in silence.
 pub fn the_settings_of_mcp_servers_come_together_test() -> Nil {
   let settings = [
@@ -441,6 +461,13 @@ pub fn the_settings_of_mcp_servers_come_together_test() -> Nil {
   let assert Ok(only) = alone(string.repeat("m", 32))
   assert only.mcp == None
   assert alone("short") == Error(Invalid("KUMONREN_MCP_SECRET"))
+  // On one computer the address of the installation itself serves a sign-in.
+  let local = [#("KUMONREN_LOCAL_URL", "http://localhost:4100"), ..settings]
+  let assert Ok(config.Config(mcp: Some(mcp), ..)) = with(local)
+  assert mcp.callback == Some("http://localhost:4100/connections/callback/")
+  let given = [#("KUMONREN_PUBLIC_URL", "https://hub.example.com"), ..local]
+  let assert Ok(config.Config(mcp: Some(mcp), ..)) = with(given)
+  assert mcp.callback == Some("https://hub.example.com/connections/callback/")
   let public = [#("KUMONREN_PUBLIC_URL", "http://localhost:4000"), ..settings]
   let assert Ok(config.Config(mcp: Some(mcp), ..)) = with(public)
   assert mcp.callback == Some("http://localhost:4000/connections/callback/")

@@ -11,12 +11,16 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import hub/company
+import hub/local_address
 import simplifile
 import wisp.{type Request, type Response}
 
 /// The index is read once, so that it and the hashes of its scripts always fit.
+/// Without a public URL, `home` is the local address where sign-ins come back.
+/// A page asked for at `127.0.0.1` moves there.
 pub type Ui {
-  Ui(directory: String, index: String, policy: String)
+  Ui(directory: String, index: String, policy: String, home: Option(String))
 }
 
 /// Why a directory holds no interface.
@@ -24,6 +28,8 @@ pub type LoadError {
   NoDirectory
   IndexNotRead(path: String, reason: simplifile.FileError)
 }
+
+const directory_name = "KUMONREN_UI_DIR"
 
 /// Vite puts a hash of the content into the name of every file here.
 const assets = "_nuxt"
@@ -40,16 +46,37 @@ pub fn load(directory: String) -> Result(Ui, LoadError) {
       let path = directory <> "/index.html"
       simplifile.read(path)
       |> result.map_error(IndexNotRead(path, _))
-      |> result.map(fn(index) { Ui(directory:, index:, policy: policy(index)) })
+      |> result.map(fn(index) {
+        Ui(directory:, index:, policy: policy(index), home: None)
+      })
     }
   }
 }
 
+/// A setting of the interface that cannot be used.
+pub type BadSetting {
+  BadSetting(name: String)
+}
+
 /// The interface is optional; a named directory has to hold one.
-pub fn setting(directory: Option(String)) -> Result(Option(Ui), LoadError) {
-  case directory {
+pub fn setting(
+  get: fn(String) -> Option(String),
+) -> Result(Option(Ui), BadSetting) {
+  use home <- result.try(
+    local_address.read(get)
+    |> result.replace_error(BadSetting(local_address.name)),
+  )
+  case get(directory_name) {
     None -> Ok(None)
-    Some(directory) -> load(directory) |> result.map(Some)
+    Some(directory) -> {
+      let home = case get(company.public_url_name) {
+        None | Some("") -> home
+        Some(_) -> None
+      }
+      load(directory)
+      |> result.map(fn(ui) { Some(Ui(..ui, home:)) })
+      |> result.replace_error(BadSetting(directory_name))
+    }
   }
 }
 
@@ -75,13 +102,26 @@ fn protect(answer: Response, policy: String) -> Response {
 fn route(request: Request, ui: Ui, path: List(String)) -> Response {
   use <- wisp.require_method(request, Get)
   case path {
-    [] | ["index.html"] -> index(ui)
+    [] | ["index.html"] -> page(request, ui)
     [first, ..] ->
       case first == assets || has_extension(path) {
         True -> file(ui, path)
         // An address of the application: its router reads it in the browser.
-        False -> index(ui)
+        False -> page(request, ui)
       }
+  }
+}
+
+fn page(request: Request, ui: Ui) -> Response {
+  case ui.home, request.host {
+    Some(home), "127.0.0.1" -> {
+      let query =
+        request.query
+        |> option.map(fn(query) { "?" <> query })
+        |> option.unwrap("")
+      wisp.redirect(home <> request.path <> query)
+    }
+    _, _ -> index(ui)
   }
 }
 
