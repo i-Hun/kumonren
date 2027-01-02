@@ -15,12 +15,15 @@ import gleam/result
 import hub/api_caller
 import hub/context.{type Context}
 import hub/key_answers
+import hub/money_wait
 import hub/person_answers
 import hub/reply
+import hub/team_roles
 import people.{type Person}
 import people_background as away
 import pog
 import rights
+import sign_in_providers
 import storage
 import usage
 import webhooks
@@ -76,9 +79,21 @@ pub fn works_while_away(
 ) -> Result(Bool, Response) {
   let alone = context.company == None || person.id == people.local_user.id
   use <- bool.guard(alone, Ok(True))
-  away.grant(context.people, person.id)
+  usable_grant(context, person)
   |> result.map(fn(grant) { grant == people.Given })
   |> result.map_error(not_known(_, context))
+}
+
+/// The grant as the person sees it, with the provider that vouches for them.
+pub fn usable_grant(
+  context: Context,
+  person: Person,
+) -> Result(people.Grant, people.Refusal) {
+  use provider <- result.try(case context.company {
+    Some(first) -> sign_in_providers.of_issuer(first, person.issuer)
+    None -> Ok(None)
+  })
+  away.usable_grant(context.people, provider, person.id)
 }
 
 fn visible(
@@ -126,13 +141,13 @@ fn names(
         api_keys.Team(_) -> False
       }
     })
-  use <- bool.guard(!of_people, Ok(dict.from_list([#(person.id, person.name)])))
-  people.everybody(context.people)
-  |> result.map(fn(everybody) {
-    list.map(everybody, fn(one) { #(one.person.id, one.person.name) })
-    |> dict.from_list
-  })
-  |> result.map_error(not_known(_, context))
+  case of_people {
+    False -> Ok(dict.from_list([#(person.id, team_roles.label(person))]))
+    True ->
+      people.everybody(context.people)
+      |> result.map(team_roles.grant_names)
+      |> result.map_error(not_known(_, context))
+  }
 }
 
 /// Changes the limit of a key: the person of their own, an administrator that of
@@ -153,9 +168,14 @@ pub fn change(
     )
     use Nil <- result.try(may_change(transaction, person, id))
     key_answers.set_limit(transaction, context, person, id, "key.limit", limit)
-    |> result.replace(wisp.no_content())
   }
-  key_answers.either(changed)
+  case changed {
+    Error(response) -> response
+    Ok(Nil) -> {
+      money_wait.limit_changed(context.database)
+      wisp.no_content()
+    }
+  }
 }
 
 /// An error unless this person may change the limit and the notifications of a

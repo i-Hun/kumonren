@@ -55,7 +55,7 @@ test('two different members see creation and reordering on idle boards', async (
   const editor = other.getByRole('dialog')
   await editor.getByRole('radio', { name: 'Me', exact: true }).click()
   await editor.getByRole('button', { name: 'Assign', exact: true }).click()
-  await expect(panel.getByText(/Assignee:/)).toContainText(second)
+  await expect(panel.getByText(/Assignee:/).getByText('Lea', { exact: true })).toBeVisible()
   await editor.getByRole('button', { name: 'Cancel task' }).click()
   await expect(panel.getByText('cancelled', { exact: true })).toBeVisible()
   await expect(panel.getByRole('button', { name: 'Assign', exact: true })).toBeHidden()

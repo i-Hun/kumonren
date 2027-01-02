@@ -69,6 +69,10 @@ A provider environment key is used only at that provider's HTTPS origin.
 With --non-interactive a found key is used only when --provider names it.
 For a hosted provider at another address, set KUMONREN_SETUP_KEY even when
 running interactively.
+For a model that is not connected yet it asks the prices in dollars per million
+tokens, or reads KUMONREN_SETUP_INPUT_PRICE and KUMONREN_SETUP_OUTPUT_PRICE.
+A price of 0 is only for a model at a private address, and spending limits count
+nothing for a model that costs 0.
 
 Team setup never applies a deployment. See docs/guide/team-setup.md for required
 settings, per-secret _FILE inputs, and the exact startup and sign-in steps.

@@ -1,13 +1,13 @@
 import { defineConfig } from '@playwright/test'
 
 // Runs against a real hub: its headers and its delivery are under test.
-const baseURL = process.env.E2E_BASE_URL ?? 'http://127.0.0.1:4000'
+const baseURL = process.env.E2E_BASE_URL ?? 'http://localhost:4000'
 const executablePath = process.env.E2E_CHROMIUM
 // An external personal hub cannot compare reports. A hub with the smoke
 // reports and the same local token can serve that test separately.
 const testIgnore: string[] = []
 if (process.env.E2E_TOKEN) {
-  testIgnore.push('**/company.spec.ts')
+  testIgnore.push('**/company.spec.ts', '**/composeOrigin.spec.ts')
   if (!process.env.E2E_COMPARISON_URL) testIgnore.push('**/comparison.spec.ts')
 }
 

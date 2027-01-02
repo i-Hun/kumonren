@@ -204,28 +204,32 @@ pub fn finish(
   allowed: Allowed,
   outcome: Option(String),
 ) -> Response {
-  let entry = entry(call, allowed, "send.finished", _)
   case outcome {
     None -> {
-      record.keep(context, entry(audit.Unconfirmed))
+      let event = entry(call, allowed, "send.finished", audit.Unconfirmed)
+      record.keep(context, event)
       send_reply.unknown()
     }
     Some(text) -> {
-      let stored =
-        send_record.store_result(
-          context,
-          call.grant.turn_id,
-          call.id,
-          text,
-          entry(audit.Done),
-        )
-      case stored {
-        Ok(Nil) -> Nil
-        Error(refusal) ->
-          wisp.log_error("send result not saved: " <> string.inspect(refusal))
-      }
+      keep_result(context, call, allowed, text)
       send_reply.done(text)
     }
+  }
+}
+
+pub fn keep_result(
+  context: Context,
+  call: Call,
+  allowed: Allowed,
+  text: String,
+) -> Nil {
+  let event = entry(call, allowed, "send.finished", audit.Done)
+  let stored =
+    send_record.store_result(context, call.grant.turn_id, call.id, text, event)
+  case stored {
+    Ok(Nil) -> Nil
+    Error(refusal) ->
+      wisp.log_error("send result not saved: " <> string.inspect(refusal))
   }
 }
 

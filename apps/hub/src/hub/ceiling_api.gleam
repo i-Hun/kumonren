@@ -20,7 +20,7 @@ import hub/reply
 import hub/task_answer
 import hub/team_board/card_limit
 import people.{type Person}
-import person_autonomy.{type Level, Unlimited}
+import person_autonomy.{type Level, CriticalOnly, Unlimited}
 import pog
 import rights
 import storage
@@ -225,7 +225,8 @@ fn wanted(request: Request, next: fn(Level) -> Response) -> Response {
     Ok(None) -> next(Unlimited)
     Ok(Some(word)) ->
       case person_autonomy.level(word) {
-        Ok(level) if level != Unlimited -> next(level)
+        // `critical` is a limit of the company alone.
+        Ok(level) if level != Unlimited && level != CriticalOnly -> next(level)
         Ok(_) | Error(person_autonomy.UnknownLevel) ->
           reply.problem("invalid_body", 422)
       }

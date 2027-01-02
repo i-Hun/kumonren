@@ -19,7 +19,7 @@ Open **Models** for personal settings or select a team. Members see settings; le
 
 [Backup and restore](../BACKUP.md).
 
-- Chat uses your explicit choice, chat setting or sole available model, in order. Existing conversations keep their model, even after summaries.
+- Chat uses your explicit choice, chat setting or [first configured model](model-providers.md#which-model-starts-a-chat), in order. Existing conversations keep their model, even after summaries.
 - Subagents inherit from the lead; specialists inherit from subagents. Split tasks prefer board settings. Reviews and verification inherit from cards.
 - Judges and scheduled conversations default to the operator model; summaries default to the conversation model.
 - Wiki facts (personal, wiki on) default to the operator model; an unavailable choice pauses collection. Team sharing and memory search don't use this choice.
@@ -96,6 +96,6 @@ Only after verification passes does the independent pre-merge reviewer get the s
 
 Set 1–32 distinct check names (up to 100 characters each), 1–100 attempts including the first, a future Unix deadline in seconds and a positive budget in micro-units. All stages share these limits. The budget and attempt estimates count charges and holds for work, goal cycles, judges, verification and review. Monthly outcomes count only settled charges. The hub checks limits during settlement, not per request.
 
-Two consecutive returns with identical results or feedback stop retries. Missing or stale evidence, or a submission too long to fit the 32,000-character review message, cannot pass. Open the card for the stop reason, attempts, results and feedback.
+Two consecutive returns with identical results or feedback stop retries. Missing or stale evidence, or a submission too long to fit the 32,000-character review message, cannot pass. Open the card for the stop reason, attempts, results and feedback. If a reviewer failed, answered in another form or ran out of budget or time, a person can accept or return the result. If a permission rule or quarantine stopped the reviewer, the card stays held. A returned card goes to the agents again.
 
 For personal cards see [agent review](personal-review.md).

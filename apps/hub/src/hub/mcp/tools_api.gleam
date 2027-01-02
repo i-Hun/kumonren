@@ -114,7 +114,12 @@ pub fn run(
       }
       case call.tool == find_tool, call.tool == describe_tool {
         True, _ -> with(text("text"), "{\"text\": string}", find(asker, _))
-        _, True -> with(text("tool"), "{\"tool\": string}", describe(asker, _))
+        _, True ->
+          with(text("tool"), "{\"tool\": string}", describe(
+            asker,
+            call.grant.session_id,
+            _,
+          ))
         _, _ -> {
           use #(tool, arguments) <- with(
             mcp_calls.read_call(call.arguments),
@@ -193,8 +198,13 @@ fn find(asker: Asker, text: String) -> Response {
     )
   {
     Error(refusal) -> unavailable(refusal)
-    Ok([]) -> send_reply.done("no tool fits. Try other words, in English too")
-    Ok(tools) ->
+    Ok(None) ->
+      send_reply.done(
+        "no MCP tools are available to you. An administrator can connect a server on the Tool servers page.",
+      )
+    Ok(Some([])) ->
+      send_reply.done("no tool fits. Try other words, in English too")
+    Ok(Some(tools)) ->
       list.map(tools, fn(tool) {
         tool.reference
         <> about(tool.mode)
@@ -222,7 +232,7 @@ fn alone(mode: mcp_hub.Mode) -> String {
 }
 
 /// One tool with the schema of its arguments.
-fn describe(asker: Asker, reference: String) -> Response {
+fn describe(asker: Asker, session_id: String, reference: String) -> Response {
   use tool <- known(asker, reference, no_such_tool)
   send_reply.done(
     reference
@@ -230,7 +240,7 @@ fn describe(asker: Asker, reference: String) -> Response {
     <> alone(tool.mode)
     <> ": "
     <> tool.description
-    <> opened.rule(tool)
+    <> opened.rule(asker.context, session_id, asker.governed, tool)
     <> "\nJSON schema of the arguments: "
     <> tool.input_schema,
   )
@@ -283,24 +293,12 @@ fn call_once(
     )
   })
   use key <- person_key.with(asker.mcp.keys, about, asker.caller.person)
-  let view = held_call.view(call.arguments)
   let needs_yes = previous != None || mcp_hub.asks(about.mode)
   case key, previous {
-    Ok(key), _ if needs_yes -> {
-      let action = Call(..call, arguments:)
-      use allowed <- held_call.run(context, action, view:)
-      use <- send_record.approved_mcp(
-        context.database,
-        call.grant,
-        call.id,
-        asker.mcp.timeout_ms,
-      )
-      let outcome = send(asker, about, key, call, owner)
-      opened.shown(context, call, about, outcome)
-      settlement.settle(context, action, allowed, outcome)
-    }
+    Ok(key), _ if needs_yes -> held(asker, about, key, call, arguments, owner)
     Ok(key), _ -> {
-      use address <- opened.checked(context, call, about)
+      let ask = fn() { held(asker, about, key, call, arguments, owner) }
+      use address <- opened.checked(context, call, about, asker.governed, ask)
       use decided <- person_calls.noting(
         context,
         asker.governed,
@@ -328,6 +326,31 @@ fn call_once(
         person_key.no_key_to_string(why),
       )
   }
+}
+
+/// The call that a person is asked about, and sends once they allowed it.
+fn held(
+  asker: Asker,
+  about: mcp_hub.Tool,
+  key: Option(#(String, String)),
+  call: Call,
+  arguments: String,
+  owner: Option(String),
+) -> Response {
+  let context = asker.context
+  let action = Call(..call, arguments:)
+  let view = held_call.view(call.arguments)
+  use allowed <- held_call.run(context, action, view:)
+  use <- opened.unseen(context, call, about, asker.governed, allowed.request_id)
+  use <- send_record.approved_mcp(
+    context.database,
+    call.grant,
+    call.id,
+    asker.mcp.timeout_ms,
+  )
+  let outcome = send(asker, about, key, call, owner)
+  opened.shown(context, call, about, outcome)
+  settlement.settle(context, action, allowed, outcome)
 }
 
 fn send(
@@ -366,5 +389,6 @@ fn send(
     arguments: call.arguments,
     output: tool.output,
     reader: asker.reader,
+    show_error_text: tool.show_error_text,
   )
 }

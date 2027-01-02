@@ -54,10 +54,10 @@ pub fn decoder() -> Decoder(Offer) {
     Silent,
     decode.map(decode.optional(decode.dynamic), output),
   )
-  use mode <- decode.optional_field(
+  use hints <- decode.optional_field(
     "annotations",
-    Changes,
-    decode.map(decode.optional(mode()), option.unwrap(_, Changes)),
+    None,
+    decode.optional(hints()),
   )
   let description =
     [description, title]
@@ -69,7 +69,7 @@ pub fn decoder() -> Decoder(Offer) {
     description:,
     input_schema:,
     output_schema:,
-    mode:,
+    mode: mode(name, hints),
   ))
 }
 
@@ -77,17 +77,73 @@ fn text() -> Decoder(Option(String)) {
   decode.optional(decode.string)
 }
 
-/// Hints of the server. MCP takes a tool without any for a destroying one, which
-/// would make one of every tool of most servers.
-fn mode() -> Decoder(Mode) {
-  let hint = decode.map(decode.optional(decode.bool), option.unwrap(_, False))
-  use reads <- decode.optional_field("readOnlyHint", False, hint)
-  use destroys <- decode.optional_field("destructiveHint", False, hint)
-  decode.success(case destroys, reads {
-    True, _ -> Destroys
-    False, True -> Reads
-    False, False -> Changes
-  })
+/// What a server says of a tool.
+type Hints {
+  Hints(reads: Bool, destroys: Option(Bool))
+}
+
+fn hints() -> Decoder(Hints) {
+  let hint = decode.optional(decode.bool)
+  use reads <- decode.optional_field("readOnlyHint", None, hint)
+  use destroys <- decode.optional_field("destructiveHint", None, hint)
+  decode.success(Hints(option.unwrap(reads, False), destroys))
+}
+
+/// MCP takes a tool without hints for a destroying one, which would make one of
+/// every tool of most servers. Only its name can say it then.
+fn mode(name: String, hints: Option(Hints)) -> Mode {
+  let Hints(reads:, destroys:) = option.unwrap(hints, Hints(False, None))
+  case destroys, reads {
+    Some(True), _ -> Destroys
+    _, True -> Reads
+    Some(False), False -> Changes
+    None, False ->
+      case named_to_destroy(name) {
+        True -> Destroys
+        False -> Changes
+      }
+  }
+}
+
+const destroying = ["delete", "destroy", "erase", "purge", "remove", "wipe"]
+
+/// Whether a word of the name is one: `delete_page`, `HTTPDelete`.
+fn named_to_destroy(name: String) -> Bool {
+  spaced(" ", string.to_graphemes(name))
+  |> string.concat
+  |> string.split(" ")
+  |> list.any(list.contains(destroying, _))
+}
+
+/// The letters in lower case, with a space where a new word starts. All but
+/// ASCII letters become spaces. A capital starts a word after a small letter,
+/// and the last capital of an acronym does before one.
+fn spaced(before: String, letters: List(String)) -> List(String) {
+  case letters {
+    [] -> []
+    [letter, ..rest] -> {
+      let next = list.first(rest) |> result.unwrap(" ")
+      let small = string.lowercase(letter)
+      let starts =
+        is_capital(letter)
+        && { is_small(before) || is_capital(before) && is_small(next) }
+      let piece = case is_small(small), starts {
+        False, _ -> " "
+        True, True -> " " <> small
+        True, False -> small
+      }
+      [piece, ..spaced(letter, rest)]
+    }
+  }
+}
+
+fn is_small(letter: String) -> Bool {
+  string.contains("abcdefghijklmnopqrstuvwxyz", letter)
+}
+
+fn is_capital(letter: String) -> Bool {
+  let small = string.lowercase(letter)
+  small != letter && is_small(small)
 }
 
 fn output(schema: Option(Dynamic)) -> Output {
@@ -107,9 +163,10 @@ fn any() -> Decoder(Json) {
 }
 
 /// The text of a server, one tool on a line. A tool asks a person unless the
-/// server says that it only reads, and alone when it says that it destroys. A
-/// `remark` is for whoever reads the text. Without `sign_in` they also decide
-/// whether each person signs in instead of the shared key.
+/// server says that it only reads, and alone when it says that it destroys or,
+/// if it says nothing, its name does. A `remark` is for whoever reads the text.
+/// Without `sign_in` they also decide whether each person signs in instead of
+/// the shared key.
 pub fn write(
   url: String,
   protocol: String,

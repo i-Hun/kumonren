@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { numberText, t } from '~/utils/i18n'
+import { noticeText } from '~/utils/notice'
 import type { CardCheck } from '~/utils/resultCheck'
 
 const { check } = defineProps<{ check: CardCheck }>()
@@ -9,7 +10,10 @@ const missing = computed(() => missingText(check))
 <template>
   <PageSection :title="t('resultCheck.title')">
     <p>{{ checkedBy(check) }}</p>
-    <ul v-if="check.policy" class="text-sm wrap-anywhere text-muted">
+    <p v-if="check.handoff" class="text-sm wrap-anywhere text-muted">
+      {{ noticeText(check.handoff.note, check.handoff.code) }}
+    </p>
+    <ul v-else-if="check.policy" class="text-sm wrap-anywhere text-muted">
       <li v-if="check.policy.verifier">
         {{
           t('resultCheck.agentNamed', {

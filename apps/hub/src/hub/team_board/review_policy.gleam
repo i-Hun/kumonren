@@ -78,7 +78,8 @@ pub fn validate(
   )
   use <- bool.guard(!evidence.automatic(body), Ok(None))
   use <- bool.guard(
-    board.context.autonomy != autonomy.Full || assignee != Some(shared.agent),
+    autonomy.needs_acceptance(board.context.autonomy)
+      || assignee != Some(shared.agent),
     Error(shared.Refused(tasks.Invalid("agent_review"))),
   )
   use policy <- result.try(parse(body, False))
@@ -248,6 +249,26 @@ fn parse(body: String, legacy: Bool) -> Result(Policy, Problem) {
 pub fn state(board: Board, task: tasks.Task) -> Result(Review, Problem) {
   task_assignments.review(board.context.database, shared.id(board), task)
   |> shared.refusable
+}
+
+/// The review that a card shows: its own, or a stopped one after which a person
+/// took the card over.
+pub fn shown(
+  board: Board,
+  task: tasks.Task,
+) -> Result(Option(Review), Problem) {
+  case state(board, task) {
+    Ok(review) ->
+      case task.agent_review || review.stopped != None {
+        True -> Ok(Some(review))
+        False -> Ok(None)
+      }
+    Error(problem) ->
+      case !task.agent_review && problem == shared.Refused(tasks.StaleClaim) {
+        True -> Ok(None)
+        False -> Error(problem)
+      }
+  }
 }
 
 pub fn cost(context: Context, review: Review) -> Result(Int, Problem) {

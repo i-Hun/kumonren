@@ -4,6 +4,7 @@ import agent_loop.{type ToolCall}
 import engine/http_reply.{type Reply}
 import engine/hub_client.{type Send, type Turn}
 import engine/hub_repeat
+import engine/protocol
 import engine/tools
 import gleam/dynamic/decode.{type Decoder}
 import gleam/json
@@ -26,6 +27,10 @@ pub type Answer {
 
 fn answer() -> Decoder(Answer) {
   use state <- decode.field("state", decode.string)
+  answer_in_state(state)
+}
+
+fn answer_in_state(state: String) -> Decoder(Answer) {
   case state {
     "waiting" -> decode.success(Waiting)
     "ready" -> {
@@ -91,7 +96,43 @@ pub fn request(
   call: ToolCall,
   whole whole: Bool,
 ) -> Answer {
-  request_with(send, turn, call, whole, answer(), fn(reply) { reply })
+  request_with(send, turn, call, whole, answer(), fn(reply) { reply }, Failed)
+}
+
+/// Only the model's individual MCP call can carry a transient explanation.
+pub fn model_request(
+  send: Send,
+  turn: Turn,
+  call: ToolCall,
+) -> #(Answer, option.Option(String)) {
+  let decoder = case call.name {
+    "call_tool" -> {
+      use state <- decode.field("state", decode.string)
+      use reply <- decode.then(answer_in_state(state))
+      case reply {
+        Done(_) if state == "done" -> {
+          use diagnostic <- decode.optional_field(
+            "diagnostic",
+            None,
+            decode.map(decode.string, Some),
+          )
+          decode.success(#(reply, diagnostic))
+        }
+        Waiting | Ready(_) | Done(_) | Showed(..) | Failed(_) ->
+          decode.success(#(reply, None))
+      }
+    }
+    _ -> baseline(answer())
+  }
+  request_with(send, turn, call, False, decoder, fn(reply) { reply }, fn(text) {
+    #(Failed(text), None)
+  })
+}
+
+fn baseline(
+  decoder: Decoder(Answer),
+) -> Decoder(#(Answer, option.Option(String))) {
+  decode.map(decoder, fn(answer) { #(answer, None) })
 }
 
 /// A call of a program, repeated like one of the model: the hub keeps a record
@@ -106,7 +147,8 @@ pub fn script_request(send: Send, turn: Turn, call: ToolCall) -> Answer {
   }
   // An internal error may come after the call was made, and so may a reply that
   // cannot be read: the program must not take either for a refusal.
-  let answer = request_with(send, turn, call, True, script_answer(), judged)
+  let answer =
+    request_with(send, turn, call, True, script_answer(), judged, Failed)
   case answer == Failed("error: invalid_reply") {
     True -> Failed(unknown_text)
     False -> answer
@@ -118,9 +160,10 @@ fn request_with(
   turn: Turn,
   call: ToolCall,
   whole: Bool,
-  decoder: Decoder(Answer),
+  decoder: Decoder(a),
   judged: fn(Reply) -> Reply,
-) -> Answer {
+  failed: fn(String) -> a,
+) -> a {
   let body = [
     #("call_id", json.string(call.id)),
     #("tool", json.string(call.name)),
@@ -138,17 +181,30 @@ fn request_with(
       json.to_string(json.object(body)),
       hub_client.timeout_ms,
     )
-  let ask = fn() { send(sent) |> judged |> hub_client.decode_reply(decoder) }
+  let decode = fn(reply) { judged(reply) |> hub_client.decode_reply(decoder) }
   let reply = case once {
-    True -> ask()
-    False -> hub_repeat.while_unclear(ask, turn.claim_seconds)
+    True -> send_once(send, sent, 2) |> decode
+    False ->
+      hub_repeat.while_unclear(fn() { decode(send(sent)) }, turn.claim_seconds)
   }
   case reply {
     Ok(answer) -> answer
     Error(error) ->
       case agent_loop.denied_code(error) {
-        Some(code) -> Failed("error: " <> code)
-        None -> Failed(unknown_text)
+        Some(code) -> failed("error: " <> code)
+        None -> failed(unknown_text)
       }
+  }
+}
+
+/// Only a version refusal proves the hub never dispatched this command.
+fn send_once(send: Send, call: hub_client.Call, retries: Int) -> Reply {
+  let reply = send(call)
+  case retries > 0 && protocol.refused(reply) {
+    True -> {
+      hub_repeat.pause(100)
+      send_once(send, call, retries - 1)
+    }
+    False -> reply
   }
 }

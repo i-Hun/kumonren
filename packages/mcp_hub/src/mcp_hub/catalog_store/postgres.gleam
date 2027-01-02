@@ -8,10 +8,10 @@ import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
-import gleam/string
 import mcp_hub/catalog.{type Entry, Entry}
 import mcp_hub/catalog_store/reviewed
 import mcp_hub/catalog_store/sql
+import mcp_hub/catalog_store/texts
 import mcp_hub/ports
 import mcp_hub/records
 import mcp_hub/store
@@ -19,25 +19,10 @@ import pog
 import registry
 import storage
 
-/// The label of the version in use.
-const label = "current"
-
 pub fn hold(transaction: pog.Connection) -> Result(Nil, storage.Failure) {
   sql.hold_servers(transaction)
   |> result.map_error(storage.failure)
   |> result.replace(Nil)
-}
-
-/// A publication and its label are stored together or not at all.
-pub fn catalog(database: pog.Connection) -> ports.Catalog {
-  ports.Catalog(
-    database:,
-    entries: fn() { entries(database) },
-    body: current_text(database, _),
-    all: all(database, _),
-    offers: fn(_, _) { True },
-    modes: fn() { Ok(fn(_, mode) { mode }) },
-  )
 }
 
 pub fn switch(
@@ -52,9 +37,9 @@ pub fn switch(
     catalog.Off -> Ok(ports.Switched)
     catalog.On ->
       reviewed.check(transaction, entry, reviewed, fn() {
-        current_definition(transaction, entry)
+        texts.definition(transaction, entry)
         |> result.map(fn(definition) { definition.0.sha256 })
-        |> result.map_error(registry_error)
+        |> result.map_error(texts.store_error)
       })
   })
   use <- bool.guard(checked != ports.Switched, Ok(checked))
@@ -70,7 +55,7 @@ fn switch_in(
 ) -> Result(ports.Switched, ports.StoreError) {
   let enabled = to == catalog.On
   use returned <- result.try(
-    query(sql.switch_server(
+    store.query(sql.switch_server(
       transaction,
       entry.name,
       entry.scope,
@@ -96,66 +81,12 @@ pub fn switch_all_off(
   database: pog.Connection,
 ) -> Result(Int, ports.StoreError) {
   use transaction <- storage.transaction(database, on_failure: store.failure)
-  use returned <- result.try(query(sql.switch_all_off(transaction)))
+  use returned <- result.try(store.query(sql.switch_all_off(transaction)))
   list.try_each(returned.rows, fn(row) {
     Entry(name: row.name, scope: row.scope, audience: catalog.Everybody)
     |> records.changed(transaction, "mcp.server_off", audit.Installation, _)
   })
   |> result.replace(returned.count)
-}
-
-fn entries(database: pog.Connection) -> Result(List(Entry), ports.StoreError) {
-  use returned <- result.map(query(sql.list_servers(database)))
-  use row <- list.map(returned.rows)
-  Entry(name: row.name, scope: row.scope, audience: audience(row.teams))
-}
-
-fn all(
-  database: pog.Connection,
-  scopes: List(String),
-) -> Result(List(#(Entry, catalog.Switch)), ports.StoreError) {
-  use returned <- result.map(query(sql.list_scope_servers(database, scopes)))
-  use row <- list.map(returned.rows)
-  let entry =
-    Entry(name: row.name, scope: row.scope, audience: audience(row.teams))
-  let switch = case row.enabled {
-    True -> catalog.On
-    False -> catalog.Off
-  }
-  #(entry, switch)
-}
-
-/// The table holds no empty list of teams.
-fn audience(teams: List(String)) -> catalog.Audience {
-  case teams {
-    [] -> catalog.Everybody
-    _ -> catalog.Teams(teams)
-  }
-}
-
-fn current_definition(
-  database: pog.Connection,
-  entry: Entry,
-) -> Result(#(registry.Version, String), registry.Refusal) {
-  registry.read_version(
-    registry.postgres(database),
-    [entry.scope],
-    record(entry),
-    registry.Labelled(label),
-  )
-}
-
-pub fn current_text(
-  database: pog.Connection,
-  entry: Entry,
-) -> Result(Option(String), ports.StoreError) {
-  current_definition(database, entry)
-  |> result.map(fn(definition) { Some(definition.1) })
-  |> result.try_recover(fn(refusal) {
-    use <- bool.guard(refusal == registry.NotFound, Ok(None))
-    Error(refusal)
-  })
-  |> result.map_error(registry_error)
 }
 
 pub fn publish(
@@ -165,14 +96,10 @@ pub fn publish(
   wanted: Option(catalog.Audience),
   person: String,
 ) -> Result(ports.Published, ports.PublishError) {
-  use transaction <- storage.transaction(database, on_failure: fn(failure) {
-    ports.PublishRefused(store.failure(failure))
-  })
-  use _ <- result.try(
-    query(sql.add_server(transaction, entry.name, entry.scope)) |> refused,
-  )
+  use transaction <- storage.transaction(database, on_failure: publish_failure)
+  use _ <- result.try(add_server(transaction, entry))
   use returned <- result.try(
-    query(sql.lock_server(transaction, entry.name)) |> refused,
+    store.query(sql.lock_server(transaction, entry.name)) |> refused,
   )
   use <- bool.guard(
     list.map(returned.rows, fn(row) { row.scope }) != [entry.scope],
@@ -183,6 +110,43 @@ pub fn publish(
     Some(wanted) ->
       admit(transaction, Entry(..entry, audience: wanted), person) |> refused
   })
+  publish_text(transaction, entry, body, person)
+}
+
+pub fn publish_if_empty(
+  database: pog.Connection,
+  entry: Entry,
+  body: String,
+  person: String,
+) -> Result(Option(ports.Published), ports.PublishError) {
+  use transaction <- storage.transaction(database, on_failure: publish_failure)
+  use _ <- result.try(
+    store.query(sql.lock_catalog_writes(transaction)) |> refused,
+  )
+  use found <- result.try(
+    store.query(sql.list_scope_servers(transaction, [entry.scope])) |> refused,
+  )
+  use <- bool.guard(found.rows != [], Ok(None))
+  // A row we did not insert belongs to another scope. Do not lock it:
+  // a reviewed activation may hold that row while requesting a write lock.
+  use added <- result.try(add_server(transaction, entry))
+  use <- bool.guard(added.count == 0, Error(ports.ServerNameTaken))
+  publish_text(transaction, entry, body, person) |> result.map(Some)
+}
+
+fn add_server(
+  transaction: pog.Connection,
+  entry: Entry,
+) -> Result(pog.Returned(Nil), ports.PublishError) {
+  store.query(sql.add_server(transaction, entry.name, entry.scope)) |> refused
+}
+
+fn publish_text(
+  transaction: pog.Connection,
+  entry: Entry,
+  body: String,
+  person: String,
+) -> Result(ports.Published, ports.PublishError) {
   next_version(registry.in_transaction(transaction), entry, body, person)
   |> result.map_error(fn(refusal) {
     case refusal {
@@ -200,7 +164,7 @@ pub fn publish(
       | registry.WrongState(_)
       | registry.TextChanged
       | registry.LabelMoved
-      | registry.Failed(_) -> ports.PublishRefused(registry_error(refusal))
+      | registry.Failed(_) -> ports.PublishRefused(texts.store_error(refusal))
     }
   })
 }
@@ -216,7 +180,7 @@ fn admit(
     catalog.Teams(teams) -> teams
   }
   use returned <- result.try(
-    query(sql.set_teams(transaction, entry.name, teams)),
+    store.query(sql.set_teams(transaction, entry.name, teams)),
   )
   case returned.rows {
     [row, ..] if row.changed ->
@@ -233,7 +197,7 @@ fn next_version(
   person: String,
 ) -> Result(ports.Published, registry.Refusal) {
   let scopes = [entry.scope]
-  let record = record(entry)
+  let record = texts.record(entry)
   use history <- result.try(
     registry.read_history(versions, scopes:, record:)
     |> result.try_recover(fn(refusal) {
@@ -277,7 +241,7 @@ pub fn stage_off(
   use _ <- result.try(case seen == 0 {
     False -> Ok(Nil)
     True ->
-      query(sql.add_staged_server(transaction, entry.name, entry.scope))
+      store.query(sql.add_staged_server(transaction, entry.name, entry.scope))
       |> result.replace(Nil)
       |> refused
   })
@@ -285,7 +249,7 @@ pub fn stage_off(
   use version <- result.try(
     save_next(versions, entry, body, person, history, seen)
     |> result.map_error(fn(error) {
-      ports.PublishRefused(registry_error(error))
+      ports.PublishRefused(texts.store_error(error))
     }),
   )
   use <- bool.guard(seen == 0, Ok(version))
@@ -304,7 +268,7 @@ fn save_next(
   seen: Int,
 ) -> Result(Int, registry.Refusal) {
   let scopes = [entry.scope]
-  let record = record(entry)
+  let record = texts.record(entry)
   let version =
     list.fold(history.versions, 0, fn(last, version) {
       int.max(last, version.number)
@@ -343,7 +307,7 @@ fn save_next(
     versions,
     scopes:,
     record:,
-    label:,
+    label: texts.label,
     version:,
     seen:,
     person:,
@@ -353,42 +317,15 @@ fn save_next(
 
 pub fn current_version(history: registry.History) -> #(Int, Option(Int)) {
   list.fold(history.moves, #(0, None), fn(latest, move) {
-    case move.label == label && move.number > latest.0 {
+    case move.label == texts.label && move.number > latest.0 {
       True -> #(move.number, Some(move.version))
       False -> latest
     }
   })
 }
 
-pub fn record(entry: Entry) -> registry.Record {
-  registry.Record(
-    scope: entry.scope,
-    kind: registry.McpServer,
-    name: entry.name,
-  )
-}
-
-fn registry_error(refusal: registry.Refusal) -> ports.StoreError {
-  case refusal {
-    // Somebody changed the record in the registry at the same moment.
-    registry.TryAgain
-    | registry.VersionNotNext(_)
-    | registry.WrongState(_)
-    | registry.TextChanged
-    | registry.LabelMoved -> ports.StoreUnavailable
-    registry.Failed(detail:) -> ports.StoreDefect(detail)
-    registry.Invalid(_)
-    | registry.NotFound
-    | registry.DraftExists(_)
-    | registry.ReviewBusy(_) ->
-      ports.StoreDefect("registry: " <> string.inspect(refusal))
-  }
-}
-
-fn query(
-  result: Result(value, pog.QueryError),
-) -> Result(value, ports.StoreError) {
-  result.map_error(result, fn(error) { store.failure(storage.failure(error)) })
+fn publish_failure(failure: storage.Failure) -> ports.PublishError {
+  ports.PublishRefused(store.failure(failure))
 }
 
 fn refused(

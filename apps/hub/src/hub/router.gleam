@@ -8,6 +8,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import gleam/uri
+import hub/card_blocked
 import hub/claim_api
 import hub/connections_api
 import hub/context.{type Context}
@@ -20,6 +21,7 @@ import hub/image_api
 import hub/mattermost/press_api
 import hub/mattermost/webhook
 import hub/mcp_endpoint
+import hub/protocol
 import hub/public_api
 import hub/record
 import hub/routes
@@ -118,9 +120,12 @@ pub fn handle(request: Request, context: Context) -> Response {
       wisp.json_response(identity.public_keys(context.turn_key), 200)
       |> response.set_header("cache-control", "max-age=60")
     }
-    Some(routes.SandboxOperation(step:)) ->
+    Some(routes.SandboxOperation(step:)) -> {
+      use <- protocol.require(request)
       sandbox_operations.handle(request, context, step)
+    }
     Some(routes.ClaimTurn) -> {
+      use <- protocol.require(request)
       use <- record.require_token(
         context,
         request,
@@ -131,6 +136,7 @@ pub fn handle(request: Request, context: Context) -> Response {
       claim_api.claim(request, context)
     }
     Some(routes.TurnSignals) -> {
+      use <- protocol.require(request)
       use <- record.require_token(
         context,
         request,
@@ -141,6 +147,7 @@ pub fn handle(request: Request, context: Context) -> Response {
       turn_signals.poll(request, context.signals)
     }
     Some(routes.Turn(id: turn_id, action:)) -> {
+      use <- protocol.require(request)
       use <- wisp.require_method(request, http.Post)
       let limit = case action {
         "events" -> events_body_limit
@@ -170,6 +177,7 @@ pub fn handle(request: Request, context: Context) -> Response {
         "release" -> engine_api.release(request, context, turn_id)
         "send" -> send.handle(request, context, turn_id)
         "wait" -> send.wait(request, context, turn_id)
+        "pre-check" -> card_blocked.precheck(request, context, turn_id)
         "finish" -> turn_end.finish(request, context, turn_id)
         "fail" -> turn_end.fail(request, context, turn_id)
         "stopped" -> turn_end.stopped(request, context, turn_id)
@@ -198,8 +206,8 @@ pub fn is_logged(request: Request, response: Response) -> Bool {
 /// The requests of a turn that never look at the model: some come every second,
 /// and the providers of the web UI cost a statement.
 const without_models = [
-  "events", "files", "history", "list-results", "release", "renew", "skills",
-  "steering", "stopped",
+  "events", "files", "history", "list-results", "pre-check", "release", "renew",
+  "skills", "steering", "stopped",
 ]
 
 /// What chooses a model or asks one also knows the providers of the web UI. The

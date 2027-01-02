@@ -148,6 +148,7 @@ fn complete_under(
     ports.Timer(now_ms: fn() { 0 }, sleep: fn(_) { Nil }),
     allowed_route(),
     series.Command(
+      recovery: None,
       spare: None,
       request_id: "r",
       turn_id: "t",

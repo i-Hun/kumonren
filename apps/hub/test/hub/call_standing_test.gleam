@@ -36,7 +36,7 @@ fn one_by_one(
   let governed = case governed {
     person_calls.ByPerson(resolved:, ..) ->
       person_calls.ByPerson(resolved, None)
-    person_calls.ByLevel(..) -> governed
+    person_calls.ByProgram(..) | person_calls.ByLevel(..) -> governed
   }
   #(governed, limited.autonomy)
 }
@@ -140,7 +140,12 @@ pub fn many_conversations_get_what_each_gets_alone_test() -> Nil {
     support.fresh("nobody"),
   ]
   let agree = fn() {
-    use level <- list.map([autonomy.Full, autonomy.Reversible, autonomy.Read])
+    use level <- list.map([
+      autonomy.Full,
+      autonomy.Critical,
+      autonomy.Reversible,
+      autonomy.Read,
+    ])
     let context = Context(..context, autonomy: level)
     let alone = one_by_one(context, sessions)
     assert at_once(context, sessions) == alone
@@ -149,6 +154,14 @@ pub fn many_conversations_get_what_each_gets_alone_test() -> Nil {
   // The conversations differ, or this would compare nothing.
   let assert [free, ..] = agree()
   assert free >= 4
+  // What the person chose counts for their key too.
+  let assert Ok(Nil) = {
+    use tx <- storage.transaction(database, autonomy_store.NotStored)
+    autonomy_store.choose_mode(tx, owner.id, person_autonomy.Limited)
+  }
+  let assert Ok(chosen) = person_calls.of(context, by_key)
+  assert person_calls.asks_send(chosen)
+  let _ = agree()
   limit(owner, Some(card), ReversibleOnly)
   let _ = agree()
   limit(owner, None, ReadOnly)

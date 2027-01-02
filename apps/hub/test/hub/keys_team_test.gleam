@@ -8,7 +8,7 @@ import audit
 import gleam/http.{type Method, Delete, Get, Put}
 import gleam/json
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/string
 import hub/action_log_support
 import hub/api_caller
@@ -17,11 +17,13 @@ import hub/company_people
 import hub/context.{type Context}
 import hub/key_support
 import hub/keys_api
+import hub/money_wait
 import hub/operator
 import hub/send_record
 import hub/send_support
 import hub/support
 import hub/turn_events/stream
+import model_routes
 import people
 import rights
 import sessions
@@ -217,6 +219,21 @@ pub fn a_lead_of_the_team_answers_for_its_key_test() -> Nil {
   assert sees_events()
 }
 
+pub fn only_a_committed_key_limit_change_wakes_money_waits_test() -> Nil {
+  use company <- with_company
+  let Company(context:, admin:, team:) = company
+  let key = key_support.team_key(context, admin, team)
+  let turn = support.fresh("judge")
+  let db = context.database
+  let other = company_people.someone(db, "Other")
+  let assert Ok(Nil) = money_wait.start(db, turn)
+  let assert Ok(Some(until)) = model_routes.money_wait(db, [turn])
+  assert act(company, other.id, Put, key) == 404
+  assert model_routes.money_wait(db, [turn]) == Ok(Some(until))
+  assert act(company, admin, Put, key) == 204
+  assert model_routes.money_wait(db, [turn]) == Ok(None)
+}
+
 pub fn a_key_of_a_team_ends_for_its_leads_and_administrators_test() -> Nil {
   use company <- with_company
   let Company(context:, admin:, team:) = company
@@ -278,7 +295,11 @@ pub fn an_administrator_sees_and_ends_every_key_test() -> Nil {
     string.contains(listed(company, person), "\"id\":\"" <> key.id <> "\"")
   }
   assert #(sees(admin, hers), sees(admin, of_team)) == #(True, True)
-  assert string.contains(listed(company, admin), "\"owner_name\":\"Ann\"")
+  let owner = "Ann (" <> string.slice(ann.id, 0, 8) <> ")"
+  assert string.contains(
+    listed(company, admin),
+    "\"owner_name\":\"" <> owner <> "\"",
+  )
   assert #(sees(lead, hers), sees(lead, of_team)) == #(False, True)
   assert #(sees(ann.id, hers), sees(ann.id, of_team)) == #(True, False)
 

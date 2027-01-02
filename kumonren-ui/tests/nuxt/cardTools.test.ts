@@ -216,3 +216,15 @@ it('creates a card of the agent that waits until a time', async () => {
     start_at: Math.floor(new Date('2030-01-02T03:04').getTime() / 1000),
   })
 })
+
+it('says that the work waits for money and goes on by itself', async () => {
+  const waits = {
+    ...detail,
+    task: { ...card, status: 'running' },
+    limit_looks_again_at: '2026-12-24T13:30:00Z',
+  }
+  await open({ [`GET ${board}/t1`]: [json(waits)] })
+  expect(page.text()).toContain('The spending limit is used up')
+  expect(page.text()).toContain('It goes on by itself')
+  expect(page.get('time[datetime="2026-12-24T13:30:00Z"]').text()).not.toBe('')
+})

@@ -18,8 +18,10 @@ import hub/task_thread_api
 import hub/team_board/card_check
 import hub/team_board/cycles
 import hub/team_board/delegation_view
+import hub/team_board/money_notice
 import hub/team_board/review_notice
 import hub/team_board/review_policy
+import hub/team_board/runs
 import hub/team_board/shared.{type Board, type Problem, Agent, Person}
 import sessions
 import task_assignments
@@ -112,16 +114,15 @@ pub fn detail(
   use latest <- result.try(case shared.latest_run(attempts) {
     None -> Ok(None)
     Some(#(starter, origin)) -> {
-      use found <- result.map(shared.turn(board, starter, origin, task_id))
+      use found <- result.map(runs.turn(board, starter, origin, task_id))
       option.map(found, fn(found) {
         #(starter, shared.conversation_name(origin, task_id), found.1)
       })
     }
   })
-  use review <- result.try(case task.agent_review {
-    True -> review_policy.state(board, task) |> result.map(Some)
-    False -> Ok(None)
-  })
+  use review <- result.try(review_policy.shown(board, task))
+  let turn = option.map(latest, fn(latest) { latest.2 })
+  use money <- result.try(money_notice.field(board, task, turn, review))
   let attempts = review_notice.appended(attempts, review, task.claim_no)
   use history <- result.try(history(board, task, attempts, review))
   use #(comments, count) <- result.try(
@@ -139,7 +140,7 @@ pub fn detail(
     #("run", run(latest)),
     #("delegation", delegated),
     #("history", log),
-    ..list.append(rule, history)
+    ..list.flatten([money, rule, history])
   ]
 }
 
@@ -299,7 +300,7 @@ fn history(
         )
       }),
     ),
-    #("check", card_check.shown(board, task, plan, review)),
+    #("check", card_check.shown(board, task, plan, found, review)),
     #("plan", plan_json(plan)),
     #("cycles", json.array(costed, cycle_json)),
     #("cost_micro", json.int(total)),

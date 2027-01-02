@@ -4,6 +4,7 @@
 import audit
 import autonomy_ceiling
 import gleam/dict
+import gleam/dynamic/decode
 import gleam/http.{Get, Put}
 import gleam/json
 import gleam/list
@@ -11,7 +12,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/action_log_support as log
 import hub/api_session_support as browser
-import hub/autonomy.{Full, Read, Reversible}
+import hub/autonomy.{Critical, Full, Read, Reversible}
 import hub/company_people
 import hub/context.{type Context, Context}
 import hub/gateway
@@ -19,6 +20,7 @@ import hub/send_support
 import hub/support
 import hub/team_board/settle
 import hub/team_board_support.{type World, World} as board
+import people
 import person_autonomy.{type Level, ReadOnly, ReversibleOnly, Unlimited}
 import storage
 import task_assignments
@@ -109,6 +111,19 @@ pub fn the_strictest_of_the_limits_holds_test() -> Nil {
   assert limits_of(world, id).2 == effective
   let waits = send(world, turn, "c1") == send_support.waiting
   assert waits == { effective != "full" }
+}
+
+pub fn stricter_team_and_card_limits_still_hold_at_critical_test() -> Nil {
+  use world <- with_world
+  let context = Context(..world.context, autonomy: Critical)
+  let world = World(..world, context:)
+  let #(id, turn) = running(world)
+  assert send_support.content(send(world, turn, "c1")) == "delivered"
+  limit(world, None, ReversibleOnly)
+  assert send(world, turn, "c2") == send_support.waiting
+  limit(world, None, Unlimited)
+  limit(world, Some(id), ReadOnly)
+  assert send(world, turn, "c3") == send_support.waiting
 }
 
 pub fn a_limit_of_one_card_leaves_the_others_test() -> Nil {
@@ -220,6 +235,56 @@ fn put(
   |> browser.with_key(who.form_key)
   |> simulate.json_body(json.object([#("level", level)]))
   |> support.send(context, _)
+}
+
+pub fn critical_is_an_installation_limit_but_not_a_scoped_input_test() -> Nil {
+  use world <- board.with_world
+  let context = Context(..world.context, autonomy: Critical)
+  let world = World(..world, context:)
+  company_people.lead(
+    world.database,
+    world.admin,
+    world.team,
+    people.local_user.id,
+  )
+  let lead = browser.sign_in(context)
+  let id = board.added(world, support.fresh("Critical"), "agent")
+  let team = "/api/v1/teams/" <> world.team <> "/autonomy"
+  let card = board.board_path(world.team) <> "/" <> id <> "/autonomy"
+  let read_team = fn() {
+    let assert #(200, body) =
+      support.send(context, browser.ask(lead, Get, team))
+    body
+  }
+  let initial = read_team()
+  assert board.text(initial, ["installation"]) == "critical"
+  assert board.text(initial, ["effective"]) == "critical"
+  let scoped = decode.at(["team"], decode.optional(decode.string))
+  assert json.parse(initial, scoped) == Ok(None)
+  let shown = board.read(world, id)
+  assert board.text(shown, ["autonomy", "installation"]) == "critical"
+  let asks = decode.at(["autonomy", "asks"], decode.list(decode.string))
+  assert json.parse(shown, asks) == Ok(["final", "machine"])
+
+  assert put(context, lead, team, json.string("reversible")) == #(204, "")
+  let stricter = read_team()
+  assert board.text(stricter, ["team"]) == "reversible"
+  assert board.text(stricter, ["effective"]) == "reversible"
+  assert limits_of(world, id) == #("reversible", "none", "reversible")
+  assert put(context, lead, card, json.string("read")) == #(204, "")
+  assert limits_of(world, id) == #("reversible", "read", "read")
+
+  let invalid = #(422, "{\"error\":\"invalid_body\"}")
+  assert put(context, lead, team, json.string("critical")) == invalid
+  assert put(context, lead, card, json.string("critical")) == invalid
+  assert read_team() == stricter
+  assert limits_of(world, id) == #("reversible", "read", "read")
+
+  assert put(context, lead, team, json.null()) == #(204, "")
+  assert read_team() == initial
+  assert limits_of(world, id) == #("none", "read", "read")
+  assert put(context, lead, card, json.null()) == #(204, "")
+  assert limits_of(world, id) == #("none", "none", "critical")
 }
 
 pub fn only_a_lead_changes_the_limit_of_a_team_test() -> Nil {

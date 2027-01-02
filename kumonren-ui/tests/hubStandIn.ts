@@ -36,6 +36,9 @@ export function hubStandIn(routes: Record<string, ((asked: Asked) => Reply)[]>) 
     if (!answers && method === 'GET' && path.endsWith('/files')) return json({ files: [] })()
     // The form of a new card asks who can check the result.
     if (!answers && method === 'GET' && path.endsWith('/board/checks')) return json(checks)()
+    // A board asks for the names of its team.
+    if (!answers && method === 'GET' && /\/teams\/[^/]+\/people$/.test(path))
+      return json({ people: [] })()
     // A new conversation has no configured model unless the test chooses one.
     if (!answers && method === 'GET' && path.endsWith('/model-purposes'))
       return json({ can_edit: false, models: [], purposes: [], operations: [] })()
@@ -46,7 +49,13 @@ export function hubStandIn(routes: Record<string, ((asked: Asked) => Reply)[]>) 
     if (!answers && method === 'GET' && /\/sessions\/[^/]+\/autonomy$/.test(path))
       return json({ mode: null, choices: ['limited', 'full', 'yolo', 'ask'] })()
     if (!answers && method === 'GET' && path.endsWith('/autonomy'))
-      return json({ mode: 'full', changes: 0, aspects: [], tools: [] })()
+      return json({
+        mode: 'full',
+        changes: 0,
+        hasModeResetOverrides: false,
+        aspects: [],
+        tools: [],
+      })()
     // Every personal conversation asks for the machines of the person: none.
     if (!answers && method === 'GET' && path.endsWith('/machines')) return json({ machines: [] })()
     asked.push(one)

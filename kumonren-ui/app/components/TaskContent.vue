@@ -4,6 +4,7 @@ import { modeName } from '~/utils/autonomy'
 import { noticeText } from '~/utils/notice'
 import { taskStatus } from '~/utils/board'
 import { t } from '~/utils/i18n'
+import { until } from '~/utils/turnState'
 import type { BoardDetail } from '~/composables/useTeamBoard'
 
 const {
@@ -16,7 +17,6 @@ const {
   snapshot?: BoardCard[]
 }>()
 const emit = defineEmits<{ title: [title: string]; missing: []; answered: [] }>()
-const session = useSessionStore()
 const detail = shallowRef<BoardDetail>()
 const task = computed(() => detail.value?.task)
 
@@ -37,6 +37,7 @@ let asked = 0
 async function load(idle = false) {
   const mine = ++asked
   if (!idle) refreshing.value = true
+  if (!snapshot) void board.people.load(idle)
   const read = await board.read(id, idle)
   // A later question has a newer answer.
   if (mine !== asked) return
@@ -48,6 +49,14 @@ async function load(idle = false) {
   if (read.ok) {
     detail.value = read.data
     emit('title', read.data.task.title)
+    const { task, run, attempts, comments, history } = read.data
+    board.people.cover([
+      task.assignee,
+      run?.started_by,
+      ...attempts.map((one) => one.who),
+      ...comments.map((one) => one.author),
+      ...(history ?? []).map((one) => one.who),
+    ])
   }
   problem.value = read.ok ? undefined : () => problemText(read)
   // The panel already has the board's live list. Only a standalone picker needs a read.
@@ -107,9 +116,9 @@ onBeforeUnmount(() => ++asked)
           </span>
           <span class="flex items-center gap-2 text-muted">
             {{ t('boards.assignee') }}:
-            <FaceMark :name="markName(task.assignee, board.agentName, session.person)" size="xs" />
+            <FaceMark :name="markName(task.assignee, board)" size="xs" />
             <span class="font-semibold text-highlighted">{{
-              assigneeName(task.assignee, session.person?.id, board.personal)
+              assigneeName(task.assignee, board.people, board.personal)
             }}</span>
           </span>
         </p>
@@ -151,7 +160,7 @@ onBeforeUnmount(() => ++asked)
             t('boards.latestRun', {
               state: runStates[run.state],
               conversation: run.conversation,
-              by: assigneeName(run.started_by, session.person?.id),
+              by: assigneeName(run.started_by, board.people),
             })
           }}
         </p>
@@ -161,6 +170,15 @@ onBeforeUnmount(() => ++asked)
           {{ noticeText(task.block.note, task.block.code) }}
         </p>
       </AskingPanel>
+      <div v-if="detail.limit_looks_again_at" class="max-w-prose text-sm">
+        <p class="font-medium text-highlighted">{{ t('boards.limitReached') }}</p>
+        <p class="text-muted">
+          {{ t('boards.limitWaits') }}
+          <time :datetime="detail.limit_looks_again_at">{{
+            until(detail.limit_looks_again_at)
+          }}</time>.
+        </p>
+      </div>
       <AskingPanel
         v-if="task.asks === 'approval' && run?.state === 'waiting'"
         icon="i-lucide-hand"
@@ -188,6 +206,7 @@ onBeforeUnmount(() => ++asked)
         <TaskAttempts
           v-if="attempts.length"
           :attempts="attempts"
+          :people="board.people"
           :personal="board.personal"
           evidence-required
         />
@@ -220,11 +239,12 @@ onBeforeUnmount(() => ++asked)
         :cost="detail.cost_micro"
       />
       <PageSection v-if="!evidenceRequired && attempts.length" :title="t('boards.attempts')">
-        <TaskAttempts :attempts="attempts" :personal="board.personal" />
+        <TaskAttempts :attempts="attempts" :people="board.people" :personal="board.personal" />
       </PageSection>
       <TaskHistory
         v-if="detail.history?.length"
         :history="detail.history"
+        :people="board.people"
         :personal="board.personal"
       />
     </template>

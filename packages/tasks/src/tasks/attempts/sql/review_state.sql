@@ -12,4 +12,6 @@ select t.review_stop, t.review_class,
   coalesce((select sum(judge_cost_micro) from tasks.cycle where task_id = t.task_id), 0)::bigint as judges
 from tasks.task t
 left join tasks.claim c on c.task_id = t.task_id and c.claim_no = t.claim_no
-where t.board_id = $1 and t.task_id = $2 and t.claim_no = $3 and t.agent_review;
+-- A stopped review is still read after a person took the card over.
+where t.board_id = $1 and t.task_id = $2 and t.claim_no = $3
+  and (t.agent_review or t.review_stop is not null);

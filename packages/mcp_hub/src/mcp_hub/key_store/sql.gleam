@@ -664,3 +664,39 @@ returning true as kept;
   |> pog.returning(decoder)
   |> pog.execute(db)
 }
+
+/// A row you get from running the `shared_headers` query
+/// defined in `./src/mcp_hub/key_store/sql/shared_headers.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type SharedHeadersRow {
+  SharedHeadersRow(server: String, header: String)
+}
+
+/// The header of the shared key of each of these servers that has one.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn shared_headers(
+  db: pog.Connection,
+  arg_1: List(String),
+) -> Result(pog.Returned(SharedHeadersRow), pog.QueryError) {
+  let decoder = {
+    use server <- decode.field(0, decode.string)
+    use header <- decode.field(1, decode.string)
+    decode.success(SharedHeadersRow(server:, header:))
+  }
+
+  "-- The header of the shared key of each of these servers that has one.
+select server, header
+from mcp_hub.server_key
+where server = any($1::text[]);
+"
+  |> pog.query
+  |> pog.parameter(pog.array(fn(value) { pog.text(value) }, arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}

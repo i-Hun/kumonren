@@ -83,6 +83,36 @@ pub fn one_agent_cannot_own_both_change_gates_test() -> Nil {
   assert create(world, change(same, same)).0 == 422
 }
 
+/// The verifier answers in another form, so a person takes the card over and
+/// returns it: the next attempt needs the verifier again.
+pub fn a_returned_change_card_needs_its_verifier_again_test() -> Nil {
+  use world <- board.with_world
+  let world = full(world)
+  let body = change(agent(world), agent(world))
+  let result = "Test result: passed\n" <> pin
+  let id = submit(world, body, result)
+  let #(verify, revision) = take(world, "Verify " <> id)
+  approve(world, verify, revision <> "\n**Approve**")
+  settle.pass(world.context)
+  settle.pass(world.context)
+  assert string.contains(board.read(world, id), "review_stop")
+  let back = [#("note", json.string("Again")), ..board.at(1)]
+  assert board.act(world, id, "send_back", back).0 == 200
+  let assert #(200, _) = board.act(world, id, "start", board.at(1))
+  let #(worker, _) = board.engine_takes(world, "Again")
+  board.complete(world, worker, result)
+  settle.pass(world.context)
+  let #(verify, first) = take(world, "Verify " <> id)
+  assert board.act(world, id, "accept", board.at(2)).0 == 409
+  approve(world, verify, first)
+  settle.pass(world.context)
+  settle.pass(world.context)
+  let #(review, second) = take(world, "Review " <> id)
+  approve(world, review, second)
+  settle.pass(world.context)
+  assert board.status(world, id) == "done"
+}
+
 fn submit(world: World, body: String, result: String) -> String {
   let assert #(200, created) = create(world, body)
   let id = board.text(created, ["task", "id"])

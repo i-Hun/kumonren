@@ -14,11 +14,11 @@ import hub/approval_api
 import hub/context.{type Context, type Mattermost}
 import hub/mattermost/home
 import hub/mattermost/log
+import hub/mattermost/notice_send
 import hub/mattermost/recipient
 import hub/named_approvers
 import hub/team_approvers
 import mattermost
-import mattermost_notice
 import sessions
 
 const prefix = "asked-"
@@ -115,35 +115,9 @@ fn notice(
       use text <- result.try(text(context, bot, asked, owner, approver))
       // The pass renews its hold before each message.
       use <- bool.guard(!still_mine(), Ok(Nil))
-      use Nil <- result.try(send(bot, channel, text))
+      use Nil <- result.try(notice_send.send(bot, channel, text))
       mattermost.handled(bot.store, mark(asked, approver), channel, account)
       |> log.failed("a notice")
-    }
-  }
-}
-
-/// Also well when the chat may have the message, as a second one is worse than
-/// none, and when it will never take it: the call still waits on the web.
-fn send(
-  bot: Mattermost,
-  channel: String,
-  text: String,
-) -> Result(Nil, log.Postponed) {
-  case bot.api.send(channel, text, []) {
-    Ok(Nil) -> Ok(Nil)
-    // It goes out when the account writes, so there is nothing to log.
-    Error(failure) if failure == mattermost.outside_window -> Error(log.Waiting)
-    Error(failure) -> {
-      let sent = Error(mattermost.api_failure_to_string(failure))
-      let logged = log.failed(sent, "a notice")
-      let next = mattermost_notice.next(bot.api.surface, failure, once: False)
-      case
-        next == mattermost_notice.Never
-        || mattermost_notice.may_have_gone(failure)
-      {
-        True -> Ok(Nil)
-        False -> logged
-      }
     }
   }
 }

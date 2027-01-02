@@ -6,13 +6,18 @@ import type { components } from '~/types/api'
 type Proposal = components['schemas']['SkillProposal']
 
 const api = useHub()
+const session = useSessionStore()
 const proposals = ref<Proposal[]>()
+const names = ref(new Map<string, string>())
+const called = (scope: string) => scopeName(scope, session.person, names.value)
 const problem = shallowRef<Failure>()
 
 async function load() {
   const read = await outcome(api.GET('/api/v1/skill-proposals'))
-  if (read.ok) proposals.value = read.data.proposals
-  else problem.value = read
+  if (read.ok) {
+    proposals.value = read.data.proposals
+    names.value = new Map(read.data.people.map((one) => [one.id, one.name]))
+  } else problem.value = read
 }
 
 useWhenSignedIn(() => {
@@ -32,7 +37,12 @@ useWhenSignedIn(() => {
         </ULink>
         <UBadge class="ml-2">{{ stateWords(proposal.state) }}</UBadge>
         <p class="text-sm text-muted">
-          {{ t('library.proposalScope', { from: proposal.from, scope: proposal.scope }) }}
+          {{
+            t('library.proposalScope', {
+              from: called(proposal.from),
+              scope: called(proposal.scope),
+            })
+          }}
         </p>
         <p class="max-w-prose">{{ proposal.note }}</p>
       </li>

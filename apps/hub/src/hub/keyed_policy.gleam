@@ -12,7 +12,7 @@ import gleam/result
 import hub/autonomy
 import hub/call_review
 import hub/ceiling
-import hub/context.{type Context}
+import hub/context.{type Context, Context}
 import hub/keyed_get.{
   type Failure, type Request, type Review, HumanYes, Proceed, Unavailable,
 }
@@ -32,6 +32,13 @@ pub fn review(
     ceiling.of_session(context, context.database, session_id)
     |> result.replace_error(Unavailable),
   )
+  // Only deletion is critical. Other writes still use the person's rules.
+  let context = case
+    context.autonomy == autonomy.Critical && method != "DELETE"
+  {
+    True -> Context(..context, autonomy: autonomy.Full)
+    False -> context
+  }
   case autonomy.asks(context.autonomy, undo: autonomy.CannotBeTakenBack) {
     True -> Ok(HumanYes)
     False -> {
@@ -88,7 +95,7 @@ fn asks(governed: person_calls.Governed, method: String) -> Bool {
   let asks = person_calls.asks(governed, "bash", Some(Final))
   case governed {
     person_calls.ByLevel(..) -> asks && method == "DELETE"
-    person_calls.ByPerson(resolved:, ..) ->
+    person_calls.ByPerson(resolved:, ..) | person_calls.ByProgram(resolved:) ->
       asks
       && {
         method == "DELETE"

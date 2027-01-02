@@ -7,6 +7,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import hub/task_evidence
+import hub/team_board/review_notice
 import hub/team_board/review_policy.{type Policy}
 import hub/team_board/review_work as work
 import hub/team_board/shared.{type Board}
@@ -19,6 +20,7 @@ pub fn shown(
   board: Board,
   task: tasks.Task,
   plan: task_goals.Plan,
+  cycles: List(task_goals.Cycle),
   review: Option(Review),
 ) -> Json {
   use <- bool.guard(task.assignee != Some(shared.agent), json.null())
@@ -31,13 +33,19 @@ pub fn shown(
     Some(_) -> ["automatic"]
     None -> []
   }
-  let agents = case policy {
-    Some(policy) -> list.map(work.gates(policy.work), gate)
-    None -> []
-  }
-  let accepted =
+  let person_checks =
     task.acceptance == task_assignments.needs_review && !task.agent_review
-  let person = case accepted {
+  let handoff = case review, person_checks {
+    Some(task_assignments.Review(stopped: Some(reason), ..)), True ->
+      Some(reason)
+    None, True -> unchecked(task, cycles)
+    Some(task_assignments.Review(..)), _ | None, False -> None
+  }
+  let agents = case handoff, policy {
+    None, Some(policy) -> list.map(work.gates(policy.work), gate)
+    Some(_), _ | None, None -> []
+  }
+  let person = case person_checks {
     True -> ["person"]
     False -> []
   }
@@ -53,13 +61,35 @@ pub fn shown(
     True -> task_evidence.criteria_for(task.body, task.agent_review)
     False -> None
   }
+  let notice = case handoff {
+    Some(reason) -> [#("handoff", review_notice.encode(reason))]
+    None -> []
+  }
   json.object([
     #("by", json.array(by, json.string)),
     #("missing", json.array(missing, json.string)),
     #("evidence", json.bool(evidence)),
     #("criteria", json.string(option.unwrap(criteria, task.body))),
     #("policy", json.nullable(policy, policy_json)),
+    ..notice
   ])
+}
+
+/// Why the automatic check left this result to a person, if it did.
+fn unchecked(
+  task: tasks.Task,
+  cycles: List(task_goals.Cycle),
+) -> Option(String) {
+  use <- bool.guard(task.status != tasks.Review, None)
+  use cycle <- option.then(list.last(cycles) |> option.from_result)
+  use judged <- option.then(cycle.judged)
+  case
+    judged.verdict == task_goals.JudgeFailed
+    && review_notice.unjudged(judged.gaps)
+  {
+    True -> Some(judged.gaps)
+    False -> None
+  }
 }
 
 fn gate(gate: work.Gate) -> String {

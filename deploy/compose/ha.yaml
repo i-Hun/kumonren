@@ -12,7 +12,7 @@ services:
     volumes:
       - ./ha/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
     ports:
-      - "127.0.0.1:4000:4000"
+      - "127.0.0.1:${KUMONREN_PORT:-4000}:4000"
     networks: [default, engine, mcp]
     read_only: true
     cap_drop: [ALL]
@@ -44,6 +44,7 @@ services:
   postgres-standby:
     image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
     entrypoint: [sh, /ha/standby.sh]
+    restart: unless-stopped
     environment:
       PGPASSWORD: ${POSTGRES_PASSWORD:?run up.sh}
     volumes:

@@ -5,9 +5,11 @@ import agent_loop.{type PortError, type ToolCall}
 import engine/http_reply
 import engine/hub_client.{type Send, type Turn, Call}
 import engine/hub_repeat
+import engine/protocol
 import engine/wire
 import gleam/dynamic/decode.{type Decoder}
 import gleam/json.{type Json}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 
 /// Longer than the longest series of sends of one model request in the hub
@@ -74,12 +76,28 @@ pub fn ask_model(
   turn: Turn,
   key key: String,
   input input: String,
+  tool_diagnostics tool_diagnostics: Option(List(#(String, String))),
   visibility visibility: Visibility,
   pause_ms model_pause_ms: Int,
 ) -> Result(Reply, PortError) {
+  let diagnostics = case tool_diagnostics {
+    None -> []
+    Some(items) -> [
+      #(
+        "tool_diagnostics",
+        json.array(items, fn(item) {
+          json.object([
+            #("call_id", json.string(item.0)),
+            #("text", json.string(item.1)),
+          ])
+        }),
+      ),
+    ]
+  }
   let fields = [
     #("model", json.string(turn.model)),
     #("input", json.string(input)),
+    ..diagnostics
   ]
   use output <- result.try(model_post(
     send,
@@ -119,7 +137,7 @@ fn reply_decoder() -> Decoder(Reply) {
 /// answer to be saved. `already_requested` and a lost connection, which may
 /// hide a call that reached the hub, are repeated with the same key and body;
 /// so is `try_again` of a busy hub, which hides no paid answer: see
-/// `hub/refused_call`. Every other refusal stops at once. At least a second
+/// `hub/refused_call`. The same goes for a hub of another version. Every other refusal stops at once. At least a second
 /// apart, the tries last longer than the hub takes to give a send up as
 /// abandoned.
 fn model_post(
@@ -184,7 +202,8 @@ fn no_answer_yet(outcome: http_reply.Reply) -> Bool {
 
 fn is_busy(outcome: http_reply.Reply) -> Bool {
   case outcome {
-    Ok(#(503, reply)) -> hub_client.code_of(503, reply) == "try_again"
+    Ok(#(503, reply)) ->
+      hub_client.code_of(503, reply) == "try_again" || protocol.refused(outcome)
     Ok(_) | Error(_) -> False
   }
 }

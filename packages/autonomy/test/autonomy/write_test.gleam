@@ -4,7 +4,7 @@ import autonomy/write/decision.{KeepMode, ReplaceMode, SaveMode}
 import gleam/option.{None, Some}
 import person_autonomy.{AgentDecides, AskMe, Full, Limited, Sched, Yolo}
 
-pub fn another_mode_drops_what_was_changed_test() -> Nil {
+pub fn another_mode_replaces_the_one_in_use_test() -> Nil {
   assert decision.mode_change(Some(Limited), Full) == ReplaceMode
   assert decision.mode_change(Some(Full), Yolo) == ReplaceMode
   assert decision.mode_change(None, Limited) == ReplaceMode

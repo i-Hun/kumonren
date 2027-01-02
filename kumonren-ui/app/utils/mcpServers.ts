@@ -12,6 +12,8 @@ export interface ServerTool {
   name: string
   description: string
   mode: ToolMode
+  /** Whether agents see what the server says of a failed call. */
+  show_error_text?: boolean
   /** For whoever reads the text, such as what of an answer the model sees. */
   remark?: string
   [other: string]: unknown
@@ -39,9 +41,21 @@ export function readText(text: string): ServerText {
   return JSON.parse(text) as ServerText
 }
 
+/** Whether both say the same: the order of a list counts, that of fields does not. */
+export function sameJson(one: unknown, other: unknown): boolean {
+  const canonical = (value: unknown) =>
+    JSON.stringify(value, (_, part: unknown) =>
+      part && typeof part === 'object' && !Array.isArray(part)
+        ? Object.fromEntries(Object.entries(part).sort(([a], [b]) => (a < b ? -1 : 1)))
+        : part,
+    )
+  return canonical(one) === canonical(other)
+}
+
 /** Who answers for a yes, in words, under the level of the installation. */
 export function autonomyText(level: McpServers['autonomy']): string {
   if (level === 'full') return t('admin.full')
+  if (level === 'critical') return t('admin.critical')
   if (level === 'reversible') return t('admin.reversible')
   return t('admin.readMode')
 }

@@ -29,7 +29,7 @@ git clone https://github.com/i-Hun/kumonren && cd kumonren
 ./deploy/compose/sandbox-smoke.sh   # tries what a sandbox allows; needs jq and Python 3
 ```
 
-Open <http://127.0.0.1:4000/app/> and sign in with `KUMONREN_TOKEN` from `deploy/compose/.env`. The hub listens on this computer only, and a session ends after 30 idle minutes. Without a key a stand-in model compares two [example reports](deploy/compose/reports). Put a [model](docs/guide/operator.md#models) of your own into `.env` and run `up.sh` again to get your personal agent.
+Open <http://localhost:4000/app/> and sign in with `KUMONREN_TOKEN` from `deploy/compose/.env`. The hub listens on this computer only, and a session ends after 30 idle minutes. Without a key a stand-in model compares two [example reports](deploy/compose/reports). Put a [model](docs/guide/operator.md#models) of your own into `.env` and run `up.sh` again to get your personal agent.
 
 The same in a throwaway Kubernetes cluster, with kind, kubectl, Helm and jq:
 

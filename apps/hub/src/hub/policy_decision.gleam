@@ -112,18 +112,15 @@ pub fn governed(policy: Policy, standing: Standing) -> #(Governed, Policy) {
   let governed = case standing.own {
     None -> person_calls.ByLevel(standing.asks_critical)
     Some(own) ->
-      person_autonomy.resolve(within(own.limit), own.settings, own.mode)
-      |> person_calls.ByPerson(None)
+      person_calls.of_settings(
+        within(own.limit),
+        own.settings,
+        own.mode,
+        program: own.program,
+      )
   }
   let autonomy = autonomy.of_ceiling(within(standing.limit))
   #(governed, Policy(..policy, autonomy:))
-}
-
-fn of_a_person(governed: Governed) -> Bool {
-  case governed {
-    person_calls.ByPerson(..) -> True
-    person_calls.ByLevel(..) -> False
-  }
 }
 
 /// `scopes` is what the person of the example may use now.
@@ -190,8 +187,11 @@ fn present(
     Ok(_), _, True -> {
       let changes = call_review.browser_change(tool)
       // As `browser_tool.run`: only a person in a conversation of their own.
-      let there = context.browser != None && team == None
-      use <- bool.guard(!there || !of_a_person(governed), Ok(denied(NoTool)))
+      let there = case governed {
+        person_calls.ByPerson(..) -> context.browser != None && team == None
+        person_calls.ByLevel(..) | person_calls.ByProgram(..) -> False
+      }
+      use <- bool.guard(!there, Ok(denied(NoTool)))
       let waits =
         browser_approval.waits(policy.autonomy, governed, tool, ruled:)
       Ok(case waits, changes {
@@ -308,9 +308,9 @@ fn question(
     Some(_), _ -> ByRule
     None, True -> ByLevel
     None, False ->
-      case of_a_person(governed) {
-        True -> ByPerson
-        False -> ByTeam
+      case governed {
+        person_calls.ByLevel(..) -> ByTeam
+        person_calls.ByPerson(..) | person_calls.ByProgram(..) -> ByPerson
       }
   }
   let level = autonomy_api.level(Context(..context, autonomy: policy.autonomy))

@@ -1,15 +1,17 @@
 //// The commands that a turn runs outside the model, in its sandbox: the check
 //// of a goal after the model and the script of a trigger before it
 
-import agent_loop
+import agent_loop.{type PortError}
 import engine/checkpoint
 import engine/commands
-import engine/hub_client.{type Check, type Checked, type Turn}
+import engine/hub_client.{type Check, type Checked, type Send, type Turn, Call}
 import engine/launcher.{type Launcher}
 import engine/sandbox
 import gleam/bool
+import gleam/dynamic/decode
 import gleam/int
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/string
 
 /// The characters of the output of a command that the hub keeps.
@@ -48,16 +50,55 @@ pub fn run(
   }
 }
 
-/// Runs the check of the goal, if the turn has one.
+pub type CheckSandbox {
+  CheckSandbox(launcher: Launcher, door: commands.Commands, prefix: String)
+}
+
+/// Looks up a marked goal's block before deciding whether to run its command.
 pub fn check(
+  send: Send,
   turn: Turn,
-  launcher: Launcher,
-  door: commands.Commands,
-  prefix: String,
-) -> Option(Checked) {
-  use check <- option.then(turn.check)
-  keep(turn, launcher, door)
-  command(check, launcher, door, prefix)
+  sandbox: Option(CheckSandbox),
+  answer: String,
+) -> Result(Option(Checked), PortError) {
+  case turn.check {
+    None -> Ok(None)
+    Some(check) -> {
+      use blocked <- result.map(result_blocked(send, turn, check.precheck))
+      use <- bool.guard(blocked, None)
+      // On personal cards an older agent can report a block in its answer.
+      use <- bool.guard(
+        check.blocked_prefix
+          && string.starts_with(string.trim(answer), "Blocked:"),
+        None,
+      )
+      case sandbox {
+        None -> None
+        Some(CheckSandbox(launcher, door, prefix)) -> {
+          keep(turn, launcher, door)
+          command(check, launcher, door, prefix)
+        }
+      }
+    }
+  }
+}
+
+/// Ask once for marked checks, including after the model loses the tool.
+fn result_blocked(
+  send: Send,
+  turn: Turn,
+  precheck: Bool,
+) -> Result(Bool, PortError) {
+  use <- bool.guard(!precheck, Ok(False))
+  Call(
+    path: hub_client.path(turn, "pre-check"),
+    token: turn.token,
+    key: "pre-check",
+    body: "{}",
+    timeout_ms: hub_client.renew_period_ms(turn),
+  )
+  |> send
+  |> hub_client.decode_reply(decode.at(["blocked"], decode.bool))
 }
 
 /// Both commands may change files, also before any tool of the model has.

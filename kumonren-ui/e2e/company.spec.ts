@@ -1,10 +1,30 @@
-import type { Locator, Page } from '@playwright/test'
+import type { Locator, Page, PlaywrightWorkerArgs } from '@playwright/test'
 import { expect } from './fixtures'
 import { operator } from './companyStand'
 import { companyOptions, signInAs, test } from './companyFixtures'
 
 const signIn = 'Sign in with your company account'
 test.use(companyOptions)
+
+/** A new team with these people, made by the administrator. */
+async function teamOf(
+  playwright: PlaywrightWorkerArgs['playwright'],
+  baseURL: string | undefined,
+  team: string,
+  people: [id: string, role: 'member' | 'lead'][],
+) {
+  const administrator = await playwright.request.newContext({
+    baseURL,
+    ignoreHTTPSErrors: true,
+    extraHTTPHeaders: { authorization: `Bearer ${operator.token}` },
+  })
+  await expect(await administrator.post('/api/v1/teams', { data: { team } })).toBeOK()
+  for (const [id, role] of people) {
+    const path = `/api/v1/teams/${team}/members/${id}`
+    await expect(await administrator.put(path, { data: { role, seen: 0 } })).toBeOK()
+  }
+  await administrator.dispose()
+}
 
 async function begin(page: Page, path: string) {
   await page.goto(path)
@@ -129,20 +149,10 @@ test('memory: a member changes what they shared, a lead all of the team, an outs
   const leaId = await signInAs(lead, 'Lea')
   await signInAs(outsider, 'Otto')
 
-  const administrator = await playwright.request.newContext({
-    baseURL,
-    ignoreHTTPSErrors: true,
-    extraHTTPHeaders: { authorization: `Bearer ${operator.token}` },
-  })
-  await expect(await administrator.post('/api/v1/teams', { data: { team } })).toBeOK()
-  for (const [id, role] of [
+  await teamOf(playwright, baseURL, team, [
     [maxId, 'member'],
     [leaId, 'lead'],
-  ]) {
-    const path = `/api/v1/teams/${team}/members/${id}`
-    await expect(await administrator.put(path, { data: { role, seen: 0 } })).toBeOK()
-  }
-  await administrator.dispose()
+  ])
 
   const row = (person: Page, text: string) =>
     person.getByRole('list', { name: 'Records' }).getByRole('listitem').filter({ hasText: text })
@@ -196,4 +206,43 @@ test('memory: a member changes what they shared, a lead all of the team, an outs
 
   await lead.context().close()
   await outsider.context().close()
+})
+
+test('a member gives a card to a colleague from a phone, and the colleague starts it', async ({
+  page: member,
+  browser,
+  playwright,
+  baseURL,
+}) => {
+  test.slow()
+  const team = `colleague-${Date.now().toString(36)}`
+  const colleague = await (await browser.newContext()).newPage()
+  const maxId = await signInAs(member, 'Max')
+  const leaId = await signInAs(colleague, 'Lea')
+  await teamOf(playwright, baseURL, team, [
+    [maxId, 'member'],
+    [leaId, 'member'],
+  ])
+
+  await member.setViewportSize({ width: 360, height: 740 })
+  await member.goto(`/app/teams/${team}/board?view=table`)
+  await member.getByRole('textbox', { name: 'Title' }).fill('Call the printer')
+  await member.getByRole('radio', { name: 'A colleague' }).click()
+  await expect(member.getByRole('button', { name: 'Add task' })).toBeDisabled()
+  await member.getByRole('button', { name: 'A colleague' }).click()
+  await member.getByRole('option', { name: 'Lea', exact: true }).click()
+  expect(await member.evaluate(() => document.scrollingElement!.scrollWidth)).toBe(360)
+  await member.getByRole('button', { name: 'Add task' }).click()
+  await member.getByRole('link', { name: 'Call the printer' }).click()
+  await expect(member.getByText(/Assignee:/).getByText('Lea', { exact: true })).toBeVisible()
+  await expect(member.getByRole('main')).not.toContainText(leaId.slice(0, 8))
+  expect(await member.evaluate(() => document.scrollingElement!.scrollWidth)).toBe(360)
+
+  await colleague.goto(`/app/teams/${team}/board?view=table`)
+  await colleague.getByRole('link', { name: 'Call the printer' }).click()
+  await colleague.getByRole('button', { name: 'Start' }).click()
+  await expect(colleague.getByRole('textbox', { name: 'Result' })).toBeVisible()
+  await expect(colleague.getByRole('main')).toContainText('create by Max')
+  await expect(colleague.getByRole('main')).not.toContainText(maxId.slice(0, 8))
+  await colleague.close()
 })

@@ -6,11 +6,10 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
-import hub/answer
-import hub/answer_note
 import hub/card_model
 import hub/context.{type Context}
 import hub/team_board/card_actions
+import hub/team_board/declared
 import hub/team_board/part_run
 import hub/team_board/review_notice
 import hub/team_board/review_policy
@@ -278,21 +277,14 @@ pub fn follow(
   )
   case state {
     sessions.Done(stored, _) -> {
-      let presented = answer_note.present(stored)
-      let summary = answer.personal(presented) |> result.unwrap(presented)
-      case string.trim(summary) {
-        "Blocked:" <> reason ->
-          case string.trim(reason) {
-            "" ->
-              block(
-                board,
-                task,
-                "The agent needs input.",
-                Some(tasks.AgentNeedsInput),
-              )
-            reason -> block(board, task, string.slice(reason, 0, 4000), None)
+      use declared <- result.try(declared.block(board, run.task, run.turn_id))
+      case declared {
+        Some(reason) -> block(board, task, reason, None)
+        None ->
+          case declared.fallback(stored) {
+            Some(#(reason, notice)) -> block(board, task, reason, notice)
+            None -> finish(stored)
           }
-        _ -> finish(stored)
       }
     }
     // A new attempt starts from the beginning: it would run the completed tool
@@ -326,9 +318,31 @@ pub fn follow(
       }
     }
     sessions.Stopped ->
-      block(board, task, "The card run was stopped.", Some(tasks.RunStopped))
+      stop(board.store, shared.id(board), task.task_id, task.claim_no)
+      |> shared.refusable
+      |> result.replace(Nil)
     sessions.Running | sessions.Stopping | sessions.Waiting -> Ok(Nil)
   }
+}
+
+/// The card stays where its run was stopped until its owner starts it again.
+pub fn stop(
+  store: tasks.Store,
+  board: String,
+  task: String,
+  claim_no: Int,
+) -> Result(tasks.Outcome, tasks.Refusal) {
+  let note = "The card run was stopped."
+  let notice = Some(tasks.RunStopped)
+  tasks.block_noticed(
+    store,
+    board,
+    task,
+    claim_no,
+    tasks.NeedsInput,
+    note,
+    notice,
+  )
 }
 
 /// A crash can leave the card cancelled before the session received its stop.

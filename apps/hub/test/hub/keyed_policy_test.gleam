@@ -2,6 +2,7 @@ import audit
 import autonomy_store
 import exception
 import gleam/dict
+import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/json
 import gleam/list
@@ -51,6 +52,14 @@ fn granted(run: fn(Keyed) -> Nil) -> Nil {
 }
 
 fn ask(keyed: Keyed, level: autonomy.Autonomy, method: String) -> Int {
+  keyed_request(keyed, level, method).0
+}
+
+fn keyed_request(
+  keyed: Keyed,
+  level: autonomy.Autonomy,
+  method: String,
+) -> #(Int, String) {
   let hub = Context(..keyed.hub, autonomy: level)
   let id = fixture.admit(hub, keyed.name, keyed.turn, "command")
   use <- exception.defer(fn() {
@@ -73,7 +82,7 @@ fn ask(keyed: Keyed, level: autonomy.Autonomy, method: String) -> Int {
         #("path", json.string("/status")),
       ],
     ),
-  ).0
+  )
 }
 
 fn not_sent(keyed: Keyed, level: autonomy.Autonomy) -> Nil {
@@ -86,6 +95,32 @@ pub fn installation_ceiling_stops_every_granted_write_test() -> Nil {
   fixture.choose_mode(keyed.hub, keyed.turn, person_autonomy.Yolo)
   not_sent(keyed, autonomy.Reversible)
   not_sent(keyed, autonomy.Read)
+}
+
+pub fn critical_requires_approval_for_delete_even_in_yolo_test() -> Nil {
+  use keyed <- granted
+  fixture.choose_mode(keyed.hub, keyed.turn, person_autonomy.Yolo)
+
+  let assert #(403, body) = keyed_request(keyed, autonomy.Critical, "DELETE")
+  assert json.parse(body, decode.at(["error"], decode.string))
+    == Ok("sandbox_approval_required")
+  assert process.receive(keyed.sent, within: 0) == Error(Nil)
+
+  assert ask(keyed, autonomy.Full, "DELETE") == 200
+  assert process.receive(keyed.sent, within: 0) == Ok("DELETE")
+}
+
+pub fn critical_allows_other_granted_methods_in_yolo_test() -> Nil {
+  use keyed <- granted
+  fixture.choose_mode(keyed.hub, keyed.turn, person_autonomy.Yolo)
+
+  let methods = ["POST", "PUT", "PATCH", "GET", "HEAD"]
+  let observed =
+    list.map(methods, fn(method) {
+      let status = ask(keyed, autonomy.Critical, method)
+      #(status, process.receive(keyed.sent, within: 0))
+    })
+  assert observed == list.map(methods, fn(method) { #(200, Ok(method)) })
 }
 
 pub fn a_selected_limited_mode_stops_every_granted_write_test() -> Nil {
@@ -128,6 +163,8 @@ pub fn an_explicit_final_aspect_stops_every_granted_write_test() -> Nil {
   let assert Ok(Nil) =
     autonomy_store.choose_mode(db, "local", person_autonomy.Yolo)
   use <- exception.defer(fn() {
+    assert autonomy_store.reset_aspect(db, "local", person_autonomy.Final)
+      == Ok(Nil)
     assert autonomy_store.choose_mode(db, "local", person_autonomy.Full)
       == Ok(Nil)
   })
@@ -164,9 +201,16 @@ pub fn an_exact_bash_rule_can_override_final_but_not_the_ceiling_test() -> Nil {
       "bash",
       Some(person_autonomy.AgentDecides),
     )
+  // The mode of this conversation asks more than the rule of the person.
+  not_sent(keyed, autonomy.Full)
+  fixture.choose_mode(keyed.hub, keyed.turn, person_autonomy.Full)
   not_sent(keyed, autonomy.Reversible)
-  assert ask(keyed, autonomy.Full, "PUT") == 200
-  assert process.receive(keyed.sent, within: 0) == Ok("PUT")
+  list.each([autonomy.Full, autonomy.Critical], fn(level) {
+    assert ask(keyed, level, "PUT") == 200
+    assert process.receive(keyed.sent, within: 0) == Ok("PUT")
+  })
+  assert ask(keyed, autonomy.Critical, "DELETE") == 403
+  assert process.receive(keyed.sent, within: 0) == Error(Nil)
 }
 
 pub fn yolo_dispatches_granted_writes_without_a_prompt_and_keeps_the_audit_test() -> Nil {

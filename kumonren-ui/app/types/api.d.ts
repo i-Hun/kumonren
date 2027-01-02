@@ -46,6 +46,8 @@ export interface paths {
                                 turn_limit_micro: number;
                             };
                             key_set: boolean;
+                            /** @description KUMONREN_BUDGET_MICRO in the environment of the hub: the most that budget_micro may be. */
+                            budget_limit_micro: number | null;
                             /** @description The first of chats, for a client of the version with one chat; none without any. */
                             chat: {
                                 /** @enum {string} */
@@ -263,7 +265,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Check a model with one answer and store it. An omitted key stays only for an unchanged URL. */
+        /** Check a model with one answer and store it. An omitted key stays only for an unchanged URL. A new model needs input_price and output_price. */
         put: {
             parameters: {
                 query?: never;
@@ -3347,7 +3349,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         /** @enum {string|null} */
-                        autonomy?: "full" | "reversible" | "read" | null;
+                        autonomy?: "full" | "critical" | "reversible" | "read" | null;
                         rules?: {
                             /** @description server/tool, server/*, send or a tool of the browser. */
                             tool: string;
@@ -3386,9 +3388,9 @@ export interface paths {
                             revision: string;
                             autonomy: {
                                 /** @enum {string} */
-                                current: "full" | "reversible" | "read";
+                                current: "full" | "critical" | "reversible" | "read";
                                 /** @enum {string} */
-                                draft: "full" | "reversible" | "read";
+                                draft: "full" | "critical" | "reversible" | "read";
                             };
                             rows: {
                                 /** @description Null, with team and tool, for a server that the caller may not see. */
@@ -3505,16 +3507,16 @@ export interface paths {
                              * @description How much an agent does without asking: the setting of the installation.
                              * @enum {string}
                              */
-                            autonomy: "full" | "reversible" | "read";
+                            autonomy: "full" | "critical" | "reversible" | "read";
                             /** @description A Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp account can be linked. */
                             mattermost: boolean;
                             /** @description The names of the chats whose accounts can be linked, with a comma between them; absent without a chat bot. */
                             chat?: string;
                             /** @description People sign in with their company. */
                             company_sign_in: boolean;
-                            /** @description The primary model configured by the operator. It is not a default for a choice between models. */
+                            /** @description The primary model configured by the operator, or the setup placeholder connect-a-model. */
                             model: string;
-                            /** @description The names the operator allows for a new conversation. */
+                            /** @description Configured names in declaration order, then available web providers in addition order and their models in submitted order. */
                             models: string[];
                             /**
                              * @description The profile of model, not of the other names in models.
@@ -8034,10 +8036,76 @@ export interface paths {
                             history: {
                                 /** @description RFC 3339, UTC */
                                 at: string;
+                                /** @description The name of a person, empty for one who is gone, or installation, directory or emergency. */
                                 by: string;
+                                /** @description True when by is a person's name rather than a system code. */
+                                by_person: boolean;
+                                /** @description Empty for a person who is gone. */
                                 member: string;
                                 /** @enum {string|null} */
                                 role: "member" | "lead" | null;
+                            }[];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description unknown_team */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_team";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{team}/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who is and who was in a team, by name, for its members: whom a card can be given to and what to call those whom the board names. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
+                    team: components["parameters"]["Team"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The people. Programs and whoever is gone from the installation are left out. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            people: {
+                                id: string;
+                                /** @description Two people of one name also have the start of their id. */
+                                name: string;
+                                /** @description False for somebody who left the team: no card can be given to them. */
+                                current: boolean;
                             }[];
                         };
                     };
@@ -8742,6 +8810,8 @@ export interface paths {
                             mode: "limited" | "full" | "yolo";
                             /** @description How many aspects differ from the mode. */
                             changes: number;
+                            /** @description Whether a different mode would remove any saved aspect or tool overrides that let the agent decide, including overrides masked by company policy. */
+                            hasModeResetOverrides: boolean;
                             aspects: {
                                 /** @enum {string} */
                                 id: "stuck" | "ask" | "idea" | "plan" | "grow" | "model" | "drop" | "review" | "undo" | "final" | "send" | "machine" | "chat" | "message" | "sched" | "mem" | "skill";
@@ -8999,7 +9069,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Choose the mode. Another mode removes the changed aspects and the tool rules. */
+        /** Choose the mode. A different mode removes only aspect and tool overrides that let the agent decide; explicit requests to ask remain. */
         put: {
             parameters: {
                 query?: never;
@@ -10439,6 +10509,8 @@ export interface paths {
                             cost_micro: number;
                             /** @description Why the hub stopped a goal; starts with "goal:". */
                             stop_reason: string | null;
+                            /** @description RFC 3339, UTC. A limit on spending is reached, so the work or its check waits; the hub looks for money again at this time, or sooner when a limit changes. Omitted when nothing waits for money. */
+                            limit_looks_again_at?: string;
                             task: components["schemas"]["BoardTaskWithBody"];
                             attempts: components["schemas"]["Attempt"][];
                             run: {
@@ -12773,14 +12845,14 @@ export interface paths {
                             /** @description Whether the agent of the team asks before a critical action. */
                             asks_critical: boolean;
                             /** @enum {string} */
-                            installation: "full" | "reversible" | "read";
+                            installation: "full" | "critical" | "reversible" | "read";
                             /**
                              * @description Null for no limit of the team.
                              * @enum {string|null}
                              */
                             team: "reversible" | "read" | null;
                             /** @enum {string} */
-                            effective: "full" | "reversible" | "read";
+                            effective: "full" | "critical" | "reversible" | "read";
                             /** @description The caller leads the team. */
                             may_edit: boolean;
                         };
@@ -13111,6 +13183,8 @@ export interface paths {
                             cost_micro: number;
                             /** @description Why the hub stopped a goal; starts with "goal:". */
                             stop_reason: string | null;
+                            /** @description RFC 3339, UTC. A limit on spending is reached, so the work or its check waits; the hub looks for money again at this time, or sooner when a limit changes. Omitted when nothing waits for money. */
+                            limit_looks_again_at?: string;
                             task: components["schemas"]["BoardTaskWithBody"];
                             attempts: components["schemas"]["Attempt"][];
                             run: {
@@ -13534,7 +13608,7 @@ export interface paths {
                              * @description From which mark on a tool a person is asked (KUMONREN_AUTONOMY).
                              * @enum {string}
                              */
-                            autonomy: "full" | "reversible" | "read";
+                            autonomy: "full" | "critical" | "reversible" | "read";
                             /** @description Every team of the company. */
                             teams: string[];
                             servers: {
@@ -14120,7 +14194,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description The providers, by name. */
+                /** @description The providers in the order they were added, with models in the order last submitted. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -19405,6 +19479,11 @@ export interface paths {
                     content: {
                         "application/json": {
                             proposals: components["schemas"]["SkillProposal"][];
+                            /** @description The names of those who proposed and decided. */
+                            people: {
+                                id: string;
+                                name: string;
+                            }[];
                         };
                     };
                 };
@@ -19448,6 +19527,11 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            /** @description The names of those who proposed and decided. */
+                            people: {
+                                id: string;
+                                name: string;
+                            }[];
                             id: string;
                             scope: string;
                             name: string;
@@ -20427,7 +20511,7 @@ export interface components {
         /** @description The limits that meet in a card. The strictest holds. */
         CardLimits: {
             /** @enum {string} */
-            installation: "full" | "reversible" | "read";
+            installation: "full" | "critical" | "reversible" | "read";
             /**
              * @description Null for no limit, and on a personal board.
              * @enum {string|null}
@@ -20442,7 +20526,7 @@ export interface components {
              * @description Also under the limit of a card whose run made this one.
              * @enum {string}
              */
-            effective: "full" | "reversible" | "read";
+            effective: "full" | "critical" | "reversible" | "read";
             /** @description The aspects of autonomy that a run of the card asks about, with the settings of the person on a personal board. */
             asks: ("stuck" | "ask" | "idea" | "plan" | "grow" | "model" | "drop" | "review" | "undo" | "final" | "send" | "machine" | "chat" | "message" | "sched" | "mem" | "skill")[];
         };
@@ -20454,7 +20538,9 @@ export interface components {
             evidence: boolean;
             /** @description The body without a marker. */
             criteria: string;
-            /** @description The settings of the agents that check. */
+            /** @description Why the agent review stopped and a person took over. Omitted when there was no handoff. */
+            handoff?: components["schemas"]["ReviewStop"];
+            /** @description The agent review settings, retained even after a handoff. */
             policy: {
                 verifier: string | null;
                 reviewer: string | null;
@@ -20830,6 +20916,8 @@ export interface components {
             looks_again_at?: string;
             /** @description RFC 3339, UTC. Every model of the turn is out of quota or unavailable; the hub goes on by itself after this time. */
             models_resume_at?: string;
+            /** @description RFC 3339, UTC. A limit on spending is reached; the turn of a card looks for money again at this time, or sooner when a limit changes. */
+            limit_looks_again_at?: string;
         } | {
             turn_id: string;
             cost: components["schemas"]["Cost"];
@@ -20853,7 +20941,7 @@ export interface components {
             state: "failed";
             code: string;
         } | null;
-        /** @description A name listed in models by GET /api/v1/agents. On the first message an explicit choice wins. Otherwise the chat setting for this scope applies, even if it is no longer available (409 model_unavailable). With no setting, the only offered model is used automatically; when several are offered, choose one (409 model_not_selected). Later messages may omit the model or repeat the same name. A different name is refused (412 other_model). If the current model is unknown or no longer available (409 model_unavailable), choose an offered model in settings. */
+        /** @description A name listed in models by GET /api/v1/agents. On the first message an explicit choice wins, then the chat setting for this scope. An unavailable choice returns 409 model_unavailable without substitution. With neither choice, the hub takes the first real model: configured models in declaration order, then web providers in addition order and their models in submitted array order. The setup placeholder connect-a-model is skipped. If no real model is available, the hub returns 409 model_not_selected. Later messages may omit the model or repeat the same name. A different name is refused (412 other_model). If the current model is unknown or no longer available (409 model_unavailable), choose an offered model in settings. */
         ModelChoice: string;
         /** @description The models that answered in the turn, each once. */
         Models: string[];
@@ -21118,6 +21206,11 @@ export interface components {
             output: string | null;
             cost_micro: number;
         };
+        ReviewStop: {
+            note: string;
+            /** @enum {string|null} */
+            code: "review_deadline" | "review_budget" | "review_unauthorized" | "review_attempt_limit" | "review_repeated_failure" | "review_missing_agent_submission" | "review_missing_submission" | "review_agent_quarantined" | "review_conversation_owned" | "review_missing_reviewer" | "review_invalid_evidence" | "review_missing_answer" | "review_missing_reviewer_turn" | "review_missing_verification" | "review_missing_evidence" | "review_missing_worker_turn" | "review_conversation_used" | "review_model_unavailable" | "review_stopped" | "review_reviewer_failed" | "review_reviewer_unavailable" | "review_stale_pin" | "review_stale_revision" | "review_too_long" | "review_self" | "review_model_not_selected" | null;
+        };
         Attempt: {
             revision: number;
             who: string;
@@ -21133,11 +21226,7 @@ export interface components {
             /** @description The model fixed at the start of this attempt, if recorded. */
             model: string | null;
             /** @description The review stop that the hub appended to the end of the note of the current attempt. */
-            review_stop?: {
-                note: string;
-                /** @enum {string|null} */
-                code: "review_deadline" | "review_budget" | "review_unauthorized" | "review_attempt_limit" | "review_repeated_failure" | "review_missing_agent_submission" | "review_missing_submission" | "review_agent_quarantined" | "review_conversation_owned" | "review_missing_reviewer" | "review_invalid_evidence" | "review_missing_answer" | "review_missing_reviewer_turn" | "review_missing_verification" | "review_missing_evidence" | "review_missing_worker_turn" | "review_conversation_used" | "review_model_unavailable" | "review_stopped" | "review_reviewer_failed" | "review_reviewer_unavailable" | "review_stale_pin" | "review_stale_revision" | "review_too_long" | "review_self" | "review_model_not_selected" | null;
-            };
+            review_stop?: components["schemas"]["ReviewStop"];
             /** @description Estimated cost of this attempt in microdollars, or null when unavailable, including charges shared by a split lead and its executors. */
             cost_micro: number | null;
             files?: {
@@ -21516,7 +21605,7 @@ export interface components {
                          * @description Null when it can be chosen.
                          * @enum {string|null}
                          */
-                        reason: "acceptance_required" | "team_boards_only" | "full_autonomy_required" | "no_agents" | null;
+                        reason: "acceptance_required" | "full_autonomy_required" | "no_agents" | null;
                     }[];
                     agents: string[];
                     /** @description The installation has a person accept every result, also one that passed an automatic check. */

@@ -14,6 +14,7 @@ import hub/approval_target as target
 import hub/ask_agent
 import hub/autonomy
 import hub/browser_tool
+import hub/card_blocked
 import hub/ceiling
 import hub/chat_message_tool
 import hub/context.{type Context}
@@ -134,6 +135,10 @@ pub fn handle(request: Request, context: Context, turn_id: String) -> Response {
         _, _, _ if granted && name == task_reply.tool -> {
           use person <- held_call.may_work(context, grant)
           task_reply.run(context, call, person)
+        }
+        _, _, _ if granted && name == card_blocked.tool -> {
+          use person <- held_call.may_work(context, grant)
+          card_blocked.run(context, call, person)
         }
         _, _, _ if granted && name == prerequisite_read.tool -> {
           use person <- held_call.may_work(context, grant)

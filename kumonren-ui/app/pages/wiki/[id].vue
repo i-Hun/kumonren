@@ -105,7 +105,9 @@ useWhenSignedIn(load)
       <p class="text-sm text-muted">
         {{ page.kind === 'person' ? t('library.person') : t('library.project') }} ·
         {{ page.team ? t('library.teamByName', { name: page.team }) : t('library.private') }}
-        <template v-if="page.agent">· {{ t('library.forAgent', { agent: page.agent }) }}</template>
+        <template v-if="page.agent"
+          >· {{ t('library.forAgent', { agent: agentWords(page.agent) }) }}</template
+        >
         ·
         {{
           t('library.versionConfirmed', {

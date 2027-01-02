@@ -9,6 +9,8 @@ import gleam/result
 import gleam/uri
 import hub/company.{type Problem, Invalid, Missing}
 import hub/gateway
+import hub/local_address
+import mcp_calls
 import mcp_hub
 import mcp_vault
 import secret_store
@@ -29,16 +31,19 @@ pub type Settings {
     host: String,
     /// Where the hub reaches the gateway, without a path.
     gateway_url: String,
-    /// Where the provider of a server sends the browser of a person back, before the
-    /// name of the server. Without `KUMONREN_PUBLIC_URL` nobody can connect an account.
+    /// Where the provider sends the browser back, before the server name.
+    /// Uses `KUMONREN_PUBLIC_URL` first, or `KUMONREN_LOCAL_URL` on a single
+    /// machine. Without either URL there is no callback.
     callback: Option(String),
     /// Who may sign the certificate of a server or of its provider, beside the
     /// authorities of the system.
     authorities: ffi.Authorities,
+    /// Whether a tool that opens addresses refuses one that nobody has shown.
+    refuse_new_addresses: Bool,
   )
 }
 
-/// After `KUMONREN_PUBLIC_URL`, before the name of a server.
+/// After the selected public or local URL, before the server name.
 pub const callback_path = "/connections/callback/"
 
 type Get =
@@ -58,6 +63,21 @@ pub const decision_port = 4443
 
 /// Where the gateway takes calls.
 pub const gateway_port = 3000
+
+const refuse_name = "KUMONREN_REFUSE_NEW_ADDRESSES"
+
+/// Not set means off. Another word is an error, never off.
+pub fn refuses_new_addresses(get: Get) -> Result(Bool, Problem) {
+  case get(refuse_name) {
+    None | Some("") | Some("false") -> Ok(False)
+    Some("true") -> Ok(True)
+    Some(_) -> Error(Invalid(refuse_name))
+  }
+}
+
+pub fn gateway(settings: Settings, timeout_ms: Int) -> mcp_calls.Gateway {
+  mcp_calls.gateway(url: settings.gateway_url <> "/mcp", timeout_ms:)
+}
 
 pub const secret_name = "KUMONREN_MCP_SECRET"
 
@@ -101,6 +121,7 @@ pub fn read(
   let off =
     list.zip(names, values)
     |> list.all(fn(setting) { setting.0 == secret_name || setting.1 == "" })
+  use refuse_new_addresses <- result.try(refuses_new_addresses(get))
   use <- bool.lazy_guard(off, fn() { alone(get, others) })
   use _ <- result.try(
     list.zip(names, values)
@@ -112,8 +133,15 @@ pub fn read(
     }),
   )
   use public_url <- result.try(company.public_url(get))
+  use local_url <- result.try(
+    local_address.read(get)
+    |> result.replace_error(Invalid(local_address.name)),
+  )
   use authorities <- result.try(authorities(get))
-  let callback = option.map(public_url, fn(url) { url <> callback_path })
+  let callback =
+    option.map(option.or(public_url, local_url), fn(url) {
+      url <> callback_path
+    })
   case values {
     [certificates, secret, gateway_config, host, gateway_url] ->
       case
@@ -132,6 +160,7 @@ pub fn read(
               gateway_url:,
               callback:,
               authorities:,
+              refuse_new_addresses:,
             )),
           )
         Ok(_), _, _ -> Error(Invalid(url_name))

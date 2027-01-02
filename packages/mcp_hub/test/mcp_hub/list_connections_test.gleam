@@ -76,6 +76,7 @@ pub fn a_store_that_does_not_answer_is_not_an_open_connection_test() -> Nil {
   let away =
     ports.Keys(
       ..catalog_support.keys("https://crm.example/mcp"),
+      headers: fn(_) { Ok([]) },
       connected: fn(_) { Error(ports.StoreUnavailable) },
     )
   assert seen_by("ada", catalog_support.everything, away)

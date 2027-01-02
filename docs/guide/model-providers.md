@@ -1,6 +1,17 @@
 # Model providers in the web
 
-An administrator opens **Model providers**, adds the provider, names its models with their prices, presses **Test** and saves. People can choose the model at once, as `<provider>/<model>`. The models of the [configuration](operator.md) stay as they are. With more than one model, a new conversation or a direct message to a bot must name one, unless an administrator sets the "chat" purpose.
+An administrator opens **Model providers**, adds the provider, names its models with their prices, presses **Test** and saves. A model may cost 0 only at a private address, such as your own computer; spending limits then count nothing for it. People can choose the model at once, as `<provider>/<model>`. The models of the [configuration](operator.md) stay as they are.
+
+## Which model starts a chat?
+
+For a new conversation or bot direct message, an explicit choice wins. Otherwise the hub uses the person’s or team’s **Chat** setting. If either choice is unavailable, the hub refuses the message rather than switching models.
+
+With neither choice, the hub takes the first model in this order:
+
+1. `KUMONREN_MODEL`, then additional models in the order listed in `KUMONREN_ADDITIONAL_MODELS`. The setup placeholder `connect-a-model` does not count.
+2. Available web providers in the order they were added, with each provider’s models in the order last saved. Editing a provider or rotating its key keeps its place. Removing and adding it again puts it last.
+
+If there is no real model, connect one first. Existing conversations keep their model.
 
 ## What the installation needs
 

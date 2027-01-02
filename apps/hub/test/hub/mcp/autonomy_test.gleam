@@ -8,7 +8,7 @@ import gleam/list
 import gleam/option
 import gleam/string
 import hub/action_log_support
-import hub/autonomy.{type Autonomy, Full, Read, Reversible}
+import hub/autonomy.{type Autonomy, Critical, Full, Read, Reversible}
 import hub/context.{Context, McpTools}
 import hub/gateway
 import hub/mcp/tools_support.{type Hub, Breaks, Hub, Works}
@@ -30,6 +30,8 @@ pub fn each_level_asks_about_its_calls_alone_test() -> Nil {
   use #(level, mark, waits) <- list.each([
     #(Full, "ask", False),
     #(Full, "ask_alone", True),
+    #(Critical, "ask", False),
+    #(Critical, "ask_alone", True),
     #(Reversible, "ask", False),
     #(Reversible, "ask_alone", True),
     #(Read, "ask", True),

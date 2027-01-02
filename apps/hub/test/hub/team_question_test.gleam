@@ -162,6 +162,10 @@ pub fn owner_scoped_team_previews_match_the_recorded_answerer_test() -> Nil {
   assert approval_rules.asked_of(hub.database, id) == Ok([person])
   set_asks(hub, team, False)
   assert verdict([]).before == Decision(Allow, ByLevel, [], [])
+  let critical = Draft(Some(autonomy.Critical), [], [], [example])
+  let assert Ok(found) = policy_preview.run(hub.context, critical, "local")
+  let assert [row] = found.rows
+  assert row.after == Decision(Ask, ByLevel, [person], [])
   set_asks(hub, team, True)
 
   let assert Ok(Nil) =

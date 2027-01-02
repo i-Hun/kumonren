@@ -8,13 +8,21 @@ import gleam/result
 import gleam/string
 import history
 import hub/task_evidence as evidence
+import hub/team_board/attempt_end
+import hub/team_board/card_limit
 import hub/team_board/cycles
+import hub/team_board/declared
 import hub/team_board/judge
 import hub/team_board/judge_actions
+import hub/team_board/review_notice
+import hub/team_board/review_policy
 import hub/team_board/settle
 import hub/team_board/shared.{type Board, type Problem}
+import storage
+import task_acceptance
 import task_assignments
 import task_goals.{type Cycle, type Goal, type Judged}
+import task_threads
 import tasks
 import wisp
 
@@ -32,6 +40,27 @@ pub type Run {
     /// Of this attempt, oldest first.
     cycles: List(Cycle),
   )
+}
+
+/// Don't judge or retry a declared block, or a personal card's legacy block answer.
+pub fn unless_blocked(
+  run: Run,
+  turn_id: String,
+  answer: String,
+  otherwise: fn() -> Result(Nil, Problem),
+) -> Result(Nil, Problem) {
+  use reported <- result.try(declared.block(
+    run.board,
+    run.task.task_id,
+    turn_id,
+  ))
+  // The declared reason takes precedence. `settle` closes that attempt.
+  use <- bool.guard(reported != None, Ok(Nil))
+  use <- bool.lazy_guard(run.board.owner == None, otherwise)
+  case declared.fallback(answer) {
+    None -> otherwise()
+    Some(#(note, notice)) -> end_blocked(run, tasks.NeedsInput, note, notice)
+  }
 }
 
 /// Only a reported zero exit code passes.
@@ -83,6 +112,9 @@ pub fn by_result(
   before: List(Cycle),
 ) -> Result(Option(Judged), Problem) {
   let database = run.board.context.database
+  // Before the actions are read: this is asked at every pass.
+  use sleeps <- result.try(judge.sleeps(run.board.context, turn_id))
+  use <- bool.guard(sleeps, Ok(None))
   let previous =
     list.first(before)
     |> option.from_result
@@ -152,6 +184,12 @@ fn by_judge(
       task_goals.Unreadable,
       "the answer of the judge is not a verdict",
     )
+    // A turn that has no room for its judge never has any.
+    judge.Refused("turn_limit_reached")
+    | judge.Refused("turn_request_limit_reached") -> #(
+      task_goals.JudgeFailed,
+      out_of_money,
+    )
     judge.Refused(reason) -> #(task_goals.JudgeFailed, reason)
   }
   task_goals.Judged(
@@ -162,6 +200,96 @@ fn by_judge(
     command: None,
     judge_cost_micro: judgement.cost_micro,
   )
+}
+
+const out_of_money = "review: budget exhausted"
+
+/// The verdict on a finished result that a limit of the card left without a
+/// check, in the words of a review that ends so. None when the limit is another
+/// reason to stop.
+pub fn unchecked(turn_id: String, limit: String) -> Option(Judged) {
+  let gaps = case limit {
+    "goal: the deadline has passed" -> "review: deadline reached"
+    "goal: the budget of the card is used up" -> out_of_money
+    _ -> limit
+  }
+  use <- bool.guard(!review_notice.unjudged(gaps), None)
+  Some(task_goals.Judged(
+    turn_id:,
+    verdict: task_goals.JudgeFailed,
+    gaps:,
+    evidence_digest: "",
+    command: None,
+    judge_cost_micro: 0,
+  ))
+}
+
+/// Ends the attempt with this result.
+pub fn submit(
+  run: Run,
+  task: tasks.Task,
+  judged: Judged,
+  answer: String,
+) -> Result(Nil, Problem) {
+  let thread =
+    task_threads.Run(
+      shared.id(run.board),
+      run.task.task_id,
+      run.origin,
+      run.session_id,
+      judged.turn_id,
+      run.person,
+    )
+  settle.finish(run.board, task, run.attempt, thread, answer)
+}
+
+/// A reviewer cannot stand in for the missing goal judge.
+pub fn hand_over(
+  run: Run,
+  judged: Judged,
+  answer: String,
+) -> Result(Nil, Problem) {
+  let task_id = run.task.task_id
+  use <- bool.lazy_guard(run.task.agent_review, fn() {
+    // Publish the result and stop the review together, before any reviewer
+    // can claim it. Submission still checks the worker's evidence.
+    use tx <- storage.transaction(run.board.context.database, fn(error) {
+      shared.Refused(tasks.failure(error))
+    })
+    let board = card_limit.within(run.board, tx)
+    use _ <- result.try(submit(Run(..run, board:), run.task, judged, answer))
+    use task <- result.try(shared.get(board, task_id))
+    use <- bool.guard(
+      task.status != tasks.Review || !task.agent_review,
+      Ok(Nil),
+    )
+    // A recovered lease keeps the origin. A replay must not stop a later run.
+    use attempts <- result.try(shared.attempts(board, task_id))
+    use <- bool.guard(
+      shared.latest_run(attempts) != Some(#(run.person, run.origin)),
+      Ok(Nil),
+    )
+    use review <- result.try(review_policy.state(board, task))
+    task_assignments.stop_review(
+      tx,
+      shared.id(board),
+      task,
+      review,
+      judged.gaps,
+      to_person: True,
+    )
+    |> shared.refusable
+  })
+  use _ <- result.try(
+    task_acceptance.require_person(
+      run.board.context.database,
+      shared.id(run.board),
+      task_id,
+    )
+    |> shared.refusable,
+  )
+  use task <- result.try(shared.get(run.board, task_id))
+  submit(run, task, judged, answer)
 }
 
 /// What the next cycle needs to correct.
@@ -201,4 +329,46 @@ pub fn message(run: Run, number: Int, judged: Judged) -> String {
       <> evidence,
     32_000,
   )
+}
+
+/// Ends the attempt of the goal and blocks its card.
+pub fn block(
+  run: Run,
+  reason: tasks.BlockReason,
+  note: String,
+) -> Result(Nil, Problem) {
+  block_noticed(run, reason, note, None)
+}
+
+pub fn block_noticed(
+  run: Run,
+  reason: tasks.BlockReason,
+  note: String,
+  notice: Option(tasks.SystemNotice),
+) -> Result(Nil, Problem) {
+  end_blocked(run, reason, settle.clip(note, 2000), notice)
+}
+
+fn end_blocked(
+  run: Run,
+  reason: tasks.BlockReason,
+  note: String,
+  notice: Option(tasks.SystemNotice),
+) -> Result(Nil, Problem) {
+  attempt_end.end_attempt(run.board, run.task, run.attempt, fn(claim_no) {
+    tasks.block_noticed(
+      run.board.store,
+      shared.id(run.board),
+      run.task.task_id,
+      claim_no,
+      reason,
+      note,
+      notice,
+    )
+  })
+  |> result.replace(Nil)
+}
+
+pub fn quarantined(run: Run) -> Result(Nil, Problem) {
+  block(run, tasks.NoAccess, "goal: the agent is quarantined")
 }

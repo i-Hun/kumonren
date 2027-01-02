@@ -59,6 +59,23 @@ pub fn settings(
   list.fold(rows, default_settings(), setting)
 }
 
+pub type SettingsSnapshot {
+  SettingsSnapshot(settings: Settings, has_mode_reset_overrides: Bool)
+}
+
+/// The settings and whether a different mode would remove a saved override.
+pub fn settings_snapshot(
+  database: pog.Connection,
+  person person: String,
+) -> Result(SettingsSnapshot, storage.Failure) {
+  use rows <- result.map(read.settings(database, person))
+  let resets =
+    list.any(rows, fn(row) {
+      row.2 == "agent" && { row.0 == "aspect" || row.0 == "tool" }
+    })
+  SettingsSnapshot(list.fold(rows, default_settings(), setting), resets)
+}
+
 /// Of a person who has not set anything.
 pub fn default_settings() -> Settings {
   Settings(
@@ -119,7 +136,8 @@ fn value_of(word: String) -> Result(Value, UnknownWord) {
   }
 }
 
-/// Another mode takes the differences and the tool rules away.
+/// A different mode removes overrides that let the agent decide and keeps
+/// explicit requests to ask.
 pub fn choose_mode(
   transaction: pog.Connection,
   person person: String,

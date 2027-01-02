@@ -14,6 +14,7 @@ import hub/card_files
 import hub/context.{type Context, type Mattermost}
 import hub/file_api
 import hub/mattermost/log
+import hub/mattermost/outbox
 import hub/mattermost/recipient
 import hub/record
 import hub/reply
@@ -34,7 +35,12 @@ type Stopped {
 
 /// What a post is made of.
 type Post {
-  Post(bot: Mattermost, address: String, text: String, files: List(files.Whole))
+  Post(
+    bot: Mattermost,
+    address: String,
+    parts: List(String),
+    files: List(files.Whole),
+  )
 }
 
 pub fn post(
@@ -113,15 +119,19 @@ fn prepare(
     list.try_map(list.unique(chosen), read(context, task_id, _)),
   )
   let surface = bot.api.surface
-  let text =
-    mattermost.code_block(surface, task.title)
-    <> "\n"
-    <> mattermost.code_block(surface, said)
   let language = recipient.of(context.database, person.id).language
+  let parts =
+    outbox.answer_parts(
+      surface,
+      language,
+      prefix: mattermost.code_block(surface, task.title) <> "\n",
+      answer: said,
+      suffix: "",
+    )
   Post(
     bot:,
     address: rooms.address(destination.room, destination.root),
-    text: recipient.limit(language, text),
+    parts:,
     files: found,
   )
 }
@@ -200,7 +210,7 @@ fn send(
     |> result.replace_error(ChatFailed)
   }
   use Nil <- result.try(
-    list.try_each(mattermost.messages(api.surface, post.text), fn(part) {
+    list.try_each(post.parts, fn(part) {
       call(fn() { api.send(post.address, part, []) })
     }),
   )

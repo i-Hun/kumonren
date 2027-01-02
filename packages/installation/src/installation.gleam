@@ -9,6 +9,7 @@ import installation/load/postgres as load_postgres
 import installation/ports
 import installation/reseal/postgres as reseal_postgres
 import installation/save/handler as save_handler
+import installation/schema/postgres as schema
 import pog
 
 /// The vault of the caller.
@@ -106,3 +107,6 @@ fn store_failure(error: ports.StoreError) -> Failure {
     ports.Broken(detail) -> Broken(detail)
   }
 }
+
+/// Which hubs may work on this schema.
+pub const oldest_hub = schema.oldest_hub

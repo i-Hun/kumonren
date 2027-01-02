@@ -7,6 +7,7 @@ import audit
 import autonomy_store
 import envoy
 import exception
+import gleam/dict
 import gleam/erlang/process
 import gleam/http.{Post}
 import gleam/json
@@ -41,7 +42,11 @@ import wisp/simulate
 
 /// A hub at full autonomy with one server: `find` is marked `allow`, `drop` `ask`.
 fn full(run: fn(Hub) -> Nil) -> Nil {
-  tools_support.hub_at(autonomy.Full, tools_support.Works, fn(_) { Nil }, run)
+  use hub <- tools_support.hub_at(autonomy.Full, tools_support.Works, fn(_) {
+    Nil
+  })
+  support.empty_queue(hub.database)
+  run(hub)
 }
 
 fn examples(hub: Hub) -> List(policy_decision.Example) {
@@ -105,8 +110,11 @@ fn in_mode(hub: Hub, mode: Mode, run: fn() -> Nil) -> Nil {
 pub fn a_call_meets_what_the_preview_said_test() -> Nil {
   use hub <- full
   use <- in_mode(hub, Full)
-  let ann = company_people.someone(hub.database, "Ann").id
+  let name = support.fresh("Ann")
+  let ann = company_people.someone(hub.database, name).id
   let found = preview(hub, stricter(hub, ann))
+  assert dict.get(found.names, ann)
+    == Ok(name <> " (" <> string.slice(ann, 0, 8) <> ")")
   assert list.map(found.rows, fn(row) { row.before })
     == [
       Decision(Allow, ByMark, [], []),
@@ -138,9 +146,6 @@ pub fn a_call_meets_what_the_preview_said_test() -> Nil {
   assert now.revision != found.revision
 }
 
-/// Every mode that a person can choose.
-const modes = [Limited, Full, Yolo]
-
 /// What real calls of the local user meet, each in a new conversation.
 fn met(hub: Hub) -> List(policy_decision.Verdict) {
   let verdict = fn(reply) {
@@ -158,7 +163,21 @@ fn met(hub: Hub) -> List(policy_decision.Verdict) {
   [tool("find"), tool("drop"), verdict(sent)]
 }
 
-pub fn a_preview_counts_the_settings_of_the_person_test() -> Nil {
+// One test for each mode: every scenario runs real calls, and all of them
+// together do not fit into the time of one test on a busy machine.
+pub fn a_preview_counts_the_settings_in_limited_mode_test() -> Nil {
+  counts_the_settings(Limited)
+}
+
+pub fn a_preview_counts_the_settings_in_full_mode_test() -> Nil {
+  counts_the_settings(Full)
+}
+
+pub fn a_preview_counts_the_settings_in_yolo_mode_test() -> Nil {
+  counts_the_settings(Yolo)
+}
+
+fn counts_the_settings(mode: Mode) -> Nil {
   use hub <- full
   let agrees = fn() {
     let found = preview(hub, Draft(None, [], [], examples(hub)))
@@ -168,7 +187,6 @@ pub fn a_preview_counts_the_settings_of_the_person_test() -> Nil {
   }
   use mark <- list.each(["ask", "ask_alone"])
   tools_support.publish(hub, tools_support.text(mark))
-  use mode <- list.each(modes)
   use <- in_mode(hub, mode)
   let _ = agrees()
   // A rule of the person for one tool wins over the mode, both ways.

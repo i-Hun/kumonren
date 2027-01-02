@@ -3,9 +3,15 @@
 set -eu
 cd "$(dirname "$0")"
 . ./secrets.sh
-# Only a new .env gets the open hosts: an update opens nothing.
+# Held while .env is read and written: web.sh must not change it in between.
+lock_web_search || exit 1
+# Only a new installation gets the open hosts: an update opens nothing.
 new=
-[ -s .env ] || new=1
+if env_needs_install_defaults; then new=1; fi
+prepare_web_search || {
+  echo "Web search setup: could not record the installer choice in .env." >&2
+  exit 1
+}
 add_secrets
 # Opens the keys of MCP servers in the database, so it is as old as they are. A
 # restore makes no new one: keep it yourself.
@@ -16,7 +22,8 @@ add KUMONREN_MCP_SECRET "$(secret)"
 # or several keys, see models.yaml.
 add KUMONREN_MODEL_URL http://provider:8080/v1
 add KUMONREN_MODEL_KEY "$(secret)"
-add KUMONREN_MODEL_TIMEOUT_SECONDS 20
+# For one whole answer: a long one of a real model takes minutes.
+add KUMONREN_MODEL_TIMEOUT_SECONDS 180
 add KUMONREN_MODEL synthetic-model
 # `free` for a strong model, `guided` for a weaker or local one.
 add KUMONREN_MODEL_PROFILE guided
@@ -59,7 +66,11 @@ elif grep -q '^KUMONREN_REPORT_[AB]=$' .env; then
   (umask 077 && grep -v '^KUMONREN_REPORT_[AB]=$' .env >.env.tmp)
   mv .env.tmp .env
 fi
+# Free while images build. The setup of web search takes it again and reads anew.
+exec 8<&-
 docker build -f ../sandbox.Dockerfile -t kumonren-sandbox ../..
 docker compose up --build --detach --wait hub engine provider launcher mcp-gateway
-echo "Kumonren hub: http://127.0.0.1:4000 (token: KUMONREN_TOKEN in $(pwd)/.env)"
-echo "Web search for agents: ./deploy/compose/web.sh on"
+published=$(docker compose port hub 4000)
+echo "Kumonren hub: http://localhost:${published##*:} (token: KUMONREN_TOKEN in $(pwd)/.env)"
+configure_web_search web/server.json docker compose || :
+echo "Web search for agents: ./deploy/compose/web.sh on|off"

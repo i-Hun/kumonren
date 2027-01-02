@@ -245,10 +245,16 @@ pub fn slack_shared_thread_checks_each_sender_and_survives_repeated_delivery_tes
   let assert [_, _] = chat.entries(shared, first, root)
   let #(following, _) = chat.claim(shared, followup)
   assert following.id != turn.id
-  pushed.finish(context, following, "Second answer in Slack")
+  pushed.finish(
+    context,
+    following,
+    "Second answer in Slack\nSee https://example.test/ and <!here>.",
+  )
   poller.pass(context)
   let assert [reply] = posts(seen(stand))
-  assert string.contains(reply, "Second answer in Slack")
+  assert support.text_of(reply, "thread_ts") == root
+  assert support.text_of(reply, "text")
+    == "Second answer in Slack\nSee https://example.test/ and &lt;!here&gt;."
 
   deliver(
     shared,
