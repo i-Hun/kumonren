@@ -22,7 +22,7 @@ packages/agent_loop/ model requests, base tools, calls and answer checks
 packages/identity/   short-lived token of a turn
 packages/people/     people, company sign-in, browser sessions
 packages/directory/  company directory, SCIM
-packages/sandbox/    sandboxes: OpenShell, Kubernetes, SSH
+packages/sandbox/    sandboxes: Docker, Kubernetes, SSH
 packages/egress/     hosts per team
 packages/offers/     images, sizes
 packages/ffi/        bridges to untyped packages

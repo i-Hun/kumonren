@@ -10,7 +10,7 @@ A first install answers from a stand-in model. To use a real one, see [Models](o
 
 ## On one computer
 
-You need Docker 28 with Compose, on Linux 6.2 or newer.
+You need Docker 28 with Compose, on Linux.
 
 ```sh run=compose
 ./deploy/compose/up.sh      # builds and starts everything, writes secrets to deploy/compose/.env

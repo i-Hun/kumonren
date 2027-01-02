@@ -20,7 +20,7 @@
 - the `ca.pem` of a team;
 - in Compose, any grant files in `KUMONREN_SANDBOX_GRANTS_DIR`;
 - in Kubernetes, the values file, Secrets and ConfigMaps;
-- one-time team sandboxes and OpenShell or Kubernetes sandbox state, which the launcher remakes;
+- one-time team sandboxes, and containers or pods, which the launcher remakes;
 - files their owner may not read, which the backup names.
 
 ## Make one
@@ -47,7 +47,7 @@ Targets: lose under 15 minutes, recover within 4 hours; full backups take under 
 
 `restore.sh` also needs Python 3. Restore into a clean installation of the backup's code or newer: an empty database, no sandboxes and an [empty S3 destination](guide/object-storage.md#backup-and-restore-scope).
 
-**Compose.** Move `deploy/compose/.env` away, run `docker compose --profile web down --volumes`, and as root remove the containers of sandboxes and `/var/lib/kumonren-openshell`. Write the uncopied secrets into a new `.env`; restore names missing ones and makes others. A team has [its own commands](guide/team-upgrade.md#return-to-the-old-version).
+**Compose.** Move `deploy/compose/.env` away, run `docker compose --profile web down --volumes`, and [remove the sandboxes](guide/team-upgrade.md#return-to-the-old-version). Write the uncopied secrets into a new `.env`; restore names missing ones and makes others. A team has [its own commands](guide/team-upgrade.md#return-to-the-old-version).
 
 **Kubernetes.** Prepare the namespace, database, storage, admission policy, ConfigMaps, [store accounts](guide/secrets.md#restore) and a Secret with **new** random values. Keep `KUMONREN_MCP_SECRET` if set, but no old tokens. Set `KUMONREN_VALUES` to your values file.
 
