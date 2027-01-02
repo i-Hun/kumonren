@@ -138,7 +138,7 @@ pub fn hub_at(
       timeout_ms: context.mcp_timeout_ms,
       callback:,
       authorities: ffi.trust.system,
-      own: own_servers.Policy(True, ffi.addresses),
+      own: own_servers.Policy([]),
     )
   let context = Context(..context, mcp: option.Some(tools))
   let hub = Hub(context:, database: plain.database, server:, sent:)

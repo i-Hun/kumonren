@@ -349,7 +349,7 @@ pub fn build(
         timeout_ms: mcp_timeout_ms,
         callback: settings.callback,
         authorities: settings.authorities,
-        own: own_servers.Policy(settings.own_open, ffi.addresses),
+        own: settings.own,
       )
     }),
     airflow: config.airflow,

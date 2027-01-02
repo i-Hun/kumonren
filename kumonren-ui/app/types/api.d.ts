@@ -16502,7 +16502,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Add an MCP server for the person's own agent, or read its tools again. The hub reads the tools itself and switches the server on. Who is no administrator gives a public https address. header and value are its key, if it wants one. */
+        /** Add an MCP server for the person's own agent, or read its tools again. The hub reads the tools itself and switches the server on. Who is no administrator gives an https address at a listed host. header and value are its key, if it wants one. */
         put: {
             parameters: {
                 query?: never;
@@ -16539,7 +16539,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
-                /** @description forbidden: only administrators may add a server. invalid_form_key: with the session cookie, a wrong form key. */
+                /** @description forbidden: no host is listed, so only administrators may add a server. invalid_form_key: with the session cookie, a wrong form key. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -16565,7 +16565,7 @@ export interface paths {
                 };
                 413: components["responses"]["TooLarge"];
                 415: components["responses"]["UnsupportedType"];
-                /** @description invalid_url and server_not_read carry what is wrong in problem. hidden_text: the server's text has characters that nobody sees. */
+                /** @description server_not_read carries what is wrong in problem. invalid_url: the address is not https at a listed host. hidden_text: the server's text has characters that nobody sees. */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -16632,7 +16632,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
-                /** @description forbidden: only administrators may switch a server on. invalid_form_key: with the session cookie, a wrong form key. */
+                /** @description forbidden: no host is listed, so only administrators may switch a server on. invalid_form_key: with the session cookie, a wrong form key. */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -16670,7 +16670,7 @@ export interface paths {
                 };
                 413: components["responses"]["TooLarge"];
                 415: components["responses"]["UnsupportedType"];
-                /** @description The body has no on. */
+                /** @description invalid_body: the body has no on. invalid_url: the host of the server is not listed any more. */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -16678,7 +16678,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            error: "invalid_body";
+                            error: "invalid_body" | "invalid_url";
                         };
                     };
                 };
@@ -21448,8 +21448,10 @@ export interface components {
         OwnToolServers: {
             /** @description Whether the installation runs MCP servers. */
             configured: boolean;
-            /** @description Whether the person may add one (KUMONREN_PERSONAL_TOOL_SERVERS). */
+            /** @description Whether the person may add one. */
             allowed: boolean;
+            /** @description The hosts at which they may (KUMONREN_PERSONAL_TOOL_SERVER_HOSTS). Empty for an administrator, who is held to no list. */
+            hosts: string[];
             servers: {
                 name: string;
                 url: string | null;

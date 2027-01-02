@@ -19,6 +19,7 @@ import hub/context.{type Context, Context, McpTools}
 import hub/mcp/gateway_file
 import hub/mcp/operator
 import hub/mcp/settings.{Settings}
+import hub/own_servers
 import hub/support
 import identity
 import mcp_hub
@@ -119,7 +120,7 @@ pub fn the_gateway_gets_the_authorities_of_the_hub_test() -> Nil {
       gateway_url: "http://gateway:3000",
       callback: None,
       authorities:,
-      own_open: True,
+      own: own_servers.Policy([]),
     )
   let assert Ok(key) = identity.signing_key(string.repeat("k", 32))
   let catalog = mcp_hub.catalog(database)

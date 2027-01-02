@@ -9,7 +9,7 @@ const notes = { name: 'notes-1a2b3c', url: 'https://notes.example/mcp', on: true
 /** A hub with these servers of the person, who is signed in. */
 function hub(servers: unknown[], added = json({ name: notes.name }), allowed = true) {
   const standIn = hubStandIn({
-    'GET /api/v1/own-tool-servers': [json({ configured: true, allowed, servers })],
+    'GET /api/v1/own-tool-servers': [json({ configured: true, allowed, hosts: ['notes.example'], servers })],
     'PUT /api/v1/own-tool-servers/notes': [added],
     'PUT /api/v1/own-tool-servers/notes-1a2b3c/on': [json({ on: false })],
   })
@@ -40,14 +40,14 @@ describe('own tool servers', () => {
     expect(asked?.body).toEqual({ url: 'https://notes.example/mcp' })
   })
 
-  it('says what is wrong with the address', async () => {
-    const refusal = json({ error: 'invalid_url', problem: 'the address is not a public one' }, 422)
-    hub([], refusal)
+  it('says which hosts are listed, also when the address is at none', async () => {
+    hub([], json({ error: 'invalid_url' }, 422))
     const page = await mountSuspended(OwnToolServers)
 
     await fill(page)
 
-    await vi.waitFor(() => expect(page.text()).toContain('the address is not a public one'))
+    await vi.waitFor(() => expect(page.text()).toContain('at a host that your administrator listed'))
+    expect(page.text()).toContain('notes.example')
   })
 
   it('switches a server off', async () => {

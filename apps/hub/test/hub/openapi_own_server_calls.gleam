@@ -21,18 +21,14 @@ pub fn own_operation(of: Operation) -> Nil {
   use hub <- tools_support.hub(Works)
   let #(context, person, id) = api_session_support.company(hub.context, "Bo")
   let assert Some(mcp) = context.mcp
-  // Every name stands for a public address, and nobody listens there.
-  let own = own_servers.Policy(True, fn(_) { [[93, 184, 216, 34]] })
+  let own = own_servers.Policy(["localhost"])
   let context = Context(..context, mcp: Some(McpTools(..mcp, own:)))
   let none = Context(..context, mcp: None)
   let ask = fn(context, status, request) {
     openapi_calls.expect(context, of, status, request)
   }
   let closed =
-    Context(
-      ..context,
-      mcp: Some(McpTools(..mcp, own: own_servers.Policy(False, own.resolve))),
-    )
+    Context(..context, mcp: Some(McpTools(..mcp, own: own_servers.Policy([]))))
   let name = own_servers.name("notes", id)
   let path = "/api/v1/own-tool-servers/notes"
   case of.method, of.path {

@@ -16,6 +16,7 @@ import hub/context.{type Context}
 import hub/held_call.{type Call, type Failure, Allowed, Call}
 import hub/mcp/bindings
 import hub/mcp/caller
+import hub/mcp/own_held
 import hub/person_calls
 import hub/send_record
 import identity
@@ -51,6 +52,8 @@ pub fn approve(
   use #(grant, who) <- result.try(caller.verified(context, token))
   let store = autonomy.catalog(context.database, context.autonomy)
   let catalog = caller.catalog(who, store)
+  use held <- result.try(own_held.check(context, keys, who.person, reference))
+  use <- bool.guard(!held, Ok(mcp_hub.not_approved))
   case mcp_calls.read_params(params) {
     Error(mcp_calls.UnreadableCall(_)) -> Ok(mcp_hub.not_approved)
     Ok(#(id, arguments)) -> {

@@ -459,6 +459,8 @@
     "ownServers": "Your own tool servers",
     "ownServersHint": "Only your personal agent uses them. The tools are read from the address.",
     "ownServerName": "Short name",
+    "ownHosts": "Addresses with https at: {hosts}.",
+    "ownUnlisted": "The address has to begin with https:// and be at a host that your administrator listed.",
     "accounts": "Your accounts",
     "accountsHint": "The agent works in these services as you, and sees only what you may see there.",
     "noServices": "No service needs an account of yours.",

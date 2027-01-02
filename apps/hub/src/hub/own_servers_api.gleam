@@ -7,7 +7,7 @@ import gleam/bool
 import gleam/dynamic/decode
 import gleam/json.{type Json}
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/context.{type Context, type McpTools}
@@ -30,11 +30,16 @@ pub fn index(
   _values: List(String),
 ) -> Response {
   let answer = case context.mcp {
-    None -> Ok(shown(False, False, []))
+    None -> Ok(shown(False, False, [], []))
     Some(mcp) -> {
-      use allowed <- result.try(may_add(context, mcp, person))
+      use trusted <- result.try(administrator(context, person))
       use servers <- result.map(servers(mcp, person))
-      shown(True, allowed, servers)
+      // An administrator is held to no list.
+      let hosts = case trusted {
+        True -> []
+        False -> mcp.own.hosts
+      }
+      shown(True, trusted || hosts != [], hosts, servers)
     }
   }
   either(answer)
@@ -80,12 +85,13 @@ fn add(
     context.mcp,
     stop(mcp_servers_api.McpOff),
   ))
-  use _ <- result.try(allow(context, mcp, person) |> result.map_error(stop))
   use <- bool.guard(
     !mcp_hub.valid_server_name(name),
     Error(reply.problem("invalid_server_name", 422)),
   )
-  use Nil <- result.try(address(context, mcp, person, url))
+  use Nil <- result.try(
+    allow(context, mcp, person, Some(url)) |> result.map_error(stop),
+  )
   use held <- result.try(servers(mcp, person) |> result.map_error(stop))
   use <- bool.guard(
     list.length(held) >= own_servers.limit
@@ -185,7 +191,14 @@ pub fn switch(
         ))
         // Switching off is always open.
         use to <- result.try(case on {
-          True -> allow(context, mcp, person) |> result.replace(mcp_hub.on)
+          True -> {
+            use held <- result.try(servers(mcp, person))
+            let url =
+              list.find(held, fn(server) { server.name == name })
+              |> option.from_result
+              |> option.then(fn(server) { own_servers.address(server.text) })
+            allow(context, mcp, person, url) |> result.replace(mcp_hub.on)
+          }
           False -> Ok(mcp_hub.off)
         })
         use Nil <- result.map(
@@ -228,44 +241,24 @@ fn administrator(context: Context, person: Person) -> Result(Bool, Stop) {
   })
 }
 
-fn may_add(
+/// Whether the person may have a server at this address. Without one, as for a
+/// server that is not theirs, the catalog says so.
+fn allow(
   context: Context,
   mcp: McpTools,
   person: Person,
-) -> Result(Bool, Stop) {
-  case mcp.own.open {
-    True -> Ok(True)
-    False -> administrator(context, person)
+  url: Option(String),
+) -> Result(Nil, Stop) {
+  use trusted <- result.try(administrator(context, person))
+  let listed = case url {
+    Some(url) -> own_servers.listed(mcp.own, url)
+    None -> True
   }
-}
-
-fn allow(context: Context, mcp: McpTools, person: Person) -> Result(Nil, Stop) {
-  use allowed <- result.try(may_add(context, mcp, person))
-  case allowed {
-    True -> Ok(Nil)
-    False -> Error(mcp_servers_api.NotAdministrator(rights.Denied))
+  use <- bool.guard(trusted || listed && mcp.own.hosts != [], Ok(Nil))
+  case mcp.own.hosts {
+    [] -> Error(mcp_servers_api.NotAdministrator(rights.Denied))
+    _ -> Error(mcp_servers_api.Invalid("url"))
   }
-}
-
-/// An administrator may add any address for everybody, so also for themselves.
-fn address(
-  context: Context,
-  mcp: McpTools,
-  person: Person,
-  url: String,
-) -> Result(Nil, Response) {
-  use trusted <- result.try(
-    administrator(context, person)
-    |> result.map_error(mcp_servers_api.refuse),
-  )
-  use <- bool.guard(trusted, Ok(Nil))
-  own_servers.check(mcp.own, url)
-  |> result.map_error(fn(problem) {
-    mcp_servers_api.explained("invalid_url", case problem {
-      own_servers.NotHttps -> "the address has to begin with https://"
-      own_servers.NotPublic -> "the address is not a public one"
-    })
-  })
 }
 
 fn kept(context: Context, person: Person, action: String, name: String) -> Nil {
@@ -278,12 +271,14 @@ fn kept(context: Context, person: Person, action: String, name: String) -> Nil {
 fn shown(
   configured: Bool,
   allowed: Bool,
+  hosts: List(String),
   servers: List(mcp_hub.ScopeServer),
 ) -> Response {
   reply.ok(
     [
       #("configured", json.bool(configured)),
       #("allowed", json.bool(allowed)),
+      #("hosts", json.array(hosts, json.string)),
       #("servers", json.array(servers, server_json)),
     ],
     200,
@@ -291,11 +286,7 @@ fn shown(
 }
 
 fn server_json(server: mcp_hub.ScopeServer) -> Json {
-  let url =
-    option.then(server.text, fn(text) {
-      json.parse(text, decode.at(["url"], decode.string))
-      |> option.from_result
-    })
+  let url = own_servers.address(server.text)
   json.object([
     #("name", json.string(server.name)),
     #("url", json.nullable(url, json.string)),

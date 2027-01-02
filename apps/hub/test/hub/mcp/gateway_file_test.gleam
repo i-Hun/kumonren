@@ -6,6 +6,7 @@ import gleam/option.{None}
 import gleam/string
 import hub/mcp/gateway_file
 import hub/mcp/settings.{Settings}
+import hub/own_servers
 import hub/support
 import identity
 import mcp_hub
@@ -25,7 +26,7 @@ fn with_file(run: fn(settings.Settings, identity.SigningKey) -> Nil) -> Nil {
       gateway_url: "http://gateway:3000",
       callback: None,
       authorities: ffi.trust.system,
-      own_open: True,
+      own: own_servers.Policy([]),
     ),
     key,
   )

@@ -17,6 +17,7 @@ const wrong = computed(() => {
   const failure = problem.value
   if (!failure) return ''
   if (failure.code === 'invalid_server_name') return t('admin.invalidName')
+  if (failure.code === 'invalid_url') return t('admin.ownUnlisted')
   return failure.problem ?? problemText(failure)
 })
 
@@ -67,6 +68,9 @@ useWhenSignedIn(load)
   <section v-if="shown?.configured || problem" class="space-y-3">
     <h2 class="font-semibold text-highlighted">{{ t('admin.ownServers') }}</h2>
     <p class="text-sm text-muted">{{ t('admin.ownServersHint') }}</p>
+    <p v-if="shown?.hosts.length" class="text-sm text-muted">
+      {{ t('admin.ownHosts', { hosts: shown.hosts.join(', ') }) }}
+    </p>
     <ErrorNote v-if="problem" :text="wrong" />
     <ul v-if="shown?.servers.length" class="divide-y divide-default border-y border-default">
       <li

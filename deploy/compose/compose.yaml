@@ -250,8 +250,9 @@ services:
       # the usual ones, for these servers only. Restart the hub after a change of
       # the file. It does not start with one that it cannot read whole.
       KUMONREN_MCP_AUTHORITIES: ${KUMONREN_MCP_AUTHORITIES:+/mcp-authorities.pem}
-      # `administrators`: only they add MCP servers for their own agent.
-      KUMONREN_PERSONAL_TOOL_SERVERS: ${KUMONREN_PERSONAL_TOOL_SERVERS:-everybody}
+      # Hosts, such as `mcp.example.com,git.corp`, at which anyone may add an MCP
+      # server for their own agent. Empty: only administrators add.
+      KUMONREN_PERSONAL_TOOL_SERVER_HOSTS: ${KUMONREN_PERSONAL_TOOL_SERVER_HOSTS:-}
       # Each Airflow of the company, a list in JSON, see mcp.airflow in
       # deploy/helm/kumonren/values.yaml.
       KUMONREN_AIRFLOW: ${KUMONREN_AIRFLOW:-}
