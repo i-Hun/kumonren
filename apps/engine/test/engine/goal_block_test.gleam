@@ -9,11 +9,16 @@ import engine/turn
 import gleam/erlang/process
 import gleam/json
 import gleam/list
+import gleam/option.{None}
 import gleam/string
 
 const command = "make test"
 
 const lost = Ok(#(409, "{\"error\":\"claim_lost\"}"))
+
+const blocked = Ok(#(200, "{\"blocked\":true}"))
+
+const unblocked = Ok(#(200, "{\"blocked\":false}"))
 
 fn marked_check(tools: List(String)) -> hub_client.Turn {
   claim_with_check(",\"precheck\":true", tools)
@@ -159,6 +164,96 @@ pub fn a_lost_or_stopped_claim_cannot_run_a_result_command_test() -> Nil {
   )
 }
 
+pub fn a_blocked_goal_without_a_sandbox_is_prechecked_on_fresh_and_replayed_answers_test() -> Nil {
+  let #(first, fresh, end, replay) =
+    with_goal_hub(True, blocked, fn(hub) {
+      let first =
+        run_without_sandbox(
+          fn(call) {
+            case fake_hub.action(call) {
+              "finish" -> lost
+              _ -> hub.send(call)
+            }
+          },
+          marked_check(["card_blocked"]),
+        )
+      let fresh = hub.calls()
+      let next = hub_client.Turn(..marked_check([]), token: "next-claim-token")
+      let end = run_without_sandbox(hub.send, next)
+      #(first, fresh, end, list.drop(hub.calls(), list.length(fresh)))
+    })
+  assert first == turn.ClaimLost
+  let assert [declaration] = calls_for(fresh, "send")
+  assert string.contains(declaration.body, "\"tool\":\"card_blocked\"")
+  let assert [_] = calls_for(fresh, "pre-check")
+  assert end == turn.Answered
+  assert calls_for(replay, "model-calls") == []
+  assert calls_for(replay, "send") == []
+  assert_finished_without_check(replay, ["pre-check", "finish"])
+}
+
+pub fn a_goal_without_a_sandbox_can_finish_without_a_check_result_test() -> Nil {
+  list.each(
+    [
+      #(marked_check([]), unblocked, ["pre-check", "finish"]),
+      #(claim_with_check("", ["card_blocked"]), Ok(#(404, "")), ["finish"]),
+    ],
+    fn(example) {
+      let #(claimed, reply, expected) = example
+      let #(end, calls) =
+        with_goal_hub(False, reply, fn(hub) {
+          let end = run_without_sandbox(hub.send, claimed)
+          #(end, hub.calls())
+        })
+      assert end == turn.Answered
+      assert_finished_without_check(calls, expected)
+    },
+  )
+}
+
+pub fn a_goal_without_a_sandbox_cannot_finish_after_a_refused_precheck_test() -> Nil {
+  list.each(
+    [
+      #(Ok(#(409, "{\"error\":\"stale_claim\"}")), turn.Unconfirmed),
+      #(fake_hub.no_reply, turn.Unconfirmed),
+      #(lost, turn.ClaimLost),
+      #(personal_script.turn_stopped, turn.Stopped),
+    ],
+    fn(example) {
+      let #(reply, expected) = example
+      let #(end, calls) =
+        with_goal_hub(False, reply, fn(hub) {
+          let end = run_without_sandbox(hub.send, marked_check([]))
+          #(end, hub.calls())
+        })
+      assert end == expected
+      let assert [_] = calls_for(calls, "pre-check")
+      assert calls_for(calls, "finish") == []
+      assert calls_for(calls, "fail") == []
+    },
+  )
+}
+
+fn run_without_sandbox(
+  send: hub_client.Send,
+  claimed: hub_client.Turn,
+) -> turn.End {
+  fake_hub.run(send, hub_client.Turn(..claimed, sandbox: None))
+}
+
+fn assert_finished_without_check(
+  calls: List(hub_client.Call),
+  expected: List(String),
+) -> Nil {
+  let completion =
+    calls
+    |> list.map(fake_hub.action)
+    |> list.filter(fn(action) { action == "pre-check" || action == "finish" })
+  assert completion == expected
+  let assert [finish] = calls_for(calls, "finish")
+  assert !string.contains(finish.body, "\"check\"")
+}
+
 fn precheck_ends(
   reply: fake_hub.Reply,
 ) -> #(turn.End, List(String), List(hub_client.Call)) {
@@ -201,6 +296,22 @@ fn with_card(
     fake_sandbox.start(in: launcher.Running, seen:, answer: fn(_) {
       fake_sandbox.printed("green")
     })
+  let precheck = case declares {
+    True -> blocked
+    False -> unblocked
+  }
+  with_goal_hub(declares, precheck, fn(hub) {
+    let value = work(hub, sandbox.launcher, seen)
+    process.kill(sandbox.pid)
+    value
+  })
+}
+
+fn with_goal_hub(
+  declares: Bool,
+  precheck: fake_hub.Reply,
+  work: fn(fake_hub.Hub) -> a,
+) -> a {
   let hub =
     fake_hub.start(fn(action, call) {
       case action, call.key {
@@ -212,15 +323,13 @@ fn with_card(
             200,
             "{\"state\":\"done\",\"content\":\"The card will be blocked with the first reason when this turn ends.\"}",
           ))
-        "pre-check", _ if declares -> Ok(#(200, "{\"blocked\":true}"))
-        "pre-check", _ -> Ok(#(200, "{\"blocked\":false}"))
+        "pre-check", _ -> precheck
         "renew", _ -> personal_script.renewed
         "finish", _ | "stopped", _ -> Ok(#(200, "{\"state\":\"done\"}"))
         _, _ -> panic as "unexpected Hub request"
       }
     })
-  let value = work(hub, sandbox.launcher, seen)
+  let value = work(hub)
   process.kill(hub.pid)
-  process.kill(sandbox.pid)
   value
 }

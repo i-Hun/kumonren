@@ -50,21 +50,28 @@ pub fn run(
   }
 }
 
-/// Runs the check of the goal, unless the agent declared the card blocked.
+pub type CheckSandbox {
+  CheckSandbox(launcher: Launcher, door: commands.Commands, prefix: String)
+}
+
+/// Looks up a marked goal's block before deciding whether to run its command.
 pub fn check(
   send: Send,
   turn: Turn,
-  launcher: Launcher,
-  door: commands.Commands,
-  prefix: String,
+  sandbox: Option(CheckSandbox),
 ) -> Result(Option(Checked), PortError) {
   case turn.check {
     None -> Ok(None)
     Some(check) -> {
       use blocked <- result.map(result_blocked(send, turn, check.precheck))
       use <- bool.guard(blocked, None)
-      keep(turn, launcher, door)
-      command(check, launcher, door, prefix)
+      case sandbox {
+        None -> None
+        Some(CheckSandbox(launcher, door, prefix)) -> {
+          keep(turn, launcher, door)
+          command(check, launcher, door, prefix)
+        }
+      }
     }
   }
 }

@@ -48,8 +48,7 @@ type Settings {
     model_pause_ms: Int,
     steer_policy: agent_loop.SteerPolicy,
     draining: fn() -> Bool,
-    /// Runs the check command of a goal, after the model is done.
-    check: fn() -> Result(Option(hub_client.Checked), PortError),
+    check_in: Option(script.CheckSandbox),
     /// Runs the script of a trigger, before a new turn begins.
     script: fn() -> script.Scripted,
     /// What the working directory adds to a new message.
@@ -105,7 +104,7 @@ fn run_at(
       model_pause_ms:,
       steer_policy:,
       draining:,
-      check: fn() { Ok(None) },
+      check_in: None,
       script: fn() { script.without_sandbox(turn) },
       context: fn() { None },
     )
@@ -140,9 +139,7 @@ fn run_at(
           fn() {
             let scope = worktree_scope.of_turn(turn, launcher, door)
             let prefix = worktree_scope.prefix(scope)
-            let check = fn() {
-              script.check(send, turn, launcher, door, prefix)
-            }
+            let check_in = Some(script.CheckSandbox(launcher, door, prefix))
             let script = fn() { script.run(turn, launcher, door, prefix) }
             let context = fn() {
               // A command argument is not a request to resolve @-references.
@@ -154,7 +151,7 @@ fn run_at(
             }
             #(
               personal.assignment(tool_send, turn, launcher, door, scope),
-              Settings(..settings, check:, script:, context:),
+              Settings(..settings, check_in:, script:, context:),
             )
           },
         )
@@ -285,7 +282,7 @@ fn work(
     Ok(#(entries, None)) ->
       continue(send, turn, assignment, config, entries, settings)
     Ok(#(entries, Some(text))) -> {
-      use <- answer(send, turn, assignment, entries, text, settings.check)
+      use <- answer(send, turn, assignment, entries, text, settings.check_in)
       // A correction came while the script ran: the model reads it.
       continue(send, turn, assignment, config, entries, settings)
     }
@@ -320,7 +317,7 @@ fn continue(
         assignment,
         result.entries,
         text,
-        settings.check,
+        settings.check_in,
       )
       continue(send, turn, assignment, config, result.entries, settings)
     }
@@ -354,7 +351,7 @@ fn answer(
   assignment: Assignment,
   entries: List(TurnEntry),
   text: String,
-  check: fn() -> Result(Option(hub_client.Checked), PortError),
+  check_sandbox: Option(script.CheckSandbox),
   resume: fn() -> End,
 ) -> End {
   let pending = agent_loop.denied("steering_pending")
@@ -363,7 +360,7 @@ fn answer(
     Error(no_answer) ->
       give_up(send, turn, assignment.no_answer_code(no_answer))
     Ok(answer) ->
-      case check() {
+      case script.check(send, turn, check_sandbox) {
         Error(error) -> ended_without(error, fn() { Unconfirmed })
         Ok(checked) ->
           case hub_client.finish(send, turn, answer, check: checked) {
