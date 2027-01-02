@@ -1,4 +1,6 @@
 import autonomy_ceiling
+import gleam/dict
+import gleam/dynamic/decode
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
@@ -73,23 +75,15 @@ pub fn human_return_replays_only_against_its_own_revision_test() -> Nil {
 /// can move: the person takes it over.
 pub fn a_card_whose_review_stops_goes_to_the_person_test() -> Nil {
   use #(world, id) <- stopped_by_the_reviewer
-  assert board.act(world, id, "accept", board.at(1)).0 == 200
-  assert board.status(world, id) == "done"
-}
-
-pub fn a_prose_reply_leaves_the_card_for_a_person_test() -> Nil {
-  use world <- board.with_world
-  let world = fixture.autonomous(world)
-  use prose <- list.each(["Looks good.", "Looks good.\nThe totals match."])
-  let #(id, worker) = fixture.start(world, 3)
-  board.complete(world, worker, fixture.result)
-  settle.pass(world.context)
-  let #(review, _) = fixture.take(world, id, 1)
-  fixture.answer(world, review, prose)
-  settle.pass(world.context)
   let shown = board.read(world, id)
-  assert board.text(shown, ["stop_reason"])
+  let steps = decode.list(decode.string)
+  assert json.parse(shown, decode.at(["check", "by"], steps)) == Ok(["person"])
+  assert json.parse(shown, decode.at(["check", "missing"], steps))
+    == Ok(["person"])
+  assert board.text(shown, ["check", "handoff", "note"])
     == "review: missing or invalid review evidence"
+  assert board.text(shown, ["check", "handoff", "code"])
+    == "review_invalid_evidence"
   assert board.act(world, id, "accept", board.at(1)).0 == 200
   assert board.status(world, id) == "done"
 }
@@ -103,8 +97,15 @@ pub fn the_person_may_return_a_card_whose_review_stopped_test() -> Nil {
       list.append(board.at(1), [#("note", json.string("Again"))]),
     ).0
     == 200
-  assert board.status(world, id) == "ready"
-  assert !string.contains(board.read(world, id), "review_stop")
+  let shown = board.read(world, id)
+  assert board.text(shown, ["task", "status"]) == "ready"
+  assert !string.contains(shown, "review_stop")
+  let assert Ok(check) =
+    json.parse(
+      shown,
+      decode.at(["check"], decode.dict(decode.string, decode.dynamic)),
+    )
+  assert !dict.has_key(check, "handoff")
 }
 
 pub fn a_returned_card_is_reviewed_by_the_agent_again_test() -> Nil {
