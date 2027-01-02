@@ -11,13 +11,14 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import hub/company
 import hub/local_address
 import simplifile
 import wisp.{type Request, type Response}
 
 /// The index is read once, so that it and the hashes of its scripts always fit.
-/// `home` is the `localhost` address of an installation on one computer: a page
-/// asked for at `127.0.0.1` moves there, where a sign-in comes back to.
+/// Without a public URL, `home` is the local address where sign-ins come back.
+/// A page asked for at `127.0.0.1` moves there.
 pub type Ui {
   Ui(directory: String, index: String, policy: String, home: Option(String))
 }
@@ -67,10 +68,15 @@ pub fn setting(
   )
   case get(directory_name) {
     None -> Ok(None)
-    Some(directory) ->
+    Some(directory) -> {
+      let home = case get(company.public_url_name) {
+        None | Some("") -> home
+        Some(_) -> None
+      }
       load(directory)
       |> result.map(fn(ui) { Some(Ui(..ui, home:)) })
       |> result.replace_error(BadSetting(directory_name))
+    }
   }
 }
 

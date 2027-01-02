@@ -1,15 +1,12 @@
 //// The `localhost` address at which a browser of this computer opens the hub.
-//// An installation on one computer names it beside no public address, so that
-//// the sign-ins of connected services have a way back.
+//// Without a public address, sign-ins for connected services come back here.
 
 import gleam/int
 import gleam/option.{type Option, None, Some}
-import gleam/result
-import gleam/string
 
 pub const name = "KUMONREN_LOCAL_URL"
 
-/// The value of the setting is no `http://localhost:PORT`.
+/// The setting is not `http://localhost:PORT` with a decimal port in 1..65535.
 pub type NotLocal {
   NotLocal
 }
@@ -27,8 +24,15 @@ pub fn read(
   }
 }
 
-/// Plain HTTP stays on this computer only at `localhost`.
-pub fn is_local(url: String) -> Bool {
-  string.starts_with(url, "http://localhost:")
-  && result.is_ok(int.parse(string.drop_start(url, 17)))
+fn is_local(url: String) -> Bool {
+  case url {
+    // The integer parser accepts a leading plus, but the port is digits only.
+    "http://localhost:+" <> _ -> False
+    "http://localhost:" <> port ->
+      case int.parse(port) {
+        Ok(port) -> port >= 1 && port <= 65_535
+        Error(_) -> False
+      }
+    _ -> False
+  }
 }

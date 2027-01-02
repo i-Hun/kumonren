@@ -411,6 +411,26 @@ pub fn marks_for_the_prompt_cache_need_both_of_its_prices_test() -> Nil {
   assert with(mode, "cache_control") == Error(Invalid(cached))
 }
 
+pub fn a_local_url_needs_a_decimal_port_in_range_test() -> Nil {
+  let name = "KUMONREN_LOCAL_URL"
+  use port <- list.each(["1", "00080", "65535"])
+  let assert Ok(_) = with(name, "http://localhost:" <> port)
+  use address <- list.each([
+    "http://localhost:",
+    "http://localhost:+4000",
+    "http://localhost:-1",
+    "http://localhost:0",
+    "http://localhost:65536",
+    "http://localhost:4_000",
+    "http://localhost:４０００",
+    "http://localhost:4000/",
+    "http://localhost:4000 ",
+    "http://127.0.0.1:4000",
+    "https://localhost:4000",
+  ])
+  assert with(name, address) == Error(Invalid(name))
+}
+
 /// A part of them would leave the hub without servers in silence.
 pub fn the_settings_of_mcp_servers_come_together_test() -> Nil {
   let settings = [

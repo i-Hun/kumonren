@@ -4,13 +4,13 @@
 import gleam/bool
 import gleam/http
 import gleam/http/request
+import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/otp/static_supervisor as supervisor
 import gleam/regexp
 import gleam/result
 import gleam/string
-import hub/local_address
 import hub/routes
 import people
 import rights
@@ -173,9 +173,10 @@ pub fn public_url(get: Get) -> Result(Option(String), Problem) {
   case filled(get, public_url_name) {
     None -> Ok(None)
     Some(url) -> {
-      case
-        local_address.is_local(url) || { is_address(url) && path_of(url) == "" }
-      {
+      let local =
+        string.starts_with(url, "http://localhost:")
+        && result.is_ok(int.parse(string.drop_start(url, 17)))
+      case local || { is_address(url) && path_of(url) == "" } {
         True -> Ok(Some(url))
         False -> Error(Invalid(public_url_name))
       }

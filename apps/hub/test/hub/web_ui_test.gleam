@@ -277,3 +277,25 @@ pub fn a_page_opened_by_number_moves_to_the_local_address_test() -> Nil {
   assert opened("hub", "/app/skills").status == 200
   assert opened("127.0.0.1", "/app/_nuxt/entry.js").status == 200
 }
+
+pub fn a_public_address_keeps_the_page_on_the_requested_origin_test() -> Nil {
+  let directory = built()
+  let values =
+    dict.from_list([
+      #("KUMONREN_UI_DIR", directory),
+      #("KUMONREN_LOCAL_URL", "http://localhost:4000"),
+      #("KUMONREN_PUBLIC_URL", "https://127.0.0.1:4443"),
+      ..support.settings()
+    ])
+  let assert Ok(config) = config.read(support.reader(values))
+  let context = hub(directory)
+  let context = Context(..context, web_ui: config.web_ui)
+  let asked = simulate.request(Get, "/app/skills?a=1")
+  let page =
+    router.handle(
+      request.Request(..asked, host: "127.0.0.1", port: Some(4443)),
+      context,
+    )
+  assert page.status == 200
+  assert simulate.read_body(page) == index()
+}
