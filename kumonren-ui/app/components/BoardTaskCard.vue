@@ -125,9 +125,9 @@ const menu = computed(() => {
     <p v-if="progress" class="mb-3 text-sm text-muted tabular-nums">{{ progress }}</p>
     <p v-if="reason" :id="reasonId" class="mb-2 text-sm wrap-anywhere text-error">{{ reason }}</p>
     <div class="flex items-center gap-2 text-xs text-muted">
-      <FaceMark size="xs" :name="markName(task.assignee, board.agentName, session.person)" />
+      <FaceMark size="xs" :name="markName(task.assignee, board)" />
       <span class="min-w-0 truncate">{{
-        assigneeName(task.assignee, session.person?.id, board.personal)
+        assigneeName(task.assignee, board.people, board.personal)
       }}</span>
       <span class="ml-auto shrink-0 tabular-nums">
         {{ t('boards.commentsCount', { n: numberText(task.comment_count) }, task.comment_count) }}

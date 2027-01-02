@@ -1,3 +1,5 @@
+import type { BoardPeople } from '~/composables/useBoardPeople'
+import type { BoardAdapter } from '~/composables/useTeamBoard'
 import { t } from './i18n'
 import { randomId } from './randomId'
 
@@ -49,15 +51,16 @@ export type Action =
 /** The assignee of a task that the agent does. */
 export const agent = 'agent'
 
+/** The choice of a colleague before one is chosen. */
+export const colleague = 'colleague'
+
 /** The name behind the mark of an assignee; nobody has none. */
 export function markName(
   assignee: string | null,
-  agentName: string,
-  me: { id: string; name: string } | null | undefined,
+  { agentName, people }: Pick<BoardAdapter, 'agentName' | 'people'>,
 ): string {
   if (assignee === null) return ''
-  if (assignee === agent) return agentName
-  return assignee === me?.id ? me.name : assignee
+  return assignee === agent ? agentName : people.nameOf(assignee)
 }
 
 /** What the hub takes for a task as it is shown. The hub still decides; this
@@ -102,11 +105,20 @@ export function taskAssignees(personal: boolean, me: string) {
   ]
 }
 
-export function assigneeName(assignee: string | null, me: string | undefined, personal = false) {
+/** An old assignment may still have a name without being a choice. */
+export function canAssign(board: BoardAdapter, me: string, value: string) {
+  return (
+    !!value &&
+    (taskAssignees(board.personal, me).some((item) => item.value === value) ||
+      board.people.colleagues.value.some((item) => item.value === value))
+  )
+}
+
+export function assigneeName(assignee: string | null, people: BoardPeople, personal = false) {
   if (assignee === null) return personal ? t('personalBoard.chatPlan') : t('boards.nobody')
   if (personal && assignee === 'draft') return t('personalBoard.draft')
   if (assignee === agent) return t('boards.agent')
-  return assignee === me ? t('boards.me') : assignee
+  return assignee === people.me() ? t('boards.me') : people.nameOf(assignee)
 }
 
 /** The idempotency keys of the presses that the hub has not answered yet. The

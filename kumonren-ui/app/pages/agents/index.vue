@@ -90,7 +90,10 @@ useWhenSignedIn(load)
             {{ one.name }}
           </ULink>
           <span class="ml-2 text-sm text-muted">{{
-            t('library.versionOf', { name: one.scope, version: numberText(one.version) })
+            t('library.versionOf', {
+              name: scopeName(one.scope, session.person),
+              version: numberText(one.version),
+            })
           }}</span>
           <p class="max-w-prose">{{ one.description }}</p>
         </li>
@@ -107,7 +110,7 @@ useWhenSignedIn(load)
             >{{ one.name }}</ULink
           >
           <span v-else class="font-semibold">{{ one.name }}</span>
-          <span class="ml-2 text-sm text-muted">{{ one.scope }}</span>
+          <span class="ml-2 text-sm text-muted">{{ scopeName(one.scope, session.person) }}</span>
           <span v-if="one.may_invoke" class="ml-2">{{ t('library.canInvoke') }}</span>
           <span v-if="one.may_edit" class="ml-2">{{ t('library.canEdit') }}</span>
           <span v-if="one.retired" class="ml-2">{{ t('library.retired') }}</span>
@@ -125,7 +128,12 @@ useWhenSignedIn(load)
             {{ one.name }}
           </ULink>
           <span class="ml-2 text-sm text-muted">
-            {{ t('library.versionOf', { name: one.scope, version: numberText(one.version) }) }},
+            {{
+              t('library.versionOf', {
+                name: scopeName(one.scope, session.person),
+                version: numberText(one.version),
+              })
+            }},
             {{ stateWords(one.state) }}
           </span>
         </li>

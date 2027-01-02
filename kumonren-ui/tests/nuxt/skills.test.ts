@@ -310,6 +310,7 @@ describe('skills', () => {
           note: 'shorter',
           state: 'waiting',
           files: [{ path: 'SKILL.md', text: 'y' }],
+          people: [{ id: 'p2', name: 'Bob' }],
         }),
       ],
       'GET /api/v1/skills/invoices/history': [
@@ -323,10 +324,9 @@ describe('skills', () => {
       ],
       'GET /api/v1/skills/invoices/versions/1': [refused('try_again', 503)],
     })
-
     const page = await mountSuspended(ProposalPage, { route: '/proposals/c1' })
-
     await vi.waitFor(() => expect(page.text()).toContain('The hub cannot do this right now'))
+    expect(page.text()).toContain('From Bob to team/ops')
     expect(page.text()).not.toContain('Take as version')
   })
 

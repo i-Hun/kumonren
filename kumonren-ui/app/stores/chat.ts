@@ -73,15 +73,15 @@ export const useChatStore = defineStore('chat', () => {
   const agentsProblem = computed(() => agentsFailure.value && problemText(agentsFailure.value))
   /** Keep the preview over a lost reply. Only a picker selection overrides the hub. */
   const choices = reactive(new Map<string, { name: string; explicit: boolean }>())
-  // Only null confirms the absence of a setting. An unfinished or failed read does not.
-  const chatSetting = shallowRef<{ team: string | null; model?: string | null }>()
+  // Null blocks sending. Only a successful read without a preview can leave model undefined.
+  const chatSetting = shallowRef<{ team: string | null; model: string | null | undefined }>()
   const settingFailure = shallowRef<Failure>()
   const settingProblem = computed(() => settingFailure.value && problemText(settingFailure.value))
   let readingSetting = 0
 
   async function loadChatSetting(team: string | null, headers: Record<string, string> = {}) {
     const mine = ++readingSetting
-    chatSetting.value = { team }
+    chatSetting.value = { team, model: null }
     settingFailure.value = undefined
     const read = await readModelPurposes(useHub(), team, headers)
     if (mine !== readingSetting) return false
@@ -89,8 +89,8 @@ export const useChatStore = defineStore('chat', () => {
       if (read.status !== 401) settingFailure.value = read
       return false
     }
-    const model = read.data.purposes.find((row) => row.purpose === 'chat')?.model
-    chatSetting.value = { team, model: model ?? null }
+    const chat = read.data.purposes.find((row) => row.purpose === 'chat')
+    chatSetting.value = { team, model: chat?.model ?? chat?.effective_model }
     return true
   }
 
@@ -99,9 +99,9 @@ export const useChatStore = defineStore('chat', () => {
     if (chosen !== undefined) return chosen.name
     const setting = chatSetting.value
     if (setting?.team !== address.team) return undefined
-    if (setting.model !== null) return setting.model
     const models = agents.value?.models
-    return models?.length === 1 ? models[0] : undefined
+    const { model = models?.length === 1 ? models[0] : undefined } = setting
+    return model && model !== 'connect-a-model' ? model : undefined
   }
 
   /** The written agent that a new conversation chooses, by its page. */
