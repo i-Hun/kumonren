@@ -49,16 +49,14 @@ fn pull(engine: Engine, image: String) -> Result(Nil, NotPulled) {
   }
   let path = "/images/create?fromImage=" <> uri.percent_encode(tagged(image))
   use pulled <- result.try(
-    case api.download(engine, path, timeout_ms: limit_ms) {
-      Ok(api.Answer(status: 200, ..) as answer) -> Ok(answer)
-      Ok(answer) -> Error(failed(api.message(answer)))
-      Error(api.NotAsked(why)) | Error(api.NoAnswer(why)) -> Error(failed(why))
-    },
+    api.download(engine, path, timeout_ms: limit_ms)
+    |> result.map_error(fn(failure) { failed(api.failure_to_string(failure)) }),
   )
   // Docker writes its progress, and with the same status that it gave up.
-  case string.contains(pulled.body, "\"errorDetail\"") {
-    False -> Ok(Nil)
-    True -> Error(failed("the download was broken off"))
+  case pulled.status, string.contains(pulled.body, "\"errorDetail\"") {
+    200, False -> Ok(Nil)
+    200, True -> Error(failed("the download was broken off"))
+    _, _ -> Error(failed(api.message(pulled)))
   }
 }
 

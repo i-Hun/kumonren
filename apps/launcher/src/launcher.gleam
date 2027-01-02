@@ -1,9 +1,10 @@
 //// Starts sandboxes and runs commands in them. Only it may ask for one, from
-//// the OpenShell gateway, which owns the Docker socket, or from Kubernetes. So
-//// it offers little and takes no image, limit or path from a caller, and of the
-//// network only a list that narrows the one of the operator. What a sandbox was
-//// refused goes into its own log and into the action log of the hub.
-//// Of several launchers one works, see `launcher/replicas`.
+//// Docker, whose socket it holds, or from Kubernetes. So it offers little and
+//// takes no image, limit or path from a caller, and of the network only a list
+//// that narrows the one of the operator. What a sandbox was refused goes into its
+//// own log and into the action log of the hub. Of several launchers one works,
+//// see `launcher/replicas`. The same program is the gate of Docker, see
+//// `start_gate`.
 
 import gleam/erlang/process
 import gleam/option.{None, Some}
@@ -13,15 +14,15 @@ import gleam/result
 import gleam/string
 import launcher/asked
 import launcher/config.{type Config}
-import launcher/decisions
 import launcher/gate
+import launcher/gate_rules
 import launcher/hosts
 import launcher/observe
 import launcher/operation
 import launcher/replicas
-import launcher/report
-import launcher/reports
 import launcher/router.{Context}
+import launcher/rule
+import launcher/ways
 import metrics
 import mist
 import sandbox
@@ -32,7 +33,6 @@ import wisp/wisp_mist
 /// Why the launcher did not start.
 type StartFailure {
   InvalidConfig(config.ConfigError)
-  NoDriver(sandbox.OpenShellFailure)
   NotSupervised(actor.StartError)
   NotStanding(replicas.Failure)
 }
@@ -40,7 +40,6 @@ type StartFailure {
 fn start_failure_to_string(failure: StartFailure) -> String {
   case failure {
     InvalidConfig(error) -> config.describe(error)
-    NoDriver(failure) -> sandbox.openshell_failure_to_string(failure)
     NotSupervised(error) -> string.inspect(error)
     NotStanding(failure) -> replicas.failure_to_string(failure)
   }
@@ -50,7 +49,14 @@ fn start_failure_to_string(failure: StartFailure) -> String {
 pub fn main() -> Nil {
   wisp.configure_logger()
   let started =
-    config.load() |> result.map_error(InvalidConfig) |> result.try(start)
+    config.load()
+    |> result.map_error(InvalidConfig)
+    |> result.try(fn(role) {
+      case role {
+        config.Launcher(config) -> start(config)
+        config.Apart(gate) -> start_gate(gate)
+      }
+    })
   case started {
     Ok(Nil) -> process.sleep_forever()
     // The one allowed panic: the process must stop with an error status.
@@ -60,9 +66,9 @@ pub fn main() -> Nil {
 }
 
 fn start(config: Config) -> Result(Nil, StartFailure) {
-  use driver <- result.try(driver(config) |> result.map_error(NoDriver))
   // Before the idle watch, so that its stops keep the instance too.
-  let #(driver, history, instances) = sandbox_diagnostics.remembering(driver)
+  let #(driver, history, instances) =
+    sandbox_diagnostics.remembering(driver(config))
   let #(driver, idle, retire) =
     sandbox.stop_idle(
       driver,
@@ -74,9 +80,11 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
   let working = process.new_name("launcher_working")
   let book = hosts.new()
   let ceiling = case config.driver {
-    config.OpenShell(hosts:, ..) | config.Kubernetes(hosts:, ..) -> hosts
+    config.Docker(hosts:, ..) | config.Kubernetes(hosts:, ..) -> hosts
     config.Ssh(..) -> []
   }
+  let queues = ways.queues()
+  let rules = ways.rules(driver, ceiling, book, queues)
   let command_scope = fn(name, allowance: operation.Allowance, work) {
     use asked <- result.try(asked.resolve(
       config.offered,
@@ -140,6 +148,11 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
       counted: replicas.counted(tally, _),
       token: config.token,
       hub_url: config.hub_url,
+      gate: case config.driver {
+        config.Docker(gate_token:, ..) ->
+          Some(gate_rules.Door(gate_token, rules))
+        config.Kubernetes(..) | config.Ssh(..) -> None
+      },
     )
     |> observe.counted(tally)
   let listener = fn(tree) {
@@ -174,8 +187,6 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
     |> mist.new
     |> mist.bind(config.bind)
     |> mist.port(config.port)
-  let refused = reports.new()
-  let passed = reports.new()
   use handed <- result.try(
     replicas.stand(config, tally, listener, working, book, retire)
     |> result.map_error(NotStanding),
@@ -185,26 +196,8 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
   |> supervisor.add(instances)
   |> supervisor.add(idle)
   |> supervisor.add(mist.supervised(http))
-  |> supervisor.add(reports.supervised(
-    refused,
-    reports.hourly("denied"),
-    fn(name, host) { report.refused(config.hub_url, config.token, name, host) },
-    reports.Write(wisp.log_warning, warning: wisp.log_warning),
-  ))
-  |> supervisor.add(reports.supervised(
-    passed,
-    reports.hourly("reached"),
-    fn(name, host) { report.passed(config.hub_url, config.token, name, host) },
-    reports.Write(wisp.log_info, warning: wisp.log_warning),
-  ))
-  |> supervisor.add(
-    decisions.supervised(
-      sandbox.decisions(driver, _),
-      refused: fn(name, host, line) { reports.add(refused, name, host, line) },
-      passed: fn(name, host) { reports.add(passed, name, host, host) },
-    ),
-  )
-  |> with_gate(config, driver, book, refused:, passed:)
+  |> ways.supervised(config, queues)
+  |> with_gate(config, rules)
   |> supervisor.start
   |> result.replace(Nil)
   |> result.map_error(NotSupervised)
@@ -220,74 +213,55 @@ fn replaced(driver: sandbox.Driver, name: String) -> Bool {
   }
 }
 
-/// On Kubernetes the launcher is the proxy of the sandboxes. OpenShell has a
-/// proxy of its own in each of them.
+/// On Kubernetes the launcher is the proxy of the sandboxes. On Docker it owns
+/// the computer, so the traffic of sandboxes goes elsewhere.
 fn with_gate(
   tree: supervisor.Builder,
   config: Config,
-  driver: sandbox.Driver,
-  book: hosts.Book,
-  refused refused: reports.Queue,
-  passed passed: reports.Queue,
+  rules: rule.Rules,
 ) -> supervisor.Builder {
   case config.driver {
-    config.OpenShell(..) | config.Ssh(..) -> tree
+    config.Docker(..) | config.Ssh(..) -> tree
     config.Kubernetes(
       proxy_port:,
       upstream_host:,
       upstream_port:,
       private_upstream_host:,
-      hosts: ceiling,
       ..,
     ) -> {
-      let missed = reports.new()
-      let rules =
-        gate.Rules(
-          caller: fn(address) {
-            case sandbox.at(driver, address:) {
-              Ok(Some(name)) -> Ok(name)
-              Ok(None) | Error(_) -> {
-                wisp.log_warning("proxy: unknown caller " <> address)
-                Error(gate.UnknownCaller)
-              }
-            }
-          },
-          // One that no operation has named since the start has no list.
-          may: fn(name, host) {
-            case hosts.current(book, name) {
-              Ok(allowed) -> sandbox.may_reach(ceiling, allowed, host)
-              Error(hosts.NoOperation) -> False
-            }
-          },
-          refused: fn(name, what) { reports.add(refused, name, what, what) },
-          passed: fn(name, host) { reports.add(passed, name, host, host) },
-          missed: fn(name, host) { reports.add(missed, name, host, host) },
-        )
-      let upstream =
-        gate.behind(
-          ceiling,
-          public: gate.Upstream(upstream_host, upstream_port),
-          private: option.map(private_upstream_host, gate.Upstream(
-            _,
-            upstream_port,
-          )),
-        )
+      let upstream = gate.Upstream(_, upstream_port)
+      let private = option.map(private_upstream_host, upstream)
       tree
-      // For the operator only: nobody decided anything.
-      |> supervisor.add(reports.supervised(
-        missed,
-        reports.hourly("not reached"),
-        fn(_, _) { Ok(Nil) },
-        reports.Write(wisp.log_warning, warning: wisp.log_warning),
-      ))
       |> supervisor.add(gate.supervised(
         rules,
-        upstream,
+        gate.Upstreams(upstream(upstream_host), private:),
+        gate.limits,
         bind: config.bind,
         listen: proxy_port,
       ))
     }
   }
+}
+
+/// The gate alone, on Docker. It holds nothing but the token of its questions.
+fn start_gate(config: config.Gate) -> Result(Nil, StartFailure) {
+  let config.Gate(launcher_url:, token:, bind:, port:, ..) = config
+  let upstream = gate.Upstream(_, config.upstream_port)
+  let rules = gate_rules.of_launcher(launcher_url, token, wisp.log_warning)
+  supervisor.new(supervisor.OneForOne)
+  |> supervisor.add(gate.supervised(
+    rules,
+    gate.Upstreams(
+      public: upstream(config.upstream_host),
+      private: option.map(config.private_upstream_host, upstream),
+    ),
+    gate.Limits(..gate.limits, answer_ms: 1000),
+    bind:,
+    listen: port,
+  ))
+  |> supervisor.start
+  |> result.replace(Nil)
+  |> result.map_error(NotSupervised)
 }
 
 fn log_idle(idle: sandbox.Idle) -> Nil {
@@ -303,20 +277,21 @@ fn log_idle(idle: sandbox.Idle) -> Nil {
   }
 }
 
-fn driver(config: Config) -> Result(sandbox.Driver, sandbox.OpenShellFailure) {
+fn driver(config: Config) -> sandbox.Driver {
   let config.Config(image:, memory_mb:, cpus:, ..) = config
   case config.driver {
     config.Ssh(host:, port:, user:, keys:, host_key:, root:) ->
-      Ok(sandbox.ssh(host:, port:, user:, keys:, host_key:, root:))
-    config.OpenShell(host:, port:, certificates:, hosts:) ->
-      sandbox.openshell(
-        host:,
-        port:,
-        certificates:,
+      sandbox.ssh(host:, port:, user:, keys:, host_key:, root:)
+    config.Docker(socket:, installation:, gate:, gate_port:, runtime:, ..) ->
+      sandbox.docker(
+        socket:,
+        installation:,
         image:,
         memory_mb:,
         cpus:,
-        hosts:,
+        gate:,
+        gate_port:,
+        runtime:,
       )
     config.Kubernetes(
       host:,
@@ -330,7 +305,7 @@ fn driver(config: Config) -> Result(sandbox.Driver, sandbox.OpenShellFailure) {
       proxy_port:,
       ..,
     ) ->
-      Ok(sandbox.kubernetes(
+      sandbox.kubernetes(
         host:,
         port:,
         account:,
@@ -343,6 +318,6 @@ fn driver(config: Config) -> Result(sandbox.Driver, sandbox.OpenShellFailure) {
         storage_class:,
         proxy_host:,
         proxy_port:,
-      ))
+      )
   }
 }

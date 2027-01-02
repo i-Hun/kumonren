@@ -8,7 +8,7 @@ import gleam/erlang/process.{type Subject}
 import gleam/http.{Post}
 import gleam/json
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/string
 import identity
 import launcher/hosts
@@ -68,6 +68,7 @@ fn context(
     ready: fn() { panic as "unexpected probe" },
     token:,
     hub_url: hub,
+    gate: None,
   )
 }
 

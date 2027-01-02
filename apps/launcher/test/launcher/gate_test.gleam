@@ -11,6 +11,8 @@ import glisten
 import launcher/connect_request
 import launcher/gate
 import launcher/hosts
+import launcher/rule
+import launcher/ways
 import mug
 import sandbox
 
@@ -95,42 +97,46 @@ fn start(does: Behind, limits: gate.Limits) -> #(Int, Seen) {
       handlers: process.new_subject(),
       book:,
     )
-  let assert Ok(ceiling) = sandbox.hosts("mirror.example.com")
+  let assert Ok(ceiling) =
+    sandbox.hosts("mirror.example.com,mirror.example.com:80")
   let rules =
-    gate.Rules(
+    rule.Rules(
       caller: fn(address) {
         assert address == "127.0.0.1"
         process.send(seen.handlers, process.self())
         Ok("a-1")
       },
-      may: fn(name, host) {
+      way: fn(name, host) {
         case hosts.current(book, name) {
-          Ok(allowed) -> sandbox.may_reach(ceiling, allowed, host)
-          Error(hosts.NoOperation) -> False
+          Ok(allowed) -> ways.way(ceiling, allowed, host)
+          Error(hosts.NoOperation) -> rule.Closed
         }
       },
-      refused: fn(name, what) { process.send(seen.refused, #(name, what)) },
-      passed: fn(name, host) { process.send(seen.passed, #(name, host)) },
-      missed: fn(name, host) { process.send(seen.missed, #(name, host)) },
+      told: fn(outcome, name, what) {
+        case outcome {
+          rule.Refused -> process.send(seen.refused, #(name, what))
+          rule.Passed -> process.send(seen.passed, #(name, what))
+          rule.Missed -> process.send(seen.missed, #(name, what))
+        }
+      },
     )
   let public = gate.Upstream("127.0.0.1", behind(does, seen.got))
-  let upstream = gate.behind(ceiling, public:, private: None)
-  #(listen(rules, upstream, limits, 10), seen)
+  #(listen(rules, gate.Upstreams(public, None), limits, 10), seen)
 }
 
 /// The gate takes a port of its caller, so try until one is free.
 fn listen(
-  rules: gate.Rules,
-  upstream: fn(String) -> gate.Upstream,
+  rules: rule.Rules,
+  upstreams: gate.Upstreams,
   limits: gate.Limits,
   tries: Int,
 ) -> Int {
   let port = 10_000 + int.random(20_000)
   // A taken port must not end the test with the server that failed.
   process.trap_exits(True)
-  case gate.start(rules, upstream, limits, bind: "127.0.0.1", listen: port) {
+  case gate.start(rules, upstreams, limits, bind: "127.0.0.1", listen: port) {
     Ok(_) -> port
-    Error(_) if tries > 1 -> listen(rules, upstream, limits, tries - 1)
+    Error(_) if tries > 1 -> listen(rules, upstreams, limits, tries - 1)
     Error(_) -> 0
   }
 }
@@ -215,18 +221,18 @@ pub fn only_an_allowed_host_gets_through_with_a_request_of_the_gate_test() -> Ni
 
 pub fn only_a_private_host_goes_to_the_proxy_with_private_ranges_test() -> Nil {
   let assert Ok(ceiling) =
-    sandbox.hosts("*.example.com,private:wiki.example.com,git.example.com:8443")
-  let public = gate.Upstream("egress", 4750)
-  let private = gate.Upstream("egress-private", 4750)
-  let to = gate.behind(ceiling, public:, private: Some(private))
-  assert to("wiki.example.com") == private
-  assert to("wiki.example.com:443") == private
+    sandbox.hosts(
+      "*,*.example.com,private:wiki.example.com,git.example.com:8443",
+    )
+  let way = ways.way(ceiling, None, _)
+  assert way("wiki.example.com") == rule.Private
+  assert way("wiki.example.com:443") == rule.Private
   // These may rebind to a private address, and their proxy refuses it.
-  assert to("other.example.com") == public
-  assert to("wiki.example.com:8443") == public
-  assert to("git.example.com:8443") == public
-  assert gate.behind(ceiling, public:, private: None)("wiki.example.com")
-    == public
+  assert way("other.example.com") == rule.Public
+  assert way("wiki.example.com:80") == rule.Public
+  assert way("git.example.com:8443") == rule.Public
+  assert way("wiki.example.com:8443") == rule.Closed
+  assert ways.way(ceiling, Some(["hex.pm"]), "wiki.example.com") == rule.Closed
 }
 
 pub fn every_refusal_of_the_gate_is_told_with_the_sandbox_test() -> Nil {
@@ -296,7 +302,7 @@ pub fn tunnels_closed_by_the_proxy_behind_leave_no_process_test() -> Nil {
 }
 
 pub fn a_request_that_never_ends_is_dropped_test() -> Nil {
-  let #(port, seen) = start(Opens, gate.Limits(head_ms: 100, per_caller: 8))
+  let #(port, seen) = start(Opens, gate.Limits(..gate.limits, head_ms: 100))
   let #(answer, closed) = read(connect(port, "CONNECT a"), "")
   assert string.starts_with(answer, "HTTP/1.1 408")
   assert closed
@@ -304,7 +310,7 @@ pub fn a_request_that_never_ends_is_dropped_test() -> Nil {
 }
 
 pub fn a_caller_has_so_many_connections_and_no_more_test() -> Nil {
-  let #(port, seen) = start(Opens, gate.Limits(head_ms: 5000, per_caller: 2))
+  let #(port, seen) = start(Opens, gate.Limits(..gate.limits, per_caller: 2))
   let open = fn() {
     let socket = connect(port, tunnel)
     #(socket, read(socket, "").0)
@@ -337,10 +343,10 @@ pub fn a_host_taken_off_the_list_closes_its_open_tunnel_test() -> Nil {
 pub fn nothing_but_a_tunnel_is_read_test() -> Nil {
   let asks = fn(text) { connect_request.read(bit_array.from_string(text)) }
   assert asks("CONNECT a.org:443 HTTP/1.1\r\nHost: b.org\r\n\r\nmore")
-    == Some(Ok(#("a.org", bit_array.from_string("more"))))
+    == Some(Ok(connect_request.Tunnel("a.org", bit_array.from_string("more"))))
   assert asks("CONNECT a.org:443 HTTP/1.1\r\n") == None
   assert asks("CONNECT A.org:8443 HTTP/1.1\r\n\r\n")
-    == Some(Ok(#("a.org:8443", <<>>)))
+    == Some(Ok(connect_request.Tunnel("a.org:8443", <<>>)))
   assert asks("CONNECT :443 HTTP/1.1\r\n\r\n")
     == Some(Error(connect_request.NotATunnel("invalid-request")))
   assert asks("CONNECT " <> string.repeat("a", 254) <> ":22 HTTP/1.1\r\n\r\n")
@@ -350,18 +356,57 @@ pub fn nothing_but_a_tunnel_is_read_test() -> Nil {
     == Some(Error(connect_request.NotATunnel("a.org")))
 }
 
-pub fn a_request_without_a_tunnel_is_told_with_its_host_and_port_test() -> Nil {
-  use #(address, told) <- list.each([
-    #("http://a.org", "a.org:80"),
-    #("http://A.org:8080/x", "a.org:8080"),
-    #("https://a.org/x", "a.org"),
-    #("http://a.org:443/", "a.org"),
-    #("http://a.org:08080/", "a.org"),
-    #("http://[::1]:8080/", "[::1]:8080"),
-    #("http://a.org#@b.org/", "a.org:80"),
+/// Programs ask a proxy for an address without TLS in this way. The host gets
+/// the request as if it came straight to it, and closes after one answer: the
+/// next request may be for another host, which the gate has to see.
+pub fn a_page_without_tls_goes_through_a_tunnel_of_the_gate_test() -> Nil {
+  let #(port, seen) = start(Opens, gate.limits)
+  let socket =
+    connect(
+      port,
+      "POST http://Mirror.example.com/a?b=1#c HTTP/1.1\r\nHost: other.example.com\r\nProxy-Connection: keep-alive\r\nConnection: keep-alive\r\nProxy-Authorization: Basic x\r\nAccept: */*\r\nContent-Length: 2\r\n\r\nhi",
+    )
+  // Nothing of the answer of the proxy behind.
+  assert read(socket, "") == #("", False)
+  assert process.receive(seen.got, 1000)
+    == Ok(
+      "CONNECT mirror.example.com:80 HTTP/1.1\r\nHost: mirror.example.com:80\r\n\r\n",
+    )
+  assert process.receive(seen.got, 1000)
+    == Ok(
+      "POST /a?b=1 HTTP/1.1\r\nHost: mirror.example.com\r\nConnection: close\r\nAccept: */*\r\nContent-Length: 2\r\n\r\nhi",
+    )
+  assert process.receive(seen.passed, 1000)
+    == Ok(#("a-1", "mirror.example.com:80"))
+}
+
+pub fn a_page_is_wanted_from_its_host_and_port_test() -> Nil {
+  use #(address, host, line) <- list.each([
+    #("http://a.org", "a.org:80", "GET / HTTP/1.1\r\nHost: a.org\r\n"),
+    #("http://a.org?x", "a.org:80", "GET /?x HTTP/1.1\r\nHost: a.org\r\n"),
+    #(
+      "http://A.org:8080/x",
+      "a.org:8080",
+      "GET /x HTTP/1.1\r\nHost: a.org:8080\r\n",
+    ),
+    #("http://a.org#@b.org/", "a.org:80", "GET / HTTP/1.1\r\nHost: a.org\r\n"),
     // Nothing of a password goes on.
-    #("http://me:secret@a.org:80/x?k=1", "a.org:80"),
-    #("http://me:secret@x@a.org/", "a.org:80"),
+    #(
+      "http://me:secret@x@a.org:80/x?k=1",
+      "a.org:80",
+      "GET /x?k=1 HTTP/1.1\r\nHost: a.org\r\n",
+    ),
+  ])
+  let asked = "GET " <> address <> " HTTP/1.1\r\n\r\n"
+  let request = bit_array.from_string(line <> "Connection: close\r\n\r\n")
+  assert connect_request.read(bit_array.from_string(asked))
+    == Some(Ok(connect_request.Page(host, request)))
+}
+
+pub fn a_request_for_no_page_is_told_with_its_host_test() -> Nil {
+  use #(address, told) <- list.each([
+    #("https://a.org/x", "a.org"),
+    #("ftp://a.org:21/x", "a.org:21"),
     #("http://", "invalid-request"),
     #("http://:80/", "invalid-request"),
     #("/x", "invalid-request"),
@@ -369,6 +414,26 @@ pub fn a_request_without_a_tunnel_is_told_with_its_host_and_port_test() -> Nil {
   let asked = "GET " <> address <> " HTTP/1.1\r\n\r\n"
   assert #(address, connect_request.read(bit_array.from_string(asked)))
     == #(address, Some(Error(connect_request.NotATunnel(told))))
+}
+
+/// A gate apart asks over the network, so not for every packet.
+pub fn an_answer_about_an_open_tunnel_holds_for_a_while_test() -> Nil {
+  let limits = gate.Limits(..gate.limits, answer_ms: 400)
+  let #(port, seen) = start(Opens, limits)
+  let socket = connect(port, tunnel)
+  let assert #(_, False) = read(socket, "")
+  let assert Ok(_) = process.receive(seen.got, 1000)
+  process.sleep(400)
+  let assert Ok(Nil) = mug.send(socket, <<"one":utf8>>)
+  assert process.receive(seen.got, 1000) == Ok("one")
+  list_of(seen.book, Some([]))
+  let assert Ok(Nil) = mug.send(socket, <<"two":utf8>>)
+  assert process.receive(seen.got, 1000) == Ok("two")
+  process.sleep(400)
+  let assert Ok(Nil) = mug.send(socket, <<"three":utf8>>)
+  assert read(socket, "") == #("", True)
+  assert process.receive(seen.got, 100) == Error(Nil)
+  assert refusal(seen) == Told("a-1", "mirror.example.com")
 }
 
 pub fn a_host_with_control_characters_is_no_tunnel_test() -> Nil {

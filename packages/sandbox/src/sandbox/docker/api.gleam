@@ -49,6 +49,12 @@ pub type Failure {
   NoAnswer(detail: String)
 }
 
+pub fn failure_to_string(failure: Failure) -> String {
+  case failure {
+    NotAsked(detail:) | NoAnswer(detail:) -> detail
+  }
+}
+
 /// Why a command gave no result.
 pub type ExecFailure {
   /// These two mean that the command did not run.
@@ -139,7 +145,9 @@ pub fn exec(
     Ok(#(200, frames)) -> read_frames(frames, <<>>)
     Ok(#(status, body)) -> Error(NotStarted(Answer(status, text(body))))
     Error(ffi_local.NotConnected) -> Error(NotReached(not_connected()))
-    Error(_) -> Error(Lost)
+    Error(ffi_local.TimedOut)
+    | Error(ffi_local.Broken)
+    | Error(ffi_local.TooLong) -> Error(Lost)
   }
 }
 

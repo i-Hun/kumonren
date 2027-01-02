@@ -28,7 +28,10 @@ pub fn a_refusal_says_what_is_wrong_test() -> Nil {
 
 pub fn one_wrong_name_refuses_the_whole_list_test() -> Nil {
   let wrong = [
-    "*",
+    "*:80",
+    "*:8443",
+    "private:*",
+    "*.*",
     "*.org",
     "a.*.org",
     "*pypi.org",
@@ -160,4 +163,44 @@ pub fn a_private_host_within_a_wildcard_is_there_once_test() -> Nil {
 
 pub fn a_host_written_twice_is_there_once_test() -> Nil {
   assert names("pypi.org,pypi.org:443") == Ok(["pypi.org"])
+}
+
+pub fn a_star_is_every_name_on_the_ports_of_the_web_test() -> Nil {
+  let assert Ok(every) = sandbox.hosts("*,private:git.corp.example")
+  assert names("*") == Ok(["*"])
+  let reached = [
+    "a.example", "deep.a.example", "a.example:80", "git.corp.example",
+  ]
+  use host <- list.each(reached)
+  assert sandbox.may_reach(every, None, host)
+  let closed = [
+    "a.example:8443", "a.example:22", "*", "localhost", "1.1.1.1", "::1",
+    "169.254.169.254:80",
+  ]
+  use host <- list.each(closed)
+  assert !sandbox.may_reach(every, None, host)
+}
+
+/// The proxy for public addresses refuses a name that leads to a private one, so
+/// only the exact names of the operator go to the other.
+pub fn a_star_makes_no_host_private_test() -> Nil {
+  let assert Ok(every) = sandbox.hosts("*,private:git.corp.example")
+  assert sandbox.may_be_private(every, "git.corp.example")
+  assert !sandbox.may_be_private(every, "other.corp.example")
+  assert !sandbox.may_be_private(every, "git.corp.example:80")
+}
+
+pub fn a_list_narrows_a_star_and_a_star_narrows_nothing_test() -> Nil {
+  let assert Ok(every) = sandbox.hosts("*")
+  let assert Ok(few) = sandbox.hosts("pypi.org,a.example:8443")
+  assert sandbox.may_reach(every, Some(["pypi.org"]), "pypi.org")
+  assert !sandbox.may_reach(every, Some(["pypi.org"]), "hex.pm")
+  assert !sandbox.may_reach(every, Some([]), "pypi.org")
+  assert sandbox.may_reach(few, Some(["*"]), "pypi.org")
+  assert !sandbox.may_reach(few, Some(["*"]), "hex.pm")
+  // It names two ports.
+  assert !sandbox.may_reach(few, Some(["*"]), "a.example:8443")
+  assert sandbox.both(Some(["*"]), Some(["pypi.org", "a.example:80"]))
+    == Some(["pypi.org", "a.example:80"])
+  assert sandbox.both(Some(["*"]), Some(["*"])) == Some(["*"])
 }

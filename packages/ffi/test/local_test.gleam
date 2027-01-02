@@ -1,9 +1,8 @@
-//// A server on a Unix socket, written with `gen_tcp`.
+//// A server on a Unix socket, in Python.
 
+import ffi
 import ffi_local
 import gleam/bit_array
-import gleam/dynamic.{type Dynamic}
-import gleam/erlang/atom
 import gleam/erlang/process
 import gleam/int
 import gleam/option.{Some}
@@ -47,58 +46,34 @@ fn ask(
   )
 }
 
-/// Answers one request with these parts and hands it over.
+/// Takes a request, tells it, and answers with the other arguments.
+const server =
+  "
+import socket, sys, time
+listener = socket.socket(socket.AF_UNIX)
+listener.bind(sys.argv[1])
+listener.listen(1)
+print('ready', flush=True)
+client = listener.accept()[0]
+print(client.recv(10000).decode(), end='', flush=True)
+for part in sys.argv[2:]:
+    client.sendall(part.encode())
+    time.sleep(0.02)
+client.close()
+"
+
 fn serve(parts: List(String)) -> #(String, process.Subject(String)) {
-  let seen = process.new_subject()
-  let ready = process.new_subject()
+  let printed = process.new_subject()
   let path = "build/local-" <> int.to_string(int.random(1_000_000_000))
   process.spawn(fn() {
-    let local = dynamic.array([name("local"), dynamic.string(path)])
-    let options =
-      dynamic.list([
-        name("binary"),
-        dynamic.array([name("ifaddr"), local]),
-        dynamic.array([name("active"), dynamic.bool(False)]),
-      ])
-    let assert Ok(listener) = listen(0, options)
-    process.send(ready, Nil)
-    let assert Ok(socket) = accept(listener)
-    let assert Ok(request) = receive(socket, 0)
-    let assert Ok(text) = bit_array.to_string(request)
-    process.send(seen, text)
-    send_all(socket, parts)
-    close(socket)
+    use _, bytes <- ffi.run_executable(
+      "/usr/bin/env",
+      ["python3", "-c", server, path, ..parts],
+      Nil,
+    )
+    let assert Ok(text) = bit_array.to_string(bytes)
+    process.send(printed, text)
   })
-  let assert Ok(Nil) = process.receive(ready, 1000)
-  #(path, seen)
+  assert process.receive(printed, 5000) == Ok("ready\n")
+  #(path, printed)
 }
-
-fn send_all(socket: Dynamic, parts: List(String)) -> Nil {
-  case parts {
-    [] -> Nil
-    [part, ..rest] -> {
-      let _ = send(socket, <<part:utf8>>)
-      process.sleep(20)
-      send_all(socket, rest)
-    }
-  }
-}
-
-fn name(text: String) -> Dynamic {
-  atom.to_dynamic(atom.create(text))
-}
-
-@external(erlang, "gen_tcp", "listen")
-fn listen(port: Int, options: Dynamic) -> Result(Dynamic, Dynamic)
-
-@external(erlang, "gen_tcp", "accept")
-fn accept(listener: Dynamic) -> Result(Dynamic, Dynamic)
-
-@external(erlang, "gen_tcp", "recv")
-fn receive(socket: Dynamic, length: Int) -> Result(BitArray, Dynamic)
-
-@external(erlang, "gen_tcp", "send")
-fn send(socket: Dynamic, bytes: BitArray) -> Dynamic
-
-@external(erlang, "gen_tcp", "close")
-fn close(socket: Dynamic) -> Dynamic

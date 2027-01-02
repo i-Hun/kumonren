@@ -4,11 +4,17 @@ import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
-import sandbox/docker/engine.{done, nothing, volume}
+import sandbox/docker/engine
 import sandbox/domain.{Asked}
 import sandbox/ports
 
 const no_choice = Asked(None, None)
+
+const done = engine.done
+
+const nothing = engine.nothing
+
+const volume = engine.volume
 
 pub fn states_come_from_the_container_and_the_disk_test() -> Nil {
   let none_left = #(200, "[]")

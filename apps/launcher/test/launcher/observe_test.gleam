@@ -1,4 +1,5 @@
 import gleam/http
+import gleam/option.{None}
 import gleam/otp/static_supervisor as supervisor
 import gleam/string
 import launcher/keyed_get
@@ -24,6 +25,7 @@ fn context(refusal: Refusal) -> Context {
     ready: fn() { Error(refusal) },
     token: "token",
     hub_url: "http://hub",
+    gate: None,
   )
 }
 

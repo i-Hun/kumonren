@@ -226,10 +226,7 @@ pub fn refusal(answer: Answer) -> DriverError {
 }
 
 pub fn failure(failure: Failure) -> DriverError {
-  case failure {
-    api.NotAsked(detail:) | api.NoAnswer(detail:) ->
-      ports.Unavailable("Docker: " <> detail)
-  }
+  ports.Unavailable("Docker: " <> api.failure_to_string(failure))
 }
 
 /// A container that is not there or does not run took no command.
