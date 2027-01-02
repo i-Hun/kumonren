@@ -31,6 +31,7 @@ const setup = {
   unreadable: [] as string[],
   model,
   key_set: true,
+  budget_limit_micro: 50000000,
   chat: { kind: 'none', url: '', token_set: false },
   media_urls: ['https://api.openai.com/v1'],
   speech: mediaOff,
@@ -327,6 +328,14 @@ describe('connecting a model', () => {
       key: 'sk-1',
       input_price: 1000000,
     })
+  })
+
+  it('shows the budget that the settings of the installation allow', async () => {
+    const { page } = await open(Setup, { 'GET /api/v1/setup': [json(setup)] })
+    const budget = page.get('input[name="budget_micro"]')
+    expect((budget.element as HTMLInputElement).value).toBe('20000000')
+    const help = budget.attributes('aria-describedby')!.split(' ')
+    expect(help.map((id) => page.find(`#${CSS.escape(id)}`).text()).join()).toContain('50000000')
   })
 
   it('saves and waits until the restarted hub runs the new settings', async () => {

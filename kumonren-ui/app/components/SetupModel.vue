@@ -36,6 +36,11 @@ const labels = computed(() => ({
   budget_micro: t('setup.budget'),
   turn_limit_micro: t('setup.turnLimit'),
 }))
+const budgetHelp = computed(() =>
+  setup.budget_limit_micro === null
+    ? undefined
+    : t('setup.budgetLimit', { limit: setup.budget_limit_micro }),
+)
 const choices = computed(() => [
   ...presets.map(({ id, name }) => ({ value: id as string, label: name })),
   { value: 'other', label: t('setup.otherProvider') },
@@ -131,7 +136,12 @@ async function save() {
         <UFormField :label="t('setup.profile')">
           <USelect v-model="profile" :items="profiles" class="w-full" />
         </UFormField>
-        <UFormField v-for="name in numbers" :key="name" :label="labels[name]">
+        <UFormField
+          v-for="name in numbers"
+          :key="name"
+          :label="labels[name]"
+          :help="name === 'budget_micro' ? budgetHelp : undefined"
+        >
           <UInput v-model="values[name]" :name="name" type="number" min="1" class="w-full" />
         </UFormField>
       </div>

@@ -123,11 +123,11 @@ Amounts are microdollars (millionths of a dollar). Person and team limits can re
 
 | Setting | Limits |
 |---|---|
-| `KUMONREN_BUDGET_MICRO`, `KUMONREN_DAY_BUDGET_MICRO` | spending: all-time (never resets), daily (00:00 UTC reset) |
+| `KUMONREN_BUDGET_MICRO`, `KUMONREN_DAY_BUDGET_MICRO` | spending: all-time (never resets), daily (00:00 UTC reset); the setup page only lowers the first |
 | `KUMONREN_TURN_LIMIT_MICRO` | turn cost |
 | `KUMONREN_TURN_REQUEST_LIMIT` | model requests per turn |
 
-Unset/empty `KUMONREN_DAY_BUDGET_MICRO`: no day limit, as in Helm and team setup. `up.sh` and `install.sh` set 1000 dollars a day, practically endless all-time, only without a `.env`; restore keeps the backup's. A day limit counts only requests made while set: added or restored mid-day, it counts later spend.
+Unset/empty `KUMONREN_DAY_BUDGET_MICRO`: no day limit, as in Helm and team setup. `up.sh` and `install.sh` set 1000 dollars a day, practically endless all-time, only without `.env`; restore keeps the backup's. A day limit counts only requests made while set.
 
 **Spend** page, or:
 
