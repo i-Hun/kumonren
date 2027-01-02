@@ -235,6 +235,36 @@ pub fn only_a_private_host_goes_to_the_proxy_with_private_ranges_test() -> Nil {
   assert ways.way(ceiling, Some(["hex.pm"]), "wiki.example.com") == rule.Closed
 }
 
+pub fn a_private_host_has_a_tunnel_through_its_own_proxy_test() -> Nil {
+  let public = process.new_subject()
+  let private = process.new_subject()
+  let rules =
+    rule.Rules(
+      caller: fn(_) { Ok("a-1") },
+      way: fn(_, host) {
+        case host {
+          "wiki.example.com" -> rule.Private
+          _ -> rule.Public
+        }
+      },
+      told: fn(_, _, _) { Nil },
+    )
+  let upstreams =
+    gate.Upstreams(
+      gate.Upstream("127.0.0.1", behind(Opens, public)),
+      Some(gate.Upstream("127.0.0.1", behind(Opens, private))),
+    )
+  let port = listen(rules, upstreams, gate.limits, 10)
+  let _ = connect(port, "CONNECT wiki.example.com:443 HTTP/1.1\r\n\r\n")
+  let assert Ok("CONNECT wiki.example.com:443" <> _) =
+    process.receive(private, 1000)
+  assert process.receive(public, 100) == Error(Nil)
+  let _ = connect(port, tunnel)
+  let assert Ok("CONNECT mirror.example.com:443" <> _) =
+    process.receive(public, 1000)
+  assert process.receive(private, 100) == Error(Nil)
+}
+
 pub fn every_refusal_of_the_gate_is_told_with_the_sandbox_test() -> Nil {
   let #(port, seen) = start(Opens, gate.limits)
   use #(request, status, what) <- list.each([
