@@ -92,11 +92,11 @@ pub const postgres = store.postgres
 /// With the session and turn already locked by the caller.
 pub const requesting = store.requesting
 
+pub const requesting_for_card = store.requesting_for_card
+
 pub const unconfirmed = send_postgres.unconfirmed
 
-/// Asks for one action, comparing arguments as exact text, not JSON. A repeat
-/// never moves the deadline. `Waiting` is not permission; `use_once` decides.
-/// Identifiers, including approvers, are 1..128 characters from `A-Za-z0-9-_.:/`.
+/// Compares exact argument text. A repeat never moves the deadline.
 pub fn request(
   store: Store,
   mode mode: Mode,

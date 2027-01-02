@@ -204,35 +204,37 @@ pub fn run(
     call_standing.read(
       context,
       people: callers,
-      conversations: list.map(found.recent, fn(call) { call.1 }) |> list.unique,
+      conversations: list.map(found.recent, fn(call) { call.1.session })
+        |> list.unique,
     )
     |> result.replace_error(Undecided(Unread)),
   )
   use context <- result.try(knowing(context, callers))
   // What both sides say: the draft under the limits that hold now.
-  let decide = fn(policy, standing, example: Example) {
+  let decide = fn(policy, standing, example: Example, turn) {
     let #(governed, policy) = policy_decision.governed(policy, standing)
     let scopes = dict.get(standings.scopes, example.person) |> result.unwrap([])
-    policy_decision.decide(context, policy, governed, presence, scopes, example)
+    let call = #(example, turn)
+    policy_decision.decide(context, policy, governed, presence, scopes, call)
     |> result.map_error(Undecided)
   }
   // A recent call of somebody else on a server that the reader may not see has
   // no names. The draft cannot be about it.
   use recent <- result.try(
     list.try_map(found.recent, fn(call) {
-      let #(example, conversation) = call
+      let #(example, turn) = call
       let server = policy_decision.server_of(example.tool)
       let managed = !of_server(example.tool) || list.contains(managed, server)
       let shown = managed || example.person == viewer
       let added = list.contains(added, server)
       use standing <- result.try(
-        dict.get(standings.conversations, conversation)
+        dict.get(standings.conversations, turn.session)
         |> result.replace_error(Undecided(Unread)),
       )
-      use before <- result.try(decide(now, standing, example))
+      use before <- result.try(decide(now, standing, example, Some(turn)))
       use after <- result.map(case added && !managed {
         True -> Ok(before)
-        False -> decide(then, standing, example)
+        False -> decide(then, standing, example, Some(turn))
       })
       row(example, before, after, shown)
     })
@@ -245,8 +247,8 @@ pub fn run(
         Some(team) -> call_standing.of_team(standings, team)
         None -> call_standing.of_person(standings, example.person)
       }
-      use before <- result.try(decide(now, standing, example))
-      use after <- result.map(decide(then, standing, example))
+      use before <- result.try(decide(now, standing, example, None))
+      use after <- result.map(decide(then, standing, example, None))
       row(example, before, after, True)
     }),
   )
