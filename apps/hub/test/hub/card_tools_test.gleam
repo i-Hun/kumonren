@@ -13,6 +13,7 @@ import gleam/string
 import gleam/time/timestamp
 import hub/context.{Context}
 import hub/erase
+import hub/quiet_conversations
 import hub/support
 import hub/team_board/due
 import hub/team_board_support.{type World} as board
@@ -201,7 +202,12 @@ pub fn the_files_of_a_card_reach_its_run_and_are_erased_test() -> Nil {
   assert string.contains(seen, "notes.txt")
   board.complete(world, turn, "Read")
   // Retention of quiet conversations is not about cards.
-  let assert Ok(_) = erase.quiet_conversations(world.database, days: 0)
+  let assert Ok(_) =
+    quiet_conversations.erase(
+      world.database,
+      days: 0,
+      for_ms: quiet_conversations.run_ms,
+    )
   assert board.get(world, card <> "/files/" <> file) == #(200, "Kazan")
   // Turns other tests left behind would refuse the erasure.
   support.drain(world.context)

@@ -49,7 +49,8 @@ main() {
   mkdir "$tmp/release"
   tar -xzf "$tmp/$file" -C "$tmp/release"
   # The script may come through a pipe: nothing after it may read the rest.
-  KUMONREN_RELEASES=$releases bash "$tmp/release/kumonren" install </dev/null
+  KUMONREN_RELEASES=$releases KUMONREN_WEB_SEARCH=${KUMONREN_WEB_SEARCH:-} \
+    bash "$tmp/release/kumonren" install </dev/null
 }
 
 main "$@"

@@ -9,6 +9,7 @@ import hub/setup/draft
 import hub/setup/environment
 import hub/setup/flow
 import hub/setup_support
+import hub/support
 
 const address = "https://one.example/v1"
 
@@ -42,7 +43,8 @@ fn setup(
 }
 
 fn wanted(url: String) -> draft.Model {
-  draft.Model(url:, model: "m-new", key: None, profile: None, numbers: [])
+  let numbers = [#("input_price", 3), #("output_price", 4)]
+  draft.Model(url:, model: "m-new", key: None, profile: None, numbers:)
 }
 
 pub fn an_inherited_key_leaves_its_address_to_the_environment_test() -> Nil {
@@ -52,7 +54,8 @@ pub fn an_inherited_key_leaves_its_address_to_the_environment_test() -> Nil {
   assert flow.save_model(setup, wanted(address)) == Ok(2)
   let assert Ok(#(replaced, values)) = process.receive(saved, 0)
   // A stored key that does not open goes too.
-  assert replaced == ["KUMONREN_MODEL_URL", "KUMONREN_MODEL_KEY"]
+  assert list.contains(replaced, "KUMONREN_MODEL_URL")
+  assert list.contains(replaced, "KUMONREN_MODEL_KEY")
   assert list.key_find(values, "KUMONREN_MODEL_URL") == Error(Nil)
   let effective =
     environment.effective(
@@ -105,7 +108,8 @@ pub fn a_stored_key_stays_with_its_stored_address_test() -> Nil {
     #("KUMONREN_MODEL_KEY", "stored"),
   ]
   assert flow.save_model(setup(stored, saved), wanted(other)) == Ok(2)
-  let assert Ok(#([], values)) = process.receive(saved, 0)
+  let assert Ok(#(replaced, values)) = process.receive(saved, 0)
+  assert !list.contains(replaced, "KUMONREN_MODEL_KEY")
   assert list.key_find(values, "KUMONREN_MODEL_URL") == Ok(other)
 }
 
@@ -117,4 +121,26 @@ pub fn a_model_is_not_saved_over_another_save_test() -> Nil {
       Error(flow.StoreChanged)
     })
   assert flow.save_model(changed, wanted(address)) == Error(flow.Changed)
+}
+
+/// Both stored prices or both typed ones: a mix is a price that nobody chose.
+pub fn one_typed_price_of_the_connected_model_is_not_completed_test() -> Nil {
+  let saved = process.new_subject()
+  let setup = setup([], saved)
+  use #(typed, missing) <- list.each([
+    #("input_price", "KUMONREN_OUTPUT_PRICE"),
+    #("output_price", "KUMONREN_INPUT_PRICE"),
+  ])
+  let one =
+    draft.Model(..wanted(address), model: support.model, numbers: [#(typed, 5)])
+  assert flow.check(setup, one) == Error(flow.Invalid(missing))
+  assert flow.save_model(setup, one) == Error(flow.Invalid(missing))
+  assert process.receive(saved, 0) == Error(Nil)
+}
+
+pub fn the_connected_model_takes_both_prices_or_none_test() -> Nil {
+  let setup = setup([], process.new_subject())
+  use numbers <- list.each([[], wanted(address).numbers])
+  let both = draft.Model(..wanted(address), model: support.model, numbers:)
+  assert flow.check(setup, both) == Ok(Nil)
 }

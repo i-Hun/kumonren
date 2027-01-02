@@ -44,6 +44,10 @@ pub type Person {
 
 pub fn hub(run: fn(Hub) -> Nil) -> Nil {
   use sent <- send_support.hub(Ok("delivered"))
+  // A poller stopped in the middle of a pass holds it for a minute, and no
+  // later test would get its turn.
+  let assert Ok(_) =
+    pog.query("delete from mattermost.pass") |> pog.execute(sent.database)
   let store = mattermost.postgres(sent.database, mattermost.on_mattermost)
   run(Hub(
     context: Context(

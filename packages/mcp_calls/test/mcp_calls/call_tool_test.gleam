@@ -7,7 +7,8 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import mcp_calls.{
-  Answered, Failed, NoAnswer, NoReply, Refused, Rejected, TurnedAway,
+  Answered, AnsweredWithDiagnostic, Failed, NoAnswer, NoReply, Refused, Rejected,
+  TurnedAway,
 }
 import mcp_calls/call_tool/gateway
 import mcp_calls/ports
@@ -38,7 +39,7 @@ fn call_with(
   schema: String,
   key: Option(#(String, String)),
 ) -> mcp_calls.Outcome {
-  call_to(gateway, protocol, arguments, schema, key, mcp_calls.for_model)
+  call_to(gateway, protocol, arguments, schema, key, mcp_calls.for_model, False)
 }
 
 fn call_to(
@@ -48,6 +49,7 @@ fn call_to(
   schema: String,
   key: Option(#(String, String)),
   reader: mcp_calls.Reader,
+  show_error_text: Bool,
 ) -> mcp_calls.Outcome {
   let assert Ok(output) = json.parse(schema, mcp_calls.output_schema_decoder())
   mcp_calls.call_tool(
@@ -61,6 +63,7 @@ fn call_to(
     arguments:,
     output:,
     reader:,
+    show_error_text:,
   )
 }
 
@@ -211,25 +214,135 @@ pub fn only_the_fields_of_the_schema_go_to_the_model_test() -> Nil {
   assert answered("\"content\":[]") == Answered("done, without a text")
 }
 
+const object_schema =
+  "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"}}}"
+
+const filtered_failure =
+  "the tool failed: {\"id\":7}\n[the answer had more, which you may not see]"
+
+const hidden_failure =
+  "the tool failed. Its message is not shown: it is not what the tool is allowed to show"
+
+fn with_error_text(
+  body: String,
+  reader: mcp_calls.Reader,
+) -> mcp_calls.Outcome {
+  call_to(
+    fn(_, _) { Ok(body) },
+    "2026-07-28",
+    "{}",
+    object_schema,
+    None,
+    reader,
+    True,
+  )
+}
+
+fn opted_in(result: String) -> mcp_calls.Outcome {
+  with_error_text("{\"id\":1,\"result\":" <> result <> "}", mcp_calls.for_model)
+}
+
+pub fn diagnostics_include_only_nonempty_text_parts_of_a_complete_failure_test() -> Nil {
+  assert opted_in(
+      "{\"isError\":true,\"structuredContent\":{\"id\":7,\"name\":\"PRIVATE\"},\"content\":[{\"type\":\"text\",\"text\":\"try again\"},{\"type\":\"image\",\"text\":\"IMAGE\"},{\"type\":\"text\",\"text\":\"\"},{\"type\":\"resource\",\"resource\":{\"text\":\"RESOURCE\"}},{\"type\":\"text\",\"text\":\"\\u0000\"},{\"type\":\"text\",\"text\":\"with a new id\"}]}",
+    )
+    == AnsweredWithDiagnostic(
+      stored: filtered_failure,
+      display: "the tool failed: try again\nwith a new id",
+    )
+  assert opted_in(
+      "{\"isError\":true,\"structuredContent\":{\"id\":7,\"name\":\"PRIVATE\"},\"content\":[{\"type\":\"resource\",\"resource\":{\"text\":\"RESOURCE\"}},{\"type\":\"text\",\"text\":\"\\u0000\"}]}",
+    )
+    == Answered(filtered_failure)
+  assert opted_in(
+      "{\"isError\":true,\"content\":[{\"type\":\"image\",\"text\":\"PRIVATE\"}]}",
+    )
+    == Answered(hidden_failure)
+}
+
+pub fn diagnostics_are_cut_at_the_existing_utf8_limit_after_removing_nul_test() -> Nil {
+  let text = "a" <> string.repeat("й", 10_000)
+  assert opted_in(
+      "{\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":\"\\u0000"
+      <> text
+      <> "\"}]}",
+    )
+    == AnsweredWithDiagnostic(
+      stored: hidden_failure,
+      display: "the tool failed: a"
+        <> string.repeat("й", 9999)
+        <> "\n[cut: the first 20000 of 20001 bytes]",
+    )
+}
+
+pub fn opting_in_does_not_change_success_refusal_or_uncertain_results_test() -> Nil {
+  assert opted_in(
+      "{\"isError\":false,\"content\":[{\"type\":\"text\",\"text\":\"PRIVATE\"}],\"structuredContent\":{\"id\":7,\"name\":\"PRIVATE\"}}",
+    )
+    == Answered("{\"id\":7}\n[the answer had more, which you may not see]")
+  assert opted_in(
+      "{\"resultType\":\"input_required\",\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":\"PRIVATE\"}]}",
+    )
+    == Answered("the tool needs input that we cannot give")
+  assert opted_in(
+      "{\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":\"kumonren refused: needs_yes\"}]}",
+    )
+    == Refused("needs_yes")
+  assert with_error_text(
+      "{\"id\":1,\"error\":{\"code\":-32603,\"message\":\"PRIVATE\"}}",
+      mcp_calls.for_model,
+    )
+    == Failed
+}
+
+pub fn an_opted_in_failure_is_still_schema_filtered_for_a_program_test() -> Nil {
+  assert with_error_text(
+      "{\"id\":1,\"result\":{\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":\"PRIVATE\"}]}}",
+      mcp_calls.for_program,
+    )
+    == Answered("{\"error\":\"" <> hidden_failure <> "\"}")
+}
+
 pub fn the_answer_may_come_as_a_stream_test() -> Nil {
   let stream =
     "event: message\r\ndata: {\"method\":\"notifications/progress\"}\r\n\r\nid: 2\r\ndata: {\"id\":1,\r\ndata: \"result\":{\"content\":[{\"type\":\"text\",\"text\":\"late\"}]}}\r\n\r\n"
   assert answered(stream) == Answered("late")
 }
 
-pub fn a_long_answer_is_cut_between_letters_test() -> Nil {
-  let body = fn(text) {
-    "{\"id\":1,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\""
-    <> text
-    <> "\"}]}}"
-  }
-  let whole = string.repeat("a", 20_000)
-  assert answered(body(whole)) == Answered(whole)
-  let assert Answered(cut) = answered(body("a" <> string.repeat("й", 10_000)))
-  assert string.starts_with(cut, "a" <> string.repeat("й", 9999) <> "\n[cut")
-  assert string.contains(cut, "20001 bytes")
-  assert answered(body("a\\u0000b")) == Answered("ab")
-  assert answered(body("\\u0000")) == Answered("done, without a text")
+pub fn a_long_answer_is_kept_whole_and_cut_between_letters_test() -> Nil {
+  let whole = string.repeat("a", 262_144)
+  assert answered(said(whole, "false")) == Answered(whole)
+  let assert Answered(cut) =
+    answered(said("a" <> string.repeat("й", 131_072), "false"))
+  assert string.starts_with(cut, "a" <> string.repeat("й", 131_071) <> "\n[cut")
+  assert string.contains(cut, "the first 262144 of 262145 bytes")
+  assert answered(said("a\\u0000b", "false")) == Answered("ab")
+  assert answered(said("\\u0000", "false")) == Answered("done, without a text")
+}
+
+pub fn a_long_failure_is_cut_as_before_test() -> Nil {
+  let assert Answered(cut) =
+    answered(said("a" <> string.repeat("й", 10_000), "true"))
+  assert string.starts_with(
+    cut,
+    "the tool failed: a" <> string.repeat("й", 9999) <> "\n[cut",
+  )
+  assert string.contains(cut, "the first 20000 of 20001 bytes")
+}
+
+/// An event of the history counts the bytes of the text, not of its JSON.
+pub fn a_long_answer_of_control_characters_is_kept_whole_test() -> Nil {
+  assert answered(said(string.repeat("\\u0001", 140_000), "false"))
+    == Answered(string.repeat("\u{0001}", 140_000))
+}
+
+/// `text` is as JSON writes it.
+fn said(text: String, failed: String) -> String {
+  "{\"id\":1,\"result\":{\"isError\":"
+  <> failed
+  <> ",\"content\":[{\"type\":\"text\",\"text\":\""
+  <> text
+  <> "\"}]}}"
 }
 
 /// A program reads the answer out of a file: it needs all of it, and has to know
@@ -238,7 +351,7 @@ pub fn an_answer_for_a_program_test() -> Nil {
   let answer = fn(schema: String, body: String, reader) -> String {
     let gateway = fn(_, _) { Ok(body) }
     let assert Answered(text) =
-      call_to(gateway, "2026-07-28", "{}", schema, None, reader)
+      call_to(gateway, "2026-07-28", "{}", schema, None, reader, False)
     text
   }
   let says = fn(text, failed) {
@@ -251,10 +364,7 @@ pub fn an_answer_for_a_program_test() -> Nil {
   let long = string.repeat("a", 262_144)
   assert answer(any_text, says(long, "false"), mcp_calls.for_program)
     == "{\"answer\":\"" <> long <> "\"}"
-  assert string.contains(
-    answer(any_text, says(long, "false"), mcp_calls.for_model),
-    "\n[cut",
-  )
+  assert answer(any_text, says(long, "false"), mcp_calls.for_model) == long
   assert answer(any_text, says(long <> "a", "false"), mcp_calls.for_program)
     == "{\"error\":\"done. The answer is not here: it has 262145 bytes, the limit is 262144\"}"
   assert answer(any_text, says("no", "true"), mcp_calls.for_program)

@@ -128,6 +128,17 @@ pub fn previous_turn(
   }
 }
 
+/// The newest ended turns before this one, each with the number of its message.
+pub fn earlier_turns(
+  database: pog.Connection,
+  turn_id: String,
+) -> Result(List(#(Int, String)), storage.Failure) {
+  use found <- result.map(
+    sql.earlier_turns(database, turn_id) |> result.map_error(storage.failure),
+  )
+  list.map(found.rows, fn(row) { #(row.message_sequence, row.turn_id) })
+}
+
 /// The summary saved under this key and the last message sequence that it
 /// covers.
 pub fn find(

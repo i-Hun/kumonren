@@ -20,10 +20,14 @@ shared=''
 # The settings that a backup copies. Only these: a new setting may be a secret.
 settings="KUMONREN_MODEL_URL KUMONREN_MODEL_TIMEOUT_SECONDS KUMONREN_CLAIM_SECONDS KUMONREN_TURNS_PER_PERSON
   KUMONREN_KEEP_CONVERSATIONS_DAYS KUMONREN_KEEP_MEMORY_DAYS
+  KUMONREN_AUTONOMY KUMONREN_DATABASE_CONNECTIONS KUMONREN_STALL_WARN_SECONDS KUMONREN_STALL_GRACE_SECONDS
+  KUMONREN_STALL_RECOVERIES KUMONREN_UPDATE_URL KUMONREN_LANGFUSE_URL KUMONREN_TRACES_TEXTS KUMONREN_AIRFLOW
+  KUMONREN_MATTERMOST_CALLS_WORKER KUMONREN_MEDIA_SETUP_URLS KUMONREN_TEAMS_APP_ID KUMONREN_TEAMS_TENANT_ID
+  KUMONREN_WHATSAPP_PHONE_ID KUMONREN_WHATSAPP_TEMPLATE SANDBOX_IMAGES SANDBOX_SIZES
   KUMONREN_MODEL KUMONREN_REPORT_A KUMONREN_REPORT_B KUMONREN_MODEL_PROFILE KUMONREN_MODEL_IMAGE_TOKENS KUMONREN_REASONING_EFFORT KUMONREN_PROMPT_CACHE KUMONREN_CACHED_INPUT_PRICE KUMONREN_CACHE_WRITE_PRICE KUMONREN_PRICE_VERSION
   KUMONREN_INPUT_PRICE KUMONREN_OUTPUT_PRICE KUMONREN_MAX_OUTPUT_TOKENS KUMONREN_CONTEXT_TOKENS
   KUMONREN_BUDGET_MICRO KUMONREN_DAY_BUDGET_MICRO KUMONREN_TURN_LIMIT_MICRO KUMONREN_TURN_REQUEST_LIMIT
-  KUMONREN_APPROVAL_SECONDS KUMONREN_ENGINE_CONCURRENCY KUMONREN_ENGINE_STEER_POLICY
+  KUMONREN_APPROVAL_SECONDS KUMONREN_REFUSE_NEW_ADDRESSES KUMONREN_ENGINE_CONCURRENCY KUMONREN_ENGINE_STEER_POLICY
   KUMONREN_VERSION KUMONREN_REGISTRY KUMONREN_IMAGE_MIRROR KUMONREN_PORT KUMONREN_TEAM_SETUP
   KUMONREN_OIDC_ISSUER KUMONREN_OIDC_CLIENT_ID KUMONREN_OIDC_SCOPES KUMONREN_PUBLIC_URL KUMONREN_OIDC_CALLBACK_PATH
   KUMONREN_ADMISSION KUMONREN_FIRST_ADMINISTRATOR
@@ -103,19 +107,45 @@ dump_database() {
 hub_command() { compose exec -T hub /app/entrypoint.sh run "$@" </dev/null; }
 hub_shell() { compose exec -T hub sh -c "$1" </dev/null; }
 
+# The installer's choice of web search for one computer, as its first line. A
+# team has none, and an unclear one is not kept.
+web_search_line() { # FILE
+  local state
+  ! grep -qs '^KUMONREN_TEAM_SETUP=' "$1" || return 0
+  state=$(web_search_state "$1") || fail "cannot read $1"
+  [ -z "$state" ] || printf 'KUMONREN_WEB_SEARCH=%s\n' "$state"
+}
+
 copy_settings() {
   local line name
+  {
+  web_search_line "$env_file"
   while IFS= read -r line || [ -n "$line" ]; do
     [[ $line =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]] || continue
     name="${BASH_REMATCH[1]}"
     is_s3_migration_setting "$name" && continue
+    [ "$name" != KUMONREN_WEB_SEARCH ] || continue
     # An address may hold a password: https://user:password@host.
     if [[ ${BASH_REMATCH[2]} != *@* ]] && is_one_of "$name" "$settings"; then
       printf '%s\n' "$line"
     else
       printf '# left out: %s\n' "$name"
     fi
-  done <"$env_file" >"$1/config.env"
+  done <"$env_file"
+  } >"$1/config.env"
+}
+
+# Puts the choice of the backup before the other lines. One that the operator
+# wrote into the new file stays as it is.
+restore_web_search() { # BACKUP
+  local line target new
+  line=$(web_search_line "$1/config.env")
+  [ -n "$line" ] || return 0
+  ! grep -q KUMONREN_WEB_SEARCH "$env_file" || return 0
+  target=$(realpath -m -- "$env_file")
+  new=$(mktemp "$target.web.XXXXXX") || fail "cannot write beside $env_file"
+  { printf '%s\n' "$line" && cat -- "$target"; } >"$new" || fail "cannot write $env_file"
+  mv -fT -- "$new" "$target" || fail "cannot write $env_file"
 }
 
 # Restore
@@ -157,14 +187,19 @@ builds_images() {
 
 start_database() {
   local line services
-  touch "$env_file"
-  # The operator may have left the last line open.
-  [ -z "$(tail -c 1 "$env_file")" ] || echo >>"$env_file"
-  add_secrets
-  while IFS= read -r line; do
-    [[ $line != '#'* ]] || continue
-    add "${line%%=*}" "${line#*=}"
-  done <"$1/config.env"
+  (
+    # The same lock as up.sh and web.sh take for the .env there.
+    lock_web_search "$compose_dir" || exit 1
+    touch "$env_file"
+    # The operator may have left the last line open.
+    [ -z "$(tail -c 1 "$env_file")" ] || echo >>"$env_file"
+    add_secrets
+    restore_web_search "$1"
+    while IFS= read -r line; do
+      [[ $line != '#'* && $line != KUMONREN_WEB_SEARCH=* ]] || continue
+      add "${line%%=*}" "${line#*=}"
+    done <"$1/config.env"
+  )
   if builds_images; then
     (cd "$compose_dir" && docker build -f ../sandbox.Dockerfile -t kumonren-sandbox ../..)
     compose build migrate hub engine launcher
