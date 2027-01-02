@@ -77,7 +77,8 @@ made="$(. "$here/../compose/secrets.sh" && echo ${own_secrets:?})"
     KUMONREN_MODEL_PROFILE guided KUMONREN_PRICE_VERSION team-1 KUMONREN_MODEL_TIMEOUT_SECONDS 20 \
     KUMONREN_MAX_OUTPUT_TOKENS 1000 KUMONREN_CONTEXT_TOKENS 64000 KUMONREN_INPUT_PRICE 1000000 \
     KUMONREN_OUTPUT_PRICE 1000000 KUMONREN_BUDGET_MICRO 1000000 KUMONREN_TURN_LIMIT_MICRO 100000 \
-    KUMONREN_TURN_REQUEST_LIMIT 12
+    KUMONREN_TURN_REQUEST_LIMIT 12 KUMONREN_AUTONOMY read \
+    KUMONREN_AUDIT_URL https://logs.example.test/fixture-token/v1/logs
   # shellcheck disable=SC2016 # as it is in the file
   echo 'KUMONREN_MODEL="a $$ \"model\""'
   printf '%s="fixture-%s"\n' KUMONREN_MODEL_KEY model KUMONREN_MCP_SECRET mcp KUMONREN_GRANT_SECRET grant \
@@ -105,6 +106,9 @@ backup="$(echo "$work/backups/"*Z)"
 grep -Fxq 'KUMONREN_VERSION="0.3.0"' "$backup/config.env" || fail 'the backup does not name its version'
 # shellcheck disable=SC2016 # as it is in the file
 grep -Fxq 'KUMONREN_MODEL="a $$ \"model\""' "$backup/config.env" || fail 'a setting was changed'
+grep -Fxq 'KUMONREN_AUTONOMY="read"' "$backup/config.env" || fail 'the backup does not keep the autonomy'
+# An address of a collector may hold its token.
+grep -Fxq '# left out: KUMONREN_AUDIT_URL' "$backup/config.env" || fail 'the backup does not name what it leaves out'
 ! grep -rq fixture- "$work/backups" || fail 'the backup holds a secret'
 
 # A restore goes into the file of the team, after the command of the guide.
@@ -138,8 +142,17 @@ rm -f "$work/source/deploy/compose/.env"
 rm -r "$work/release"
 ln -s "$work/source/deploy" "$work/release"
 export env_file="$work/source/deploy/compose/.env"
-printf 'KUMONREN_MODEL_KEY=fixture-model\nKUMONREN_MCP_SECRET=fixture-mcp\nKUMONREN_OIDC_CLIENT_SECRET=x\nKUMONREN_GRANT_SECRET=x\nKUMONREN_FIRST_ADMINISTRATOR_EMAIL=x\n' >"$env_file"
+printf 'KUMONREN_MODEL_KEY=fixture-model\nKUMONREN_MCP_SECRET=fixture-mcp\nKUMONREN_OIDC_CLIENT_SECRET=x\nKUMONREN_GRANT_SECRET=x\nKUMONREN_FIRST_ADMINISTRATOR_EMAIL=x\nKUMONREN_AUDIT_URL=\n' >"$env_file"
+# A backup of an earlier release only names the autonomy, so it is asked for.
+cp -R "$backup" "$work/earlier"
+sed -i 's/^KUMONREN_AUTONOMY=.*/# left out: KUMONREN_AUTONOMY/' "$work/earlier/config.env"
+sum="$(sha256sum "$work/earlier/config.env" | cut -d ' ' -f 1)"
+sed -i "s/^[0-9a-f]* \( *[*.\/]*config\.env\)$/$sum \1/" "$work/earlier/manifest"
+! run restore.sh "$work/earlier" --without-rights || fail 'a restore went on without the autonomy'
+grep -q 'Write these into a new .*: KUMONREN_AUTONOMY$' "$work/result" ||
+  fail "another refusal: $(<"$work/result")"
 run restore.sh "$backup" --without-rights || fail "no personal restore: $(<"$work/result")"
+grep -Fxq 'KUMONREN_AUTONOMY="read"' "$env_file" || fail 'the restore changed the autonomy'
 called 'build -f ../sandbox.Dockerfile -t kumonren-sandbox ../..'
 called 'compose build migrate hub engine launcher'
 called 'compose up --detach --wait hub engine provider launcher mcp-gateway'
