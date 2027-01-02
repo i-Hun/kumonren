@@ -118,6 +118,7 @@ pub fn the_gateway_gets_the_authorities_of_the_hub_test() -> Nil {
       gateway_url: "http://gateway:3000",
       callback: None,
       authorities:,
+      refuse_new_addresses: False,
     )
   let assert Ok(key) = identity.signing_key(string.repeat("k", 32))
   let catalog = mcp_hub.catalog(database)
