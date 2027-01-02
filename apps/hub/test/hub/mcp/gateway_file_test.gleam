@@ -25,6 +25,7 @@ fn with_file(run: fn(settings.Settings, identity.SigningKey) -> Nil) -> Nil {
       gateway_url: "http://gateway:3000",
       callback: None,
       authorities: ffi.trust.system,
+      refuse_new_addresses: False,
     ),
     key,
   )
