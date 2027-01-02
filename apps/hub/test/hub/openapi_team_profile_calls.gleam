@@ -30,8 +30,9 @@ pub fn run(of: Operation) -> Nil {
       ])
     }
     Get, _ -> {
-      let request = calls.get(profile)
-      let unknown = calls.get("/api/v1/teams/missing/profile")
+      let at = fn(team) { calls.get(string.replace(of.path, "{team}", team)) }
+      let request = at(team)
+      let unknown = at("missing")
       calls.covered(of, [
         calls.expect(context, of, 200, request),
         calls.expect(context, of, 404, unknown),

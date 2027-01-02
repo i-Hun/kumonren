@@ -14,6 +14,7 @@ import hub/team_roles
 import people.{type Person}
 import rights
 import storage
+import team_members
 import wisp.{type Request, type Response}
 
 /// The teams whose people and roles the caller sees: those that they manage, and
@@ -87,6 +88,38 @@ pub fn members(
   }
 }
 
+/// Who is and who was in a team, for its members: whom a card can be given to
+/// and what to call those whom the board names.
+pub fn colleagues(
+  _request: Request,
+  context: Context,
+  person: Person,
+  values: List(String),
+) -> Response {
+  case values {
+    [team] ->
+      case team_roles.colleagues(context, person, team) {
+        Ok(found) -> reply.ok([#("people", json.array(found, colleague))], 200)
+        Error(team_roles.Team(team_members.NotFound)) ->
+          reply.problem("unknown_team", 404)
+        Error(team_roles.Team(team_members.TryAgain)) ->
+          reply.problem("try_again", 503)
+        Error(team_roles.Team(team_members.Failed(detail:))) ->
+          reply.defect("rights: " <> detail)
+        Error(team_roles.Names(refusal)) -> refuse_people(refusal)
+      }
+    _ -> wisp.not_found()
+  }
+}
+
+fn colleague(colleague: team_roles.Colleague) -> Json {
+  json.object([
+    #("id", json.string(colleague.id)),
+    #("name", json.string(colleague.name)),
+    #("current", json.bool(colleague.current)),
+  ])
+}
+
 fn show(roster: team_roles.Roster) -> Response {
   let member = fn(member: team_roles.Member) {
     json.object([
@@ -108,6 +141,7 @@ fn show(roster: team_roles.Roster) -> Response {
     json.object([
       #("at", json.string(at)),
       #("by", json.string(change.by)),
+      #("by_person", json.bool(change.by_person)),
       #("member", json.string(change.member)),
       #("role", role_json(change.role)),
     ])

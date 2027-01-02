@@ -3,8 +3,11 @@ import { t } from '~/utils/i18n'
 import { priorityName, type Priority } from '~/utils/priority'
 import type { components } from '~/types/api'
 
-const props = defineProps<{ history: components['schemas']['CardChange'][]; personal: boolean }>()
-const session = useSessionStore()
+const props = defineProps<{
+  history: components['schemas']['CardChange'][]
+  people: BoardPeople
+  personal: boolean
+}>()
 
 // A change that this page does not know keeps its code.
 const changes: Record<string, () => string> = {
@@ -60,7 +63,7 @@ function what({ change, detail }: components['schemas']['CardChange']) {
   const value =
     detail &&
     (change === 'assign'
-      ? assigneeName(detail, session.person?.id, props.personal)
+      ? assigneeName(detail, props.people, props.personal)
       : change === 'priority'
         ? priorityName(detail as Priority)
         : detail)
@@ -71,7 +74,7 @@ function line(entry: components['schemas']['CardChange']) {
   const { who } = entry
   return t('boardTools.historyEntry', {
     what: what(entry),
-    who: names[who]?.() ?? assigneeName(who, session.person?.id),
+    who: names[who]?.() ?? assigneeName(who, props.people),
   })
 }
 </script>

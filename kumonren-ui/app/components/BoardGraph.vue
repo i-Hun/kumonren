@@ -3,12 +3,16 @@ import { taskStatus } from '~/utils/board'
 import { t, interfaceLocale, numberText } from '~/utils/i18n'
 import { useGraphLink } from '~/composables/useGraphLink'
 
-const props = defineProps<{ tasks: BoardCard[]; busy: boolean; personal: boolean }>()
+const props = defineProps<{
+  tasks: BoardCard[]
+  people: BoardPeople
+  busy: boolean
+  personal: boolean
+}>()
 const emit = defineEmits<{
   open: [task: BoardCard]
   change: [press: { id: string; action: { action: 'link' | 'unlink'; waits_for: string[] } }]
 }>()
-const session = useSessionStore()
 const viewport = useTemplateRef('viewport')
 const root = ref('')
 const search = ref('')
@@ -138,7 +142,7 @@ watch(graph, ({ cards }) => {
       />
       <div
         ref="viewport"
-        v-memo="[graph, selected, source, busy, session.person?.id, interfaceLocale()]"
+        v-memo="[graph, selected, source, busy, people.colleagues.value, interfaceLocale()]"
         role="region"
         :aria-label="t('boards.dependencies')"
         tabindex="0"
@@ -197,7 +201,7 @@ watch(graph, ({ cards }) => {
             <div class="text-xs text-muted">
               <span class="block truncate"
                 ><span class="sr-only">{{ t('boards.assignee') }}: </span
-                >{{ assigneeName(task.assignee, session.person?.id, personal) }}</span
+                >{{ assigneeName(task.assignee, people, personal) }}</span
               >
               <span class="sr-only">{{ t('boards.model') }}: </span>
               <CardModelLabel :task="task" compact />
