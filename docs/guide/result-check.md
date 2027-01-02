@@ -15,6 +15,8 @@ The form explains why an option is unavailable. The card shows who checks it and
 
 The agent that does a card can call `card_blocked` with a reason. When its turn ends, the card is blocked with that reason, no check runs and cards that wait for it do not start. A final answer without the call counts as a finished card.
 
+If you started a team card, your linked chat can notify you when it needs human review or is blocked and needs attention.
+
 ## Without a choice
 
 The installation's `KUMONREN_AUTONOMY` determines the default. A person's choice of **Limited**, **Full** or **Yolo** does not change it.
