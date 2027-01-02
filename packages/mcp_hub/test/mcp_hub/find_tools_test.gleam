@@ -1,8 +1,9 @@
 //// What the model finds in the catalog.
 
+import gleam/erlang/process
 import gleam/int
 import gleam/list
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import mcp_hub
@@ -11,7 +12,7 @@ import mcp_hub/catalog_support
 import mcp_hub/ports
 
 fn find(scopes: List(String), text: String) -> List(String) {
-  let assert Ok(found) = found(catalog_support.store(), scopes, text)
+  let assert Ok(Some(found)) = found(catalog_support.store(), scopes, text)
   list.map(found, fn(tool) { tool.reference })
 }
 
@@ -19,7 +20,7 @@ fn found(
   store: mcp_hub.Catalog,
   scopes: List(String),
   text: String,
-) -> Result(List(mcp_hub.FoundTool), mcp_hub.CatalogRefusal) {
+) -> Result(Option(List(mcp_hub.FoundTool)), mcp_hub.CatalogRefusal) {
   let keys = catalog_support.keys("https://crm.example/mcp")
   mcp_hub.find_tools(store, keys, scopes:, person: "ada", text:, report: fn(_) {
     Nil
@@ -36,15 +37,28 @@ pub fn the_best_answer_comes_first_test() -> Nil {
     == ["mail/send"]
   assert find(catalog_support.everything, "[delete] {customers}")
     == ["crm/delete_customer", "crm/find_customer"]
-  assert find(catalog_support.everything, "weather") == []
-  assert find(catalog_support.everything, "") == []
+  assert found(catalog_support.store(), catalog_support.everything, "")
+    == Ok(Some([]))
+}
+
+pub fn a_nonempty_catalog_is_read_once_when_no_tool_matches_test() -> Nil {
+  let listed = process.new_subject()
+  let catalog = catalog_support.store()
+  let store =
+    ports.Catalog(..catalog, entries: fn() {
+      process.send(listed, Nil)
+      catalog.entries()
+    })
+  assert found(store, catalog_support.everything, "weather") == Ok(Some([]))
+  assert process.receive(listed, 0) == Ok(Nil)
+  assert process.receive(listed, 0) == Error(Nil)
 }
 
 pub fn a_narrow_catalog_has_only_its_tools_test() -> Nil {
   let all = catalog_support.everything
   let seen = fn(names) {
     let store = mcp_hub.only(catalog_support.store(), names)
-    let assert Ok(found) = found(store, all, "customer клиенту")
+    let assert Ok(Some(found)) = found(store, all, "customer клиенту")
     let found = list.map(found, fn(tool) { tool.reference })
     let is_known = fn(reference) {
       result.is_ok(mcp_hub.describe_tool(store, all, reference))
@@ -60,7 +74,8 @@ pub fn a_narrow_catalog_has_only_its_tools_test() -> Nil {
   assert seen(["mail/send", "crm/find"]) == ["mail/send"]
   assert seen(["mail/*", "crm/delete_customer"])
     == ["crm/delete_customer", "mail/send"]
-  assert seen([]) == []
+  let empty = mcp_hub.only(catalog_support.store(), [])
+  assert found(empty, all, "customer клиенту") == Ok(None)
   // Narrowed once more, it gets nothing back.
   let store =
     catalog_support.store()
@@ -93,7 +108,8 @@ pub fn a_list_of_found_tools_is_short_test() -> Nil {
       entries: fn() { Ok([Entry("reports", "installation", Everybody)]) },
       body: fn(_) { Ok(Some(body)) },
     )
-  let assert Ok(found) = found(store, catalog_support.everything, "report")
+  let assert Ok(Some(found)) =
+    found(store, catalog_support.everything, "report")
   assert list.length(found) == 8
   assert list.all(found, fn(tool) { string.length(tool.description) == 301 })
 }
@@ -115,8 +131,9 @@ pub fn a_store_that_does_not_answer_is_not_an_empty_catalog_test() -> Nil {
 }
 
 pub fn a_tool_outside_of_the_scopes_is_not_found_test() -> Nil {
-  assert find(["installation"], "customer") == []
-  assert find([], "customer") == []
+  let store = catalog_support.store()
+  assert found(store, ["installation"], "customer") == Ok(Some([]))
+  assert found(store, [], "customer") == Ok(None)
 }
 
 fn found_in(tools: List(#(String, String)), text: String) -> List(String) {
@@ -138,7 +155,7 @@ fn found_in(tools: List(#(String, String)), text: String) -> List(String) {
       entries: fn() { Ok([Entry("git", "installation", Everybody)]) },
       body: fn(_) { Ok(Some(body)) },
     )
-  let assert Ok(found) = found(store, catalog_support.everything, text)
+  let assert Ok(Some(found)) = found(store, catalog_support.everything, text)
   list.map(found, fn(tool) { tool.reference })
 }
 
@@ -224,7 +241,8 @@ pub fn the_name_of_the_server_does_not_matter_for_a_tie_test() -> Nil {
         }
       },
     )
-  let assert Ok(found) = found(store, catalog_support.everything, "report")
+  let assert Ok(Some(found)) =
+    found(store, catalog_support.everything, "report")
   assert list.map(found, fn(tool) { tool.reference })
     == ["long-name/report", "git/get_report"]
 }
@@ -272,7 +290,7 @@ pub fn a_name_is_found_whole_and_by_its_parts_test() -> Nil {
 }
 
 pub fn a_found_tool_says_whether_a_person_is_asked_test() -> Nil {
-  let assert Ok(found) =
+  let assert Ok(Some(found)) =
     found(catalog_support.store(), catalog_support.everything, "customer")
   assert list.map(found, fn(tool) { #(tool.reference, tool.mode) })
     == [
@@ -293,7 +311,7 @@ pub fn a_long_question_is_cut_test() -> Nil {
 
 pub fn a_found_tool_says_that_the_person_has_to_connect_first_test() -> Nil {
   let missing = fn(text, person, url) {
-    let assert Ok([tool, ..]) =
+    let assert Ok(Some([tool, ..])) =
       mcp_hub.find_tools(
         catalog_support.store_of([#("crm", text)]),
         catalog_support.keys(url),

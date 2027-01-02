@@ -21,8 +21,7 @@ pub fn choose_mode(
   use <- bool.guard(change == decision.KeepMode, Ok(Nil))
   use Nil <- result.try(postgres.set_mode(transaction, person, mode))
   use <- bool.guard(change == decision.SaveMode, Ok(Nil))
-  use Nil <- result.try(postgres.drop_differences(transaction, person))
-  postgres.drop_tools(transaction, person)
+  postgres.drop_freeing(transaction, person)
 }
 
 pub fn lower(

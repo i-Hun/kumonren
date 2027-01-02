@@ -128,6 +128,8 @@ pub fn an_explicit_final_aspect_stops_every_granted_write_test() -> Nil {
   let assert Ok(Nil) =
     autonomy_store.choose_mode(db, "local", person_autonomy.Yolo)
   use <- exception.defer(fn() {
+    assert autonomy_store.reset_aspect(db, "local", person_autonomy.Final)
+      == Ok(Nil)
     assert autonomy_store.choose_mode(db, "local", person_autonomy.Full)
       == Ok(Nil)
   })

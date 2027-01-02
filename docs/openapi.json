@@ -2842,6 +2842,7 @@
                   "required": [
                     "mode",
                     "changes",
+                    "hasModeResetOverrides",
                     "aspects",
                     "tools"
                   ],
@@ -2857,6 +2858,10 @@
                     "changes": {
                       "type": "integer",
                       "description": "How many aspects differ from the mode."
+                    },
+                    "hasModeResetOverrides": {
+                      "type": "boolean",
+                      "description": "Whether a different mode would remove any saved aspect or tool overrides that let the agent decide, including overrides masked by company policy."
                     },
                     "aspects": {
                       "type": "array",
@@ -3018,7 +3023,7 @@
     },
     "/api/v1/autonomy/mode": {
       "put": {
-        "summary": "Choose the mode. Another mode removes the changed aspects and the tool rules.",
+        "summary": "Choose the mode. A different mode removes only aspect and tool overrides that let the agent decide; explicit requests to ask remain.",
         "security": [
           {
             "session": []

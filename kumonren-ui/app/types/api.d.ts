@@ -8742,6 +8742,8 @@ export interface paths {
                             mode: "limited" | "full" | "yolo";
                             /** @description How many aspects differ from the mode. */
                             changes: number;
+                            /** @description Whether a different mode would remove any saved aspect or tool overrides that let the agent decide, including overrides masked by company policy. */
+                            hasModeResetOverrides: boolean;
                             aspects: {
                                 /** @enum {string} */
                                 id: "stuck" | "ask" | "idea" | "plan" | "grow" | "model" | "drop" | "review" | "undo" | "final" | "send" | "machine" | "chat" | "message" | "sched" | "mem" | "skill";
@@ -8999,7 +9001,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Choose the mode. Another mode removes the changed aspects and the tool rules. */
+        /** Choose the mode. A different mode removes only aspect and tool overrides that let the agent decide; explicit requests to ask remain. */
         put: {
             parameters: {
                 query?: never;
