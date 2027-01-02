@@ -7,7 +7,11 @@ import hub/history_wire
 import hub/reply
 import wisp.{type Response}
 
-pub fn response(prepared: history.Context, retry: Int) -> Response {
+pub fn response(
+  prepared: history.Context,
+  retry: Int,
+  before_status: history.Context,
+) -> Response {
   case prepared {
     history.Ready(messages:, ..) -> {
       let resume = case retry {
@@ -18,6 +22,7 @@ pub fn response(prepared: history.Context, retry: Int) -> Response {
         [
           #("state", json.string("ready")),
           #("messages", history_wire.messages(messages)),
+          #("status_line", json.bool(prepared != before_status)),
           ..resume
         ],
         200,

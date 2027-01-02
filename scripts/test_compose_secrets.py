@@ -88,6 +88,7 @@ class ComposeUpHostsTest(unittest.TestCase):
                 (compose / ".env").write_text(env)
             environ = dict(os.environ, PATH=f"{docker.parent}:{os.environ['PATH']}")
             environ.pop("KUMONREN_MODEL", None)
+            environ["KUMONREN_WEB_SEARCH"] = "off"
             files = []
             for _ in range(times):
                 done = subprocess.run(["sh", compose / "up.sh"], env=environ,
@@ -221,4 +222,11 @@ class ManageSettingsHostsTest(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    import test_install_web_search
+
+    # CI runs this script directly; include both installer suites there.
+    def load_tests(loader, tests, _pattern):
+        tests.addTests(loader.loadTestsFromModule(test_install_web_search))
+        return tests
+
     unittest.main()

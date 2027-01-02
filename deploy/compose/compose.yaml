@@ -450,7 +450,7 @@ services:
       hub:
         condition: service_healthy
 
-  # The three services of web search. ./web.sh starts them. No service
+  # Web search: a fresh install and ./web.sh start these three. No service
   # of ours but the MCP gateway shares a network with them.
   #
   # An MCP server that searches and reads pages. It has no way out but the proxy.
