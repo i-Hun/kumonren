@@ -19,7 +19,7 @@ Open **Models** for personal settings or select a team. Members see settings; le
 
 [Backup and restore](../BACKUP.md).
 
-- Chat uses your explicit choice, chat setting or sole available model, in order. Existing conversations keep their model, even after summaries.
+- Chat uses your explicit choice, chat setting or [first configured model](model-providers.md#which-model-starts-a-chat), in order. Existing conversations keep their model, even after summaries.
 - Subagents inherit from the lead; specialists inherit from subagents. Split tasks prefer board settings. Reviews and verification inherit from cards.
 - Judges and scheduled conversations default to the operator model; summaries default to the conversation model.
 - Wiki facts (personal, wiki on) default to the operator model; an unavailable choice pauses collection. Team sharing and memory search don't use this choice.

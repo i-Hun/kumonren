@@ -7,6 +7,7 @@ import audit
 import autonomy_store
 import envoy
 import exception
+import gleam/dict
 import gleam/erlang/process
 import gleam/http.{Post}
 import gleam/json
@@ -109,8 +110,11 @@ fn in_mode(hub: Hub, mode: Mode, run: fn() -> Nil) -> Nil {
 pub fn a_call_meets_what_the_preview_said_test() -> Nil {
   use hub <- full
   use <- in_mode(hub, Full)
-  let ann = company_people.someone(hub.database, "Ann").id
+  let name = support.fresh("Ann")
+  let ann = company_people.someone(hub.database, name).id
   let found = preview(hub, stricter(hub, ann))
+  assert dict.get(found.names, ann)
+    == Ok(name <> " (" <> string.slice(ann, 0, 8) <> ")")
   assert list.map(found.rows, fn(row) { row.before })
     == [
       Decision(Allow, ByMark, [], []),

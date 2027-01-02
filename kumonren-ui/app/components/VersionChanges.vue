@@ -29,7 +29,7 @@ const busy = ref(false)
 const problem = shallowRef<Failure>()
 
 const names = computed(() => new Map(props.history.people.map((one) => [one.id, one.name])))
-const called = (id: string) => names.value.get(id) ?? id
+const called = (id: string) => names.value.get(id) ?? t('library.formerUser')
 
 const lines = computed(() => {
   const published = props.history.versions

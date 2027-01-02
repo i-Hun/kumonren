@@ -3514,9 +3514,9 @@ export interface paths {
                             chat?: string;
                             /** @description People sign in with their company. */
                             company_sign_in: boolean;
-                            /** @description The primary model configured by the operator. It is not a default for a choice between models. */
+                            /** @description The primary model configured by the operator, or the setup placeholder connect-a-model. */
                             model: string;
-                            /** @description The names the operator allows for a new conversation. */
+                            /** @description Configured names in declaration order, then available web providers in addition order and their models in submitted order. */
                             models: string[];
                             /**
                              * @description The profile of model, not of the other names in models.
@@ -8036,10 +8036,76 @@ export interface paths {
                             history: {
                                 /** @description RFC 3339, UTC */
                                 at: string;
+                                /** @description The name of a person, empty for one who is gone, or installation, directory or emergency. */
                                 by: string;
+                                /** @description True when by is a person's name rather than a system code. */
+                                by_person: boolean;
+                                /** @description Empty for a person who is gone. */
                                 member: string;
                                 /** @enum {string|null} */
                                 role: "member" | "lead" | null;
+                            }[];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description unknown_team */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_team";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{team}/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who is and who was in a team, by name, for its members: whom a card can be given to and what to call those whom the board names. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
+                    team: components["parameters"]["Team"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The people. Programs and whoever is gone from the installation are left out. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            people: {
+                                id: string;
+                                /** @description Two people of one name also have the start of their id. */
+                                name: string;
+                                /** @description False for somebody who left the team: no card can be given to them. */
+                                current: boolean;
                             }[];
                         };
                     };
@@ -14037,7 +14103,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description The providers, by name. */
+                /** @description The providers in the order they were added, with models in the order last submitted. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -19322,6 +19388,11 @@ export interface paths {
                     content: {
                         "application/json": {
                             proposals: components["schemas"]["SkillProposal"][];
+                            /** @description The names of those who proposed and decided. */
+                            people: {
+                                id: string;
+                                name: string;
+                            }[];
                         };
                     };
                 };
@@ -19365,6 +19436,11 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            /** @description The names of those who proposed and decided. */
+                            people: {
+                                id: string;
+                                name: string;
+                            }[];
                             id: string;
                             scope: string;
                             name: string;
@@ -20774,7 +20850,7 @@ export interface components {
             state: "failed";
             code: string;
         } | null;
-        /** @description A name listed in models by GET /api/v1/agents. On the first message an explicit choice wins. Otherwise the chat setting for this scope applies, even if it is no longer available (409 model_unavailable). With no setting, the only offered model is used automatically; when several are offered, choose one (409 model_not_selected). Later messages may omit the model or repeat the same name. A different name is refused (412 other_model). If the current model is unknown or no longer available (409 model_unavailable), choose an offered model in settings. */
+        /** @description A name listed in models by GET /api/v1/agents. On the first message an explicit choice wins, then the chat setting for this scope. An unavailable choice returns 409 model_unavailable without substitution. With neither choice, the hub takes the first real model: configured models in declaration order, then web providers in addition order and their models in submitted array order. The setup placeholder connect-a-model is skipped. If no real model is available, the hub returns 409 model_not_selected. Later messages may omit the model or repeat the same name. A different name is refused (412 other_model). If the current model is unknown or no longer available (409 model_unavailable), choose an offered model in settings. */
         ModelChoice: string;
         /** @description The models that answered in the turn, each once. */
         Models: string[];
