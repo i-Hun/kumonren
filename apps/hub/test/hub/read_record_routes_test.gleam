@@ -76,6 +76,7 @@ const open = [
   #("teams/{team}/board/checks", "choices for a new card"),
   #("teams/{team}/board/model", "settings"),
   #("teams/{team}/model-purposes", "settings"),
+  #("teams/{team}/people", "names of colleagues to choose from"),
   #("teams/{team}/profile", "settings"),
   #("teams/{team}/sandbox-hosts", "settings"),
   #("thread-destinations", "settings"),

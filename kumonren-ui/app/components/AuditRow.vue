@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { t } from '~/utils/i18n'
-const { entry, called } = defineProps<{
+const { entry, called, names } = defineProps<{
   entry: AuditEntry
+  /** The names of the people whom the page knows, by id. */
+  names: ReadonlyMap<string, string>
   /** The name of a person by their id. */
   called: (id: string) => string
 }>()
@@ -16,7 +18,7 @@ const behalf = computed(() =>
 const facts = computed(() =>
   Object.entries(entry.facts)
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([name, value]) => `${name}=${value}`)
+    .map(([name, value]) => `${name}=${withNames(String(value), names)}`)
     .join(' '),
 )
 </script>
@@ -31,7 +33,7 @@ const facts = computed(() =>
       <time :datetime="entry.at" class="ml-auto text-muted">{{ dateTime(entry.at) }}</time>
     </p>
     <p class="flex flex-wrap gap-x-3 font-mono text-xs wrap-anywhere text-muted">
-      <span>{{ entry.target }}</span>
+      <span>{{ withNames(entry.target, names) }}</span>
       <span v-if="facts">{{ facts }}</span>
     </p>
   </li>

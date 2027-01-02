@@ -168,10 +168,12 @@ test('a failed turn shows its reason and the conversation can continue', async (
   await begin(page, 'Give a blank answer')
 
   await expect(page.getByText('The agent could not finish')).toBeVisible()
-  await expect(page.getByText('Failed: empty_answer')).toBeVisible()
+  await expect(
+    page.getByText('The model gave an empty answer. Write “continue” to try again.'),
+  ).toBeVisible()
   await expect(page.getByRole('status')).toHaveText('Ready')
-  await write(page, 'Try once more')
-  await expect(page.getByText('You wrote: Try once more')).toBeVisible()
+  await write(page, 'continue')
+  await expect(page.getByText('You wrote: continue')).toBeVisible()
 })
 
 test('a refused letter is not sent', async ({ page }) => {

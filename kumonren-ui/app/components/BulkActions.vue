@@ -44,7 +44,10 @@ const choices = computed(() => [
       value: `move:${lane}`,
       label: t('boardTools.moveTo', { column: laneTitles[lane] }),
     })),
-  ...taskAssignees(props.board.personal, session.person?.id ?? '')
+  ...[
+    ...taskAssignees(props.board.personal, session.person?.id ?? ''),
+    ...props.board.people.colleagues.value,
+  ]
     .filter((item) => !props.board.personal || item.value !== 'draft')
     .map((item) => ({
       value: `assign:${item.value}`,
@@ -52,6 +55,11 @@ const choices = computed(() => [
     })),
   { value: 'cancel', label: t('boardTools.cancelCards') },
 ])
+
+const available = computed(() => choices.value.some((item) => item.value === chosen.value))
+watchEffect(() => {
+  if (chosen.value && !available.value) chosen.value = undefined
+})
 
 const holdsFocus = () => !!bar.value?.contains(document.activeElement)
 
@@ -100,13 +108,14 @@ function requestFor(task: BoardCard, choice: string): ActionRequest | (() => str
 
 async function apply() {
   const choice = chosen.value
-  if (busy.value || !choice) return
+  if (busy.value || !choice || !available.value) return
   // Asked before the button is disabled, which takes the focus from it.
   const held = holdsFocus()
   busy.value = true
   selection.forgetReasons()
   // One after another, each through the action of the single card.
   for (const task of [...picked.value]) {
+    if (choice !== chosen.value || !available.value) break
     const request = requestFor(task, choice)
     let reason = typeof request === 'function' ? request : undefined
     if (request && typeof request !== 'function') {
@@ -148,6 +157,7 @@ async function apply() {
       }}</UButton>
       <USelect
         v-model="chosen"
+        :disabled="busy"
         :items="choices"
         :placeholder="t('boardTools.chooseAction')"
         :aria-label="t('boardTools.selectedAction')"
@@ -160,7 +170,7 @@ async function apply() {
         :aria-label="t('boardTools.resultOrNote')"
         :placeholder="t('boardTools.resultOrNote')"
       />
-      <UButton type="submit" :loading="busy" :disabled="!chosen">{{
+      <UButton type="submit" :loading="busy" :disabled="!available">{{
         t('boardTools.apply')
       }}</UButton>
       <UButton color="neutral" variant="outline" :disabled="busy" @click="clear">{{

@@ -283,6 +283,7 @@
     "replaceVersion": "Заменить версию {version}",
     "automatic": "автоматически",
     "formerUser": "удалённый пользователь",
+    "anotherPerson": "другой человек",
     "changesSaved": "Изменения сохранены.",
     "reloadFailed": "{result} Не удалось заново загрузить страницу. {reason}",
     "statement": "Факт {index}",

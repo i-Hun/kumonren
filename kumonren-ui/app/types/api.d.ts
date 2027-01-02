@@ -8036,10 +8036,76 @@ export interface paths {
                             history: {
                                 /** @description RFC 3339, UTC */
                                 at: string;
+                                /** @description The name of a person, empty for one who is gone, or installation, directory or emergency. */
                                 by: string;
+                                /** @description True when by is a person's name rather than a system code. */
+                                by_person: boolean;
+                                /** @description Empty for a person who is gone. */
                                 member: string;
                                 /** @enum {string|null} */
                                 role: "member" | "lead" | null;
+                            }[];
+                        };
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description unknown_team */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_team";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{team}/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who is and who was in a team, by name, for its members: whom a card can be given to and what to call those whom the board names. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
+                    team: components["parameters"]["Team"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The people. Programs and whoever is gone from the installation are left out. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            people: {
+                                id: string;
+                                /** @description Two people of one name also have the start of their id. */
+                                name: string;
+                                /** @description False for somebody who left the team: no card can be given to them. */
+                                current: boolean;
                             }[];
                         };
                     };
@@ -19322,6 +19388,11 @@ export interface paths {
                     content: {
                         "application/json": {
                             proposals: components["schemas"]["SkillProposal"][];
+                            /** @description The names of those who proposed and decided. */
+                            people: {
+                                id: string;
+                                name: string;
+                            }[];
                         };
                     };
                 };
@@ -19365,6 +19436,11 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            /** @description The names of those who proposed and decided. */
+                            people: {
+                                id: string;
+                                name: string;
+                            }[];
                             id: string;
                             scope: string;
                             name: string;
