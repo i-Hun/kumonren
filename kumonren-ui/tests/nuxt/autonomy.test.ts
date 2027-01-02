@@ -300,26 +300,31 @@ describe('cards that wait when autonomy is turned on', () => {
 })
 
 describe('words about results in review', () => {
-  it('says that cards finish without review where the installation asks for none', async () => {
-    start({ 'GET /api/v1/autonomy': [settings()] })
-    const page = await opened()
-    await unfold(page)
+  it.each(['full', 'critical'])(
+    'says that ordinary cards finish without review at %s',
+    async (level) => {
+      start({
+        'GET /api/v1/autonomy': [settings()],
+        'GET /api/v1/agents': [installation(level)],
+      })
+      const page = await opened()
+      await unfold(page)
 
-    await vi.waitFor(() =>
-      expect(page.get('[data-aspect="review"]').text()).toContain('finish without review'),
-    )
-  })
+      expect(page.get('[data-aspect="review"]').text()).toContain('finish without review')
+    },
+  )
 
-  it('says that the person accepts them where the installation waits for review', async () => {
-    start({
-      'GET /api/v1/autonomy': [settings()],
-      'GET /api/v1/agents': [installation('reversible')],
-    })
-    const page = await opened()
-    await unfold(page)
+  it.each(['reversible', 'read'])(
+    'says that the person accepts each result at %s',
+    async (level) => {
+      start({
+        'GET /api/v1/autonomy': [settings()],
+        'GET /api/v1/agents': [installation(level)],
+      })
+      const page = await opened()
+      await unfold(page)
 
-    await vi.waitFor(() =>
-      expect(page.get('[data-aspect="review"]').text()).toContain('You accept each result'),
-    )
-  })
+      expect(page.get('[data-aspect="review"]').text()).toContain('You accept each result')
+    },
+  )
 })
