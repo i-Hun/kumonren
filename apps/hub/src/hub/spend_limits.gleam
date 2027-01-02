@@ -11,6 +11,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import hub/context.{type Context}
+import hub/money_wait
 import hub/person_answers
 import hub/record
 import hub/spend_report_view.{type Sees}
@@ -242,8 +243,8 @@ pub fn set(
         record.action(who, None, "limit.set", target, audit.Denied),
       )
     }
-    Ok(Nil)
-    | Error(UnknownPerson)
+    Ok(Nil) -> money_wait.limit_changed(context.database)
+    Error(UnknownPerson)
     | Error(UnknownTeam)
     | Error(Rights(_))
     | Error(People(_))
