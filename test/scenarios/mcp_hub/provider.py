@@ -3,8 +3,6 @@ hub sent to it."""
 
 import json
 
-from stack import ask, check, same
-
 # What the servers know and no schema allows.
 SECRET = "Ivan-Secret-4711"
 DIAGNOSTIC = "Try a different customer id."
@@ -33,6 +31,9 @@ def script():
 
 
 def verify_turn(stack, turn_id):
+    # Imported here: sign_in imports the shared fixtures using its own stack.
+    from stack import ask, check, same
+
     status, text = ask("SCENARIO_PROVIDER_PORT", "GET", "/__admin/requests")
     same(status, 200, "the requests to the provider")
     requests = sorted(json.loads(text)["requests"], key=lambda entry: entry["request"]["loggedDate"])
