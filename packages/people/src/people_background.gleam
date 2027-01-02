@@ -39,40 +39,47 @@ pub fn may_go_on(
   |> result.map_error(asking_refused)
 }
 
-/// What the person lets the hub do while they are away.
+/// What the person lets the hub do while they are away, as it is kept.
 pub fn grant(
   store: people.Store,
   person_id: String,
 ) -> Result(people.Grant, people.Refusal) {
+  usable_grant(store, None, person_id)
+}
+
+/// The grant as the person sees it: one that the secret of the hub does not open
+/// is absent, so that they can give a new one. The row stays. Without a provider
+/// there is no secret to try, and the grant is as it is kept.
+pub fn usable_grant(
+  store: people.Store,
+  provider: Option(people.Provider),
+  person_id: String,
+) -> Result(people.Grant, people.Refusal) {
   grant_store.read(store, person_id)
   |> result.map(fn(grant) {
-    case grant {
-      ports.Given(_) -> people.Given
-      ports.Withdrawn -> people.Withdrawn
-      ports.Absent -> people.Absent
+    case grant, provider {
+      ports.Given(sealed), Some(provider) ->
+        case vault.open(provider.vault, person_id, sealed) {
+          Ok(_) -> people.Given
+          Error(_) -> people.Absent
+        }
+      ports.Given(_), None -> people.Given
+      ports.Withdrawn, _ -> people.Withdrawn
+      ports.Absent, _ -> people.Absent
     }
   })
   |> result.map_error(store_refused)
 }
 
-/// Asks for a grant if there is none, or if the secret of the hub does not open
-/// the kept one: only a new grant gets the hub asking again. Never after the
-/// person took it back.
+/// Asks for a grant if the person has none that the hub can use: only a new grant
+/// gets the hub asking again. Never after the person took it back.
 pub fn wants_grant(
   store: people.Store,
   provider: Option(people.Provider),
   person_id: String,
 ) -> Result(Bool, people.Refusal) {
-  grant_store.read(store, person_id)
-  |> result.map(fn(grant) {
-    case grant, provider {
-      ports.Absent, _ -> True
-      ports.Given(sealed), Some(provider) ->
-        result.is_error(vault.open(provider.vault, person_id, sealed))
-      ports.Given(_), None | ports.Withdrawn, _ -> False
-    }
-  })
-  |> result.map_error(store_refused)
+  usable_grant(store, provider, person_id)
+  |> result.map(fn(grant) { grant == people.Absent })
 }
 
 /// The provider's page for granting access. A silent request refuses if the

@@ -14,6 +14,7 @@ import gleam/uri
 import hub/api_session_support
 import hub/company_people
 import hub/context.{type Context, Context, Mattermost}
+import hub/keys_api
 import hub/router
 import hub/support
 import mattermost
@@ -29,10 +30,20 @@ const attempt_cookie = "__Host-kumonren_attempt"
 /// A hub of a company with a bot in Mattermost. Codes that reach the provider
 /// are written down.
 fn with_company(codes: Subject(String), run: fn(Context) -> Nil) -> Nil {
+  use context, _ <- with_secrets(codes)
+  run(context)
+}
+
+/// The same hub twice: as it is, and after the secret that seals grants changed.
+fn with_secrets(
+  codes: Subject(String),
+  run: fn(Context, Context) -> Nil,
+) -> Nil {
   let subject = crypto.strong_random_bytes(8) |> bit_array.base16_encode
   let word = people.Confirmed(subject:, name: "Ada", refresh_token: Some("r"))
-  let provider =
-    company_people.provider(
+  let provider = fn(secret) {
+    company_people.provider_under(
+      secret,
       300,
       fn(code) {
         process.send(codes, code)
@@ -46,14 +57,17 @@ fn with_company(codes: Subject(String), run: fn(Context) -> Nil) -> Nil {
       },
       fn(_) { Ok(word) },
     )
+  }
   use database <- support.with_database
-  let context = company_people.hub_of(support.hub(database, None), provider)
   let api = mattermost.http("https://chat.example", "token")
-  run(
+  let hub = fn(secret) {
+    let context =
+      company_people.hub_of(support.hub(database, None), provider(secret))
     Context(..context, chats: [
       Mattermost(mattermost.postgres(database, api.surface), api),
-    ]),
-  )
+    ])
+  }
+  run(hub("a secret of the tests"), hub("changed"))
 }
 
 fn get(context: Context, path: String, cookies: List(String)) -> Response {
@@ -103,7 +117,7 @@ fn signed_in(context: Context) -> Response {
   return(context, [attempt], state, "good")
 }
 
-fn person(context: Context, session: String) -> String {
+fn person(context: Context, session: String) -> people.Person {
   let assert Ok(#(_, value)) = string.split_once(session, "=")
   let assert Ok(bits) = bit_array.base64_decode(value)
   let assert Ok(secret) = bit_array.to_string(bits)
@@ -114,11 +128,11 @@ fn person(context: Context, session: String) -> String {
       cookie: secret,
       unattended: False,
     )
-  visit.person.id
+  visit.person
 }
 
 fn grant(context: Context, session: String) -> people.Grant {
-  let assert Ok(grant) = away.grant(context.people, person(context, session))
+  let assert Ok(grant) = away.grant(context.people, person(context, session).id)
   grant
 }
 
@@ -282,6 +296,27 @@ pub fn a_person_withdraws_the_grant_and_allows_it_again_test() -> Nil {
   assert location(return(context, [session, attempt], state, "good"))
     == "/app/background"
   assert grant(context, session) == people.Given
+}
+
+pub fn a_grant_under_another_secret_is_asked_for_again_test() -> Nil {
+  use context, changed <- with_secrets(process.new_subject())
+  let first = signed_in(context)
+  let session = cookie(first, session_cookie)
+  let #(attempt, state) = sent(first, company_people.silent_page)
+  let _ = return(context, [session, attempt], state, "good")
+  assert shown(changed, session) == "absent"
+  assert shown(context, session) == "given"
+  let ada = person(context, session)
+  assert keys_api.works_while_away(changed, ada) == Ok(False)
+  assert keys_api.works_while_away(context, ada) == Ok(True)
+  // The next sign-in asks without a question, as if there were no grant.
+  let _ = signed_in(changed) |> sent(company_people.silent_page)
+  let #(attempt, state) =
+    get(changed, "/login/background", [session])
+    |> sent(company_people.grant_page)
+  let _ = return(changed, [session, attempt], state, "good")
+  assert shown(changed, session) == "given"
+  assert keys_api.works_while_away(changed, ada) == Ok(True)
 }
 
 pub fn only_the_form_of_the_person_changes_the_grant_test() -> Nil {
