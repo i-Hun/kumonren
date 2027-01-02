@@ -88,7 +88,10 @@ describe('autonomy page', () => {
       'PUT /api/v1/autonomy/mode': [done],
     })
     const page = await opened()
-    expect(page.text()).toContain('Text in a hostile page or mail can lead the agent to delete')
+    expect(page.text()).toContain('Your “Ask me” settings and tool rules still apply')
+    expect(page.text()).toContain(
+      'When no rule requires confirmation, text in a hostile page or mail can lead the agent to delete',
+    )
 
     await choice(page, 'Mode', 'yolo').trigger('click')
     await vi.waitFor(() =>

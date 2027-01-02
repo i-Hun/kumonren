@@ -1,6 +1,7 @@
 import { flushPromises } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import AutonomyPage from '~/pages/autonomy.vue'
+import { useSessionStore } from '~/stores/session'
 import { refused } from '../hubStandIn'
 import {
   body,
@@ -109,6 +110,80 @@ describe('choosing another mode where something would be lost', () => {
     )
     expect(page.text()).not.toContain('Choosing another mode removes these rules.')
     expect(page.text()).not.toContain('whatever is set above')
+  })
+})
+
+describe('choosing a mode while a tool rule is being saved', () => {
+  const autonomy = '/api/v1/autonomy'
+  const tool = 'a/b'
+  const initial = settings('limited', {}, [{ tool, value: 'ask' }])
+  const permissive = settings('limited', {}, [{ tool, value: 'agent' }], true)
+
+  async function changingTool(next = settings('yolo')) {
+    const readback = Promise.withResolvers<Response>()
+    const { to } = start({
+      [`GET ${autonomy}`]: [initial, () => readback.promise, next],
+      [`PUT ${autonomy}/tools`]: [done],
+      [`PUT ${mode}`]: [done],
+    })
+    const page = await opened()
+    await unfold(page)
+    await choice(page, tool, 'agent').trigger('click')
+    await vi.waitFor(() => expect(to('GET', autonomy)).toHaveLength(2))
+    expect(to('PUT', `${autonomy}/tools`)[0]?.body).toEqual({ tool, value: 'agent' })
+    return { page, readback, modeWrites: () => to('PUT', mode).map((asked) => asked.body) }
+  }
+
+  it('asks after reading back the newly permissive rule, before switching', async () => {
+    const { page, readback, modeWrites } = await changingTool()
+
+    await choice(page, 'Mode', 'yolo').trigger('click')
+    expect(modeWrites()).toEqual([])
+    readback.resolve(permissive())
+
+    await flushPromises()
+    expect(modeWrites()).toEqual([])
+    expect(body.get('[role="dialog"]').text()).toContain('Switch to Yolo?')
+    await inDialog('Switch mode').trigger('click')
+    await vi.waitFor(() => expect(modeWrites()).toEqual([{ mode: 'yolo' }]))
+  })
+
+  it('does not switch after a failed readback until a reload succeeds', async () => {
+    const { page, readback, modeWrites } = await changingTool(permissive)
+
+    await choice(page, 'Mode', 'yolo').trigger('click')
+    readback.resolve(refused('try_again', 503)())
+    await flushPromises()
+
+    expect(modeWrites()).toEqual([])
+    expect(body.find('[role="dialog"]').exists()).toBe(false)
+    await choice(page, 'Mode', 'yolo').trigger('click')
+    await flushPromises()
+    expect(modeWrites()).toEqual([])
+    expect(body.find('[role="dialog"]').exists()).toBe(false)
+
+    await button(page, 'Try again')!.trigger('click')
+    await flushPromises()
+    expect(page.find('[role="alert"]').exists()).toBe(false)
+    await choice(page, 'Mode', 'yolo').trigger('click')
+    await flushPromises()
+
+    expect(modeWrites()).toEqual([])
+    expect(body.get('[role="dialog"]').text()).toContain('Switch to Yolo?')
+  })
+
+  it('does not apply the queued mode to the next signed-in person', async () => {
+    const { page, readback, modeWrites } = await changingTool(settings('full'))
+
+    await choice(page, 'Mode', 'yolo').trigger('click')
+    useSessionStore().$patch({ person: { id: 'bob', name: 'Bob' }, formKey: 'key-2' })
+    readback.resolve(permissive())
+
+    await vi.waitFor(() =>
+      expect(choice(page, 'Mode', 'full').attributes('aria-checked')).toBe('true'),
+    )
+    expect(modeWrites()).toEqual([])
+    expect(body.find('[role="dialog"]').exists()).toBe(false)
   })
 })
 

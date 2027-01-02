@@ -84,10 +84,9 @@ fn read(
   person: Person,
   _values: List(String),
 ) -> Response {
-  case autonomy_store.settings(context.database, person: person.id) {
+  case autonomy_store.settings_snapshot(context.database, person: person.id) {
     Error(failure) -> failed(failure)
-    Ok(settings) -> {
-      let resets_mode = person_autonomy.has_mode_reset_overrides(settings)
+    Ok(autonomy_store.SettingsSnapshot(settings, resets_mode)) -> {
       let resolved = person_autonomy.resolve(level(context), settings, None)
       let tools =
         dict.to_list(resolved.tools)
