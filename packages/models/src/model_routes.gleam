@@ -207,6 +207,9 @@ fn claimed_from(
   }
 }
 
+/// The send ids of backups as a pattern of PostgreSQL, for a query.
+pub const backup_ids = "/spare(-|/|$)"
+
 /// The logical request behind a send id of a backup, `None` for the primary.
 pub fn backup_of(send_id: String) -> Option(String) {
   let #(before, after) =

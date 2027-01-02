@@ -39,9 +39,15 @@ pub type State {
   Failed(code: String)
 }
 
-/// `steps` names the tools that the turn called, in order.
+/// `steps` is how many there are.
 pub type Turn {
-  Turn(id: String, state: State, steps: List(String))
+  Turn(id: String, state: State, steps: Int)
+}
+
+/// Steps of a turn: the number of each and, for the call of a tool, its name. A
+/// call comes again when it has its result.
+pub type Steps {
+  Steps(calls: List(#(Int, Option(String))), next: String, more: Bool)
 }
 
 pub type Message {
@@ -187,18 +193,27 @@ fn message() -> Decoder(Message) {
 
 fn turn() -> Decoder(Turn) {
   use id <- decode.field("turn_id", decode.string)
-  use steps <- decode.optional_field("steps", [], decode.list(step()))
+  use steps <- decode.optional_field("step_count", 0, decode.int)
   use state <- decode.then(state())
-  decode.success(Turn(id, state, option.values(steps)))
+  decode.success(Turn(id, state, steps))
 }
 
-/// Only a call of a tool has a name to show.
-fn step() -> Decoder(Option(String)) {
-  use kind <- decode.field("kind", decode.string)
-  case kind {
-    "tool_call" -> decode.at(["name"], decode.string) |> decode.map(Some)
-    _ -> decode.success(None)
+pub fn steps_decoder() -> Decoder(Steps) {
+  let step = {
+    use number <- decode.field("number", decode.int)
+    use kind <- decode.field("kind", decode.string)
+    case kind {
+      "tool_call" -> {
+        use name <- decode.field("name", decode.string)
+        decode.success(#(number, Some(name)))
+      }
+      _ -> decode.success(#(number, None))
+    }
   }
+  use calls <- decode.field("steps", decode.list(step))
+  use next <- decode.field("next", decode.string)
+  use more <- decode.field("more", decode.bool)
+  decode.success(Steps(calls:, next:, more:))
 }
 
 fn state() -> Decoder(State) {

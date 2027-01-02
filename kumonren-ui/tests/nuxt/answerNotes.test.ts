@@ -102,22 +102,20 @@ it('does not interpret disclosure-like text from a legacy response', async () =>
 })
 
 it('names the model that stood in for a step while the turn goes on, and once after it', async () => {
-  const step = (model: string, spare: boolean) =>
-    ({ kind: 'model_call', model, outcome: 'answered', spare }) as const
-  const steps = [step('own', false), step('local', true), step('local', true)]
+  const spare_models = ['local']
   const line = 'A step of this answer was made by local (spare model).'
-  const page = await show({ ...done(''), state: 'running', steps } as Turn)
+  const page = await show({ ...done(''), state: 'running', spare_models } as Turn)
   expect(page.text().split(line)).toHaveLength(2)
   // An answer from before the hub kept the note, and one that has it.
-  await page.setProps({ turn: done('Ready', { steps }) })
+  await page.setProps({ turn: done('Ready', { spare_models }) })
   expect(page.text().split(line)).toHaveLength(2)
   const notes = [{ kind: 'spare_step', model: 'local' } as const]
-  await page.setProps({ turn: done('Ready', { steps, presentation: { original, notes } }) })
+  await page.setProps({ turn: done('Ready', { spare_models, presentation: { original, notes } }) })
   expect(page.text().split(line)).toHaveLength(2)
   useNuxtApp().$i18n.locale.value = 'ru'
   await flushPromises()
   expect(page.text()).toContain('Один из шагов выполнила резервная модель local.')
-  await page.setProps({ turn: done('Ready', { steps: steps.slice(0, 1) }) })
+  await page.setProps({ turn: done('Ready') })
   expect(page.text()).not.toContain('Один из шагов')
   page.unmount()
 })

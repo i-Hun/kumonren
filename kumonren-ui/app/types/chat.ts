@@ -15,6 +15,8 @@ export type Person = Schemas['Person']
 export type Message = Schemas['Message']
 export type Turn = NonNullable<Schemas['Turn']>
 export type Step = Schemas['Step']
+export type StepsPage =
+  paths['/api/v1/turns/{turn_id}/steps']['get']['responses'][200]['content']['application/json']
 export type Cost = Schemas['Cost']
 export type Approval = Schemas['Approval']
 export type Question = Schemas['Question']

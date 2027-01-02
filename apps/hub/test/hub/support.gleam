@@ -208,6 +208,14 @@ pub fn read(context: Context, session_id: String) -> #(Int, String) {
   send(context, request)
 }
 
+/// The steps of a turn, at most the usual number.
+pub fn steps(context: Context, turn_id: String) -> #(Int, String) {
+  let request =
+    simulate.request(http.Get, "/api/v1/turns/" <> turn_id <> "/steps")
+    |> simulate.header("authorization", "Bearer " <> access_token)
+  send(context, request)
+}
+
 pub fn message(
   context: Context,
   session_id: String,

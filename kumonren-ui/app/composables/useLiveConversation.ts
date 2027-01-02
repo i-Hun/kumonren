@@ -1,3 +1,4 @@
+import { useTurnSteps } from '~/composables/useTurnSteps'
 import type { Address, ChatFile, Conversation, TurnEvent, Visit } from '~/types/chat'
 import { listFiles, readConversation } from '~/utils/conversationReads'
 import { followTurn } from '~/utils/followTurn'
@@ -14,6 +15,7 @@ export function useLiveConversation() {
   const visit = shallowRef<Visit | null>(null)
   const conversation = shallowRef<Conversation | null>(null)
   const files = shallowRef<ChatFile[]>([])
+  const turnSteps = useTurnSteps()
   const liveText = ref('')
   const connected = ref(true)
   const missing = ref(false)
@@ -49,6 +51,7 @@ export function useLiveConversation() {
     visit.value = null
     conversation.value = null
     files.value = []
+    turnSteps.forget()
     liveText.value = ''
     connected.value = true
     missing.value = false
@@ -100,7 +103,7 @@ export function useLiveConversation() {
       missing.value = false
       readFailure.value = null
       follow(now)
-      await readFiles(now)
+      await Promise.all([readFiles(now), followSteps(now, read.data)])
       return
     }
     if (read.status === 401) return
@@ -110,6 +113,7 @@ export function useLiveConversation() {
       // What was shown is not for this person any more.
       conversation.value = null
       files.value = []
+      turnSteps.forget()
       follow(now)
     } else {
       readFailure.value = read
@@ -121,10 +125,24 @@ export function useLiveConversation() {
     const read = await listFiles(useHub(), now.address, now.unattended)
     if (now !== visit.value) return
     if (read.ok) files.value = read.data.files
-    else if (read.status !== 401) {
-      readFailure.value = read
-      if (mayRepeat(read.status)) readLater(now)
-    }
+    else failed(now, read)
+  }
+
+  async function followSteps(now: Visit, { messages }: Conversation) {
+    const turns = messages.flatMap(({ turn }) => turn ?? [])
+    const failure = await turnSteps.follow(turns, now.unattended, () => now === visit.value)
+    if (failure && now === visit.value) failed(now, failure)
+  }
+
+  /** The list of steps of this turn is open now. */
+  function showSteps(turnId: string) {
+    if (visit.value && turnSteps.want(turnId)) void reread(visit.value)
+  }
+
+  function failed(now: Visit, failure: Failure) {
+    if (failure.status === 401) return
+    readFailure.value = failure
+    if (mayRepeat(failure.status)) readLater(now)
   }
 
   function readLater(now: Visit) {
@@ -173,6 +191,8 @@ export function useLiveConversation() {
     visit,
     conversation,
     files,
+    steps: turnSteps.steps,
+    showSteps,
     liveText,
     liveTurn,
     connected,

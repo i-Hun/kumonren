@@ -353,6 +353,7 @@ fn other_operation(of: Operation) -> Nil {
       openapi_connection_calls.connection_operation(of)
     _, "/api/v1/sign-ins" -> openapi_sign_in_calls.sign_in_operation(of)
     Get, "/api/v1/turns/{turn_id}/events" -> openapi_event_calls.read_events(of)
+    Get, "/api/v1/turns/{turn_id}/steps" -> openapi_personal_calls.steps(of)
     _, "/api/v1/mcp-servers" <> _ | _, "/api/v1/mcp-server-drafts" <> _ ->
       openapi_mcp_server_calls.server_operation(of)
     _, "/api/v1/model-providers" <> _ ->

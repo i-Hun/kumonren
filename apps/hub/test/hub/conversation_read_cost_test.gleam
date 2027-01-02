@@ -16,7 +16,6 @@ import hub/statement_counter
 import hub/support
 import pog
 import storage
-import turn_journals
 
 /// A turn with a tool call of this name whose answer tells of a question that
 /// nobody answered and of a plan that a person allowed.
@@ -86,10 +85,7 @@ fn shown(database: pog.Connection, turn: String) -> Nil {
     let facts = dict.from_list([#(reply_text.part_fact, audit.Number(part))])
     audit.record(transaction, audit.Event(turn, reply_text.kind, facts))
   }
-  // No step tells of them, so they are not read.
-  let assert Ok(journals) = turn_journals.read(database, [turn])
-  let assert Ok(journal) = dict.get(journals, turn)
-  assert list.all(journal.events, fn(event) { event.kind != reply_text.kind })
+  Nil
 }
 
 fn numbers(from: Int, to: Int) -> List(String) {
@@ -118,17 +114,15 @@ pub fn a_long_conversation_costs_no_more_statements_test() -> Nil {
   let _ = read()
   let #(_, short) = read()
   list.each(numbers(3, 20), done(context, session, _))
-  let #(_, chunk) = read()
-  assert chunk == short
-  // The next twenty turns are one more query of the history and of the journals.
-  list.each(numbers(21, 23), done(context, session, _))
   let #(body, long) = read()
-  assert long == short + 2
-  // Each turn keeps its own steps and notes.
+  assert long == short
+  // Each turn keeps its own notes and counts its own steps, without their texts.
+  assert !string.contains(body, "tool-") && !string.contains(body, "result-")
   let assert [_, ..turns] = string.split(body, "\"sequence\":")
-  assert list.length(turns) == 23
-  use #(turn, name) <- list.each(list.zip(turns, numbers(1, 23)))
-  use own <- list.each(["tool-", "result-", "question-"])
+  assert list.length(turns) == 20
+  use #(turn, name) <- list.each(list.zip(turns, numbers(1, 20)))
+  assert string.contains(turn, "\"step_count\":1,")
+  let own = "question-"
   assert list.length(string.split(turn, own)) > 1
   use found <- list.each(string.split(turn, own) |> list.drop(1))
   assert string.starts_with(found, name <> "\"")

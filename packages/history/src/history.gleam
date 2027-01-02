@@ -204,20 +204,6 @@ pub fn open_tools(
   |> result.map_error(not_stored)
 }
 
-/// By turn id the replies of the model and what became of their calls, in order,
-/// without openings and summaries. A turn that did nothing is not in it.
-pub fn steps(
-  store: HistoryStore,
-  turn_ids: List(String),
-) -> Result(Dict(String, List(Event)), Refusal) {
-  use turns <- result.map(
-    read_postgres.steps(store.database, turn_ids)
-    |> result.map_error(not_stored),
-  )
-  use _, rows <- dict.map_values(turns)
-  list.map(rows, fn(row) { domain_event_to_public(row.event) })
-}
-
 fn not_stored(error: store.StoreError) -> Refusal {
   case error {
     store.StoreUnavailable -> TryAgain

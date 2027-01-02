@@ -7,8 +7,8 @@ import SideMenu from '~/components/SideMenu.vue'
 import TurnSteps from '~/components/TurnSteps.vue'
 import { useConversationsStore } from '~/stores/conversations'
 import { useSessionStore } from '~/stores/session'
-import type { Step, Turn } from '~/types/chat'
-import { hubStandIn, refused, turn } from '../hubStandIn'
+import type { Turn } from '~/types/chat'
+import { hubStandIn, numbered, refused, turn } from '../hubStandIn'
 
 afterEach(() => {
   useConversationsStore().forget()
@@ -17,19 +17,20 @@ afterEach(() => {
 })
 
 /** For each step, whether it has the red hand. */
-async function hands(fields: Partial<Turn>) {
-  const shown = await mountSuspended(TurnSteps, { props: { turn: turn(fields) } })
+async function hands(fields: Partial<Turn>, ...steps: Parameters<typeof numbered>) {
+  const props = { turn: turn(fields), steps: numbered(...steps) }
+  const shown = await mountSuspended(TurnSteps, { props })
   return shown.findAll('li').map((step) => step.find('.text-error').exists())
 }
 
-const held: Step = {
-  kind: 'tool_call',
+const held = {
+  kind: 'tool_call' as const,
   name: 'send',
   arguments: '{}',
   result: null,
-  outcome: 'held',
+  outcome: 'held' as const,
 }
-const asked: Step = { kind: 'approval', event: 'asked', tool: 'send', person: null }
+const asked = { kind: 'approval' as const, event: 'asked' as const, tool: 'send', person: null }
 const approval = {
   id: 'a',
   tool: 'send',
@@ -41,17 +42,25 @@ const approval = {
 }
 
 it('has no hand for a held call of a turn that has ended', async () => {
-  expect(await hands({ state: 'stopped', steps: [held] })).toEqual([false])
+  expect(await hands({ state: 'stopped' }, held)).toEqual([false])
 })
 
 it('has the hand only at the request that is still open', async () => {
-  const steps: Step[] = [asked, { ...asked, event: 'approved' }, { ...asked, event: 'used' }, asked]
-  expect(await hands({ state: 'waiting', approval, steps })).toEqual([false, false, false, true])
+  const [approved, used] = [
+    { ...asked, event: 'approved' as const },
+    { ...asked, event: 'used' as const },
+  ]
+  expect(await hands({ state: 'waiting', approval }, asked, approved, used, asked)).toEqual([
+    false,
+    false,
+    false,
+    true,
+  ])
 })
 
 it('has no hand while the turn waits for its next look', async () => {
   const looks = { state: 'waiting' as const, looks_again_at: '2026-12-25T15:00:00Z' }
-  expect(await hands({ ...looks, approval, steps: [held, asked] })).toEqual([false, false])
+  expect(await hands({ ...looks, approval }, held, asked)).toEqual([false, false])
 })
 
 it('fills a checked box and a chosen radio button with the ink of the main color', async () => {

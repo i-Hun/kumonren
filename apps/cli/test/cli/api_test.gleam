@@ -31,6 +31,7 @@ pub fn every_operation_is_described_test() -> Nil {
     api.Spend,
     api.Conversations(None),
     api.Events("u"),
+    api.Steps("u", "1.2.3"),
     api.Read(place),
     api.Board(place.team),
     api.Send(place),

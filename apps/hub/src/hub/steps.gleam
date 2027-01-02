@@ -1,24 +1,17 @@
 //// What the agent did in a turn, from the journal and the history. The journal
 //// gives the order of model calls, document reads and approvals. The history
-//// gives the tool calls of each reply.
+//// gives the tool calls of each reply. Nothing here holds a text of a call: a
+//// long turn has thousands, and a reader takes them by the page.
 
 import audit
-import gleam/bool
 import gleam/dict.{type Dict}
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
-import gleam/result
 import gleam/string
-import history
-import hub/context.{type Context}
-import hub/reply
-import hub/written_agent
 import model_routes
-import sessions
-import storage
+import turn_calls
 import turn_journals
-import wisp.{type Response}
 
 /// What became of a model request. `asked` is the model of the route, `model`
 /// the one that answered.
@@ -33,7 +26,8 @@ pub type ModelOutcome {
 
 /// What became of a tool call.
 pub type ToolOutcome {
-  Returned(content: String)
+  /// The result is this event of the history.
+  Returned(result: Int)
   /// The turn goes on and the call has started.
   StartedNoResult
   /// The turn goes on and nothing is recorded after the request.
@@ -49,7 +43,8 @@ pub type ToolOutcome {
 pub type Step {
   /// `spare`: not the model of the turn, but one that may stand in for it.
   ModelCall(outcome: ModelOutcome, spare: Bool)
-  ToolCall(name: String, arguments: String, outcome: ToolOutcome)
+  /// `reply` and `place` name the call in `turn_calls`.
+  ToolCall(reply: Int, place: Int, outcome: ToolOutcome)
   DocumentRead(name: String)
   Approval(kind: ApprovalKind, tool: String, person: Option(String))
 }
@@ -63,133 +58,189 @@ pub type ApprovalKind {
   Cancelled
 }
 
-/// `models` are those that answered, each once. `agent` is the version of the
-/// written agent that the turn took, as `scope/name:number`.
-pub type Trace {
-  Trace(agent: Option(String), models: List(String), steps: List(Step))
+/// How far the journal and the history of a turn were read.
+pub type Position {
+  Position(journal: Int, history: Int)
 }
 
-/// Whether more steps of a turn can come.
-type Phase {
-  Open
-  Ended
+/// A step, its number in the turn from 1, and the event that last changed it.
+/// Later steps never change the number.
+pub type Numbered {
+  Numbered(number: Int, changed: Position, step: Step)
 }
 
-/// How many turns one query of the history or of the journals takes. What their
-/// tools returned is long, and a query has five seconds.
-const turns_at_once = 20
-
-/// One trace for every turn of these messages, by turn id. Of the turns that are
-/// done only the traces stay in memory, not the rows.
-pub fn read(
-  context: Context,
-  turns: List(sessions.Turn),
-) -> Result(Dict(String, Trace), Response) {
-  list.sized_chunk(turns, turns_at_once)
-  |> list.try_fold(dict.new(), fn(found, turns) {
-    traces(context, turns) |> result.map(dict.merge(found, _))
-  })
+/// What a reader has: the steps up to `number`, as they were at `position`.
+pub type Cursor {
+  Cursor(number: Int, position: Position)
 }
 
-fn traces(
-  context: Context,
-  turns: List(sessions.Turn),
-) -> Result(Dict(String, Trace), Response) {
-  let ids = list.map(turns, fn(turn) { turn.turn_id })
-  // The history first: a result that appears meanwhile only shows up later.
-  use recorded <- result.try(
-    history.steps(context.history, ids)
-    |> result.map_error(fn(refusal) {
-      case refusal == history.TryAgain {
-        True -> reply.problem("try_again", 503)
-        False -> reply.defect("history: " <> string.inspect(refusal))
-      }
-    }),
-  )
-  use journals <- result.map(
-    turn_journals.read(context.database, ids) |> result.map_error(not_read),
-  )
-  dict.from_list({
-    use turn <- list.map(turns)
-    let phase = case turn.state {
-      sessions.Running | sessions.Waiting | sessions.Stopping -> Open
-      sessions.Stopped | sessions.Done(..) | sessions.Failed(..) -> Ended
-    }
-    let recorded = dict.get(recorded, turn.turn_id) |> result.unwrap([])
-    let journal =
-      dict.get(journals, turn.turn_id)
-      |> result.unwrap(turn_journals.Journal([], []))
-    #(turn.turn_id, trace(recorded, journal, phase))
-  })
-}
+pub const start = Cursor(0, Position(0, 0))
 
-fn trace(
-  recorded: List(history.Event),
-  journal: turn_journals.Journal,
-  phase: Phase,
-) -> Trace {
-  let money = list.append(journal.events, journal.late)
-  let answered =
-    list.map(money, fn(event) {
-      case event.kind {
-        "usage.settled" -> {
-          use id <- option.then(code(event, "request_id"))
-          use model <- option.map(code(event, "model_actual"))
-          #(id, model)
-        }
-        _ -> None
-      }
+/// The events that are a step each, as `event_step` reads them.
+pub const step_kinds = [
+  "usage.reserved", "tool.read", "approval.requested", "approval.approved",
+  "approval.denied", "approval.used", "approval.cancelled",
+]
+
+/// What the journal must give for `all`.
+pub const kinds = [
+  "usage.settled",
+  "usage.released",
+  "usage.refused",
+  ..step_kinds
+]
+
+/// The steps that are new to a reader or changed since, in order and at most
+/// `limit`, then the cursor for the next look and whether it has more at once.
+pub fn page(
+  all: List(Numbered),
+  after: Cursor,
+  limit: Int,
+) -> #(List(Numbered), Cursor, Bool) {
+  let fresh =
+    list.filter(all, fn(one) {
+      one.number > after.number
+      || one.changed.journal > after.position.journal
+      || one.changed.history > after.position.history
     })
-    |> option.values
-  let returned =
-    list.map(money, fn(event) {
-      case event.kind {
-        "usage.released" | "usage.refused" -> {
-          use id <- option.map(code(event, "request_id"))
-          #(id, event.kind)
-        }
-        _ -> None
-      }
+  let #(page, rest) = list.split(fresh, limit)
+  let position =
+    list.fold(all, after.position, fn(seen, one) {
+      Position(
+        int.max(seen.journal, one.changed.journal),
+        int.max(seen.history, one.changed.history),
+      )
     })
-    |> option.values
-  let outcome = fn(id, asked) {
-    case list.key_find(answered, id), list.key_find(returned, id) {
-      Ok(model), _ -> Answered(model)
-      Error(Nil), Ok("usage.refused") -> Refused(asked)
-      Error(Nil), Ok(_) -> NotSent(asked)
-      Error(Nil), Error(Nil) ->
-        case phase {
-          Open -> NoAnswerYet(asked)
-          Ended -> AnswerUnknown(asked)
-        }
-    }
+  // What is not in a full page counts as not seen, whatever the reader had.
+  let number = case rest, list.last(page) {
+    [_, ..], Ok(last) -> last.number
+    _, _ -> list.length(all)
   }
-  Trace(
-    agent: agent_version(journal.events),
-    models: list.unique(list.map(answered, fn(pair) { pair.1 })),
-    steps: merge(journal.events, numbered(recorded, phase, 1, []), outcome, []),
-  )
+  #(page, Cursor(number, position), rest != [])
 }
 
-fn agent_version(journal: List(audit.Event)) -> Option(String) {
-  list.find_map(journal, fn(event) {
-    use <- bool.guard(event.kind != written_agent.kind, Error(Nil))
-    use scope <- result.try(option.to_result(code(event, "scope"), Nil))
-    use name <- result.try(option.to_result(code(event, "name"), Nil))
-    case dict.get(event.facts, "version") {
-      Ok(audit.Number(version)) ->
-        Ok(scope <> "/" <> name <> ":" <> int.to_string(version))
-      Ok(audit.Code(_)) | Error(Nil) -> Error(Nil)
+/// Every step of a turn. The calls must be read before the journal: a result
+/// that appears meanwhile only shows up later.
+pub fn all(
+  journal: turn_journals.Journal,
+  calls: List(turn_calls.Call),
+) -> List(Numbered) {
+  let final = journal.final
+  let asked =
+    list.filter(journal.events, fn(event) { event.kind == "usage.reserved" })
+  // A reply belongs to the last attempt of its request.
+  let attempts =
+    list.fold(asked, dict.new(), fn(found, event) {
+      case reply_number(event.request_id) {
+        Some(number) -> dict.insert(found, number, event.sequence)
+        None -> found
+      }
+    })
+  let money = money(journal.events)
+  let #(done, left) =
+    list.fold(journal.events, #([], calls), fn(state, event) {
+      let #(done, left) = state
+      case event.kind, reply_number(event.request_id) {
+        "usage.reserved", None -> #(
+          [model_call(event, money, final), ..done],
+          left,
+        )
+        "usage.reserved", Some(number) -> {
+          // A reply without a request keeps its place by its number.
+          let #(before, left) =
+            list.split_while(left, fn(call) { call.number < number })
+          let #(own, left) = case dict.get(attempts, number) {
+            Ok(last) if last == event.sequence ->
+              list.split_while(left, fn(call) { call.number == number })
+            Ok(_) | Error(Nil) -> #([], left)
+          }
+          let done = tool_calls(before, final, done)
+          let done = [model_call(event, money, final), ..done]
+          #(tool_calls(own, final, done), left)
+        }
+        _, _ -> #(list.append(event_step(event), done), left)
+      }
+    })
+  tool_calls(left, final, done)
+  |> list.reverse
+  |> list.index_map(fn(step, index) { Numbered(index + 1, step.0, step.1) })
+}
+
+/// By request the event that tells its end. An answer counts more than an
+/// earlier word that there is none.
+fn money(
+  events: List(turn_journals.Event),
+) -> Dict(String, turn_journals.Event) {
+  use found, event <- list.fold(events, dict.new())
+  case event.kind, dict.has_key(found, event.request_id) {
+    "usage.settled", _ | "usage.released", False | "usage.refused", False ->
+      dict.insert(found, event.request_id, event)
+    _, _ -> found
+  }
+}
+
+fn model_call(
+  event: turn_journals.Event,
+  money: Dict(String, turn_journals.Event),
+  final: Option(Int),
+) -> #(Position, Step) {
+  let asked = or_unknown(event.model, "model")
+  let #(changed, outcome) = case dict.get(money, event.request_id), final {
+    Ok(end), _ -> #(end.sequence, case end.kind {
+      "usage.settled" -> Answered(end.model)
+      "usage.refused" -> Refused(asked)
+      _ -> NotSent(asked)
+    })
+    Error(Nil), None -> #(event.sequence, NoAnswerYet(asked))
+    Error(Nil), Some(final) -> #(final, AnswerUnknown(asked))
+  }
+  let spare = option.is_some(model_routes.backup_of(event.request_id))
+  #(Position(changed, 0), ModelCall(outcome, spare:))
+}
+
+/// The steps of these calls on top of `done`, the last one first.
+fn tool_calls(
+  calls: List(turn_calls.Call),
+  final: Option(Int),
+  done: List(#(Position, Step)),
+) -> List(#(Position, Step)) {
+  use done, call <- list.fold(calls, done)
+  let #(ended, outcome) = case call.state, final {
+    turn_calls.Returned, _ -> #(0, Returned(call.changed))
+    turn_calls.Held, _ -> #(0, Held)
+    turn_calls.Started, None -> #(0, StartedNoResult)
+    turn_calls.Started, Some(final) -> #(final, OutcomeUnknown)
+    turn_calls.Unmarked, None -> #(0, NoResultYet)
+    turn_calls.Unmarked, Some(final) -> #(final, NoResult)
+  }
+  let step = ToolCall(call.reply, call.place, outcome)
+  [#(Position(ended, call.changed), step), ..done]
+}
+
+fn event_step(event: turn_journals.Event) -> List(#(Position, Step)) {
+  let step = fn(step) { [#(Position(event.sequence, 0), step)] }
+  let approval = fn(kind) {
+    let person = case event.person {
+      "" -> None
+      person -> Some(person)
     }
-  })
-  |> option.from_result
+    step(Approval(kind, or_unknown(event.subject, "tool"), person))
+  }
+  case event.kind {
+    "tool.read" -> step(DocumentRead(or_unknown(event.subject, "document")))
+    "approval.requested" -> approval(Asked)
+    "approval.approved" -> approval(Approved)
+    "approval.denied" -> approval(Denied)
+    "approval.used" -> approval(Used)
+    "approval.cancelled" -> approval(Cancelled)
+    _ -> []
+  }
 }
 
-fn not_read(failure: storage.Failure) -> Response {
-  case failure {
-    storage.Unavailable -> reply.problem("try_again", 503)
-    storage.Constraint(name:) -> reply.defect("journal: " <> name)
-    storage.Defect(detail:) -> reply.defect("journal: " <> detail)
+fn or_unknown(text: String, what: String) -> String {
+  case text {
+    "" -> "unknown " <> what
+    _ -> text
   }
 }
 
@@ -201,62 +252,6 @@ pub fn code(event: audit.Event, name: String) -> Option(String) {
   }
 }
 
-/// The tool calls of each reply of the model, by the number of the reply.
-fn numbered(
-  events: List(history.Event),
-  phase: Phase,
-  number: Int,
-  done: List(#(Int, List(Step))),
-) -> List(#(Int, List(Step))) {
-  case events {
-    [] -> list.reverse(done)
-    [history.Said(history.ModelReply(tool_calls:, ..)), ..rest] -> {
-      let steps =
-        list.map(tool_calls, fn(call) {
-          ToolCall(
-            call.name,
-            call.arguments,
-            tool_outcome(rest, call.id, phase),
-          )
-        })
-      numbered(rest, phase, number + 1, [#(number, steps), ..done])
-    }
-    [_, ..rest] -> numbered(rest, phase, number, done)
-  }
-}
-
-/// What the events after a reply say about one of its calls.
-fn tool_outcome(
-  after: List(history.Event),
-  id: String,
-  phase: Phase,
-) -> ToolOutcome {
-  let mark =
-    list.fold_until(after, NoResultYet, fn(mark, event) {
-      case event {
-        history.Said(history.ModelReply(..)) -> list.Stop(mark)
-        history.Said(history.ToolResult(call_id:, content:, ..))
-          if call_id == id
-        -> list.Stop(Returned(content))
-        history.CallStarted(call_id:) if call_id == id ->
-          list.Continue(StartedNoResult)
-        history.CallHeld(call_id:) if call_id == id -> list.Continue(Held)
-        history.Said(history.System(_))
-        | history.Said(history.User(_))
-        | history.Said(history.ToolResult(..))
-        | history.Compacted(_)
-        | history.CallStarted(_)
-        | history.CallHeld(_) -> list.Continue(mark)
-      }
-    })
-  use <- bool.guard(phase == Open, mark)
-  case mark {
-    StartedNoResult -> OutcomeUnknown
-    NoResultYet -> NoResult
-    Returned(_) | Held | OutcomeUnknown | NoResult -> mark
-  }
-}
-
 /// The request number in `TURN/model-N` or in a later attempt `TURN/model-N/K`.
 pub fn reply_number(request_id: String) -> Option(Int) {
   case string.split(request_id, "/") {
@@ -265,68 +260,18 @@ pub fn reply_number(request_id: String) -> Option(Int) {
   }
 }
 
-/// The calls of reply N follow the last attempt of model request N. A reply
-/// without a request in the journal keeps its place by its number.
-fn merge(
-  journal: List(audit.Event),
-  replies: List(#(Int, List(Step))),
-  outcome: fn(String, String) -> ModelOutcome,
-  done: List(Step),
-) -> List(Step) {
-  case journal {
-    [] -> list.append(done, list.flat_map(replies, fn(reply) { reply.1 }))
-    [event, ..rest] ->
-      case event.kind {
-        "usage.reserved" -> {
-          let id = option.unwrap(code(event, "request_id"), "")
-          let asked = option.unwrap(code(event, "route"), "unknown model")
-          let spare = option.is_some(model_routes.backup_of(id))
-          let call = ModelCall(outcome(id, asked), spare:)
-          let #(before, own, later) = case reply_number(id) {
-            None -> #([], [], replies)
-            Some(number) -> {
-              let #(before, later) =
-                list.split_while(replies, fn(reply) { reply.0 < number })
-              case later {
-                [#(found, steps), ..after] if found == number ->
-                  case asked_again(rest, number) {
-                    True -> #(before, [], later)
-                    False -> #(before, steps, after)
-                  }
-                _ -> #(before, [], later)
-              }
-            }
-          }
-          let before = list.flat_map(before, fn(reply) { reply.1 })
-          let done = list.flatten([done, before, [call], own])
-          merge(rest, later, outcome, done)
-        }
-        _ -> merge(rest, replies, outcome, list.append(done, other_step(event)))
-      }
-  }
+/// A cursor as the API writes it.
+pub fn cursor_text(cursor: Cursor) -> String {
+  [cursor.number, cursor.position.journal, cursor.position.history]
+  |> list.map(int.to_string)
+  |> string.join(".")
 }
 
-fn asked_again(journal: List(audit.Event), number: Int) -> Bool {
-  list.any(journal, fn(event) {
-    event.kind == "usage.reserved"
-    && option.then(code(event, "request_id"), reply_number) == Some(number)
-  })
-}
-
-fn other_step(event: audit.Event) -> List(Step) {
-  let approval = fn(kind) {
-    let tool = option.unwrap(code(event, "tool"), "unknown tool")
-    [Approval(kind, tool, code(event, "person"))]
-  }
-  case event.kind {
-    "tool.read" -> [
-      DocumentRead(option.unwrap(code(event, "document"), "unknown document")),
-    ]
-    "approval.requested" -> approval(Asked)
-    "approval.approved" -> approval(Approved)
-    "approval.denied" -> approval(Denied)
-    "approval.used" -> approval(Used)
-    "approval.cancelled" -> approval(Cancelled)
-    _ -> []
+pub fn parse_cursor(text: String) -> Option(Cursor) {
+  case list.try_map(string.split(text, "."), int.parse) {
+    Ok([number, journal, history])
+      if number >= 0 && journal >= 0 && history >= 0
+    -> Some(Cursor(number, Position(journal, history)))
+    Ok(_) | Error(Nil) -> None
   }
 }

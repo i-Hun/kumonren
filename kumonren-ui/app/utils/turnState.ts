@@ -20,19 +20,22 @@ export function isOver(step: Step): boolean {
   }
 }
 
-function completed(turn: Turn): number {
-  let count = 0
-  for (const step of turn.steps) if (isOver(step)) count++
-  return count
+/** How many steps there are, also while only some of them are read. */
+function total(turn: Turn, steps: Step[]): number {
+  return Math.max(turn.step_count, steps.at(-1)?.number ?? 0)
+}
+
+function completed(turn: Turn, steps: Step[]): number {
+  return total(turn, steps) - steps.filter((step) => !isOver(step)).length
 }
 
 /** What stands above the list of steps. */
-export function stepsTitle(turn: Turn, cost: string): string {
+export function stepsTitle(turn: Turn, steps: Step[], cost: string): string {
   if (turn.state === 'running' && !turn.stall) {
-    const count = completed(turn)
+    const count = completed(turn, steps)
     return t('chat.workingSteps', { n: numberText(count) }, count)
   }
-  const count = turn.steps.length
+  const count = total(turn, steps)
   const params = { n: numberText(count), cost }
   return isLive(turn) ? t('chat.stepsSoFar', params, count) : t('chat.steps', params, count)
 }
@@ -71,10 +74,10 @@ export function stallStep(step: string): string {
 }
 
 /** The step that goes on, and how many are done. */
-export function doingNow(turn: Turn): string {
-  const count = completed(turn)
+export function doingNow(turn: Turn, steps: Step[]): string {
+  const count = completed(turn, steps)
   const done = t('chat.stepsDone', { n: numberText(count) }, count)
-  const step = turn.steps.findLast((step) => !isOver(step))
+  const step = steps.findLast((step) => !isOver(step))
   if (step?.kind === 'model_call') return `${step.model}, ${done}`
   if (step?.kind === 'tool_call') return `${step.name}, ${done}`
   return done

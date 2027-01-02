@@ -4,15 +4,28 @@ import { afterEach, expect, it, vi } from 'vitest'
 import ConversationView from '~/components/ConversationView.vue'
 import StatusLine from '~/components/StatusLine.vue'
 import { useChatStore } from '~/stores/chat'
-import { conversation, done, event, hubStandIn, json, openStream, turn } from '../hubStandIn'
+import {
+  conversation,
+  done,
+  event,
+  hubStandIn,
+  json,
+  numbered,
+  openStream,
+  stepsPage,
+  turn,
+} from '../hubStandIn'
 
 const path = '/api/v1/sessions/one'
+
+const steps = numbered({ kind: 'model_call', model: 'Ready', outcome: 'not_yet', spare: false })
 
 async function open(...answers: (() => Response)[]) {
   const stream = openStream()
   const hub = hubStandIn({
     [`GET ${path}`]: answers,
     'GET /api/v1/turns/t1/events': [stream.answer],
+    'GET /api/v1/turns/t1/steps': [stepsPage(steps)],
     [`POST ${path}/turns/t1/stop`]: [json({})],
     'GET /api/v1/agents': [json({ model: 'm-1', models: ['m-1'] })],
     'GET /api/v1/written-agents': [json({ agents: [] })],
@@ -79,7 +92,7 @@ async function inRussian(check: () => void) {
 
 it('translates a stalled step and the available recovery options in place', async () => {
   const stalled = turn({
-    steps: [{ kind: 'model_call', model: 'Ready', outcome: 'not_yet', spare: false }],
+    step_count: 1,
     stall: { step: 'model', reason: 'no_progress', controls: ['wait', 'stop'] },
   })
   const { page } = await open(json(conversation(stalled)))

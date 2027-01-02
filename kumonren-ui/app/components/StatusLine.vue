@@ -1,11 +1,17 @@
 <script setup lang="ts">
-import type { Cost, Turn } from '~/types/chat'
+import type { Cost, Step, Turn } from '~/types/chat'
 import { t } from '~/utils/i18n'
 import { costText } from '~/utils/money'
 import { doingNow, isLive, stallStep, until } from '~/utils/turnState'
 
-const { turn = null, connected = true } = defineProps<{
+const {
+  turn = null,
+  steps = [],
+  connected = true,
+} = defineProps<{
   turn?: Turn | null
+  /** Of this turn, as far as they are read. */
+  steps?: Step[]
   cost: Cost
   connected?: boolean
 }>()
@@ -41,7 +47,7 @@ const doing = computed(() => {
   if ((turn?.state === 'running' || turn?.state === 'waiting') && turn.stall) {
     return stallStep(turn.stall.step)
   }
-  if (turn?.state === 'running') return doingNow(turn)
+  if (turn?.state === 'running') return doingNow(turn, steps)
   if (turn?.state === 'waiting' && turn.approval) {
     return t('chat.approvalUntil', {
       tool: turn.approval.tool,

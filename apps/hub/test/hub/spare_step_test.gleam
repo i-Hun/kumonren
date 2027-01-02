@@ -63,14 +63,8 @@ fn metadata(model: String, position: Int) -> json.Json {
   meta
 }
 
-/// Plays the turn as the engine does and gives the conversation as it was
-/// before the answer.
-fn played(
-  context: Context,
-  turn: Turn,
-  model: String,
-  session: String,
-) -> String {
+/// Plays the turn as the engine does and gives its steps before the answer.
+fn played(context: Context, turn: Turn, model: String) -> String {
   let send = fn(action, key, body) {
     let assert #(200, body) =
       support.call(context, turn, turn.token, action, key, body)
@@ -113,7 +107,7 @@ fn played(
         }
       },
       execute: fn(_) {
-        let assert #(200, body) = support.read(context, session)
+        let assert #(200, body) = support.steps(context, turn.id)
         process.send(live, body)
         // A refused model of a chain is asked again after a second at least.
         process.sleep(1100)
@@ -155,7 +149,7 @@ fn named(
   }
   assert string.contains(live, call("true")) == !answered
   let assert #(200, body) = support.read(context, session)
-  assert string.contains(body, call("true"))
+  assert string.contains(body, "\"spare_models\":[\"" <> model <> "\"]")
   assert string.contains(
     body,
     "\"kind\":\"" <> kind <> "\",\"model\":\"" <> model <> "\"",
@@ -184,7 +178,7 @@ pub fn the_spare_is_named_for_a_middle_step_test() -> Nil {
       additional_models: [spare],
       retry:,
     )
-  let live = played(context, turn, support.model, session)
+  let live = played(context, turn, support.model)
   named(context, turn, session, live, "local", False)
 }
 
@@ -206,7 +200,7 @@ fn with_chain(refused: List(String), answered: Bool) -> Nil {
       model_setting.Model(..model, provider:)
     })
   let context = Context(..world.context, additional_models: additional)
-  let live = played(context, world.turn, a, world.session)
+  let live = played(context, world.turn, a)
   named(context, world.turn, world.session, live, b, answered)
 }
 
@@ -226,7 +220,7 @@ pub fn a_turn_of_its_own_model_names_nobody_test() -> Nil {
   let session = support.fresh("own")
   let turn = support.claimed(support.hub(database, Some(primary)), session)
   let context = context.build(database, config, Some(primary))
-  let live = played(context, turn, support.model, session)
+  let live = played(context, turn, support.model)
   assert !string.contains(live, "\"spare\":true")
   let assert [sessions.Done(stored, _)] = support.states(context, session)
   assert stored == "{\"text\":\"done\"}"

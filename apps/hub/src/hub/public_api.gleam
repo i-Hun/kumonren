@@ -56,6 +56,7 @@ import hub/team_board_api
 import hub/team_profile_api
 import hub/teams_api
 import hub/turn_events
+import hub/turn_steps
 import hub/webhook/api as webhook_api
 import hub/wiki_api
 import hub/wiki_settings_api
@@ -251,6 +252,7 @@ pub fn routes() -> List(Route) {
     Route(Put, version, Answer(skills_api.save)),
     Route(Post, list.append(version, ["steps"]), Answer(skills_api.step)),
     Route(Get, ["turns", "{turn_id}", "events"], Stream(turn_events.route)),
+    Route(Get, ["turns", "{turn_id}", "steps"], ForPrograms(turn_steps.read)),
   ])
 }
 

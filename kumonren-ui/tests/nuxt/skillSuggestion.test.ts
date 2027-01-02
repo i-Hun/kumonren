@@ -8,14 +8,7 @@ import { done, hubStandIn, json, refused } from '../hubStandIn'
 const text = '---\nname: invoices\ndescription: "Reads."\n---\nRead the table.\n'
 
 function suggested(skill_md = text) {
-  return {
-    kind: 'tool_call' as const,
-    name: 'skills',
-    arguments: '{}',
-    outcome: 'returned' as const,
-    result: 'Shown.',
-    suggestion: { name: 'invoices', description: 'Reads.', skill_md },
-  }
+  return { name: 'invoices', description: 'Reads.', skill_md }
 }
 
 const version = json({
@@ -49,7 +42,7 @@ const writes = {
 async function card(
   routes: Parameters<typeof hubStandIn>[0],
   team: string | null = null,
-  steps = [suggested()],
+  suggestions = [suggested()],
 ) {
   const standIn = hubStandIn({
     'GET /api/v1/me': [json({ person: { id: 'p1', name: 'p1' }, form_key: 'key' })],
@@ -59,7 +52,7 @@ async function card(
   vi.stubGlobal('fetch', standIn.fetch)
   await useSessionStore().load()
   const page = await mountSuspended(TurnView, {
-    props: { turn: done('Ready.', { steps }), liveText: '', team },
+    props: { turn: done('Ready.', { suggestions }), liveText: '', team },
   })
   await flushPromises()
   const button = (label: string) => page.findAll('button').find((one) => one.text() === label)
