@@ -21,6 +21,7 @@ import hub/launcher_setting
 import hub/mattermost/chat
 import hub/mattermost/settings as mattermost_settings
 import hub/mattermost/teams_bot
+import hub/mcp/settings as mcp_settings
 import hub/media
 import hub/memory_setting
 import hub/message_intake
@@ -100,6 +101,7 @@ pub type McpTools {
     timeout_ms: Int,
     callback: Option(String),
     authorities: ffi.Authorities,
+    refuse_new_addresses: Bool,
   )
 }
 
@@ -343,13 +345,11 @@ pub fn build(
         catalog: autonomy.catalog(database, config.autonomy),
         keys: mcp_hub.keys(database, settings.vault, mcp_hub.ask_provider)
           |> mcp_hub.trusting(settings.authorities),
-        gateway: mcp_calls.gateway(
-          url: settings.gateway_url <> "/mcp",
-          timeout_ms: mcp_timeout_ms,
-        ),
+        gateway: mcp_settings.gateway(settings, mcp_timeout_ms),
         timeout_ms: mcp_timeout_ms,
         callback: settings.callback,
         authorities: settings.authorities,
+        refuse_new_addresses: settings.refuse_new_addresses,
       )
     }),
     airflow: config.airflow,
