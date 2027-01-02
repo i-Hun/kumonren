@@ -35,6 +35,45 @@ const tool_characters =
 /// Everything that is wrong, or the card and what the agent works with.
 pub fn read(text: String) -> Result(#(Card, Agent), List(Problem)) {
   use #(fields, below) <- result.try(front_matter.split(text))
+  parse(fields, below)
+}
+
+/// The agent of a version that passed the check when it was published. A tool of
+/// the hub may have been renamed or removed since: the agent works on without it,
+/// and `read` still tells people. Any other name could give it more than it asks
+/// for, or less than it needs, so it has to be known.
+pub fn stored(text: String) -> Result(Agent, List(Problem)) {
+  use #(fields, below) <- result.try(front_matter.split(text))
+  let fields =
+    list.map(fields, fn(field) {
+      case field {
+        #("tools", value.Sequence(items)) -> {
+          let known = list.filter(items, fn(item) { !is_gone(item) })
+          #("tools", value.Sequence(known))
+        }
+        _ -> field
+      }
+    })
+  parse(fields, below) |> result.map(fn(found) { found.1 })
+}
+
+/// A name that only a tool of the hub can have, and none has.
+fn is_gone(item: value.YamlValue) -> Bool {
+  case item {
+    value.String(text) -> check_tool(text) == Error(ToolUnknown(text))
+    value.Null
+    | value.Bool(_)
+    | value.Int(_)
+    | value.Float(_)
+    | value.Sequence(_)
+    | value.Mapping(_) -> False
+  }
+}
+
+fn parse(
+  fields: Fields,
+  below: String,
+) -> Result(#(Card, Agent), List(Problem)) {
   let instructions = string.trim(below)
   let length = string.length(instructions)
   let wrong_text = case length == 0, length > instructions_limit {

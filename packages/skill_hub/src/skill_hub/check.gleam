@@ -52,13 +52,11 @@ pub fn files(text: String) -> List(File) {
 }
 
 /// The agent in the files of a version that passed the check, unless it is a
-/// skill.
+/// skill. Without the tools that the hub has no longer.
 pub fn agent_of(files: List(File)) -> Option(Agent) {
   case files {
     [file] if file.path == agent_file ->
-      agent.read(file.text)
-      |> result.map(fn(found) { found.1 })
-      |> option.from_result
+      agent.stored(file.text) |> option.from_result
     _ -> None
   }
 }

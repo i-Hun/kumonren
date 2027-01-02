@@ -183,6 +183,28 @@ pub fn only_the_file_of_an_agent_is_read_as_one_test() -> Nil {
   assert skill_hub.agent([]) == None
 }
 
+/// What was published goes on without a tool that the hub has no longer, and
+/// with nothing else amiss.
+pub fn a_published_agent_works_without_a_tool_that_is_gone_test() -> Nil {
+  let with = fn(fields) {
+    let text = "---\nname: a\ndescription: a\n" <> fields <> "\n---\nDo it.\n"
+    [skill_hub.File("AGENT.md", text)]
+  }
+  let files = with("tools: [send, gone, atlas/read, recall]")
+  let assert Some(found) = skill_hub.agent(files)
+  assert found.tools == ["send", "atlas/read", "recall"]
+  assert skill_hub.findings("a", files)
+    == [skill_hub.Finding("AGENT.md", "tool_unknown", "gone")]
+  let assert Some(found) = skill_hub.agent(with("tools: [gone]"))
+  assert found.tools == []
+  use fields <- list.each([
+    "tools: [send, a/b/c]", "tools: [7]", "tools: [send, send]",
+    "tools: [gone]\nhosts: [\"?\"]", "tools: [gone]\nimage: [data]",
+    "tools: [gone]\nright: all",
+  ])
+  assert skill_hub.agent(with(fields)) == None
+}
+
 pub fn a_written_agent_can_request_ask_agent_without_other_tools_test() -> Nil {
   let assert Some(found) =
     skill_hub.agent([
@@ -263,6 +285,7 @@ pub fn a_name_that_is_not_offered_stops_the_check_test() -> Nil {
   assert checked(agent_file("image: ops\ntools: [bash]"))
     == Error([
       Finding("AGENT.md", ToolUnknown("bash")),
+      Finding("AGENT.md", domain.ImageUnknown("ops")),
     ])
   list.each(["[data]", "\"\"", "7"], fn(value) {
     assert problems("image: " <> value) == [FieldInvalid("image")]

@@ -2,7 +2,9 @@
 
 import audit
 import gleam/dict
+import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/string
 import hub/access
 import hub/agent_support
@@ -62,35 +64,51 @@ pub fn a_claim_that_is_over_writes_no_version_test() -> Nil {
   assert audit.events(database, turn.id) == Ok(before)
 }
 
-/// A later hub may refuse a text that an earlier one published: another try
-/// would find the same, so this is no reason to wait. A draft with an event in
-/// the journal stands in for such a version.
-pub fn a_text_that_the_check_refuses_answers_nothing_test() -> Nil {
+/// The tools that the agent of a turn names whose version has these fields. The
+/// check would not publish it today, so a draft with an event in the journal
+/// stands in for a version that an earlier hub published.
+fn tools_with(fields: String) -> Result(List(String), Stop) {
   use database <- support.with_database
   let context = support.hub(database, None)
   let name = support.fresh("a")
   agent_support.publish(database, "company", name, 1, "", "Help.")
   let #(session, turn) = claimed_elsewhere(context, "company/" <> name)
   let text =
-    "---\nname: " <> name <> "\ndescription: Helps.\ntools: [gone]\n---\nHelp."
+    "---\nname: " <> name <> "\ndescription: Helps.\n" <> fields <> "---\nHelp."
+  let store = skill_hub.postgres(database)
+  let files = [skill_hub.File("AGENT.md", text)]
   let assert Ok(_) =
     skill_hub.save_draft(
-      skill_hub.postgres(database),
+      store,
       scopes: ["company"],
       scope: "company",
       name:,
       version: 2,
-      files: [skill_hub.File("AGENT.md", text)],
+      files:,
       seen: None,
       person: "other",
     )
-  let facts = dict.from_list([#("version", audit.Number(2))])
+  let assert Ok(draft) =
+    skill_hub.inspect(
+      store,
+      scopes: ["company"],
+      scope: "company",
+      name:,
+      version: 2,
+    )
+  let facts =
+    dict.from_list([
+      #("scope", audit.Code("company")),
+      #("name", audit.Code(name)),
+      #("version", audit.Number(2)),
+      #("sha256", audit.Code(draft.sha256)),
+    ])
   let assert Ok(_) =
     audit.record(
       database,
       audit.Event(turn_id: turn.id, kind: written_agent.kind, facts:),
     )
-  assert at_claim(context, session, turn) == Error(NotThere)
+  let found = at_claim(context, session, turn)
   // A later claim of it would end it and give no turn.
   let assert Ok(_) =
     sessions.fail_turn(
@@ -99,5 +117,19 @@ pub fn a_text_that_the_check_refuses_answers_nothing_test() -> Nil {
       claim_number: 1,
       code: "over",
     )
-  Nil
+  use found <- result.map(found)
+  let assert Some(Answering(agent:, ..)) = found
+  agent.tools
+}
+
+/// A later hub may have renamed or removed a tool. That only takes something
+/// away, so the agent works on.
+pub fn a_tool_that_is_gone_does_not_stop_an_agent_test() -> Nil {
+  assert tools_with("tools: [send, gone, recall]\n") == Ok(["send", "recall"])
+}
+
+/// Another try would find the same, so this is no reason to wait.
+pub fn a_text_that_the_check_refuses_answers_nothing_test() -> Nil {
+  use fields <- list.each(["hosts: [\"?\"]\n", "right: all\n"])
+  assert tools_with(fields) == Error(NotThere)
 }

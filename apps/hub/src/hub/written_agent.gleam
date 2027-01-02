@@ -323,7 +323,7 @@ fn load(
   case skill_hub.agent(found.files) {
     Some(agent) -> Ok(agent)
     None -> {
-      // The hub has a tool less than when it was published, for example.
+      // The check has got stricter since it was published.
       wisp.log_error("written agent: the check refuses a version in use")
       Error(NotThere)
     }
