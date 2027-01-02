@@ -8,6 +8,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import mcp_hub/catalog
+import mcp_hub/key_version
 import mcp_hub/offered
 import mcp_hub/ports
 import mcp_hub/server_key
@@ -38,6 +39,10 @@ pub type Refusal {
   NeedsYes
   /// The server wants the key of the person, and there is none.
   NotConnected
+  /// The request names a version of the key that cannot be read.
+  UnreadableKeyVersion
+  /// The key of the person is another than the one the call was prepared with.
+  KeyReplaced
   /// The secret store that holds the key of this server does not answer.
   SecretStoreAway(server: String)
 }
@@ -76,16 +81,7 @@ pub fn handle(
     list.key_find(command.routes, name) != Ok(place),
     Error(Moved(name)),
   )
-  use key <- result.try(
-    server_key.read(calls.keys, name, server, person)
-    |> result.map_error(fn(refusal) {
-      case refusal {
-        server_key.NotConnected(_) -> NotConnected
-        server_key.Store(error) -> Offer(offered.Store(error))
-        server_key.SecretStoreAway(server:) -> SecretStoreAway(server)
-      }
-    }),
-  )
+  use key <- result.try(key(calls.keys, name, server, person, command.params))
   // Last: after a yes that is used up nothing may refuse the call.
   use approval <- result.try(
     calls.approve(
@@ -103,5 +99,48 @@ pub fn handle(
     -> Error(NeedsYes)
     ports.Approved, catalog.Stateless -> Ok(key)
     ports.Approved, catalog.WithSession -> Ok(None)
+  }
+}
+
+/// A personal key of a stateless server is checked against the very read that
+/// gives it.
+fn key(
+  keys: ports.Keys,
+  name: String,
+  server: catalog.Server,
+  person: String,
+  params: String,
+) -> Result(Option(#(String, String)), Refusal) {
+  case server.key, server.protocol {
+    catalog.Personal(_), catalog.Stateless -> {
+      use #(sealed, grant, version) <- result.try(
+        server_key.grant(keys, name, server.url, person)
+        |> result.map_error(key_refusal),
+      )
+      use _ <- result.map(
+        key_version.check(params, version, required: grant.refresh != None)
+        |> result.map_error(fn(mismatch) {
+          case mismatch {
+            key_version.Unreadable -> UnreadableKeyVersion
+            key_version.Replaced -> KeyReplaced
+          }
+        }),
+      )
+      Some(server_key.header(sealed, grant))
+    }
+    catalog.Shared, catalog.Stateless
+    | catalog.Shared, catalog.WithSession
+    | catalog.Personal(_), catalog.WithSession
+    ->
+      server_key.read(keys, name, server, person)
+      |> result.map_error(key_refusal)
+  }
+}
+
+fn key_refusal(refusal: server_key.Refusal) -> Refusal {
+  case refusal {
+    server_key.NotConnected(_) -> NotConnected
+    server_key.Store(error) -> Offer(offered.Store(error))
+    server_key.SecretStoreAway(server:) -> SecretStoreAway(server)
   }
 }

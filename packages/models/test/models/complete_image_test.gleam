@@ -84,6 +84,7 @@ fn run(
       settle: fn(_, _) { Ok(Nil) },
       refund: fn(_, _) { Nil },
       sent_age_ms: fn(_) { Ok(0) },
+      replay: ports.InOrder,
     )
   let answers =
     ports.Answers(find: fn(_) { Ok(saved) }, save: fn(_, _) { Ok(Nil) })

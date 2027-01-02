@@ -94,6 +94,9 @@ const decided =
       }
     ],
     \"policies\": {
+      \"transformations\": {
+        \"response\": {\"set\": {\"x-kumonren-mcp-admitted\": \"\\\"yes\\\"\"}}
+      },
       \"jwtAuth\": {
         \"mode\": \"strict\",
         \"issuer\": \"kumonren\",
