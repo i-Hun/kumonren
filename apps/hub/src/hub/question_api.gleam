@@ -106,7 +106,7 @@ fn unless_the_agents(
           person_calls.leaves(governed, person_autonomy.Chat)
         person_calls.ByPerson(card: Some(_), ..)
         | person_calls.ByProgram(..)
-        | person_calls.ByLevel -> False
+        | person_calls.ByLevel(..) -> False
       }
       case own_chat, questions.check(draft) {
         False, Ok(Nil) | False, Error(questions.Unfit(_)) -> ask_person()

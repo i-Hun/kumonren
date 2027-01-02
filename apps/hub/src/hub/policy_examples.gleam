@@ -13,6 +13,7 @@ import gleam/string
 import hub/call_review
 import hub/context.{type Context}
 import hub/policy_decision.{type Example, type Unknown, Example, Unread}
+import hub/team_approvers.{type Turn, Turn}
 import mcp_hub
 import mcp_preview
 import people
@@ -98,10 +99,10 @@ pub type Draft {
   )
 }
 
-/// `recent` are calls that were made, each with its conversation, `named` those of the request or of the
-/// reader for a tool that nobody called.
+/// `recent` are calls that were made, each with its turn; `named` are examples
+/// of the request or of the reader for a tool nobody called.
 pub type Found {
-  Found(recent: List(#(Example, String)), named: List(Example), gaps: List(Gap))
+  Found(recent: List(#(Example, Turn)), named: List(Example), gaps: List(Gap))
 }
 
 /// Those of the request, or the last calls and, for a tool of the draft that
@@ -169,7 +170,7 @@ pub fn examples(
 
 /// Who called what lately, each once. A conversation that nobody started here
 /// is the local user's.
-fn recent(context: Context) -> Result(List(#(Example, String)), Stop) {
+fn recent(context: Context) -> Result(List(#(Example, Turn)), Stop) {
   use found <- result.try(
     recent_calls.list(context.database)
     |> result.replace_error(Undecided(Unread)),
@@ -184,7 +185,7 @@ fn recent(context: Context) -> Result(List(#(Example, String)), Stop) {
   )
   list.filter_map(found, fn(call) {
     use #(person, team) <- result.map(dict.get(owners, call.session_id))
-    #(Example(person, team, call.tool), call.session_id)
+    #(Example(person, team, call.tool), Turn(call.session_id, call.turn_id))
   })
   |> list.unique
 }
