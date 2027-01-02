@@ -78,7 +78,6 @@ pub type Wait {
 pub type AnswerError =
   ports.AnswerError
 
-/// For the log.
 pub const answer_error = ports.answer_error
 
 /// An image that a turn has shown: its media type and its bytes.
@@ -249,7 +248,9 @@ pub fn caching(
   |> result.map_error(fn(invalid) { Invalid(invalid.field) })
 }
 
-/// Every reservation is at least this price.
+/// At no cost, for a model on a computer or network of one's own.
+pub const free = domain.free
+
 pub const smallest_request_micro = domain.smallest_request_micro
 
 pub const cacheable = domain.cacheable
@@ -267,7 +268,6 @@ pub const maximum_input = domain.maximum_input
 
 pub const maximum_for_bytes = domain.maximum_for_bytes
 
-/// 0 when the model sees no images.
 pub const image_tokens = domain.image_tokens
 
 pub const name = domain.name
@@ -478,10 +478,10 @@ pub const timer = timer_adapter.timer
 pub const map_output = ports.map_output
 
 /// A provider behind an OpenAI-compatible URL. Its output is `{"content":"…","reasoning":"…",
-/// "tool_calls":[{"id":"…","name":"…","arguments":"…"}],"cut":false}`. `cut`
-/// is true when the output limit ended the reply; an answer saved before has no
-/// such field. A dot in a tool name travels as `_`. `effort` is sent as
-/// `reasoning_effort`, `""` not at all; `plan` names models supplied through a ChatGPT plan.
+/// "tool_calls":[{"id":"…","name":"…","arguments":"…"}],"cut":false}`. `cut` is true when the
+/// output limit ended the reply; an answer saved before has no such field. A dot in a tool
+/// name travels as `_`. `effort` is sent as `reasoning_effort`, `""` not at all; `plan` names
+/// models supplied through a ChatGPT plan.
 pub fn openai_provider(
   url url: String,
   key key: String,

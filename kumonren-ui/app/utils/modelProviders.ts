@@ -1,6 +1,6 @@
 import type { components } from '~/types/api'
 import { t } from './i18n'
-import { dollarInput, microdollars } from './money'
+import { dollarInput, microdollars, parseDollars } from './money'
 
 export type ModelProvider = components['schemas']['ModelProvider']
 export type ProviderChange = components['schemas']['ModelProviderChange']
@@ -127,8 +127,15 @@ export function wrongNumber(form: ProviderForm): { model: ModelForm; field: Numb
 }
 
 function number(field: NumberName, text: string): number | undefined {
+  // A price may be 0, which the hub takes only of a server of one's own.
+  if (field.endsWith('_price')) return price(text)
   if (isMoney(field)) return microdollars(text)
   return /^\d{1,9}$/.test(text) ? Number(text) : undefined
+}
+
+function price(text: string): number | undefined {
+  const micro = parseDollars(text.startsWith('.') || text.startsWith(',') ? `0${text}` : text)
+  return micro !== null && micro <= 1_000_000_000_000 ? micro : undefined
 }
 
 /** What the hub gets: of a kind only what it uses. `only` is one model to test. */

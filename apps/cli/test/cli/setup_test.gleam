@@ -91,6 +91,11 @@ const passed = "{\"ok\":true}"
 const failed = "{\"ok\":false,\"category\":\"unauthorized\"}"
 
 /// A terminal that types `answers` one by one and keeps what is said.
+const prices = [
+  #("KUMONREN_SETUP_INPUT_PRICE", "3"),
+  #("KUMONREN_SETUP_OUTPUT_PRICE", "0.5"),
+]
+
 pub fn world(
   url: String,
   answers: List(String),
@@ -111,8 +116,10 @@ pub fn world(
         ask: next,
         secret: fn(prompt) { next("masked: " <> prompt) },
       ),
+      // A test may give prices of its own: the first of a name counts.
       environment: fn(name) {
-        list.key_find(environment, name) |> option.from_result
+        list.key_find(list.append(environment, prices), name)
+        |> option.from_result
       },
       models: fn(_, _) { Error(Unlisted) },
       pause: fn() { Nil },
@@ -172,9 +179,27 @@ pub fn flags_and_the_environment_connect_a_model_test() -> Nil {
   let assert [save] = saves(seen)
   assert save.path == "/api/v1/setup/model"
   assert string.contains(save.body, "sk-secret")
+  assert string.contains(save.body, "\"input_price\":3000000")
+  assert string.contains(save.body, "\"output_price\":500000")
   let text = string.join(drain(said), "\n")
   assert !string.contains(text, "sk-secret")
   assert string.contains(text, url <> "/app/")
+}
+
+pub fn the_price_of_a_new_model_is_never_guessed_test() -> Nil {
+  let #(url, seen) = serve(False, passed)
+  let #(world, said) =
+    world(url, [], [
+      #("KUMONREN_SETUP_KEY", "sk"),
+      #("KUMONREN_SETUP_INPUT_PRICE", ""),
+    ])
+  assert flow.run(world, unattended(Some(command.OpenAi), Some("gpt")))
+    == exit.Usage
+  assert saves(seen) == []
+  assert string.contains(
+    string.join(drain(said), "\n"),
+    "KUMONREN_SETUP_INPUT_PRICE",
+  )
 }
 
 pub fn a_provider_key_can_be_used_at_the_providers_https_origin_test() -> Nil {

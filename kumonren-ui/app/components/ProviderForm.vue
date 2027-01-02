@@ -180,6 +180,7 @@ async function save() {
           />
         </UFormField>
       </div>
+      <p class="text-sm text-muted">{{ t('setup.freeHint') }}</p>
       <details>
         <summary class="cursor-pointer font-medium">{{ t('providers.more') }}</summary>
         <div class="mt-3 grid gap-3 sm:grid-cols-2">

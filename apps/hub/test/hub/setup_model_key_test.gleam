@@ -42,7 +42,8 @@ fn setup(
 }
 
 fn wanted(url: String) -> draft.Model {
-  draft.Model(url:, model: "m-new", key: None, profile: None, numbers: [])
+  let numbers = [#("input_price", 3), #("output_price", 4)]
+  draft.Model(url:, model: "m-new", key: None, profile: None, numbers:)
 }
 
 pub fn an_inherited_key_leaves_its_address_to_the_environment_test() -> Nil {

@@ -28,8 +28,10 @@ import wisp/simulate
 
 const url = "https://models.example.com/v1"
 
+const prices = [#("input_price", 3_000_000), #("output_price", 4_000_000)]
+
 fn wanted(url: String, key: Option(String)) -> draft.Model {
-  draft.Model(url:, model: "m-new", key:, profile: None, numbers: [])
+  draft.Model(url:, model: "m-new", key:, profile: None, numbers: prices)
 }
 
 fn model_request(
@@ -43,6 +45,8 @@ fn model_request(
       #("url", json.string(url)),
       #("model", json.string("m-new")),
       #("key", json.string("sk-new")),
+      #("input_price", json.int(3_000_000)),
+      #("output_price", json.int(4_000_000)),
       ..fields
     ]),
   )
@@ -101,6 +105,13 @@ pub fn a_failed_check_stores_nothing_test() -> Nil {
   assert process.receive(saved, 0) == Error(Nil)
 }
 
+pub fn the_price_of_another_model_is_never_guessed_test() -> Nil {
+  let setup = setup(Ok(Nil), process.new_subject(), process.new_subject())
+  let unpriced = draft.Model(..wanted(url, Some("sk")), numbers: [])
+  assert flow.check(setup, unpriced)
+    == Error(flow.Invalid("KUMONREN_INPUT_PRICE"))
+}
+
 pub fn a_key_never_goes_to_a_new_address_test() -> Nil {
   let saved = process.new_subject()
   let setup = setup(Ok(Nil), saved, process.new_subject())
@@ -112,7 +123,10 @@ pub fn a_key_never_goes_to_a_new_address_test() -> Nil {
 pub fn the_validators_of_the_hub_refuse_a_wrong_value_test() -> Nil {
   let setup = setup(Ok(Nil), process.new_subject(), process.new_subject())
   let small =
-    draft.Model(..wanted(url, Some("sk")), numbers: [#("context_tokens", 100)])
+    draft.Model(..wanted(url, Some("sk")), numbers: [
+      #("context_tokens", 100),
+      ..prices
+    ])
   assert flow.check(setup, small)
     == Error(flow.Invalid("KUMONREN_CONTEXT_TOKENS"))
 }
