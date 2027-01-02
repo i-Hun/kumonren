@@ -161,7 +161,8 @@ fn refuse(refusal: handler.Refusal, report: fn(String) -> Nil) -> BitArray {
   }
   let code = case refusal {
     handler.OtherMethod -> "method_not_allowed"
-    handler.NotOneTool -> "invalid_call"
+    handler.NotOneTool | handler.UnreadableKeyVersion -> "invalid_call"
+    handler.KeyReplaced -> "key_changed"
     handler.Caller(ports.NotSignedIn) -> "unauthorized"
     handler.Caller(ports.TurnOver) -> "turn_over"
     handler.Offer(offered.NoSuchTool) -> "unknown_tool"
