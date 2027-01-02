@@ -89,6 +89,25 @@ fn waits(db: pog.Connection, board: String) -> List(Waiting) {
   list.filter(cards, fn(card) { card.board_id == board })
 }
 
+fn assert_wait(
+  db: pog.Connection,
+  card: Waiting,
+  run: Run,
+  title: String,
+  blocked: Bool,
+) -> Nil {
+  assert card
+    == Waiting(
+      run.task,
+      run.board,
+      blocked,
+      run.starter,
+      run.claim_no,
+      card.since,
+    )
+  assert task_waiting.current_title(db, card) == Ok(Some(title))
+}
+
 fn submit(
   db: pog.Connection,
   run: Run,
@@ -181,8 +200,7 @@ pub fn a_human_review_names_the_attempts_starter_and_reentry_names_the_next_test
   assert waits(db, board) == []
   assert submit(db, first) == Ok(tasks.Applied)
   let assert [initial] = waits(db, board)
-  assert initial
-    == Waiting(task, board, "Title", False, "first-starter", initial.since)
+  assert_wait(db, initial, first, "Title", False)
   assert submit(db, first) == Ok(tasks.Repeated)
   assert waits(db, board) == [initial]
 
@@ -192,8 +210,7 @@ pub fn a_human_review_names_the_attempts_starter_and_reentry_names_the_next_test
   let next = start(db, board, task, "next-starter")
   assert submit(db, next) == Ok(tasks.Applied)
   let assert [second] = waits(db, board)
-  assert second
-    == Waiting(task, board, "Title", False, "next-starter", second.since)
+  assert_wait(db, second, next, "Title", False)
   assert second.since > initial.since
   assert tasks.accept(store, board, task, next.claim_no) == Ok(tasks.Applied)
   assert waits(db, board) == []
@@ -218,8 +235,7 @@ pub fn handing_review_to_a_person_opens_a_wait_without_changing_status_test() ->
   assert waits(db, board) == []
   stop_review(db, run, True)
   let assert [waiting] = waits(db, board)
-  assert waiting
-    == Waiting(run.task, board, "Title", False, "starter", waiting.since)
+  assert_wait(db, waiting, run, "Title", False)
 }
 
 pub fn a_declared_block_only_waits_after_the_attempt_is_settled_test() -> Nil {
@@ -242,8 +258,7 @@ pub fn a_declared_block_only_waits_after_the_attempt_is_settled_test() -> Nil {
     task_endings.declared_block(db, board, run.task, run.turn_id)
   assert block(db, run, tasks.NeedsInput, note) == Ok(tasks.Applied)
   let assert [waiting] = waits(db, board)
-  assert waiting
-    == Waiting(run.task, board, "Title", True, "starter", waiting.since)
+  assert_wait(db, waiting, run, "Title", True)
 }
 
 pub fn operator_stops_quarantine_restore_and_transient_failures_are_quiet_test() -> Nil {
@@ -309,7 +324,8 @@ pub fn correcting_a_block_does_not_renew_its_wait_but_reentering_does_test() -> 
   let assert [initial] = waits(db, board)
   correct(db, run, "Corrected")
   assert block(db, run, tasks.NoAccess, note) == Ok(tasks.Repeated)
-  assert waits(db, board) == [Waiting(..initial, title: "Corrected")]
+  assert waits(db, board) == [initial]
+  assert task_waiting.current_title(db, initial) == Ok(Some("Corrected"))
 
   assert tasks.unblock(store, board, run.task, run.claim_no)
     == Ok(tasks.Applied)
@@ -317,8 +333,7 @@ pub fn correcting_a_block_does_not_renew_its_wait_but_reentering_does_test() -> 
   let next = start(db, board, run.task, "starter")
   assert block(db, next, tasks.NoAccess, note) == Ok(tasks.Applied)
   let assert [waiting] = waits(db, board)
-  assert waiting
-    == Waiting(run.task, board, "Corrected", True, "starter", waiting.since)
+  assert_wait(db, waiting, next, "Corrected", True)
   assert waiting.since > initial.since
 }
 
@@ -352,11 +367,10 @@ pub fn editing_a_legacy_block_does_not_make_it_a_new_wait_test() -> Nil {
   let next = start(db, board, run.task, "starter")
   assert block(db, next, tasks.NeedsInput, "Need approval") == Ok(tasks.Applied)
   let assert [waiting] = waits(db, board)
-  assert waiting
-    == Waiting(run.task, board, "Corrected", True, "starter", waiting.since)
+  assert_wait(db, waiting, next, "Corrected", True)
 }
 
-pub fn a_wait_falls_out_of_the_read_after_one_day_even_if_it_is_edited_test() -> Nil {
+pub fn current_waits_past_25_hours_stay_in_the_read_test() -> Nil {
   use db <- database.with_db
   let board = team_board()
   let fresh = start(db, board, create(db, board, False), "starter")
@@ -367,9 +381,13 @@ pub fn a_wait_falls_out_of_the_read_after_one_day_even_if_it_is_edited_test() ->
   assert block(db, old_block, tasks.NeedsInput, "Need approval")
     == Ok(tasks.Applied)
   set_wait_age(db, fresh.task, "23")
-  set_wait_age(db, old_review.task, "25")
+  set_wait_age(db, old_review.task, "26")
   set_wait_age(db, old_block.task, "25")
   correct(db, old_block, "Edited after one day")
-  let assert [waiting] = waits(db, board)
-  assert waiting.task_id == fresh.task
+  let assert [review, blocked, recent] = waits(db, board)
+  assert review.task_id == old_review.task
+  assert blocked.task_id == old_block.task
+  assert task_waiting.current_title(db, blocked)
+    == Ok(Some("Edited after one day"))
+  assert recent.task_id == fresh.task
 }

@@ -5,7 +5,7 @@ import ffi
 import gleam/erlang/process
 import gleam/json
 import gleam/list
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/string
 import hub/company_people
 import hub/context.{Context}
@@ -19,8 +19,10 @@ import hub/team_board_support.{type World, World} as board
 import mattermost
 import mattermost_notice
 import people
+import pog
 import rights
 import sessions
+import task_waiting
 
 pub fn the_starter_of_a_team_card_hears_once_that_it_waits_test() -> Nil {
   use hub, world <- with_board
@@ -172,50 +174,44 @@ pub fn an_ambiguous_send_is_not_retried_test() -> Nil {
   marks(mattermost_notice.no_reply(ffi.HttpTimeout))
 }
 
-pub fn an_unreadable_notice_mark_prevents_a_send_test() -> Nil {
+pub fn an_unreadable_task_wait_prevents_a_send_test() -> Nil {
   use hub, world, owner <- with_starter
   let #(_, title) = waiting(world)
-  faults.with_limited_chat(hub, faults.UnreadableMark, fn(restricted) {
-    let assert Ok(Some(#(account, channel, _))) =
-      mattermost.chat_of(restricted.store, owner.id)
-    assert #(account, channel) == #(owner.account, owner.channel.id)
-    let assert Error(_) =
-      mattermost.is_handled(restricted.store, support.fresh("mark"))
+  faults.with_limited_tasks(hub, faults.UnreadableWait, fn(restricted) {
+    let assert Error(pog.PostgresqlError(code: "42501", ..)) =
+      task_waiting.team_cards(restricted.context.database)
     assert poll(restricted, owner, title) == []
   })
   let assert [_] = poll(hub, owner, title)
   Nil
 }
 
-pub fn a_successful_send_whose_mark_cannot_be_written_can_duplicate_test() -> Nil {
+pub fn a_successful_send_whose_receipt_cannot_be_written_can_duplicate_test() -> Nil {
   use hub, world, owner <- with_starter
-  let #(_, title) = waiting(world)
+  let #(id, title) = waiting(world)
+  let selected = faults.current_wait(hub, id)
   let assert [first] =
-    faults.with_limited_chat(hub, faults.UnwritableMark, fn(restricted) {
-      let missing = support.fresh("mark")
-      assert mattermost.is_handled(restricted.store, missing) == Ok(False)
-      let assert Error(_) =
-        mattermost.handled(
-          restricted.store,
-          missing,
-          owner.channel.id,
-          owner.account,
-        )
+    faults.with_limited_tasks(hub, faults.UnwritableReceipt, fn(restricted) {
+      let database = restricted.context.database
+      assert task_waiting.current_title(database, selected) == Ok(Some(title))
+      let assert Error(pog.PostgresqlError(code: "42501", ..)) =
+        task_waiting.mark_handled(database, selected)
       poll(restricted, owner, title)
     })
+  assert task_waiting.current_title(hub.database, selected) == Ok(Some(title))
   assert poll(hub, owner, title) == [first]
+  assert task_waiting.current_title(hub.database, selected) == Ok(None)
   assert poll(hub, owner, title) == []
 }
 
-pub fn an_old_wait_is_skipped_but_a_fresh_wait_is_delivered_test() -> Nil {
+pub fn an_unhandled_wait_past_25_hours_can_still_retry_test() -> Nil {
   use hub, world, owner <- with_starter
-  let #(stale, old_title) = waiting(world)
-  faults.age_wait(hub.database, "team/" <> world.team, stale)
-  let #(_, new_title) = waiting(world)
-  let sent = attempt(hub, owner, Ok(Nil))
-  assert news(sent, old_title) == []
-  let assert [_] = news(sent, new_title)
-  Nil
+  let #(id, title) = waiting(world)
+  let assert [first] =
+    news(attempt(hub, owner, Error(mattermost.refused(429))), title)
+  faults.age_wait(hub.database, "team/" <> world.team, id)
+  assert poll(hub, owner, title) == [first]
+  assert poll(hub, owner, title) == []
 }
 
 fn with_board(run: fn(Hub, World) -> Nil) -> Nil {
@@ -240,7 +236,7 @@ fn with_board(run: fn(Hub, World) -> Nil) -> Nil {
   run(hub, world)
 }
 
-fn with_starter(run: fn(Hub, World, Person) -> Nil) -> Nil {
+pub fn with_starter(run: fn(Hub, World, Person) -> Nil) -> Nil {
   use hub, world <- with_board
   // The local user creates the card; a different board member starts it.
   let owner =
@@ -254,7 +250,7 @@ fn with_starter(run: fn(Hub, World, Person) -> Nil) -> Nil {
   run(hub, world, owner)
 }
 
-fn start(world: World, id: String, marker: String) -> Turn {
+pub fn start(world: World, id: String, marker: String) -> Turn {
   let assert #(200, _) =
     board.act_as(
       world,
@@ -267,7 +263,7 @@ fn start(world: World, id: String, marker: String) -> Turn {
   turn
 }
 
-fn submitted(world: World, id: String, turn: Turn) -> Nil {
+pub fn submitted(world: World, id: String, turn: Turn) -> Nil {
   board.complete(world, turn, "The answer")
   settle.pass(world.context)
   assert board.status(world, id) == "review"
@@ -289,7 +285,7 @@ fn blocked(world: World, id: String, turn: Turn) -> Nil {
   assert board.status(world, id) == "blocked"
 }
 
-fn waiting(world: World) -> #(String, String) {
+pub fn waiting(world: World) -> #(String, String) {
   let title = support.fresh("Totals")
   let id = board.added(world, title, "agent")
   submitted(world, id, start(world, id, title))
@@ -303,7 +299,7 @@ fn link(hub: Hub, person: Person) -> List(String) {
   mattermost_support.said(hub, person)
 }
 
-fn news(said: List(String), title: String) -> List(String) {
+pub fn news(said: List(String), title: String) -> List(String) {
   list.filter(said, fn(line) {
     string.contains(line, "waits for you") && string.contains(line, title)
   })
@@ -322,7 +318,7 @@ fn attempt(
   mattermost_support.said(hub, person)
 }
 
-fn poll(hub: Hub, person: Person, title: String) -> List(String) {
+pub fn poll(hub: Hub, person: Person, title: String) -> List(String) {
   news(attempt(hub, person, Ok(Nil)), title)
 }
 

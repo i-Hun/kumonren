@@ -3,7 +3,6 @@
 //// mark suppresses repeats, but a failed mark after a send can leave a repeat.
 
 import gleam/bool
-import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
@@ -13,6 +12,7 @@ import hub/mattermost/log
 import hub/mattermost/notice_send
 import hub/mattermost/recipient
 import mattermost
+import people.{type Language}
 import rights
 import task_waiting.{type Waiting}
 
@@ -29,14 +29,7 @@ pub fn tell(
       |> log.failed("the cards that wait"),
     )
     use card <- list.each(waiting)
-    let mark = "waits-" <> card.task_id <> "-" <> int.to_string(card.since)
-    // An unreadable mark counts as told: the next pass looks again.
-    let told =
-      mattermost.is_handled(bot.store, mark)
-      |> log.failed("a notice")
-      |> result.unwrap(True)
-    use <- bool.guard(told, Nil)
-    let _ = notice(context, bot, card, mark, still_mine)
+    let _ = notice(context, bot, card, still_mine)
     Nil
   }
   Nil
@@ -46,7 +39,6 @@ fn notice(
   context: Context,
   bot: Mattermost,
   card: Waiting,
-  mark: String,
   still_mine: fn() -> Bool,
 ) -> Result(Nil, log.Postponed) {
   use chat <- result.try(
@@ -57,7 +49,7 @@ fn notice(
     // The bot of the chat where they wrote last tells them, and no other.
     Some(home.Home(bot: theirs, ..)) if theirs.api.surface != bot.api.surface ->
       Ok(Nil)
-    Some(home.Home(account:, channel:, ..)) -> {
+    Some(home.Home(channel:, ..)) -> {
       use active <- result.try(
         context.is_active(card.starter)
         |> log.failed("whether a person is active"),
@@ -72,20 +64,35 @@ fn notice(
           scope: card.board_id,
         )
       use <- bool.guard(can_use != Ok(Nil), Ok(Nil))
-      let text = text(context, bot, card)
-      // The pass renews its hold before each message.
+      let language = recipient.of(context.database, card.starter).language
+      // Renew the lease, then check the selected wait as close to send as possible.
       use <- bool.guard(!still_mine(), Ok(Nil))
-      use Nil <- result.try(notice_send.send(bot, channel, text))
-      mattermost.handled(bot.store, mark, channel, account)
-      |> log.failed("a notice")
+      use title <- result.try(
+        task_waiting.current_title(context.database, card)
+        |> log.failed("the card that waits"),
+      )
+      case title {
+        None -> Ok(Nil)
+        Some(title) -> {
+          let text = text(language, bot, card.blocked, title)
+          use Nil <- result.try(notice_send.send(bot, channel, text))
+          task_waiting.mark_handled(context.database, card)
+          |> log.failed("the receipt of a card notice")
+          |> result.replace(Nil)
+        }
+      }
     }
   }
 }
 
-fn text(context: Context, bot: Mattermost, card: Waiting) -> String {
-  let language = recipient.of(context.database, card.starter).language
+fn text(
+  language: Language,
+  bot: Mattermost,
+  blocked: Bool,
+  title: String,
+) -> String {
   let say = fn(english, russian) { recipient.say(language, english, russian) }
-  let heading = case card.blocked {
+  let heading = case blocked {
     True ->
       say(
         "A card of your team waits for you because it cannot continue:",
@@ -101,7 +108,7 @@ fn text(context: Context, bot: Mattermost, card: Waiting) -> String {
     language,
     heading
       <> "\n"
-      <> mattermost.code_block(bot.api.surface, card.title)
+      <> mattermost.code_block(bot.api.surface, title)
       <> "\n"
       <> say("Open it on your team board.", "Откройте её на доске на сайте."),
   )

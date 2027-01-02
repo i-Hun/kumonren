@@ -1,5 +1,7 @@
 -- Owner: packages/tasks. Existing waits stay quiet until a card waits again.
-alter table tasks.task add column waiting_since timestamptz;
+alter table tasks.task
+  add column waiting_since timestamptz,
+  add column waiting_notified_at timestamptz;
 
 -- Use the same predicate at entry and at delivery. Human review and the
 -- blocked codes follow queue_waiting; transient blocks need no person here.
@@ -23,7 +25,9 @@ declare
 begin
   if kind is not null and (kind is distinct from tasks.person_wait(old)
       or new.claim_no <> old.claim_no) then
-    new.waiting_since := clock_timestamp();
+    -- Keep entries distinct even if the clock has not advanced.
+    new.waiting_since := greatest(clock_timestamp(), old.waiting_since + interval '1 microsecond');
+    new.waiting_notified_at := null;
   end if;
   return new;
 end;
@@ -35,5 +39,7 @@ before update of status, assignee, claim_no, review_required, agent_review,
 for each row when (new.board_id like 'team/%' and new.status in ('review', 'blocked'))
 execute function tasks.note_waiting();
 
-create index task_waiting on tasks.task (waiting_since)
-  where board_id like 'team/%' and waiting_since is not null;
+create index task_waiting on tasks.task (waiting_since, task_id)
+  where board_id like 'team/%' and assignee = 'agent'
+    and status in ('blocked', 'review')
+    and waiting_since is not null and waiting_notified_at is null;
