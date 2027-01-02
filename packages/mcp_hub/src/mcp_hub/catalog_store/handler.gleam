@@ -40,13 +40,39 @@ pub fn publish(
   let Command(scope:, name:, body:, audience:, person:) = command
   let entry = catalog.Entry(name:, scope:, audience: catalog.Everybody)
   postgres.publish(database, entry, body, audience, person)
-  |> result.map_error(fn(error) {
-    case error {
-      ports.ServerNameTaken -> NameTaken
-      ports.PublishBlocked(problem:) -> InvalidServer(problem)
-      ports.PublishRefused(error) -> Store(error)
+  |> result.map_error(publish_error)
+}
+
+pub fn publish_if_empty(
+  database: Connection,
+  command: Command,
+) -> Result(Option(ports.Published), Refusal) {
+  use Nil <- result.try(validate(command))
+  let Command(scope:, name:, body:, person:, ..) = command
+  let entry = catalog.Entry(name:, scope:, audience: catalog.Everybody)
+  postgres.publish_if_empty(database, entry, body, person)
+  |> result.map_error(publish_error)
+}
+
+/// The caller's words for a new version and for the same text again.
+pub fn versioned(
+  new: fn(Int) -> published,
+  same: fn(Int) -> published,
+) -> fn(ports.Published) -> published {
+  fn(value) {
+    case value {
+      ports.NewVersion(version) -> new(version)
+      ports.SameVersion(version) -> same(version)
     }
-  })
+  }
+}
+
+fn publish_error(error: ports.PublishError) -> Refusal {
+  case error {
+    ports.ServerNameTaken -> NameTaken
+    ports.PublishBlocked(problem:) -> InvalidServer(problem)
+    ports.PublishRefused(error) -> Store(error)
+  }
 }
 
 pub fn switch(

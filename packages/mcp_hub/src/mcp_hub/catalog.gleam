@@ -16,9 +16,21 @@ pub type Audience {
   Teams(List(String))
 }
 
+pub fn teams_of(audience: Audience) -> List(String) {
+  case audience {
+    Everybody -> []
+    Teams(teams) -> teams
+  }
+}
+
 /// A server: `name` is unique in the installation.
 pub type Entry {
   Entry(name: String, scope: String, audience: Audience)
+}
+
+/// A server as it is named, before its audience is known.
+pub fn entry(scope: String, name: String) -> Entry {
+  Entry(name:, scope:, audience: Everybody)
 }
 
 /// Whether whoever has these scopes may use the server.
@@ -244,15 +256,4 @@ pub fn read_reference(
 ) -> Result(#(String, String), NotAReference) {
   string.split_once(reference, "/")
   |> result.replace_error(NotAReference(reference))
-}
-
-pub fn only_teams(teams: List(String)) -> Audience {
-  Teams(teams)
-}
-
-pub fn teams_of(audience: Audience) -> List(String) {
-  case audience {
-    Everybody -> []
-    Teams(teams) -> teams
-  }
 }

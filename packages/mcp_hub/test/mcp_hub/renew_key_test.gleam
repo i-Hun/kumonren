@@ -300,19 +300,37 @@ pub fn only_a_key_no_newer_than_the_sent_one_is_made_old_test() -> Nil {
   let header = fn(access) {
     Some(#("x-kumonren-key", "080de6913e258669 Bearer " <> access))
   }
-  // Replaced before the header is read: the reads to renew and to watch see the
-  // first key, and the call goes out with the second one.
-  let keys = keys_in_turn(log, [first, first], second)
+  let third = mail_key("at-3", Some("rt-1"))
+  // Replaced after the read to renew: the next read gives both the header and
+  // the key to watch.
+  let keys = keys_in_turn(log, [first, second], third)
   let assert Ok(call) = mcp_hub.key_for_call(keys, tool, person: "ada")
   assert call.header == header("at-2")
   assert call.refused() == Ok(Nil)
-  assert all(log) == [Expired(first.bytes)]
-  // Replaced after both reads.
-  let keys = keys_in_turn(log, [first, first, first], second)
+  assert all(log) == [Expired(second.bytes)]
+  // Replaced after that read.
+  let keys = keys_in_turn(log, [first, first], second)
   let assert Ok(call) = mcp_hub.key_for_call(keys, tool, person: "ada")
   assert call.header == header("at-1")
   assert call.refused() == Ok(Nil)
   assert all(log) == [Expired(first.bytes)]
+}
+
+pub fn a_key_that_cannot_be_read_for_the_call_is_an_error_test() -> Nil {
+  let tool = mail_tool(catalog_support.personal(catalog_support.mail))
+  let key = mail_key("at-1", Some("rt-1"))
+  let stock = process.new_subject()
+  list.each(
+    [Ok(Some(key)), Error(ports.StoreUnavailable), Ok(Some(key))],
+    process.send(stock, _),
+  )
+  let keys =
+    ports.Keys(..keys_in_turn(process.new_subject(), [], key), find: fn(_, _) {
+      let assert Ok(found) = process.receive(stock, 0)
+      found
+    })
+  let assert Error(refusal) = mcp_hub.key_for_call(keys, tool, person: "ada")
+  assert refusal == mcp_hub.CatalogUnavailable
 }
 
 pub fn a_refusal_leaves_a_key_that_nothing_renews_test() -> Nil {

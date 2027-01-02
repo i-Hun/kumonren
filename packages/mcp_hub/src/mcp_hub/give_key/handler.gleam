@@ -3,7 +3,7 @@
 //// a server of 2025-11-25 before it asks the hub, and the server wants the key then.
 //// Any other key waits for that question.
 
-import gleam/option.{type Option, None}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import mcp_hub/catalog.{type Server}
 import mcp_hub/gateway_config
@@ -75,17 +75,31 @@ pub fn handle(
   |> result.map(for_gateway(command.server, _))
 }
 
-/// The same for a call that the hub is about to make. The key to watch is read
-/// before the header, so it is never newer than the one that is sent.
+/// The same for a call that the hub is about to make. The header and the key to
+/// watch come from one read. The gateway reads the key of a stateless server
+/// later, at its decision: one that changed before that is not marked.
 pub fn for_call(
   keys: ports.Keys,
-  command: Command,
+  name: String,
+  server: Server,
+  person: String,
 ) -> Result(CallKey, server_key.Refusal) {
-  let Command(name:, server:, person:) = command
-  use _ <- result.try(renew(keys, command))
-  let refused = renewal.watch(keys, name, server, person)
-  use key <- result.map(server_key.read(keys, name, server, person))
-  CallKey(header: for_gateway(server, key), refused:)
+  use _ <- result.try(renew(keys, Command(name, server, person)))
+  case server.key {
+    catalog.Shared -> {
+      use key <- result.map(server_key.read(keys, name, server, person))
+      CallKey(header: for_gateway(server, key), refused: fn() { Ok(Nil) })
+    }
+    catalog.Personal(_) -> {
+      let read = server_key.grant(keys, name, server.url, person)
+      use #(sealed, grant) <- result.map(read)
+      let key = Some(server_key.header(sealed, grant))
+      CallKey(
+        header: for_gateway(server, key),
+        refused: renewal.refused(keys, sealed, grant),
+      )
+    }
+  }
 }
 
 fn for_gateway(

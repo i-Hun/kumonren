@@ -6,8 +6,8 @@ import gleam/result
 import mcp_hub/adapters
 import mcp_hub/add_document/handler as add
 import mcp_hub/catalog
-import mcp_hub/catalog_store/handler as catalog_store
-import mcp_hub/catalog_store/postgres as catalog_postgres
+import mcp_hub/catalog_store/handler.{type Command} as catalog_store
+import mcp_hub/catalog_store/readers as catalog_readers
 import mcp_hub/decide_call/ext_mcp
 import mcp_hub/describe_tool/handler as describe
 import mcp_hub/distribution
@@ -17,7 +17,6 @@ import mcp_hub/gateway_config
 import mcp_hub/give_key/handler as give_key
 import mcp_hub/keep_key/handler as keep_key
 import mcp_hub/key_store/handler as key_store
-import mcp_hub/key_store/postgres as key_postgres
 import mcp_hub/list_routes/handler as list_routes
 import mcp_hub/list_scope_servers/handler as list_scope_servers
 import mcp_hub/list_tools/handler as list_tools
@@ -73,9 +72,7 @@ pub type Refusal {
 pub const read_tool = domain.read_tool
 
 /// The documents in the database of the hub.
-pub fn postgres(database: Connection) -> DocumentStore {
-  database
-}
+pub const postgres = adapters.documents
 
 /// Stores a document under a name. The operator's configuration calls it, no model.
 pub fn add_document(
@@ -148,11 +145,10 @@ pub const approved = ports.Approved
 
 pub const not_approved = ports.NotApproved
 
-/// Answers the gateway about each call of a tool.
-/// - `caller` gives the person, live scopes and optional agent tool allowlist.
-/// - `approve` uses up the yes for the token, `server/tool`, params, mode and place.
-/// - `report` gets details that a client must not see.
-/// - `authority` signs only gateways' certificates; then our own pair, all PEM.
+/// `caller` gives the person, live scopes and optional agent tool allowlist.
+/// `approve` consumes the yes for the token, tool, params, mode and place.
+/// `report` gets details not shown to clients. The `authority` signs only gateway
+/// certificates. The hub has its own certificate and key; all three are PEM.
 pub fn decision_channel(
   store: Catalog,
   keys: Keys,
@@ -185,7 +181,8 @@ fn call_error(refusal: CallerRefusal) -> ports.CallError {
   }
 }
 
-/// The server that is not allowed: a bad name or address, or the name twice.
+/// The server that is not allowed: its name or address is not valid, or its
+/// name is there twice.
 pub type GatewayConfigRefusal =
   gateway_config.Refusal
 
@@ -196,9 +193,9 @@ pub const gateway_config_refusal_to_string = gateway_config.refusal_to_string
 pub type Route =
   gateway_config.Server
 
-/// The configuration of agentgateway, or the server that is not allowed. `hub` is
-/// the decision channel's `host:port`, `hub_name` is in its certificate; the three
-/// files are the gateway's, and `public_keys` check the turn tokens.
+/// The agentgateway config: `hub` is the decision channel's `host:port` and
+/// `hub_name` is in its certificate. The three files are the gateway's.
+/// `public_keys` check the turn tokens.
 pub fn gateway_config(
   port port: Int,
   hub hub: String,
@@ -227,7 +224,6 @@ pub fn gateway_config(
   ))
 }
 
-/// Whether a person is asked about each call of a tool.
 pub type Mode =
   catalog.Mode
 
@@ -285,21 +281,20 @@ pub type CatalogRefusal {
 }
 
 /// The catalog in the database. A new version is in use at once or not at all.
-pub const catalog = catalog_postgres.catalog
+pub const catalog = catalog_readers.catalog
 
 /// Turn off all enabled servers after a restore. The installation did it.
-pub const switch_all_off = catalog_postgres.switch_all_off
+pub const switch_all_off = catalog_readers.switch_all_off
 
 /// Hold the catalog stable while authorizing an automatic decision.
-pub const hold_catalog = catalog_postgres.hold
+pub const hold_catalog = catalog_readers.hold
 
 /// The same catalog with only these tools: `server/tool`, or `server/*` for all.
 pub const only = offered.only
 
 pub const modes_unread = offered.Unread
 
-/// The same catalog where a loaded function says what a call of each tool needs:
-/// it gets `server/tool` and the mode in the text.
+/// Override a tool's mode using its `server/tool` reference and text mode.
 pub const asking = offered.asking
 
 /// Who of those in the scope of a server may use it.
@@ -309,16 +304,16 @@ pub type Audience =
 pub const everybody = catalog.Everybody
 
 /// Only these teams, as `team/NAME`, at least one.
-pub const only_teams = catalog.only_teams
+pub const only_teams = catalog.Teams
 
 /// The teams to which a server is limited, none for everybody.
 pub const teams_of = catalog.teams_of
 
-/// A server with its switch, audience, text and shared key header, never a key.
+/// A server's switch, audience, text and shared key header. Never the key.
 pub type ScopeServer =
   list_scope_servers.Server
 
-/// Every server of a scope by name, even if off. The caller checks who sees.
+/// Every server by name, including disabled. The caller checks scope access.
 pub fn servers_of(
   store: Catalog,
   keys: Keys,
@@ -340,9 +335,9 @@ pub const valid_server_name = catalog.valid_name
 
 pub const valid_header = vault.valid_header
 
-/// Puts a server version into use; the caller checks who may publish. `body` is
-/// JSON of description, protocol, URL, key and tools (`catalog.SignIn`, `.Tool`),
-/// each tool with its mode and output schema (`{"type": "string"}` shows all).
+/// Publishes JSON with the description, protocol, URL, key and tools.
+/// The caller checks permissions. See `catalog.SignIn` and `catalog.Tool`;
+/// declare each tool's mode and output schema (`{"type": "string"}` shows all).
 pub fn publish_server(
   store: Catalog,
   scope scope: String,
@@ -351,7 +346,21 @@ pub fn publish_server(
   person person: String,
 ) -> Result(Published, CatalogRefusal) {
   catalog_store.Command(scope:, name:, body:, audience: None, person:)
-  |> published(store, _)
+  |> put(store, _)
+}
+
+/// Publishes only if the scope has no server, even one that is disabled.
+pub fn publish_server_if_empty(
+  store: Catalog,
+  scope scope: String,
+  name name: String,
+  body body: String,
+  person person: String,
+) -> Result(Option(Published), CatalogRefusal) {
+  catalog_store.Command(scope:, name:, body:, audience: None, person:)
+  |> catalog_store.publish_if_empty(store.database, _)
+  |> result.map(option.map(_, catalog_store.versioned(Published, Unchanged)))
+  |> result.map_error(publication_error)
 }
 
 /// The same, and says who of the scope may use it.
@@ -364,24 +373,24 @@ pub fn publish_server_for(
   person person: String,
 ) -> Result(Published, CatalogRefusal) {
   catalog_store.Command(scope:, name:, body:, audience: Some(audience), person:)
-  |> published(store, _)
+  |> put(store, _)
 }
 
-fn published(
-  store: Catalog,
-  command: catalog_store.Command,
-) -> Result(Published, CatalogRefusal) {
-  case catalog_store.publish(store.database, command) {
-    Ok(ports.NewVersion(version)) -> Ok(Published(version))
-    Ok(ports.SameVersion(version)) -> Ok(Unchanged(version))
-    Error(catalog_store.InvalidServerName) -> Error(BadServerName)
-    Error(catalog_store.InvalidServer(problem:)) -> Error(BadServer(problem:))
-    Error(catalog_store.NameTaken) -> Error(ServerNameTaken)
-    Error(catalog_store.Store(error)) -> Error(catalog_error(error))
+fn put(store: Catalog, command: Command) -> Result(Published, CatalogRefusal) {
+  catalog_store.publish(store.database, command)
+  |> result.map(catalog_store.versioned(Published, Unchanged))
+  |> result.map_error(publication_error)
+}
+
+fn publication_error(error: catalog_store.Refusal) -> CatalogRefusal {
+  case error {
+    catalog_store.InvalidServerName -> BadServerName
+    catalog_store.InvalidServer(problem:) -> BadServer(problem:)
+    catalog_store.NameTaken -> ServerNameTaken
+    catalog_store.Store(error) -> catalog_error(error)
   }
 }
 
-/// Whether people may use a server.
 pub type Switch =
   catalog.Switch
 
@@ -396,7 +405,9 @@ pub fn switch_server(
   to to: Switch,
   person person: String,
 ) -> Result(Nil, CatalogRefusal) {
-  case catalog_store.switch(store.database, entry(scope, name), to, person) {
+  case
+    catalog_store.switch(store.database, catalog.entry(scope, name), to, person)
+  {
     Ok(ports.Switched) -> Ok(Nil)
     Ok(ports.NoServer) -> Error(NoSuchServer)
     Ok(ports.ReviewRequired) | Ok(ports.ReviewedDefinitionChanged) ->
@@ -484,7 +495,7 @@ pub const open_private = vault.open_private
 pub const keys = adapters.keys
 
 /// Only the connection metadata reader uses the caller's transaction.
-pub const connections_in_transaction = key_postgres.connections_in_transaction
+pub const connections_in_transaction = adapters.connections_in_transaction
 
 pub const reaching = adapters.reaching
 
@@ -551,7 +562,7 @@ pub fn forget_server_key(
   server server: String,
   person person: String,
 ) -> Result(ports.KeyRemoval, CatalogRefusal) {
-  key_store.forget(keys.database, entry(scope, server), person)
+  key_store.forget(keys.database, catalog.entry(scope, server), person)
   |> result.map_error(catalog_error)
 }
 
@@ -560,7 +571,6 @@ pub const personal_header = give_key.personal_header
 /// Check a personal connection without opening or renewing the key.
 pub const connected = describe.connected
 
-/// What `ask` of `keys` answers when the sign-in at the provider is over.
 pub const grant_over = ports.GrantOver
 
 /// The key for a server that the gateway greets before it asks us, if it can have it.
@@ -569,32 +579,22 @@ pub fn key_for_gateway(
   tool: Tool,
   person person: String,
 ) -> Result(Option(#(String, String)), CatalogRefusal) {
-  let command = give_key.Command(tool.server, server: tool.about, person:)
-  give_key.handle(keys, command) |> result.map_error(key_refusal)
+  key_for_call(keys, tool, person:) |> result.map(fn(call) { call.header })
 }
 
-/// The header of one call, and what to run if the server refuses it.
 pub type CallKey =
   give_key.CallKey
 
-/// `key_for_gateway`, watched: a refused key that can be renewed gets old.
+/// The header of one call, and what makes its key old if the server refuses it.
 pub fn key_for_call(
   keys: Keys,
   tool: Tool,
   person person: String,
 ) -> Result(CallKey, CatalogRefusal) {
-  let command = give_key.Command(tool.server, server: tool.about, person:)
-  give_key.for_call(keys, command) |> result.map_error(key_refusal)
-}
-
-fn key_refusal(refusal: server_key.Refusal) -> CatalogRefusal {
-  case refusal {
-    server_key.NotConnected(server:) -> NotConnected(server:)
-    server_key.Store(error) -> catalog_error(error)
-    server_key.SecretStoreAway(_) -> SecretStoreUnavailable
+  case give_key.for_call(keys, tool.server, tool.about, person) {
+    Ok(call) -> Ok(call)
+    Error(server_key.NotConnected(server:)) -> Error(NotConnected(server:))
+    Error(server_key.Store(error)) -> Error(catalog_error(error))
+    Error(server_key.SecretStoreAway(_)) -> Error(SecretStoreUnavailable)
   }
-}
-
-fn entry(scope: String, name: String) -> catalog.Entry {
-  catalog.Entry(name:, scope:, audience: catalog.Everybody)
 }

@@ -30,7 +30,7 @@ pub fn read(
   case server.key {
     catalog.Personal(_) -> {
       use #(sealed, grant) <- result.map(grant(keys, name, server.url, person))
-      Some(#(sealed.header, "Bearer " <> grant.access))
+      Some(header(sealed, grant))
     }
     catalog.Shared -> {
       use sealed <- result.try(
@@ -46,6 +46,11 @@ pub fn read(
       }
     }
   }
+}
+
+/// The header of a person, from one read of what the provider gave.
+pub fn header(sealed: Sealed, grant: Grant) -> #(String, String) {
+  #(sealed.header, "Bearer " <> grant.access)
 }
 
 /// The secret of our client, when the provider at this address wants one.
