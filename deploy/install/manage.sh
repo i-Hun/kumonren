@@ -208,7 +208,7 @@ cmd_uninstall() {
   [ -n "$version" ] || fail "Kumonren is not installed in $home"
   read_project
   if [ -f "$home/releases/$version/release.yaml" ]; then
-    compose "$version" down || fail "the containers were not removed"
+    compose "$version" down --remove-orphans || fail "the containers were not removed"
   fi
   if [ -z "$delete" ]; then
     stop_sandboxes || fail "the sandboxes were not stopped"
