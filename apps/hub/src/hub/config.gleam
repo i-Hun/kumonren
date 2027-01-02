@@ -282,8 +282,7 @@ pub fn read(get: Get) -> Result(Config, ConfigError) {
     objects_setting.read(get) |> result.map_error(problem),
   )
   use web_ui <- result.try(
-    web_ui.setting(get("KUMONREN_UI_DIR"))
-    |> result.replace_error(Invalid("KUMONREN_UI_DIR")),
+    web_ui.setting(get) |> result.map_error(fn(bad) { Invalid(bad.name) }),
   )
   use port <- result.map(case get("PORT") {
     Some(port) -> int.parse(port) |> result.replace_error(Invalid("PORT"))

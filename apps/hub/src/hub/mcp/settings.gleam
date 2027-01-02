@@ -9,6 +9,7 @@ import gleam/result
 import gleam/uri
 import hub/company.{type Problem, Invalid, Missing}
 import hub/gateway
+import hub/local_address
 import mcp_hub
 import mcp_vault
 import secret_store
@@ -112,8 +113,15 @@ pub fn read(
     }),
   )
   use public_url <- result.try(company.public_url(get))
+  use local_url <- result.try(
+    local_address.read(get)
+    |> result.replace_error(Invalid(local_address.name)),
+  )
   use authorities <- result.try(authorities(get))
-  let callback = option.map(public_url, fn(url) { url <> callback_path })
+  let callback =
+    option.map(option.or(public_url, local_url), fn(url) {
+      url <> callback_path
+    })
   case values {
     [certificates, secret, gateway_config, host, gateway_url] ->
       case

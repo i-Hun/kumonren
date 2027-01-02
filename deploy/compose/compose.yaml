@@ -75,6 +75,9 @@ services:
       KUMONREN_OIDC_REQUIRED_CLAIM: ${KUMONREN_OIDC_REQUIRED_CLAIM:-}
       KUMONREN_OIDC_CALLBACK_PATH: ${KUMONREN_OIDC_CALLBACK_PATH:-}
       KUMONREN_PUBLIC_URL: ${KUMONREN_PUBLIC_URL:-}
+      # Where a browser of this computer opens the hub. Without a public address
+      # the sign-ins of connected services come back here.
+      KUMONREN_LOCAL_URL: http://localhost:${KUMONREN_PORT:-4000}
       # `everybody` whom the provider knows may enter, or only after `approval`.
       KUMONREN_ADMISSION: ${KUMONREN_ADMISSION:-}
       # The subject at the provider of the first administrator.
