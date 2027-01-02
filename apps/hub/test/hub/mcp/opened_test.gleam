@@ -350,7 +350,7 @@ pub fn the_installation_can_refuse_a_new_address_in_every_mode_test() -> Nil {
   assert open(hub, turn, "c3", "https://docs.example/a") == page
 }
 
-/// A team, as a conversation that a key pays for, has no mode of a person.
+/// A team has no mode of a person.
 pub fn the_installation_can_refuse_a_new_address_of_a_team_test() -> Nil {
   use hub <- hub_at(autonomy.Full, "allow")
   let #(_, turn) = send_support.claimed(hub.context)
