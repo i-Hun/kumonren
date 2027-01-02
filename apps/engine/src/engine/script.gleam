@@ -103,7 +103,7 @@ fn result_blocked(
 
 /// Both commands may change files, also before any tool of the model has.
 fn keep(turn: Turn, launcher: Launcher, door: commands.Commands) -> Nil {
-  checkpoint.of_turn(turn, fn(command, seconds) {
+  checkpoint.of_turn(turn, door, fn(command, seconds) {
     sandbox.run(launcher, door, command, seconds)
   })
 }

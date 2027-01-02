@@ -1,6 +1,7 @@
 //// The disks that cards of personal agents keep until they are closed.
 
 import gleam/list
+import gleam/option.{type Option}
 import gleam/result
 import pog
 import storage
@@ -49,8 +50,21 @@ pub fn on_board(
   board_id: String,
   name: String,
 ) -> Result(Bool, storage.Failure) {
-  sql.on_board(db, board_id, name)
-  |> result.map(fn(found) { !list.is_empty(found.rows) })
+  card(db, board_id, name) |> result.map(option.is_some)
+}
+
+/// The card of the board that has the disk of this name.
+pub fn card(
+  database: pog.Connection,
+  board_id: String,
+  name: String,
+) -> Result(Option(String), storage.Failure) {
+  sql.on_board(database, board_id, name)
+  |> result.map(fn(found) {
+    list.map(found.rows, fn(row) { row.task_id })
+    |> list.first
+    |> option.from_result
+  })
   |> result.map_error(storage.failure)
 }
 

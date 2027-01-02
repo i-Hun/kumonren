@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Checkpoint, CheckpointChanges } from '~/types/chat'
+import type { Checkpoint, CheckpointChanges, Checkpoints } from '~/types/chat'
 import { listCheckpoints, readCheckpoint, restoreCheckpoint } from '~/utils/conversationApi'
 import { dateTime } from '~/utils/dateTime'
 import { t } from '~/utils/i18n'
@@ -10,7 +10,16 @@ const { conversation } = defineProps<{ conversation: string }>()
 
 const hub = useHub()
 const open = ref(false)
-const list = shallowRef<Checkpoint[] | null>(null)
+const list = shallowRef<Checkpoints | null>(null)
+/** What was saved and what could not be, by time. */
+const rows = computed(() =>
+  [
+    ...(list.value?.checkpoints ?? []).map((saved) => ({ ...saved, saved })),
+    ...(list.value?.missed ?? []).map((missed) => ({ ...missed, saved: null })),
+  ].sort((a, b) => b.time - a.time),
+)
+/** Whether the conversation works on a card, which has files of its own. */
+const ofCard = computed(() => typeof list.value?.task_id === 'string')
 const chosen = shallowRef<Checkpoint | null>(null)
 const changes = shallowRef<CheckpointChanges | null>(null)
 const problem = shallowRef<Failure | null>(null)
@@ -35,7 +44,7 @@ async function read<T>(request: () => Promise<Outcome<T>>, take: (data: T) => vo
 function readList() {
   return read(
     () => listCheckpoints(hub, conversation),
-    (data) => (list.value = data.checkpoints),
+    (data) => (list.value = data),
   )
 }
 
@@ -102,6 +111,8 @@ watch(
   () => (open.value = false),
 )
 
+const when = (time: number) => dateTime(new Date(time * 1000).toISOString())
+
 const status = {
   added: 'chat.fileAdded',
   removed: 'chat.fileRemoved',
@@ -113,7 +124,7 @@ const status = {
   <UModal
     v-model:open="open"
     :title="t('chat.checkpoints')"
-    :description="t('chat.checkpointsHint')"
+    :description="t(ofCard ? 'chat.checkpointsHintCard' : 'chat.checkpointsHint')"
     :ui="{ content: 'max-w-2xl' }"
   >
     <UButton color="neutral" variant="ghost" size="sm" icon="i-lucide-history">
@@ -135,9 +146,7 @@ const status = {
               {{ t('chat.checkpointBack') }}
             </UButton>
           </div>
-          <p class="font-semibold wrap-anywhere">
-            {{ dateTime(new Date(chosen.time * 1000).toISOString()) }} · {{ chosen.message }}
-          </p>
+          <p class="font-semibold wrap-anywhere">{{ when(chosen.time) }} · {{ chosen.message }}</p>
           <p v-if="!changes && !problem" class="text-muted">{{ t('chat.loading') }}</p>
           <template v-if="changes">
             <p v-if="changes.files.length === 0" class="text-muted">
@@ -153,7 +162,7 @@ const status = {
             <p v-if="changes.cut" class="text-sm text-muted">{{ t('chat.checkpointCut') }}</p>
           </template>
           <div v-if="confirming" class="grid gap-3">
-            <p>{{ t('chat.restoreConfirm') }}</p>
+            <p>{{ t(ofCard ? 'chat.restoreConfirmCard' : 'chat.restoreConfirm') }}</p>
             <div class="flex flex-wrap justify-end gap-2.5">
               <UButton
                 color="neutral"
@@ -174,22 +183,34 @@ const status = {
         </template>
         <template v-else>
           <p v-if="!list && !problem" class="text-muted">{{ t('chat.loading') }}</p>
-          <p v-else-if="list && list.length === 0" class="text-muted">
+          <p v-else-if="list && rows.length === 0" class="text-muted">
             {{ t('chat.checkpointsEmpty') }}
           </p>
           <ul v-else-if="list" class="grid min-w-0 grid-cols-1 gap-1">
-            <li v-for="one in list" :key="one.id" class="min-w-0">
+            <li
+              v-for="one in rows"
+              :key="one.saved?.id ?? `missed ${one.turn_id} ${one.time}`"
+              class="min-w-0"
+            >
+              <p v-if="!one.saved" class="grid min-w-0 grid-cols-1 px-2.5 py-1.5 text-sm">
+                <span class="text-muted">{{ when(one.time) }}</span>
+                <span class="wrap-anywhere">{{
+                  t(one.too_large ? 'chat.checkpointTooLarge' : 'chat.checkpointMissed')
+                }}</span>
+                <span class="truncate text-muted">{{ one.message }}</span>
+              </p>
               <UButton
+                v-else
                 color="neutral"
                 variant="ghost"
                 block
                 class="justify-start text-left"
-                @click="choose(one)"
+                @click="choose(one.saved)"
               >
                 <span class="grid min-w-0">
                   <span class="text-sm text-muted">
-                    {{ dateTime(new Date(one.time * 1000).toISOString()) }}
-                    <template v-if="one.before_restore">
+                    {{ when(one.time) }}
+                    <template v-if="one.saved.before_restore">
                       · {{ t('chat.checkpointBeforeRestore') }}
                     </template>
                   </span>

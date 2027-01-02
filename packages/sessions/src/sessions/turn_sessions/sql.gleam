@@ -256,6 +256,39 @@ select exists (
   |> pog.execute(db)
 }
 
+/// A row you get from running the `sandbox_of_session` query
+/// defined in `./src/sessions/turn_sessions/sql/sandbox_of_session.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type SandboxOfSessionRow {
+  SandboxOfSessionRow(sandbox_name: String)
+}
+
+/// The sandbox where new turns of the session work.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn sandbox_of_session(
+  db: pog.Connection,
+  arg_1: String,
+) -> Result(pog.Returned(SandboxOfSessionRow), pog.QueryError) {
+  let decoder = {
+    use sandbox_name <- decode.field(0, decode.string)
+    decode.success(SandboxOfSessionRow(sandbox_name:))
+  }
+
+  "-- The sandbox where new turns of the session work.
+select sandbox_name from sessions.session where session_id = $1;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(arg_1))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// A row you get from running the `sessions_of_turns` query
 /// defined in `./src/sessions/turn_sessions/sql/sessions_of_turns.sql`.
 ///

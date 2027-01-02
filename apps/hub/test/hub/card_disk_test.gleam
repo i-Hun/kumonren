@@ -3,7 +3,7 @@
 import gleam/erlang/process.{type Subject}
 import gleam/json
 import gleam/list
-import gleam/option.{None}
+import gleam/option.{None, Some}
 import gleam/string
 import hub/delegation_support as turns
 import hub/operator
@@ -123,6 +123,7 @@ pub fn a_key_opens_only_a_card_disk_of_its_own_person_test() -> Nil {
   let disk = turn_sandbox.of_card(owner, id)
   assert task_disks.on_board(world.database, owner, disk) == Ok(True)
   assert task_disks.on_board(world.database, "person/other", disk) == Ok(False)
+  assert task_disks.card(world.database, owner, disk) == Ok(Some(id))
   // The conversation still names the disk, but no card of the person has it.
   let session = conversation(world, id)
   board.complete(world, turn, "Cloned")

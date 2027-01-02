@@ -75,6 +75,8 @@ pub fn a_sandbox_is_busy_while_a_turn_of_it_runs_test() -> Nil {
       text: "task",
       sandbox_name: box,
     )
+  assert turn_sessions.sandbox(database, session) == Ok(box)
+  assert turn_sessions.sandbox(database, support.fresh("none")) == Ok("")
   let turn = support.open_turn(turns, session, sequence)
   // Not claimed yet, and another conversation of the person asks too.
   assert turn_sessions.sandbox_busy(database, box) == Ok(True)

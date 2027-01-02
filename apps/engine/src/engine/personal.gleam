@@ -74,9 +74,9 @@ pub fn assignment(
       ),
       execute: fn(call) {
         use <- plugins.run_or(loaded, run, call, before: fn() {
-          checkpoint.of_turn(turn, run)
+          checkpoint.of_turn(turn, door, run)
         })
-        use <- checkpoint.before(turn, run, call)
+        use <- checkpoint.before(turn, door, run, call)
         use <- call_files.run_or(send, turn, user_files, call)
         use <- script_calls.run_or(send, turn, launcher, door, prefix, call)
         use <- images.run_or(send, turn, user_files, call)

@@ -2,11 +2,14 @@
 
 import agent_checkpoints
 import agent_loop
+import engine/checkpoint
+import engine/commands
 import engine/fake_sandbox
 import engine/hub_client
 import engine/launcher.{type Launcher, Launcher}
 import engine/personal_script
 import engine/turn
+import ffi
 import gleam/erlang/process.{type Subject}
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -62,7 +65,7 @@ fn printed(
 }
 
 /// The model reads a file, writes it twice and answers.
-fn commands(
+fn sent(
   home: hub_client.Home,
   take: Result(agent_loop.SandboxOutput, agent_loop.SandboxFailure),
 ) -> List(String) {
@@ -91,23 +94,63 @@ fn commands(
   fake_sandbox.received(seen) |> list.filter(fn(command) { command != "" })
 }
 
+/// The second change comes soon after the first, so it does not even ask.
 pub fn a_checkpoint_is_taken_before_a_change_and_not_before_a_read_test() -> Nil {
-  assert commands(hub_client.Kept, printed(0))
-    == ["read", "take", "write", "take", "write"]
+  assert sent(hub_client.Kept, printed(0)) == ["read", "take", "write", "write"]
+}
+
+/// The disk of a card stays until the card is closed.
+pub fn the_disk_of_a_card_gets_checkpoints_too_test() -> Nil {
+  assert sent(hub_client.TaskDisk, printed(0))
+    == ["read", "take", "write", "write"]
+}
+
+pub fn work_that_goes_on_gets_a_checkpoint_again_test() -> Nil {
+  let asked = process.new_subject()
+  let door = commands.start(open: 0)
+  let claimed =
+    hub_client.Turn(
+      ..personal_script.claimed,
+      sandbox: Some(hub_client.Sandbox(
+        "http://launcher",
+        "local",
+        "key",
+        hub_client.Kept,
+      )),
+    )
+  let change = fn() {
+    checkpoint.of_turn(claimed, door, fn(command, _) {
+      process.send(asked, command)
+      printed(0)
+    })
+  }
+  let ago = fn(minutes) {
+    commands.saved(door, at: ffi.monotonic_ms() - minutes * 60_000)
+  }
+  change()
+  change()
+  ago(9)
+  change()
+  let take = agent_checkpoints.take("t1")
+  assert fake_sandbox.received(asked) == [take]
+  ago(10)
+  change()
+  change()
+  assert fake_sandbox.received(asked) == [take]
+  commands.end(door)
 }
 
 pub fn a_sandbox_of_one_turn_gets_no_checkpoint_test() -> Nil {
-  assert commands(hub_client.OneTurn, printed(0)) == ["read", "write", "write"]
-  assert commands(hub_client.MainBusy, printed(0)) == ["read", "write", "write"]
-  assert commands(hub_client.TaskDisk, printed(0)) == ["read", "write", "write"]
+  assert sent(hub_client.OneTurn, printed(0)) == ["read", "write", "write"]
+  assert sent(hub_client.MainBusy, printed(0)) == ["read", "write", "write"]
 }
 
 pub fn a_checkpoint_that_fails_does_not_stop_the_call_test() -> Nil {
-  let after = ["read", "take", "write", "take", "write"]
-  assert commands(hub_client.Kept, printed(agent_checkpoints.too_large))
-    == after
-  assert commands(hub_client.Kept, Error(agent_loop.sandbox_unavailable))
-    == after
+  assert sent(hub_client.Kept, printed(agent_checkpoints.too_large))
+    == ["read", "take", "write", "write"]
+  // Without an answer nobody knows whether there is one, so the next call asks.
+  assert sent(hub_client.Kept, Error(agent_loop.sandbox_unavailable))
+    == ["read", "take", "write", "take", "write"]
 }
 
 /// Both are commands that the model does not call, and both may change files.
