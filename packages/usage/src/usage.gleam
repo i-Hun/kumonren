@@ -122,6 +122,8 @@ pub const postgres = store.postgres
 /// Whether this request id was ever reserved, in any state.
 pub const has_reservation = reserve_postgres.has_reservation
 
+pub const reservation = reserve_postgres.reservation
+
 pub const series_reservations = reserve_postgres.series_reservations
 
 pub type Sent =

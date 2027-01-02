@@ -371,5 +371,6 @@ fn send(
     arguments: call.arguments,
     output: tool.output,
     reader: asker.reader,
+    show_error_text: tool.show_error_text,
   )
 }
