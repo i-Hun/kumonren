@@ -234,27 +234,28 @@ pub fn yolo_dispatches_granted_writes_without_a_prompt_and_keeps_the_audit_test(
 
 pub fn the_log_tells_a_read_from_a_change_and_from_a_removal_test() -> Nil {
   use keyed <- granted
-  let effects = fn(level, methods) {
+  let effects = fn(level, methods, status) {
     let start = action_log_support.mark(keyed.hub.database)
-    list.each(methods, ask(keyed, level, _))
+    list.each(methods, fn(method) {
+      assert ask(keyed, level, method) == status
+    })
     action_log_support.after(keyed.hub.database, start)
     |> action_log_support.named("sandbox.keyed_get")
     |> list.map(fn(entry) { entry.action.facts })
   }
   fixture.choose_mode(keyed.hub, keyed.turn, person_autonomy.Full)
-  let all = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]
-  let told =
-    ["read", "read", "change", "change", "change", "removal"]
-    |> list.map(fn(effect) {
-      dict.from_list([
-        #("effect", audit.Code(effect)),
-        #("host", audit.Code(fixture.host)),
-      ])
-    })
-  assert effects(autonomy.Full, all) == told
-  // Without a call id an approval-required request cannot open a card.
-  assert effects(autonomy.Read, writes) == list.drop(told, 2)
-  assert effects(autonomy.Full, ["secret-word"]) == [dict.new()]
+  let effect = fn(word) { dict.from_list([#("effect", audit.Code(word))]) }
+  let allowed = fn(word) {
+    dict.insert(effect(word), "host", audit.Code(fixture.host))
+  }
+  let methods = ["GET", "HEAD", "POST", "PUT", "PATCH"]
+  assert effects(autonomy.Full, methods, 200)
+    == list.map(["read", "read", "change", "change", "change"], allowed)
+  // Without a call id an approval-required request is denied, not held.
+  assert effects(autonomy.Full, ["DELETE"], 403) == [effect("removal")]
+  assert effects(autonomy.Read, writes, 403)
+    == list.map(["change", "change", "change", "removal"], effect)
+  assert effects(autonomy.Full, ["secret-word"], 403) == [dict.new()]
 }
 
 pub fn a_refused_resumed_send_omits_the_prepared_host_test() -> Nil {

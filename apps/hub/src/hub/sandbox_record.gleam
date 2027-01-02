@@ -113,9 +113,13 @@ pub fn keyed(
     "DELETE" -> [#("effect", audit.Code("removal"))]
     _ -> []
   }
-  let facts = case host {
-    None -> effect
-    Some(host) -> [#("host", host_fact(host)), ..effect]
+  let facts = case outcome {
+    audit.Denied -> effect
+    audit.Allowed | audit.Done | audit.Unconfirmed ->
+      case host {
+        None -> effect
+        Some(host) -> [#("host", host_fact(host)), ..effect]
+      }
   }
   audit.Action(
     actor: audit.Engine,

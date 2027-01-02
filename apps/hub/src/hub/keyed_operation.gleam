@@ -57,8 +57,7 @@ pub fn start(
       }
       let failed = fn(reason) {
         case reason {
-          Denied -> note(None, audit.Denied)
-          NeedsHuman -> note(Some(host), audit.Denied)
+          Denied | NeedsHuman -> note(None, audit.Denied)
           Unavailable -> {
             // The operation hold can fail before the grant was checked.
             let checked =

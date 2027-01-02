@@ -210,8 +210,14 @@ pub fn json_requiring_review_is_refused_without_a_vault_or_past_the_limit_test()
   }
   let text = string.repeat(" ", size - 1) <> "0"
   let body = bit_array.base64_encode(<<text:utf8>>, True)
+  let mark = action_log_support.mark(hub.database)
   assert start(hub, sandbox, first, "POST", [#("body", json.string(body))]).0
     == 403
+  let actions = action_log_support.after(hub.database, mark)
+  assert action_log_support.named(actions, "sandbox.keyed_wait") == []
+  let assert [entry] = action_log_support.named(actions, "sandbox.keyed_get")
+  assert entry.action.outcome == audit.Denied
+  assert dict.to_list(entry.action.facts) == [#("effect", audit.Code("change"))]
   assert approval_api.card(hub, first.id) == Ok(None)
   assert process.receive(sent, within: 0) == Error(Nil)
 }

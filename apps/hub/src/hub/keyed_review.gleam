@@ -148,15 +148,11 @@ pub fn resume(
           keyed_get.send_checked(context.keyed_get, checked)
         })
       let turn = scope.grant.turn_id
-      let destination = case answer {
-        Error(Denied) -> None
-        Ok(_) | Error(Unavailable) | Error(NeedsHuman) -> Some(host)
-      }
       let entry = sandbox_record.keyed(
         scope.right.person,
         turn,
         method,
-        destination,
+        Some(host),
         _,
       )
       let kept = case answer {
