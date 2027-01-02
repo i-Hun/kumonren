@@ -2,13 +2,13 @@
 //// of a goal after the model and the script of a trigger before it
 
 import agent_loop.{type PortError}
-import engine/card_tools
 import engine/checkpoint
 import engine/commands
-import engine/hub_client.{type Check, type Checked, type Send, type Turn}
+import engine/hub_client.{type Check, type Checked, type Send, type Turn, Call}
 import engine/launcher.{type Launcher}
 import engine/sandbox
 import gleam/bool
+import gleam/dynamic/decode
 import gleam/int
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -61,12 +61,30 @@ pub fn check(
   case turn.check {
     None -> Ok(None)
     Some(check) -> {
-      use blocked <- result.map(card_tools.result_blocked(send, turn))
+      use blocked <- result.map(result_blocked(send, turn, check.precheck))
       use <- bool.guard(blocked, None)
       keep(turn, launcher, door)
       command(check, launcher, door, prefix)
     }
   }
+}
+
+/// Ask once for marked team checks, including after the model loses the tool.
+fn result_blocked(
+  send: Send,
+  turn: Turn,
+  precheck: Bool,
+) -> Result(Bool, PortError) {
+  use <- bool.guard(!precheck, Ok(False))
+  Call(
+    path: hub_client.path(turn, "pre-check"),
+    token: turn.token,
+    key: "pre-check",
+    body: "{}",
+    timeout_ms: hub_client.renew_period_ms(turn),
+  )
+  |> send
+  |> hub_client.decode_reply(decode.at(["blocked"], decode.bool))
 }
 
 /// Both commands may change files, also before any tool of the model has.

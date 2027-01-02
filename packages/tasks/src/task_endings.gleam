@@ -23,7 +23,8 @@ pub fn declare_blocked(
   |> tasks.answered(fn(saved) { saved.rows != [] })
 }
 
-/// Whether the one live card of this team turn has a declaration for it.
+/// A declaration for the bound running card survives expiry. Only a live
+/// lease with no declaration gives `Some(False)`.
 pub fn live_block(
   tx: pog.Connection,
   board board: String,

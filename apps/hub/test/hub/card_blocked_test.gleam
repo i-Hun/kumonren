@@ -1,15 +1,20 @@
 //// An agent that cannot finish its card says so with `card_blocked`, and the
 //// card is blocked with its reason, not done.
 
+import gleam/dynamic/decode
+import gleam/erlang/process
 import gleam/json
+import gleam/list
 import gleam/option.{Some}
 import gleam/string
+import hub/context.{Context}
 import hub/delegation_support as turns
 import hub/goal_support as goal
 import hub/send_support
 import hub/support.{type Turn}
 import hub/team_board/due
 import hub/team_board/settle
+import hub/team_board/shared
 import hub/team_board_support as board
 import people
 import task_endings
@@ -71,8 +76,7 @@ pub fn the_result_precheck_reads_only_the_live_cards_exact_turn_test() -> Nil {
   let #(id, criterion) = goal.started(world, [goal.command()])
   let #(turn, _) = goal.take(world, criterion)
   let assert #(200, claim) = support.claim(world.context, turn.claim_key)
-  assert string.contains(claim, "\"check\":{\"command\":\"make test\"")
-  assert string.contains(claim, "\"card_blocked\"")
+  assert_checked_claim(claim, has_block_tool: True)
   let before = precheck(world, turn)
   let assert #(200, _) = declare(world, turn, "no-access", "No access")
   let owner = "team/" <> world.team
@@ -106,6 +110,91 @@ pub fn the_result_precheck_reads_only_the_live_cards_exact_turn_test() -> Nil {
   goal.finish(world, next, "Done", goal.exited(0, "green"))
   goal.pass(world)
   assert board.status(world, id) == "review"
+
+  let followup = support.fresh("Not the goal opening")
+  board.say(
+    world,
+    shared.conversation_name(board.revision(world, id), id),
+    followup,
+  )
+  let #(later, _) = goal.take(world, followup)
+  assert precheck(world, later) == #(409, "{\"error\":\"stale_claim\"}")
+  board.complete(world, later, answer)
+}
+
+pub fn a_reclaimed_goal_keeps_the_block_after_only_the_card_lease_expires_test() -> Nil {
+  use world <- board.with_world
+  let #(id, criterion) = goal.started(world, [goal.command()])
+  let #(first, _) = goal.take(world, criterion)
+  let declaration = declare(world, first, "give-up", "No access")
+  assert string.contains(send_support.content(declaration), "will be blocked")
+
+  let #(other_id, other_criterion) = goal.started(world, [goal.command()])
+  let #(other, _) = goal.take(world, other_criterion)
+  let owner = "team/" <> world.team
+  // Shorten the card leases, not the two engine claims.
+  let assert Ok(_) = tasks.heartbeat(world.context.tasks, owner, id, 1, 1)
+  let assert Ok(_) = tasks.heartbeat(world.context.tasks, owner, other_id, 1, 1)
+  process.sleep(1100)
+  let assert #(200, _) =
+    support.call(world.context, first, first.token, "release", "release", [])
+
+  let #(reclaimed, claim) = turns.take(world.context, criterion)
+  assert reclaimed.id == first.id
+  assert_checked_claim(claim, has_block_tool: False)
+  assert precheck(world, reclaimed) == #(200, "{\"blocked\":true}")
+  assert declare(world, reclaimed, "late", "Another reason")
+    == #(403, "{\"error\":\"tool_denied\"}")
+  assert precheck(world, first) == #(409, "{\"error\":\"claim_lost\"}")
+  assert precheck(world, other) == #(409, "{\"error\":\"stale_claim\"}")
+  assert task_endings.declared_block(world.database, owner, id, first.id)
+    == Ok(Some("No access"))
+  goal.finish(world, reclaimed, "I could not finish", [])
+  goal.finish(world, other, "I could not finish", [])
+}
+
+pub fn the_first_goal_precheck_works_before_start_records_its_receipt_test() -> Nil {
+  use world <- board.with_world
+  let criterion = support.fresh("Ready for the first check")
+  let assert #(200, body) = goal.create(world, criterion, [goal.command()])
+  let id = board.text(body, ["task", "id"])
+  let opened = process.new_subject()
+  let accept = world.context.accept_with_choice
+  let claim_before_receipt = fn(session, key, text, sandbox, choice) {
+    let assert Ok(receipt) = accept(session, key, text, sandbox, choice)
+    // A worker can claim after intake commits the binding but before Start
+    // records the cycle's receipt.
+    let #(turn, claim) = turns.take(world.context, criterion)
+    process.send(opened, #(turn, claim, precheck(world, turn)))
+    Ok(receipt)
+  }
+  let racing =
+    board.World(
+      ..world,
+      context: Context(
+        ..world.context,
+        accept_with_choice: claim_before_receipt,
+      ),
+    )
+  let assert #(200, _) = board.act(racing, id, "start", board.at(0))
+  let assert Ok(#(turn, claim, availability)) = process.receive(opened, 0)
+  assert availability == #(200, "{\"blocked\":false}")
+  assert_checked_claim(claim, has_block_tool: True)
+  goal.finish(world, turn, "Done", goal.exited(0, "green"))
+  goal.pass(world)
+  assert board.status(world, id) == "review"
+}
+
+fn assert_checked_claim(
+  claim: String,
+  has_block_tool has_block_tool: Bool,
+) -> Nil {
+  assert board.text(claim, ["check", "command"]) == "make test"
+  assert json.parse(claim, decode.at(["check", "precheck"], decode.bool))
+    == Ok(True)
+  let assert Ok(tools) =
+    json.parse(claim, decode.at(["tools"], decode.list(decode.string)))
+  assert list.contains(tools, "card_blocked") == has_block_tool
 }
 
 fn precheck(world: board.World, turn: Turn) -> #(Int, String) {

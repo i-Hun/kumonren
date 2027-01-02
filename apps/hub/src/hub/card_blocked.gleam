@@ -1,7 +1,6 @@
 //// The agent says that it cannot finish its card. The card is blocked with the
 //// reason when the turn ends; a final answer without this call finishes it.
 
-import gleam/bool
 import gleam/dynamic/decode
 import gleam/json
 import gleam/list
@@ -87,10 +86,6 @@ pub fn precheck(
 ) -> Response {
   use grant <- turn_access.require_turn(request, context, turn_id)
   use _ <- turn_access.require_key(request)
-  use <- bool.guard(
-    !list.contains(grant.tools, tool),
-    reply.problem("tool_denied", 403),
-  )
   use right <- turn_access.require_person(context, grant)
   case right.team {
     Some(board) ->

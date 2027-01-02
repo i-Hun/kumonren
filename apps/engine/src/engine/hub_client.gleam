@@ -56,7 +56,6 @@ pub type Turn {
     vision: Vision,
     /// The assigned agent, if not the person's own.
     agent: Option(WrittenAgent),
-    /// The command of a goal that checks the result of this turn.
     check: Option(Check),
     /// The command of a trigger that runs before the model.
     script: Option(Check),
@@ -66,7 +65,7 @@ pub type Turn {
 }
 
 pub type Check {
-  Check(command: String, timeout_seconds: Int)
+  Check(command: String, timeout_seconds: Int, precheck: Bool)
 }
 
 pub type Checked {
@@ -233,7 +232,8 @@ fn turn_decoder() -> Decoder(Turn) {
 fn check_decoder() -> Decoder(Check) {
   use command <- decode.field("command", decode.string)
   use timeout_seconds <- decode.field("timeout_seconds", decode.int)
-  decode.success(Check(command:, timeout_seconds:))
+  use precheck <- decode.optional_field("precheck", False, decode.bool)
+  decode.success(Check(command:, timeout_seconds:, precheck:))
 }
 
 fn written_agent_decoder() -> Decoder(WrittenAgent) {

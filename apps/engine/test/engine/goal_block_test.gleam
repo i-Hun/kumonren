@@ -7,25 +7,37 @@ import engine/launcher
 import engine/personal_script
 import engine/turn
 import gleam/erlang/process
+import gleam/json
 import gleam/list
-import gleam/option.{None, Some}
 import gleam/string
 
 const command = "make test"
 
 const lost = Ok(#(409, "{\"error\":\"claim_lost\"}"))
 
-const checked_card =
-  hub_client.Turn(
-    ..personal_script.claimed,
-    check: Some(hub_client.Check(command, 300)),
-    tools: ["card_blocked"],
-  )
+fn marked_check(tools: List(String)) -> hub_client.Turn {
+  claim_with_check(",\"precheck\":true", tools)
+}
+
+fn claim_with_check(marker: String, tools: List(String)) -> hub_client.Turn {
+  let body =
+    "{\"turn_id\":\"t1\",\"token\":\"turn-token\",\"model\":\"m\",\"reports\":[],
+      \"claim_seconds\":3,\"question\":\"Prove it\",\"tools\":"
+    <> json.to_string(json.array(tools, json.string))
+    <> ",\"sandbox\":{\"url\":\"http://launcher\",\"name\":\"local\",\"key\":\"key\",\"home\":\"kept\"},
+      \"model_profile\":\"guided\",\"check\":{\"command\":\"make test\",\"timeout_seconds\":300"
+    <> marker
+    <> "}}"
+  let assert hub_client.Claimed(claimed) =
+    hub_client.claim(fn(_) { Ok(#(200, body)) }, "engine-token", "claim")
+  claimed
+}
 
 pub fn an_accepted_card_block_skips_the_fresh_result_command_test() -> Nil {
   let #(end, commands, calls) =
     with_card(True, fn(hub, sandbox, seen) {
-      let end = personal_script.run_turn(hub.send, sandbox, checked_card)
+      let claimed = marked_check(["card_blocked"])
+      let end = personal_script.run_turn(hub.send, sandbox, claimed)
       #(end, personal_script.received(seen), hub.calls())
     })
   assert end == turn.Answered
@@ -48,11 +60,11 @@ pub fn a_replayed_final_journal_does_not_run_the_blocked_result_command_test() -
             }
           },
           sandbox,
-          checked_card,
+          marked_check(["card_blocked"]),
         )
       let count = list.length(hub.calls())
       let _ = personal_script.received(seen)
-      let next = hub_client.Turn(..checked_card, token: "next-claim-token")
+      let next = hub_client.Turn(..marked_check([]), token: "next-claim-token")
       let end = personal_script.run_turn(hub.send, sandbox, next)
       #(
         first,
@@ -73,11 +85,12 @@ pub fn a_replayed_final_journal_does_not_run_the_blocked_result_command_test() -
 pub fn an_unblocked_card_still_runs_its_result_command_test() -> Nil {
   let #(end, commands, calls) =
     with_card(False, fn(hub, sandbox, seen) {
-      let end = personal_script.run_turn(hub.send, sandbox, checked_card)
+      let end = personal_script.run_turn(hub.send, sandbox, marked_check([]))
       #(end, personal_script.received(seen), hub.calls())
     })
   assert end == turn.Answered
   assert commands == [command]
+  let assert [_] = calls_for(calls, "pre-check")
   let assert [finish] = calls_for(calls, "finish")
   assert string.contains(
     finish.body,
@@ -85,11 +98,12 @@ pub fn an_unblocked_card_still_runs_its_result_command_test() -> Nil {
   )
 }
 
-pub fn claims_without_both_powers_can_finish_on_an_older_hub_test() -> Nil {
+pub fn unmarked_checks_and_claims_without_a_check_need_no_precheck_route_test() -> Nil {
   list.each(
     [
-      #(hub_client.Turn(..checked_card, tools: []), [command]),
-      #(hub_client.Turn(..checked_card, check: None), []),
+      #(claim_with_check("", ["card_blocked"]), [command]),
+      #(claim_with_check(",\"precheck\":false", ["card_blocked"]), [command]),
+      #(hub_client.Turn(..personal_script.claimed, tools: ["card_blocked"]), []),
     ],
     fn(example) {
       let #(claimed, expected) = example
@@ -115,6 +129,7 @@ pub fn an_unconfirmed_block_lookup_cannot_run_or_report_a_check_test() -> Nil {
       fake_hub.no_reply,
       Ok(#(503, "{\"error\":\"try_again\"}")),
       Ok(#(200, "{\"state\":\"done\"}")),
+      Ok(#(409, "{\"error\":\"stale_claim\"}")),
       Ok(#(404, "")),
     ],
     fn(reply) {
@@ -149,7 +164,11 @@ fn precheck_ends(
 ) -> #(turn.End, List(String), List(hub_client.Call)) {
   with_card(False, fn(hub, sandbox, seen) {
     let end =
-      personal_script.run_turn(with_precheck(hub, reply), sandbox, checked_card)
+      personal_script.run_turn(
+        with_precheck(hub, reply),
+        sandbox,
+        marked_check([]),
+      )
     let commands =
       personal_script.received(seen)
       |> list.filter(fn(text) { text == command })
