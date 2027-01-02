@@ -313,6 +313,10 @@ hub:
   # read: before the tools marked ask too. Rights, budgets, limits and the action log
   # are the same at each level.
   autonomy: full
+  # true: a tool that opens addresses refuses one that neither a person nor its
+  # server has shown, whatever the autonomy. false: it is opened where nobody has
+  # to be asked about a send, and the action log keeps mcp.new_address.
+  refuseNewAddresses: false
   # How many conversations of one person work at once, from 1 to 100: one on their
   # disk, the others in sandboxes of one turn. Such a sandbox takes
   # launcher.sandbox.memoryMb of a node from its first command to its end.

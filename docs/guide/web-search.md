@@ -2,6 +2,12 @@
 
 Agents search the web and read pages through an MCP server, so every call is in the journal and follows the [MCP approval rules](approvals.md).
 
+A page can tell a model to carry what it knows into an address, and whoever runs that host then receives it. By default the agent still opens an address that no person or server has shown, also in the **Full** and **Yolo** modes, and the [action log](action-log.md) keeps `mcp.new_address` with the call. The entry does not hold the address and does not stop anything: it only says which call to look at.
+
+In **Limited**, or when [your settings](person.md#approvals) ask about sending, you are asked first. Where the installation, the team or the card asks about sending (for example `KUMONREN_AUTONOMY=reversible`), such an address is refused.
+
+To refuse it everywhere, in personal, team and key-paid conversations and in every mode, set `KUMONREN_REFUSE_NEW_ADDRESSES=true` (`hub.refuseNewAddresses` in Helm). It is off by default. Neither choice changes which hosts the network lets a server reach. A tool that already asks a person before each call shows them the address, and their yes opens it.
+
 ## The default on one computer
 
 A fresh `up.sh` or `kumonren install` starts your own [SearXNG](#searxng-your-own) with its proxy and configures it in the hub. When agents use it, search queries go through the local SearXNG and its proxy to external search engines; page reads go through the proxy to the requested public sites. No key is required. The installer waits for the services to be ready, but does not check that the search engines answer; they may limit or refuse requests. If the services do not start, nothing is published: run the installer again.

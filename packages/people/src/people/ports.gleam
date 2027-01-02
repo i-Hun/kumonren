@@ -48,7 +48,7 @@ pub type AccountChange {
 
 /// What lets the hub ask the provider about a person whose browser is away.
 pub type Grant {
-  Given
+  Given(sealed: BitArray)
   /// The person took it back, and a sign-in must not bring it again.
   Withdrawn
   /// Never given, or lost at the provider.
