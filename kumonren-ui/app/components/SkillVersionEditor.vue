@@ -8,6 +8,7 @@ const agent = /^\/(?:teams\/[^/]+\/)?agents\//.test(route.path)
 const page = agent ? agentPage : skillPage
 const name = String(route.params.name)
 const number = Number(route.params.version)
+const session = useSessionStore()
 const scope = team ? `team/${team}` : String(route.query.scope ?? '')
 /** The template that the first version of an agent starts from. */
 const template = agent && number === 1 ? String(route.query.template ?? '') : ''
@@ -179,7 +180,9 @@ useWhenSignedIn(() => {
 <template>
   <ScrollPage :title="t('library.versionOf', { name, version: numberText(number) })">
     <header>
-      <p class="text-sm text-muted">{{ scope }} {{ stateWords(state) }}</p>
+      <p class="text-sm text-muted">
+        {{ scopeName(scope, session.person) }} {{ stateWords(state) }}
+      </p>
       <ULink :to="page(scope, name, '', team)">{{
         agent ? t('library.backAgent') : t('library.backSkill')
       }}</ULink>

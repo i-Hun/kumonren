@@ -29,6 +29,22 @@ const candidates = computed(() =>
   (roster.value?.candidates ?? []).map((one) => ({ value: one.id, label: one.name })),
 )
 
+/** Who changed a role. Not every change is made by a person. */
+function changedBy({ by, by_person }: Roster['history'][number]) {
+  if (by_person) return by || t('library.formerUser')
+  if (by === 'installation') return t('admin.installation')
+  if (by === 'directory') return t('boards.byDirectory')
+  if (by === 'emergency') return t('boards.byEmergency')
+  return by
+}
+
+function historyLine(change: Roster['history'][number]) {
+  const { member, role } = change
+  const names = { by: changedBy(change), member: member || t('library.formerUser') }
+  if (role === 'lead') return t('boards.madeLead', names)
+  return role === 'member' ? t('boards.madeMember', names) : t('boards.removed', names)
+}
+
 async function load() {
   const read = await outcome(
     api.GET('/api/v1/teams/{team}/members', { params: { path: { team } } }),
@@ -153,13 +169,7 @@ useWhenSignedIn(async () => {
         <ul v-else class="divide-y divide-default border-y border-default text-sm">
           <li v-for="(change, index) in roster.history" :key="index" class="py-2">
             <time :datetime="change.at">{{ dateTime(change.at) }}</time>:
-            {{
-              change.role === 'lead'
-                ? t('boards.madeLead', { by: change.by, member: change.member })
-                : change.role === 'member'
-                  ? t('boards.madeMember', { by: change.by, member: change.member })
-                  : t('boards.removed', { by: change.by, member: change.member })
-            }}
+            {{ historyLine(change) }}
           </li>
         </ul>
       </PageSection>

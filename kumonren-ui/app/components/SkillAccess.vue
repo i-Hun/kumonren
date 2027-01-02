@@ -76,6 +76,9 @@ useWhenSignedIn(() => {
         <span v-if="names.has(change.with)" class="mr-auto min-w-0 wrap-anywhere">{{
           names.get(change.with)
         }}</span>
+        <span v-else-if="change.with.startsWith('personal/')" class="mr-auto min-w-0">{{
+          t('library.formerUser')
+        }}</span>
         <span v-else class="mr-auto min-w-0 font-mono text-xs wrap-anywhere">{{
           change.with
         }}</span>

@@ -67,7 +67,10 @@ useWhenSignedIn(search)
             {{ skill.name }}
           </ULink>
           <span class="ml-2 text-sm text-muted">{{
-            t('library.versionOf', { name: skill.scope, version: numberText(skill.version) })
+            t('library.versionOf', {
+              name: scopeName(skill.scope, session.person),
+              version: numberText(skill.version),
+            })
           }}</span>
           <p class="max-w-prose">{{ skill.description }}</p>
         </li>
@@ -80,7 +83,12 @@ useWhenSignedIn(search)
             {{ skill.name }}
           </ULink>
           <span class="ml-2 text-sm text-muted">
-            {{ t('library.versionOf', { name: skill.scope, version: numberText(skill.version) }) }},
+            {{
+              t('library.versionOf', {
+                name: scopeName(skill.scope, session.person),
+                version: numberText(skill.version),
+              })
+            }},
             {{ stateWords(skill.state) }}
           </span>
         </li>
