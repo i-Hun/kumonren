@@ -70,6 +70,12 @@ pub fn a_schema_can_end_the_hubs_before_a_migration_test() -> Nil {
   )
 }
 
+pub fn a_missing_schema_floor_prevents_startup_and_readiness_test() -> Nil {
+  use database <- after("delete from installation.state")
+  let assert Error(schema.Unread(storage.Defect(_))) = schema.check(database)
+  assert ends(database) == #(False, None)
+}
+
 pub fn a_hub_that_cannot_ask_goes_on_unready_test() -> Nil {
   use nowhere <- support.nowhere
   assert schema.check(nowhere) == Error(schema.Unread(storage.Unavailable))

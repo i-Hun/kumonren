@@ -362,18 +362,20 @@ fn post(
 ) -> Result(#(Int, BitArray), ffi.HttpFailure) {
   let body =
     json.object([#("operation_id", json.string(operation.id)), ..fields])
-  let send = operation.send
-  send(
-    operation.url <> path,
-    [
-      #("authorization", "Bearer " <> operation.secret),
-      #("connection", "close"),
-      protocol.header,
-    ],
-    "application/json",
-    body |> json.to_string |> bit_array.from_string,
-    timeout_ms,
-  )
-  |> result.map(fn(reply) { #(reply.0, reply.2) })
-  |> protocol.noticing(wisp.log_error)
+    |> json.to_string
+    |> bit_array.from_string
+  let url = operation.url <> path
+  let headers = [
+    #("authorization", "Bearer " <> operation.secret),
+    #("connection", "close"),
+    protocol.header,
+  ]
+  let send = fn() {
+    operation.send(url, headers, "application/json", body, timeout_ms)
+    |> result.map(fn(reply) { #(reply.0, reply.2) })
+  }
+  case path {
+    "admit" | "keyed-target" -> protocol.preflight(send, wisp.log_error)
+    _ -> protocol.noticing(send(), wisp.log_error)
+  }
 }
