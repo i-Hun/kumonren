@@ -37,7 +37,7 @@ pub fn step(board: Board, task: tasks.Task) -> Result(Nil, Problem) {
     |> result.replace_error(shared.Refused(tasks.StaleClaim)),
   )
   use <- bool.guard(last.claim_no != task.claim_no, Ok(Nil))
-  let stop = fn(reason) {
+  let stop_review = fn(reason, to_person) {
     use _ <- result.try(stop_turn(board, review))
     task_assignments.stop_review(
       board.context.database,
@@ -45,9 +45,11 @@ pub fn step(board: Board, task: tasks.Task) -> Result(Nil, Problem) {
       task,
       review,
       reason,
+      to_person:,
     )
     |> shared.refusable
   }
+  let stop = fn(reason) { stop_review(reason, review_notice.unjudged(reason)) }
   use reason <- result.try(policy.limit(board.context, config, review))
   case reason, shared.worker(last) {
     Some(reason), shared.Person(..) | Some(reason), shared.Agent(..) ->
@@ -99,6 +101,8 @@ pub fn step(board: Board, task: tasks.Task) -> Result(Nil, Problem) {
               case decision {
                 reviewer.Pending -> Ok(Nil)
                 reviewer.Stop(reason) -> stop("review: " <> reason)
+                reviewer.StopAndHold(reason) ->
+                  stop_review("review: " <> reason, False)
                 reviewer.Approved -> {
                   // A turn could have settled its last charge during this pass.
                   use reason <- result.try(policy.limit(
@@ -235,8 +239,10 @@ fn submission(
                 review,
                 gate,
               )
-            reviewer.Pending | reviewer.Changes(_) | reviewer.Stop(_) ->
-              Ok(previous)
+            reviewer.Pending
+            | reviewer.Changes(_)
+            | reviewer.Stop(_)
+            | reviewer.StopAndHold(_) -> Ok(previous)
           }
         }
       }
