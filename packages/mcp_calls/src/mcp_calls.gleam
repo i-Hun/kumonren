@@ -8,7 +8,6 @@ import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{type Option}
 import gleam/result
-import gleam/string
 import mcp_calls/arguments
 import mcp_calls/call_tool/gateway
 import mcp_calls/call_tool/handler as call_tool
@@ -38,6 +37,7 @@ pub type GatewayError {
   /// The HTTP status 401, 403 or 429 in place of a reply: the server refused to
   /// do the work, or the gateway before it did.
   TurnedAway(status: Int)
+  ProviderUnauthorized
 }
 
 /// The gateway at this address. A call ends after `timeout_ms`, with nobody
@@ -50,6 +50,7 @@ pub fn gateway(url url: String, timeout_ms timeout_ms: Int) -> Gateway {
       ports.NoReply -> NoReply
       ports.ReplyNotText -> ReplyNotText
       ports.TurnedAway(status) -> TurnedAway(status)
+      ports.ProviderUnauthorized -> ProviderUnauthorized
     }
   }
 }
@@ -61,6 +62,7 @@ fn gateway_to_port(gateway: Gateway) -> ports.Gateway {
       NoReply -> ports.NoReply
       ReplyNotText -> ports.ReplyNotText
       TurnedAway(status) -> ports.TurnedAway(status)
+      ProviderUnauthorized -> ports.ProviderUnauthorized
     }
   }
 }
@@ -76,6 +78,8 @@ pub type Outcome {
   NoAnswer
   /// Refused with this HTTP status: the work was not done.
   Rejected(status: Int)
+  /// `Rejected(401)` by the server itself: its key was not taken.
+  ServerUnauthorized
 }
 
 /// Which fields of an answer the model may see.
@@ -118,7 +122,7 @@ pub const for_program = ports.ForProgram
 
 /// Sends one call through the gateway, once. `token` is that of the turn.
 /// `arguments` come from `read_call`. The catalog sets `protocol`, `output` and `show_error_text`.
-/// `key` is a server key header for the gateway. Answers `for_program` are JSON and ignore `show_error_text`.
+/// `key` is a server key header for the gateway, `meta` one more `_meta` field. Answers `for_program` are JSON and ignore `show_error_text`.
 pub fn call_tool(
   gateway: Gateway,
   token token: String,
@@ -131,6 +135,7 @@ pub fn call_tool(
   output output: OutputSchema,
   reader reader: Reader,
   show_error_text show_error_text: Bool,
+  meta meta: Option(#(String, String)),
 ) -> Outcome {
   call_tool.Command(
     token:,
@@ -143,6 +148,7 @@ pub fn call_tool(
     output:,
     reader:,
     show_error_text:,
+    meta:,
   )
   |> call_tool.handle(gateway_to_port(gateway), _)
   |> outcome
@@ -156,6 +162,8 @@ fn outcome(sent: Result(reply.Reply, call_tool.CallError)) -> Outcome {
     Ok(reply.Refused(code:)) -> Refused(code:)
     Ok(reply.Failed) -> Failed
     Error(call_tool.NotAnswered(ports.TurnedAway(status))) -> Rejected(status)
+    Error(call_tool.NotAnswered(ports.ProviderUnauthorized)) ->
+      ServerUnauthorized
     Error(call_tool.NotAnswered(ports.NoReply))
     | Error(call_tool.NotAnswered(ports.ReplyNotText))
     | Error(call_tool.ArgumentsNotRead(_))
@@ -198,16 +206,8 @@ pub fn read_server(
   sign_in sign_in: Option(Json),
   authorities authorities: ffi.Authorities,
 ) -> Result(String, ServerNotRead) {
-  // The address becomes a part of the text.
-  let has_secret = string.contains(url, "?") || string.contains(url, "@")
-  use <- bool.guard(has_secret, Error(AddressMayHoldKey))
-  // A line break would add a header.
-  let is_visible = fn(key: #(String, String)) {
-    string.to_utf_codepoints(key.1)
-    |> list.map(string.utf_codepoint_to_int)
-    |> list.all(fn(code) { code >= 32 && code < 127 })
-  }
-  use <- bool.guard(!list.all(key, is_visible), Error(KeyNotVisible))
+  use <- bool.guard(read_server.may_hold_key(url), Error(AddressMayHoldKey))
+  use <- bool.guard(!list.all(key, read_server.visible), Error(KeyNotVisible))
   http.ask(url, key, authorities)
   |> read_server.handle
   |> result.map(fn(found) { offer.write(url, found.0, sign_in, found.1) })

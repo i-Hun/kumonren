@@ -27,6 +27,8 @@ pub type Command {
     output: Schema,
     reader: ports.Reader,
     show_error_text: Bool,
+    /// One more field of `_meta`, as the hub prepared it.
+    meta: Option(#(String, String)),
   )
 }
 
@@ -53,6 +55,7 @@ pub fn handle(gateway: Gateway, command: Command) -> Result(Reply, CallError) {
     output:,
     reader:,
     show_error_text:,
+    meta: extra,
   ) = command
   use values <- result.try(
     arguments.parse(arguments) |> result.map_error(ArgumentsNotRead),
@@ -69,7 +72,7 @@ pub fn handle(gateway: Gateway, command: Command) -> Result(Reply, CallError) {
         json.object([
           #("name", json.string(name)),
           #("arguments", values),
-          #("_meta", meta(call_id, protocol)),
+          #("_meta", meta(call_id, protocol, extra)),
         ]),
       ),
     ])
@@ -90,23 +93,32 @@ pub fn handle(gateway: Gateway, command: Command) -> Result(Reply, CallError) {
 }
 
 /// Since 2026-07-28 each request says what `initialize` said before.
-fn meta(call_id: String, protocol: String) -> Json {
+fn meta(
+  call_id: String,
+  protocol: String,
+  extra: Option(#(String, String)),
+) -> Json {
   let field = fn(name) { "io.modelcontextprotocol/" <> name }
-  let call = #(arguments.call_key, json.string(call_id))
+  let ours = [
+    #(arguments.call_key, json.string(call_id)),
+    ..option.values([extra])
+    |> list.map(fn(one) { #(one.0, json.string(one.1)) })
+  ]
   case protocol {
-    "2025-11-25" -> json.object([call])
+    "2025-11-25" -> json.object(ours)
     _ ->
-      json.object([
-        call,
-        #(field("protocolVersion"), json.string(protocol)),
-        #(field("clientCapabilities"), json.object([])),
-        #(
-          field("clientInfo"),
-          json.object([
-            #("name", json.string("kumonren")),
-            #("version", json.string("1")),
-          ]),
-        ),
-      ])
+      json.object(
+        list.append(ours, [
+          #(field("protocolVersion"), json.string(protocol)),
+          #(field("clientCapabilities"), json.object([])),
+          #(
+            field("clientInfo"),
+            json.object([
+              #("name", json.string("kumonren")),
+              #("version", json.string("1")),
+            ]),
+          ),
+        ]),
+      )
   }
 }

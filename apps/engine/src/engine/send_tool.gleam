@@ -4,6 +4,7 @@ import agent_loop.{type ToolCall}
 import engine/http_reply.{type Reply}
 import engine/hub_client.{type Send, type Turn}
 import engine/hub_repeat
+import engine/protocol
 import engine/tools
 import gleam/dynamic/decode.{type Decoder}
 import gleam/json
@@ -180,10 +181,11 @@ fn request_with(
       json.to_string(json.object(body)),
       hub_client.timeout_ms,
     )
-  let ask = fn() { send(sent) |> judged |> hub_client.decode_reply(decoder) }
+  let decode = fn(reply) { judged(reply) |> hub_client.decode_reply(decoder) }
   let reply = case once {
-    True -> ask()
-    False -> hub_repeat.while_unclear(ask, turn.claim_seconds)
+    True -> send_once(send, sent, 2) |> decode
+    False ->
+      hub_repeat.while_unclear(fn() { decode(send(sent)) }, turn.claim_seconds)
   }
   case reply {
     Ok(answer) -> answer
@@ -192,5 +194,17 @@ fn request_with(
         Some(code) -> failed("error: " <> code)
         None -> failed(unknown_text)
       }
+  }
+}
+
+/// Only a version refusal proves the hub never dispatched this command.
+fn send_once(send: Send, call: hub_client.Call, retries: Int) -> Reply {
+  let reply = send(call)
+  case retries > 0 && protocol.refused(reply) {
+    True -> {
+      hub_repeat.pause(100)
+      send_once(send, call, retries - 1)
+    }
+    False -> reply
   }
 }

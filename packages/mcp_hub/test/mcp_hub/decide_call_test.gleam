@@ -145,9 +145,9 @@ pub fn an_unlisted_tool_cannot_probe_the_persons_connection_test() -> Nil {
   let looked_up = process.new_subject()
   let keys = calls().keys
   let keys =
-    ports.Keys(..keys, find: fn(server, owner) {
+    ports.Keys(..keys, find_grant: fn(server, person) {
       process.send(looked_up, server)
-      keys.find(server, owner)
+      keys.find_grant(server, person)
     })
   let personal = catalog_support.personal(catalog_support.crm)
   let catalog = catalog_support.store_of([#("crm", personal)])
