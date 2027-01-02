@@ -197,7 +197,94 @@ class InstallWebSearchTest(unittest.TestCase):
         self.assert_choice(machine, entry, "searxng")
         self.assertEqual(machine.mutations(), calls)
         self.assertEqual(len(machine.publications()), 1)
-        self.assertEqual(len(machine.web_starts()), 1)
+        self.assertEqual(len(machine.web_starts()), 2)
+
+    def stop_web(self, machine):
+        self.assert_install(machine.run(["docker", "compose", "stop", "web-search", "searxng", "web-egress"]))
+
+    @both_installers
+    def test_restart_resumes_stopped_search_without_touching_the_catalog(self, entry, machine):
+        self.assert_install(machine.install(entry))
+        # Switched off in the UI, then the services stopped.
+        self.assert_install(machine.run(["docker", "compose", "exec", "-T", "hub", "/app/entrypoint.sh",
+                                         "run", "server", "off", "local", "company", "web"]))
+        self.stop_web(machine)
+        calls = machine.mutations()
+        output = self.assert_install(machine.install(entry))
+        self.assertEqual(len(machine.web_starts()), 2)
+        self.assertIn("MCP catalog was not changed", output)
+        self.assertEqual(len(machine.publications()), 1)
+        self.assertEqual(machine.mutations(), calls)
+        self.assertEqual(machine.server.read_text(), "false\n")
+        self.assert_choice(machine, entry, "searxng")
+
+    @both_installers
+    def test_failed_resume_is_reported_and_retried(self, entry, machine):
+        self.assert_install(machine.install(entry))
+        self.stop_web(machine)
+        output = self.assert_install(machine.install(entry, DOCKER_TEST_FAILURE="web-startup"))
+        self.assertIn("did not start", output)
+        self.assertNotIn("services are running", output)
+        self.assert_choice(machine, entry, "searxng")
+        output = self.assert_install(machine.install(entry))
+        self.assertIn("services are running", output)
+        self.assertEqual(len(machine.web_starts()), 3)
+        self.assertEqual(len(machine.publications()), 1)
+
+    @both_installers
+    def test_only_an_unambiguous_searxng_marker_resumes(self, entry, machine):
+        for contents in (f"{MARK}searxng\nNOTE='mentions KUMONREN_WEB_SEARCH'\n", f"{MARK}searxng\n{MARK}off\n",
+                         f" {MARK}searxng\n", f"NOTE=1\n{MARK}searxng\n", f"{MARK}kept\n"):
+            with self.subTest(contents=contents), tempfile.TemporaryDirectory(dir=machine.work) as work:
+                attempt = Machine(work)
+                settings = attempt.settings(entry)
+                settings.parent.mkdir(exist_ok=True)
+                settings.write_text(contents)
+                self.assert_install(attempt.install(entry))
+                self.assertEqual(attempt.web_starts(), [])
+                self.assertEqual(attempt.publications(), [])
+                self.assertTrue(settings.read_text().startswith(contents))
+
+    def web(self, machine, verb, **env):
+        return machine.run(["sh", machine.compose / "web.sh", verb], **env)
+
+    def test_manual_off_after_setup_persists_across_restarts(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as work:
+            machine = Machine(work)
+            self.assert_install(machine.install("compose"))
+            self.assert_install(self.web(machine, "off"))
+            self.assert_choice(machine, "compose", "off")
+            self.assertEqual(machine.server.read_text(), "false\n")
+            self.assertTrue(any(line.endswith("stop web-search searxng web-egress") for line in machine.docker_calls()))
+            self.assert_install(machine.install("compose"))
+            self.assertEqual(len(machine.web_starts()), 1)
+            self.assertEqual(machine.server.read_text(), "false\n")
+
+    def test_manual_switches_change_only_an_unambiguous_managed_marker(self):
+        ambiguous = f"{MARK}searxng\nNOTE=KUMONREN_WEB_SEARCH\n"
+        cases = (("off", "pending", "off"), ("off", "searxng", "off"), ("off", "kept", "off"),
+                 ("on", "off", "searxng"), ("on", "kept", "searxng"), ("on", "pending", "searxng"),
+                 ("off", None, None), ("on", None, None))
+        cases = [(verb, "NOTE=1\n" if old is None else f"{MARK}{old}\n",
+                  "NOTE=1\n" if new is None else f"{MARK}{new}\n") for verb, old, new in cases]
+        cases += [(verb, ambiguous, ambiguous) for verb in ("off", "on")]
+        for verb, before, after in cases:
+            with self.subTest(verb=verb, before=before), tempfile.TemporaryDirectory(dir=ROOT) as work:
+                machine = Machine(work)
+                machine.server.write_text("true\n")
+                settings = machine.settings("compose")
+                settings.write_text(before)
+                self.assert_install(self.web(machine, verb))
+                self.assertTrue(settings.read_text().startswith(after), settings.read_text())
+                self.assertEqual(settings.read_text().count("KUMONREN_WEB_SEARCH"),
+                                 after.count("KUMONREN_WEB_SEARCH"))
+
+    def test_failed_manual_on_keeps_off(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as work:
+            machine = Machine(work)
+            machine.settings("compose").write_text(MARK + "off\n")
+            self.assertNotEqual(self.web(machine, "on", DOCKER_TEST_FAILURE="startup").returncode, 0)
+            self.assert_choice(machine, "compose", "off")
 
     def interrupt_after_marker(self, entry, machine, choice, **env):
         machine.command("touch", "#!/bin/sh\nexit 1\n")

@@ -16,9 +16,10 @@ case "${1:-}" in
     docker compose up --detach --wait --force-recreate web-search searxng web-egress
     server publish local company web /dev/stdin < web/server.json
     server on local company web
+    manage_web_search_choice searxng
     ;;
   off)
-    record_web_search_choice off
+    manage_web_search_choice off
     server off local company web
     docker compose stop web-search searxng web-egress
     ;;

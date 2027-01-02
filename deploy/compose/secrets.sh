@@ -27,12 +27,16 @@ add_secrets() {
 
 # The installer writes this exact first line before any other settings.
 # Any later mention makes the choice ambiguous; do not parse Compose dotenv.
-web_search_pending() {
+web_search_state() {
   [ -f .env ] || return 0
   awk '
-    NR == 1 { if ($0 != "KUMONREN_WEB_SEARCH=pending") exit; pending = 1; next }
-    /KUMONREN_WEB_SEARCH/ { pending = 0; exit }
-    END { if (pending) print "pending" }
+    NR == 1 {
+      if ($0 !~ /^KUMONREN_WEB_SEARCH=(pending|searxng|kept|off)$/) exit
+      state = substr($0, index($0, "=") + 1)
+      next
+    }
+    /KUMONREN_WEB_SEARCH/ { state = ""; exit }
+    END { if (state != "") print state }
   ' .env
 }
 
@@ -42,14 +46,21 @@ write_web_search_marker() ( # initial|replace CHOICE
   if [ "$1" = initial ]; then
     printf 'KUMONREN_WEB_SEARCH=%s\n' "$2" >"$web_tmp" || return 1
   else
-    sed "1s/^KUMONREN_WEB_SEARCH=pending$/KUMONREN_WEB_SEARCH=$2/" .env >"$web_tmp" || return 1
+    sed "1s/^KUMONREN_WEB_SEARCH=.*$/KUMONREN_WEB_SEARCH=$2/" .env >"$web_tmp" || return 1
   fi
   mv -fT -- "$web_tmp" .env || return 1
 )
 
+# What the installer decided: only a setup that still waits changes.
 record_web_search_choice() {
-  web_pending=$(web_search_pending) || return 1
-  [ "$web_pending" != pending ] || write_web_search_marker replace "$1"
+  web_state=$(web_search_state) || return 1
+  [ "$web_state" != pending ] || write_web_search_marker replace "$1"
+}
+
+# What web.sh was told to do: an installation without a marker gets none.
+manage_web_search_choice() {
+  web_state=$(web_search_state) || return 1
+  [ -z "$web_state" ] || write_web_search_marker replace "$1"
 }
 
 # An interrupted installer may have saved only its initial web choice.
@@ -79,17 +90,33 @@ disclose_web_search() {
     'page reads go through the proxy to the requested public sites.' >&2
 }
 
+start_web_search() { # COMPOSE [ARGUMENT...]
+  "$@" up --detach --wait --no-build web-search searxng web-egress </dev/null
+}
+
+# Sets up a pending installation. Of one that has search it only starts the services.
 configure_web_search() ( # SERVER_FILE COMPOSE [ARGUMENT...]
-  web_pending=$(web_search_pending) || {
+  web_state=$(web_search_state) || {
     echo "Web search setup: could not read the installer marker; no changes attempted." >&2
     return 1
   }
-  [ "$web_pending" = pending ] || return 0
   search=$1
   shift
+  case "$web_state" in
+    pending) ;;
+    searxng)
+      start_web_search "$@" || {
+        echo "Web search: the services did not start; the MCP catalog was not changed. Run the installer again to retry." >&2
+        return 1
+      }
+      echo "Web search: local SearXNG services are running; the MCP catalog was not changed."
+      return 0
+      ;;
+    *) return 0 ;;
+  esac
   # The hub checks the catalog and enables a new entry in one transaction.
   disclose_web_search || return 1
-  "$@" up --detach --wait --no-build web-search searxng web-egress </dev/null || {
+  start_web_search "$@" || {
     echo "Web search setup: the services did not start; nothing was published. Run the installer again to retry." >&2
     return 1
   }

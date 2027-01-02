@@ -22,6 +22,8 @@ curl -fsSL https://github.com/i-Hun/kumonren/releases/latest/download/install.sh
 
 Before first run you can also set `KUMONREN_WEB_SEARCH=off` in `deploy/compose/.env` for `up.sh` or in `~/.kumonren/.env` for `kumonren install`. The saved opt-out carries over to retries. It skips automatic setup; it does not turn off an already-configured server. Existing installations without a setup marker, updates, the chart and team setup do not enroll automatically.
 
+Running `up.sh` again, or `kumonren install` of the same release, starts the services of a configured SearXNG if they are stopped. It does not change the MCP server: one that you switched off stays off. `web.sh off` is remembered, and later runs leave the services stopped.
+
 A pending marker means setup has not been recorded as complete, not that Exa is available or that `web` is off. The installer leaves existing MCP servers alone, even when they are off.
 
 To switch an existing `web` server off, use the hub's MCP server settings or run `hub server off local company web`. With a Compose checkout you can also run:
