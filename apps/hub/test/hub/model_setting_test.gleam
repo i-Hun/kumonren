@@ -98,12 +98,19 @@ pub fn additional_models_never_borrow_the_first_models_settings_test() -> Nil {
     "KUMONREN_FAST_INPUT_PRICE", "KUMONREN_FAST_OUTPUT_PRICE",
     "KUMONREN_FAST_MAX_OUTPUT_TOKENS", "KUMONREN_FAST_CONTEXT_TOKENS",
     "KUMONREN_FAST_MODEL_URL", "KUMONREN_FAST_MODEL_KEY",
-    "KUMONREN_FAST_MODEL_TIMEOUT_SECONDS", "KUMONREN_FAST_TURN_LIMIT_MICRO",
-    "KUMONREN_FAST_TURN_REQUEST_LIMIT",
+    "KUMONREN_FAST_MODEL_TIMEOUT_SECONDS", "KUMONREN_FAST_TURN_REQUEST_LIMIT",
   ])
   let rest =
     list.filter(settings("FAST", "local"), fn(entry) { entry.0 != name })
   assert read([#(additional, "FAST"), ..rest]) == Error(Missing(name))
+}
+
+/// The limit of the first model is not inherited either.
+pub fn an_additional_model_needs_no_money_limit_test() -> Nil {
+  let assert Ok(config) = fast([#("KUMONREN_FAST_TURN_LIMIT_MICRO", "")])
+  let assert [model] = config.additional_models
+  assert model.turn_limit_micro == model_setting.no_turn_limit
+  assert config.turn_limit_micro == 1_000_000
 }
 
 pub fn the_same_model_cannot_be_listed_twice_test() -> Nil {

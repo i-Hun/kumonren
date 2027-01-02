@@ -8,7 +8,6 @@ import gleam/int
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
-import gleam/result
 import hub/collector
 import hub/context.{type Context}
 import hub/record
@@ -83,8 +82,8 @@ fn show(setup: Setup) -> Response {
       let numbers =
         list.map(draft.numbers, fn(number) {
           let #(field, name, default) = number
-          let value = int.parse(text(name)) |> result.unwrap(default)
-          #(field, json.int(value))
+          let value = int.parse(text(name)) |> option.from_result
+          #(field, json.nullable(option.or(value, default), json.int))
         })
       let model = [
         #("url", json.string(text("KUMONREN_MODEL_URL"))),
@@ -346,11 +345,13 @@ fn model_decoder() -> Decoder(draft.Model) {
   use numbers <- decode.then(
     list.fold(draft.numbers, decode.success([]), fn(found, number) {
       use so_far <- decode.then(found)
-      use value <- optional(number.0, decode.int)
-      decode.success(case value {
-        option.Some(value) -> [#(number.0, value), ..so_far]
-        None -> so_far
-      })
+      use value <- decode.optional_field(
+        number.0,
+        so_far,
+        decode.optional(decode.int)
+          |> decode.map(fn(value) { [#(number.0, value), ..so_far] }),
+      )
+      decode.success(value)
     }),
   )
   decode.success(draft.Model(url:, model:, key:, profile:, numbers:))

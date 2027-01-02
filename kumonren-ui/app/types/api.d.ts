@@ -43,7 +43,8 @@ export interface paths {
                                 input_price: number;
                                 output_price: number;
                                 budget_micro: number;
-                                turn_limit_micro: number;
+                                /** @description What a turn may cost; null without a limit. */
+                                turn_limit_micro: number | null;
                             };
                             key_set: boolean;
                             /** @description The first of chats, for a client of the version with one chat; none without any. */
@@ -189,7 +190,8 @@ export interface paths {
                         input_price?: number;
                         output_price?: number;
                         budget_micro?: number;
-                        turn_limit_micro?: number;
+                        /** @description What a turn may cost; null without a limit. */
+                        turn_limit_micro?: number | null;
                     };
                 };
             };
@@ -285,7 +287,8 @@ export interface paths {
                         input_price?: number;
                         output_price?: number;
                         budget_micro?: number;
-                        turn_limit_micro?: number;
+                        /** @description What a turn may cost; null without a limit. */
+                        turn_limit_micro?: number | null;
                     };
                 };
             };
@@ -19982,7 +19985,7 @@ export interface components {
             image_tokens: number | null;
             /** @description 180 without it. */
             timeout_seconds: number | null;
-            /** @description What a turn may cost, 2000000 without it. */
+            /** @description What a turn may cost. Without it only the budgets limit a turn. */
             turn_limit_micro: number | null;
             /** @description Requests of a turn, 1000 without it. */
             turn_request_limit: number | null;
@@ -20095,7 +20098,7 @@ export interface components {
                 image_tokens?: number | null;
                 /** @description 180 without it. */
                 timeout_seconds?: number | null;
-                /** @description What a turn may cost, 2000000 without it. */
+                /** @description What a turn may cost. Without it only the budgets limit a turn. */
                 turn_limit_micro?: number | null;
                 /** @description Requests of a turn, 1000 without it. */
                 turn_request_limit?: number | null;

@@ -94,6 +94,7 @@ pub fn people_use_a_model_that_was_added_in_the_web_test() -> Nil {
   let shown = get(world, "/api/v1/model-providers")
   assert string.contains(shown, "\"shown_as\":\"" <> model <> "\"")
   assert string.contains(shown, "\"state\":\"ready\"")
+  assert string.contains(shown, "\"turn_limit_micro\":null")
   assert !string.contains(shown, "sk-good")
   let assert Ok(offered) =
     json.parse(

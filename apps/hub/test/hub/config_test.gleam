@@ -7,6 +7,7 @@ import gleam/string
 import hub/autonomy
 import hub/config.{Invalid, Missing}
 import hub/model_profile.{Free, Guided}
+import hub/model_setting
 import hub/support
 import hub/traces/settings.{Settings, TextsLeftOut, TextsSent}
 import models
@@ -76,7 +77,6 @@ pub fn keys_model_price_and_limits_have_no_default_test() -> Nil {
     "KUMONREN_MAX_OUTPUT_TOKENS",
     "KUMONREN_CONTEXT_TOKENS",
     "KUMONREN_BUDGET_MICRO",
-    "KUMONREN_TURN_LIMIT_MICRO",
     "KUMONREN_TURN_REQUEST_LIMIT",
     "KUMONREN_MODEL_URL",
     "KUMONREN_MODEL_KEY",
@@ -249,6 +249,34 @@ pub fn a_limit_pays_for_at_least_one_model_request_test() -> Nil {
     <> " is too low for any turn: one model request may cost "
     <> int.to_string(needed)
     <> " microdollars"
+    <> case name {
+      "KUMONREN_TURN_LIMIT_MICRO" ->
+        ". Raise it, or leave it empty: a turn then has no money limit"
+      _ -> ""
+    }
+}
+
+/// With ordinary prices one request reserves more than a tenth of a dollar.
+pub fn a_turn_has_a_money_limit_only_where_one_is_written_test() -> Nil {
+  let limit = "KUMONREN_TURN_LIMIT_MICRO"
+  let ordinary =
+    list.filter(support.settings(), fn(entry) { entry.0 != limit })
+    |> list.append([
+      #("KUMONREN_OUTPUT_PRICE", "15000000"),
+      #("KUMONREN_MAX_OUTPUT_TOKENS", "8000"),
+    ])
+  // Compose passes an unset variable as an empty one.
+  list.each([ordinary, list.append(ordinary, [#(limit, "")])], fn(settings) {
+    let assert Ok(config) = read(settings)
+    assert config.turn_limit_micro == model_setting.no_turn_limit
+  })
+  let assert Error(config.TooLow(name, _)) =
+    read(list.append(ordinary, [#(limit, "100000")]))
+  assert name == limit
+  let assert Ok(config) = read(list.append(ordinary, [#(limit, "2000000")]))
+  assert config.turn_limit_micro == 2_000_000
+  use value <- list.each(["0", "-1", "two"])
+  assert read(list.append(ordinary, [#(limit, value)])) == Error(Invalid(limit))
 }
 
 pub fn monetary_limits_fit_the_usage_ledger_test() -> Nil {

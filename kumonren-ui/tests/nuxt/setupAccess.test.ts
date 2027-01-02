@@ -32,6 +32,30 @@ const setup = {
   chats: [{ kind: 'mattermost', url: 'https://chat.example', token_set: true }],
 }
 
+it.each([
+  [2000000, '2000000'],
+  [null, ''],
+])('shows a turn limit of %s, and an empty one takes it away', async (limit, shown) => {
+  const hub = hubStandIn({
+    'GET /api/v1/me': [me('key-1')],
+    'GET /api/v1/setup': [json({ ...setup, model: { ...model, turn_limit_micro: limit } })],
+    'PUT /api/v1/setup/model': [refused('invalid', 422)],
+  })
+  vi.stubGlobal('fetch', hub.fetch)
+  await useSessionStore().load()
+  const page = await mountSuspended(Setup)
+  onTestFinished(() => page.unmount())
+  await flushPromises()
+
+  const field = page.get<HTMLInputElement>('input[name="turn_limit_micro"]')
+  expect(field.element.value).toBe(shown)
+  await field.setValue('')
+  await page.get('form[data-test="model"]').trigger('submit')
+  await flushPromises()
+  const [sent] = hub.to('PUT', '/api/v1/setup/model')
+  expect(sent!.body).toMatchObject({ budget_micro: 20000000, turn_limit_micro: null })
+})
+
 it('switches a speech provider without showing or reusing the previous key', async () => {
   const url = 'https://voice.example/v1'
   let current = {

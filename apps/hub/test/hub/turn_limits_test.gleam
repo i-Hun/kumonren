@@ -6,6 +6,7 @@ import gleam/list
 import gleam/option.{Some}
 import gleam/string
 import hub/context.{type Context, Context}
+import hub/model_setting
 import hub/support
 import models
 import sessions
@@ -108,6 +109,14 @@ pub fn the_engine_cannot_raise_a_limit_test() -> Nil {
   let hub = support.hub(database, Some(provider))
   use #(context, refused) <- list.each([
     #(Context(..hub, turn_request_limit: 1), no_requests_left),
+    #(
+      Context(
+        ..hub,
+        turn_limit_micro: model_setting.no_turn_limit,
+        turn_request_limit: 1,
+      ),
+      no_requests_left,
+    ),
     #(Context(..hub, turn_limit_micro: maximum_micro), no_money_left),
   ])
   let turn = claimed(context, support.fresh("s"))
@@ -211,4 +220,11 @@ pub fn the_model_reads_what_is_left_of_its_turn_test() -> Nil {
   assert !string.contains(journal, "status line")
   // Without room for the line the request goes without it.
   assert !string.contains(working_copy(context, turn, 7900), "status line")
+  assert string.contains(copy, " used. Cost: 1% of the turn limit. Context: ")
+  // A turn without a money limit reads of none.
+  let free = Context(..context, turn_limit_micro: model_setting.no_turn_limit)
+  let copy = working_copy(free, turn, 0)
+  assert string.contains(copy, "Model requests: 1 of 9 used. Context: ")
+  assert string.contains(copy, "When the requests reach the limit, the turn")
+  assert !string.contains(copy, "ost")
 }

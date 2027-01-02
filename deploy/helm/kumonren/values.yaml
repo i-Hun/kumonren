@@ -35,9 +35,11 @@
 #     Not with modelGateway.enabled
 #   KUMONREN_LITELLM_KEY   only with modelGateway.enabled: one more such random value
 #   KUMONREN_MODEL_KEY, KUMONREN_MODEL_TIMEOUT_SECONDS   its key; at most 600
-#   KUMONREN_MAX_OUTPUT_TOKENS, KUMONREN_BUDGET_MICRO, KUMONREN_TURN_LIMIT_MICRO
-#     each of the two limits must pay for one model request, or the hub does not
-#     start
+#   KUMONREN_MAX_OUTPUT_TOKENS, KUMONREN_BUDGET_MICRO   the longest answer; the
+#     budget of all turns together, which never resets
+#   KUMONREN_TURN_LIMIT_MICRO   optional: what one turn may cost; without it only
+#     the budgets limit it. Each of the two limits must pay for one model request,
+#     or the hub does not start
 #   KUMONREN_CONTEXT_TOKENS   context of the model with its answer; a byte is a
 #     token, two bytes of tool definitions are one
 #   KUMONREN_TURN_REQUEST_LIMIT   model requests of one turn

@@ -191,6 +191,7 @@ class TeamSetup(unittest.TestCase):
                         "OIDC credential changed")
         self.assertTrue(inputs["KUMONREN_MODEL_KEY"] == self.key, "model credential changed")
         self.assertEqual(inputs["KUMONREN_MODEL"], "stand-in")
+        self.assertEqual(inputs["KUMONREN_TURN_LIMIT_MICRO"], "10000")
         before = {p.name: p.stat().st_mtime_ns for p in self.output.iterdir()}
         self.server.seen.clear()
         code, logs = self.cli("check", "--output", str(self.output))
@@ -369,6 +370,14 @@ class TeamSetup(unittest.TestCase):
                 self.assertIn(field, logs)
                 self.assertEqual(self.server.seen, [])
                 self.assertFalse(self.output.exists())
+
+    def test_a_limit_per_turn_is_optional(self):
+        del self.env["KUMONREN_TURN_LIMIT_MICRO"]
+        code, logs = self.setup("helm")
+        self.assertEqual(code, 0, logs)
+        inputs = json.loads((self.output / "secret.json").read_text())["stringData"]
+        self.assertEqual(inputs["KUMONREN_BUDGET_MICRO"], "1000000")
+        self.assertNotIn("KUMONREN_TURN_LIMIT_MICRO", inputs)
 
     def test_existing_symlink_is_refused_without_overwriting(self):
         existing = self.root / "existing"

@@ -13,6 +13,7 @@ import hub/agent_powers
 import hub/claimed_meter
 import hub/context.{type Context, Context}
 import hub/executor_turn
+import hub/model_setting
 import hub/reply
 import hub/stored_model
 import session_activity
@@ -180,9 +181,9 @@ pub fn for_executor(
 }
 
 /// The turn whose limits a paid request counts against, and how much of them it
-/// may use.
+/// may use. Without `limit_micro` only the budgets limit its money.
 pub type Allowance {
-  Allowance(turn_id: String, limit_micro: Int, request_limit: Int)
+  Allowance(turn_id: String, limit_micro: Option(Int), request_limit: Int)
 }
 
 /// The identity is stable. The headroom for this turn is not.
@@ -263,7 +264,10 @@ pub fn allowance(
   )
   Allowance(
     turn_id: lead,
-    limit_micro: int.max(0, context.turn_limit_micro - money),
+    limit_micro: case context.turn_limit_micro == model_setting.no_turn_limit {
+      True -> None
+      False -> Some(int.max(0, context.turn_limit_micro - money))
+    },
     request_limit: int.max(0, context.turn_request_limit - requests),
   )
 }

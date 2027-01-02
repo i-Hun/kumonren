@@ -10,6 +10,7 @@
 import gleam/bool
 import gleam/int
 import gleam/list
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import history
 import hub/context.{type Context}
@@ -92,7 +93,7 @@ fn with_line(
     text(
       requests:,
       request_limit: allowance.request_limit,
-      cost: percent(micro, allowance.limit_micro),
+      cost: option.map(allowance.limit_micro, percent(micro, _)),
       context: percent(tokens, input_tokens),
     )
   list.append(messages, [history.User(line)])
@@ -101,18 +102,27 @@ fn with_line(
 fn text(
   requests requests: Int,
   request_limit request_limit: Int,
-  cost cost: Int,
+  cost cost: Option(Int),
   context context: Int,
 ) -> String {
+  let #(cost, limits) = case cost {
+    Some(cost) -> #(
+      " Cost: " <> int.to_string(cost) <> "% of the turn limit.",
+      "the requests or the cost reach",
+    )
+    None -> #("", "the requests reach")
+  }
   "[status line of the system, not a message of the person] Model requests: "
   <> int.to_string(requests)
   <> " of "
   <> int.to_string(request_limit)
-  <> " used. Cost: "
-  <> int.to_string(cost)
-  <> "% of the turn limit. Context: "
+  <> " used."
+  <> cost
+  <> " Context: "
   <> int.to_string(context)
-  <> "% full. When the requests or the cost reach the limit, the turn ends without your answer."
+  <> "% full. When "
+  <> limits
+  <> " the limit, the turn ends without your answer."
 }
 
 /// Rounded up: a limit never looks further away than it is.

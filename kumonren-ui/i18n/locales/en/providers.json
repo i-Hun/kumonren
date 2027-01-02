@@ -48,7 +48,7 @@
     "cacheWritePrice": "Cache writes, $ per million tokens",
     "imageTokens": "Tokens of an image, if it sees images",
     "timeoutSeconds": "Time limit of a request, seconds",
-    "turnLimit": "Limit of one answer, $",
+    "turnLimit": "Limit of one answer, $, optional",
     "turnRequests": "Requests of one answer",
     "effort": "Reasoning effort",
     "cacheMarks": "Mark the prompt cache",

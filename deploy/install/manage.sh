@@ -110,7 +110,6 @@ write_settings() { # VERSION
       { [ -z "$new" ] || add KUMONREN_DAY_BUDGET_MICRO 1000000000; } &&
       { [ -z "$new" ] || add KUMONREN_BUDGET_MICRO 1000000000000; } &&
       add KUMONREN_BUDGET_MICRO 20000000 &&
-      add KUMONREN_TURN_LIMIT_MICRO 2000000 &&
       add KUMONREN_TURN_REQUEST_LIMIT 1000 &&
       { [ -z "$new" ] || add SANDBOX_HOSTS "$code_hosts"; }
   )

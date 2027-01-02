@@ -36,7 +36,7 @@
     "inputPrice": "Price of input",
     "outputPrice": "Price of output",
     "budget": "Budget",
-    "turnLimit": "Limit of one answer",
+    "turnLimit": "Limit of one answer, optional",
     "check": "Check",
     "save": "Check and save",
     "answered": "The model answered. Nothing is saved yet.",

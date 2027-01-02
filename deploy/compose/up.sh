@@ -33,7 +33,6 @@ if [ -n "$new" ]; then
   add KUMONREN_BUDGET_MICRO 1000000000000
 fi
 add KUMONREN_BUDGET_MICRO 1000000
-add KUMONREN_TURN_LIMIT_MICRO 100000
 add KUMONREN_TURN_REQUEST_LIMIT 1000
 # Hosts at which programs may hear of their turns. This one is the stand-in too.
 add KUMONREN_WEBHOOK_HOSTS provider:8080

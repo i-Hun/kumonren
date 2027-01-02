@@ -138,9 +138,29 @@ pub fn number(
   max: Int,
 ) -> Result(Int, Problem) {
   use value <- result.try(required(text(input, name, prompt, default), name))
+  checked(value, name, max)
+}
+
+fn checked(value: String, name: String, max: Int) -> Result(Int, Problem) {
   case int.parse(value) {
     Ok(number) if number > 0 && number <= max -> Ok(number)
     _ -> Error(Invalid(name))
+  }
+}
+
+/// The setting with its number, or nothing: nobody needs to set it.
+pub fn optional_number(
+  input: Inputs,
+  name: String,
+  prompt: String,
+  max: Int,
+) -> Result(List(#(String, Int)), Problem) {
+  case text(input, name, prompt, "") {
+    "" -> Ok([])
+    value -> {
+      use number <- result.map(checked(value, name, max))
+      [#(name, number)]
+    }
   }
 }
 

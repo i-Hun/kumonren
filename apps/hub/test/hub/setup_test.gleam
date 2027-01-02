@@ -112,7 +112,9 @@ pub fn a_key_never_goes_to_a_new_address_test() -> Nil {
 pub fn the_validators_of_the_hub_refuse_a_wrong_value_test() -> Nil {
   let setup = setup(Ok(Nil), process.new_subject(), process.new_subject())
   let small =
-    draft.Model(..wanted(url, Some("sk")), numbers: [#("context_tokens", 100)])
+    draft.Model(..wanted(url, Some("sk")), numbers: [
+      #("context_tokens", Some(100)),
+    ])
   assert flow.check(setup, small)
     == Error(flow.Invalid("KUMONREN_CONTEXT_TOKENS"))
 }
@@ -137,6 +139,41 @@ pub fn money_outside_the_ledger_range_is_unprocessable_in_setup_test() -> Nil {
   assert simulate.read_body(save) == expected
   assert process.receive(saved, 0) == Error(Nil)
   assert process.receive(restarts, 0) == Error(Nil)
+}
+
+/// An empty stored value stands over the one of the environment.
+pub fn a_turn_limit_is_kept_taken_away_and_absent_in_setup_test() -> Nil {
+  let limit = "KUMONREN_TURN_LIMIT_MICRO"
+  let saved = process.new_subject()
+  let setup = setup(Ok(Nil), saved, process.new_subject())
+  let put = fn(setup, fields) {
+    let response =
+      model_request(Put, "model", fields)
+      |> as_local(setup_support.with_setup(hub(), setup))
+    assert response.status == 202
+    let assert Ok(values) = process.receive(saved, 0)
+    list.key_find(values, limit)
+  }
+  let shown = fn(setup) {
+    simulate.request(Get, "/api/v1/setup")
+    |> as_local(setup_support.with_setup(hub(), setup))
+    |> simulate.read_body
+  }
+  // One that an installation has stays until somebody changes it.
+  assert string.contains(shown(setup), "\"turn_limit_micro\":1000000")
+  assert put(setup, []) == Ok("1000000")
+  assert put(setup, [#("turn_limit_micro", json.null())]) == Ok("")
+  let new =
+    flow.Setup(
+      ..setup,
+      environment: environment.over(
+        dict.from_list([#(limit, "")]),
+        setup.environment,
+      ),
+    )
+  assert string.contains(shown(new), "\"turn_limit_micro\":null")
+  assert put(new, []) == Ok("")
+  assert put(new, [#("turn_limit_micro", json.int(500_000))]) == Ok("500000")
 }
 
 pub fn a_setup_save_records_the_change_before_it_schedules_the_restart_test() -> Nil {

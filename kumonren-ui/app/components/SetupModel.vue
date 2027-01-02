@@ -51,7 +51,7 @@ const model = ref(setup.connected ? setup.model.model : '')
 const key = ref('')
 const profile = ref(setup.model.profile === 'free' ? 'free' : 'guided')
 const values = reactive(
-  Object.fromEntries(numbers.map((name) => [name, String(setup.model[name])])),
+  Object.fromEntries(numbers.map((name) => [name, String(setup.model[name] ?? '')])),
 )
 const preset = computed({
   get: () => presets.find((one) => one.url === url.value)?.id ?? 'other',
@@ -75,6 +75,8 @@ function candidate(): Candidate {
   for (const name of numbers) {
     const value = String(values[name]).trim()
     if (value !== '') given[name] = Number(value)
+    // Without one, the budgets limit a turn.
+    else if (name === 'turn_limit_micro') given[name] = null
   }
   return given
 }

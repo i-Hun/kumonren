@@ -23,7 +23,8 @@ pub type Model {
     model: String,
     key: Option(String),
     profile: Option(String),
-    numbers: List(#(String, Int)),
+    /// A `None` takes the number away, where the hub can do without it.
+    numbers: List(#(String, Option(Int))),
   )
 }
 
@@ -52,14 +53,15 @@ pub type Draft {
 }
 
 /// The numbers of the API by their settings, with what stands without a value.
+/// The hub can do without the one that has nothing there.
 pub const numbers = [
-  #("context_tokens", "KUMONREN_CONTEXT_TOKENS", 128_000),
-  #("max_output_tokens", "KUMONREN_MAX_OUTPUT_TOKENS", 8000),
-  #("timeout_seconds", "KUMONREN_MODEL_TIMEOUT_SECONDS", 180),
-  #("input_price", "KUMONREN_INPUT_PRICE", 1_000_000),
-  #("output_price", "KUMONREN_OUTPUT_PRICE", 1_000_000),
-  #("budget_micro", "KUMONREN_BUDGET_MICRO", 20_000_000),
-  #("turn_limit_micro", "KUMONREN_TURN_LIMIT_MICRO", 2_000_000),
+  #("context_tokens", "KUMONREN_CONTEXT_TOKENS", Some(128_000)),
+  #("max_output_tokens", "KUMONREN_MAX_OUTPUT_TOKENS", Some(8000)),
+  #("timeout_seconds", "KUMONREN_MODEL_TIMEOUT_SECONDS", Some(180)),
+  #("input_price", "KUMONREN_INPUT_PRICE", Some(1_000_000)),
+  #("output_price", "KUMONREN_OUTPUT_PRICE", Some(1_000_000)),
+  #("budget_micro", "KUMONREN_BUDGET_MICRO", Some(20_000_000)),
+  #("turn_limit_micro", "KUMONREN_TURN_LIMIT_MICRO", None),
 ]
 
 /// `get` is what is in effect now.
@@ -92,9 +94,11 @@ pub fn model(
   let numbers =
     list.map(numbers, fn(number) {
       let #(field, name, default) = number
+      let default = option.map(default, int.to_string) |> option.unwrap("")
       let value = case list.key_find(wanted.numbers, field) {
-        Ok(given) -> int.to_string(given)
-        Error(Nil) -> current(name, int.to_string(default))
+        Ok(Some(given)) -> int.to_string(given)
+        Ok(None) if default == "" -> ""
+        Ok(None) | Error(Nil) -> current(name, default)
       }
       #(name, value)
     })

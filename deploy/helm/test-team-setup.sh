@@ -21,6 +21,7 @@ EOF
 }
 
 plain=$(hub)
+expect "$plain" 'key: KUMONREN_TURN_LIMIT_MICRO, optional: true'
 reject "$plain" KUMONREN_TEAM_SETUP
 reject "$plain" KUMONREN_FIRST_ADMINISTRATOR_EMAIL
 
