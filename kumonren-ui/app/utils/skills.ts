@@ -13,6 +13,21 @@ export function agentPage(scope: string, name: string, rest = '', team?: string)
   return team ? { path: teamPath(team, page) } : { path: `/${page}`, query: { scope } }
 }
 
+/** A scope as people read it: a person is named, not shown by their id. */
+export function scopeName(
+  scope: string,
+  reader: { id: string; name: string } | null | undefined,
+  names?: ReadonlyMap<string, string>,
+): string {
+  if (!scope.startsWith('personal/')) return scope
+  const id = scope.slice('personal/'.length)
+  if (id === reader?.id) return reader.name
+  return names?.get(id) ?? t('library.anotherPerson')
+}
+
+/** A written agent, `scope/name`, as people read it: a personal one by its name. */
+export const agentWords = (agent: string) => agent.replace(/^person(al)?\/[^/]+\//, '')
+
 /** The instructions that a new skill starts with. */
 export function newInstructions(name: string): string {
   return `---\nname: ${name}\ndescription: What it is for.\n---\nWhat to do.\n`

@@ -13,6 +13,7 @@ import gleam/result
 import gleam/string
 import hub/context.{type Context}
 import hub/record
+import hub/team_roles
 import people.{type Person}
 import rights
 import session_activity
@@ -233,16 +234,9 @@ fn named_people(
   Row(..plain(row, fn(_) { label }), key: id)
 }
 
-/// The names of the people by id. People choose their names, and two may choose
-/// the same one, so the start of the id goes with it.
+/// The names of the people by id.
 pub fn names(context: Context) -> Result(Dict(String, String), people.Refusal) {
-  use everybody <- result.map(people.everybody(context.people))
-  everybody
-  |> list.map(fn(listed) {
-    let person = listed.person
-    #(person.id, person.name <> " (" <> string.slice(person.id, 0, 8) <> ")")
-  })
-  |> dict.from_list
+  people.everybody(context.people) |> result.map(team_roles.names)
 }
 
 /// The turns of one person summed by the conversation that they are of. A turn

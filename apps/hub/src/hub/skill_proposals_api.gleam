@@ -8,6 +8,7 @@ import gleam/option.{None, Some}
 import gleam/result
 import gleam/time/calendar
 import gleam/time/timestamp
+import hub/agent_retirement
 import hub/context.{type Context}
 import hub/read_scope
 import hub/reply
@@ -15,6 +16,7 @@ import hub/skill_replies
 import hub/skills.{Address}
 import hub/skills_api
 import people.{type Person}
+import registry
 import skill_hub
 import wisp.{type Request, type Response}
 
@@ -28,12 +30,26 @@ pub fn index(
   person: Person,
   _values: List(String),
 ) -> Response {
-  skills.proposals(context, person.id)
-  |> result.map(fn(found) {
+  skill_replies.answer({
+    use found <- result.try(skills.proposals(context, person.id))
+    use names <- result.map(names(context, found))
     let each = fn(proposal) { json.object(fields(proposal)) }
-    [#("proposals", json.array(found, each))]
+    [#("proposals", json.array(found, each)), #("people", names)]
   })
-  |> skill_replies.answer
+}
+
+/// What to call those who proposed and who decided.
+fn names(
+  context: Context,
+  proposals: List(skill_hub.Proposal),
+) -> Result(Json, skills.Stop) {
+  let ids =
+    list.flat_map(proposals, fn(proposal) {
+      let by = option.map(proposal.decided, fn(decided) { decided.by })
+      [proposal.proposed_by, option.unwrap(by, "")]
+    })
+  agent_retirement.names(context, ids)
+  |> result.replace_error(skills.Skill(skill_hub.Refused(registry.TryAgain)))
 }
 
 /// One proposal with its files.
@@ -44,11 +60,17 @@ pub fn read(
   values: List(String),
 ) -> Response {
   use id <- named(values)
-  case skills.proposal(context, person.id, id) {
+  let found = {
+    use #(proposal, files) <- result.try(skills.proposal(context, person.id, id))
+    use names <- result.map(names(context, [proposal]))
+    #(proposal, files, names)
+  }
+  case found {
     Error(stop) -> skill_replies.answer_about(unknown, Error(stop))
-    Ok(#(proposal, files)) ->
+    Ok(#(proposal, files, names)) ->
       list.append(fields(proposal), [
         #("files", json.array(files, skill_replies.file_json)),
+        #("people", names),
       ])
       |> reply.ok(200)
       |> read_scope.of(proposal.scope)
