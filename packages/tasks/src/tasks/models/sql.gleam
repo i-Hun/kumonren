@@ -35,6 +35,47 @@ values ($1, $2, $3, $4);
   |> pog.execute(db)
 }
 
+/// A row you get from running the `agent_work` query
+/// defined in `./src/tasks/models/sql/agent_work.sql`.
+///
+/// > 🐿️ This type definition was generated automatically using v4.7.0 of the
+/// > [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub type AgentWorkRow {
+  AgentWorkRow(works: Bool)
+}
+
+/// Whether the agent works on a card in this turn without a person, or reviews
+/// one. A turn of a chat that goes through its own plan is not such work.
+///
+/// > 🐿️ This function was generated automatically using v4.7.0 of
+/// > the [squirrel package](https://github.com/giacomocavalieri/squirrel).
+///
+pub fn agent_work(
+  db: pog.Connection,
+  r_turn_id: String,
+) -> Result(pog.Returned(AgentWorkRow), pog.QueryError) {
+  let decoder = {
+    use works <- decode.field(0, decode.bool)
+    decode.success(AgentWorkRow(works:))
+  }
+
+  "-- Whether the agent works on a card in this turn without a person, or reviews
+-- one. A turn of a chat that goes through its own plan is not such work.
+select exists (
+  select 1 from tasks.thread_run r
+  join tasks.claim c on c.task_id = r.task_id and c.claim_no = r.claim_no
+  where r.turn_id = $1 and starts_with(c.worker_id, 'agent/')
+) or exists (
+  select 1 from tasks.claim where verification_turn = $1 or review_turn = $1
+) as works;
+"
+  |> pog.query
+  |> pog.parameter(pog.text(r_turn_id))
+  |> pog.returning(decoder)
+  |> pog.execute(db)
+}
+
 /// Runs the `choose` query
 /// defined in `./src/tasks/models/sql/choose.sql`.
 ///

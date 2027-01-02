@@ -318,9 +318,31 @@ pub fn follow(
       }
     }
     sessions.Stopped ->
-      block(board, task, "The card run was stopped.", Some(tasks.RunStopped))
+      stop(board.store, shared.id(board), task.task_id, task.claim_no)
+      |> shared.refusable
+      |> result.replace(Nil)
     sessions.Running | sessions.Stopping | sessions.Waiting -> Ok(Nil)
   }
+}
+
+/// The card stays where its run was stopped until its owner starts it again.
+pub fn stop(
+  store: tasks.Store,
+  board: String,
+  task: String,
+  claim_no: Int,
+) -> Result(tasks.Outcome, tasks.Refusal) {
+  let note = "The card run was stopped."
+  let notice = Some(tasks.RunStopped)
+  tasks.block_noticed(
+    store,
+    board,
+    task,
+    claim_no,
+    tasks.NeedsInput,
+    note,
+    notice,
+  )
 }
 
 /// A crash can leave the card cancelled before the session received its stop.

@@ -274,6 +274,17 @@ pub fn for_turn(
   option.map(bound, fn(info) { info.0 })
 }
 
+/// Whether the turn works on a card, or reviews one, without a person.
+pub fn is_agent_work(
+  database: pog.Connection,
+  turn_id: String,
+) -> Result(Bool, tasks.Refusal) {
+  use found <- result.map(
+    checked(shared.query(sql.agent_work(database, turn_id))),
+  )
+  list.any(found.rows, fn(row) { row.works })
+}
+
 pub fn binding(
   db: pog.Connection,
   turn_id: String,

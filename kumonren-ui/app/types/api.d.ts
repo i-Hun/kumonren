@@ -46,6 +46,8 @@ export interface paths {
                                 turn_limit_micro: number;
                             };
                             key_set: boolean;
+                            /** @description KUMONREN_BUDGET_MICRO in the environment of the hub: the most that budget_micro may be. */
+                            budget_limit_micro: number | null;
                             /** @description The first of chats, for a client of the version with one chat; none without any. */
                             chat: {
                                 /** @enum {string} */
@@ -263,7 +265,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Check a model with one answer and store it. An omitted key stays only for an unchanged URL. */
+        /** Check a model with one answer and store it. An omitted key stays only for an unchanged URL. A new model needs input_price and output_price. */
         put: {
             parameters: {
                 query?: never;
@@ -10441,6 +10443,8 @@ export interface paths {
                             cost_micro: number;
                             /** @description Why the hub stopped a goal; starts with "goal:". */
                             stop_reason: string | null;
+                            /** @description RFC 3339, UTC. A limit on spending is reached, so the work or its check waits; the hub looks for money again at this time, or sooner when a limit changes. Omitted when nothing waits for money. */
+                            limit_looks_again_at?: string;
                             task: components["schemas"]["BoardTaskWithBody"];
                             attempts: components["schemas"]["Attempt"][];
                             run: {
@@ -13022,6 +13026,8 @@ export interface paths {
                             cost_micro: number;
                             /** @description Why the hub stopped a goal; starts with "goal:". */
                             stop_reason: string | null;
+                            /** @description RFC 3339, UTC. A limit on spending is reached, so the work or its check waits; the hub looks for money again at this time, or sooner when a limit changes. Omitted when nothing waits for money. */
+                            limit_looks_again_at?: string;
                             task: components["schemas"]["BoardTaskWithBody"];
                             attempts: components["schemas"]["Attempt"][];
                             run: {
@@ -20743,6 +20749,8 @@ export interface components {
             looks_again_at?: string;
             /** @description RFC 3339, UTC. Every model of the turn is out of quota or unavailable; the hub goes on by itself after this time. */
             models_resume_at?: string;
+            /** @description RFC 3339, UTC. A limit on spending is reached; the turn of a card looks for money again at this time, or sooner when a limit changes. */
+            limit_looks_again_at?: string;
         } | {
             turn_id: string;
             cost: components["schemas"]["Cost"];

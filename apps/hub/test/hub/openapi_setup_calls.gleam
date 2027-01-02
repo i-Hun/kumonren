@@ -23,7 +23,7 @@ import wisp.{type Request}
 import wisp/simulate
 
 const model =
-  "{\"url\":\"https://models.example.com/v1\",\"model\":\"m-new\",\"key\":\"sk-new\",\"input_price\":1000000,\"output_price\":2000000}"
+  "{\"url\":\"https://models.example.com/v1\",\"model\":\"m-new\",\"key\":\"sk-new\",\"input_price\":1000000,\"output_price\":1000000}"
 
 const invalid_model = "{\"url\":\"\",\"model\":\"m-new\"}"
 
