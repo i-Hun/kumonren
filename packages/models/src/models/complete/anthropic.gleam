@@ -2,6 +2,7 @@
 //// `models/complete/anthropic_events` reads the replies.
 
 import gleam/bit_array
+import gleam/bool
 import gleam/dict.{type Dict}
 import gleam/dynamic/decode
 import gleam/json.{type Json}
@@ -19,16 +20,24 @@ import models/ports.{type Image}
 /// The requests and replies of this version have the fields used here.
 const version = "2026-10-21"
 
-/// It always thinks as the model does by itself, so the lowest word stands for
-/// those that other providers have below it.
+/// The lowest word stands for the one that other providers have below it, and
+/// without any thinking for `none`.
 const efforts = [
-  #("none", "low"),
+  #("none", "none"),
   #("minimal", "low"),
   #("low", "low"),
   #("medium", "medium"),
   #("high", "high"),
   #("xhigh", "xhigh"),
   #("max", "max"),
+]
+
+/// These think only with a number of tokens and refuse the word, so they get
+/// none and do not think.
+const without_effort = [
+  "claude-3", "claude-opus-4-0", "claude-opus-4-1", "claude-opus-4-2025",
+  "claude-opus-4-5", "claude-sonnet-4-0", "claude-sonnet-4-2025",
+  "claude-sonnet-4-5", "claude-haiku-4-5",
 ]
 
 pub fn format() -> Format(Events) {
@@ -65,12 +74,15 @@ fn encode(
     True -> body.marks(input.prefix_messages(wanted.input))
     False -> []
   }
+  let wordless = list.any(without_effort, string.starts_with(wanted.route, _))
+  let config = fn(effort) {
+    #("output_config", json.object([#("effort", json.string(effort))]))
+  }
   let thinking = case effort {
+    _ if wordless -> []
     "" -> []
-    _ -> [
-      #("thinking", kind("adaptive", [])),
-      #("output_config", json.object([#("effort", json.string(effort))])),
-    ]
+    "none" -> [config("low")]
+    _ -> [#("thinking", kind("adaptive", [])), config(effort)]
   }
   let system = case list.reverse(system) {
     [] -> []
@@ -103,16 +115,44 @@ fn encode(
   Encoded(body:, before:)
 }
 
+/// One schema that is refused here would make every request fail.
 fn tool_json(tool: input.Tool) -> Json {
-  let description = case tool.description {
+  let #(schema, told) = schema(tool.parameters)
+  let description = case tool.description <> told {
     "" -> []
     text -> [#("description", json.string(text))]
   }
   json.object([
     #("name", json.string(input.wire_name(tool.name))),
-    #("input_schema", tool.parameters),
+    #("input_schema", schema),
     ..description
   ])
+}
+
+/// The schema of an object, which has no choice at its top: that one is told in
+/// words.
+fn schema(parameters: Json) -> #(Json, String) {
+  let choices = ["allOf", "anyOf", "oneOf"]
+  let fields =
+    json.to_string(parameters)
+    |> json.parse(decode.dict(decode.string, input.tree_decoder()))
+    |> result.unwrap(dict.new())
+  let taken = dict.take(fields, choices)
+  use <- bool.guard(dict.is_empty(taken) && dict.has_key(fields, "type"), #(
+    parameters,
+    "",
+  ))
+  let schema =
+    dict.drop(fields, choices)
+    |> dict.insert("type", json.string("object"))
+    |> dict.to_list
+    |> json.object
+  let told = case dict.to_list(taken) {
+    [] -> ""
+    taken ->
+      " The arguments must also fit " <> json.to_string(json.object(taken))
+  }
+  #(schema, told)
 }
 
 /// Everything between two replies is one message of the user, and a

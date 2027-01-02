@@ -193,6 +193,17 @@ pub fn pieces(
             option.lazy_unwrap(found, fn() {
               #(sent, [Wrote(content, ""), ..list.map(calls, Called)])
             })
+          // A provider refuses a reply that ends in the middle of thinking.
+          let parts =
+            list.reverse(parts)
+            |> list.drop_while(fn(part) {
+              case part {
+                Thought(_) -> True
+                Wrote(text:, ..) -> string.trim(text) == ""
+                Called(_) -> False
+              }
+            })
+            |> list.reverse
           list.fold(parts, sent, fn(sent, part) { add(sent, Replied(part)) })
         }
       }

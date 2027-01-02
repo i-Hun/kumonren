@@ -118,8 +118,11 @@ pub fn a_wrong_format_is_named_test() -> Nil {
   let plan = #("KUMONREN_PLAN_MODELS", "chatgpt")
   let refused = Error(Invalid("KUMONREN_PLAN_MODELS"))
   assert read(elsewhere, [plan]) == Ok(Nil)
-  assert read(elsewhere, [plan, #(format, "responses")]) == refused
-  assert read(openai, [plan]) == refused
+  let model = #("KUMONREN_MODEL", "chatgpt")
+  assert read(elsewhere, [plan, model, #(format, "responses")]) == refused
+  assert read(openai, [plan, model]) == refused
+  // The plan may be that of another model here.
+  assert read(openai, [plan, #("KUMONREN_MODEL", "gpt-x")]) == Ok(Nil)
   // Each API has its own words for the effort.
   let effort = #("KUMONREN_REASONING_EFFORT", "ultra")
   assert read(anthropic, [effort])

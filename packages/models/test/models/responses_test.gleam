@@ -217,6 +217,40 @@ pub fn an_incomplete_reply_says_why_test() -> Nil {
   assert declined.declined && declined.content == ""
 }
 
+/// What is said on the way and the answer do not run together, and go back as
+/// two messages.
+pub fn two_messages_stand_apart_test() -> Nil {
+  let answer =
+    "{\"id\":\"msg_2\",\"type\":\"message\",\"role\":\"assistant\",\"status\":\"completed\",\"phase\":\"final_answer\",\"content\":[{\"type\":\"output_text\",\"text\":\"It is 20.\",\"annotations\":[]}]}"
+  // Some gateways end every stream like that of chat completions.
+  let reply = [
+    created,
+    done(message),
+    done(answer),
+    end("completed", ""),
+    "[DONE]",
+  ]
+  let seen = process.new_subject()
+  let url = native_support.serve(seen, fn(_) { native_support.events(reply) })
+  let provider = native_support.provider("responses", url, "sk-key", "")
+  let send = fn(messages) {
+    let asked =
+      native_support.request(native_support.joined(messages), route, None)
+    let assert Ok(answer) = provider.send(asked)
+    #(native_support.body(seen), native_support.said(answer))
+  }
+  let #(_, said) = send([native_support.question])
+  assert said.content == "I look it up.\n\nIt is 20."
+  let #(body, _) =
+    send([
+      native_support.question,
+      native_support.replied(said),
+      native_support.user("And Rome?"),
+    ])
+  assert string.contains(body, "\"phase\":\"commentary\"")
+  assert string.contains(body, "\"phase\":\"final_answer\"")
+}
+
 /// The last event holds the items too, should one of them have been missed.
 pub fn the_last_event_fills_a_gap_test() -> Nil {
   let output = "\"output\":[" <> reasoning <> "," <> message <> "],"
@@ -287,4 +321,16 @@ pub fn failures_have_their_kinds_test() -> Nil {
     == domain.Unproven(429, domain.NotAsked)
   assert failing(native_support.events([created, delta, done(message)]))
     == domain.Lost("connection")
+  // It also comes as an object, and then not always with a code.
+  let nested = fn(code) {
+    "{\"type\":\"error\",\"sequence_number\":2,\"error\":{\"type\":\"server_error\",\"code\":"
+    <> code
+    <> ",\"message\":\"No\"}}"
+  }
+  assert failing(
+      native_support.events([created, nested("\"context_length_exceeded\"")]),
+    )
+    == domain.ContextOverflow
+  assert failing(native_support.events([created, nested("null")]))
+    == domain.Unproven(500, domain.NotAsked)
 }

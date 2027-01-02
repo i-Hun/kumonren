@@ -1,7 +1,8 @@
 //// Adapter of the provider port for the providers with a format of their own.
 //// The reply is always asked for as a stream, whether or not somebody watches
 //// the text: a long one would otherwise run into the time limits on the way.
-//// It never retries.
+//// A request is sent once more only when the provider did not take back what its
+//// model had thought: nothing was made of the first one then.
 
 import ffi
 import gleam/bit_array
@@ -97,19 +98,45 @@ pub fn provider(
   let who = url <> "\n" <> key <> "\n"
   ports.Provider(send: fn(wanted: ports.Request) {
     let asked = input.content(wanted.input)
-    use encoded <- result.try(
-      format.encode(wanted, asked, effort, who <> wanted.route)
-      |> result.replace_error(
-        ports.Interrupted(domain.Unusable("unknown_image")),
-      ),
-    )
-    use ended <- result.map(
-      post(format, target, encoded.body, timeout_ms, wanted)
-      |> result.map_error(ports.Interrupted),
-    )
-    whole(ended, encoded.before, wanted.route)
-    |> reply.answer(asked.tools)
+    let send = fn(asked) {
+      use encoded <- result.try(
+        format.encode(wanted, asked, effort, who <> wanted.route)
+        |> result.replace_error(domain.Unusable("unknown_image")),
+      )
+      use ended <- result.map(post(
+        format,
+        target,
+        encoded.body,
+        timeout_ms,
+        wanted,
+      ))
+      whole(ended, encoded.before, wanted.route)
+    }
+    let bare = without_thoughts(asked)
+    let sent = send(asked)
+    let refused = sent == Error(domain.Refused(400, domain.NotAsked))
+    case refused && bare != asked {
+      True -> send(bare)
+      False -> sent
+    }
+    |> result.map_error(ports.Interrupted)
+    |> result.map(reply.answer(_, asked.tools))
   })
+}
+
+fn without_thoughts(asked: input.Input) -> input.Input {
+  let messages = {
+    use message <- list.map(asked.messages)
+    case message {
+      input.Assistant(reasoning:, ..) as said ->
+        case kept.is_kept(reasoning) {
+          True -> input.Assistant(..said, reasoning: "")
+          False -> said
+        }
+      input.Text(..) | input.ToolResult(..) -> message
+    }
+  }
+  input.Input(..asked, messages:)
 }
 
 fn whole(ended: Ended, before: kept.Before, route: String) -> Reply {
@@ -258,6 +285,8 @@ fn take(
     Ok(#(lines, events)) -> {
       let read =
         list.try_fold(events, #(taking.reader, ""), fn(read, event) {
+          // Some gateways close every stream like this.
+          use <- bool.guard(is_done(event), Ok(read))
           use #(reader, text) <- result.map(format.take(read.0, event))
           #(reader, read.1 <> text)
         })
@@ -271,6 +300,11 @@ fn take(
       }
     }
   }
+}
+
+fn is_done(event: BitArray) -> Bool {
+  bit_array.byte_size(event) < 10
+  && result.map(bit_array.to_string(event), string.trim) == Ok("[DONE]")
 }
 
 /// Without a time it is the last text. That of another model is never shown.

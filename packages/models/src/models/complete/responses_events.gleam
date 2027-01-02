@@ -80,7 +80,24 @@ pub fn ended(events: Events) -> Result(Ended, domain.Failure) {
     True -> list.reverse(events.items)
     False -> items
   }
-  Ok(Ended(model: events.model, parts: list.flatten(items), finish:, usage:))
+  Ok(Ended(model: events.model, parts: apart(items), finish:, usage:))
+}
+
+/// What the model said on the way and its answer are messages of their own.
+fn apart(items: List(Item)) -> List(kept.Part) {
+  let #(parts, _) =
+    list.fold(items, #([], False), fn(found, item) {
+      let #(parts, said) = found
+      case item {
+        [kept.Wrote(text:, phase:), ..rest] if said -> #(
+          [[kept.Wrote("\n\n" <> text, phase:), ..rest], ..parts],
+          True,
+        )
+        [kept.Wrote(..), ..] -> #([item, ..parts], True)
+        _ -> #([item, ..parts], said)
+      }
+    })
+  list.flatten(list.reverse(parts))
 }
 
 /// An error after the answer began may come with a bill, so no such failure
@@ -122,9 +139,26 @@ fn event_decoder() -> Decoder(Event) {
           False -> Failed(code:)
         })
       })
-    "error" -> code_decoder() |> decode.map(Failed)
+    // The code is at the top or, like that of a refusal, in an object.
+    "error" -> {
+      use nested <- or_none("error", "", error_decoder())
+      use code <- decode.map(code_decoder())
+      Failed(case nested {
+        "" -> code
+        _ -> nested
+      })
+    }
     _ -> decode.success(Skipped)
   }
+}
+
+fn error_decoder() -> Decoder(String) {
+  use code <- or_none("code", "", decode.string)
+  use kind <- or_none("type", "", decode.string)
+  decode.success(case code {
+    "" -> kind
+    _ -> code
+  })
 }
 
 fn code_decoder() -> Decoder(String) {

@@ -67,11 +67,18 @@ pub fn read(
     return: Error(Invalid(plan_name)),
   )
   use format <- result.try(format(get))
-  // A plan is served in chat completions alone.
+  // A plan is served in chat completions alone. Its list is of the installation,
+  // so it also names models of other providers.
+  let native = model_providers.has_own_format(format)
+  let model = get("KUMONREN_MODEL") |> option.unwrap("")
   use <- bool.guard(
-    when: plan != [] && model_providers.has_own_format(format),
+    when: native && list.contains(plan, model),
     return: Error(Invalid(plan_name)),
   )
+  let plan = case native {
+    True -> []
+    False -> plan
+  }
   use provider <- result.map(
     model_providers.at(
       url:,

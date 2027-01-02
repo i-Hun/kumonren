@@ -59,7 +59,7 @@ modelGateway:
 - **Tokens of an image**: without it the model gets no images.
 - **Test** asks the model to use a tool: an agent cannot work with a model that only talks.
 - **Prompt cache**: on for Anthropic, and OpenAI keeps one by itself. Enter both cache prices. Without them cached input counts as new input, and what is written into the cache as a quarter more than that, so that spend is never counted too low. For Claude models behind the gateway mark the cache too.
-- **Reasoning effort**: `low`, `medium` or `high`; some models also take `none`, `minimal`, `xhigh` or `max`. An empty field leaves it to the model.
+- **Reasoning effort**: `low`, `medium` or `high`; some models also take `none`, `minimal`, `xhigh` or `max`. An empty field leaves it to the model. Claude models up to 4.5 know no such word: for them it is ignored, and they do not think.
 
 ## When the provider is away
 
@@ -72,7 +72,7 @@ If it cannot be reached or answers that it is busy, the task sleeps and asks aga
 | The provider refused the key | check the key, or the rights of the role |
 | Only the model gateway can reach this provider | turn on the model gateway |
 | The hub has no secret that opens the key | restore the `KUMONREN_MCP_SECRET` of that time, or enter the key again ([how to change it](secrets.md#change-the-sealing-secret)) |
-| the answer names another model | enter the exact name, with its date. Anthropic, OpenAI and the model gateway spare you this |
+| the answer names another model | enter the exact name, with its date. Anthropic, OpenAI and the model gateway spare you the date |
 | the model answered but did not use the tool it was given | choose a model that can use tools, or turn tools on in its server |
 
 ## Who can reach the gateway

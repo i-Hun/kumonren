@@ -8,6 +8,7 @@ import gleam/option.{None, Some}
 import gleam/string
 import model_providers
 import models/domain
+import models/input
 import models/native_support.{type Said, Answer}
 import models/ports
 import models/providers/domain as providers_domain
@@ -382,6 +383,97 @@ pub fn the_effort_has_a_field_of_its_own_test() -> Nil {
       plan: [],
     )
   Nil
+}
+
+/// Models up to 4.5 refuse the field. `none` only asks for little.
+pub fn not_every_model_takes_every_effort_test() -> Nil {
+  let seen = process.new_subject()
+  let url =
+    native_support.serve(seen, fn(_) { native_support.events(tool_reply()) })
+  let sent = fn(word, route) {
+    let provider = native_support.provider("anthropic", url, "sk-ant", word)
+    let assert Ok(_) =
+      provider.send(native_support.request(native_support.question, route, None))
+    native_support.body(seen)
+  }
+  let old = sent("low", "claude-haiku-4-5")
+  assert !string.contains(old, "thinking") && !string.contains(old, "effort")
+  let none = sent("none", route)
+  assert !string.contains(none, "thinking")
+  assert string.contains(none, "\"output_config\":{\"effort\":\"low\"}")
+}
+
+/// A key of another organisation cannot read the signature. The request goes
+/// again without it, and the conversation goes on.
+pub fn reasoning_that_is_refused_is_left_out_test() -> Nil {
+  let seen = process.new_subject()
+  let url =
+    native_support.serve(seen, fn(body) {
+      case string.contains(body, "EqQBCg==") {
+        True ->
+          Answer(
+            400,
+            [],
+            error("invalid_request_error", "Invalid signature in thinking"),
+          )
+        False -> native_support.events(tool_reply())
+      }
+    })
+  let provider = native_support.provider("anthropic", url, "sk-ant", "")
+  let send = fn(messages) {
+    let assert Ok(answer) =
+      provider.send(native_support.request(
+        native_support.joined(messages),
+        route,
+        None,
+      ))
+    native_support.said(answer)
+  }
+  let said = send([native_support.question])
+  let _ = native_support.body(seen)
+  let _ =
+    send([
+      native_support.question,
+      native_support.replied(said),
+      native_support.result("toolu_01", "20 degrees"),
+      native_support.result("toolu_02", "x"),
+    ])
+  assert string.contains(native_support.body(seen), "EqQBCg==")
+  let again = native_support.body(seen)
+  assert !string.contains(again, "thinking") && string.contains(again, spoken)
+}
+
+/// No reply may end in the middle of thinking when it goes back.
+pub fn a_reply_of_thoughts_alone_is_left_out_test() -> Nil {
+  let only = list.flatten([[start], thinking, end("end_turn")])
+  let #(_, _, said) = ask(only, [native_support.question])
+  assert string.contains(said.reasoning, "EqQBCg==")
+  let history = [
+    native_support.question,
+    native_support.replied(said),
+    native_support.user("Go on"),
+  ]
+  let #(_, body, _) = ask(tool_reply(), history)
+  assert !string.contains(body, "assistant")
+}
+
+/// One tool with a choice at the top of its schema would block all the others.
+pub fn a_schema_has_a_type_and_no_choice_at_its_top_test() -> Nil {
+  let seen = process.new_subject()
+  let url =
+    native_support.serve(seen, fn(_) { native_support.events(tool_reply()) })
+  let text =
+    "{\"messages\":["
+    <> native_support.question
+    <> "],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"find\",\"description\":\"Finds.\",\"parameters\":{\"anyOf\":[{\"required\":[\"a\"]},{\"required\":[\"b\"]}],\"properties\":{\"a\":{},\"b\":{}}}}}]}"
+  let assert Ok(input) = input.parse(text)
+  let asked = native_support.request(native_support.question, route, None)
+  let provider = native_support.provider("anthropic", url, "sk-ant", "")
+  let _ = provider.send(ports.Request(..asked, input:))
+  assert string.contains(
+    native_support.body(seen),
+    "{\"name\":\"find\",\"input_schema\":{\"properties\":{\"a\":{},\"b\":{}},\"type\":\"object\"},\"description\":\"Finds. The arguments must also fit {\\\"anyOf\\\":[{\\\"required\\\":[\\\"a\\\"]},{\\\"required\\\":[\\\"b\\\"]}]}\"}",
+  )
 }
 
 pub fn a_cut_reply_keeps_no_unfinished_reasoning_test() -> Nil {
