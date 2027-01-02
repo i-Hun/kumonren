@@ -23,6 +23,7 @@ interface Answer {
 function hub(answers: Record<string, Answer | Answer[]>): Asked[] {
   answers[`GET ${board}/model`] = { body: { model: null, models: ['Swift'], can_edit: true } }
   answers[`GET ${board}/checks`] = { body: checks }
+  answers['GET /api/v1/teams/ops/people'] = { body: { people: [] } }
   const asked: Asked[] = []
   vi.stubGlobal('fetch', async (request: Request) => {
     const path = new URL(request.url).pathname

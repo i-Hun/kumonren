@@ -7,6 +7,7 @@ import { pathOf } from '~/utils/conversationApi'
 const { address, started } = defineProps<{ address: Address; started: boolean }>()
 
 const chat = useChatStore()
+const session = useSessionStore()
 const { cards, invokable, problem, reload } = useWrittenAgents(() => address.team)
 watch(() => chat.writtenRevision, reload)
 /** A written agent is named `scope/name`, so this is none of them. */
@@ -52,14 +53,16 @@ const items = computed(() => {
   const choices = selectable.value.map((one) => ({
     // Two scopes may have an agent of one name.
     label: invokable.value.some((other) => other !== one && other.name === one.name)
-      ? `${one.name} (${one.scope})`
+      ? `${one.name} (${scopeName(one.scope, session.person)})`
       : one.name,
     value: one.agent,
   }))
   const base = { label: t('library.noAgent'), value: none }
   if (!unavailable.value) return [base, ...choices]
   const current = {
-    label: t('library.unavailableAgent', { agent: chosen.value }),
+    label: t('library.unavailableAgent', {
+      agent: agentWords(chosen.value),
+    }),
     value: chosen.value,
     disabled: true,
   }

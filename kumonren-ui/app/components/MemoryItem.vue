@@ -87,7 +87,9 @@ async function share() {
         t('library.corrected', { when: dateTime(record.updated_at) })
       }}</template>
       <template v-if="record.team">{{ t('library.inTeam', { team: record.team }) }}</template>
-      <template v-if="record.agent">{{ t('library.forAgent', { agent: record.agent }) }}</template>
+      <template v-if="record.agent">{{
+        t('library.forAgent', { agent: agentWords(record.agent) })
+      }}</template>
     </p>
     <div v-if="record.may_change" class="flex flex-wrap items-center gap-2">
       <UButton
