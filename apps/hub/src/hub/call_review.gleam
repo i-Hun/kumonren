@@ -19,6 +19,7 @@ import hub/claimed_meter
 import hub/context.{type Context}
 import hub/group_review.{type Coverage, Coverage}
 import hub/mcp/caller
+import hub/paying_session
 import hub/person_calls
 import hub/send_record
 import identity
@@ -54,7 +55,7 @@ pub fn human_policy(
   )
   case governed {
     person_calls.ByLevel -> False
-    person_calls.ByPerson(resolved:, ..) ->
+    person_calls.ByPerson(resolved:, ..) | person_calls.ByProgram(resolved:) ->
       case dict.get(resolved.tools, tool) {
         Ok(value) -> value == AskMe
         Error(Nil) ->
@@ -200,22 +201,20 @@ fn locked_policy(
   tx: pog.Connection,
   session: String,
 ) -> Result(person_calls.Governed, person_calls.Unread) {
-  use root <- person_calls.paying_personal(tx, session)
+  use root <- result.try(
+    paying_session.of(tx, session) |> result.replace_error(person_calls.Unread),
+  )
   use right <- result.try(
     claimed_meter.session_right(rights.in_transaction(tx), root)
     |> result.replace_error(person_calls.Unread),
   )
-  case right.team {
-    Some(_) -> Ok(person_calls.ByLevel)
-    None -> {
-      let person = right.person
-      use _ <- result.try(
-        autonomy_store.lock(tx, person:)
-        |> result.replace_error(person_calls.Unread),
-      )
-      person_calls.of_personal(context, tx, person, root)
-    }
-  }
+  use Nil <- result.try(case right.team {
+    Some(_) -> Ok(Nil)
+    None ->
+      autonomy_store.lock(tx, person: right.person)
+      |> result.replace_error(person_calls.Unread)
+  })
+  person_calls.of_right(context, tx, right, root)
 }
 
 fn nominated(rules: List(approval_rules.Rule), asking: List(String)) -> Bool {
