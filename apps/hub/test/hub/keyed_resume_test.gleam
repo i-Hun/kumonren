@@ -64,7 +64,11 @@ pub fn each_other_write_can_resume_with_an_explicit_rule_test() -> Nil {
   let assert [entry] =
     action_log_support.after(hub.database, start)
     |> action_log_support.named("sandbox.keyed_get")
-  assert dict.to_list(entry.action.facts) == [#("effect", audit.Code(effect))]
+  assert dict.to_list(entry.action.facts)
+    == [
+      #("effect", audit.Code(effect)),
+      #("host", audit.Code("api.example.com")),
+    ]
 }
 
 pub fn an_uncertain_result_is_not_dispatched_again_test() -> Nil {

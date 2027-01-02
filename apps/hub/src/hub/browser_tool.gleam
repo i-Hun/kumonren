@@ -8,12 +8,15 @@ import ffi
 import gleam/bit_array
 import gleam/bool
 import gleam/crypto
+import gleam/dict
 import gleam/dynamic/decode
+import gleam/int
 import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import gleam/uri
 import hub/browser_approval
 import hub/browser_setup.{type Browser}
 import hub/context.{type Context}
@@ -24,6 +27,7 @@ import hub/personal_tools
 import hub/record
 import hub/reply
 import hub/sandbox_allowance
+import hub/sandbox_record
 import hub/send_reply
 import hub/turn_access
 import identity
@@ -107,6 +111,7 @@ fn serve(
           let act = fn(input) {
             let output = browser.run_tool(ports, input)
             audit_sign_in(context, call, person, output)
+            audit_step(context, call, person, output)
             #(output, fn() { answer(context, grant, output) })
           }
           browser_approval.run(context, call, card, ports, input, act)
@@ -228,6 +233,58 @@ fn audit_sign_in(
       outcome,
     ),
   )
+}
+
+/// A click or typing may change something at a site, often without a question:
+/// the log keeps the host of the page it left the browser on, and no more of it.
+fn audit_step(
+  context: Context,
+  call: Call,
+  person: String,
+  output: browser.Output,
+) -> Nil {
+  use name <- step_name(call.tool)
+  let #(outcome, host) = case output {
+    browser.Done(text) | browser.Shown(text, _) -> #(
+      audit.Allowed,
+      page_host(text),
+    )
+    browser.Refused(_) -> #(audit.Denied, None)
+    browser.Unknown -> #(audit.Unconfirmed, None)
+  }
+  let target = "turn/" <> call.grant.turn_id
+  let entry = record.action(audit.Engine, Some(person), name, target, outcome)
+  let facts = case host {
+    None -> entry.facts
+    Some(host) ->
+      dict.insert(entry.facts, "host", sandbox_record.host_fact(host))
+  }
+  record.keep(context, audit.Action(..entry, facts:))
+}
+
+fn step_name(tool: String, then: fn(String) -> Nil) -> Nil {
+  case tool {
+    "browser_click" -> then("browser.click")
+    "browser_type" -> then("browser.type")
+    _ -> Nil
+  }
+}
+
+/// As the rules of hosts write it: the port is named unless it is 443.
+fn page_host(printed: String) -> Option(String) {
+  option.from_result({
+    use url <- result.try(
+      json.parse(printed, decode.at(["url"], decode.string))
+      |> result.replace_error(Nil),
+    )
+    use uri <- result.try(uri.parse(url))
+    use host <- result.try(option.to_result(uri.host, Nil))
+    case uri.port, uri.scheme {
+      Some(443), _ | None, Some("https") -> Ok(host)
+      Some(port), _ -> Ok(host <> ":" <> int.to_string(port))
+      None, _ -> Ok(host <> ":80")
+    }
+  })
 }
 
 fn answer(

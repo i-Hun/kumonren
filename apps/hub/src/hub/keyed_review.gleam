@@ -21,6 +21,7 @@ import hub/keyed_get.{
 import hub/keyed_prepared
 import hub/keyed_private
 import hub/record
+import hub/sandbox_record
 import hub/send_record
 import identity
 import pog
@@ -41,11 +42,13 @@ pub type Scope {
 }
 
 /// The entry of a request in the action log. It tells a read from a change and
-/// from a removal, and nothing of the address, the body or the key. A method that
-/// no grant can name is left out: it is a word of the script.
+/// from a removal, names the host, and holds nothing of the path, the body or
+/// the key. A method that no grant can name is left out, and the caller gives no
+/// host of a refused request: they are words of the script.
 pub fn entry(
   person: String,
   turn_id: String,
+  host: Option(String),
   method: String,
   outcome: audit.Outcome,
 ) -> audit.Action {
@@ -61,7 +64,10 @@ pub fn entry(
     name: "sandbox.keyed_get",
     target: "turn/" <> turn_id,
     outcome:,
-    facts: dict.from_list(effect),
+    facts: dict.from_list(case host {
+      None -> effect
+      Some(host) -> [#("host", sandbox_record.host_fact(host)), ..effect]
+    }),
   )
 }
 
@@ -164,7 +170,7 @@ pub fn resume(
           keyed_get.send_checked(context.keyed_get, checked)
         })
       let turn = scope.grant.turn_id
-      let entry = entry(scope.right.person, turn, method, _)
+      let entry = entry(scope.right.person, turn, Some(host), method, _)
       let kept = case answer {
         Ok(answer) ->
           send_record.store_result(

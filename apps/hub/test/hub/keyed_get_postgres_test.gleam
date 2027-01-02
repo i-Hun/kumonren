@@ -1,6 +1,7 @@
 import audit
 import egress
 import exception
+import gleam/dict
 import gleam/erlang/process
 import gleam/list
 import gleam/option.{None, Some}
@@ -126,6 +127,8 @@ pub fn only_status_reaches_the_journal_and_no_input_reaches_the_log_test() -> Ni
   }
   assert action_log_support.who(entries)
     == [entry(audit.Allowed), entry(audit.Denied), entry(audit.Denied)]
+  assert list.map(entries, fn(one) { dict.get(one.action.facts, "host") })
+    == [Ok(audit.Code(fixture.host)), Error(Nil), Error(Nil)]
   let ask =
     history.ToolCall("a", "bash", "{\"command\":\"kumonren-get ./health\"}")
   let events =

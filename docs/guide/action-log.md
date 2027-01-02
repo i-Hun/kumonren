@@ -23,6 +23,10 @@ A request without a good token, key, session or form key leaves `token.refused`,
 
 Some refusals of a caller with a working token or key leave an entry each time: `autonomy.refused`; `key.refused` for what no key may do, or when the owner of a working key may not start a conversation; and `token.refused` for the token of one turn used on another, or for a bad or expired turn token that the sandbox launcher sends.
 
+## Requests with a key and steps in the browser
+
+A [request with a key](keyed-requests.md) leaves `sandbox.keyed_get` with whether it read, changed or removed, and its host unless it was refused. A click or typing of the agent in its browser leaves `browser.click` or `browser.type` with the host of the page it ended on. Neither holds the path, the body or what was typed.
+
 ## Connections of sandboxes
 
 A connection to a host that a sandbox was refused leaves a `sandbox.network` entry with the sandbox and the host. One that was let through leaves a `sandbox.connect` entry. Either is written once an hour for one sandbox and host: it says that the host was refused or reached, not how often. The hour is counted by each process of the launcher alone, so after a restart or with several of them there can be more entries. A launcher that has too many at once says in its own log which sandbox misses some. A host that is no plain name is written as its digest. The `ssh` driver has no proxy and records neither.

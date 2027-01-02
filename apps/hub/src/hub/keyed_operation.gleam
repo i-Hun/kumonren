@@ -4,7 +4,7 @@ import agent_keys
 import audit
 import gleam/bool
 import gleam/dict.{type Dict}
-import gleam/option.{None, Some}
+import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/access
 import hub/agent_powers
@@ -42,12 +42,13 @@ pub fn start(
         option.unwrap(call, ""),
       )
       let request = keyed_get.Request(key, host, method, path, body)
-      let note = fn(outcome) {
+      let note = fn(host, outcome) {
         record.keep(
           context,
           keyed_review.entry(
             scope.right.person,
             scope.grant.turn_id,
+            host,
             method,
             outcome,
           ),
@@ -77,17 +78,17 @@ pub fn start(
         )
       case outcome, call {
         Ok(answer), _ -> {
-          note(audit.Allowed)
+          note(Some(host), audit.Allowed)
           output(answer)
         }
         Error(NeedsHuman), Some(_) ->
           case keyed_review.prepare(context, scope, request) {
             Ok(Nil) -> wisp.response(202)
-            Error(reason) -> failed(reason, note)
+            Error(reason) -> failed(reason, host, note)
           }
-        Error(NeedsHuman), None -> failed(NeedsHuman, note)
-        Error(Denied), _ -> failed(Denied, note)
-        Error(Unavailable), _ -> failed(Unavailable, note)
+        Error(NeedsHuman), None -> failed(NeedsHuman, host, note)
+        Error(Denied), _ -> failed(Denied, host, note)
+        Error(Unavailable), _ -> failed(Unavailable, host, note)
       }
     }
     _, _, _, _, _ -> reply.problem("invalid_body", 422)
@@ -146,7 +147,13 @@ fn authorized(
         let method = get("method") |> result.unwrap("")
         record.keep(
           context,
-          keyed_review.entry(right.person, grant.turn_id, method, audit.Denied),
+          keyed_review.entry(
+            right.person,
+            grant.turn_id,
+            None,
+            method,
+            audit.Denied,
+          ),
         )
         problem(Denied)
       }
@@ -177,11 +184,18 @@ fn authorized(
   }
 }
 
-fn failed(reason: Failure, note: fn(audit.Outcome) -> Nil) -> Response {
-  note(case reason {
-    Denied | NeedsHuman -> audit.Denied
-    Unavailable -> audit.Unconfirmed
-  })
+/// A request that waits for a person had passed the checks of its host; one
+/// that was refused may name anything.
+fn failed(
+  reason: Failure,
+  host: String,
+  note: fn(Option(String), audit.Outcome) -> Nil,
+) -> Response {
+  case reason {
+    Denied -> note(None, audit.Denied)
+    NeedsHuman -> note(Some(host), audit.Denied)
+    Unavailable -> note(Some(host), audit.Unconfirmed)
+  }
   problem(reason)
 }
 

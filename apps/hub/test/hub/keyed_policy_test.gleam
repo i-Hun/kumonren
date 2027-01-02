@@ -202,8 +202,12 @@ pub fn the_log_tells_a_read_from_a_change_and_from_a_removal_test() -> Nil {
   let told =
     ["read", "read", "change", "change", "change", "removal"]
     |> list.map(effect)
-  assert effects(autonomy.Full, all) == told
-  // A refused one too, but not a word that is no method.
-  assert effects(autonomy.Read, writes) == list.drop(told, 2)
+  let at_host =
+    list.map(told, fn(facts) {
+      list.append(facts, [#("host", audit.Code("api.example.com"))])
+    })
+  assert effects(autonomy.Full, all) == at_host
+  // One that waits for a person too, but not a word that is no method.
+  assert effects(autonomy.Read, writes) == list.drop(at_host, 2)
   assert effects(autonomy.Full, ["secret-word"]) == [[]]
 }

@@ -8,6 +8,7 @@ import browser
 import exception
 import gleam/bit_array
 import gleam/bytes_tree
+import gleam/dict
 import gleam/erlang/process.{type Subject}
 import gleam/http
 import gleam/http/request
@@ -284,13 +285,17 @@ fn entry(recorded: Subject(audit.Action), name: String) -> audit.Action {
 }
 
 pub fn a_click_goes_without_a_question_in_normal_mode_test() -> Nil {
-  use World(context:, asked:, ..) <- with_browser
+  use World(context:, asked:, recorded:) <- with_browser
   let #(_, turn) = chat(context, None)
   let id = support.fresh("call")
   let assert #(200, reply) =
     call_as(context, turn, id, "browser_click", element)
   assert string.contains(reply, "done")
   assert ran(asked, "click") == 1
+  // Nobody was asked, so the action log says where it was done.
+  let action = entry(recorded, "browser.click")
+  assert #(action.target, action.outcome, dict.get(action.facts, "host"))
+    == #("turn/" <> turn.id, audit.Allowed, Ok(audit.Code("site.test")))
   turns.finish(context, turn, "done")
 }
 
