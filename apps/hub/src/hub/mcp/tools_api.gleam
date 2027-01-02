@@ -360,6 +360,7 @@ fn send(
       != Ok(bindings.Permitted(owner)),
     mcp_calls.Refused("unknown_tool"),
   )
+  let refused = mcp_hub.watch_key(mcp.keys, tool.server, tool.about, who.person)
   let outcome =
     mcp_calls.call_tool(
       mcp.gateway,
@@ -376,8 +377,7 @@ fn send(
   case outcome == mcp_calls.Rejected(401) {
     // A key that can be renewed is, so that the next call has a new one.
     True -> {
-      let _ =
-        mcp_hub.key_refused(mcp.keys, tool.server, tool.about.url, who.person)
+      let _ = refused()
       outcome
     }
     False -> outcome

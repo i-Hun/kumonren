@@ -578,7 +578,7 @@ pub const personal_header = give_key.personal_header
 /// Check a personal connection without opening or renewing the key.
 pub const connected = describe.connected
 
-pub const key_refused = renewal.refused
+pub const watch_key = renewal.watch
 
 /// The key for a server that the gateway greets before it asks us, if it can have it.
 pub fn key_for_gateway(

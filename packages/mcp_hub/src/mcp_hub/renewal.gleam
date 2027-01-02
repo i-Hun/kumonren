@@ -3,6 +3,7 @@
 
 import gleam/option.{None, Some}
 import gleam/result
+import mcp_hub/catalog.{type Server}
 import mcp_hub/ports
 import mcp_hub/server_key.{type Refusal, NotConnected, Store}
 import mcp_hub/sign_in
@@ -74,17 +75,28 @@ pub fn fresh(
   }
 }
 
-/// The server refused a key that was not old: one with a refresh token is renewed
-/// before the next call. Another one stays, for the person to replace.
-pub fn refused(
+/// Notes the key that the next call of a person goes out with. Run the answer when
+/// the server refuses that call: this key, and none that replaced it, is then old
+/// if it has a refresh token. Another one stays, for the person to replace.
+pub fn watch(
   keys: ports.Keys,
   name: String,
-  url: String,
+  server: Server,
   person: String,
-) -> Result(Nil, Refusal) {
-  use #(sealed, grant) <- result.try(server_key.grant(keys, name, url, person))
-  case grant.refresh {
-    None -> Ok(Nil)
-    Some(_) -> keys.expire(sealed) |> result.map_error(Store)
+) -> fn() -> Result(Nil, Refusal) {
+  let sent = case server.key {
+    catalog.Personal(_) ->
+      option.from_result(server_key.grant(keys, name, server.url, person))
+    catalog.Shared -> None
+  }
+  fn() {
+    case sent {
+      None -> Ok(Nil)
+      Some(#(sealed, grant)) ->
+        case grant.refresh {
+          None -> Ok(Nil)
+          Some(_) -> keys.expire(sealed) |> result.map_error(Store)
+        }
+    }
   }
 }

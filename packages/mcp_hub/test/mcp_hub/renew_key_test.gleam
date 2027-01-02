@@ -19,7 +19,7 @@ type Happened {
   Renewed(sign_in.Grant, Option(Int))
   Dropped
   Paused
-  Expired
+  Expired(BitArray)
 }
 
 fn sealed(grant: sign_in.Grant) -> Sealed {
@@ -244,15 +244,25 @@ pub fn an_older_server_gets_the_new_key_test() -> Nil {
     == Ok(Some(#("x-kumonren-key", "080de6913e258669 Bearer at-2")))
 }
 
-pub fn a_key_that_the_server_refused_is_renewed_next_time_test() -> Nil {
+pub fn only_the_key_that_was_sent_is_renewed_after_a_refusal_test() -> Nil {
   let log = process.new_subject()
-  let refused = fn(refresh) {
-    let keys = keys(log, refresh, ports.Fresh, Ok(next))
+  let refused_after_a_replacement = fn(refresh) {
+    let sent = sealed(catalog_support.grant("at-1", refresh))
+    let stock = process.new_subject()
+    process.send(stock, sent)
+    process.send(stock, sealed(catalog_support.grant("at-2", refresh)))
     let keys =
-      ports.Keys(..keys, expire: fn(_) {
-        process.send(log, Expired)
-        Ok(Nil)
-      })
+      ports.Keys(
+        ..keys(log, refresh, ports.Fresh, Ok(next)),
+        find: fn(_, _) {
+          let assert Ok(key) = process.receive(stock, 0)
+          Ok(Some(key))
+        },
+        expire: fn(key: Sealed) {
+          process.send(log, Expired(key.bytes))
+          Ok(Nil)
+        },
+      )
     let store =
       catalog_support.store_of([
         #("crm", catalog_support.personal(catalog_support.crm)),
@@ -263,11 +273,15 @@ pub fn a_key_that_the_server_refused_is_renewed_next_time_test() -> Nil {
         catalog_support.everything,
         "crm/find_customer",
       )
-    mcp_hub.key_refused(keys, tool.server, tool.about.url, "ada")
+    let refused = mcp_hub.watch_key(keys, tool.server, tool.about, "ada")
+    // Another call puts a new key in its place before the answer is back.
+    let assert Ok(_) = process.receive(stock, 0)
+    #(refused(), sent.bytes)
   }
-  assert refused(Some("rt-1")) == Ok(Nil)
-  assert all(log) == [Expired]
+  let #(outcome, sent) = refused_after_a_replacement(Some("rt-1"))
+  assert outcome == Ok(Nil)
+  assert all(log) == [Expired(sent)]
   // One that nothing renews stays, for the person to replace.
-  assert refused(None) == Ok(Nil)
+  assert refused_after_a_replacement(None).0 == Ok(Nil)
   assert all(log) == []
 }
