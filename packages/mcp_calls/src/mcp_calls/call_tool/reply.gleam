@@ -37,12 +37,10 @@ type Part {
   Other
 }
 
-/// Bytes that go to the model.
-const limit = 20_000
-
-/// Bytes that go to a file, where a program reads them. A cut file is worth
-/// nothing to it, so a longer answer is an error.
-const whole_limit = 262_144
+/// Bytes of an answer that are kept. The history shortens what the model sees
+/// and gives the rest in parts. A program reads its answer out of a file: a cut
+/// one is worth nothing to it, so a longer answer is an error for it.
+const limit = 262_144
 
 const code_limit = 40
 
@@ -164,7 +162,7 @@ fn not_shown_to_string(problem: NotShown) -> String {
       "done. The answer is not here: it has "
       <> int.to_string(bytes)
       <> " bytes, the limit is "
-      <> int.to_string(whole_limit)
+      <> int.to_string(limit)
   }
 }
 
@@ -183,7 +181,7 @@ fn shown(
         True -> output_schema.Partial
         False -> extent
       }
-      use <- bool.guard(size <= whole_limit, Ok(#(text, extent)))
+      use <- bool.guard(size <= limit, Ok(#(text, extent)))
       Error(TooLong(bytes: size))
     }
   }
@@ -223,10 +221,15 @@ fn part_decoder() -> Decoder(Part) {
     None,
     text_decoder(),
   ))
-  decode.success(case kind, text, embedded {
-    "text", Some(text), _ -> Text(text)
-    "resource", _, Some(text) -> Text(text)
-    _, _, _ -> Other
+  use link <- decode.optional_field("uri", None, text_decoder())
+  use name <- decode.optional_field("name", None, text_decoder())
+  decode.success(case kind, text, embedded, link {
+    "text", Some(text), _, _ -> Text(text)
+    "resource", _, Some(text), _ -> Text(text)
+    // A file that the server made: its address is the answer.
+    "resource_link", _, _, Some(link) ->
+      Text("[link: " <> option.unwrap(name, "file") <> " " <> link <> "]")
+    _, _, _, _ -> Other
   })
 }
 

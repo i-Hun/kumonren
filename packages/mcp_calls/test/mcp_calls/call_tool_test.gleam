@@ -217,17 +217,25 @@ pub fn the_answer_may_come_as_a_stream_test() -> Nil {
   assert answered(stream) == Answered("late")
 }
 
+pub fn a_link_to_a_file_keeps_its_address_test() -> Nil {
+  assert answered(
+      "{\"id\":1,\"result\":{\"content\":[{\"type\":\"resource_link\",\"name\":\"report\",\"uri\":\"https://files.example/7\"}]}}",
+    )
+    == Answered("[link: report https://files.example/7]")
+}
+
 pub fn a_long_answer_is_cut_between_letters_test() -> Nil {
   let body = fn(text) {
     "{\"id\":1,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\""
     <> text
     <> "\"}]}}"
   }
-  let whole = string.repeat("a", 20_000)
+  // The history shortens it for the model and keeps the rest to read.
+  let whole = string.repeat("a", 262_144)
   assert answered(body(whole)) == Answered(whole)
-  let assert Answered(cut) = answered(body("a" <> string.repeat("й", 10_000)))
-  assert string.starts_with(cut, "a" <> string.repeat("й", 9999) <> "\n[cut")
-  assert string.contains(cut, "20001 bytes")
+  let assert Answered(cut) = answered(body("a" <> string.repeat("й", 131_072)))
+  assert string.starts_with(cut, "a" <> string.repeat("й", 131_071) <> "\n[cut")
+  assert string.contains(cut, "262145 bytes")
   assert answered(body("a\\u0000b")) == Answered("ab")
   assert answered(body("\\u0000")) == Answered("done, without a text")
 }
@@ -252,7 +260,7 @@ pub fn an_answer_for_a_program_test() -> Nil {
   assert answer(any_text, says(long, "false"), mcp_calls.for_program)
     == "{\"answer\":\"" <> long <> "\"}"
   assert string.contains(
-    answer(any_text, says(long, "false"), mcp_calls.for_model),
+    answer(any_text, says(long <> "a", "false"), mcp_calls.for_model),
     "\n[cut",
   )
   assert answer(any_text, says(long <> "a", "false"), mcp_calls.for_program)
