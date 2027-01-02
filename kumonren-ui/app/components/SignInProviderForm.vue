@@ -53,7 +53,7 @@ async function save() {
           v-model="form.name"
           name="name"
           required
-          pattern="[a-z0-9][a-z0-9-]*"
+          pattern="[a-z0-9][a-z0-9\-]*"
           maxlength="40"
           class="w-full"
         />

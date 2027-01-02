@@ -86,6 +86,16 @@ describe('the page of model providers', () => {
     expect(hub.to('GET', '/api/v1/model-providers')).toHaveLength(0)
   })
 
+  it('has a name pattern that a browser can read', async () => {
+    const { page } = await open()
+    await press(page, 'Add a provider')
+    // A browser reads it with the `v` flag and ignores one that it cannot read.
+    const pattern = page.get('input[name="name"]').attributes('pattern')
+    const name = new RegExp(`^(?:${pattern})$`, 'v')
+    expect(name.test('work-1')).toBe(true)
+    expect(name.test('My Work')).toBe(false)
+  })
+
   it('adds a provider with a key and tests its model before that', async () => {
     const { hub, page } = await open({
       [`POST ${path}/check`]: [json({ ok: false, category: 'unauthorized' }), json({ ok: true })],

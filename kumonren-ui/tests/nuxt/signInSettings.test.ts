@@ -104,6 +104,16 @@ describe('the page of sign-in', () => {
     expect(page.text()).toContain('new people wait for an administrator')
   })
 
+  it('has a name pattern that a browser can read', async () => {
+    const { page } = await open()
+    await press(page, 'Add a provider')
+    // A browser reads it with the `v` flag and ignores one that it cannot read.
+    const pattern = page.get('input[name="name"]').attributes('pattern')
+    const name = new RegExp(`^(?:${pattern})$`, 'v')
+    expect(name.test('partner-2')).toBe(true)
+    expect(name.test('Our Partner')).toBe(false)
+  })
+
   it('keeps the secret in a change and names a wrong field', async () => {
     const { hub, page } = await open({
       [`PUT ${path}`]: [

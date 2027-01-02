@@ -130,7 +130,7 @@ async function save() {
 <template>
   <form class="grid max-w-xl gap-3" @submit.prevent="save">
     <UFormField v-if="!provider" :label="t('providers.name')" :help="t('providers.nameHint')">
-      <UInput v-model="form.name" name="name" pattern="[a-z0-9][a-z0-9-]*" class="w-full" />
+      <UInput v-model="form.name" name="name" pattern="[a-z0-9][a-z0-9\-]*" class="w-full" />
     </UFormField>
     <UFormField :label="t('providers.kind')">
       <USelect v-model="form.kind" :items="choices" class="w-full" />
