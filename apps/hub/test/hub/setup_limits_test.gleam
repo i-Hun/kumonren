@@ -49,15 +49,15 @@ fn setup(
   )
 }
 
-fn wanted(numbers: List(#(String, Int))) -> draft.Model {
+fn wanted(numbers: List(#(String, Option(Int)))) -> draft.Model {
   draft.Model(
     url: "https://models.example.com/v1",
     model: "m-new",
     key: Some("sk-new"),
     profile: None,
     numbers: [
-      #("input_price", 1_000_000),
-      #("output_price", 1_000_000),
+      #("input_price", Some(1_000_000)),
+      #("output_price", Some(1_000_000)),
       ..numbers
     ],
   )
@@ -66,7 +66,10 @@ fn wanted(numbers: List(#(String, Int))) -> draft.Model {
 pub fn a_limit_changed_in_the_environment_holds_after_a_save_test() -> Nil {
   let saved = process.new_subject()
   let setup = setup(operator("1000000000", "50"), [], saved)
-  assert flow.save_model(setup, wanted([#("budget_micro", 1_000_000_000)]))
+  assert flow.save_model(
+      setup,
+      wanted([#("budget_micro", Some(1_000_000_000))]),
+    )
     == Ok(2)
   let assert Ok(#(replaced, values)) = process.receive(saved, 0)
   // An amount of the environment is not kept beside it, nor an older save.
@@ -99,10 +102,13 @@ pub fn a_lower_budget_may_be_saved_and_a_higher_one_is_refused_test() -> Nil {
   let saved = process.new_subject()
   let environment = operator("1000000000", "50")
   let setup = setup(environment, [], saved)
-  assert flow.save_model(setup, wanted([#("budget_micro", 1_000_000_001)]))
+  assert flow.save_model(
+      setup,
+      wanted([#("budget_micro", Some(1_000_000_001))]),
+    )
     == Error(flow.Invalid(budget))
   assert process.receive(saved, 0) == Error(Nil)
-  assert flow.save_model(setup, wanted([#("budget_micro", 900_000_000)]))
+  assert flow.save_model(setup, wanted([#("budget_micro", Some(900_000_000))]))
     == Ok(2)
   let assert Ok(#(replaced, values)) = process.receive(saved, 0)
   assert !list.contains(replaced, budget)
