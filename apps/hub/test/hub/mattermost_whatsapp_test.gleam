@@ -288,7 +288,7 @@ pub fn after_24_hours_the_answer_waits_for_the_account_test() -> Nil {
   let tap = message(whatsapp, now(whatsapp), "button", json.object([]))
   deliver(whatsapp, call(whatsapp_stand_in.phone_id, [tap], []))
   let assert [answer] = pass(whatsapp)
-  assert string.contains(answer, "the answer")
+  assert string.contains(answer, "```\\nthe answer\\n```")
   assert mattermost.whatsapp_not_sent(whatsapp.hub.database, person) == Ok(None)
   let assert Ok(session) =
     whatsapp.context.conversations.find(person, "whatsapp")

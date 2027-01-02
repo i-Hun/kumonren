@@ -154,18 +154,15 @@ fn done_turn(
   use given <- result.try(attachments.of_turn(context, message, turn_id))
   let language = recipient.of(context.database, message.person_id).language
   let surface = bot.api.surface
-  let text =
-    mattermost.code_block(surface, run.name)
-    <> "\n"
-    <> mattermost.code_block(surface, said)
-  let sent =
-    outbox.result_text_while(
-      bot,
-      message,
-      recipient.limit(language, text),
-      still_mine,
-      allowed,
+  let parts =
+    outbox.answer_parts(
+      surface,
+      language,
+      prefix: mattermost.code_block(surface, run.name) <> "\n",
+      answer: said,
+      suffix: "",
     )
+  let sent = outbox.send_parts_while(bot, message, parts, still_mine, allowed)
   case sent {
     Ok(True) ->
       case given {
