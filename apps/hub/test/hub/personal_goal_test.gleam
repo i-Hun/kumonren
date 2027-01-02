@@ -227,7 +227,7 @@ pub fn a_personal_goal_does_not_retry_after_spending_its_budget_test() -> Nil {
   assert messages(world, turn) == 1
 }
 
-pub fn a_reclaimed_personal_goal_without_a_sandbox_keeps_its_declaration_test() -> Nil {
+pub fn a_reclaimed_personal_goal_keeps_its_sandbox_and_declaration_test() -> Nil {
   use world <- board.with_world
   let criterion = support.fresh("Green tests")
   let assert #(200, made) =
@@ -235,6 +235,8 @@ pub fn a_reclaimed_personal_goal_without_a_sandbox_keeps_its_declaration_test() 
   let id = board.text(made, ["task", "id"])
   goal.pass(world)
   let #(first, _) = goal.take(world, criterion)
+  let assert #(200, claim) = support.claim(world.context, first.claim_key)
+  let disk = sandbox(claim)
   assert precheck(world, first) == #(200, "{\"blocked\":false}")
   let arguments = json.object([#("reason", json.string("No access"))])
   let assert #(200, _) =
@@ -243,18 +245,12 @@ pub fn a_reclaimed_personal_goal_without_a_sandbox_keeps_its_declaration_test() 
       #("tool", json.string("card_blocked")),
       #("arguments", json.string(json.to_string(arguments))),
     ])
-  let world =
-    board.World(..world, context: Context(..world.context, sandbox: None))
   let assert #(200, _) =
     support.call(world.context, first, first.token, "release", "release", [])
   let #(reclaimed, _) = goal.take(world, criterion)
   assert reclaimed.id == first.id
-  let #(_, claim) = support.claim(world.context, reclaimed.claim_key)
-  assert json.parse(
-      claim,
-      decode.at(["sandbox"], decode.optional(decode.string)),
-    )
-    == Ok(None)
+  let assert #(200, claim) = support.claim(world.context, reclaimed.claim_key)
+  assert sandbox(claim) == disk
   assert json.parse(claim, decode.at(["check", "precheck"], decode.bool))
     == Ok(True)
   assert json.parse(claim, decode.at(["check", "blocked_prefix"], decode.bool))
