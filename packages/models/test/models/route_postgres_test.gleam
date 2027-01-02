@@ -5,11 +5,14 @@ import envoy
 import gleam/dict
 import gleam/erlang/process
 import gleam/int
-import gleam/option.{None}
+import gleam/list
+import gleam/option.{None, Some}
+import gleam/result
 import model_routes
 import models/domain
 import models/input
 import models/ports
+import models/sql
 import pog
 import storage
 import usage
@@ -112,4 +115,43 @@ fn request(id: String) -> ports.Request {
     cache_hints: False,
     show: None,
   )
+}
+
+fn sleeping(db: pog.Connection, turn: String) -> sql.MoneySleepRow {
+  let assert Ok(pog.Returned(rows: [row], ..)) = sql.money_sleep(db, turn)
+  row
+}
+
+pub fn a_turn_without_money_sleeps_longer_each_time_but_not_past_the_day_test() -> Nil {
+  use db <- with_db
+  let id = "poor-" <> int.to_string(int.random(1_000_000_000))
+  // Each look right after the one before finds no money again.
+  let pauses = [20, 40]
+  use wanted <- list.each([[20, 40, 40], [20]])
+  list.each(wanted, fn(pause) {
+    let assert Ok(Nil) = model_routes.park_for_money(db, id, pauses)
+    let sleep = sleeping(db, id)
+    assert sleep.seconds == int.min(pause, sleep.left_of_day + 1)
+  })
+  let assert Ok(Some(_)) = model_routes.money_wait(db, ["other", id])
+  // After a change of a limit the pauses begin anew.
+  let assert Ok(woken) = model_routes.end_money_waits(db)
+  assert list.contains(woken, id)
+  assert model_routes.money_wait(db, [id]) == Ok(None)
+  let assert Ok(Nil) = model_routes.park_for_money(db, id <> "-long", [200_000])
+  let sleep = sleeping(db, id <> "-long")
+  assert sleep.today
+}
+
+pub fn a_change_of_a_limit_wakes_only_a_turn_without_money_test() -> Nil {
+  use db <- with_db
+  let id = "away-" <> int.to_string(int.random(1_000_000_000))
+  let assert Ok(Nil) = model_routes.park_for_money(db, id, [20])
+  // Its provider fails next: that is a first resume, whatever came before.
+  let assert Ok(1) = model_routes.park(db, id, 60_000)
+  let assert Ok(woken) = model_routes.end_money_waits(db)
+  assert !list.contains(woken, id)
+  assert model_routes.money_wait(db, [id]) == Ok(None)
+  let assert Ok(Some(_)) = model_routes.parked(db, id)
+  model_routes.unpark(db, id) |> result.unwrap(Nil)
 }

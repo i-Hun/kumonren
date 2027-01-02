@@ -17,6 +17,12 @@ The agent that does a card can call `card_blocked` with a reason. When its turn 
 
 If you started a team card, your linked chat can notify you when it needs human review or is blocked and needs attention.
 
+## When the money runs out
+
+When a spending limit of a person, a team, a key or the installation is reached, the card and its check wait and hold no money. They go on by themselves on the next UTC day or month, or as soon as a limit is raised. The card says so and shows when it looks next. You can stop or cancel it meanwhile. A part of a split is ended instead, and its lead decides.
+
+The budget and the deadline of the card itself do not come back. If one of them, or the limit of a single turn, leaves finished work without its check, a person accepts the result or sends it back. Unfinished work is blocked.
+
 ## Without a choice
 
 The installation's `KUMONREN_AUTONOMY` determines the default. A person's choice of **Limited**, **Full** or **Yolo** does not change it.

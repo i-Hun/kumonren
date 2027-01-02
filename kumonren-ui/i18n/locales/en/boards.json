@@ -182,6 +182,8 @@
     "runDone": "done",
     "runFailed": "failed",
     "latestRun": "Latest run of the agent: {state}, conversation {conversation}, started by {by}",
+    "limitReached": "The spending limit is used up",
+    "limitWaits": "The work or its check waits. It goes on by itself when there is money again, with a new day or month or a raised limit. Next look:",
     "waitingAnswer": "Waiting for an answer",
     "approvalPrompt": "The turn of the agent waits for an approval of an action. It is answered",
     "inConversation": "in its conversation",
