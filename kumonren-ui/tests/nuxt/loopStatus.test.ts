@@ -44,7 +44,8 @@ describe('when a loop starts', () => {
     ['conversation_gone', 'The conversation is not there any more.'],
     ['judge_provider_failed', 'The stop condition could not be checked.'],
     ['judge_outcome_unknown', 'The stop condition could not be checked.'],
-    ['model_unavailable', 'model_unavailable'],
+    ['person_limit_reached', 'Your spending limit is reached.'],
+    ['quite_new', 'quite_new'],
   ])('says why it ended: %s', (code, reason) => {
     expect(ended(code)).toBe(`Loop ended: ${reason}`)
   })
