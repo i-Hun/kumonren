@@ -30,8 +30,9 @@ pub type Settings {
     host: String,
     /// Where the hub reaches the gateway, without a path.
     gateway_url: String,
-    /// Where the provider of a server sends the browser of a person back, before the
-    /// name of the server. Without `KUMONREN_PUBLIC_URL` nobody can connect an account.
+    /// Where the provider sends the browser back, before the server name.
+    /// Uses `KUMONREN_PUBLIC_URL` first, or `KUMONREN_LOCAL_URL` on a single
+    /// machine. Without either URL there is no callback.
     callback: Option(String),
     /// Who may sign the certificate of a server or of its provider, beside the
     /// authorities of the system.
@@ -39,7 +40,7 @@ pub type Settings {
   )
 }
 
-/// After `KUMONREN_PUBLIC_URL`, before the name of a server.
+/// After the selected public or local URL, before the server name.
 pub const callback_path = "/connections/callback/"
 
 type Get =
