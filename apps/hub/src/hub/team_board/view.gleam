@@ -118,10 +118,7 @@ pub fn detail(
       })
     }
   })
-  use review <- result.try(case task.agent_review {
-    True -> review_policy.state(board, task) |> result.map(Some)
-    False -> Ok(None)
-  })
+  use review <- result.try(review_policy.shown(board, task))
   let attempts = review_notice.appended(attempts, review, task.claim_no)
   use history <- result.try(history(board, task, attempts, review))
   use #(comments, count) <- result.try(

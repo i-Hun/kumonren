@@ -250,6 +250,26 @@ pub fn state(board: Board, task: tasks.Task) -> Result(Review, Problem) {
   |> shared.refusable
 }
 
+/// The review that a card shows: its own, or a stopped one after which a person
+/// took the card over.
+pub fn shown(
+  board: Board,
+  task: tasks.Task,
+) -> Result(Option(Review), Problem) {
+  case state(board, task) {
+    Ok(review) ->
+      case task.agent_review || review.stopped != None {
+        True -> Ok(Some(review))
+        False -> Ok(None)
+      }
+    Error(problem) ->
+      case !task.agent_review && problem == shared.Refused(tasks.StaleClaim) {
+        True -> Ok(None)
+        False -> Error(problem)
+      }
+  }
+}
+
 pub fn cost(context: Context, review: Review) -> Result(Int, Problem) {
   use costs <- result.map(
     context.turn_costs(review.turns)
