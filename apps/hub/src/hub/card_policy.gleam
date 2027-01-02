@@ -8,7 +8,7 @@ import gleam/result
 import hub/autonomy
 import hub/ceiling
 import hub/context.{type Context}
-import hub/person_calls.{type Unread, ByLevel, ByPerson, Unread}
+import hub/person_calls.{type Unread, ByLevel, ByPerson, ByProgram, Unread}
 import hub/team_board/shared
 import person_autonomy
 import pog
@@ -41,7 +41,7 @@ pub fn of(
         origin,
       ))
       case found {
-        ByPerson(resolved:, ..) -> resolved
+        ByPerson(resolved:, ..) | ByProgram(resolved:) -> resolved
         ByLevel -> unlimited(context)
       }
     }
@@ -69,7 +69,7 @@ pub fn above(
   )
   use found <- result.try(person_calls.of_session(context, db, person, writer))
   use mine <- result.try(case found {
-    ByPerson(resolved:, ..) -> Ok(resolved)
+    ByPerson(resolved:, ..) | ByProgram(resolved:) -> Ok(resolved)
     ByLevel ->
       ceiling.of_session(context, db, writer)
       |> result.map(unlimited)

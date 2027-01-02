@@ -22,7 +22,7 @@ import hub/team_board/shared
 import mcp_calls
 import mcp_hub
 import person_autonomy.{
-  type Aspect, AgentDecides, AskMe, Final, Limited, Send, Skill, Undo,
+  type Aspect, AgentDecides, AskMe, Final, Limited, Send, Skill, Undo, Yolo,
 }
 import pog
 import rights
@@ -38,9 +38,12 @@ pub type Card {
 }
 
 pub type Governed {
-  /// A team, or a conversation that a key pays for: the level alone.
+  /// A team: the level alone.
   ByLevel
   ByPerson(resolved: person_autonomy.Resolved, card: Option(Card))
+  /// A conversation that a key of the person pays for. A program never decides
+  /// more by itself than in Limited mode.
+  ByProgram(resolved: person_autonomy.Resolved)
 }
 
 /// The settings could not be read now.
@@ -79,28 +82,24 @@ fn of_with_right(
   session_id: String,
   read_right: fn(String) -> Result(rights.SessionRight, rights.Refusal),
 ) -> Result(Governed, Unread) {
-  use root <- paying_personal(context.database, session_id)
+  use root <- result.try(
+    paying_session.of(context.database, session_id)
+    |> result.replace_error(Unread),
+  )
   use right <- result.try(read_right(root) |> result.replace_error(Unread))
-  use <- bool.guard(option.is_some(right.team), Ok(ByLevel))
-  of_personal(context, context.database, right.person, root)
+  of_right(context, context.database, right, root)
 }
 
-/// A conversation paid for by a key is governed only by the installation.
-pub fn paying_personal(
+/// Of the conversation that counts for a turn, with the right to it.
+pub fn of_right(
+  context: Context,
   db: pog.Connection,
-  session_id: String,
-  next: fn(String) -> Result(Governed, Unread),
+  right: rights.SessionRight,
+  root: String,
 ) -> Result(Governed, Unread) {
-  use root <- result.try(
-    paying_session.of(db, session_id) |> result.replace_error(Unread),
-  )
-  case api_keys.payer(db, session_id: root) {
-    Ok(Some(_)) -> Ok(ByLevel)
-    Ok(None) -> next(root)
-    Error(trouble) -> {
-      key_session.log(trouble)
-      Error(Unread)
-    }
+  case right.team {
+    Some(_) -> Ok(ByLevel)
+    None -> of_session(context, db, right.person, root)
   }
 }
 
@@ -108,13 +107,20 @@ fn board_of(context: Context, person: String) -> String {
   shared.id(shared.personal(context, person, audit.Engine))
 }
 
-/// A personal conversation of `person` that no key pays for.
-pub fn of_personal(
+/// A conversation of the personal board of `person`.
+pub fn of_session(
   context: Context,
   db: pog.Connection,
   person: String,
   session_id: String,
 ) -> Result(Governed, Unread) {
+  use payer <- result.try(
+    api_keys.payer(db, session_id:)
+    |> result.map_error(fn(trouble) {
+      key_session.log(trouble)
+      Unread
+    }),
+  )
   let board = board_of(context, person)
   use task <- result.try(
     task_threads.task_of(db, board, session_id)
@@ -131,8 +137,36 @@ pub fn of_personal(
   use context <- result.try(
     ceiling.of_chain(context, db, board, chain) |> result.replace_error(Unread),
   )
-  use resolved <- result.map(resolve(context, db, person, chosen))
-  ByPerson(resolved, option.map(task, Card(board, _)))
+  use settings <- result.map(
+    autonomy_store.settings(db, person:) |> result.replace_error(Unread),
+  )
+  let level = autonomy_api.level(context)
+  case of_settings(level, settings, chosen, program: payer != None) {
+    ByPerson(resolved:, ..) ->
+      ByPerson(resolved, option.map(task, Card(board, _)))
+    ByProgram(..) as governed | ByLevel as governed -> governed
+  }
+}
+
+/// What the settings of a person say in a conversation with this mode, for the
+/// person or for a `program` with their key.
+pub fn of_settings(
+  level: person_autonomy.Level,
+  settings: person_autonomy.Settings,
+  mode: Option(person_autonomy.ConversationMode),
+  program program: Bool,
+) -> Governed {
+  use <- bool.guard(
+    !program,
+    ByPerson(person_autonomy.resolve(level, settings, mode), None),
+  )
+  // Nobody watches a program, so what only the default mode asks about goes
+  // on. What the person chose still waits for them.
+  let settings = case settings.mode == person_autonomy.default_mode {
+    True -> person_autonomy.Settings(..settings, mode: Yolo)
+    False -> settings
+  }
+  ByProgram(person_autonomy.resolve(level, settings, mode))
 }
 
 /// Whether the person wants to be asked about `aspect` here. Where only the
@@ -140,14 +174,15 @@ pub fn of_personal(
 pub fn asks_about(governed: Governed, aspect: Aspect) -> Bool {
   case governed {
     ByLevel -> False
-    ByPerson(resolved:, ..) -> person_autonomy.value(resolved, aspect) == AskMe
+    ByPerson(resolved:, ..) | ByProgram(resolved:) ->
+      person_autonomy.value(resolved, aspect) == AskMe
   }
 }
 
 /// Whether the agent decides `aspect` because the person lets it.
 pub fn leaves(governed: Governed, aspect: Aspect) -> Bool {
   case governed {
-    ByLevel -> False
+    ByLevel | ByProgram(..) -> False
     ByPerson(resolved:, ..) ->
       person_autonomy.value(resolved, aspect) == AgentDecides
   }
@@ -186,7 +221,7 @@ pub fn resolve(
 }
 
 /// Whether the person lets the agent of this conversation of their board
-/// decide `aspect`. Where only the level holds, it is as in Limited mode.
+/// decide `aspect`.
 pub fn lets(
   context: Context,
   db: pog.Connection,
@@ -195,27 +230,18 @@ pub fn lets(
   aspect: Aspect,
 ) -> Result(Bool, Unread) {
   use governed <- result.map(of_session(context, db, person, session_id))
-  case governed {
-    ByLevel -> person_autonomy.mode_value(Limited, aspect) == AgentDecides
-    ByPerson(resolved:, ..) ->
-      person_autonomy.value(resolved, aspect) == AgentDecides
-  }
+  decides(governed, aspect)
 }
 
-/// A conversation of the personal board of `person`.
-pub fn of_session(
-  context: Context,
-  db: pog.Connection,
-  person: String,
-  session_id: String,
-) -> Result(Governed, Unread) {
-  case api_keys.payer(db, session_id:) {
-    Ok(Some(_)) -> Ok(ByLevel)
-    Ok(None) -> of_personal(context, db, person, session_id)
-    Error(trouble) -> {
-      key_session.log(trouble)
-      Error(Unread)
-    }
+/// Whether the agent decides `aspect`. Where a program works, and where only
+/// the level holds, it decides no more than in Limited mode.
+pub fn decides(governed: Governed, aspect: Aspect) -> Bool {
+  let in_limited = person_autonomy.mode_value(Limited, aspect) == AgentDecides
+  case governed {
+    ByLevel -> in_limited
+    ByProgram(..) -> in_limited && !asks_about(governed, aspect)
+    ByPerson(resolved:, ..) ->
+      person_autonomy.value(resolved, aspect) == AgentDecides
   }
 }
 
@@ -229,7 +255,7 @@ pub fn wants(governed: Governed, tool: String, mark: mcp_hub.Mode) -> Bool {
 pub fn asks(governed: Governed, tool: String, changes: Option(Aspect)) -> Bool {
   case governed {
     ByLevel -> False
-    ByPerson(resolved:, ..) ->
+    ByPerson(resolved:, ..) | ByProgram(resolved:) ->
       case changes {
         None -> dict.get(resolved.tools, tool) == Ok(AskMe)
         Some(aspect) ->
@@ -255,7 +281,7 @@ pub fn catalog(
 ) -> mcp_hub.Catalog {
   case governed {
     ByLevel -> store
-    ByPerson(..) ->
+    ByPerson(..) | ByProgram(..) ->
       autonomy.personal(
         store,
         context.autonomy,
@@ -275,16 +301,16 @@ pub fn mode(
 ) -> Result(mcp_hub.Mode, mcp_hub.CatalogRefusal) {
   case governed {
     // The level of a team or a card, or the person, may ask all the same.
-    ByPerson(..) | ByLevel if mode == mcp_hub.allow -> {
+    ByPerson(..) | ByProgram(..) | ByLevel if mode == mcp_hub.allow -> {
       let store = case governed {
         ByLevel -> autonomy.catalog(context.database, context.autonomy)
-        ByPerson(..) ->
+        ByPerson(..) | ByProgram(..) ->
           catalog(context, governed, mcp_hub.catalog(context.database))
       }
       mcp_hub.describe_tool(store, scopes:, reference: tool)
       |> result.map(fn(about) { about.mode })
     }
-    ByPerson(..) | ByLevel -> Ok(mode)
+    ByPerson(..) | ByProgram(..) | ByLevel -> Ok(mode)
   }
 }
 
@@ -317,7 +343,8 @@ pub fn noting(
         Error(refusal) -> failed(refusal)
       }
     }
-    ByPerson(card: None, ..) | ByLevel -> next(note(governed, None))
+    ByPerson(card: None, ..) | ByProgram(..) | ByLevel ->
+      next(note(governed, None))
   }
 }
 
@@ -340,7 +367,7 @@ fn note(
             |> result.map_error(unwritten)
           False -> Ok(Nil)
         }
-      ByPerson(..), _ | ByLevel, _ -> Ok(Nil)
+      ByPerson(..), _ | ByProgram(..), _ | ByLevel, _ -> Ok(Nil)
     }
   }
 }

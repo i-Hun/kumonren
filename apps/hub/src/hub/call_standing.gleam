@@ -37,7 +37,13 @@ pub type Standing {
 }
 
 pub type Own {
-  Own(limit: Level, settings: Settings, mode: Option(ConversationMode))
+  /// `program`: a key of the person pays for it.
+  Own(
+    limit: Level,
+    settings: Settings,
+    mode: Option(ConversationMode),
+    program: Bool,
+  )
 }
 
 pub type Standings {
@@ -68,10 +74,7 @@ pub fn read(
     otherwise: people.local_user.id,
   ))
   use paid <- read_from(api_keys.paid_sessions(database, roots))
-  let personal =
-    dict.filter(owners, fn(root, owner) {
-      owner.1 == None && !set.contains(paid, root)
-    })
+  let personal = dict.filter(owners, fn(_, owner) { owner.1 == None })
   use settings <- read_from(autonomy_store.settings_for_people(
     database,
     list.append(people, list.map(dict.values(personal), fn(one) { one.0 }))
@@ -99,7 +102,8 @@ pub fn read(
           dict.get(modes, root)
           |> option.from_result
           |> option.map(fn(held) { held.mode })
-        Some(Own(limit:, settings: settings_of(found, owner.0), mode:))
+        let settings = settings_of(found, owner.0)
+        Some(Own(limit:, settings:, mode:, program: set.contains(paid, root)))
       }
     }
   }
@@ -128,7 +132,7 @@ pub fn of_team(found: Standings, team: String) -> Standing {
 pub fn of_person(found: Standings, person: String) -> Standing {
   let own = case api_keys.key_of_principal(person) {
     Ok(_) -> None
-    Error(_) -> Some(Own(Unlimited, settings_of(found, person), None))
+    Error(_) -> Some(Own(Unlimited, settings_of(found, person), None, False))
   }
   Standing(Unlimited, own)
 }
