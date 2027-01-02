@@ -13,6 +13,7 @@ import hub/compaction
 import hub/context.{type Context}
 import hub/context_plan
 import hub/context_retry
+import hub/earlier_results
 import hub/history_wire
 import hub/model_choice
 import hub/replay/input
@@ -358,9 +359,7 @@ pub fn read_result(
     Error(_) -> reply.problem("invalid_body", 422)
     Ok(#(result, offset)) -> {
       let bytes = context_plan.result_bytes(context) - part_room
-      case
-        history.read_result(context.history, turn_id:, result:, offset:, bytes:)
-      {
+      case earlier_results.read(context, grant, result, offset, bytes) {
         Error(refusal) -> refuse(refusal)
         Ok(history.Part(content:, next:, total_bytes:)) ->
           reply.ok(

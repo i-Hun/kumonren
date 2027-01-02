@@ -228,9 +228,26 @@ type Listing {
   Listing(calls: List(ToolCall), results: List(#(Int, ToolCall, Int)))
 }
 
-/// Every tool result of the turn: its number, its call and its full size.
-/// A result under a summary can be read but no longer edited.
-pub fn results(events: List(Recorded)) -> Json {
+/// One tool result: its number, its call and its full size. A result under a
+/// summary can be read but no longer edited.
+pub type Listed {
+  Listed(result: Int, call: ToolCall, bytes: Int, in_summary: Bool)
+}
+
+pub fn results(listed: List(Listed)) -> Json {
+  json.array(listed, fn(result) {
+    json.object([
+      #("result", json.int(result.result)),
+      #("tool", json.string(result.call.name)),
+      #("arguments", json.string(result.call.arguments)),
+      #("bytes", json.int(result.bytes)),
+      #("in_summary", json.bool(result.in_summary)),
+    ])
+  })
+}
+
+/// Every tool result of the turn.
+pub fn listed(events: List(Recorded)) -> List(Listed) {
   let covered =
     list.fold(events, 0, fn(covered, recorded) {
       case recorded.event {
@@ -269,14 +286,8 @@ pub fn results(events: List(Recorded)) -> Json {
       }
     })
   list.reverse(listing.results)
-  |> json.array(fn(result) {
+  |> list.map(fn(result) {
     let #(sequence, call, bytes) = result
-    json.object([
-      #("result", json.int(sequence)),
-      #("tool", json.string(call.name)),
-      #("arguments", json.string(call.arguments)),
-      #("bytes", json.int(bytes)),
-      #("in_summary", json.bool(sequence <= covered)),
-    ])
+    Listed(sequence, call, bytes, sequence <= covered)
   })
 }

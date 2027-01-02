@@ -113,6 +113,17 @@ pub fn the_results_are_listed_with_their_numbers_test() -> Nil {
     )
 }
 
+pub fn a_result_of_an_earlier_turn_is_not_said_to_be_in_the_summary_test() -> Nil {
+  let body =
+    "{\"results\":[{\"result\":1000003,\"tool\":\"call_tool\",\"arguments\":\"{}\",\"bytes\":9,\"in_summary\":false}]}"
+  let #(report, _) = run("list_results", "{}", Ok(#(200, body)))
+  assert report
+    == agent_loop.returned(
+      "c 1",
+      "1000003: call_tool {}, 9 bytes, earlier turn",
+    )
+}
+
 /// The model reads the refusal and may try something else.
 pub fn a_refusal_is_a_result_test() -> Nil {
   let refused = Ok(#(404, "{\"error\":\"unknown_result\"}"))
