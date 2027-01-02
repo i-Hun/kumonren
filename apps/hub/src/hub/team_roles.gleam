@@ -153,7 +153,11 @@ pub fn colleagues(
   use everybody <- result.map(
     people.everybody(context.people) |> result.map_error(Names),
   )
-  let names = names_and_local(everybody)
+  // An outsider's name must not affect what the team sees on its board.
+  let names =
+    with_local(everybody)
+    |> dict.take(list.map(members, fn(member) { member.person }))
+    |> display_names
   list.filter_map(members, fn(member) {
     let team_members.Member(person: id, current:) = member
     dict.get(names, id) |> result.map(Colleague(id:, name: _, current:))
@@ -214,7 +218,8 @@ fn roster(
   everybody: List(people.Listed),
   may_change: Bool,
 ) -> Roster {
-  let names = names_and_local(everybody)
+  let known = with_local(everybody)
+  let names = display_names(known)
   let called = fn(id) {
     case dict.get(names, id), api_keys.key_of_principal(id) {
       Ok(name), _ -> name
@@ -245,7 +250,9 @@ fn roster(
         Some(role) ->
           Ok(Member(
             id: change.member,
-            name: called(change.member),
+            name: dict.get(known, change.member)
+              |> result.map(label)
+              |> result.unwrap(""),
             role:,
             seen: change.number,
           ))
@@ -261,7 +268,7 @@ fn roster(
         Error(Nil) -> #(0, None)
       }
       case listed.status == people.Active && role == None {
-        True -> Ok(Candidate(id:, name: called(id), seen:))
+        True -> Ok(Candidate(id:, name: label(listed.person), seen:))
         False -> Error(Nil)
       }
     })
@@ -282,23 +289,41 @@ fn roster(
   Roster(may_change:, members:, candidates:, history:)
 }
 
-/// What to call everybody, by id. People choose their names, and two may choose
-/// the same one: only these two also show the start of the id.
+/// When granting or reviewing authority, a chosen name alone is never enough.
+pub fn label(person: Person) -> String {
+  person.name <> " (" <> string.slice(person.id, 0, 8) <> ")"
+}
+
+pub fn grant_names(everybody: List(people.Listed)) -> Dict(String, String) {
+  list.fold(everybody, dict.new(), fn(names, one) {
+    dict.insert(names, one.person.id, label(one.person))
+  })
+}
+
+/// Ordinary displays distinguish only people who share a name.
 pub fn names(everybody: List(people.Listed)) -> Dict(String, String) {
+  display_names(by_id(everybody))
+}
+
+fn display_names(known: Dict(String, Person)) -> Dict(String, String) {
   let same = fn(name) { string.lowercase(string.trim(name)) }
   let times =
-    list.fold(everybody, dict.new(), fn(times, listed) {
-      use before <- dict.upsert(times, same(listed.person.name))
+    dict.fold(known, dict.new(), fn(times, _, person) {
+      use before <- dict.upsert(times, same(person.name))
       option.unwrap(before, 0) + 1
     })
-  list.map(everybody, fn(listed) {
-    let people.Person(id:, name:, ..) = listed.person
-    case dict.get(times, same(name)) {
-      Ok(1) -> #(id, name)
-      _ -> #(id, name <> " (" <> string.slice(id, 0, 8) <> ")")
+  dict.map_values(known, fn(_, person) {
+    case dict.get(times, same(person.name)) {
+      Ok(1) -> person.name
+      _ -> label(person)
     }
   })
-  |> dict.from_list
+}
+
+fn by_id(everybody: List(people.Listed)) -> Dict(String, Person) {
+  list.fold(everybody, dict.new(), fn(known, one) {
+    dict.insert(known, one.person.id, one.person)
+  })
 }
 
 /// A person with a name out of `names`.
@@ -311,9 +336,8 @@ pub fn named(names: Dict(String, String), one: people.Listed) -> Json {
 }
 
 /// The local user may be in a team and is in no list of people.
-fn names_and_local(everybody: List(people.Listed)) -> Dict(String, String) {
-  names(everybody)
-  |> dict.insert(people.local_user.id, people.local_user.name)
+fn with_local(everybody: List(people.Listed)) -> Dict(String, Person) {
+  dict.insert(by_id(everybody), people.local_user.id, people.local_user)
 }
 
 /// The change and the check of the person in one transaction. The check comes

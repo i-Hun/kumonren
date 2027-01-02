@@ -99,7 +99,6 @@ pub fn run(
     people.everybody(context.people)
     |> result.replace_error(Undecided(Unread)),
   )
-  let names = team_roles.names(everybody)
   let known =
     list.map(everybody, fn(one) {
       let presence = case one.status {
@@ -107,8 +106,7 @@ pub fn run(
         people.MustSignIn -> Away
         people.Waiting | people.Disabled -> Out
       }
-      let name = dict.get(names, one.person.id) |> result.unwrap("")
-      #(one.person.id, Person(name, presence))
+      #(one.person.id, Person(team_roles.label(one.person), presence))
     })
     |> dict.from_list
   // The local user and the principal of a key of a team are in no company.

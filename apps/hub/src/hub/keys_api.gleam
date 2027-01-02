@@ -17,6 +17,7 @@ import hub/context.{type Context}
 import hub/key_answers
 import hub/person_answers
 import hub/reply
+import hub/team_roles
 import people.{type Person}
 import people_background as away
 import pog
@@ -139,13 +140,13 @@ fn names(
         api_keys.Team(_) -> False
       }
     })
-  use <- bool.guard(!of_people, Ok(dict.from_list([#(person.id, person.name)])))
-  people.everybody(context.people)
-  |> result.map(fn(everybody) {
-    list.map(everybody, fn(one) { #(one.person.id, one.person.name) })
-    |> dict.from_list
-  })
-  |> result.map_error(not_known(_, context))
+  case of_people {
+    False -> Ok(dict.from_list([#(person.id, team_roles.label(person))]))
+    True ->
+      people.everybody(context.people)
+      |> result.map(team_roles.grant_names)
+      |> result.map_error(not_known(_, context))
+  }
 }
 
 /// Changes the limit of a key: the person of their own, an administrator that of

@@ -44,15 +44,15 @@ async function hub(
     'GET /api/v1/people': [
       json({
         people: [
-          { id: 'p1', name: 'Ann' },
-          { id: 'p2', name: 'Bob' },
+          { id: 'p1', name: 'Ann (p1)' },
+          { id: 'p2', name: 'Bob (p2)' },
         ],
       }),
     ],
     'GET /api/v1/teams/ops/members': [
       json({
-        members: [{ id: 'p1', name: 'Ann', role: 'lead', seen: 1 }],
-        candidates: [{ id: 'p2', name: 'Bob', seen: 0 }],
+        members: [{ id: 'p1', name: 'Ann (p1)', role: 'lead', seen: 1 }],
+        candidates: [{ id: 'p2', name: 'Bob (p2)', seen: 0 }],
         history: [],
       }),
     ],
@@ -212,14 +212,14 @@ describe('what the log is asked', () => {
     })
   })
 
-  it('tells two people of one name apart', () => {
+  it('keeps the short ids from access labels only for namesakes in the log', () => {
     const labels = personLabels(
       new Map([
-        ['p1', 'Ann'],
-        ['p2', 'Ann'],
-        ['p3', 'Bob'],
+        ['12345678aa', 'Ann (12345678)'],
+        ['87654321bb', 'ANN (87654321)'],
+        ['abcdef1234', 'Bob (Sales) (abcdef12)'],
       ]),
     )
-    expect([...labels.values()]).toEqual(['Ann (p1)', 'Ann (p2)', 'Bob'])
+    expect([...labels.values()]).toEqual(['Ann (12345678)', 'ANN (87654321)', 'Bob (Sales)'])
   })
 })

@@ -169,7 +169,7 @@ fn everybody(
   let active =
     list.filter(found, fn(one) { one.status == people.Active })
     |> list.map(fn(one) { one.person.id })
-  #(team_roles.names(found), active)
+  #(team_roles.grant_names(found), active)
 }
 
 fn person_json(id: String, names: Dict(String, String)) -> Json {

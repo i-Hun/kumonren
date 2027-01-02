@@ -339,7 +339,7 @@ pub fn names(
   ids: List(String),
 ) -> Result(List(String), people.Refusal) {
   use everybody <- result.map(people.everybody(context.people))
-  let known = team_roles.names(everybody)
+  let known = team_roles.grant_names(everybody)
   ids
   |> list.filter(fn(id) { id != approval_rules.automatic })
   |> list.map(fn(id) { dict.get(known, id) |> result.unwrap(id) })

@@ -54,11 +54,22 @@ export function withNames(text: string, names: ReadonlyMap<string, string>): str
     .join('/')
 }
 
-/** What to call each person by their id. Two with one name get their ids too. */
-export function personLabels(names: ReadonlyMap<string, string>): Map<string, string> {
-  const times = new Map<string, number>()
-  for (const name of names.values()) times.set(name, (times.get(name) ?? 0) + 1)
-  return new Map(
-    [...names].map(([id, name]) => [id, times.get(name)! > 1 ? `${name} (${id})` : name]),
-  )
+/** The log reuses access lists, but only namesakes need their short ids here. */
+export function personLabels(access: ReadonlyMap<string, string>): Map<string, string> {
+  const names = new Map<string, string>()
+  const first = new Map<string, string>()
+  for (const [id, label] of access) {
+    const suffix = ` (${id.slice(0, 8)})`
+    const name = label.endsWith(suffix) ? label.slice(0, -suffix.length) : label
+    const key = name.trim().toLowerCase()
+    const other = first.get(key)
+    if (other === undefined) {
+      first.set(key, id)
+      names.set(id, name)
+    } else {
+      names.set(other, access.get(other)!)
+      names.set(id, label)
+    }
+  }
+  return names
 }

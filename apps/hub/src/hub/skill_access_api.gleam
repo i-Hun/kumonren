@@ -71,13 +71,16 @@ fn people_of(
     False -> Nil
   }
   let named = list.map(changes, fn(change) { change.with })
-  let names = team_roles.names(everybody)
-  list.filter(everybody, fn(one) {
-    let shared = list.contains(named, "personal/" <> one.person.id)
-    shared
-    || { choosing && one.status == people.Active && one.person.id != person.id }
-  })
-  |> list.map(team_roles.named(names, _))
+  let shown =
+    list.filter(everybody, fn(one) {
+      let shared = list.contains(named, "personal/" <> one.person.id)
+      shared
+      || {
+        choosing && one.status == people.Active && one.person.id != person.id
+      }
+    })
+  let names = team_roles.grant_names(shown)
+  list.map(shown, team_roles.named(names, _))
 }
 
 /// Gives a scope the use of the skill or takes it back. `seen` is the number
