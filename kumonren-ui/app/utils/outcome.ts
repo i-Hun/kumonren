@@ -79,7 +79,8 @@ export function failedTurnText(code: string): string {
   const key = `errors.${code}`
   if (/^[a-z_]+$/.test(code) && code !== 'field' && code !== 'refused' && hasMessage(key))
     return t(key)
-  return t('chat.failedCode', { code })
+  if (code === 'no_reports') return t('chat.failedCode', { code: 'no_reports' })
+  return t('chat.failed')
 }
 export const invalidComparison = () => t('errors.invalid_comparison')
 export const personalReviewDirective = () => t('errors.personal_review_directive')
