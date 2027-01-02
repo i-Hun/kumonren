@@ -14,6 +14,7 @@ import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import hub/api_session_support.{type Browser}
+import hub/config
 import hub/context.{type Context, Context}
 import hub/setup/service
 import hub/support
@@ -21,6 +22,7 @@ import mcp_hub
 import mist
 import model_providers
 import pog
+import sessions
 import wisp
 import wisp/simulate
 
@@ -80,6 +82,48 @@ pub fn hub(
       setting: support.reader(settings),
     ),
   )
+}
+
+/// A fresh hub with the setup placeholder, reading providers from PostgreSQL.
+pub fn first_chat(
+  original: Context,
+  secret: String,
+  extra: List(#(String, String)),
+  expected: Option(String),
+) -> Nil {
+  let values =
+    list.key_set(support.settings(), "KUMONREN_MODEL", "connect-a-model")
+  let get = support.reader(dict.from_list(list.append(values, extra)))
+  let assert Ok(settings) = config.read(get)
+  let ctx = context.build(original.database, settings, original.provider)
+  let ctx = hub(ctx, secret, None)
+  let user = api_session_support.sign_in(ctx)
+  let request =
+    api_session_support.ask(user, http.Get, "/api/v1/model-purposes")
+  let assert #(200, preview) = support.send(ctx, request)
+  let effective = {
+    use kind <- decode.field("purpose", decode.string)
+    use model <- decode.field("effective_model", decode.optional(decode.string))
+    decode.success(#(kind, model))
+  }
+  let assert Ok(choices) =
+    json.parse(preview, decode.at(["purposes"], decode.list(effective)))
+  assert list.key_find(choices, "chat") == Ok(expected)
+  let name = support.fresh("chat")
+  case expected {
+    None -> {
+      assert support.message(ctx, name, name)
+        == #(409, "{\"error\":\"model_not_selected\"}")
+      assert sessions.session_model(ctx.database, name) == Ok(None)
+    }
+    Some(model) -> {
+      let #(_, claim) = support.open_and_claim(ctx, name)
+      assert support.text_of(claim, "model") == model
+      let id = support.text_of(claim, "turn_id")
+      let assert Ok(_) = sessions.fail_turn(ctx.turns, id, 1, "drained")
+      Nil
+    }
+  }
 }
 
 /// The providers of a test are gone after it, also when an assertion fails.

@@ -37,10 +37,23 @@ pub fn a_named_model_has_to_be_offered_test() -> Nil {
   let id = mm.session(hub, person)
   assert sessions.session_model(hub.database, session_id: id) == Ok(None)
   // A post that names none takes the first model.
-  mm.pass(hub, person, [mm.post(person, "Explain\nmodel: studio")])
+  let text = support.fresh("question")
+  mm.pass(hub, person, [mm.post(person, text)])
   assert sessions.session_model(hub.database, session_id: id)
     == Ok(Some(support.model))
-  support.drain(hub.context)
+  let #(key, body) = support.claim_until(hub.context, text, 100)
+  assert support.text_of(body, "model") == support.model
+  mm.finish(
+    hub,
+    support.Turn(
+      support.text_of(body, "turn_id"),
+      support.text_of(body, "token"),
+      key,
+    ),
+  )
+  mm.pass(hub, person, [])
+  let assert [reply] = mm.said(hub, person)
+  assert string.contains(reply, "the answer")
 }
 
 pub fn the_choice_reaches_the_engine_but_not_the_message_test() -> Nil {
