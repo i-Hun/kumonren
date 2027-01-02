@@ -37,6 +37,7 @@ import hub/replay/divergence
 import hub/reports
 import hub/retention_setting
 import hub/router
+import hub/schema
 import hub/serving_memory
 import hub/setting_lines
 import hub/setup/environment as setup_environment
@@ -82,6 +83,7 @@ type StartFailure {
   RetentionNotSet(company.Problem)
   BucketRefused(objects_setting.Refusal)
   TreeNotStarted(actor.StartError)
+  SchemaUnfit(schema.Misfit)
   BudgetNotSet(usage.Refusal)
   AdministratorNotNamed(rights.Refusal)
   ReportNotLoaded(reports.LoadError)
@@ -196,6 +198,7 @@ fn start_failure_to_string(failure: StartFailure) -> String {
     RetentionNotSet(problem) -> string.inspect(problem)
     BucketRefused(refusal) -> objects_setting.refusal_to_string(refusal)
     TreeNotStarted(error) -> string.inspect(error)
+    SchemaUnfit(misfit) -> schema.misfit_to_string(misfit)
     BudgetNotSet(refusal) -> "budget: " <> string.inspect(refusal)
     AdministratorNotNamed(refusal) ->
       "administrator: " <> string.inspect(refusal)
@@ -244,9 +247,28 @@ fn serve(
   wisp.configure_logger()
   // Before the settings are read: a mistyped name may be why one is missing.
   list.each(unread_settings.warnings(), wisp.log_warning)
-  let configured = setup_environment.load() |> result.map_error(NotConfigured)
-  let started = result.try(configured, start) |> result.map_error(NotServing)
-  result.map(started, fn(_) { process.sleep_forever() })
+  let started = {
+    use config <- result.try(
+      setup_environment.load() |> result.map_error(NotConfigured),
+    )
+    use _ <- result.try(check_schema(config.database_url))
+    start(config)
+  }
+  use _ <- result.map(started |> result.map_error(NotServing))
+  process.sleep_forever()
+}
+
+/// Check before either HTTP listener can accept requests.
+fn check_schema(url: String) -> Result(Nil, StartFailure) {
+  let name = process.new_name("schema_database")
+  use pool <- result.try(
+    storage.pool(name, url, 1) |> result.replace_error(BadDatabaseUrl),
+  )
+  use started <- result.try(pog.start(pool) |> result.map_error(TreeNotStarted))
+  let checked = schema.check(started.data)
+  process.unlink(started.pid)
+  process.send_exit(started.pid)
+  result.map_error(checked, SchemaUnfit)
 }
 
 fn start_events(config: Config) -> Result(Nil, StartFailure) {
@@ -254,7 +276,8 @@ fn start_events(config: Config) -> Result(Nil, StartFailure) {
   let pool =
     storage.pool(name, config.database_url, config.database_connections)
   use pool <- result.try(result.replace_error(pool, BadDatabaseUrl))
-  event_server.start(config, pool, pog.named_connection(name))
+  let database = pog.named_connection(name)
+  event_server.start(config, pool, database)
   |> result.map_error(TreeNotStarted)
 }
 

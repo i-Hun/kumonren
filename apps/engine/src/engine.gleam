@@ -3,6 +3,7 @@
 import engine/config
 import engine/hub_client
 import engine/observe
+import engine/protocol
 import engine/signals
 import engine/turn_token
 import engine/workers
@@ -72,8 +73,12 @@ fn serve(config: config.Config) -> Result(Nil, StartFailure) {
   )
   process.trap_exits(True)
   let draining = fn() { process.named(gate) == Error(Nil) }
+  let proof = turn_token.proof(config.engine_token)
   let send =
-    hub_client.http(config.hub_url, turn_token.proof(config.engine_token))
+    hub_client.http(config.hub_url, fn(call) {
+      [protocol.header, ..proof(call)]
+    })
+    |> protocol.noticing(io.println)
   let wait = signals.http(config.hub_url, config.engine_token)
   let tally = metrics.tally()
   use Nil <- result.try(listen(config, tally, draining))

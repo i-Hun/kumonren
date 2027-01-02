@@ -5,7 +5,7 @@
 import gleam/dict.{type Dict}
 import gleam/list
 import gleam/option.{None, Some}
-import gleam/result
+
 import metrics.{type Family, type Tally, Counter, Family, Gauge, Sample}
 import pog
 import sessions
@@ -33,11 +33,6 @@ fn word(error: ModelError) -> String {
 
 pub fn count(tally: Tally, error: ModelError, times: Int) -> Nil {
   metrics.add(tally, word(error), times)
-}
-
-/// The hub cannot work without its database.
-pub fn ready(database: pog.Connection) -> Bool {
-  result.is_ok(sessions.reachable(database))
 }
 
 pub fn families(

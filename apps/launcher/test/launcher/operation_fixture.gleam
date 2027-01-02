@@ -67,6 +67,7 @@ fn hub_serving(
     assert read.method == Post
     assert request.get_header(read, "authorization") == Ok("Bearer " <> token)
     assert request.get_header(read, "content-type") == Ok("application/json")
+    assert request.get_header(read, "x-kumonren-protocol") == Ok("1")
     let assert Ok(body) =
       json.parse_bits(read.body, decode.dict(decode.string, decode.string))
     let assert Ok(id) = dict.get(body, "operation_id")
