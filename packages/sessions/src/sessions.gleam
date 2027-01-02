@@ -61,8 +61,7 @@ pub type Claim {
   NothingToClaim
 }
 
-/// `CompletedBefore` answers a repeat with the same texts. With `SteeringPending`
-/// nothing was written: the turn has unread corrections and goes on.
+/// `CompletedBefore`: the same texts again. `SteeringPending`: nothing written.
 pub type Completed {
   Completed
   CompletedBefore
@@ -274,8 +273,7 @@ pub fn bind_model(
   models.bind(transaction, session_id, model) |> result.map_error(refused)
 }
 
-/// After `accept_message`, `Accepted(1)` is first. `read` verifies the name
-/// under the same lock. Roll back the message and choice on refusal.
+/// After `accept_message` (`Accepted(1)`). Refused: roll back it and the choice.
 pub fn select_model(
   transaction: pog.Connection,
   session_id session_id: String,
@@ -495,6 +493,8 @@ pub const prior_exchanges = conversation.read
 
 /// The done turn of the session that ran before this one.
 pub const previous_turn = conversation.previous_turn
+
+pub const earlier_turns = conversation.earlier_turns
 
 /// The saved summary and the last message sequence it covers.
 pub const find_summary = conversation.find
