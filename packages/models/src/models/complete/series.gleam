@@ -188,12 +188,11 @@ pub fn save(
   }
 }
 
-/// A turn may already have an answer under a later id even if the first
-/// reservation was never sent. Inspect the series before any permission.
+/// Replay a saved answer or resume at the last reservation, never an older one.
 pub type Lookup {
   Saved(id: String, answer: ports.SavedAnswer)
   SpareUnavailable
-  Missing
+  Missing(number: Int)
 }
 
 pub fn saved_answer(
@@ -209,7 +208,7 @@ pub fn saved_answer(
         True -> list.map(numbers, attempt_id(base, _))
         False -> [base]
       }
-      first_saved(answers, ids)
+      first_saved(answers, ids, Missing(1))
     }
     ports.LastSaved(reserved) -> {
       let spare = spare_id(base)
@@ -217,9 +216,9 @@ pub fn saved_answer(
       use found <- result.try(reserved([spare, ..ids]))
       use answer <- result.map(last_saved(answers, ids, found))
       let blocked = command.spare == None && list.contains(found, spare)
-      case answer == Missing && blocked {
-        True -> SpareUnavailable
-        False -> answer
+      case answer {
+        Missing(_) if blocked -> SpareUnavailable
+        Missing(_) | Saved(..) | SpareUnavailable -> answer
       }
     }
   }
@@ -234,7 +233,7 @@ pub fn later_answer(
   let ids = list.map(numbers, attempt_id(base, _))
   let later = list.drop_while(ids, fn(id) { id != after }) |> list.drop(1)
   case replay {
-    ports.InOrder -> first_saved(answers, later)
+    ports.InOrder -> first_saved(answers, later, Missing(1))
     ports.LastSaved(reserved) -> {
       use found <- result.try(reserved(later))
       last_saved(answers, later, found)
@@ -247,21 +246,25 @@ fn last_saved(
   ids: List(String),
   reserved: List(String),
 ) -> Result(Lookup, ports.AnswerError) {
-  let kept = list.filter(ids, fn(id) { list.contains(reserved, id) })
-  first_saved(answers, list.reverse(kept))
+  // `ids` is a suffix ending at last_number. Keep released ids for prepare.
+  let offset = last_number - list.length(ids)
+  let #(number, kept) =
+    list.index_fold(ids, #(1, []), fn(acc, id, index) {
+      use <- bool.guard(!list.contains(reserved, id), acc)
+      #(offset + index + 1, [id, ..acc.1])
+    })
+  first_saved(answers, kept, Missing(number))
 }
 
 fn first_saved(
   answers: ports.Answers,
   ids: List(String),
+  missing: Lookup,
 ) -> Result(Lookup, ports.AnswerError) {
-  use found, id <- list.try_fold(ids, Missing)
-  use <- bool.guard(found != Missing, Ok(found))
+  use found, id <- list.try_fold(ids, missing)
+  use <- bool.guard(found != missing, Ok(found))
   use answer <- result.map(answers.find(id))
-  case answer {
-    Some(saved) -> Saved(id, saved)
-    None -> Missing
-  }
+  option.map(answer, Saved(id, _)) |> option.unwrap(missing)
 }
 
 pub fn answer_of(saved: ports.SavedAnswer) -> domain.Answer {
@@ -337,11 +340,12 @@ fn permit(
   }
 }
 
-/// More than a request can use: a parked turn resumes up to 8 times, and each
-/// resume may add sends.
+/// A parked turn resumes up to 8 times, and each resume may add sends.
+pub const last_number = 32
+
 pub const numbers = [
   1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
-  23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
+  23, 24, 25, 26, 27, 28, 29, 30, 31, last_number,
 ]
 
 /// One lookup covers the original input, its three smaller replacements,
@@ -355,9 +359,7 @@ pub fn attempt_ids(request_id: String) -> List(String) {
   )
 }
 
-/// The first attempt keeps the request id of the caller, every next one adds
-/// its number. A repeat starts at attempt 1 and passes on only over abandoned,
-/// released and superseded ids.
+/// The first attempt keeps the caller's id. Later attempts add their number.
 pub fn attempt_id(request_id: String, number: Int) -> String {
   case number {
     1 -> request_id

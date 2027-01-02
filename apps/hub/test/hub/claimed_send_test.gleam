@@ -97,6 +97,45 @@ pub fn an_inherited_send_on_the_leads_budget_pins_the_workers_input_test() -> Ni
   take_over(world.context, worker, lead.turn.id, part.instructions)
 }
 
+pub fn reverting_the_input_cannot_bypass_the_current_claims_lost_send_test() -> Nil {
+  use database <- support.with_database
+  use sent <- list.each([False, True])
+  let sends = process.new_subject()
+  let lost =
+    models.provider(fn(request) {
+      process.send(sends, request.request_id)
+      Error(models.Interrupted(models.Lost("closed")))
+    })
+  let context = support.hub(database, Some(lost))
+  let session = support.fresh("session")
+  let first = support.claimed(context, session)
+  let id = first.id <> "/model-1"
+  reserve(context, first.id, id)
+  case sent {
+    True -> {
+      let assert Ok(Nil) =
+        usage.mark_sent(usage.postgres(database), request_id: id)
+      Nil
+    }
+    False -> Nil
+  }
+
+  let second = replace(context, first, session)
+  assert ask(context, second, changed)
+    == #(502, "{\"error\":\"outcome_unknown\"}")
+  assert ask(context, second, original) == #(409, "{\"error\":\"claim_lost\"}")
+  assert process.receive(sends, 0) == Ok(id <> "/2")
+  assert process.receive(sends, 0) == Error(Nil)
+  assert usage.has_reservation(database, id <> "/3") == Ok(False)
+  let assert Ok([attempt]) = usage.series_reservations(database, [id <> "/2"])
+  assert attempt.state == "sent"
+  let held =
+    models.maximum_micro(context.route, original, 0)
+    + models.maximum_micro(context.route, changed, 0)
+  assert context.turn_costs([first.id])
+    == Ok([#(first.id, usage.TurnCost(0, held))])
+}
+
 pub fn the_paid_attempt_precedes_permission_to_send_the_first_input_test() -> Nil {
   use database <- support.with_database
   use sent <- list.each([True, False])

@@ -111,32 +111,37 @@ pub fn handle(
   case found {
     series.Saved(id, saved) -> replay(job, id, saved, [])
     series.SpareUnavailable -> Error(AlreadyRequested)
-    series.Missing ->
+    series.Missing(number) ->
       case command.spare {
-        Some(spare) -> with_spare(job, spare, names)
-        None -> start(job, names)
+        Some(spare) -> with_spare(job, spare, names, number)
+        None -> start(job, names, number)
       }
   }
 }
 
-fn start(job: Job, names: List(String)) -> Result(Completion, Refusal) {
-  let Job(command:, route: allowed_route, ..) = job
-  use <- bool.guard(
-    when: names != [] && domain.image_tokens(allowed_route) == 0,
-    return: Error(ImagesNotAllowed),
-  )
+fn start(
+  job: Job,
+  names: List(String),
+  number: Int,
+) -> Result(Completion, Refusal) {
+  let unsupported = names != [] && domain.image_tokens(job.route) == 0
+  use <- bool.guard(unsupported, Error(ImagesNotAllowed))
   use images <- result.try(
-    series.load_images(names, command.image)
+    series.load_images(names, job.command.image)
     |> result.map_error(image_refusal),
   )
   let job = Job(..job, images:)
-  attempt(job, number: 1, sends: 1, started_ms: None, retries: [])
+  use <- bool.lazy_guard(number == 1, fn() { attempt(job, 1, 1, None, []) })
+  use <- bool.guard(!job.go_on(), Error(AlreadyRequested))
+  // Skipped attempts count as superseded, not as sends of this retry window.
+  resume(job, number, 1, None, list.repeat("superseded", number - 1))
 }
 
 fn with_spare(
   job: Job,
   spare: series.Spare,
   names: List(String),
+  number: Int,
 ) -> Result(Completion, Refusal) {
   let id = series.spare_id(job.command.request_id)
   use saved <- result.try(
@@ -146,7 +151,7 @@ fn with_spare(
     Some(answer) ->
       replay(switched(job, spare, list.length(names)), id, answer, [])
     None if spare.reserved -> Error(AlreadyRequested)
-    None -> start(job, names)
+    None -> start(job, names, number)
   }
 }
 
@@ -190,6 +195,23 @@ fn reservation(job: Job, id: String) -> ports.Reserve {
   series.reservation(job.command, id, job.route, job.digest, job.maximum_micro)
 }
 
+fn resume(
+  job: Job,
+  number: Int,
+  sends: Int,
+  started_ms: Option(Int),
+  retries: List(String),
+) -> Result(Completion, Refusal) {
+  let id = series.attempt_id(job.command.request_id, number)
+  use found <- result.try(
+    job.answers.find(id) |> result.map_error(answers_refusal),
+  )
+  case found {
+    Some(saved) -> replay(job, id, saved, retries)
+    None -> attempt(primary_only(job), number:, sends:, started_ms:, retries:)
+  }
+}
+
 fn attempt(
   job: Job,
   number number: Int,
@@ -225,21 +247,14 @@ fn attempt(
     )
     case found {
       series.Saved(id, saved) -> replay(job, id, saved, retries)
-      series.Missing | series.SpareUnavailable -> Error(AlreadyRequested)
+      series.Missing(_) | series.SpareUnavailable -> Error(AlreadyRequested)
     }
   })
+  let last = meter.replay != ports.InOrder && number >= series.last_number
   let pass_on = fn(reason, refusal) {
-    use <- bool.guard(when: !job.go_on(), return: Error(refusal))
-    let number = number + 1
+    use <- bool.guard(last || !job.go_on(), Error(refusal))
     let retries = list.append(retries, [reason])
-    let next_id = series.attempt_id(command.request_id, number)
-    use found <- result.try(
-      answers.find(next_id) |> result.map_error(answers_refusal),
-    )
-    case found {
-      Some(saved) -> replay(job, next_id, saved, retries)
-      None -> attempt(primary_only(job), number:, sends:, started_ms:, retries:)
-    }
+    resume(job, number + 1, sends, started_ms, retries)
   }
   use <- bool.lazy_guard(when: permission != series.Send, return: fn() {
     case permission {
@@ -304,28 +319,20 @@ fn attempt(
               || !in_time(),
             unknown,
           )
-          attempt(
-            Job(..switched(job, spare, images), spare_window: Some(in_time)),
-            1,
-            1,
-            Some(started_ms),
-            list.append(retries, [code]),
-          )
+          let next =
+            Job(..switched(job, spare, images), spare_window: Some(in_time))
+          attempt(next, 1, 1, Some(started_ms), list.append(retries, [code]))
         }
         retry.Repeat(after_ms:) -> {
+          use <- bool.guard(last, unknown)
           timer.sleep(after_ms)
           use <- bool.guard(when: !job.go_on(), return: unknown)
           let next = case retry.explicit(failure) {
             True -> job
             False -> primary_only(job)
           }
-          attempt(
-            next,
-            number: number + 1,
-            sends: sends + 1,
-            started_ms: Some(started_ms),
-            retries: list.append(retries, [code]),
-          )
+          let retries = list.append(retries, [code])
+          attempt(next, number + 1, sends + 1, Some(started_ms), retries)
         }
       }
     }
