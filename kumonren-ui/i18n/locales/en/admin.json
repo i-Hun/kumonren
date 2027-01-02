@@ -311,6 +311,8 @@
     "clientId": "Client id",
     "scope": "Scope",
     "mayBeEmpty": "It may be empty.",
+    "onceKey": "A key to read the tools once",
+    "onceKeyHint": "Needed when the server gives no tools without one: your own token, such as Bearer and the token. It is not kept.",
     "clientSecret": "Client secret",
     "secretHint": "Only if the provider gave one.",
     "key": "Key",

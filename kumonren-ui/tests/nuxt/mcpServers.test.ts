@@ -65,6 +65,13 @@ async function press(page: VueWrapper, label: string) {
   await flushPromises()
 }
 
+/** The input under the label that reads so. */
+function field(page: VueWrapper, label: string) {
+  const found = page.findAll('label').find((one) => one.text() === label)
+  if (!found) throw new Error(`no label ${label} among ${page.findAll('label').map((one) => one.text()).join(' | ')}`)
+  return page.get(`[id="${found.attributes('for')}"]`)
+}
+
 async function send(page: VueWrapper, button: string) {
   const form = page
     .findAll('form')
@@ -187,6 +194,45 @@ describe('the page of tool servers', () => {
     expect(sent.teams).toBeNull()
     expect(JSON.parse(sent.text).tools).toEqual([tool('find', 'allow')])
     expect(key!.body).toEqual({ header: 'authorization', value: 'Bearer k' })
+  })
+
+  // A provider that registers no client: the administrator types it, and the
+  // server still wants a key before it names its tools.
+  it('reads with a key once and keeps only the secret of the typed client', async () => {
+    const { changes } = await hub({
+      'POST /api/v1/mcp-server-drafts': [json({ text: JSON.stringify(text) })],
+      'PUT /api/v1/mcp-servers/mail': [json({ version: 1, new_version: true })],
+      'PUT /api/v1/mcp-servers/mail/key': [nothing],
+    })
+    const page = await open()
+    await page.get('input[placeholder="crm"]').setValue('mail')
+    await page.get('input[placeholder="https://mcp.example/mcp"]').setValue('https://mail/mcp')
+    await field(page, 'Each person signs in there with their own account').trigger('click')
+    await flushPromises()
+    const typed = [
+      ['Address where a person allows access', 'https://login.example/authorize'],
+      ['Address that gives tokens', 'https://login.example/token'],
+      ['Client id', 'made-for-us'],
+      ['Client secret', 's3cret'],
+      ['A key to read the tools once', 'Bearer mine'],
+    ] as const
+    for (const [label, value] of typed) await field(page, label).setValue(value)
+    await send(page, 'Read its tools')
+    await send(page, 'Add the server')
+    const [read, published, key, ...more] = changes()
+    expect(read!.body).toEqual({
+      url: 'https://mail/mcp',
+      header: 'authorization',
+      value: 'Bearer mine',
+    })
+    expect(JSON.parse((published!.body as { text: string }).text).key).toEqual({
+      authorization_endpoint: 'https://login.example/authorize',
+      token_endpoint: 'https://login.example/token',
+      client_id: 'made-for-us',
+      scope: '',
+    })
+    expect(key!.body).toEqual({ header: 'client_secret', value: 's3cret' })
+    expect(more).toEqual([])
   })
 
   it('leads to the sign-in of a server that asks each person for one', async () => {

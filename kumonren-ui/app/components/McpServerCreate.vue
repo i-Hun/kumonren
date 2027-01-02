@@ -185,6 +185,10 @@ async function add(chosen: { text: ServerText; teams: string[] | null }) {
         <UFormField :label="t('admin.clientSecret')" :help="t('admin.secretHint')">
           <UInput v-model="secret" type="password" autocomplete="off" class="w-full" />
         </UFormField>
+        <!-- Nothing signs in with a typed client before the server is there. -->
+        <UFormField :label="t('admin.onceKey')" :help="t('admin.onceKeyHint')">
+          <UInput v-model="value" type="password" autocomplete="off" class="w-full" />
+        </UFormField>
       </template>
       <template v-else>
         <UFormField :label="t('admin.key')" :help="t('admin.headerHint')">
