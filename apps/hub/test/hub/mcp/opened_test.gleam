@@ -1,28 +1,37 @@
 //// A tool that opens addresses opens only those that the conversation knows, and
 //// only so often in one turn.
 
+import autonomy_store
 import files
 import gleam/json
-import gleam/option.{Some}
+import gleam/option.{None, Some}
 import gleam/string
 import history
+import hub/autonomy.{type Autonomy}
 import hub/file_api
 import hub/mcp/tools_support.{type Hub, Says}
 import hub/previous_result
 import hub/send_support
 import hub/support.{type Turn}
+import person_autonomy
+import pog
 import session_queue
 import session_rewind
 import sessions
+import storage
 
 const page = "Read https://docs.example/a and [the next one](/b.html)."
 
 /// `find` opens an address and needs no yes, `drop` is any other tool of the same
 /// server. Both answer with `page`.
 fn hub(mode_of_drop: String, run: fn(Hub) -> Nil) -> Nil {
+  hub_at(autonomy.Read, mode_of_drop, run)
+}
+
+fn hub_at(level: Autonomy, mode_of_drop: String, run: fn(Hub) -> Nil) -> Nil {
   let answer =
     "\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"" <> page <> "\"}]}"
-  use hub <- tools_support.hub(Says(answer))
+  use hub <- tools_support.hub_at(level, Says(answer), fn(_) { Nil })
   tools_support.text(mode_of_drop)
   |> string.replace(
     "{\"type\":\"object\"}",
@@ -238,12 +247,7 @@ pub fn a_call_without_an_address_is_not_sent_test() -> Nil {
 pub fn the_model_is_told_about_the_rule_test() -> Nil {
   use hub <- hub("allow")
   let #(_, turn) = send_support.claimed(hub.context)
-  let about =
-    tools_support.ask(hub, turn, "q", "describe_tool", [
-      #("tool", json.to_string(json.string(hub.server <> "/find"))),
-    ])
-    |> send_support.content
-  assert string.contains(about, "Any other address is refused")
+  assert string.contains(described(hub, turn), "Any other address is refused")
 }
 
 /// Each address of a list would be one more choice within the limit of calls.
@@ -266,4 +270,57 @@ pub fn a_list_holds_one_address_that_is_known_test() -> Nil {
   assert tools_support.sends(hub) == 0
   assert read("c4", ["https://docs.example/a"]) == page
   assert tools_support.sends(hub) == 1
+}
+
+const unshown = "https://docs.example/json.html"
+
+pub fn the_agent_opens_a_page_of_its_own_where_it_may_send_by_itself_test() -> Nil {
+  use hub <- hub_at(autonomy.Full, "allow")
+  let #(_, turn) = send_support.claimed(hub.context)
+  assert open(hub, turn, "c1", unshown) == page
+  assert tools_support.sends(hub) == 1
+  assert !string.contains(described(hub, turn), "address is refused")
+}
+
+pub fn a_person_who_is_asked_about_sends_is_asked_about_a_new_address_test() -> Nil {
+  use hub <- hub_at(autonomy.Full, "allow")
+  let #(session, turn) = send_support.claimed(hub.context)
+  limited(hub.database, session)
+  let url = json.to_string(json.string(unshown))
+  let arguments = "{\"url\":" <> url <> "}"
+  assert tools_support.call(hub, turn, "c1", "find", arguments)
+    == send_support.waiting
+  assert tools_support.sends(hub) == 0
+  let assert #(200, _) = send_support.wait(hub.context, turn)
+  let assert [card] = send_support.cards(hub.context, session)
+  let assert #(200, _) =
+    send_support.answer(hub.context, session, turn.id, card, "approve")
+  let turn = send_support.resume(hub.context, session)
+  assert open(hub, turn, "c1", unshown) == page
+  assert tools_support.sends(hub) == 1
+}
+
+fn limited(database: pog.Connection, session_id: String) -> Nil {
+  let conversation =
+    person_autonomy.Conversation(
+      mode: person_autonomy.Chosen(person_autonomy.Limited),
+      quote: None,
+    )
+  let assert Ok(Nil) = {
+    use tx <- storage.transaction(database, autonomy_store.NotStored)
+    autonomy_store.set_conversation(
+      tx,
+      person: "local",
+      session_id:,
+      value: Some(conversation),
+    )
+  }
+  Nil
+}
+
+fn described(hub: Hub, turn: Turn) -> String {
+  tools_support.ask(hub, turn, "q", "describe_tool", [
+    #("tool", json.to_string(json.string(hub.server <> "/find"))),
+  ])
+  |> send_support.content
 }

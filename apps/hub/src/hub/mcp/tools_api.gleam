@@ -235,7 +235,7 @@ fn describe(asker: Asker, reference: String) -> Response {
     <> alone(tool.mode)
     <> ": "
     <> tool.description
-    <> opened.rule(tool)
+    <> opened.rule(tool, asker.governed)
     <> "\nJSON schema of the arguments: "
     <> tool.input_schema,
   )
@@ -288,24 +288,12 @@ fn call_once(
     )
   })
   use key <- person_key.with(asker.mcp.keys, about, asker.caller.person)
-  let view = held_call.view(call.arguments)
   let needs_yes = previous != None || mcp_hub.asks(about.mode)
   case key, previous {
-    Ok(key), _ if needs_yes -> {
-      let action = Call(..call, arguments:)
-      use allowed <- held_call.run(context, action, view:)
-      use <- send_record.approved_mcp(
-        context.database,
-        call.grant,
-        call.id,
-        asker.mcp.timeout_ms,
-      )
-      let outcome = send(asker, about, key, call, owner)
-      opened.shown(context, call, about, outcome)
-      settlement.settle(context, action, allowed, outcome)
-    }
+    Ok(key), _ if needs_yes -> held(asker, about, key, call, arguments, owner)
     Ok(key), _ -> {
-      use address <- opened.checked(context, call, about)
+      let ask = fn() { held(asker, about, key, call, arguments, owner) }
+      use address <- opened.checked(context, call, about, asker.governed, ask)
       use decided <- person_calls.noting(
         context,
         asker.governed,
@@ -333,6 +321,30 @@ fn call_once(
         person_key.no_key_to_string(why),
       )
   }
+}
+
+/// The call that a person is asked about, and sends once they allowed it.
+fn held(
+  asker: Asker,
+  about: mcp_hub.Tool,
+  key: Option(#(String, String)),
+  call: Call,
+  arguments: String,
+  owner: Option(String),
+) -> Response {
+  let context = asker.context
+  let action = Call(..call, arguments:)
+  let view = held_call.view(call.arguments)
+  use allowed <- held_call.run(context, action, view:)
+  use <- send_record.approved_mcp(
+    context.database,
+    call.grant,
+    call.id,
+    asker.mcp.timeout_ms,
+  )
+  let outcome = send(asker, about, key, call, owner)
+  opened.shown(context, call, about, outcome)
+  settlement.settle(context, action, allowed, outcome)
 }
 
 fn send(

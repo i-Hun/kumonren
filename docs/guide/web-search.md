@@ -2,6 +2,8 @@
 
 Agents search the web and read pages through an MCP server, so every call is in the journal and follows the [MCP approval rules](approvals.md). Web access is off by default. The personal agent gets instructions to explain how to enable it.
 
+A page can tell a model to carry what it knows into an address. So the agent opens an address that no person or server has shown only when [your settings](person.md#approvals) let it send by itself, as **Full** and **Yolo** do, and the [action log](action-log.md) keeps `mcp.new_address`. Otherwise you are asked. A team's conversation, and an installation that asks about sending, refuse it.
+
 ## SearXNG, the default
 
 Needs no key and no money. It is an MCP server, the search engine [SearXNG](https://github.com/searxng/searxng) and a proxy that is their only way out.
