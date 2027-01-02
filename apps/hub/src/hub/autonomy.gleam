@@ -12,6 +12,9 @@ import pog
 pub type Autonomy {
   /// Nobody is asked about a call.
   Full
+  /// A person is asked about critical actions, whatever mode they choose: a
+  /// tool that destroys, and what asks in the mode `full` of a person.
+  Critical
   /// A person is asked only about what cannot be taken back.
   Reversible
   /// A person is asked about every tool that the catalog marks.
@@ -36,6 +39,7 @@ const name = "KUMONREN_AUTONOMY"
 pub fn read(get: fn(String) -> Option(String)) -> Result(Autonomy, LevelError) {
   case get(name) {
     None | Some("full") -> Ok(Full)
+    Some("critical") -> Ok(Critical)
     Some("reversible") -> Ok(Reversible)
     Some("read") -> Ok(Read)
     Some(_) -> Error(NotALevel(name))
@@ -46,6 +50,7 @@ pub fn read(get: fn(String) -> Option(String)) -> Result(Autonomy, LevelError) {
 pub fn text(autonomy: Autonomy) -> String {
   case autonomy {
     Full -> "full"
+    Critical -> "critical"
     Reversible -> "reversible"
     Read -> "read"
   }
@@ -55,6 +60,7 @@ pub fn text(autonomy: Autonomy) -> String {
 pub fn ceiling(autonomy: Autonomy) -> Level {
   case autonomy {
     Full -> person_autonomy.Unlimited
+    Critical -> person_autonomy.CriticalOnly
     Reversible -> person_autonomy.ReversibleOnly
     Read -> person_autonomy.ReadOnly
   }
@@ -63,6 +69,7 @@ pub fn ceiling(autonomy: Autonomy) -> Level {
 pub fn of_ceiling(level: Level) -> Autonomy {
   case level {
     person_autonomy.Unlimited -> Full
+    person_autonomy.CriticalOnly -> Critical
     person_autonomy.ReversibleOnly -> Reversible
     person_autonomy.ReadOnly -> Read
   }
@@ -72,19 +79,23 @@ pub fn of_ceiling(level: Level) -> Autonomy {
 pub fn asks(autonomy: Autonomy, undo undo: Undo) -> Bool {
   case autonomy {
     Full -> False
-    Reversible -> undo == CannotBeTakenBack
+    Critical | Reversible -> undo == CannotBeTakenBack
     Read -> True
   }
 }
 
 /// Whether a person accepts what the agent did for a task of a team.
 pub fn needs_acceptance(autonomy: Autonomy) -> Bool {
-  autonomy != Full
+  case autonomy {
+    Full | Critical -> False
+    Reversible | Read -> True
+  }
 }
 
 /// Whether a person is asked about `send`, which no catalog marks.
 pub fn asks_send(autonomy: Autonomy, ruled ruled: Bool) -> Bool {
-  ruled || asks(autonomy, undo: CannotBeTakenBack)
+  // A message is no critical action.
+  ruled || { autonomy != Critical && asks(autonomy, undo: CannotBeTakenBack) }
 }
 
 /// Whether the level alone asks about a call that changes this.
@@ -93,7 +104,13 @@ pub fn asks_aspect(autonomy: Autonomy, changes: Option(Aspect)) -> Bool {
     True -> CanBeTakenBack
     False -> CannotBeTakenBack
   }
-  option.is_some(changes) && asks(autonomy, undo:)
+  case autonomy {
+    // The aspects that the level locks.
+    Critical ->
+      changes == Some(person_autonomy.Final)
+      || changes == Some(person_autonomy.Machine)
+    Full | Reversible | Read -> option.is_some(changes) && asks(autonomy, undo:)
+  }
 }
 
 /// The rules could not be read now.

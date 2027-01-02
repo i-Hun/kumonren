@@ -93,9 +93,9 @@ hub server list
 
 ### Autonomy
 
-[Personal settings](person.md#approvals) default to **Full**. Other agents ask only under a [team or card limit](agent-limits.md).
+[Personal settings](person.md#approvals) default to **Full**. Set `KUMONREN_AUTONOMY` (`hub.autonomy` in Helm); `full` (default) means no installation ceiling.
 
-Set the company limit with `KUMONREN_AUTONOMY` (`hub.autonomy` in Helm): `reversible` requires approval for irreversible actions, messages sent on someone's behalf, and commands on their computer; `read` also covers reversible changes. Named approvers still apply. Consider tighter ones for agents reading strangers' messages.
+Installation-only `critical` asks even in **Yolo** for `ask_alone` tools, keyed DELETE, own-machine commands and browser sign-in. It alone leaves ordinary messages and team result checks unchanged. `reversible` adds messages and other irreversible actions; `read` adds reversible changes. [Team/card limits](agent-limits.md) and named approvers still apply.
 
 ## Chat, memory and programs
 

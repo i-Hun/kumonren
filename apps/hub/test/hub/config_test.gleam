@@ -315,6 +315,7 @@ pub fn an_agent_is_fully_autonomous_unless_the_company_says_less_test() -> Nil {
   list.each(
     [
       #("full", autonomy.Full),
+      #("critical", autonomy.Critical),
       #("reversible", autonomy.Reversible),
       #("read", autonomy.Read),
     ],
