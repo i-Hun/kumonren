@@ -25,6 +25,7 @@ const setup = {
   unreadable: [],
   model,
   key_set: true,
+  budget_limit_micro: 50000000,
   chat: { kind: 'mattermost', url: 'https://chat.example', token_set: true },
   media_urls: ['https://api.openai.com/v1'],
   speech: { url: '', model: '', voice: '', price: 0, key_set: false },

@@ -51,6 +51,11 @@ def budgets(env):
     return [line for line in env.splitlines() if "BUDGET_MICRO=" in line]
 
 
+def timeouts(env):
+    return [line for line in env.splitlines()
+            if line.startswith("KUMONREN_MODEL_TIMEOUT_SECONDS=")]
+
+
 def hosts(env):
     return [line for line in env.splitlines() if line.startswith("SANDBOX_HOSTS=")]
 
@@ -146,6 +151,15 @@ class ComposeUpHostsTest(unittest.TestCase):
             with self.subTest(value=value):
                 after = self.up(f"SANDBOX_HOSTS={value}\n")[0]
                 self.assertEqual(hosts(after), [f"SANDBOX_HOSTS={value}"])
+
+    def test_new_env_lets_a_model_write_a_long_answer(self):
+        """The time is for the whole answer, not for the silence in it."""
+        self.assertEqual(timeouts(self.up(None)[0]),
+                         ["KUMONREN_MODEL_TIMEOUT_SECONDS=180"])
+
+    def test_model_timeout_of_the_user_stays(self):
+        line = "KUMONREN_MODEL_TIMEOUT_SECONDS=20"
+        self.assertEqual(timeouts(self.up(line + "\n")[0]), [line])
 
     def test_second_run_changes_nothing(self):
         for env in (None, "KUMONREN_MODEL=own-model\n"):
