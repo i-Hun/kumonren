@@ -167,10 +167,14 @@ pub fn change(
     )
     use Nil <- result.try(may_change(transaction, person, id))
     key_answers.set_limit(transaction, context, person, id, "key.limit", limit)
-    |> result.replace(wisp.no_content())
   }
-  money_wait.limit_changed(context.database)
-  key_answers.either(changed)
+  case changed {
+    Error(response) -> response
+    Ok(Nil) -> {
+      money_wait.limit_changed(context.database)
+      wisp.no_content()
+    }
+  }
 }
 
 /// An error unless this person may change the limit and the notifications of a

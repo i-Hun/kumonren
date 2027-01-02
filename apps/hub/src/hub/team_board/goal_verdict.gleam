@@ -9,13 +9,16 @@ import gleam/string
 import history
 import hub/task_evidence as evidence
 import hub/team_board/attempt_end
+import hub/team_board/card_limit
 import hub/team_board/cycles
 import hub/team_board/declared
 import hub/team_board/judge
 import hub/team_board/judge_actions
 import hub/team_board/review_notice
+import hub/team_board/review_policy
 import hub/team_board/settle
 import hub/team_board/shared.{type Board, type Problem}
+import storage
 import task_acceptance
 import task_assignments
 import task_goals.{type Cycle, type Goal, type Judged}
@@ -240,17 +243,43 @@ pub fn submit(
   settle.finish(run.board, task, run.attempt, thread, answer)
 }
 
-/// The work is done and nobody can check it: a person does. The agents of a
-/// review that follows come first.
+/// A reviewer cannot stand in for the missing goal judge.
 pub fn hand_over(
   run: Run,
   judged: Judged,
   answer: String,
 ) -> Result(Nil, Problem) {
-  use <- bool.lazy_guard(run.task.agent_review, fn() {
-    submit(run, run.task, judged, answer)
-  })
   let task_id = run.task.task_id
+  use <- bool.lazy_guard(run.task.agent_review, fn() {
+    // Publish the result and stop the review together, before any reviewer
+    // can claim it. Submission still checks the worker's evidence.
+    use tx <- storage.transaction(run.board.context.database, fn(error) {
+      shared.Refused(tasks.failure(error))
+    })
+    let board = card_limit.within(run.board, tx)
+    use _ <- result.try(submit(Run(..run, board:), run.task, judged, answer))
+    use task <- result.try(shared.get(board, task_id))
+    use <- bool.guard(
+      task.status != tasks.Review || !task.agent_review,
+      Ok(Nil),
+    )
+    // A recovered lease keeps the origin. A replay must not stop a later run.
+    use attempts <- result.try(shared.attempts(board, task_id))
+    use <- bool.guard(
+      shared.latest_run(attempts) != Some(#(run.person, run.origin)),
+      Ok(Nil),
+    )
+    use review <- result.try(review_policy.state(board, task))
+    task_assignments.stop_review(
+      tx,
+      shared.id(board),
+      task,
+      review,
+      judged.gaps,
+      to_person: True,
+    )
+    |> shared.refusable
+  })
   use _ <- result.try(
     task_acceptance.require_person(
       run.board.context.database,

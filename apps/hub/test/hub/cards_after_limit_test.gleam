@@ -1,6 +1,7 @@
 //// A limit on spending pauses the work on a card and the check of its result:
 //// both go on by themselves when there is money again.
 
+import gleam/dynamic/decode
 import gleam/erlang/process.{type Subject}
 import gleam/json
 import gleam/list
@@ -250,15 +251,62 @@ pub fn a_result_whose_judge_had_no_money_in_time_goes_to_a_person_test() -> Nil 
   goal.finish(world, turn, "With sources", [])
   limit(world, Some(1))
   goal.pass(world)
-  let waiting = board.status(world, id)
+  let waiting = board.read(world, id)
   process.sleep(3100)
   passes(world)
-  limit(world, None)
-  assert waiting == "running"
   let shown = board.read(world, id)
+  limit(world, None)
+  assert board.text(waiting, ["task", "status"]) == "running"
+  assert waits_for_money(waiting)
+  assert !waits_for_money(shown)
   assert board.text(shown, ["task", "status"]) == "review"
   assert board.text(shown, ["check", "handoff", "code"]) == "review_deadline"
   assert support.count(sends) == 0
+}
+
+pub fn a_reviewer_cannot_accept_in_place_of_an_unpaid_goal_judge_test() -> Nil {
+  use world <- board.with_world
+  let sends = process.new_subject()
+  let world = review.autonomous(goal.judged_by(world, [], sends))
+  let body = review.policy(review.reviewer(world), 3, 4_000_000_000, 500)
+  let title = support.fresh("Export")
+  let #(now, _) =
+    timestamp.system_time() |> timestamp.to_unix_seconds_and_nanoseconds
+  let plan =
+    json.object([
+      #("mode", json.string("goal")),
+      #("criterion", json.string("Export the totals")),
+      #("deadline", json.int(now + 3)),
+    ])
+  let assert #(200, made) =
+    board.post(world, board.board_path(world.team), support.fresh("k"), [
+      #("title", json.string(title)),
+      #("assignee", json.string("agent")),
+      #("body", json.string(body)),
+      #("plan", plan),
+    ])
+  let id = board.text(made, ["task", "id"])
+  let assert #(200, _) = board.act(world, id, "start", board.at(0))
+  let #(worker, _) = goal.take(world, title)
+  goal.finish(world, worker, review.result, [])
+  limit(world, Some(1))
+  goal.pass(world)
+  let waiting = board.read(world, id)
+  process.sleep(3100)
+  passes(world)
+  limit(world, None)
+  passes(world)
+  assert waits_for_money(waiting)
+  assert support.count(sends) == 0
+  let shown = board.read(world, id)
+  assert board.text(shown, ["task", "status"]) == "review"
+  assert string.contains(shown, review.result)
+  let missing = decode.at(["check", "missing"], decode.list(decode.string))
+  assert json.parse(shown, missing) == Ok(["person"])
+  assert board.text(shown, ["check", "handoff", "code"]) == "review_deadline"
+  idle(world)
+  let assert #(200, _) = board.act(world, id, "accept", board.at(1))
+  assert board.status(world, id) == "done"
 }
 
 pub fn a_reviewer_without_money_reviews_later_test() -> Nil {
