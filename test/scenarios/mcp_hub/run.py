@@ -337,22 +337,11 @@ def a_secret_of_a_server(stack):
         return read["messages"][0].get("turn") or {"state": "waiting"}
 
     until(lambda: turn()["state"] in ("done", "failed"), "end of the turn", 60)
-    same(turn()["state"], "done", f"the turn {turn()}")
+    finished = turn()
+    same(finished["state"], "done", f"the turn {finished}")
     sent(len(provider.NAMES), "one call of each tool that knows a secret")
-    status, text = ask("SCENARIO_PROVIDER_PORT", "GET", "/__admin/requests")
-    same(status, 200, "the requests to the provider")
-    bodies = [entry["request"]["body"] for entry in json.loads(text)["requests"]]
-    same(len(bodies), 2, "requests to the provider")
-    results = {message["tool_call_id"]: message["content"]
-               for body in bodies for message in json.loads(body)["messages"]
-               if message["role"] == "tool"}
-    # Without them the search below proves nothing.
-    check(results["card"].startswith('{"deals":[{"sum":5}],"id":7}\n['), results)
-    check(results["lost"].startswith("the tool failed. "), results)
-    same(results["diagnostic"], f"the tool failed: {provider.DIAGNOSTIC}", results)
-    check("refused" in results, results)
-    check(provider.SECRET not in text, f"the provider got the secret: {results}")
-    print("ok: the provider got the schema fields and opted-in diagnostics, but no secret")
+    provider.verify_turn(stack, finished["turn_id"])
+    print("ok: only the immediate provider request got the opted-in diagnostic")
 
 
 def configure(stack, model):

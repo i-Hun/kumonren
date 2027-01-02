@@ -161,7 +161,10 @@ fn finish(
       Error(refusal) ->
         wisp.log_error("mcp result not saved: " <> string.inspect(refusal))
     }
-    send_reply.done(option.unwrap(display, result))
+    case display {
+      None -> send_reply.done(result)
+      Some(text) -> send_reply.done_with_diagnostic(result, text)
+    }
   }
   let unsent = fn(why) {
     let result = "not sent: " <> why

@@ -1,8 +1,4 @@
-//// Slice: reserve a paid model request, send it and settle it once. A temporary
-//// refusal may be followed by another send under the next request id. A failed
-//// one keeps its maximum counted, unless surely nothing was billed. Each answer is
-//// stored before it is settled, so a replay repeats the charge, never the call.
-//// An unsettled send too old to be in flight gives way to the next id.
+//// Reserve, send and save before settling, so a replay never sends twice.
 
 import gleam/bool
 import gleam/dict.{type Dict}
@@ -12,12 +8,12 @@ import gleam/result
 import models/complete/billing
 import models/complete/retry
 import models/complete/series.{type Command, Command}
+import models/complete/turn_recovery
 import models/domain
 import models/input
 import models/ports
 import models/refund
 
-/// A paid answer. `save_failure` says that it could not be kept for a replay.
 pub type Completion {
   Completion(
     route: String,
@@ -31,19 +27,13 @@ pub type Completion {
   )
 }
 
-/// Only `ContextRefused` and `OutcomeUnknown` can follow a final send.
 pub type Refusal {
-  /// Definitively refused and saved; the reservation keeps its maximum.
   ContextRefused
   AdmissionDenied(code: String)
   RouteNotAllowed
-  /// The input is not text messages and tools. Nothing was reserved.
   InvalidInput
-  /// The input names an image, and the model sees none.
   ImagesNotAllowed
-  /// The input names an image that the turn does not have.
   UnknownImage
-  /// The images could not be read; `detail` says why. Nothing was reserved.
   ImagesUnavailable(detail: String)
   BudgetExhausted
   PersonLimitReached
@@ -56,15 +46,10 @@ pub type Refusal {
   AlreadyReleased
   MeterUnavailable
   MeterRefused(detail: String)
-  /// The answers store could not be read; `detail` says why. This call sent
-  /// nothing.
   AnswersUnavailable(detail: String)
-  /// No complete answer came. The full maximum stays reserved unless surely
-  /// nothing was billed. `retries` are the interrupted attempts sent before it.
   OutcomeUnknown(code: String, retries: List(String))
 }
 
-/// What stays the same for all attempts of one request.
 type Job {
   Job(
     meter: ports.Meter,
@@ -83,8 +68,6 @@ type Job {
   )
 }
 
-/// `go_on` is asked after the pause, before every repeated send: the caller may
-/// have no use for the answer any more.
 pub fn handle(
   meter: ports.Meter,
   answers: ports.Answers,
@@ -120,7 +103,11 @@ pub fn handle(
         command.input,
         images: list.length(names),
       ),
-      digest: domain.request_digest(allowed_route, command.input),
+      digest: turn_recovery.digest(
+        command.recovery,
+        allowed_route,
+        command.input,
+      ),
       go_on:,
     )
   use found <- result.try(
@@ -139,18 +126,15 @@ pub fn handle(
 
 fn start(job: Job, names: List(String)) -> Result(Completion, Refusal) {
   let Job(command:, route: allowed_route, ..) = job
-  // Only here: an answer that is paid and saved needs no images.
   use <- bool.guard(
     when: names != [] && domain.image_tokens(allowed_route) == 0,
     return: Error(ImagesNotAllowed),
   )
   use images <- result.try(
-    list.try_map(names, fn(name) {
-      command.image(name) |> result.map(fn(image) { #(name, image) })
-    })
+    series.load_images(names, command.image)
     |> result.map_error(image_refusal),
   )
-  let job = Job(..job, images: dict.from_list(images))
+  let job = Job(..job, images:)
   attempt(job, number: 1, sends: 1, started_ms: None, retries: [])
 }
 
@@ -173,7 +157,9 @@ fn with_spare(
 
 fn switched(job: Job, spare: series.Spare, images: Int) -> Job {
   let command = job.command
-  let route = domain.scoped(spare.route, command.route <> ":" <> job.digest, 0)
+  let baseline =
+    turn_recovery.baseline_digest(command.recovery, job.route, job.digest)
+  let route = domain.scoped(spare.route, command.route <> ":" <> baseline, 0)
   Job(
     ..job,
     route:,
@@ -181,7 +167,7 @@ fn switched(job: Job, spare: series.Spare, images: Int) -> Job {
     policy: spare.policy,
     command: series.switch(command, spare),
     maximum_micro: domain.maximum_micro(route, command.input, images:),
-    digest: domain.request_digest(route, command.input),
+    digest: turn_recovery.digest(command.recovery, route, command.input),
   )
 }
 
@@ -191,8 +177,10 @@ fn replay(
   saved: ports.SavedAnswer,
   retries: List(String),
 ) -> Result(Completion, Refusal) {
+  let recovered =
+    turn_recovery.matches(job.command.recovery, job.route, saved.input_digest)
   use <- bool.guard(
-    when: saved.input_digest != job.digest
+    when: { saved.input_digest != job.digest && !recovered }
       || { saved.route != "" && saved.route != domain.name(job.route) },
     return: Error(RequestIdReused),
   )
@@ -205,12 +193,19 @@ fn replay(
       output_tokens: saved.output_tokens,
       cache: saved.cache,
     )
-  Ok(finish(job, request_id, answer, None, retries))
+  use maximum_micro <- result.try(case recovered {
+    True ->
+      turn_recovery.maximum(
+        job.command.recovery,
+        request_id,
+        saved.input_digest,
+      )
+      |> result.map_error(meter_refusal)
+    False -> Ok(job.maximum_micro)
+  })
+  Ok(finish(Job(..job, maximum_micro:), request_id, answer, None, retries))
 }
 
-/// One send with its own request id, reservation, answer and settlement.
-/// `number` picks the id; `sends` counts the sends of this call, which the
-/// policy limits. The pause and the window count from `started_ms`, the first.
 fn attempt(
   job: Job,
   number number: Int,
@@ -220,12 +215,18 @@ fn attempt(
 ) -> Result(Completion, Refusal) {
   let Job(meter:, answers:, timer:, route:, command:, digest:, ..) = job
   let request_id = series.attempt_id(command.request_id, number)
-  use _ <- result.try(
-    series.reserve(meter, command, request_id, route, digest, job.maximum_micro)
-    |> result.map_error(meter_refusal),
-  )
   use permission <- result.try(
-    series.permit(meter, job.policy, request_id, job.spare_window)
+    series.prepare(
+      meter,
+      command,
+      request_id,
+      route,
+      digest,
+      job.maximum_micro,
+      job.policy,
+      job.spare_window,
+      job.go_on,
+    )
     |> result.map_error(meter_refusal),
   )
   use <- bool.guard(
@@ -258,8 +259,7 @@ fn attempt(
     Some(at) -> at
     None -> timer.now_ms()
   }
-  // A commit can itself block. Once the mark committed we cannot safely
-  // release it; keep the hold but never start a late provider request.
+  // After the mark commits, keep the hold but never start a late send.
   use _ <- result.try(
     series.check_time(job.spare_window) |> result.map_error(meter_refusal),
   )

@@ -73,7 +73,9 @@ Images, video: `KUMONREN_IMAGE_GENERATION_*`, `KUMONREN_VIDEO_GENERATION_*`, `KU
 
 ## Tools of MCP servers
 
-Kubernetes: enable `mcp.enabled`. Company servers: **Tool servers** (`/app/mcp-servers`) or shell:
+In Kubernetes set `mcp.enabled` for tools.
+
+Company servers: **Tool servers** (`/app/mcp-servers`) or shell:
 
 ```sh
 hub server read https://mcp.example/mcp > server.json
@@ -83,9 +85,9 @@ hub server on PERSON_ID SCOPE NAME
 hub server list
 ```
 
-- `PERSON_ID`: `local` without company sign-in, otherwise from `hub people`. `SCOPE`: `company`, `team/NAME` or `personal/PERSON_ID`.
-- In `server.json`, `"show_error_text": true` shows complete failure text only in the fresh model reply (20,000-byte limit); replay stays schema-filtered. Default: `false`.
-- Shared key: `hub server key PERSON_ID SCOPE NAME HEADER /dev/stdin` or Vault. Discover: `hub server read URL HEADER FILE`.
+- Per-tool `"show_error_text": true`: fresh-only model diagnostics (20,000 bytes; default false); replay unchanged.
+- `PERSON_ID`: `local` without company sign-in, else an id from `hub people`. `SCOPE`: `company`, `team/NAME` or `personal/PERSON_ID`.
+- One key for everybody: `hub server key PERSON_ID SCOPE NAME HEADER /dev/stdin`, or Vault. Reading a server with a key: `hub server read URL HEADER FILE`.
 - Personal credentials: [Your accounts](person.md#your-accounts). The hub discovers sign-in from the server URL, if it can. Airflow: `mcp.airflow` in [values.yaml](../../deploy/helm/kumonren/values.yaml).
 - Private certificate authorities of MCP servers or their sign-in providers: set Compose `KUMONREN_MCP_AUTHORITIES` to the PEM path, or Helm `mcp.authorities` to a ConfigMap with PEM certificates under `ca.crt`. Restart the hub after changes.
 - [Web search](web-search.md): SearXNG or Exa.

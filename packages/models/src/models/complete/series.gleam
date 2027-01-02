@@ -2,11 +2,13 @@
 //// Pure: it only asks the ports.
 
 import gleam/bit_array
+import gleam/dict
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import models/complete/retry
+import models/complete/turn_recovery
 import models/domain
 import models/ports
 
@@ -33,6 +35,7 @@ pub type Command {
     route: String,
     spare: Option(Spare),
     input: String,
+    recovery: Option(turn_recovery.Recovery),
     image: fn(String) -> Result(ports.Image, ports.ImageError),
     turn_limit_micro: Int,
     turn_request_limit: Int,
@@ -54,26 +57,66 @@ pub fn switch(command: Command, spare: Spare) -> Command {
   )
 }
 
-pub fn reserve(
+pub fn prepare(
   meter: ports.Meter,
   command: Command,
   id: String,
   route: domain.Route,
   digest: String,
   maximum: Int,
-) -> Result(Nil, ports.MeterError) {
-  meter.reserve(ports.Reserve(
-    request_id: id,
-    turn_id: command.turn_id,
-    account: command.account,
-    period: command.period,
-    route: domain.name(route),
-    request_digest: digest,
-    price_version: domain.price_version(route),
-    maximum_micro: maximum,
-    turn_limit_micro: command.turn_limit_micro,
-    turn_request_limit: command.turn_request_limit,
-  ))
+  policy: retry.Policy,
+  in_time: Option(fn() -> Bool),
+  go_on: fn() -> Bool,
+) -> Result(Permission, ports.MeterError) {
+  let request =
+    ports.Reserve(
+      request_id: id,
+      turn_id: command.turn_id,
+      account: command.account,
+      period: command.period,
+      route: domain.name(route),
+      request_digest: digest,
+      price_version: domain.price_version(route),
+      maximum_micro: maximum,
+      turn_limit_micro: command.turn_limit_micro,
+      turn_request_limit: command.turn_request_limit,
+    )
+  case meter.reserve(request) {
+    Ok(Nil) -> permit(meter, policy, id, in_time)
+    Error(ports.RequestIdReused as refusal)
+    | Error(ports.BudgetExhausted as refusal) ->
+      turn_recovery.release(
+        command.recovery,
+        route,
+        meter,
+        request,
+        spare_id(id),
+        go_on,
+        refusal,
+      )
+      |> result.replace(Released)
+    Error(ports.AdmissionDenied(_) as refusal)
+    | Error(ports.PersonLimitReached as refusal)
+    | Error(ports.TeamLimitReached as refusal)
+    | Error(ports.KeyLimitReached as refusal)
+    | Error(ports.TurnLimitReached as refusal)
+    | Error(ports.TurnRequestsExhausted as refusal)
+    | Error(ports.AlreadyRequested as refusal)
+    | Error(ports.AlreadySettled as refusal)
+    | Error(ports.AlreadyReleased as refusal)
+    | Error(ports.MeterUnavailable as refusal)
+    | Error(ports.MeterRefused(_) as refusal) -> Error(refusal)
+  }
+}
+
+pub fn load_images(
+  names: List(String),
+  read: fn(String) -> Result(ports.Image, ports.ImageError),
+) -> Result(dict.Dict(String, ports.Image), ports.ImageError) {
+  list.try_map(names, fn(name) {
+    read(name) |> result.map(fn(image) { #(name, image) })
+  })
+  |> result.map(dict.from_list)
 }
 
 pub fn spare_id(id: String) -> String {

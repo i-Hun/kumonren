@@ -26,7 +26,7 @@ pub fn settle(
     mcp_calls.Answered(text:) -> finish(Some(text))
     mcp_calls.AnsweredWithDiagnostic(stored:, display:) -> {
       held_call.keep_result(context, call, allowed, stored)
-      send_reply.done(display)
+      send_reply.done_with_diagnostic(stored, display)
     }
     mcp_calls.Rejected(status:) -> finish(Some(send_reply.rejected(status)))
     mcp_calls.Failed -> {
