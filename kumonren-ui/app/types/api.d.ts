@@ -20365,7 +20365,9 @@ export interface components {
             evidence: boolean;
             /** @description The body without a marker. */
             criteria: string;
-            /** @description The settings of the agents that check. */
+            /** @description Why the agent review stopped and a person took over. Omitted when there was no handoff. */
+            handoff?: components["schemas"]["ReviewStop"];
+            /** @description The agent review settings, retained even after a handoff. */
             policy: {
                 verifier: string | null;
                 reviewer: string | null;
@@ -21029,6 +21031,11 @@ export interface components {
             output: string | null;
             cost_micro: number;
         };
+        ReviewStop: {
+            note: string;
+            /** @enum {string|null} */
+            code: "review_deadline" | "review_budget" | "review_unauthorized" | "review_attempt_limit" | "review_repeated_failure" | "review_missing_agent_submission" | "review_missing_submission" | "review_agent_quarantined" | "review_conversation_owned" | "review_missing_reviewer" | "review_invalid_evidence" | "review_missing_answer" | "review_missing_reviewer_turn" | "review_missing_verification" | "review_missing_evidence" | "review_missing_worker_turn" | "review_conversation_used" | "review_model_unavailable" | "review_stopped" | "review_reviewer_failed" | "review_reviewer_unavailable" | "review_stale_pin" | "review_stale_revision" | "review_too_long" | "review_self" | "review_model_not_selected" | null;
+        };
         Attempt: {
             revision: number;
             who: string;
@@ -21044,11 +21051,7 @@ export interface components {
             /** @description The model fixed at the start of this attempt, if recorded. */
             model: string | null;
             /** @description The review stop that the hub appended to the end of the note of the current attempt. */
-            review_stop?: {
-                note: string;
-                /** @enum {string|null} */
-                code: "review_deadline" | "review_budget" | "review_unauthorized" | "review_attempt_limit" | "review_repeated_failure" | "review_missing_agent_submission" | "review_missing_submission" | "review_agent_quarantined" | "review_conversation_owned" | "review_missing_reviewer" | "review_invalid_evidence" | "review_missing_answer" | "review_missing_reviewer_turn" | "review_missing_verification" | "review_missing_evidence" | "review_missing_worker_turn" | "review_conversation_used" | "review_model_unavailable" | "review_stopped" | "review_reviewer_failed" | "review_reviewer_unavailable" | "review_stale_pin" | "review_stale_revision" | "review_too_long" | "review_self" | "review_model_not_selected" | null;
-            };
+            review_stop?: components["schemas"]["ReviewStop"];
             /** @description Estimated cost of this attempt in microdollars, or null when unavailable, including charges shared by a split lead and its executors. */
             cost_micro: number | null;
             files?: {
