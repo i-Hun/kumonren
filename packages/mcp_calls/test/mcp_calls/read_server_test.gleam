@@ -81,6 +81,18 @@ pub fn a_newer_server_is_read_page_by_page_test() -> Nil {
     <> "\n]}"
 }
 
+pub fn discovery_omits_unknown_output_schema_metadata_and_the_operator_setting_test() -> Nil {
+  let assert Ok(text) =
+    read(fn(_, _) {
+      result(
+        "{\"resultType\":\"complete\",\"tools\":[{\"name\":\"find\",\"inputSchema\":{},\"outputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"}},\"diagnosticHint\":\"A short message\"}}]}",
+      )
+    })
+  assert string.contains(text, "\"output_schema\":{\"type\":\"string\"}")
+  assert !string.contains(text, "diagnosticHint")
+  assert !string.contains(text, "show_error_text")
+}
+
 pub fn an_older_server_is_greeted_and_keeps_its_session_test() -> Nil {
   let ask = fn(headers, body) {
     let session = list.key_find(headers, "mcp-session-id")

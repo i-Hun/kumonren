@@ -10,12 +10,13 @@ import gleam/bool
 import gleam/dynamic/decode.{type Decoder}
 import gleam/int
 import gleam/json
+import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import gleam/string
 
 type Copy {
-  Copy(messages: List(agent_loop.Message), retry: Int)
+  Copy(messages: List(agent_loop.Message), retry: Int, status_line: Bool)
 }
 
 const overflow = "context_overflow"
@@ -55,52 +56,49 @@ pub fn complete(
     <> tools
     <> "}"
   }
-  let ask = fn(key, input, visibility) {
+  let ask = fn(key, input, visibility, tool_diagnostics) {
     use <- bool.guard(is_draining(), Error(agent_loop.denied(draining)))
-    model_calls.ask_model(send, turn, key:, input:, visibility:, pause_ms:)
+    model_calls.ask_model(
+      send,
+      turn,
+      key:,
+      input:,
+      tool_diagnostics:,
+      visibility:,
+      pause_ms:,
+    )
   }
   let rebuild = fn() {
-    use copy <- result.map(
-      agent_loop.prepare_request(
-        prepare: fn() {
-          use <- bool.guard(is_draining(), Error(agent_loop.denied(draining)))
-          prepare(send, turn, tools_bytes) |> known
-        },
-        summarize: fn(through, messages) {
-          use <- bool.guard(is_draining(), Error(agent_loop.denied(draining)))
-          let key = summary_key(through)
-          case through < 0 {
-            True ->
-              model_calls.session_summary(
-                send,
-                turn,
-                key,
-                tools_bytes,
-                pause_ms,
-              )
-            False ->
-              ask(key, input(messages), model_calls.Hidden)
-              |> result.map(fn(reply) { reply.text })
-          }
-        },
-        record: fn(through, text) {
-          journal.record_summary(
-            send,
-            turn,
-            summary_key(through),
-            through,
-            text,
-          )
-          |> known
-        },
-      ),
+    agent_loop.prepare_request(
+      prepare: fn() {
+        use <- bool.guard(is_draining(), Error(agent_loop.denied(draining)))
+        prepare(send, turn, tools_bytes) |> known
+      },
+      summarize: fn(through, messages) {
+        use <- bool.guard(is_draining(), Error(agent_loop.denied(draining)))
+        let key = summary_key(through)
+        case through < 0 {
+          True ->
+            model_calls.session_summary(send, turn, key, tools_bytes, pause_ms)
+          False ->
+            ask(key, input(messages), model_calls.Hidden, None)
+            |> result.map(fn(reply) { reply.text })
+        }
+      },
+      record: fn(through, text) {
+        journal.record_summary(send, turn, summary_key(through), through, text)
+        |> known
+      },
     )
-    #(input(agent_loop.with_read_notices(request, copy.messages)), copy.retry)
   }
   use reply <- result.map(send_copy(
+    request,
     "model-" <> int.to_string(request.number),
     rebuild,
-    fn(key, input) { ask(key, input, model_calls.Shown) },
+    input,
+    fn(key, input, diagnostics) {
+      ask(key, input, model_calls.Shown, diagnostics)
+    },
     0,
     None,
   ))
@@ -115,15 +113,18 @@ pub fn complete(
 /// Stay inside one loop request: only a complete answer can enter the journal
 /// or dispatch tools. A restart learns the last round from the durable plan.
 fn send_copy(
+  request: ModelRequest,
   base: String,
-  rebuild: fn() -> Result(#(String, Int), PortError),
-  ask: fn(String, String) -> Result(model_calls.Reply, PortError),
+  rebuild: fn() -> Result(Copy, PortError),
+  encode: fn(List(agent_loop.Message)) -> String,
+  ask: fn(String, String, option.Option(List(#(String, String)))) ->
+    Result(model_calls.Reply, PortError),
   round: Int,
   previous: option.Option(Int),
 ) -> Result(model_calls.Reply, PortError) {
   let refused = Error(agent_loop.denied(too_large))
   let over = agent_loop.denied(overflow)
-  use #(input, resumed) <- result.try(
+  use Copy(messages, resumed, status_line) <- result.try(
     rebuild()
     |> result.map_error(fn(error) {
       case error == over {
@@ -132,6 +133,7 @@ fn send_copy(
       }
     }),
   )
+  let input = encode(agent_loop.with_read_notices(request, messages))
   let bytes = string.code_unit_size(input)
   let retry = int.max(round, resumed)
   use <- bool.guard(retry > agent_loop.context_retry_limit, refused)
@@ -146,10 +148,27 @@ fn send_copy(
     0 -> base
     _ -> base <> "-compact-" <> int.to_string(retry)
   }
-  case ask(key, input) {
+  // Even an empty list opts the canonical request into baseline replay.
+  let diagnostics = case retry {
+    0 -> {
+      // The hub's final status message is not a user correction or a journal row.
+      let journal_copy = case status_line {
+        True -> list.take(messages, list.length(messages) - 1)
+        False -> messages
+      }
+      Some(agent_loop.tool_diagnostics(request, journal_copy))
+    }
+    _ -> None
+  }
+  case ask(key, input, diagnostics) {
     Error(error) if error == over -> {
       use <- bool.guard(retry == agent_loop.context_retry_limit, refused)
-      send_copy(base, rebuild, ask, retry + 1, Some(bytes))
+      // The hub knows the projected wire size; the baseline is not its bound.
+      let previous = case diagnostics {
+        Some([_, ..]) -> None
+        Some([]) | None -> Some(bytes)
+      }
+      send_copy(request, base, rebuild, encode, ask, retry + 1, previous)
     }
     result -> result
   }
@@ -187,7 +206,12 @@ fn prepared_decoder() -> Decoder(agent_loop.Prepared(Copy)) {
     "ready" -> {
       use messages <- decode.field("messages", messages)
       use retry <- decode.optional_field("retry", 0, decode.int)
-      decode.success(agent_loop.ready(Copy(messages, retry)))
+      use status_line <- decode.optional_field(
+        "status_line",
+        False,
+        decode.bool,
+      )
+      decode.success(agent_loop.ready(Copy(messages, retry, status_line)))
     }
     "summarize" -> {
       use through <- decode.field("through", decode.int)
@@ -196,6 +220,6 @@ fn prepared_decoder() -> Decoder(agent_loop.Prepared(Copy)) {
       use bytes <- decode.field("summary_bytes", decode.int)
       decode.success(agent_loop.summarize(through:, source:, tokens:, bytes:))
     }
-    _ -> decode.failure(agent_loop.ready(Copy([], 0)), "a known state")
+    _ -> decode.failure(agent_loop.ready(Copy([], 0, False)), "a known state")
   }
 }

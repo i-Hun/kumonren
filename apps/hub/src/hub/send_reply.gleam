@@ -13,6 +13,18 @@ pub fn done(text: String) -> Response {
   answered("done", text)
 }
 
+/// A fresh model send may display more than its recorded result.
+pub fn done_with_diagnostic(content: String, diagnostic: String) -> Response {
+  reply.ok(
+    [
+      #("state", json.string("done")),
+      #("content", json.string(content)),
+      #("diagnostic", json.string(diagnostic)),
+    ],
+    200,
+  )
+}
+
 /// What the model reads when a server said no with this HTTP status.
 pub fn rejected(status: Int) -> String {
   "not done: the answer was HTTP "
