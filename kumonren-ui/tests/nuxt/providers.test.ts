@@ -4,7 +4,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import ProvidersPage from '~/pages/providers.vue'
 import { useChatStore } from '~/stores/chat'
 import { useSessionStore } from '~/stores/session'
-import { providerChange, providerForm, type ModelProvider } from '~/utils/modelProviders'
+import {
+  markCache,
+  marksCache,
+  providerChange,
+  providerForm,
+  type ModelForm,
+  type ModelProvider,
+} from '~/utils/modelProviders'
 import { hubStandIn, json, refused } from '../hubStandIn'
 
 const model = {
@@ -94,7 +101,7 @@ describe('the page of model providers', () => {
     await press(page, 'Test')
     expect(page.text()).toContain('The provider refused the key.')
     await press(page, 'Test')
-    expect(page.text()).toContain('The model answered.')
+    expect(page.text()).toContain('The model answered and used a tool.')
     await page.get('form').trigger('submit')
     await flushPromises()
     const sent = hub.to('PUT', path)[0]!.body
@@ -172,9 +179,57 @@ describe('the page of model providers', () => {
     expect(page.text()).toContain('This installation has no model gateway.')
     expect(page.text()).toContain('Only the model gateway can reach this provider')
   })
+
+  it('adds Anthropic with a key alone, also without the model gateway', async () => {
+    const without = { ...found, gateway: false }
+    const { hub, page } = await open({
+      [`PUT ${path}`]: [json({ revision: 1 })],
+      'GET /api/v1/model-providers': [json({ ...without, providers: [] }), json(without)],
+    })
+    await press(page, 'Add a provider')
+    const kind = page.findComponent({ name: 'USelect' })
+    const offered = kind.props('items') as { value: string; disabled: boolean }[]
+    expect(offered.filter((one) => !one.disabled).map((one) => one.value)).toEqual([
+      'openai',
+      'anthropic',
+    ])
+    await kind.vm.$emit('update:modelValue', 'anthropic')
+    await flushPromises()
+    const address = page.get('input[name="address"]').element as HTMLInputElement
+    expect(address.value).toBe('https://api.anthropic.com/v1')
+    await page.get('input[name="name"]').setValue('work')
+    await page.get('input[name="key"]').setValue('sk-1')
+    await page.get('input[name="model-0"]').setValue('claude-x')
+    await page.get('input[name="input_price-0"]').setValue('3')
+    await page.get('input[name="output_price-0"]').setValue('15')
+    await page.get('form').trigger('submit')
+    await flushPromises()
+    expect(hub.to('PUT', path)[0]!.body).toMatchObject({
+      kind: 'anthropic',
+      address: 'https://api.anthropic.com/v1',
+      models: [{ name: 'claude-x', prompt_cache: '' }],
+    })
+  })
 })
 
 describe('what is sent about a provider', () => {
+  it('marks the cache of Anthropic until it is turned off, and of others when it is on', () => {
+    const [model] = providerForm({ ...work, models: [{ ...work.models[0]!, prompt_cache: '' }] })
+      .models as [ModelForm]
+    expect(marksCache('anthropic', model)).toBe(true)
+    expect(marksCache('openai', model)).toBe(false)
+    markCache('anthropic', model, false)
+    expect(model.prompt_cache).toBe('off')
+    expect(marksCache('anthropic', model)).toBe(false)
+    markCache('openai', model, true)
+    expect(model.prompt_cache).toBe('cache_control')
+    expect(marksCache('openai', model)).toBe(true)
+  })
+
+  it('keeps an address left empty, for which the stored key holds', () => {
+    expect(providerChange(providerForm(work), 3)).toMatchObject({ address: '' })
+  })
+
   it('has a cloud role and never a key that was typed before', () => {
     const form = providerForm(work)
     form.key = 'typed'

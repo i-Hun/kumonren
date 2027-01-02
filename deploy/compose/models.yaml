@@ -1,6 +1,6 @@
 # The model path: hub -> agentgateway -> LiteLLM -> provider. LiteLLM
 # holds the keys of the providers and speaks their formats; the hub knows one
-# address. Put into deploy/compose/.env and run ./up.sh:
+# address. Anthropic, OpenAI and compatible servers need none of this. Put into deploy/compose/.env and run ./up.sh:
 #   COMPOSE_FILE=compose.yaml:models.yaml
 # (with memory.yaml: COMPOSE_FILE=compose.yaml:memory.yaml:models.yaml), and
 # KUMONREN_MODEL, its prices and limits. Beside this file make
@@ -13,6 +13,7 @@ services:
   hub:
     environment:
       KUMONREN_MODEL_URL: http://model-gateway:4000/v1
+      KUMONREN_MODEL_FORMAT: chat
       # For the providers that an administrator adds in the web interface.
       KUMONREN_MODEL_GATEWAY_URL: http://model-gateway:4000/v1
     networks: [models]

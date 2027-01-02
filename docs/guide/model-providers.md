@@ -6,11 +6,23 @@ An administrator opens **Model providers**, adds the provider, names its models 
 
 | For | Needs |
 |---|---|
-| OpenAI or a server with its format, with a key | nothing more |
-| Anthropic, Gemini, Bedrock, Azure, Vertex | the model gateway: [models.yaml](../../deploy/compose/models.yaml) in Compose, `modelGateway` in Helm |
+| Anthropic, OpenAI or a server with the chat completions of OpenAI, with a key | nothing more |
+| Gemini, Bedrock, Azure, Vertex | the model gateway: [models.yaml](../../deploy/compose/models.yaml) in Compose, `modelGateway` in Helm |
 | any key | `KUMONREN_MCP_SECRET`, which seals it. Compose has it; in Helm put it into the Secret |
 
 After an upgrade restart the model gateway, because it reads its files only at the start.
+
+## How a provider is asked
+
+| Provider | Format |
+|---|---|
+| Anthropic | its Messages API |
+| OpenAI with the address `api.openai.com` | its Responses API |
+| everything else | chat completions, through the model gateway where the installation has one |
+
+The hub sends requests to Anthropic and to `api.openai.com` itself, also in an installation with the model gateway, so its network has to let them out. Both return the reasoning of the model in a form that only they can read. The hub gives it back with the next request, so that the model goes on with its thought after a tool. Another model, key or address never gets it, and it is left out behind a place where the conversation was changed or summarised.
+
+For the model of the [configuration](operator.md#models) the address decides in the same way. `KUMONREN_MODEL_FORMAT` overrides it: `anthropic`, `responses` or `chat`. A gateway with the Messages API of Anthropic needs `anthropic`.
 
 ## Sign in with a cloud account
 
@@ -45,7 +57,9 @@ modelGateway:
 - **Prices** are what your contract says. Spend and limits are counted with them.
 - **A gateway of your own** must not repeat requests itself (in LiteLLM, `num_retries: 0`). The hub returns the money of a refused request, and a refused repeat would hide an earlier attempt that was billed.
 - **Tokens of an image**: without it the model gets no images.
-- **Prompt cache**: for Claude models mark it and enter both cache prices.
+- **Test** asks the model to use a tool: an agent cannot work with a model that only talks.
+- **Prompt cache**: on for Anthropic, and OpenAI keeps one by itself. Enter both cache prices. Without them cached input counts as new input, and what is written into the cache as a quarter more than that, so that spend is never counted too low. For Claude models behind the gateway mark the cache too.
+- **Reasoning effort**: `low`, `medium` or `high`; some models also take `none`, `minimal`, `xhigh` or `max`. An empty field leaves it to the model.
 
 ## When the provider is away
 
@@ -58,7 +72,8 @@ If it cannot be reached or answers that it is busy, the task sleeps and asks aga
 | The provider refused the key | check the key, or the rights of the role |
 | Only the model gateway can reach this provider | turn on the model gateway |
 | The hub has no secret that opens the key | restore the `KUMONREN_MCP_SECRET` of that time, or enter the key again ([how to change it](secrets.md#change-the-sealing-secret)) |
-| the answer names another model | enter the exact name, with its date. The model gateway spares you this |
+| the answer names another model | enter the exact name, with its date. Anthropic, OpenAI and the model gateway spare you this |
+| the model answered but did not use the tool it was given | choose a model that can use tools, or turn tools on in its server |
 
 ## Who can reach the gateway
 

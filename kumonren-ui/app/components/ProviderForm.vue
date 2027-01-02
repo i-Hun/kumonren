@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { t } from '~/utils/i18n'
 import {
+  addresses,
   emptyModel,
   kindName,
   kinds,
+  markCache,
+  marksCache,
   needed,
   optional,
   providerChange,
@@ -30,8 +33,8 @@ const choices = computed(() =>
   (Object.keys(kinds) as (keyof typeof kinds)[]).map((value) => ({
     value,
     label: kindName(value),
-    // Without the gateway the hub itself asks servers with the format of OpenAI.
-    disabled: !gateway && value !== 'openai',
+    // These the hub asks itself.
+    disabled: !gateway && value !== 'openai' && value !== 'anthropic',
   })),
 )
 const signIns = computed(() => [
@@ -72,6 +75,13 @@ const complete = computed(
 )
 const path = computed(() => ({ path: { name: form.name.trim() } }))
 
+// An address that nobody typed follows the kind.
+watch(
+  () => form.kind,
+  (kind, before) => {
+    if (['', addresses[before]].includes(form.address)) form.address = addresses[kind] ?? ''
+  },
+)
 // An answer is about the form as it was.
 watch(form, () => answers.value.clear())
 
@@ -130,7 +140,11 @@ async function save() {
     <UFormField
       v-if="uses.address"
       :label="t('providers.address')"
-      :help="form.kind === 'azure' ? t('providers.addressAzure') : t('providers.addressHint')"
+      :help="
+        form.kind === 'azure'
+          ? t('providers.addressAzure')
+          : t('providers.addressHint', { example: addresses[form.kind]! })
+      "
     >
       <UInput v-model="form.address" name="address" type="url" class="w-full" />
     </UFormField>
@@ -191,11 +205,13 @@ async function save() {
             <UInput v-model="model.reasoning_effort" :name="`effort-${index}`" class="w-full" />
           </UFormField>
           <UCheckbox
-            :model-value="model.marks"
+            :model-value="marksCache(form.kind, model)"
             class="sm:col-span-2"
             :label="t('providers.cacheMarks')"
-            :description="t('providers.cacheHint')"
-            @update:model-value="model.marks = $event === true"
+            :description="
+              form.kind === 'anthropic' ? t('providers.cacheOwn') : t('providers.cacheHint')
+            "
+            @update:model-value="markCache(form.kind, model, $event === true)"
           />
           <UFormField v-for="field in optional" :key="field" :label="labels[field]">
             <UInput

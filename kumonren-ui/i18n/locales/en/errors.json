@@ -150,6 +150,7 @@
     "person_limit_reached": "Your spending limit is reached.",
     "team_limit_reached": "The spending limit of the team is reached.",
     "context_too_large": "The text is too long for the model.",
+    "model_declined": "The provider's safety rules stopped the answer. Ask in other words or choose another model.",
     "already_requested": "This was already asked. Try again.",
     "outcome_unknown": "It is not known how the model call ended. Try again.",
     "retirement_changed": "Somebody else retired or brought back this agent. Reload and look again.",

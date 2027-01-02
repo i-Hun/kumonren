@@ -26,15 +26,22 @@
 #     nothing for it
 #   KUMONREN_CACHED_INPUT_PRICE, KUMONREN_CACHE_WRITE_PRICE   optional: the prices
 #     of input that the provider read from its prompt cache and wrote into it;
-#     without one that input costs KUMONREN_INPUT_PRICE
-#   KUMONREN_PROMPT_CACHE   optional: cache_control for a route that takes such
-#     marks, as Anthropic does; both cache prices are then required. A provider
-#     that caches by itself needs none
+#     without one that input costs KUMONREN_INPUT_PRICE, and a write a quarter
+#     more in the formats anthropic and responses
+#   KUMONREN_PROMPT_CACHE   optional: what marks the cache. The format anthropic
+#     has the marks unless this is off. cache_control adds them to chat
+#     completions, for a gateway to Anthropic; both cache prices are then
+#     required. A provider that caches by itself needs none
 #   KUMONREN_REASONING_EFFORT   optional: how hard the model thinks, one word such
 #     as low or high. The thinking is part of KUMONREN_MAX_OUTPUT_TOKENS and costs
 #     as output. Without it the model does as it does by itself
-#   KUMONREN_MODEL_URL   OpenAI-compatible base URL, such as https://gateway/v1.
-#     Not with modelGateway.enabled
+#   KUMONREN_MODEL_URL   base URL of the provider up to the version, such as
+#     https://api.anthropic.com/v1 or https://gateway/v1. Not with
+#     modelGateway.enabled
+#   KUMONREN_MODEL_FORMAT   optional: how the provider is asked. anthropic is its
+#     Messages API, responses that of OpenAI, chat the chat completions of any
+#     other server. Without it api.anthropic.com and api.openai.com get their own
+#     format and others chat. Not with modelGateway.enabled
 #   KUMONREN_LITELLM_KEY   only with modelGateway.enabled: one more such random value
 #   KUMONREN_MODEL_KEY, KUMONREN_MODEL_TIMEOUT_SECONDS   its key; at most 600
 #   KUMONREN_MAX_OUTPUT_TOKENS, KUMONREN_BUDGET_MICRO, KUMONREN_TURN_LIMIT_MICRO
@@ -225,7 +232,7 @@ migrate:
 
 # The model path in this installation, for providers with their own
 # formats and for several keys of one model. Without it KUMONREN_MODEL_URL points
-# at your own OpenAI-compatible server or gateway.
+# at Anthropic, OpenAI, or your own OpenAI-compatible server or gateway.
 modelGateway:
   enabled: false
   # A ConfigMap of the release namespace with the key model-list.yaml: who serves

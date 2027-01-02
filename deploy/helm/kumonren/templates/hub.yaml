@@ -188,6 +188,9 @@ spec:
             - name: KUMONREN_MODEL_URL
               valueFrom:
                 secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMONREN_MODEL_URL}
+            - name: KUMONREN_MODEL_FORMAT
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.secret | quote }}, key: KUMONREN_MODEL_FORMAT, optional: true}
             {{- end }}
             {{- if .Values.launcher.enabled }}
             - name: KUMONREN_LAUNCHER_URL

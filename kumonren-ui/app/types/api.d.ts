@@ -14038,7 +14038,7 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
-                            /** @description The installation has the model gateway, which kinds other than openai and every cloud role need. */
+                            /** @description The installation has the model gateway, which kinds other than openai and anthropic and every cloud role need. */
                             gateway: boolean;
                             /** @description The hub can keep a key. */
                             vault: boolean;
@@ -19976,7 +19976,7 @@ export interface components {
             output_price: number | null;
             /** @description Of input that the provider reads from its cache; the input price without it. */
             cached_input_price: number | null;
-            /** @description Of input that it writes there; the input price without it. */
+            /** @description Of input that it writes there. Without it the input price, and a quarter more for anthropic and api.openai.com. */
             cache_write_price: number | null;
             /** @description The most tokens of one image. Without it the model sees none. */
             image_tokens: number | null;
@@ -19992,10 +19992,10 @@ export interface components {
              */
             profile: "guided" | "free";
             /**
-             * @description cache_control marks what the provider should keep; both cache prices are then needed.
+             * @description Whether requests mark what the provider should keep. Without a word those to anthropic do. cache_control marks them for a server with chat completions; both cache prices are then needed.
              * @enum {string}
              */
-            prompt_cache: "" | "cache_control";
+            prompt_cache: "" | "cache_control" | "off";
             /** @description A word that the model takes, empty for what it does by itself. */
             reasoning_effort: string;
         };
@@ -20045,7 +20045,7 @@ export interface components {
             name: string;
             /** @enum {string} */
             kind: "openai" | "anthropic" | "gemini" | "bedrock" | "azure" | "vertex";
-            /** @description Of openai and azure. */
+            /** @description Of openai and azure. Of anthropic only when it is not its own API. */
             address: string;
             /** @description Of bedrock and vertex. */
             region: string;
@@ -20066,7 +20066,7 @@ export interface components {
         ModelProviderChange: {
             /** @enum {string} */
             kind: "openai" | "anthropic" | "gemini" | "bedrock" | "azure" | "vertex";
-            /** @description Of openai and azure. */
+            /** @description Of openai and azure. Of anthropic only when it is not its own API. */
             address?: string;
             /** @description Of bedrock and vertex. */
             region?: string;
@@ -20089,7 +20089,7 @@ export interface components {
                 output_price: number;
                 /** @description Of input that the provider reads from its cache; the input price without it. */
                 cached_input_price?: number | null;
-                /** @description Of input that it writes there; the input price without it. */
+                /** @description Of input that it writes there. Without it the input price, and a quarter more for anthropic and api.openai.com. */
                 cache_write_price?: number | null;
                 /** @description The most tokens of one image. Without it the model sees none. */
                 image_tokens?: number | null;
@@ -20105,10 +20105,10 @@ export interface components {
                  */
                 profile?: "guided" | "free" | null;
                 /**
-                 * @description cache_control marks what the provider should keep; both cache prices are then needed.
+                 * @description Whether requests mark what the provider should keep. Without a word those to anthropic do. cache_control marks them for a server with chat completions; both cache prices are then needed.
                  * @enum {string|null}
                  */
-                prompt_cache?: "" | "cache_control" | null;
+                prompt_cache?: "" | "cache_control" | "off" | null;
                 /** @description A word that the model takes, empty for what it does by itself. */
                 reasoning_effort?: string | null;
             }[];

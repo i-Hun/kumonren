@@ -12,11 +12,17 @@ export const kinds: Record<
   { address?: boolean; region?: boolean; project?: boolean; key: boolean; role: boolean }
 > = {
   openai: { address: true, key: true, role: false },
-  anthropic: { key: true, role: false },
+  anthropic: { address: true, key: true, role: false },
   gemini: { key: true, role: false },
   bedrock: { region: true, key: true, role: true },
   azure: { address: true, key: true, role: true },
   vertex: { region: true, project: true, key: false, role: true },
+}
+
+/** Where the provider itself answers. */
+export const addresses: Partial<Record<Kind, string>> = {
+  openai: 'https://api.openai.com/v1',
+  anthropic: 'https://api.anthropic.com/v1',
 }
 
 const money = [
@@ -47,8 +53,8 @@ export type NumberName = (typeof needed)[number] | (typeof optional)[number]
 export type ModelForm = Record<NumberName, string> & {
   name: string
   profile: 'guided' | 'free'
-  /** Marks what the provider should keep in its prompt cache. */
-  marks: boolean
+  /** Whether requests mark what the provider should keep in its prompt cache. */
+  prompt_cache: '' | 'cache_control' | 'off'
   reasoning_effort: string
 }
 export interface ProviderForm {
@@ -79,7 +85,7 @@ export function emptyModel(): ModelForm {
     turn_limit_micro: '2',
     turn_request_limit: '1000',
     profile: 'free',
-    marks: false,
+    prompt_cache: '',
     reasoning_effort: '',
   }
 }
@@ -89,7 +95,7 @@ export function providerForm(stored?: ModelProvider): ProviderForm {
   return {
     name: stored?.name ?? '',
     kind: stored?.kind ?? 'openai',
-    address: stored ? stored.address : 'https://api.openai.com/v1',
+    address: stored ? stored.address : addresses.openai!,
     region: stored?.region ?? '',
     project: stored?.project ?? '',
     signIn: stored && stored.role !== null ? 'role' : 'key',
@@ -104,9 +110,18 @@ export function providerForm(stored?: ModelProvider): ProviderForm {
       const numbers = Object.fromEntries(
         [...needed, ...optional].map((one) => [one, typed(one)]),
       ) as Record<NumberName, string>
-      return { ...numbers, name, profile, marks: prompt_cache !== '', reasoning_effort }
+      return { ...numbers, name, profile, prompt_cache, reasoning_effort }
     }) ?? [emptyModel()],
   }
+}
+
+/** Anthropic gets the marks unless they are off, every other kind when they are on. */
+export const marksCache = (kind: Kind, model: ModelForm) =>
+  kind === 'anthropic' ? model.prompt_cache !== 'off' : model.prompt_cache === 'cache_control'
+
+export function markCache(kind: Kind, model: ModelForm, on: boolean) {
+  if (kind === 'anthropic') model.prompt_cache = on ? '' : 'off'
+  else model.prompt_cache = on ? 'cache_control' : ''
 }
 
 export function signInOf(form: ProviderForm): 'key' | 'role' {
@@ -164,7 +179,7 @@ export function providerChange(
         ...numbers,
         name: model.name.trim(),
         profile: model.profile,
-        prompt_cache: model.marks ? 'cache_control' : '',
+        prompt_cache: model.prompt_cache,
         reasoning_effort: model.reasoning_effort.trim(),
       }
     }),

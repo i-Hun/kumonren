@@ -127,6 +127,8 @@ services:
       KUMONREN_CACHE_WRITE_PRICE: ${KUMONREN_CACHE_WRITE_PRICE:-}
       KUMONREN_CONTEXT_TOKENS: ${KUMONREN_CONTEXT_TOKENS:?run up.sh}
       KUMONREN_MODEL_URL: ${KUMONREN_MODEL_URL:?run up.sh}
+      # chat, anthropic or responses. Without it the address tells.
+      KUMONREN_MODEL_FORMAT: ${KUMONREN_MODEL_FORMAT:-}
       KUMONREN_MODEL_KEY: ${KUMONREN_MODEL_KEY:?run up.sh}
       KUMONREN_MODEL_TIMEOUT_SECONDS: ${KUMONREN_MODEL_TIMEOUT_SECONDS:?run up.sh}
       # Passed on only when .env or the shell sets it; the hub has its default.

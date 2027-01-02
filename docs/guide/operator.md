@@ -53,20 +53,21 @@ hub audit                           # action log
 
 ## Models
 
-Replace Compose's stand-in with an OpenAI-compatible one:
+Replace Compose's stand-in with Anthropic, OpenAI or an OpenAI-compatible server:
 
 | Setting | |
 |---|---|
 | `KUMONREN_MODEL_URL`, `KUMONREN_MODEL_KEY` | endpoint as the hub reaches it, key |
+| `KUMONREN_MODEL_FORMAT` | [optional](model-providers.md#how-a-provider-is-asked) |
 | `KUMONREN_MODEL` | model name |
 | `KUMONREN_MODEL_PROFILE` | `free`: strong model; `guided`: weaker or local |
 | `KUMONREN_CONTEXT_TOKENS`, `KUMONREN_MAX_OUTPUT_TOKENS` | context, longest answer |
 | `KUMONREN_INPUT_PRICE`, `KUMONREN_OUTPUT_PRICE` | microdollars per million tokens |
-| `KUMONREN_PRICE_VERSION` | price name; change it with the prices |
-| `KUMONREN_MODEL_IMAGE_TOKENS` | set if the model takes images |
-| `KUMONREN_REASONING_EFFORT` | thinking effort, such as `low`; optional |
+| `KUMONREN_PRICE_VERSION` | price name; change with prices |
+| `KUMONREN_MODEL_IMAGE_TOKENS` | if it takes images |
+| `KUMONREN_REASONING_EFFORT` | optional, such as `low` |
 
-[Compose model gateways](../../deploy/compose/models.yaml) and Helm `modelGateway` support other formats and key pools. Entries sharing `model_name` rotate, skipping exhausted keys. [ChatGPT plans](chatgpt-plan.md), [web providers](model-providers.md) and [Helm model settings](../../deploy/helm/kumonren/values.yaml) cover multiple models, caching and timeouts.
+[Compose model gateways](../../deploy/compose/models.yaml) and Helm `modelGateway` support other providers and key pools: entries sharing `model_name` rotate. [ChatGPT plans](chatgpt-plan.md), [web providers](model-providers.md) and [Helm model settings](../../deploy/helm/kumonren/values.yaml) cover multiple models, caching and timeouts.
 Images, video: `KUMONREN_IMAGE_GENERATION_*`, `KUMONREN_VIDEO_GENERATION_*`, `KUMONREN_VIDEO_ANALYSIS_*`. Dictation, read-aloud and Calls: [voice providers](mattermost-calls.md#voice-providers).
 
 [Trace export to a Collector or Langfuse](trace-export.md).
