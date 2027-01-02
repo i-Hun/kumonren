@@ -11,6 +11,7 @@ import models/domain as models_domain
 import models/outbound
 import models/ports
 import models/providers/domain
+import models/providers/own
 import models/providers/postgres
 import pog
 import storage
@@ -55,6 +56,9 @@ pub type Invalid =
   domain.Invalid
 
 pub const is_name = domain.is_name
+
+/// Whether a model at this address is on a computer or network of one's own.
+pub const own_endpoint = own.endpoint
 
 pub const check = domain.check
 

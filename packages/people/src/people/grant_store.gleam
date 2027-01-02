@@ -23,13 +23,17 @@ pub fn silent(
   |> database.done
 }
 
-/// Nothing can open this grant.
-pub fn lose(
+/// Gives the turn back after a question that was never asked.
+pub fn release(
   scope: database.Scope,
   person_id: String,
   sealed: BitArray,
 ) -> Result(Nil, StoreError) {
-  storage.write(database.connection(scope), sql.lose_grant(_, person_id, sealed))
+  storage.write(database.connection(scope), sql.release_turn(
+    _,
+    person_id,
+    sealed,
+  ))
   |> database.done
 }
 
@@ -50,8 +54,8 @@ pub fn read(
     sql.read_grant(database.connection(scope), person_id) |> database.query,
   )
   case returned.rows {
-    [row, ..] if row.withdrawn -> ports.Withdrawn
-    [_, ..] -> ports.Given
+    [sql.ReadGrantRow(sealed: Some(sealed)), ..] -> ports.Given(sealed)
+    [sql.ReadGrantRow(sealed: None), ..] -> ports.Withdrawn
     [] -> ports.Absent
   }
 }

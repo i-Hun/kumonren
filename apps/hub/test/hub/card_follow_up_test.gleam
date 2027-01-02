@@ -12,6 +12,7 @@ import hub/action_log_support
 import hub/card_files
 import hub/context.{type Context, Context}
 import hub/erase
+import hub/quiet_conversations
 import hub/support
 import hub/team_board/shared
 import hub/team_board_support.{type World} as board
@@ -105,7 +106,12 @@ pub fn a_proposal_goes_with_its_person_and_with_retention_test() -> Nil {
     )
   assert world.context.answers.find(request) == Ok(None)
   let request = propose(context, card(world, personal, []))
-  let assert Ok(_) = erase.quiet_conversations(world.database, days: 0)
+  let assert Ok(_) =
+    quiet_conversations.erase(
+      world.database,
+      days: 0,
+      for_ms: quiet_conversations.run_ms,
+    )
   assert world.context.answers.find(request) == Ok(None)
 }
 
