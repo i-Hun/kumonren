@@ -12,41 +12,47 @@ import mattermost.{type Message}
 import mattermost_notice
 import people.{type Language}
 
-/// Model text goes into code blocks, as the web shows it as plain text: an
-/// image or a link in it must not make anybody's client call an address.
-pub fn answered(
+/// Titles and drafts are already separate blocks. Slack escapes its control
+/// characters, leaves automatic mentions off, and disables both kinds of unfurl.
+pub fn answer_parts(
   surface: mattermost.Surface,
   language: Language,
-  text: String,
-  private_draft: String,
-) -> String {
-  let draft = case private_draft {
-    "" -> ""
-    _ ->
-      recipient.say(language, "\nPrivate draft:\n", "\nЛичный черновик:\n")
-      <> mattermost.code_block(surface, private_draft)
+  prefix prefix: String,
+  answer answer: String,
+  suffix suffix: String,
+) -> List(String) {
+  let fenced = prefix <> mattermost.code_block(surface, answer) <> suffix
+  let limited = recipient.limit(language, fenced)
+  let parts = mattermost.messages(surface, limited)
+  // Keep the exact legacy parts: some may already be in the delivery journal.
+  case parts {
+    [_] if surface == mattermost.on_slack && limited == fenced ->
+      case string.trim(answer) == "" || string.contains(answer, "`") {
+        True -> parts
+        False -> [prefix <> answer <> suffix]
+      }
+    _ -> parts
   }
-  mattermost.code_block(surface, text) <> draft
 }
 
 /// A long result goes as several messages. A later pass goes on with the first
 /// one that did not go. Into a shared thread none of them goes twice.
-pub fn result_text(
+pub fn send_parts(
   bot: Mattermost,
   message: Message,
-  text: String,
+  parts: List(String),
   still_mine: fn() -> Bool,
 ) -> Result(Nil, log.Postponed) {
-  result_text_while(bot, message, text, still_mine, fn() { Ok(True) })
+  send_parts_while(bot, message, parts, still_mine, fn() { Ok(True) })
   |> result.replace(Nil)
 }
 
-/// `result_text` that asks `allowed` before each message. `False`: it said no,
+/// `send_parts` that asks `allowed` before each message. `False`: it said no,
 /// and the rest was not sent.
-pub fn result_text_while(
+pub fn send_parts_while(
   bot: Mattermost,
   message: Message,
-  text: String,
+  parts: List(String),
   still_mine: fn() -> Bool,
   allowed: fn() -> Result(Bool, log.Postponed),
 ) -> Result(Bool, log.Postponed) {
@@ -54,7 +60,7 @@ pub fn result_text_while(
     mattermost.sent_parts(bot.store, message.post_id)
     |> log.failed("the parts of a result"),
   )
-  mattermost.messages(bot.api.surface, text)
+  parts
   |> list.index_map(fn(part, index) { #(index + 1, part) })
   |> list.drop(gone)
   |> list.try_fold(True, fn(going, next) {
