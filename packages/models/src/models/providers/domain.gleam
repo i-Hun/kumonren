@@ -87,8 +87,10 @@ pub fn check(settings: Settings) -> Result(Nil, Invalid) {
   let Settings(kind:, address:, region:, project:, sign_in:) = settings
   let needs_address = kind == OpenAi || kind == Azure
   let needs_region = kind == Bedrock || kind == Vertex
-  use <- wrong(needs_address != { address != "" }, "address")
-  use <- wrong(needs_address && !is_address(address, kind), "address")
+  use <- wrong(needs_address && address == "", "address")
+  // Without one, Anthropic is asked at its own.
+  use <- wrong(address != "" && !needs_address && kind != Anthropic, "address")
+  use <- wrong(address != "" && !is_address(address, kind), "address")
   // A region and a project become a part of an address.
   use <- wrong(needs_region != { region != "" }, "region")
   use <- wrong(needs_region && !made_of(region, lower), "region")
@@ -133,7 +135,12 @@ fn is_address(address: String, kind: Kind) -> Bool {
       fragment: None,
       ..,
     )) ->
-      host != "" && { scheme == "https" || scheme == "http" && kind == OpenAi }
+      host != ""
+      && {
+        scheme == "https"
+        || scheme == "http"
+        && { kind == OpenAi || kind == Anthropic }
+      }
     _ -> False
   }
 }

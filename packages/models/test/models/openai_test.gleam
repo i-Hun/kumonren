@@ -220,6 +220,9 @@ pub fn the_reasoning_of_a_message_is_sent_back_test() -> Nil {
   assert !string.contains(sent_message(calls), "reasoning_content")
   let empty = ",\"reasoning_content\":\"\""
   assert !string.contains(sent_message(empty <> calls), "reasoning_content")
+  // What the format of a provider of its own keeps is for that provider alone.
+  let kept = ",\"reasoning_content\":\"kept:1:{}\""
+  assert !string.contains(sent_message(kept <> calls), "kept:")
 }
 
 /// The images of a reply stand behind all its results and before what follows,

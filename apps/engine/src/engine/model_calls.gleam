@@ -6,6 +6,7 @@ import engine/http_reply
 import engine/hub_client.{type Send, type Turn, Call}
 import engine/hub_repeat
 import engine/wire
+import gleam/bool
 import gleam/dynamic/decode.{type Decoder}
 import gleam/json.{type Json}
 import gleam/result
@@ -20,6 +21,9 @@ const model_attempts = 1831
 
 /// A busy hub sent nothing, so it is asked no longer than one model timeout.
 const busy_attempts = 631
+
+/// The provider would not answer, and would not answer a repeat either.
+const declined_code = "model_declined"
 
 /// What the model answered: a text, or calls of tools.
 pub type Reply {
@@ -92,6 +96,11 @@ pub fn ask_model(
     decode.at(["output"], decode.string),
     model_pause_ms,
   ))
+  let declined = decode.optionally_at(["declined"], False, decode.bool)
+  use <- bool.guard(
+    json.parse(output, declined) == Ok(True),
+    Error(agent_loop.denied(declined_code)),
+  )
   json.parse(output, reply_decoder())
   |> result.replace_error(agent_loop.denied("invalid_reply"))
 }

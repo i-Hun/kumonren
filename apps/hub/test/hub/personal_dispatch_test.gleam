@@ -248,7 +248,7 @@ pub fn a_failed_turn_blocks_the_card_at_once_test() -> Nil {
   let context = owner.context
   use code <- list.each([
     "turn_limit_reached", "turn_request_limit_reached", "context_too_large",
-    "output_limit_reached", "answer_refused",
+    "output_limit_reached", "answer_refused", "model_declined",
   ])
   let title = support.fresh(code)
   let id = create(owner, title, "agent", [])

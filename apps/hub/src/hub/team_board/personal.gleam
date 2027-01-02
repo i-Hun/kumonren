@@ -27,11 +27,11 @@ import wisp
 /// Failures that a card does not try again, also when its turn did nothing.
 const same_again = [
   "model_unavailable", "model_not_selected", "model_no_answer", "model_mismatch",
-  "model_not_allowed", "turn_limit_reached", "turn_request_limit_reached",
-  "person_limit_reached", "team_limit_reached", "key_limit_reached",
-  "budget_exhausted", "context_too_large", "context_overflow",
-  "output_limit_reached", "answer_refused", "empty_answer", "journal_refused",
-  "images_not_allowed", "invalid_input",
+  "model_not_allowed", "model_declined", "turn_limit_reached",
+  "turn_request_limit_reached", "person_limit_reached", "team_limit_reached",
+  "key_limit_reached", "budget_exhausted", "context_too_large",
+  "context_overflow", "output_limit_reached", "answer_refused", "empty_answer",
+  "journal_refused", "images_not_allowed", "invalid_input",
 ]
 
 /// Assignment keeps the card locked until this outer transaction commits.

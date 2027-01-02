@@ -10,6 +10,7 @@ pub fn each_kind_takes_its_own_settings_test() -> Nil {
   use good <- list.each([
     Settings(OpenAi, "http://models.internal:8000/v1", "", "", Key),
     Settings(Anthropic, "", "", "", Key),
+    Settings(Anthropic, "http://claude.internal/v1", "", "", Key),
     Settings(Gemini, "", "", "", Key),
     Settings(Bedrock, "", "eu-central-1", "", Key),
     Settings(Bedrock, "", "eu-central-1", "", CloudRole("")),
@@ -32,7 +33,8 @@ pub fn a_wrong_setting_is_named_test() -> Nil {
     Settings(Azure, "http://work.openai.azure.com", "", "", Key),
     "address",
   )
-  refused(Settings(Anthropic, "https://x", "", "", Key), "address")
+  refused(Settings(Anthropic, "ftp://x", "", "", Key), "address")
+  refused(Settings(Gemini, "https://x", "", "", Key), "address")
   refused(Settings(Bedrock, "", "", "", Key), "region")
   refused(Settings(Anthropic, "", "eu", "", Key), "region")
   // It becomes a part of the name of a host.

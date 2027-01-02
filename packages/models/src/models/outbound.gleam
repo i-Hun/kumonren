@@ -318,7 +318,7 @@ fn is_lone_refusal(body: String) -> Bool {
     _ -> {
       let details = decode.dict(decode.string, decode.optional(decode.string))
       case json.parse(body, decode.dict(decode.string, details)) {
-        Error(_) -> False
+        Error(_) -> is_enveloped_refusal(body)
         Ok(fields) ->
           case dict.to_list(fields) {
             [#("error", error)] ->
@@ -334,6 +334,29 @@ fn is_lone_refusal(body: String) -> Bool {
       }
     }
   }
+}
+
+/// The error of Anthropic says twice that it is one and names the request.
+fn is_enveloped_refusal(body: String) -> Bool {
+  let fields = decode.dict(decode.string, decode.dynamic)
+  let only = fn(keys, next: fn() -> decode.Decoder(Bool)) {
+    use fields <- decode.then(fields)
+    case list.all(dict.keys(fields), list.contains(keys, _)) {
+      True -> next()
+      False -> decode.success(False)
+    }
+  }
+  let decoder = {
+    use <- only(["type", "error", "request_id"])
+    use kind <- decode.field("type", decode.string)
+    use said <- decode.field("error", {
+      use <- only(["type", "message", "details"])
+      use message <- decode.field("message", decode.string)
+      decode.success(message != "")
+    })
+    decode.success(said && kind == "error")
+  }
+  json.parse(body, decoder) == Ok(True)
 }
 
 pub fn address(to: Request(body)) -> String {

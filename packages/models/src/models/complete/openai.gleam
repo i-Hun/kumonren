@@ -13,6 +13,7 @@ import gleam/result
 import gleam/string
 import models/complete/body
 import models/complete/reply.{type Reply}
+import models/complete/sse
 import models/complete/stream
 import models/domain
 import models/input
@@ -188,7 +189,7 @@ fn take(
   let #(watcher, body) = state
   case body {
     Unread ->
-      case is_event_stream(headers) {
+      case sse.is_event_stream(headers) {
         True -> Events(stream.new(watcher.route, reply.byte_limit))
         False -> Whole(<<>>)
       }
@@ -203,14 +204,6 @@ fn take(
         True -> state
         False -> #(watcher, Whole(<<read:bits, bytes:bits>>))
       }
-  }
-}
-
-fn is_event_stream(headers: List(#(String, String))) -> Bool {
-  case list.key_find(headers, "content-type") {
-    Ok(value) ->
-      string.starts_with(string.lowercase(value), "text/event-stream")
-    Error(Nil) -> False
   }
 }
 

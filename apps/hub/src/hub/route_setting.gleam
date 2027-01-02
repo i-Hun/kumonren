@@ -7,6 +7,8 @@ import gleam/int
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import hub/company.{type Problem, Invalid}
+import hub/provider_setting
+import model_providers
 import models
 
 /// One image may take the same share of the input as one tool result: a larger
@@ -50,25 +52,35 @@ fn images(
 }
 
 /// A cached token costs as much as any other until its price is set.
-/// `KUMONREN_PROMPT_CACHE=cache_control` says that the route takes such marks,
-/// as those to Anthropic do; then both cache prices must be set, because the
-/// marks make the provider write its cache and charge for it. A provider that
-/// caches by itself needs no marks.
+/// `KUMONREN_PROMPT_CACHE=cache_control` says that a route of chat completions
+/// takes such marks; then both cache prices must be set, because the marks make
+/// the provider write its cache and charge for it. A request in the format of
+/// Anthropic has them unless the setting is `off`, and a provider that caches by
+/// itself needs none.
 fn cache(
   get: fn(String) -> Option(String),
   route: models.Route,
   input_price: Int,
 ) -> Result(models.Route, Problem) {
   let mode = "KUMONREN_PROMPT_CACHE"
-  use hints <- result.try(case get(mode) {
-    None | Some("") -> Ok(False)
-    Some("cache_control") -> Ok(True)
+  use format <- result.try(provider_setting.format(get))
+  let own = model_providers.has_own_format(format)
+  use #(hints, priced) <- result.try(case get(mode) {
+    None | Some("") -> Ok(#(format == model_providers.messages, False))
+    Some("cache_control") -> Ok(#(True, !own))
+    Some("off") -> Ok(#(False, False))
     Some(_) -> Error(Invalid(mode))
   })
+  // Both of these providers ask a quarter more for what they write into the
+  // cache. Without a price of its own it is never counted for less.
+  let write_default = case own {
+    True -> { input_price * 5 + 3 } / 4
+    False -> input_price
+  }
   let cached = "KUMONREN_CACHED_INPUT_PRICE"
   let written = "KUMONREN_CACHE_WRITE_PRICE"
-  use cached_price <- result.try(price(get, cached, input_price, hints))
-  use write_price <- result.try(price(get, written, input_price, hints))
+  use cached_price <- result.try(price(get, cached, input_price, priced))
+  use write_price <- result.try(price(get, written, write_default, priced))
   models.caching(
     route,
     cached_input_price: cached_price,

@@ -125,6 +125,11 @@ fn one_model(
           True -> Some(stored.settings.address)
           False -> None
         }
+      "KUMONREN_MODEL_FORMAT" ->
+        case stored.settings.kind == model_providers.anthropic {
+          True -> Some("anthropic")
+          False -> None
+        }
       "KUMONREN_PRICE_VERSION" ->
         // Other prices are another version of them.
         ["input_price", "output_price", "cached_input_price"]

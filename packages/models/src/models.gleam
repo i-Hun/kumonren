@@ -477,11 +477,11 @@ pub const timer = timer_adapter.timer
 
 pub const map_output = ports.map_output
 
-/// A provider behind an OpenAI-compatible URL. Its output is `{"content":"…","reasoning":"…",
-/// "tool_calls":[{"id":"…","name":"…","arguments":"…"}],"cut":false}`. `cut` is true when the
-/// output limit ended the reply; an answer saved before has no such field. A dot in a tool
-/// name travels as `_`. `effort` is sent as `reasoning_effort`, `""` not at all; `plan` names
-/// models supplied through a ChatGPT plan.
+/// A server with chat completions. The output of every format is `{"content":"…",
+/// "reasoning":"…","tool_calls":[{"id":"…","name":"…","arguments":"…"}],"cut":false}`. `cut`
+/// is true when the output limit ended the reply; `"declined":true` is there only when the
+/// provider would not answer. A dot in a tool name travels as `_`. `effort` is sent as
+/// `reasoning_effort`, `""` not at all; `plan` names models of a ChatGPT plan.
 pub fn openai_provider(
   url url: String,
   key key: String,

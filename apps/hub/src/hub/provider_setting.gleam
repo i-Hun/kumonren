@@ -8,6 +8,7 @@ import gleam/option.{type Option}
 import gleam/result
 import gleam/string
 import hub/company.{type Problem, Invalid, Missing}
+import model_providers
 import models
 
 const plan_name = "KUMONREN_PLAN_MODELS"
@@ -24,6 +25,19 @@ const others_names = [
 /// this name, not under its own prefix.
 pub fn of_installation(name: String) -> Bool {
   name == plan_name || list.contains(others_names, name)
+}
+
+const format_name = "KUMONREN_MODEL_FORMAT"
+
+/// How the provider is asked. Without a word its address tells.
+pub fn format(
+  get: fn(String) -> Option(String),
+) -> Result(model_providers.Format, Problem) {
+  model_providers.named_format(
+    get(format_name) |> option.unwrap(""),
+    get("KUMONREN_MODEL_URL") |> option.unwrap(""),
+  )
+  |> option.to_result(Invalid(format_name))
 }
 
 /// Also gives the endpoint and a digest of the credential: routes with the same
@@ -52,9 +66,16 @@ pub fn read(
     when: plan != [] && others,
     return: Error(Invalid(plan_name)),
   )
+  use format <- result.try(format(get))
+  // A plan is served in chat completions alone.
+  use <- bool.guard(
+    when: plan != [] && model_providers.has_own_format(format),
+    return: Error(Invalid(plan_name)),
+  )
   use provider <- result.map(
-    models.openai_provider(
+    model_providers.at(
       url:,
+      format:,
       key:,
       timeout_ms: timeout_seconds * 1000,
       effort:,

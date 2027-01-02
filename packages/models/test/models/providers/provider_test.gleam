@@ -9,15 +9,18 @@ import gleam/http/request.{type Request}
 import gleam/http/response
 import gleam/int
 import gleam/json
+import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import mist
 import model_probe
 import model_providers.{Gateway}
 import models/input
+import models/native_support
 import models/ports
 import models/providers/domain.{
-  type Settings, Anthropic, Bedrock, CloudRole, Key, OpenAi, Settings, Vertex,
+  type Settings, Anthropic, Bedrock, CloudRole, Gemini, Key, OpenAi, Settings,
+  Vertex,
 }
 
 type Seen {
@@ -90,13 +93,13 @@ fn field(body: String, name: String) -> Result(String, json.DecodeError) {
 pub fn the_gateway_gets_the_key_of_the_provider_and_its_own_test() -> Nil {
   let seen = process.new_subject()
   let gateway = Some(Gateway(serve(seen, None), "hub-key"))
-  let anthropic = Settings(Anthropic, "", "", "", Key)
-  let assert Ok(provider) = provider(anthropic, "secret", gateway)
+  let gemini = Settings(Gemini, "", "", "", Key)
+  let assert Ok(provider) = provider(gemini, "secret", gateway)
   // People know the model by the name of the provider and its own.
-  assert ask(provider, "work/claude-x") == "work/claude-x"
+  assert ask(provider, "work/gemini-x") == "work/gemini-x"
   let assert Ok(Seen(authorization:, body:)) = process.receive(seen, 1000)
   assert authorization == "Bearer hub-key"
-  assert field(body, "model") == Ok("kumonren/anthropic/claude-x")
+  assert field(body, "model") == Ok("kumonren/gemini/gemini-x")
   assert field(body, "api_key") == Ok("secret")
 }
 
@@ -134,11 +137,42 @@ pub fn without_a_gateway_the_hub_asks_an_openai_server_itself_test() -> Nil {
   assert field(body, "model") == Ok("local-x")
   assert !string.contains(body, "secret")
 
-  let anthropic = Settings(Anthropic, "", "", "", Key)
-  let assert Error(model_providers.NoGateway) = provider(anthropic, "k", None)
+  let gemini = Settings(Gemini, "", "", "", Key)
+  let assert Error(model_providers.NoGateway) = provider(gemini, "k", None)
   let assert Error(model_providers.Unusable("key")) = provider(openai, "", None)
   let assert Error(model_providers.Unusable("key")) =
-    provider(anthropic, "a\nb", Some(Gateway("http://x/v1", "k")))
+    provider(gemini, "a\nb", Some(Gateway("http://x/v1", "k")))
+  Nil
+}
+
+/// With a gateway and without one.
+pub fn the_hub_asks_anthropic_itself_test() -> Nil {
+  let seen = process.new_subject()
+  let stream =
+    native_support.events([
+      "{\"type\":\"message_start\",\"message\":{\"model\":\"claude-x\",\"usage\":{\"input_tokens\":5,\"output_tokens\":1}}}",
+      "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":7}}",
+      "{\"type\":\"message_stop\"}",
+    ])
+  let address = native_support.serve(seen, fn(_) { stream })
+  let anthropic = Settings(Anthropic, address, "", "", Key)
+  use gateway <- list.each([None, Some(Gateway("http://127.0.0.1:1/v1", "k"))])
+  let assert Ok(server) = provider(anthropic, "secret", gateway)
+  assert ask(server, "work/claude-x") == "work/claude-x"
+  let assert Ok(native_support.Seen(path:, headers:, body:)) =
+    process.receive(seen, 1000)
+  assert path == "/v1/messages"
+  assert list.key_find(headers, "x-api-key") == Ok("secret")
+  assert field(body, "model") == Ok("claude-x")
+  assert !string.contains(body, "secret")
+}
+
+/// Nothing is sent, the addresses are real.
+pub fn known_addresses_need_no_gateway_test() -> Nil {
+  let openai = Settings(OpenAi, "https://api.openai.com/v1", "", "", Key)
+  let anthropic = Settings(Anthropic, "", "", "", Key)
+  let assert Ok(_) = provider(openai, "secret", None)
+  let assert Ok(_) = provider(anthropic, "secret", None)
   Nil
 }
 

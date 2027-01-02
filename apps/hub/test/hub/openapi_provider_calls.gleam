@@ -69,7 +69,7 @@ pub fn provider_operation(of: Operation) -> Nil {
           409,
           write(
             fixture.openai("", [
-              #("kind", json.string("anthropic")),
+              #("kind", json.string("gemini")),
               #("revision", json.int(1)),
             ]),
           ),

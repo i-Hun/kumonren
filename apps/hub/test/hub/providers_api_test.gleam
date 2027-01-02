@@ -13,6 +13,7 @@ import hub/action_log_support as log
 import hub/api_session_support.{type Browser}
 import hub/context.{type Context, Context}
 import hub/first_administrator
+import hub/model_setting
 import hub/provider_support as fixture
 import hub/reseal
 import hub/support
@@ -273,6 +274,18 @@ pub fn a_wrong_setting_is_named_test() -> Nil {
   refused(with(#("turn_limit_micro", 1)), "turn_limit_micro")
   refused(models([fixture.model_json("a b", fixture.model)]), "model")
   refused(models([fixture.model_json("m", [])]), "input_price")
+}
+
+/// Its key is enough: the hub speaks the format of Anthropic itself.
+pub fn anthropic_needs_no_model_gateway_test() -> Nil {
+  use world <- world(None)
+  let anthropic = fixture.openai("", [#("kind", json.string("anthropic"))])
+  let _ = revision(put(world, anthropic))
+  let kept = get(world, "/api/v1/model-providers")
+  assert !string.contains(kept, "no_gateway")
+  let assert Ok(context) = web_providers.added(world.context)
+  assert model_setting.names(context.model, context.additional_models)
+    |> list.contains(world.name <> "/m-web")
 }
 
 pub fn a_cloud_role_signs_in_through_the_model_gateway_test() -> Nil {

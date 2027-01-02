@@ -13,6 +13,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import models/complete/reply.{type Reply, Reply}
+import models/complete/sse
 import models/domain
 import models/input
 
@@ -172,27 +173,10 @@ fn joined(pieces: List(String)) -> String {
 /// A failed stream reads no further.
 fn read_lines(stream: Stream, bytes: BitArray) -> Stream {
   use <- bool.guard(stream.failure != None, stream)
-  case split_line(bytes) {
+  case sse.split_line(bytes) {
     Some(#(head, rest)) ->
       keep(stream, head) |> end_line(at: LineBreak) |> read_lines(rest)
     None -> keep(stream, bytes)
-  }
-}
-
-/// The bytes before the first line end and those after it, if one came.
-fn split_line(bytes: BitArray) -> Option(#(BitArray, BitArray)) {
-  use at <- option.then(line_end(bytes, 0))
-  case bytes {
-    <<head:bytes-size(at), "\n":utf8, rest:bytes>> -> Some(#(head, rest))
-    _ -> None
-  }
-}
-
-fn line_end(bytes: BitArray, at: Int) -> Option(Int) {
-  case bytes {
-    <<"\n":utf8, _:bytes>> -> Some(at)
-    <<_, rest:bytes>> -> line_end(rest, at + 1)
-    _ -> None
   }
 }
 
@@ -306,11 +290,11 @@ fn choose(stream: Stream, choice: Choice) -> Stream {
 fn later(before: reply.Finish, now: reply.Finish) -> reply.Finish {
   case before {
     reply.Pending -> now
-    reply.Cut -> reply.Cut
+    reply.Cut | reply.Declined -> before
     reply.Stopped ->
       case now {
         reply.Cut -> reply.Cut
-        reply.Pending | reply.Stopped -> reply.Stopped
+        reply.Pending | reply.Stopped | reply.Declined -> reply.Stopped
       }
   }
 }

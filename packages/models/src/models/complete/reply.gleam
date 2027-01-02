@@ -19,6 +19,7 @@ pub type Reply {
   Reply(
     model: String,
     content: String,
+    /// What the model thought, or what `models/complete/kept` keeps of it.
     reasoning: String,
     calls: List(input.ToolCall),
     finish: Finish,
@@ -119,12 +120,17 @@ fn context_code(code: String) -> Bool {
 /// The output is the JSON that `models.openai_provider` describes, with the
 /// tool names of the request.
 pub fn answer(reply: Reply, tools: List(input.Tool)) -> domain.Answer {
+  let declined = case reply.finish {
+    Declined -> [#("declined", json.bool(True))]
+    Pending | Stopped | Cut -> []
+  }
   let output =
     json.object([
       #("content", json.string(reply.content)),
       #("reasoning", json.string(reply.reasoning)),
       #("tool_calls", json.array(reply.calls, call_json(_, tools))),
       #("cut", json.bool(reply.finish == Cut)),
+      ..declined
     ])
   domain.Answer(
     model: reply.model,
@@ -193,6 +199,8 @@ pub type Finish {
   Stopped
   /// The output limit ended the reply.
   Cut
+  /// The provider would not answer, and what came is no answer.
+  Declined
 }
 
 /// A missing or null reason does not end a stream or mark a whole reply as cut.

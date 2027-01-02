@@ -333,6 +333,16 @@ pub fn the_reasoning_of_an_answer_goes_to_the_loop_only_test() -> Nil {
     == agent_loop.said(agent_loop.assistant_message("done", "I thought", []))
 }
 
+/// Its words may be half of an answer, and its calls must not run.
+pub fn a_declined_answer_ends_the_turn_test() -> Nil {
+  let output =
+    "{\"output\":\"{\\\"content\\\":\\\"half\\\",\\\"tool_calls\\\":["
+    <> a_call
+    <> "],\\\"declined\\\":true}\"}"
+  let #(send, _) = script([Ok(#(200, ready)), Ok(#(200, output))])
+  assert ask(send) == agent_loop.TurnModelDenied("model_declined")
+}
+
 pub fn a_cut_answer_ends_at_the_output_limit_test() -> Nil {
   use #(cut, calls, finish) <- list.each([
     #(",\\\"cut\\\":true", "", agent_loop.length_limit),

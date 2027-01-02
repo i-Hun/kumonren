@@ -8,6 +8,7 @@ import gleam/list
 import gleam/option.{None}
 import gleam/result
 import gleam/string
+import models/complete/kept
 import models/input
 import models/ports.{type Image}
 
@@ -18,6 +19,19 @@ const label_characters = 12
 /// The request brings no image of a name that its input has.
 pub type MissingImage {
   MissingImage(name: String)
+}
+
+/// The images of this input, each there.
+pub fn images(
+  asked: input.Input,
+  given: Dict(String, Image),
+) -> Result(Dict(String, Image), MissingImage) {
+  list.try_map(input.images(asked), fn(name) {
+    dict.get(given, name)
+    |> result.map(fn(image) { #(name, image) })
+    |> result.replace_error(MissingImage(name:))
+  })
+  |> result.map(dict.from_list)
 }
 
 /// A stream is asked for when somebody watches the text. `plan` is a model paid
@@ -102,7 +116,7 @@ fn apart(asked: List(input.Message)) -> #(List(String), List(input.Message)) {
 /// of the turn. What stands behind it, such as the status line of the hub,
 /// changes with every request and is not worth writing. Without a tool result
 /// the last message ends the prefix.
-fn marks(asked: List(input.Message)) -> List(Int) {
+pub fn marks(asked: List(input.Message)) -> List(Int) {
   let indexed = list.index_map(asked, fn(message, index) { #(message, index) })
   let last = fn(wanted: fn(input.Message) -> Bool) {
     list.fold(indexed, Error(Nil), fn(found, pair) {
@@ -217,10 +231,11 @@ fn message_json(message: input.Message, marked: Bool) -> Json {
         [] -> mark
         _ -> [#("tool_calls", json.array(calls, call_json)), ..mark]
       }
-      // A model that did not think may not know the field.
-      let rest = case reasoning {
-        "" -> calls
-        _ -> [#("reasoning_content", json.string(reasoning)), ..calls]
+      // A model that did not think may not know the field, and what another
+      // format keeps of its reasoning is of no use here.
+      let rest = case reasoning == "" || kept.is_kept(reasoning) {
+        True -> calls
+        False -> [#("reasoning_content", json.string(reasoning)), ..calls]
       }
       json.object([
         #("role", json.string("assistant")),

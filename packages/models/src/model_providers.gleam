@@ -1,11 +1,14 @@
 //// The providers of models that an administrator keeps in the web UI, beside
-//// those of the configuration. The model gateway speaks to them and signs in,
-//// with the key that the hub sends along or with a role of a cloud account.
+//// those of the configuration. The hub itself asks OpenAI, Anthropic and any
+//// server with the format of OpenAI. The model gateway speaks to the others and
+//// signs in, with the key that the hub sends along or with a role of a cloud
+//// account.
 
 import gleam/bool
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
+import models/complete/format
 import models/complete/openai
 import models/domain as models_domain
 import models/outbound
@@ -24,6 +27,34 @@ pub const kinds = domain.kinds
 pub const openai = domain.OpenAi
 
 pub const kind_name = domain.kind_name
+
+pub const anthropic = domain.Anthropic
+
+/// How a provider is asked: chat completions, or a format of its own.
+pub type Format =
+  format.Format
+
+/// The Messages API of Anthropic.
+pub const messages = format.Messages
+
+pub const named_format = format.named
+
+pub const has_own_format = format.is_native
+
+/// The server at this address, asked in this format. `plan` names the models of
+/// chat completions that a plan of a person pays. An error names the argument
+/// that cannot be used.
+pub fn at(
+  url url: String,
+  format format: Format,
+  key key: String,
+  timeout_ms timeout_ms: Int,
+  effort effort: String,
+  plan plan: List(String),
+) -> Result(ports.Provider, Invalid) {
+  format.provider(format, url:, key:, timeout_ms:, effort:, plan:)
+  |> result.map_error(fn(invalid) { domain.Invalid(outbound.field(invalid)) })
+}
 
 pub type SignIn =
   domain.SignIn
@@ -115,9 +146,10 @@ pub fn route_name(provider: String, model: String) -> String {
   provider <> "/" <> model
 }
 
-/// Sends to this provider. Without a gateway the hub itself asks a server with
-/// the format of OpenAI. A route is named by `route_name`, and an answer of the
-/// model that was asked has the same name.
+/// Sends to this provider. The hub itself asks one with a format of its own.
+/// Without a gateway it also asks a server with chat completions. A route is
+/// named by `route_name`, and an answer of the model that was asked has the same
+/// name.
 pub fn provider(
   name name: String,
   settings settings: Settings,
@@ -128,29 +160,39 @@ pub fn provider(
 ) -> Result(ports.Provider, NoWay) {
   let keyed = settings.sign_in == domain.Key
   use <- bool.guard(keyed && !outbound.is_token(key), Error(Unusable("key")))
-  use #(url, bearer, #(prefix, fields)) <- result.try(case gateway {
-    Some(Gateway(url:, key: bearer)) ->
-      Ok(#(url, bearer, domain.through_gateway(settings, key)))
-    None ->
-      case settings.kind {
-        domain.OpenAi -> Ok(#(settings.address, key, #("", [])))
-        domain.Anthropic
-        | domain.Gemini
-        | domain.Bedrock
-        | domain.Azure
-        | domain.Vertex -> Error(NoGateway)
-      }
-  })
-  use endpoint <- result.map(
+  let direct = fn(address, format) {
+    format.provider(format, url: address, key:, timeout_ms:, effort:, plan: [])
+    |> result.map(fn(server) { #("", server) })
+    |> result.map_error(unusable)
+  }
+  let through_gateway = fn() {
+    use Gateway(url:, key: bearer) <- result.try(option.to_result(
+      gateway,
+      NoGateway,
+    ))
+    let #(prefix, fields) = domain.through_gateway(settings, key)
     openai.endpoint(url:, key: bearer, timeout_ms:, effort:, plan: [])
-    |> result.map_error(fn(invalid) {
-      case outbound.field(invalid) {
-        "url" -> Unusable("address")
-        field -> Unusable(field)
+    |> result.map(fn(endpoint) {
+      #(prefix, openai.provider(openai.with_fields(endpoint, fields)))
+    })
+    |> result.map_error(unusable)
+  }
+  use #(prefix, server) <- result.map(case settings.kind {
+    domain.Anthropic ->
+      case settings.address {
+        "" -> direct(anthropic_address, format.Messages)
+        address -> direct(address, format.Messages)
       }
-    }),
-  )
-  let server = openai.provider(openai.with_fields(endpoint, fields))
+    domain.OpenAi -> {
+      let format = format.of_address(settings.address)
+      case format.is_native(format) || gateway == None {
+        True -> direct(settings.address, format)
+        False -> through_gateway()
+      }
+    }
+    domain.Gemini | domain.Bedrock | domain.Azure | domain.Vertex ->
+      through_gateway()
+  })
   let asked = fn(route) {
     prefix <> string.drop_start(route, string.length(name) + 1)
   }
@@ -162,4 +204,13 @@ pub fn provider(
       False -> answer
     }
   })
+}
+
+const anthropic_address = "https://api.anthropic.com/v1"
+
+fn unusable(invalid: outbound.Invalid) -> NoWay {
+  case outbound.field(invalid) {
+    "url" -> Unusable("address")
+    field -> Unusable(field)
+  }
 }
