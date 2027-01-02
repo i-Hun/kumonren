@@ -1,3 +1,4 @@
+import gleam/dict
 import gleam/dynamic/decode
 import gleam/erlang/process
 import gleam/int
@@ -302,6 +303,17 @@ pub fn reviewer_failure_does_not_disclose_the_payers_limit_test() -> Nil {
   settle.pass(world.context)
   let shown = board.read(world, id)
   assert board.text(shown, ["stop_reason"]) == "review: reviewer turn failed"
+  let assert Ok(check) =
+    json.parse(
+      shown,
+      decode.at(["check"], decode.dict(decode.string, decode.dynamic)),
+    )
+  assert !dict.has_key(check, "handoff")
+  let steps = decode.list(decode.string)
+  assert json.parse(shown, decode.at(["check", "by"], steps))
+    == Ok(["reviewer"])
+  assert json.parse(shown, decode.at(["check", "missing"], steps))
+    == Ok(["reviewer"])
   assert !string.contains(shown, "person_limit_reached")
   assert board.act(world, id, "accept", board.at(1)).0 == 409
 }

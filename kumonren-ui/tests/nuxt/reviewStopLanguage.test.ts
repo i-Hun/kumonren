@@ -1,6 +1,7 @@
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { afterEach, expect, it } from 'vitest'
+import CardCheck from '~/components/CardCheck.vue'
 import TaskAttempts from '~/components/TaskAttempts.vue'
 import { noticeText } from '~/utils/notice'
 
@@ -20,6 +21,47 @@ const attempt = {
 }
 const opening = 'Could not open the card conversation.'
 const deadline = 'review: deadline reached'
+
+const invalidEvidence = 'review: missing or invalid review evidence'
+
+it.each([
+  ['en', 'A person', invalidEvidence, 'acceptance by a person'],
+  [
+    'ru',
+    'Человек',
+    'Проверка остановлена: подтверждение проверки отсутствует или неверно.',
+    'приёмка человеком',
+  ],
+] as const)(
+  'shows the handoff below who checks, in %s',
+  async (locale, person, reason, missing) => {
+    useNuxtApp().$i18n.locale.value = locale
+    page = await mountSuspended(CardCheck, {
+      props: {
+        check: {
+          by: ['person'],
+          missing: ['person'],
+          evidence: true,
+          criteria: 'The totals agree.',
+          policy: {
+            verifier: 'company/verifier',
+            reviewer: 'company/reviewer',
+            checks: ['totals'],
+            max_attempts: 3,
+            deadline: 1893456000,
+            budget_micro: 500000,
+            artifact: null,
+            change: null,
+          },
+          handoff: { note: invalidEvidence, code: 'review_invalid_evidence' },
+        },
+      },
+    })
+    expect(page.get('h2 + p').text()).toBe(person)
+    expect(page.get('h2 + p + p').text()).toBe(reason)
+    expect(page.findAll('li').map((entry) => entry.text())).toEqual([missing])
+  },
+)
 
 it.each([
   ['en', opening, deadline],
