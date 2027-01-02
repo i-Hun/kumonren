@@ -2,7 +2,7 @@
 import type { Cost, Step, Turn } from '~/types/chat'
 import { t } from '~/utils/i18n'
 import { costText } from '~/utils/money'
-import { doingNow, isLive, stallStep, until } from '~/utils/turnState'
+import { asksNow, doingNow, isLive, stallStep, until } from '~/utils/turnState'
 
 const {
   turn = null,
@@ -30,9 +30,11 @@ const state = computed(() => {
         ? t('chat.paused')
         : turn.looks_again_at
           ? t('chat.nextLook')
-          : turn.models_resume_at
-            ? t('chat.waitingForModels')
-            : t('chat.waiting')
+          : turn.limit_looks_again_at
+            ? t('chat.waitingForMoney')
+            : turn.models_resume_at
+              ? t('chat.waitingForModels')
+              : t('chat.waiting')
       break
     default:
       return t('chat.ready')
@@ -40,9 +42,7 @@ const state = computed(() => {
   return connected ? word : t('chat.reconnecting', { state: word })
 })
 /** The agent waits for this person, and not for a time. */
-const asking = computed(
-  () => turn?.state === 'waiting' && !turn.looks_again_at && !turn.models_resume_at,
-)
+const asking = computed(() => !!turn && asksNow(turn))
 const doing = computed(() => {
   if ((turn?.state === 'running' || turn?.state === 'waiting') && turn.stall) {
     return stallStep(turn.stall.step)
