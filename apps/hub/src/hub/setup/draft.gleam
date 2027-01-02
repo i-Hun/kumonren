@@ -64,10 +64,10 @@ pub const numbers = [
 
 const prices = ["input_price", "output_price"]
 
-/// `get` is what is in effect now.
+/// `get` is what is in effect now, `inherited` what the environment has of it.
 pub fn model(
   get: Get,
-  environment: Get,
+  inherited: Get,
   stored: Dict(String, String),
   wanted: Model,
 ) -> Result(Draft, Invalid) {
@@ -82,7 +82,7 @@ pub fn model(
     _ -> {
       let same = get("KUMONREN_MODEL_URL") == Some(url)
       let named =
-        option.map(environment("KUMONREN_MODEL_URL"), string.trim) == Some(url)
+        option.map(inherited("KUMONREN_MODEL_URL"), string.trim) == Some(url)
       case same, dict.has_key(stored, "KUMONREN_MODEL_KEY") {
         True, True -> Ok(#([], []))
         True, False if named ->
@@ -124,6 +124,19 @@ pub fn model(
     <> of("KUMONREN_OUTPUT_PRICE")
     <> "-"
     <> of("KUMONREN_MAX_OUTPUT_TOKENS")
+  // The budget of the environment is not stored, so a change there arrives.
+  use replaced <- result.try(
+    case
+      int.parse(of(environment.budget_name)),
+      environment.budget_limit(inherited)
+    {
+      Ok(given), Some(limit) if given > limit ->
+        Error(Invalid(environment.budget_name))
+      Ok(given), Some(limit) if given == limit ->
+        Ok([environment.budget_name, ..replaced])
+      _, _ -> Ok(replaced)
+    },
+  )
   let values =
     list.flatten([
       [

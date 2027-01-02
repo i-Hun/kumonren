@@ -31,6 +31,7 @@ const setup = {
   unreadable: [] as string[],
   model,
   key_set: true,
+  budget_limit_micro: 50000000,
   chat: { kind: 'none', url: '', token_set: false },
   media_urls: ['https://api.openai.com/v1'],
   speech: mediaOff,
@@ -78,7 +79,7 @@ function hubWithoutSetupOrVersion() {
   return requested
 }
 
-async function open(page: Component, routes: Parameters<typeof hubStandIn>[0]) {
+async function open(page: Component, routes: Parameters<typeof hubStandIn>[0], route?: string) {
   const hub = hubStandIn({
     'GET /api/v1/me': [me('ada', 'key-1')],
     'GET /api/v1/agents': [json(agents)],
@@ -86,7 +87,7 @@ async function open(page: Component, routes: Parameters<typeof hubStandIn>[0]) {
   })
   vi.stubGlobal('fetch', hub.fetch)
   await useSessionStore().load()
-  const mounted = await mountSuspended(page)
+  const mounted = await mountSuspended(page, route ? { route } : {})
   await flushPromises()
   return { hub, page: mounted }
 }
@@ -228,21 +229,21 @@ describe('setup across sign-in', () => {
     expect(input('token').element.value).toBe(id === 'ada' ? 'unsaved-chat-token' : '')
   })
 
-  it.each([
-    { administrator: false, setup_available: true },
-    { administrator: true, setup_available: false },
-  ])('discards a setup reply from before access was lost (%j)', async (access) => {
+  const nonAdmin = { administrator: false, setup_available: true }
+  const lostAccess = [nonAdmin, { administrator: true, setup_available: false }]
+
+  async function openSetup(access: typeof nonAdmin, routes: Parameters<typeof hubStandIn>[0]) {
+    const users = [me('ada', 'key-1'), me('ada', 'key-1', access), me('ada', 'key-1')]
+    const { hub, page: shown } = await open(Setup, { 'GET /api/v1/me': users, ...routes }, '/setup')
+    onTestFinished(() => shown.unmount())
+    return { hub, shown, session: useSessionStore() }
+  }
+
+  it.each(lostAccess)('discards a setup reply from before access was lost (%j)', async (access) => {
     const stale = Promise.withResolvers<Response>()
-    const hub = hubStandIn({
-      'GET /api/v1/me': [me('ada', 'key-1'), me('ada', 'key-1', access), me('ada', 'key-1')],
+    const { hub, shown, session } = await openSetup(access, {
       'GET /api/v1/setup': [() => stale.promise, json({ ...setup, connected: true })],
     })
-    vi.stubGlobal('fetch', hub.fetch)
-    const session = useSessionStore()
-    await session.load()
-    const shown = await mountSuspended(Setup, { route: '/setup' })
-    onTestFinished(() => shown.unmount())
-    await flushPromises()
     expect(hub.to('GET', '/api/v1/setup')).toHaveLength(1)
 
     await session.load()
@@ -261,22 +262,10 @@ describe('setup across sign-in', () => {
   it('does not apply a pending restart reply after setup access is lost', async () => {
     const stale = Promise.withResolvers<Response>()
     const current = { ...setup, connected: true }
-    const hub = hubStandIn({
-      'GET /api/v1/me': [
-        me('ada', 'key-1'),
-        me('ada', 'key-1', { administrator: false, setup_available: true }),
-        me('ada', 'key-1'),
-      ],
+    const { hub, shown, session } = await openSetup(nonAdmin, {
       'GET /api/v1/setup': [json(current), () => stale.promise, json(current)],
       'PUT /api/v1/setup/model': [json({ revision: 1 }, 202)],
-      'GET /api/v1/agents': [json(agents)],
     })
-    vi.stubGlobal('fetch', hub.fetch)
-    const session = useSessionStore()
-    await session.load()
-    const shown = await mountSuspended(Setup, { route: '/setup' })
-    onTestFinished(() => shown.unmount())
-    await flushPromises()
     await shown.get('form[data-test="model"]').trigger('submit')
     await vi.waitFor(() => expect(hub.to('GET', '/api/v1/setup')).toHaveLength(2), 2000)
 
@@ -333,6 +322,14 @@ describe('connecting a model', () => {
       input_price: 1000000,
       output_price: 2500000,
     })
+  })
+
+  it('shows the budget that the settings of the installation allow', async () => {
+    const { page } = await open(Setup, { 'GET /api/v1/setup': [json(setup)] })
+    const budget = page.get('input[name="budget_micro"]')
+    expect((budget.element as HTMLInputElement).value).toBe('20000000')
+    const help = budget.attributes('aria-describedby')!.split(' ')
+    expect(help.map((id) => page.find(`#${CSS.escape(id)}`).text()).join()).toContain('50000000')
   })
 
   it('saves and waits until the restarted hub runs the new settings', async () => {

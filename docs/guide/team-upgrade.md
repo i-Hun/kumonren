@@ -14,6 +14,8 @@ Back up and restore with a checkout or bundle whose backup scripts know these va
 
 ## Back up, then upgrade
 
+**Budget:** If your `.env` (`compose.env` for team installs) still sets `KUMONREN_BUDGET_MICRO=20000000` and Setup saved a higher all-time budget, upgrading restores the $20 ceiling until you raise it in `compose.env` and recreate the hub.
+
 1. Make a [backup](../BACKUP.md) of the running version and see that both commands succeed:
 
    ```sh
