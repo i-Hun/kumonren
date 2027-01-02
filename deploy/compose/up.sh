@@ -3,6 +3,8 @@
 set -eu
 cd "$(dirname "$0")"
 . ./secrets.sh
+# Held while .env is read and written: web.sh must not change it in between.
+lock_web_search || exit 1
 # Only a new installation gets the open hosts: an update opens nothing.
 new=
 if env_needs_install_defaults; then new=1; fi
@@ -63,6 +65,8 @@ elif grep -q '^KUMONREN_REPORT_[AB]=$' .env; then
   (umask 077 && grep -v '^KUMONREN_REPORT_[AB]=$' .env >.env.tmp)
   mv .env.tmp .env
 fi
+# Free while images build. The setup of web search takes it again and reads anew.
+exec 8<&-
 docker build -f ../sandbox.Dockerfile -t kumonren-sandbox ../..
 docker compose up --build --detach --wait hub engine provider launcher mcp-gateway
 published=$(docker compose port hub 4000)

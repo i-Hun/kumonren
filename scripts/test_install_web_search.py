@@ -19,6 +19,8 @@ set -eu
 printf '%s\n' "$*" >>"$HOME/calls"
 failure=${DOCKER_TEST_FAILURE:-}
 case "$*" in
+  # The lock of the installation is free while images build.
+  'build '*) flock -w 5 . true ;;
   'version --format '*) echo 28.0.0 ;;
   'compose version --short') echo 2.30.0 ;;
   'volume inspect '*) exit 1 ;;
@@ -320,6 +322,64 @@ class InstallWebSearchTest(unittest.TestCase):
     def finish(self, process):
         output = process.communicate(timeout=20)[0]
         return process.returncode, output
+
+    def pause_at(self, machine, tool, condition):
+        """The first matching call of tool waits until the file `release` is there."""
+        machine.command(tool, f'''#!/bin/sh
+if {condition} && [ ! -e "$HOME/paused" ]; then
+  : >"$HOME/paused"
+  while [ ! -e "$HOME/release" ]; do "$REAL_SLEEP" 0.05; done
+fi
+exec "{shutil.which(tool)}" "$@"
+''')
+
+    def test_manual_off_during_the_rewrite_of_reports_is_not_lost(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as work:
+            machine = Machine(work)
+            self.assert_install(machine.install("compose", KUMONREN_MODEL="custom"))
+            self.assert_choice(machine, "compose", "searxng")
+            machine.record_locks()
+            self.pause_at(machine, "mv", '[ "$*" = ".env.tmp .env" ]')
+            installer = machine.start(["sh", machine.compose / "up.sh"])
+            off = None
+            try:
+                self.wait_until((machine.work / "paused").exists, installer)
+                self.assertTrue((machine.work / "paused").exists())
+                locks = machine.directory_locks()
+                off = machine.start(["sh", machine.compose / "web.sh", "off"])
+                self.wait_until(lambda: machine.directory_locks() > locks, off)
+                time.sleep(0.3)
+                self.assertIsNone(off.poll(), "web.sh off ran in the middle of the rewrite of .env")
+            finally:
+                (machine.work / "release").touch()
+                results = [self.finish(process) for process in (installer, off) if process]
+            for code, output in results:
+                self.assertEqual(code, 0, output)
+            self.assert_choice(machine, "compose", "off")
+            self.assertEqual(machine.server.read_text(), "false\n")
+            calls = machine.docker_calls()
+            stop = next(i for i, line in enumerate(calls) if line.endswith("stop web-search searxng web-egress"))
+            self.assertFalse(any(line.endswith(WEB_UP) for line in calls[stop:]), calls)
+
+    @both_installers
+    def test_lock_is_held_from_the_choice_through_the_other_settings(self, entry, machine):
+        self.pause_at(machine, "od", "true")
+        command = (["sh", machine.compose / "up.sh"] if entry == "compose"
+                   else ["bash", machine.bundle / "kumonren", "install"])
+        installer = machine.start(command)
+        held = None
+        try:
+            self.wait_until((machine.work / "paused").exists, installer)
+            self.assertTrue((machine.work / "paused").exists())
+            held = os.open(machine.settings(entry).parent, os.O_RDONLY)
+            with self.assertRaises(BlockingIOError):
+                fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        finally:
+            if held is not None:
+                os.close(held)
+            (machine.work / "release").touch()
+            code, output = self.finish(installer)
+        self.assertEqual(code, 0, output)
 
     def test_manual_off_during_installer_publication_waits_and_wins(self):
         with tempfile.TemporaryDirectory(dir=ROOT) as work:

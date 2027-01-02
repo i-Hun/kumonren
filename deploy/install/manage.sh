@@ -87,6 +87,8 @@ write_settings() { # VERSION [INSTALL_RELEASE_DIRECTORY]
       # The installer handles opt-out even when restarting an older release.
       # shellcheck source=../compose/secrets.sh
       . "$here/secrets.sh" || exit 1
+      # Held until this subshell ends, over the choice and the other settings.
+      lock_web_search || exit 1
       if env_needs_install_defaults; then new=1; fi
       prepare_web_search || fail "could not record the installer web search choice in $home/.env"
       # shellcheck source=../compose/secrets.sh

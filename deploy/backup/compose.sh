@@ -183,15 +183,19 @@ builds_images() {
 
 start_database() {
   local line services
-  touch "$env_file"
-  # The operator may have left the last line open.
-  [ -z "$(tail -c 1 "$env_file")" ] || echo >>"$env_file"
-  add_secrets
-  restore_web_search "$1"
-  while IFS= read -r line; do
-    [[ $line != '#'* && $line != KUMONREN_WEB_SEARCH=* ]] || continue
-    add "${line%%=*}" "${line#*=}"
-  done <"$1/config.env"
+  (
+    # The same lock as up.sh and web.sh take for the .env there.
+    lock_web_search "$compose_dir" || exit 1
+    touch "$env_file"
+    # The operator may have left the last line open.
+    [ -z "$(tail -c 1 "$env_file")" ] || echo >>"$env_file"
+    add_secrets
+    restore_web_search "$1"
+    while IFS= read -r line; do
+      [[ $line != '#'* && $line != KUMONREN_WEB_SEARCH=* ]] || continue
+      add "${line%%=*}" "${line#*=}"
+    done <"$1/config.env"
+  )
   if builds_images; then
     (cd "$compose_dir" && docker build -f ../sandbox.Dockerfile -t kumonren-sandbox ../..)
     compose build migrate hub engine launcher

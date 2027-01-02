@@ -42,12 +42,12 @@ web_search_state() { # [FILE]
 
 # One lock on the directory of the installation, held until the shell that took
 # it ends. Take it once: a second time in the same process tree waits for ever.
-lock_web_search() {
+lock_web_search() { # [DIRECTORY]
   command -v flock >/dev/null || {
     echo "Web search: install util-linux for flock before changing this installation." >&2
     return 1
   }
-  exec 8<. && flock -x 8
+  exec 8<"${1:-.}" && flock -x 8
 }
 
 write_web_search_marker() ( # initial|replace CHOICE
@@ -83,8 +83,8 @@ env_needs_install_defaults() {
   ' .env
 }
 
-prepare_web_search() (
-  lock_web_search || return 1
+# The caller holds the lock until it has written the settings that go with the choice.
+prepare_web_search() {
   if [ ! -s .env ]; then
     if [ "${KUMONREN_WEB_SEARCH:-}" = off ]; then
       write_web_search_marker initial off
@@ -94,7 +94,7 @@ prepare_web_search() (
   elif [ "${KUMONREN_WEB_SEARCH:-}" = off ]; then
     record_web_search_choice off
   fi
-)
+}
 
 disclose_web_search() {
   printf '%s\n' 'Web search: search queries go through the local SearXNG and its proxy to external search engines;' \
