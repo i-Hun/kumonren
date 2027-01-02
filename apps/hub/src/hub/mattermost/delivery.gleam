@@ -210,9 +210,14 @@ fn turn_state(
     Some(run) -> mattermost.code_block(bot.api.surface, run.name) <> "\n"
     None -> ""
   }
-  let finish = fn(language, text) {
-    let text = title <> text
-    finish(context, bot, message, run, turn, language, text, still_mine)
+  let finish = fn(language, parts) {
+    finish(context, bot, message, run, turn, language, parts, still_mine)
+  }
+  let notice = fn(language, text) {
+    let parts =
+      recipient.limit(language, title <> text)
+      |> mattermost.messages(bot.api.surface, _)
+    finish(language, parts)
   }
   case turn.state {
     sessions.Done(answer:, private_draft:) -> {
@@ -239,9 +244,25 @@ fn turn_state(
             answer,
           ))
           let said = answer.personal(answer) |> result.unwrap(answer)
-          let text =
-            outbox.answered(bot.api.surface, language, said, private_draft)
-          use Nil <- result.map(finish(language, text))
+          let draft = case private_draft {
+            "" -> ""
+            _ ->
+              recipient.say(
+                language,
+                "\nPrivate draft:\n",
+                "\nЛичный черновик:\n",
+              )
+              <> mattermost.code_block(bot.api.surface, private_draft)
+          }
+          let parts =
+            outbox.answer_parts(
+              bot.api.surface,
+              language,
+              prefix: title,
+              answer: said,
+              suffix: draft,
+            )
+          use Nil <- result.map(finish(language, parts))
           use <- bool.guard(!spoken, Nil)
           voice.answer(
             context,
@@ -257,7 +278,7 @@ fn turn_state(
     }
     sessions.Stopped -> {
       let language = recipient.of(context.database, message.person_id).language
-      finish(language, recipient.say(language, "stopped", "Остановлено."))
+      notice(language, recipient.say(language, "stopped", "Остановлено."))
     }
     sessions.Failed(code:) -> {
       let language = recipient.of(context.database, message.person_id).language
@@ -269,7 +290,7 @@ fn turn_state(
         Some(_) -> recipient.cannot_answer_here(language)
         None -> recipient.say(language, "failed: ", "Ошибка: ") <> code
       }
-      finish(language, text)
+      notice(language, text)
     }
     sessions.Waiting ->
       cards.post(context, bot, message, turn.turn_id, still_mine)
@@ -296,11 +317,10 @@ fn finish(
   run: Option(run_delivery.Run),
   turn: sessions.Turn,
   language: Language,
-  text: String,
+  parts: List(String),
   still_mine: fn() -> Bool,
 ) -> Result(Nil, log.Postponed) {
-  let text = recipient.limit(language, text)
-  use Nil <- result.try(outbox.result_text(bot, message, text, still_mine))
+  use Nil <- result.try(outbox.send_parts(bot, message, parts, still_mine))
   use Nil <- result.try(note_card.show(
     context,
     bot,
