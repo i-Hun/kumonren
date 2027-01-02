@@ -159,6 +159,9 @@ services:
       KUMONREN_SANDBOX_GRANTS_FILE: ${KUMONREN_SANDBOX_GRANTS_FILE:-}
       KUMONREN_APPROVAL_SECONDS: ${KUMONREN_APPROVAL_SECONDS:-3600}
       KUMONREN_AUTONOMY: ${KUMONREN_AUTONOMY:-full}
+      # true: a tool that opens addresses refuses one that neither a person nor
+      # its server has shown. By default it is opened and written down.
+      KUMONREN_REFUSE_NEW_ADDRESSES: ${KUMONREN_REFUSE_NEW_ADDRESSES:-false}
       # Without both there is no Mattermost bot. Its buttons need
       # KUMONREN_PUBLIC_URL too.
       KUMONREN_MATTERMOST_URL: ${KUMONREN_MATTERMOST_URL:-}
