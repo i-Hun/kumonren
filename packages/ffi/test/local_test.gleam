@@ -22,14 +22,19 @@ pub fn a_body_ends_with_the_connection_test() -> Nil {
 }
 
 pub fn a_refusal_comes_with_its_status_test() -> Nil {
-  let #(socket, _) =
+  let #(socket, seen) =
     serve(["HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\n\r\nno"])
   assert ask(socket, 100) == Ok(#(404, <<"no">>))
+  let assert Ok(_) = process.receive(seen, 1000)
+  Nil
 }
 
 pub fn a_body_over_the_limit_is_no_answer_test() -> Nil {
-  let #(socket, _) = serve(["HTTP/1.1 200 OK\r\n\r\n", string.repeat("x", 101)])
+  let #(socket, seen) =
+    serve(["HTTP/1.1 200 OK\r\n\r\n", string.repeat("x", 101)])
   assert ask(socket, 100) == Error(ffi_local.TooLong)
+  let assert Ok(_) = process.receive(seen, 1000)
+  Nil
 }
 
 fn ask(
@@ -46,14 +51,14 @@ fn ask(
   )
 }
 
-/// Takes a request, tells it, and answers with the other arguments.
+/// Takes a request, prints it, and answers with the other arguments.
 const server =
   "
 import socket, sys, time
 listener = socket.socket(socket.AF_UNIX)
 listener.bind(sys.argv[1])
 listener.listen(1)
-print('ready', flush=True)
+print('ready', end=' ', flush=True)
 client = listener.accept()[0]
 print(client.recv(10000).decode(), end='', flush=True)
 for part in sys.argv[2:]:
@@ -62,18 +67,28 @@ for part in sys.argv[2:]:
 client.close()
 "
 
+/// The socket, and the request once the server has ended.
 fn serve(parts: List(String)) -> #(String, process.Subject(String)) {
-  let printed = process.new_subject()
+  let listens = process.new_subject()
+  let request = process.new_subject()
   let path = "build/local-" <> int.to_string(int.random(1_000_000_000))
   process.spawn(fn() {
-    use _, bytes <- ffi.run_executable(
-      "/usr/bin/env",
-      ["python3", "-c", server, path, ..parts],
-      Nil,
-    )
-    let assert Ok(text) = bit_array.to_string(bytes)
-    process.send(printed, text)
+    let assert Ok(#(0, printed)) =
+      ffi.run_executable(
+        "/usr/bin/env",
+        ["python3", "-c", server, path, ..parts],
+        <<>>,
+        fn(before, bytes) {
+          case before {
+            <<>> -> process.send(listens, Nil)
+            _ -> Nil
+          }
+          bit_array.append(before, bytes)
+        },
+      )
+    let assert Ok("ready " <> text) = bit_array.to_string(printed)
+    process.send(request, text)
   })
-  assert process.receive(printed, 5000) == Ok("ready\n")
-  #(path, printed)
+  let assert Ok(Nil) = process.receive(listens, 5000)
+  #(path, request)
 }
