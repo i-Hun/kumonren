@@ -2,13 +2,17 @@
 
 import gleam/bit_array
 import gleam/dynamic/decode
+import gleam/int
 import gleam/json.{type Json}
+import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import history
 import hub/api_session_support as browser
 import hub/context.{type Context, Context}
-import hub/history_wire
+import hub/earlier_results
+import hub/history_wire.{type Listed, Listed}
+import hub/mcp/personal_keys_test
 import hub/mcp/tools_support.{type Hub}
 import hub/send_support
 import hub/support.{type Turn}
@@ -33,20 +37,48 @@ fn events(turn_context: Context, turn: Turn, key: String, list: Json) -> Nil {
   Nil
 }
 
-fn record(hub: Hub, turn: Turn, tool: String, text: String) -> Nil {
-  let arguments =
-    json.object([
-      #("tool", json.string(hub.server <> "/find")),
-      #("arguments", json.object([])),
-    ])
-    |> json.to_string
+fn arguments(hub: Hub, tool: String, given: String) -> String {
+  "{\"tool\":\""
+  <> hub.server
+  <> "/"
+  <> tool
+  <> "\",\"arguments\":"
+  <> given
+  <> "}"
+}
+
+/// The journal of a turn whose one call gave `text`.
+fn record(
+  hub: Hub,
+  turn: Turn,
+  name: String,
+  id: String,
+  tool: String,
+  text: String,
+) -> Nil {
+  let call = history.ToolCall(id, name, arguments(hub, tool, "{}"))
   let messages =
     history_wire.messages([
       history.User("task"),
-      history.ModelReply("", "", [history.ToolCall("a", tool, arguments)]),
-      history.ToolResult("a", text, None),
+      history.ModelReply("", "", [call]),
+      history.ToolResult(id, text, None),
     ])
   events(hub.context, turn, "k", messages)
+}
+
+/// A call through the hub and the gateway, and what the model was given.
+fn answered(hub: Hub, turn: Turn, id: String, tool: String) -> String {
+  send_support.content(tools_support.call(hub, turn, id, tool, "{}"))
+}
+
+/// A server that answers this text.
+fn saying(text: String) -> tools_support.Answers {
+  let part =
+    json.object([#("type", json.string("text")), #("text", json.string(text))])
+  let result =
+    json.object([#("content", json.preprocessed_array([part]))])
+    |> json.to_string
+  tools_support.Says("\"result\":" <> result)
 }
 
 fn finish(context: Context, turn: Turn) -> Nil {
@@ -128,11 +160,13 @@ fn read_all(
 
 /// A turn that called the server and ended, and the turn after it.
 fn two_turns(run: fn(Hub, String, Turn) -> Nil) -> Nil {
-  use hub <- tools_support.hub(tools_support.Works)
+  use hub <- tools_support.hub(saying(content()))
   support.drain(hub.context)
   let session = support.fresh("earlier")
   let first = support.claimed(hub.context, session)
-  record(hub, first, "call_tool", content())
+  let text = answered(hub, first, "a", "find")
+  assert text == content()
+  record(hub, first, "call_tool", "a", "find", text)
   finish(hub.context, first)
   run(hub, session, next(hub.context, session))
 }
@@ -190,11 +224,11 @@ pub fn another_conversation_does_not_see_the_result_test() -> Nil {
 }
 
 pub fn only_server_calls_are_seen_across_turns_test() -> Nil {
-  use hub <- tools_support.hub(tools_support.Works)
+  use hub <- tools_support.hub(saying(content()))
   support.drain(hub.context)
   let session = support.fresh("earlier-shell")
   let first = support.claimed(hub.context, session)
-  record(hub, first, "shell", content())
+  record(hub, first, "shell", "a", "find", answered(hub, first, "a", "find"))
   finish(hub.context, first)
   let turn = next(hub.context, session)
   assert list_results(hub.context, turn) == nothing
@@ -266,6 +300,136 @@ pub fn without_servers_or_the_call_tool_nothing_earlier_is_seen_test() -> Nil {
   assert read(hub.context, without, 1_000_003, 0) == unknown
 }
 
+/// A turn after one whose journal `wrote` filled.
+fn after(hub: Hub, wrote: fn(Turn) -> Nil, run: fn(Turn) -> Nil) -> Nil {
+  support.drain(hub.context)
+  let session = support.fresh("earlier-saved")
+  let first = support.claimed(hub.context, session)
+  wrote(first)
+  finish(hub.context, first)
+  run(next(hub.context, session))
+}
+
+pub fn a_result_without_its_receipt_is_not_seen_test() -> Nil {
+  use hub <- tools_support.hub(saying(content()))
+  let wrote = fn(turn) {
+    record(hub, turn, "call_tool", "a", "find", content())
+  }
+  use turn <- after(hub, wrote)
+  assert list_results(hub.context, turn) == nothing
+  assert read(hub.context, turn, 1_000_003, 0) == unknown
+}
+
+pub fn a_journal_that_differs_from_the_receipt_is_not_seen_test() -> Nil {
+  use hub <- tools_support.hub(saying(content()))
+  let wrote = fn(turn) {
+    let text = answered(hub, turn, "a", "find")
+    record(hub, turn, "call_tool", "a", "find", text <> "more")
+  }
+  use turn <- after(hub, wrote)
+  assert list_results(hub.context, turn) == nothing
+  assert read(hub.context, turn, 1_000_003, 0) == unknown
+}
+
+pub fn a_replaced_route_hides_the_saved_answer_test() -> Nil {
+  use hub, _, turn <- two_turns
+  assert number_of(list_results(hub.context, turn)) == 1_000_003
+  tools_support.move(hub)
+  assert list_results(hub.context, turn) == nothing
+  assert read(hub.context, turn, 1_000_003, 0) == unknown
+}
+
+pub fn a_disconnected_person_does_not_see_the_saved_answer_test() -> Nil {
+  use hub <- tools_support.hub(tools_support.Works)
+  let hub = personal_keys_test.server_of_rights(hub)
+  let user = browser.sign_in(hub.context)
+  personal_keys_test.connect(hub, user, "manager")
+  let wrote = fn(turn) {
+    let text = answered(hub, turn, "a", "find")
+    record(hub, turn, "call_tool", "a", "find", text)
+  }
+  use turn <- after(hub, wrote)
+  assert number_of(list_results(hub.context, turn)) == 1_000_003
+  personal_keys_test.disconnect(hub)
+  assert list_results(hub.context, turn) == nothing
+  assert read(hub.context, turn, 1_000_003, 0) == unknown
+}
+
+pub fn an_approved_call_is_read_by_its_send_receipt_test() -> Nil {
+  use hub <- tools_support.hub(saying(content()))
+  support.drain(hub.context)
+  let #(session, first) = tools_support.allowed(hub, "a", "{}")
+  let text = answered(hub, first, "a", "drop")
+  assert text == content()
+  record(hub, first, "call_tool", "a", "drop", text)
+  finish(hub.context, first)
+  let turn = next(hub.context, session)
+  let number = number_of(list_results(hub.context, turn))
+  assert read_all(hub.context, turn, number, 0, 19_800, "") == content()
+  tools_support.move(hub)
+  assert list_results(hub.context, turn) == nothing
+  assert read(hub.context, turn, number, 0) == unknown
+}
+
+pub fn the_list_names_the_newest_twenty_with_short_arguments_test() -> Nil {
+  use hub <- tools_support.hub(tools_support.Works)
+  let given = "{\"q\":\"" <> string.repeat("x", 300) <> "\"}"
+  let ids =
+    list.repeat(Nil, 21)
+    |> list.index_map(fn(_, index) { "c" <> int.to_string(index) })
+  let wrote = fn(turn) {
+    let results =
+      list.map(ids, fn(id) {
+        let reply = tools_support.call(hub, turn, id, "find", given)
+        history.ToolResult(id, send_support.content(reply), None)
+      })
+    let calls =
+      list.map(ids, fn(id) {
+        history.ToolCall(id, "call_tool", arguments(hub, "find", given))
+      })
+    let messages = [
+      history.User("task"),
+      history.ModelReply("", "", calls),
+      ..results
+    ]
+    events(hub.context, turn, "k", history_wire.messages(messages))
+  }
+  use turn <- after(hub, wrote)
+  let row = {
+    use number <- decode.field("result", decode.int)
+    use given <- decode.field("arguments", decode.string)
+    decode.success(#(number, given))
+  }
+  let assert #(200, body) = list_results(hub.context, turn)
+  let assert Ok(rows) =
+    json.parse(body, decode.at(["results"], decode.list(row)))
+  // The 21 results follow the task and the reply: the oldest one is left out.
+  assert list.map(rows, fn(row) { row.0 })
+    == list.repeat(Nil, 20)
+    |> list.index_map(fn(_, index) { 1_000_004 + index })
+  assert list.all(rows, fn(row) { string.length(row.1) == 256 })
+}
+
+fn row(number: Int, arguments: String) -> Listed {
+  Listed(number, history.ToolCall("a", "call_tool", arguments), 1, False)
+}
+
+/// The engine writes a line for each row into one event of the history.
+pub fn earlier_rows_leave_room_for_the_current_ones_test() -> Nil {
+  let earlier = [
+    row(1_000_003, string.repeat("a", 256)),
+    row(2_000_003, string.repeat("b", 256)),
+  ]
+  let small = [row(3, "{}")]
+  assert earlier_results.within_event(earlier, small)
+    == list.append(earlier, small)
+  let large = [row(3, string.repeat("c", history.event_byte_limit - 1400))]
+  assert earlier_results.within_event(earlier, large)
+    == [row(2_000_003, string.repeat("b", 256)), ..large]
+  let full = [row(3, string.repeat("c", history.event_byte_limit))]
+  assert earlier_results.within_event(earlier, full) == full
+}
+
 /// The same through the gateway: what the server answered past the old cut of
 /// 20_000 bytes is there in the next turn.
 pub fn the_tail_of_a_long_answer_is_read_in_a_later_turn_test() -> Nil {
@@ -288,7 +452,7 @@ pub fn the_tail_of_a_long_answer_is_read_in_a_later_turn_test() -> Nil {
   let session = support.fresh("earlier-gateway")
   let first = support.claimed(hub.context, session)
   let reply = tools_support.call(hub, first, "a", "find", "{}")
-  record(hub, first, "call_tool", send_support.content(reply))
+  record(hub, first, "call_tool", "a", "find", send_support.content(reply))
   finish(hub.context, first)
   let turn = next(hub.context, session)
   let number = number_of(list_results(hub.context, turn))

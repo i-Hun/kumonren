@@ -77,6 +77,19 @@ pub fn an_edit_of_a_long_server_result_starts_from_what_is_shown_test() -> Nil {
   assert !string.contains(last_result(rows, 250_000), "Q")
 }
 
+/// The hub replaces such a failure with its diagnostics by the text it kept.
+pub fn a_cut_failure_keeps_the_text_that_diagnostics_replace_test() -> Nil {
+  let content =
+    "the tool failed: "
+    <> string.repeat("x", 20_000)
+    <> "\n[cut: the first 20000 of 999999999 bytes]"
+    <> "\n[the answer had more, which you may not see]"
+  assert inline("call_tool", content, 250_000) == content
+  assert inline("call_tool", content, 2000) == inline("read", content, 2000)
+  let long = "the tool failed: " <> string.repeat("x", 20_200)
+  assert excerpt.size(inline("call_tool", long, 250_000)) < 19_900
+}
+
 /// What was stored before was cut at 20_000 bytes and shown as any result.
 pub fn keeping_a_server_result_whole_shows_no_more_of_it_test() -> Nil {
   let full = string.repeat("row й€ \"quoted\"\n", 30_000)

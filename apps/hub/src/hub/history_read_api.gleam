@@ -1,6 +1,5 @@
 //// Routes of the engine that only read the journal of a turn.
 
-import gleam/list
 import history
 import hub/context.{type Context}
 import hub/earlier_results
@@ -30,7 +29,8 @@ pub fn list_results(
   use events <- events(context, turn_id)
   case earlier_results.list(context, grant) {
     Ok(earlier) -> {
-      let listed = list.append(earlier, history_wire.listed(events))
+      let listed =
+        earlier_results.within_event(earlier, history_wire.listed(events))
       reply.ok([#("results", history_wire.results(listed))], 200)
     }
     Error(refusal) -> history_api.refuse(refusal)

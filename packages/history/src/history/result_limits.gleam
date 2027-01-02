@@ -19,6 +19,12 @@ const untouched_bytes = 20_000
 
 const server_bytes = 19_800
 
+/// How `mcp_calls` begins a failure, and the most such a text takes: its cut,
+/// its prefix and its warnings.
+const failure_prefix = "the tool failed: "
+
+const failure_bytes = 20_128
+
 /// Room for what follows the beginning of a long answer.
 const notice_bytes = 100
 
@@ -48,10 +54,7 @@ pub fn capped(events: List(Recorded), result_bytes: Int) -> List(Recorded) {
           recorded,
         )
         Said(ToolResult(call_id:, content:, image:)) ->
-          case
-            set.contains(served, call_id)
-            && excerpt.size(content) > untouched_bytes
-          {
+          case set.contains(served, call_id) && is_long(content) {
             True -> {
               let content = beginning(recorded.sequence, content, bytes)
               let result = ToolResult(call_id:, content:, image:)
@@ -67,6 +70,15 @@ pub fn capped(events: List(Recorded), result_bytes: Int) -> List(Recorded) {
       }
     })
   events
+}
+
+/// A cut failure stays as it was stored before: its diagnostics take the place
+/// of exactly that text.
+fn is_long(content: String) -> Bool {
+  let size = excerpt.size(content)
+  let failure =
+    string.starts_with(content, failure_prefix) && size <= failure_bytes
+  size > untouched_bytes && !failure
 }
 
 /// The warnings at the end stay. Nothing else of the end is copied.

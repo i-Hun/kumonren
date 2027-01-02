@@ -1,15 +1,22 @@
 //// Server results of earlier turns of the same conversation. A later turn
-//// lists and reads them while it may still use the tool that gave them.
+//// lists and reads them under the contract of any saved answer: it may still
+//// use the tool, and the receipt of that very call and route holds this text.
 
+import approvals
+import gleam/bit_array
 import gleam/bool
 import gleam/int
 import gleam/list
 import gleam/option.{type Option}
 import gleam/result
+import gleam/string
 import history
+import hub/approval_target
 import hub/context.{type Context, type McpTools}
 import hub/history_wire.{type Listed, Listed}
+import hub/mcp/bindings
 import hub/mcp/caller.{type Caller}
+import hub/send_record
 import identity
 import mcp_calls
 import mcp_hub
@@ -24,16 +31,17 @@ const turn_numbers = 1_000_000
 /// that a request shows of it, less the room for what the engine adds.
 const earlier_page_bytes = 19_544
 
-/// An earlier turn without its journal: only what the list shows of it.
-type Turn {
-  Turn(
-    message: Int,
-    /// The server calls of it.
-    calls: List(Listed),
-  )
-}
+/// The list of earlier turns names no more results than this.
+const listed_rows = 20
 
-/// Oldest first, under their numbers across turns.
+/// Bytes of the arguments of an earlier call that the list shows.
+const preview_bytes = 256
+
+/// Room in the event for what is not a line of the list.
+const event_room = 1024
+
+/// The newest of the earlier turns, oldest first, under their numbers across
+/// turns.
 pub fn list(
   context: Context,
   grant: identity.Grant,
@@ -42,17 +50,84 @@ pub fn list(
     option.None -> Ok([])
     option.Some(mcp) -> {
       use ids <- result.try(earlier(context, grant))
-      use turns <- result.try(list.try_map(ids, server_calls(context, _)))
-      use turns <- result.map(visible(context, grant, mcp, turns))
-      use turn <- list.flat_map(turns)
-      use call <- list.map(turn.calls)
-      Listed(
-        ..call,
-        result: turn.message * turn_numbers + call.result,
-        in_summary: True,
-      )
+      newest(context, grant, mcp, list.reverse(ids), [])
     }
   }
+}
+
+/// `turns` are newest first, `found` oldest first.
+fn newest(
+  context: Context,
+  grant: identity.Grant,
+  mcp: McpTools,
+  turns: List(#(Int, String)),
+  found: List(Listed),
+) -> Result(List(Listed), history.Refusal) {
+  let left = listed_rows - list.length(found)
+  case turns {
+    [#(message, turn_id), ..rest] if left > 0 -> {
+      use events <- result.try(history.read_history(context.history, turn_id:))
+      let calls = list.reverse(server_calls(events))
+      use saved <- result.try(readable(
+        context,
+        grant,
+        mcp,
+        turn_id,
+        events,
+        calls,
+        left,
+      ))
+      let rows =
+        list.map(saved, fn(row) {
+          let arguments = history.prefix(row.call.arguments, preview_bytes)
+          Listed(
+            ..row,
+            result: message * turn_numbers + row.result,
+            call: history.ToolCall(..row.call, arguments:),
+            // The engine says that it is of an earlier turn.
+            in_summary: False,
+          )
+        })
+      newest(context, grant, mcp, rest, list.append(rows, found))
+    }
+    _ -> Ok(found)
+  }
+}
+
+/// The list becomes one result of the turn, which an event of the history has
+/// to hold: the oldest earlier rows go first. Current rows stay.
+pub fn within_event(
+  earlier: List(Listed),
+  current: List(Listed),
+) -> List(Listed) {
+  let room =
+    history.event_byte_limit
+    - event_room
+    - list.fold(current, 0, fn(sum, row) { sum + line_bytes(row) })
+  let #(_, kept) =
+    list.fold_right(earlier, #(room, []), fn(state, row) {
+      let #(room, kept) = state
+      let room = room - line_bytes(row)
+      case room >= 0 {
+        True -> #(room, [row, ..kept])
+        False -> #(room, kept)
+      }
+    })
+  list.append(kept, current)
+}
+
+/// No less than the line that the engine writes of a row.
+fn line_bytes(row: Listed) -> Int {
+  let words =
+    int.to_string(row.result)
+    <> ": "
+    <> row.call.name
+    <> " "
+    <> row.call.arguments
+    <> ", "
+    <> int.to_string(row.bytes)
+    <> " bytes, in the summary\n"
+  bit_array.byte_size(<<words:utf8>>)
 }
 
 /// A page of at most `bytes`. A number below those of earlier turns names an
@@ -90,18 +165,27 @@ fn find_earlier(
   mcp: McpTools,
   number: Int,
 ) -> Result(#(String, Int), history.Refusal) {
-  let message = number / turn_numbers
   let sequence = number % turn_numbers
   use ids <- result.try(earlier(context, grant))
-  use id <- result.try(
-    list.key_find(ids, message) |> result.replace_error(history.UnknownResult),
+  use turn_id <- result.try(
+    list.key_find(ids, number / turn_numbers)
+    |> result.replace_error(history.UnknownResult),
   )
-  use turn <- result.try(server_calls(context, #(message, id)))
-  let calls = list.filter(turn.calls, fn(call) { call.result == sequence })
-  use seen <- result.try(visible(context, grant, mcp, [Turn(..turn, calls:)]))
-  case seen {
-    [Turn(calls: [_, ..], ..)] -> Ok(#(id, sequence))
-    _ -> Error(history.UnknownResult)
+  use events <- result.try(history.read_history(context.history, turn_id:))
+  let calls =
+    server_calls(events) |> list.filter(fn(row) { row.result == sequence })
+  use saved <- result.try(readable(
+    context,
+    grant,
+    mcp,
+    turn_id,
+    events,
+    calls,
+    1,
+  ))
+  case saved {
+    [_, ..] -> Ok(#(turn_id, sequence))
+    [] -> Error(history.UnknownResult)
   }
 }
 
@@ -129,66 +213,135 @@ fn earlier(
   })
 }
 
-fn server_calls(
-  context: Context,
-  turn: #(Int, String),
-) -> Result(Turn, history.Refusal) {
-  let #(message, turn_id) = turn
-  use events <- result.map(history.read_history(context.history, turn_id:))
-  let calls =
-    history_wire.listed(events)
-    |> list.filter(fn(listed) { listed.call.name == caller.call_tool })
-  Turn(message:, calls:)
+fn server_calls(events: List(history.Recorded)) -> List(Listed) {
+  history_wire.listed(events)
+  |> list.filter(fn(listed) { listed.call.name == caller.call_tool })
 }
 
-/// Only the calls of tools that this turn may still see.
-fn visible(
+/// Up to `left` of these calls of one turn whose saved answers this turn may
+/// read, in the reverse of their order.
+fn readable(
   context: Context,
   grant: identity.Grant,
   mcp: McpTools,
-  turns: List(Turn),
-) -> Result(List(Turn), history.Refusal) {
-  let none = list.map(turns, fn(turn) { Turn(..turn, calls: []) })
-  use <- bool.guard(list.all(turns, fn(turn) { turn.calls == [] }), Ok(none))
+  turn_id: String,
+  events: List(history.Recorded),
+  calls: List(Listed),
+  left: Int,
+) -> Result(List(Listed), history.Refusal) {
+  use <- bool.guard(calls == [], Ok([]))
   case caller.of_grant(context, grant) {
-    Ok(who) -> seen_by(who, mcp, turns)
-    Error(mcp_hub.NotSignedIn) | Error(mcp_hub.TurnOver) -> Ok(none)
-    Error(mcp_hub.Undecided) -> Error(history.TryAgain)
-    Error(mcp_hub.Broken(detail:)) -> Error(history.Failed(detail))
+    Ok(who) ->
+      list.try_fold(calls, #(left, []), fn(state, row) {
+        let #(left, kept) = state
+        use <- bool.guard(left == 0, Ok(state))
+        use saved <- result.map(saved(context, who, mcp, turn_id, events, row))
+        case saved {
+          True -> #(left - 1, [row, ..kept])
+          False -> state
+        }
+      })
+      |> result.map(fn(state) { state.1 })
+    Error(refusal) -> refused(refusal, [])
   }
 }
 
-fn seen_by(
+/// Whether the receipt of this call, by this route, holds what the journal
+/// shows as its result.
+fn saved(
+  context: Context,
   who: Caller,
   mcp: McpTools,
-  turns: List(Turn),
-) -> Result(List(Turn), history.Refusal) {
-  let catalog = caller.catalog(who, mcp.catalog)
-  use turn <- list.try_map(turns)
-  use calls <- result.map(
-    list.try_map(turn.calls, fn(listed) {
-      case mcp_calls.read_call(listed.call.arguments) {
-        Error(_) -> Ok(Error(Nil))
-        Ok(#(reference, _)) ->
-          case mcp_hub.describe_tool(catalog, who.scopes, reference) {
-            Ok(_) -> Ok(Ok(listed))
-            Error(mcp_hub.NoSuchTool) -> Ok(Error(Nil))
-            Error(mcp_hub.CatalogBroken(detail:)) ->
-              Error(history.Failed(detail))
-            // Nobody could tell now, and that never allows.
-            Error(mcp_hub.CatalogUnavailable)
-            | Error(mcp_hub.SecretStoreUnavailable)
-            | Error(mcp_hub.BadServerName)
-            | Error(mcp_hub.BadServer(..))
-            | Error(mcp_hub.ServerNameTaken)
-            | Error(mcp_hub.NoSuchServer)
-            | Error(mcp_hub.BadHeader)
-            | Error(mcp_hub.BadKey)
-            | Error(mcp_hub.PersonalKeys)
-            | Error(mcp_hub.NotConnected(..)) -> Error(history.TryAgain)
+  turn_id: String,
+  events: List(history.Recorded),
+  row: Listed,
+) -> Result(Bool, history.Refusal) {
+  case mcp_calls.read_call(row.call.arguments) {
+    Error(_) -> Ok(False)
+    Ok(#(tool, arguments)) ->
+      case bindings.route(who, mcp, tool) {
+        Error(refusal) -> refused(refusal, False)
+        Ok(route) -> {
+          let id = row.call.id
+          let text = content(events, row.result)
+          case approvals.find_send(context.database, turn_id, id) {
+            Error(refusal) -> Error(unapproved(refusal))
+            Ok(option.Some(send)) ->
+              send_record.matches(
+                context,
+                turn_id,
+                id,
+                send,
+                tool,
+                approval_target.bind(arguments, route),
+              )
+              |> result.map(fn(same) { same && send.result == text })
+              |> result.map_error(unapproved)
+            Ok(option.None) ->
+              case
+                mcp_calls.find_call(
+                  context.database,
+                  turn_id,
+                  id,
+                  tool,
+                  arguments,
+                  option.None,
+                  option.Some(route),
+                )
+              {
+                Ok(mcp_calls.Finished(result:)) ->
+                  Ok(option.Some(result) == text)
+                Ok(mcp_calls.New)
+                | Ok(mcp_calls.Unfinished)
+                | Ok(mcp_calls.Reused)
+                | Ok(mcp_calls.TooMany) -> Ok(False)
+                Error(mcp_calls.TryAgain) -> Error(history.TryAgain)
+                Error(mcp_calls.Broken(detail:)) ->
+                  Error(history.Failed(detail))
+              }
           }
+        }
       }
-    }),
-  )
-  Turn(..turn, calls: result.values(calls))
+  }
+}
+
+fn content(
+  events: List(history.Recorded),
+  sequence: Int,
+) -> option.Option(String) {
+  list.find_map(events, fn(recorded) {
+    case recorded.event {
+      history.Said(history.ToolResult(content:, ..))
+        if recorded.sequence == sequence
+      -> Ok(content)
+      history.Said(history.System(_))
+      | history.Said(history.User(_))
+      | history.Said(history.ModelReply(..))
+      | history.Said(history.ToolResult(..))
+      | history.Compacted(_)
+      | history.CallStarted(_)
+      | history.CallHeld(_) -> Error(Nil)
+    }
+  })
+  |> option.from_result
+}
+
+/// A turn that is over or may not use the tool sees `nothing`; not knowing
+/// never allows.
+fn refused(
+  refusal: mcp_hub.CallerRefusal,
+  nothing: a,
+) -> Result(a, history.Refusal) {
+  case refusal {
+    mcp_hub.NotSignedIn | mcp_hub.TurnOver -> Ok(nothing)
+    mcp_hub.Undecided -> Error(history.TryAgain)
+    mcp_hub.Broken(detail:) -> Error(history.Failed(detail))
+  }
+}
+
+fn unapproved(refusal: approvals.Refusal) -> history.Refusal {
+  case refusal == approvals.TryAgain {
+    True -> history.TryAgain
+    False -> history.Failed("approvals: " <> string.inspect(refusal))
+  }
 }

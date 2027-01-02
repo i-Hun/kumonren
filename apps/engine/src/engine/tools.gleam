@@ -16,6 +16,9 @@ const list_results = "list_results"
 
 const read_result = "read_result"
 
+/// The hub numbers the results of earlier turns from here.
+const earlier_numbers = 1_000_000
+
 const edit_result = "edit_result"
 
 /// The tools of the agent that compares reports.
@@ -199,9 +202,10 @@ fn listed(send: Send, turn: Turn) -> Result(String, Problem) {
     use arguments <- decode.field("arguments", decode.string)
     use bytes <- decode.field("bytes", decode.int)
     use in_summary <- decode.field("in_summary", decode.bool)
-    let summary = case in_summary {
-      True -> ", in the summary"
-      False -> ""
+    let summary = case number >= earlier_numbers, in_summary {
+      True, _ -> ", earlier turn"
+      False, True -> ", in the summary"
+      False, False -> ""
     }
     decode.success(
       int.to_string(number)
