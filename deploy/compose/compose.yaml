@@ -3,6 +3,7 @@ name: kumonren
 
 services:
   postgres:
+    restart: unless-stopped
     image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
     environment:
       POSTGRES_USER: kumonren
@@ -32,6 +33,7 @@ services:
   # see docs/guide/install.md#object-storage.
   # Someone else's service, AGPL-3.0: garagehq.deuxfleurs.fr.
   garage:
+    restart: unless-stopped
     image: dxflrs/garage:v2.6.0@sha256:4b5a318fc9fe2fbec5d3af590eeafe05d83492e6411266fa0b9e215c20264013
     command: ["/garage", "server", "--single-node", "--default-bucket"]
     environment:
@@ -55,7 +57,7 @@ services:
       retries: 30
 
   hub:
-    restart: on-failure
+    restart: unless-stopped
     build:
       context: ../..
       dockerfile: deploy/app.Dockerfile
@@ -157,6 +159,9 @@ services:
       KUMONREN_SANDBOX_GRANTS_FILE: ${KUMONREN_SANDBOX_GRANTS_FILE:-}
       KUMONREN_APPROVAL_SECONDS: ${KUMONREN_APPROVAL_SECONDS:-3600}
       KUMONREN_AUTONOMY: ${KUMONREN_AUTONOMY:-full}
+      # true: a tool that opens addresses refuses one that neither a person nor
+      # its server has shown. By default it is opened and written down.
+      KUMONREN_REFUSE_NEW_ADDRESSES: ${KUMONREN_REFUSE_NEW_ADDRESSES:-false}
       # Without both there is no Mattermost bot. Its buttons need
       # KUMONREN_PUBLIC_URL too.
       KUMONREN_MATTERMOST_URL: ${KUMONREN_MATTERMOST_URL:-}
@@ -304,7 +309,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    restart: on-failure
+    restart: unless-stopped
     depends_on:
       hub:
         condition: service_healthy
@@ -313,6 +318,7 @@ services:
   # synthetic replies. Set KUMONREN_MODEL_URL in .env to use a real one.
   # WireMock, Apache-2.0: github.com/wiremock/wiremock.
   provider:
+    restart: unless-stopped
     image: wiremock/wiremock:3.13.1@sha256:d61e7720f89483fdef5366843b58d1dfd06bcce5828179c9f2f54de5c28354b0
     volumes:
       - ./provider:/home/wiremock/mappings:ro
@@ -326,6 +332,7 @@ services:
   # engine and the gate, and never a sandbox. Root without any capability, because
   # the group of the socket differs between computers.
   launcher:
+    restart: unless-stopped
     build:
       context: ../..
       dockerfile: deploy/app.Dockerfile
@@ -395,7 +402,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    restart: on-failure
+    restart: unless-stopped
     depends_on:
       egress:
         condition: service_started
@@ -419,7 +426,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    restart: on-failure
+    restart: unless-stopped
 
   # The same with private addresses. The gate sends only the hosts here that
   # SANDBOX_HOSTS names as private:<host>.
@@ -445,7 +452,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    restart: on-failure
+    restart: unless-stopped
     depends_on:
       hub:
         condition: service_healthy
@@ -484,7 +491,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 1g
-    restart: on-failure
+    restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/health"]
       interval: 2s
@@ -507,7 +514,7 @@ services:
     tmpfs: [/tmp, "/var/cache/searxng:uid=977,gid=977"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    restart: on-failure
+    restart: unless-stopped
     healthcheck:
       test:
         - CMD
@@ -531,7 +538,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    restart: on-failure
+    restart: unless-stopped
 
   # An authority for the hub and the gateway alone, whose key nobody keeps. Each of
   # the two sees its own key and no other. They stay as they are once they are made.
