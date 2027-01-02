@@ -23,6 +23,7 @@ import hub/team_board/card_message
 import hub/team_board/part_agent
 import hub/team_board/quarantine
 import hub/team_board/review_policy
+import hub/team_board/runs
 import hub/team_board/shared.{type Board, type Problem}
 import hub/turn_sandbox
 import rights
@@ -117,7 +118,7 @@ fn start(
         Error(shared.Refused(tasks.StaleClaim)),
       )
       use _ <- result.try(review_policy.may_start(board, task, attempts))
-      use active <- result.try(shared.has_active_turn(
+      use active <- result.try(runs.has_active_turn(
         board,
         task.task_id,
         attempts,
@@ -351,7 +352,7 @@ fn abandon(
     |> shared.refusable,
   )
   let stopped =
-    shared.stop_revision(board, person_id, revision, task_id, revision)
+    runs.stop_revision(board, person_id, revision, task_id, revision)
   use _ <- result.try(stopped)
   Error(shared.ConversationUsed)
 }
@@ -365,7 +366,7 @@ fn stop_message(
   use entries <- result.try(shared.entries(board.context, session_id))
   list.filter(entries, fn(entry) { entry.sequence == sequence })
   |> list.filter_map(fn(entry) { option.to_result(entry.turn, Nil) })
-  |> list.try_each(shared.stop_turn(board.context, session_id, _))
+  |> list.try_each(runs.stop_turn(board.context, session_id, _))
 }
 
 /// The caller's conversation of this name with the agent, a new one if they

@@ -122,7 +122,6 @@ fn optional(
 pub type Reason {
   /// The installation has a person accept every result of the agent.
   AcceptanceRequired
-  OnlyOnTeamBoards
   NeedsFullAutonomy
 }
 
@@ -139,7 +138,6 @@ pub fn unavailable(board: Board, choice: Choice) -> Option(Reason) {
   let accepted = autonomy.needs_acceptance(board.context.autonomy)
   case choice {
     ByNobody if accepted -> Some(AcceptanceRequired)
-    ByAutomatic if board.owner != None -> Some(OnlyOnTeamBoards)
     ByAgent if accepted -> Some(NeedsFullAutonomy)
     ByNobody | ByAutomatic | ByAgent | ByPerson -> None
   }

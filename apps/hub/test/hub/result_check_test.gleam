@@ -390,8 +390,6 @@ pub fn a_personal_card_waits_for_the_person_who_chose_to_check_test() -> Nil {
       choice,
     ]
   }
-  let goal = check("automatic", [#("criterion", json.string("Totals agree."))])
-  assert post("", card(goal)) == #(422, "{\"error\":\"invalid_check\"}")
   let proof = check("person", [#("evidence", json.bool(True))])
   assert post("", card(proof)) == #(422, "{\"error\":\"invalid_check\"}")
   let assert #(200, made) = post("", card(check("person", [])))
@@ -441,7 +439,8 @@ pub fn on_a_personal_board_the_level_decides_as_before_test() -> Nil {
   }
   assert words(shown(board.text(made, ["task", "id"])), ["check", "by"]) == by
   let offered = shown("checks")
-  assert string.contains(offered, "\"reason\":\"team_boards_only\"")
+  // The hub checks the result of a personal card too.
+  assert string.contains(offered, "{\"by\":\"automatic\",\"reason\":null}")
   assert board.text(offered, ["default"])
     == case by {
       [] -> "nobody"

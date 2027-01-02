@@ -13,6 +13,7 @@ import hub/team_board/personal
 import hub/team_board/planning
 import hub/team_board/result_check
 import hub/team_board/review
+import hub/team_board/runs
 import hub/team_board/settle
 import hub/team_board/shared.{type Board, type Problem}
 import hub/team_board/start
@@ -269,7 +270,7 @@ fn release(
   revision: Int,
 ) -> Result(tasks.Outcome, Problem) {
   use attempts <- result.try(shared.attempts(board, task.task_id))
-  use active <- result.try(shared.has_active_turn(board, task.task_id, attempts))
+  use active <- result.try(runs.has_active_turn(board, task.task_id, attempts))
   use <- bool.guard(
     active && task.claim_no == revision,
     Error(shared.Refused(tasks.NotAllowed)),
@@ -292,7 +293,7 @@ fn release(
       ))
       use _ <- result.map(case shared.worker(attempt) {
         shared.Agent(person:, origin:) ->
-          shared.stop_revision(board, person, origin, task.task_id, revision)
+          runs.stop_revision(board, person, origin, task.task_id, revision)
         shared.Person(..) -> Ok(Nil)
       })
       outcome
@@ -318,12 +319,7 @@ fn stop(
       use attempts <- result.try(shared.attempts(board, task.task_id))
       case shared.latest_run(attempts) {
         Some(#(person, origin)) -> {
-          use found <- result.try(shared.turn(
-            board,
-            person,
-            origin,
-            task.task_id,
-          ))
+          use found <- result.try(runs.turn(board, person, origin, task.task_id))
           // Between two cycles of a goal nothing works: the card is released.
           use goal <- result.try(shared.is_goal(board, task.task_id))
           let found =
@@ -332,7 +328,7 @@ fn stop(
             })
           case found {
             Some(True) -> {
-              use _ <- result.map(shared.stop_revision(
+              use _ <- result.map(runs.stop_revision(
                 board,
                 person,
                 origin,
@@ -389,7 +385,7 @@ fn cancel(board: Board, task: tasks.Task) -> Result(tasks.Outcome, Problem) {
   let review_result = review.cancel(board, task)
   use attempts <- result.try(shared.attempts(board, task_id))
   let stopped = case shared.latest_run(attempts) {
-    Some(#(person, origin)) -> shared.stop(board, person, origin, task_id)
+    Some(#(person, origin)) -> runs.stop(board, person, origin, task_id)
     None -> Ok(Nil)
   }
   case review_result {

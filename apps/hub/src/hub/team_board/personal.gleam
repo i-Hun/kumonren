@@ -6,8 +6,6 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
-import hub/answer
-import hub/answer_note
 import hub/card_model
 import hub/context.{type Context}
 import hub/team_board/card_actions
@@ -279,24 +277,14 @@ pub fn follow(
   )
   case state {
     sessions.Done(stored, _) -> {
-      let presented = answer_note.present(stored)
-      let summary = answer.personal(presented) |> result.unwrap(presented)
       use declared <- result.try(declared.block(board, run.task, run.turn_id))
-      // Many models write the word instead of calling the tool.
-      case declared, string.trim(summary) {
-        Some(reason), _ -> block(board, task, reason, None)
-        None, "Blocked:" <> reason ->
-          case string.trim(reason) {
-            "" ->
-              block(
-                board,
-                task,
-                "The agent needs input.",
-                Some(tasks.AgentNeedsInput),
-              )
-            reason -> block(board, task, string.slice(reason, 0, 4000), None)
+      case declared {
+        Some(reason) -> block(board, task, reason, None)
+        None ->
+          case declared.fallback(stored) {
+            Some(#(reason, notice)) -> block(board, task, reason, notice)
+            None -> finish(stored)
           }
-        None, _ -> finish(stored)
       }
     }
     // A new attempt starts from the beginning: it would run the completed tool

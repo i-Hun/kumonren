@@ -15,6 +15,7 @@ import hub/team_board/review_notice
 import hub/team_board/review_policy as policy
 import hub/team_board/review_turn as reviewer
 import hub/team_board/review_work as work
+import hub/team_board/runs
 import hub/team_board/shared.{type Board, type Problem}
 import hub/team_board/start
 import sessions
@@ -190,7 +191,7 @@ fn submission(
     !work.matches(config.work, text),
     Ok(reviewer.Stop("stale or missing change pin")),
   )
-  use found <- result.try(shared.turn_with_cycles(
+  use found <- result.try(runs.turn_with_cycles(
     board,
     person,
     origin,
@@ -311,7 +312,7 @@ fn stop_turn(board: Board, review: Review) -> Result(Nil, Problem) {
         False -> Error(shared.Turn(refusal))
       }
     Ok(state) ->
-      shared.stop_turn(board.context, session, sessions.Turn(turn, state))
+      runs.stop_turn(board.context, session, sessions.Turn(turn, state))
   }
 }
 

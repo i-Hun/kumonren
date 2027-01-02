@@ -59,12 +59,19 @@ pub fn check(
   send: Send,
   turn: Turn,
   sandbox: Option(CheckSandbox),
+  answer: String,
 ) -> Result(Option(Checked), PortError) {
   case turn.check {
     None -> Ok(None)
     Some(check) -> {
       use blocked <- result.map(result_blocked(send, turn, check.precheck))
       use <- bool.guard(blocked, None)
+      // On personal cards an older agent can report a block in its answer.
+      use <- bool.guard(
+        check.blocked_prefix
+          && string.starts_with(string.trim(answer), "Blocked:"),
+        None,
+      )
       case sandbox {
         None -> None
         Some(CheckSandbox(launcher, door, prefix)) -> {
@@ -76,7 +83,7 @@ pub fn check(
   }
 }
 
-/// Ask once for marked team checks, including after the model loses the tool.
+/// Ask once for marked checks, including after the model loses the tool.
 fn result_blocked(
   send: Send,
   turn: Turn,

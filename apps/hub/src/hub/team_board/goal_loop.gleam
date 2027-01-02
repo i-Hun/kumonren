@@ -16,6 +16,7 @@ import hub/context.{type Context}
 import hub/team_board/due
 import hub/team_board/goal_cycle
 import hub/team_board/goal_verdict.{type Run, Run}
+import hub/team_board/runs
 import hub/team_board/shared.{type Problem, Agent, Person}
 import hub/web_providers
 import sessions
@@ -61,7 +62,16 @@ pub fn pass(context: Context) -> Nil {
     Ok(found) -> {
       use #(board_id, task_id, _) <- list.each(found)
       case board_id {
-        "team/" <> team -> report(task_id, look(context, team, task_id))
+        "team/" <> team ->
+          report(
+            task_id,
+            look(shared.new(context, team, audit.Engine), task_id),
+          )
+        "person/" <> owner ->
+          report(
+            task_id,
+            look(shared.personal(context, owner, audit.Engine), task_id),
+          )
         _ -> Nil
       }
     }
@@ -70,13 +80,8 @@ pub fn pass(context: Context) -> Nil {
   }
 }
 
-fn look(
-  context: Context,
-  team: String,
-  task_id: String,
-) -> Result(Nil, Problem) {
-  let board = shared.new(context, team, audit.Engine)
-  let goals = shared.goals(context)
+fn look(board: shared.Board, task_id: String) -> Result(Nil, Problem) {
+  let goals = shared.goals(board.context)
   use task <- result.try(shared.get(board, task_id))
   use plan <- result.try(task_goals.plan(goals, task_id) |> shared.refusable)
   case plan.goal {
@@ -115,14 +120,11 @@ fn attempt_run(
     Person(..) -> Ok(None)
     Agent(person:, origin:) -> {
       let name = shared.conversation_name(origin, task.task_id)
-      use found <- result.try(shared.turn(board, person, origin, task.task_id))
+      use found <- result.try(runs.turn(board, person, origin, task.task_id))
+      // The turn of a cycle that is not sent yet is found by its conversation.
       use session_id <- result.try(case found {
         Some(#(session_id, _)) -> Ok(Some(session_id))
-        None ->
-          case board.context.conversations.find_team(person, board.team, name) {
-            Ok(session_id) -> Ok(Some(session_id))
-            Error(_) -> Ok(None)
-          }
+        None -> runs.conversation(board, person, origin, task.task_id)
       })
       case session_id {
         None -> Ok(None)

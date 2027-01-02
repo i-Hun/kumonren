@@ -21428,7 +21428,7 @@ export interface components {
                          * @description Null when it can be chosen.
                          * @enum {string|null}
                          */
-                        reason: "acceptance_required" | "team_boards_only" | "full_autonomy_required" | "no_agents" | null;
+                        reason: "acceptance_required" | "full_autonomy_required" | "no_agents" | null;
                     }[];
                     agents: string[];
                     /** @description The installation has a person accept every result, also one that passed an automatic check. */
