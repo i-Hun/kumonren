@@ -37,7 +37,8 @@ pub fn unattended(
 }
 
 /// What a waiting person is told about time: when the plan looks again, or
-/// else when the earliest quota of the models comes back.
+/// else when the turn looks for money again or the earliest quota of the models
+/// comes back.
 pub fn shown(
   db: pog.Connection,
   turn_id: String,
@@ -46,8 +47,10 @@ pub fn shown(
   case look {
     Some(time) -> Ok(Some(#("looks_again_at", time)))
     None -> {
+      use money <- result.try(model_routes.money_wait(db, [turn_id]))
       use reset <- result.map(model_routes.parked(db, turn_id))
-      option.map(reset, fn(time) { #("models_resume_at", time) })
+      option.map(money, fn(time) { #("limit_looks_again_at", time) })
+      |> option.or(option.map(reset, fn(time) { #("models_resume_at", time) }))
     }
   }
 }

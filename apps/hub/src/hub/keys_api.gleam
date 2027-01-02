@@ -15,6 +15,7 @@ import gleam/result
 import hub/api_caller
 import hub/context.{type Context}
 import hub/key_answers
+import hub/money_wait
 import hub/person_answers
 import hub/reply
 import people.{type Person}
@@ -155,6 +156,7 @@ pub fn change(
     key_answers.set_limit(transaction, context, person, id, "key.limit", limit)
     |> result.replace(wisp.no_content())
   }
+  money_wait.limit_changed(context.database)
   key_answers.either(changed)
 }
 

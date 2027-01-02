@@ -13,10 +13,13 @@ import hub/team_board/cycles
 import hub/team_board/declared
 import hub/team_board/judge
 import hub/team_board/judge_actions
+import hub/team_board/review_notice
 import hub/team_board/settle
 import hub/team_board/shared.{type Board, type Problem}
+import task_acceptance
 import task_assignments
 import task_goals.{type Cycle, type Goal, type Judged}
+import task_threads
 import tasks
 import wisp
 
@@ -106,6 +109,9 @@ pub fn by_result(
   before: List(Cycle),
 ) -> Result(Option(Judged), Problem) {
   let database = run.board.context.database
+  // Before the actions are read: this is asked at every pass.
+  use sleeps <- result.try(judge.sleeps(run.board.context, turn_id))
+  use <- bool.guard(sleeps, Ok(None))
   let previous =
     list.first(before)
     |> option.from_result
@@ -175,6 +181,12 @@ fn by_judge(
       task_goals.Unreadable,
       "the answer of the judge is not a verdict",
     )
+    // A turn that has no room for its judge never has any.
+    judge.Refused("turn_limit_reached")
+    | judge.Refused("turn_request_limit_reached") -> #(
+      task_goals.JudgeFailed,
+      out_of_money,
+    )
     judge.Refused(reason) -> #(task_goals.JudgeFailed, reason)
   }
   task_goals.Judged(
@@ -185,6 +197,70 @@ fn by_judge(
     command: None,
     judge_cost_micro: judgement.cost_micro,
   )
+}
+
+const out_of_money = "review: budget exhausted"
+
+/// The verdict on a finished result that a limit of the card left without a
+/// check, in the words of a review that ends so. None when the limit is another
+/// reason to stop.
+pub fn unchecked(turn_id: String, limit: String) -> Option(Judged) {
+  let gaps = case limit {
+    "goal: the deadline has passed" -> "review: deadline reached"
+    "goal: the budget of the card is used up" -> out_of_money
+    _ -> limit
+  }
+  use <- bool.guard(!review_notice.unjudged(gaps), None)
+  Some(task_goals.Judged(
+    turn_id:,
+    verdict: task_goals.JudgeFailed,
+    gaps:,
+    evidence_digest: "",
+    command: None,
+    judge_cost_micro: 0,
+  ))
+}
+
+/// Ends the attempt with this result.
+pub fn submit(
+  run: Run,
+  task: tasks.Task,
+  judged: Judged,
+  answer: String,
+) -> Result(Nil, Problem) {
+  let thread =
+    task_threads.Run(
+      shared.id(run.board),
+      run.task.task_id,
+      run.origin,
+      run.session_id,
+      judged.turn_id,
+      run.person,
+    )
+  settle.finish(run.board, task, run.attempt, thread, answer)
+}
+
+/// The work is done and nobody can check it: a person does. The agents of a
+/// review that follows come first.
+pub fn hand_over(
+  run: Run,
+  judged: Judged,
+  answer: String,
+) -> Result(Nil, Problem) {
+  use <- bool.lazy_guard(run.task.agent_review, fn() {
+    submit(run, run.task, judged, answer)
+  })
+  let task_id = run.task.task_id
+  use _ <- result.try(
+    task_acceptance.require_person(
+      run.board.context.database,
+      shared.id(run.board),
+      task_id,
+    )
+    |> shared.refusable,
+  )
+  use task <- result.try(shared.get(run.board, task_id))
+  submit(run, task, judged, answer)
 }
 
 /// What the next cycle needs to correct.
