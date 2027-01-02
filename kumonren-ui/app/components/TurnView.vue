@@ -75,6 +75,10 @@ const suggestions = computed(() => [
       {{ t('chat.planLooksAgain') }}
       <time :datetime="turn.looks_again_at">{{ clock(turn.looks_again_at) }}</time>.
     </p>
+    <p v-else-if="turn.limit_looks_again_at" class="text-muted">
+      {{ t('chat.limitLooksAgain') }}
+      <time :datetime="turn.limit_looks_again_at">{{ until(turn.limit_looks_again_at) }}</time>.
+    </p>
     <p v-else-if="turn.models_resume_at" class="text-muted">
       {{ t('chat.modelsResume') }}
       <time :datetime="turn.models_resume_at">{{ until(turn.models_resume_at) }}</time>.

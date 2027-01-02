@@ -4,6 +4,7 @@ import { modeName } from '~/utils/autonomy'
 import { noticeText } from '~/utils/notice'
 import { taskStatus } from '~/utils/board'
 import { t } from '~/utils/i18n'
+import { until } from '~/utils/turnState'
 import type { BoardDetail } from '~/composables/useTeamBoard'
 
 const {
@@ -161,6 +162,15 @@ onBeforeUnmount(() => ++asked)
           {{ noticeText(task.block.note, task.block.code) }}
         </p>
       </AskingPanel>
+      <div v-if="detail.limit_looks_again_at" class="max-w-prose text-sm">
+        <p class="font-medium text-highlighted">{{ t('boards.limitReached') }}</p>
+        <p class="text-muted">
+          {{ t('boards.limitWaits') }}
+          <time :datetime="detail.limit_looks_again_at">{{
+            until(detail.limit_looks_again_at)
+          }}</time>.
+        </p>
+      </div>
       <AskingPanel
         v-if="task.asks === 'approval' && run?.state === 'waiting'"
         icon="i-lucide-hand"

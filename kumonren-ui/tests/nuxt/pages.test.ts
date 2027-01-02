@@ -151,6 +151,8 @@ describe('a turn', () => {
     const cooling = { state: 'waiting', models_resume_at: '2026-12-24T13:30:00Z' }
     expect(await text(cooling)).toContain('No model of this turn can answer now')
     expect(await text(cooling)).not.toContain('no longer takes an answer')
+    const poor = { state: 'waiting', limit_looks_again_at: '2026-12-24T13:30:00Z' }
+    expect(await text(poor)).toContain('The spending limit is used up. Nothing to do for you')
     expect(await text({ state: 'done', answer: '{}', private_draft: 'My draft' })).toContain(
       'My draft',
     )
@@ -200,6 +202,8 @@ describe('the status line', () => {
     expect(await text({ turn: looks })).toContain('Waiting for its next look')
     const cooling = turn({ state: 'waiting', models_resume_at: '2026-12-24T13:30:00Z' })
     expect(await text({ turn: cooling })).toContain('Waiting for a model')
+    const poor = turn({ state: 'waiting', limit_looks_again_at: '2026-12-24T13:30:00Z' })
+    expect(await text({ turn: poor })).toContain('Waiting for money')
     expect(await text({ turn: turn(), connected: false })).toContain('Connection lost')
     const steps = numbered(
       { kind: 'document_read', name: 'a' },
