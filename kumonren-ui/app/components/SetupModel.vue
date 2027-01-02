@@ -33,11 +33,12 @@ const labels = computed(() => ({
   budget_micro: t('setup.budget'),
   turn_limit_micro: t('setup.turnLimit'),
 }))
-const budgetHelp = computed(() =>
-  setup.budget_limit_micro === null
-    ? undefined
-    : t('setup.budgetLimit', { limit: setup.budget_limit_micro }),
-)
+const help = computed<Record<string, string>>(() => ({
+  turn_limit_micro: t('setup.turnLimitHelp'),
+  ...(setup.budget_limit_micro !== null && {
+    budget_micro: t('setup.budgetLimit', { limit: setup.budget_limit_micro }),
+  }),
+}))
 const choices = computed(() => [
   ...presets.map(({ id, name }) => ({ value: id as string, label: name })),
   { value: 'other', label: t('setup.otherProvider') },
@@ -53,7 +54,7 @@ const model = ref(setup.connected ? setup.model.model : '')
 const key = ref('')
 const profile = ref(setup.model.profile === 'free' ? 'free' : 'guided')
 const values = reactive(
-  Object.fromEntries(numbers.map((name) => [name, String(setup.model[name])])),
+  Object.fromEntries(numbers.map((name) => [name, String(setup.model[name] ?? '')])),
 )
 // Dollars per million tokens. Only the connected model has prices already: those
 // of another one are typed, never guessed.
@@ -99,6 +100,8 @@ function candidate(): Candidate {
   for (const name of numbers) {
     const value = String(values[name]).trim()
     if (value !== '') given[name] = Number(value)
+    // Without one, the budgets limit a turn.
+    else if (name === 'turn_limit_micro') given[name] = null
   }
   for (const name of priceNames) {
     const value = parseDollars(String(prices[name]))
@@ -167,7 +170,7 @@ async function save() {
           v-for="name in numbers"
           :key="name"
           :label="labels[name]"
-          :help="name === 'budget_micro' ? budgetHelp : undefined"
+          :help="help[name]"
         >
           <UInput v-model="values[name]" :name="name" type="number" min="1" class="w-full" />
         </UFormField>

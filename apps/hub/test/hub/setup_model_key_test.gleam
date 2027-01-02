@@ -43,7 +43,7 @@ fn setup(
 }
 
 fn wanted(url: String) -> draft.Model {
-  let numbers = [#("input_price", 3), #("output_price", 4)]
+  let numbers = [#("input_price", Some(3)), #("output_price", Some(4))]
   draft.Model(url:, model: "m-new", key: None, profile: None, numbers:)
 }
 
@@ -132,7 +132,9 @@ pub fn one_typed_price_of_the_connected_model_is_not_completed_test() -> Nil {
     #("output_price", "KUMONREN_INPUT_PRICE"),
   ])
   let one =
-    draft.Model(..wanted(address), model: support.model, numbers: [#(typed, 5)])
+    draft.Model(..wanted(address), model: support.model, numbers: [
+      #(typed, Some(5)),
+    ])
   assert flow.check(setup, one) == Error(flow.Invalid(missing))
   assert flow.save_model(setup, one) == Error(flow.Invalid(missing))
   assert process.receive(saved, 0) == Error(Nil)

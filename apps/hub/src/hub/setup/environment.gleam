@@ -59,25 +59,29 @@ pub fn effective(values: Dict(String, String), get: Get) -> Get {
 
 pub const budget_name = "KUMONREN_BUDGET_MICRO"
 
-/// The most that a person may set as the budget here.
-pub fn budget_limit(get: Get) -> Option(Int) {
-  get(budget_name) |> option.then(amount)
+/// The amounts that the setup may only lower where the environment has them.
+pub const ceilings = [budget_name, "KUMONREN_TURN_LIMIT_MICRO"]
+
+/// The most that a person may set as this amount here.
+pub fn ceiling(get: Get, name: String) -> Option(Int) {
+  get(name) |> option.then(amount)
 }
 
 fn amount(text: String) -> Option(Int) {
   int.parse(text) |> option.from_result
 }
 
-/// A limit that the environment has holds over a stored one: of the budget the
+/// A limit that the environment has holds over a stored one: of an amount the
 /// lower is used, and the number of requests has no field here.
 fn limited(values: Dict(String, String), get: Get) -> Dict(String, String) {
   use name, value <- dict.filter(values)
   case name, get(name) {
     "KUMONREN_TURN_REQUEST_LIMIT", Some(_) -> False
-    _, Some(_) if name == budget_name ->
-      case amount(value), budget_limit(get) {
-        Some(stored), Some(limit) -> stored < limit
-        _, _ -> False
+    _, Some(text) if text != "" ->
+      case list.contains(ceilings, name), amount(value), ceiling(get, name) {
+        True, Some(stored), Some(limit) -> stored < limit
+        True, _, _ -> False
+        False, _, _ -> True
       }
     _, _ -> True
   }

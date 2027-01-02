@@ -360,10 +360,10 @@ fn limits(input: Inputs) -> Result(Settings, Problem) {
     "",
     max_money,
   ))
-  use turn <- result.try(get(
+  use turn <- result.try(team_input.optional_number(
+    input,
     turn_name,
-    "Limit per turn in microdollars",
-    "",
+    "Limit per turn in microdollars [none]",
     max_money,
   ))
   use requests <- result.try(get(
@@ -380,7 +380,7 @@ fn limits(input: Inputs) -> Result(Settings, Problem) {
     Error(Invalid(budget_name <> " (cannot pay for one request)")),
   )
   use <- bool.guard(
-    turn < minimum,
+    list.any(turn, fn(limit) { limit.1 < minimum }),
     Error(Invalid(turn_name <> " (cannot pay for one request)")),
   )
   Ok(
@@ -389,10 +389,10 @@ fn limits(input: Inputs) -> Result(Settings, Problem) {
         #(input_name, input_price),
         #(output_name, output_price),
         #(budget_name, budget),
-        #(turn_name, turn),
         #(requests_name, requests),
         #(context_name, context),
         #(tokens_name, tokens),
+        ..turn
       ],
       fn(setting) { #(setting.0, int.to_string(setting.1)) },
     ),

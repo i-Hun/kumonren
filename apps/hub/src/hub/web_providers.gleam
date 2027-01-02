@@ -25,7 +25,7 @@ import wisp.{type Response}
 pub const sealed_for = "model-provider"
 
 /// The names in the API, the settings that the hub has checked them by, and
-/// what holds without a value. Prices and sizes have none.
+/// what holds without a value. Prices, sizes and the money of a turn have none.
 pub const numbers = [
   #("context_tokens", "KUMONREN_CONTEXT_TOKENS", ""),
   #("max_output_tokens", "KUMONREN_MAX_OUTPUT_TOKENS", ""),
@@ -35,7 +35,7 @@ pub const numbers = [
   #("cache_write_price", "KUMONREN_CACHE_WRITE_PRICE", ""),
   #("image_tokens", "KUMONREN_MODEL_IMAGE_TOKENS", ""),
   #("timeout_seconds", "KUMONREN_MODEL_TIMEOUT_SECONDS", "180"),
-  #("turn_limit_micro", "KUMONREN_TURN_LIMIT_MICRO", "2000000"),
+  #("turn_limit_micro", "KUMONREN_TURN_LIMIT_MICRO", ""),
   #("turn_request_limit", "KUMONREN_TURN_REQUEST_LIMIT", "1000"),
 ]
 

@@ -146,7 +146,8 @@ services:
       KUMONREN_BUDGET_MICRO: ${KUMONREN_BUDGET_MICRO:?run up.sh}
       # What all may spend in a day of UTC; empty sets no such limit.
       KUMONREN_DAY_BUDGET_MICRO: ${KUMONREN_DAY_BUDGET_MICRO:-}
-      KUMONREN_TURN_LIMIT_MICRO: ${KUMONREN_TURN_LIMIT_MICRO:?run up.sh}
+      # What one turn may cost; empty sets no such limit, the budgets hold.
+      KUMONREN_TURN_LIMIT_MICRO: ${KUMONREN_TURN_LIMIT_MICRO:-}
       KUMONREN_TURN_REQUEST_LIMIT: ${KUMONREN_TURN_REQUEST_LIMIT:?run up.sh}
       KUMONREN_LAUNCHER_URL: http://launcher:4100
       # The names that agent files may use, as the launcher has them.

@@ -23,7 +23,8 @@ pub type Model {
     model: String,
     key: Option(String),
     profile: Option(String),
-    numbers: List(#(String, Int)),
+    /// A `None` takes the number away, where the hub can do without it.
+    numbers: List(#(String, Option(Int))),
   )
 }
 
@@ -52,14 +53,15 @@ pub type Draft {
 }
 
 /// The numbers of the API by their settings, with what stands without a value.
+/// The hub can do without the one that has nothing there.
 pub const numbers = [
-  #("context_tokens", "KUMONREN_CONTEXT_TOKENS", 128_000),
-  #("max_output_tokens", "KUMONREN_MAX_OUTPUT_TOKENS", 8000),
-  #("timeout_seconds", "KUMONREN_MODEL_TIMEOUT_SECONDS", 180),
-  #("input_price", "KUMONREN_INPUT_PRICE", 1_000_000),
-  #("output_price", "KUMONREN_OUTPUT_PRICE", 1_000_000),
-  #("budget_micro", "KUMONREN_BUDGET_MICRO", 20_000_000),
-  #("turn_limit_micro", "KUMONREN_TURN_LIMIT_MICRO", 2_000_000),
+  #("context_tokens", "KUMONREN_CONTEXT_TOKENS", Some(128_000)),
+  #("max_output_tokens", "KUMONREN_MAX_OUTPUT_TOKENS", Some(8000)),
+  #("timeout_seconds", "KUMONREN_MODEL_TIMEOUT_SECONDS", Some(180)),
+  #("input_price", "KUMONREN_INPUT_PRICE", Some(1_000_000)),
+  #("output_price", "KUMONREN_OUTPUT_PRICE", Some(1_000_000)),
+  #("budget_micro", "KUMONREN_BUDGET_MICRO", Some(20_000_000)),
+  #("turn_limit_micro", "KUMONREN_TURN_LIMIT_MICRO", None),
 ]
 
 const prices = ["input_price", "output_price"]
@@ -101,11 +103,13 @@ pub fn model(
   use numbers <- result.try(
     list.try_map(numbers, fn(number) {
       let #(field, name, default) = number
+      let default = option.map(default, int.to_string) |> option.unwrap("")
       case list.key_find(wanted.numbers, field) {
-        Ok(given) -> Ok(#(name, int.to_string(given)))
-        Error(Nil) ->
+        Ok(Some(given)) -> Ok(#(name, int.to_string(given)))
+        Ok(None) if default == "" -> Ok(#(name, ""))
+        Ok(None) | Error(Nil) ->
           case list.contains(prices, field) {
-            False -> Ok(#(name, current(name, int.to_string(default))))
+            False -> Ok(#(name, current(name, default)))
             True ->
               case connected && !typed, get(name) {
                 True, Some(price) -> Ok(#(name, price))
@@ -124,18 +128,16 @@ pub fn model(
     <> of("KUMONREN_OUTPUT_PRICE")
     <> "-"
     <> of("KUMONREN_MAX_OUTPUT_TOKENS")
-  // The budget of the environment is not stored, so a change there arrives.
+  // An amount of the environment is not stored, so a change there arrives.
   use replaced <- result.try(
-    case
-      int.parse(of(environment.budget_name)),
-      environment.budget_limit(inherited)
-    {
-      Ok(given), Some(limit) if given > limit ->
-        Error(Invalid(environment.budget_name))
-      Ok(given), Some(limit) if given == limit ->
-        Ok([environment.budget_name, ..replaced])
-      _, _ -> Ok(replaced)
-    },
+    list.try_fold(environment.ceilings, replaced, fn(replaced, name) {
+      case environment.ceiling(inherited, name), int.parse(of(name)) {
+        None, _ -> Ok(replaced)
+        Some(limit), Ok(given) if given < limit -> Ok(replaced)
+        Some(limit), Ok(given) if given == limit -> Ok([name, ..replaced])
+        Some(_), _ -> Error(Invalid(name))
+      }
+    }),
   )
   let values =
     list.flatten([
@@ -164,8 +166,8 @@ pub fn model(
   Draft(..draft, values:, replaced:)
 }
 
-fn has(numbers: List(#(String, Int)), field: String) -> Bool {
-  list.any(numbers, fn(number) { number.0 == field })
+fn has(numbers: List(#(String, Option(Int))), field: String) -> Bool {
+  list.any(numbers, fn(number) { number.0 == field && number.1 != None })
 }
 
 fn chat_names() -> List(String) {
