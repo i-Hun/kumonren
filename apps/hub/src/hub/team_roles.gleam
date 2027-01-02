@@ -6,8 +6,9 @@
 import api_keys
 import audit
 import gleam/bool
-import gleam/dict
+import gleam/dict.{type Dict}
 import gleam/int
+import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/order
@@ -19,6 +20,7 @@ import hub/record
 import people.{type Person}
 import rights
 import storage
+import team_members
 import wisp
 
 /// `seen` is the number of the last change of this person, for the form.
@@ -31,9 +33,23 @@ pub type Candidate {
   Candidate(id: String, name: String, seen: Int)
 }
 
+/// Somebody whom the work of a team may name. Only a `current` one can be given
+/// a card.
+pub type Colleague {
+  Colleague(id: String, name: String, current: Bool)
+}
+
 /// A role that was given or changed. `role` is `None` when it was taken away.
+/// `by` and `member` are names, empty for somebody who is gone. `by` is the code
+/// of `rights` only when `by_person` is false.
 pub type Change {
-  Change(at: Timestamp, by: String, member: String, role: Option(rights.Role))
+  Change(
+    at: Timestamp,
+    by: String,
+    by_person: Bool,
+    member: String,
+    role: Option(rights.Role),
+  )
 }
 
 /// The people of a team, whom it may add, and every change so far. An auditor
@@ -53,6 +69,12 @@ pub type Unread {
   Nameless(people.Refusal)
   /// The entry about the reading was not written, so nothing is told.
   NotRecorded
+}
+
+/// Why a member did not learn who else is in the team.
+pub type Unknown {
+  Team(team_members.Refusal)
+  Names(people.Refusal)
 }
 
 /// Why a change of a role was not made.
@@ -123,6 +145,32 @@ pub fn read(
   }
 }
 
+/// Who is and who was in the team, by name, for a member of it. Whoever is gone
+/// from the installation is left out.
+pub fn colleagues(
+  context: Context,
+  person: Person,
+  team: String,
+) -> Result(List(Colleague), Unknown) {
+  use members <- result.try(
+    team_members.read(context.database, team:, reader: person.id)
+    |> result.map_error(Team),
+  )
+  use everybody <- result.map(
+    people.everybody(context.people) |> result.map_error(Names),
+  )
+  // An outsider's name must not affect what the team sees on its board.
+  let names =
+    with_local(everybody)
+    |> dict.take(list.map(members, fn(member) { member.person }))
+    |> display_names
+  list.filter_map(members, fn(member) {
+    let team_members.Member(person: id, current:) = member
+    dict.get(names, id) |> result.map(Colleague(id:, name: _, current:))
+  })
+  |> list.sort(fn(a, b) { string.compare(a.name, b.name) })
+}
+
 /// `seen` is the number of the last change of this person that the caller was
 /// shown: a change on top of a newer one is refused.
 pub fn change(
@@ -176,11 +224,15 @@ fn roster(
   everybody: List(people.Listed),
   may_change: Bool,
 ) -> Roster {
-  let names =
-    everybody
-    |> list.map(fn(listed) { #(listed.person.id, label(listed.person)) })
-    |> dict.from_list
-  let called = fn(id) { dict.get(names, id) |> result.unwrap(id) }
+  let known = with_local(everybody)
+  let names = display_names(known)
+  let called = fn(id) {
+    case dict.get(names, id), api_keys.key_of_principal(id) {
+      Ok(name), _ -> name
+      Error(Nil), Ok(_) -> "A key for programs"
+      Error(Nil), Error(_) -> ""
+    }
+  }
   // The changes come by member and number, so the last one of a member stays.
   let last =
     changes
@@ -198,7 +250,9 @@ fn roster(
         Some(role) ->
           Ok(Member(
             id: change.member,
-            name: called(change.member),
+            name: dict.get(known, change.member)
+              |> result.map(label)
+              |> result.unwrap(""),
             role:,
             seen: change.number,
           ))
@@ -214,7 +268,7 @@ fn roster(
         Error(Nil) -> #(0, None)
       }
       case listed.status == people.Active && role == None {
-        True -> Ok(Candidate(id:, name: called(id), seen:))
+        True -> Ok(Candidate(id:, name: label(listed.person), seen:))
         False -> Error(Nil)
       }
     })
@@ -225,9 +279,17 @@ fn roster(
       |> order.break_tie(int.compare(a.number, b.number))
     })
     |> list.map(fn(change) {
+      let #(by, by_person) = case change.changed_by {
+        "installation" | "directory" | "emergency" -> #(
+          change.changed_by,
+          False,
+        )
+        id -> #(called(id), True)
+      }
       Change(
         at: change.changed_at,
-        by: called(change.changed_by),
+        by:,
+        by_person:,
         member: called(change.member),
         role: change.role,
       )
@@ -235,9 +297,55 @@ fn roster(
   Roster(may_change:, members:, candidates:, history:)
 }
 
-/// People choose their names, and two may choose the same one.
-pub fn label(person: people.Person) -> String {
+/// When granting or reviewing authority, a chosen name alone is never enough.
+pub fn label(person: Person) -> String {
   person.name <> " (" <> string.slice(person.id, 0, 8) <> ")"
+}
+
+pub fn grant_names(everybody: List(people.Listed)) -> Dict(String, String) {
+  list.fold(everybody, dict.new(), fn(names, one) {
+    dict.insert(names, one.person.id, label(one.person))
+  })
+}
+
+/// Ordinary displays distinguish only people who share a name.
+pub fn names(everybody: List(people.Listed)) -> Dict(String, String) {
+  display_names(by_id(everybody))
+}
+
+fn display_names(known: Dict(String, Person)) -> Dict(String, String) {
+  let same = fn(name) { string.lowercase(string.trim(name)) }
+  let times =
+    dict.fold(known, dict.new(), fn(times, _, person) {
+      use before <- dict.upsert(times, same(person.name))
+      option.unwrap(before, 0) + 1
+    })
+  dict.map_values(known, fn(_, person) {
+    case dict.get(times, same(person.name)) {
+      Ok(1) -> person.name
+      _ -> label(person)
+    }
+  })
+}
+
+fn by_id(everybody: List(people.Listed)) -> Dict(String, Person) {
+  list.fold(everybody, dict.new(), fn(known, one) {
+    dict.insert(known, one.person.id, one.person)
+  })
+}
+
+/// A person with a name out of `names`.
+pub fn named(names: Dict(String, String), one: people.Listed) -> Json {
+  let id = one.person.id
+  json.object([
+    #("id", json.string(id)),
+    #("name", json.string(dict.get(names, id) |> result.unwrap(""))),
+  ])
+}
+
+/// The local user may be in a team and is in no list of people.
+fn with_local(everybody: List(people.Listed)) -> Dict(String, Person) {
+  dict.insert(by_id(everybody), people.local_user.id, people.local_user)
 }
 
 /// The change and the check of the person in one transaction. The check comes

@@ -15,6 +15,7 @@ import hub/money_wait
 import hub/person_answers
 import hub/record
 import hub/spend_report_view.{type Sees}
+import hub/team_roles
 import limit_windows
 import people.{type Person}
 import rights
@@ -98,7 +99,12 @@ pub fn list(
     |> result.map_error(Rights),
   )
   use names <- result.try(
-    spend_report_view.names(context) |> result.map_error(People),
+    case may_change {
+      True ->
+        people.everybody(context.people) |> result.map(team_roles.grant_names)
+      False -> spend_report_view.names(context)
+    }
+    |> result.map_error(People),
   )
   let persons = case seen.company {
     True ->

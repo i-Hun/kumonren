@@ -18,6 +18,7 @@ export interface BoardAdapter {
   key: BoardKey
   personal: boolean
   models: CardModels
+  people: BoardPeople
   title: string
   agentName: string
   path: string
@@ -72,6 +73,7 @@ export function useTeamBoard(team: string): BoardAdapter {
     key: `team/${team}`,
     personal: false,
     models: useCardModels(team),
+    people: useBoardPeople(team),
     get title() {
       return t('boards.boardOf', { team })
     },
