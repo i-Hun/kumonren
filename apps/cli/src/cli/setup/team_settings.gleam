@@ -264,8 +264,8 @@ pub fn model(input: Inputs, wizard: Wizard) -> Result(Model, Problem) {
   use timeout <- result.map(team_input.number(
     input,
     "KUMONREN_MODEL_TIMEOUT_SECONDS",
-    "Model timeout seconds [60]",
-    "60",
+    "Model timeout seconds, for a whole answer [180]",
+    "180",
     600,
   ))
   Model(url:, key:, settings: [
