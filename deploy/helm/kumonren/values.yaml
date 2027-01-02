@@ -22,6 +22,8 @@
 #     image, at most a quarter of its input; without it no images and no tool
 #     `view_image`
 #   KUMONREN_INPUT_PRICE, KUMONREN_OUTPUT_PRICE   microdollars per million tokens
+#     both may be 0 for a model at a private address: money limits then count
+#     nothing for it
 #   KUMONREN_CACHED_INPUT_PRICE, KUMONREN_CACHE_WRITE_PRICE   optional: the prices
 #     of input that the provider read from its prompt cache and wrote into it;
 #     without one that input costs KUMONREN_INPUT_PRICE
