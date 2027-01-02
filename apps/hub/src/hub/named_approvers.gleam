@@ -16,6 +16,7 @@ import hub/call_review
 import hub/context.{type Context}
 import hub/mcp/caller
 import hub/send_record
+import hub/team_approvers
 import hub/team_roles
 import identity
 import people
@@ -97,9 +98,9 @@ fn open(
     sessions.lock_claim(tx, grant.session_id, grant.turn_id, grant.claim_number)
     |> result.replace_error(Refused(approvals.TryAgain)),
   )
-  use #(approvers, coverage) <- result.try(case tool {
+  use #(candidates, coverage) <- result.try(case tool {
     // Skill changes ask the skill owner, not the reviewers of outside tools.
-    "skills" -> Ok(#([person], None))
+    "skills" -> Ok(#(team_approvers.Candidates([person], None), None))
     _ -> {
       use _ <- result.try(approval_rules.hold(tx) |> result.map_error(failed))
       use rules <- result.try(
@@ -113,10 +114,13 @@ fn open(
         Some(coverage) -> coverage.covered
         None -> asking
       }
-      allowers(rules, governed, person)
-      |> result.map(fn(approvers) { #(approvers, coverage) })
+      use named <- result.try(allowers(rules, governed, person))
+      team_approvers.widened(context, tx, grant, rules, governed, named, person)
+      |> result.map_error(Refused)
+      |> result.map(fn(candidates) { #(candidates, coverage) })
     }
   })
+  let approvers = candidates.people
   use humans <- result.try(
     case tool {
       "skills" -> Ok([person])
@@ -124,8 +128,9 @@ fn open(
     }
     |> result.map_error(Refused),
   )
-  use targets <- result.try(case humans {
-    [] -> {
+  use targets <- result.try(case candidates.card, humans {
+    Some(_), _ -> Ok(team_approvers.manual_targets(candidates, humans))
+    None, [] -> {
       // The named targets can still have a pending question, but without an
       // active human there is no automatic reviewer. A team key's principal
       // is a manual target: only a lead can answer on its behalf.
@@ -136,7 +141,7 @@ fn open(
         _ -> Ok(manual)
       }
     }
-    _ -> {
+    None, _ -> {
       use <- bool.guard(
         !list.contains(approvers, approval_rules.automatic),
         Ok(humans),
@@ -152,7 +157,7 @@ fn open(
     }
   })
   approvals.request(
-    approvals.requesting(tx),
+    team_approvers.requesting(tx, candidates, targets),
     mode: approvals.AlwaysAsk,
     request_id:,
     turn_id: grant.turn_id,

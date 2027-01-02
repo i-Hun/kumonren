@@ -23,6 +23,21 @@ async function load() {
 const save = (level: Limit | null) =>
   outcome(api.PUT(path, { params: { path: { team } }, body: { level } }))
 
+const saving = shallowRef(false)
+
+async function choose(ask: boolean) {
+  saving.value = true
+  const answer = await outcome(
+    api.PUT('/api/v1/teams/{team}/autonomy/critical', {
+      params: { path: { team } },
+      body: { ask },
+    }),
+  )
+  if (answer.ok) await load()
+  else problem.value = () => problemText(answer)
+  saving.value = false
+}
+
 useWhenSignedIn(load)
 </script>
 
@@ -48,6 +63,13 @@ useWhenSignedIn(load)
         {{ t('autonomy.limitHolds', { limit: limitName(limits.effective) }) }}
       </p>
       <p class="max-w-prose text-muted">{{ t('autonomy.limitTeamHelp') }}</p>
+      <USwitch
+        :model-value="limits.asks_critical"
+        :label="t('autonomy.teamAsks')"
+        :description="t('autonomy.teamAsksHelp')"
+        :disabled="!limits.may_edit || saving"
+        @update:model-value="choose"
+      />
     </div>
   </PageSection>
 </template>

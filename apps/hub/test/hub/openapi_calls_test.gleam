@@ -91,6 +91,7 @@ fn area(path: String) -> Area {
     | "/api/v1/me/language" -> BrowserSession
     "/api/v1/autonomy/delegation" -> DelegationSettings
     "/api/v1/teams/{team}/autonomy"
+    | "/api/v1/teams/{team}/autonomy/critical"
     | "/api/v1/board/{task}/autonomy"
     | "/api/v1/teams/{team}/board/{task}/autonomy" -> Limits
     "/api/v1/agent-quarantine" <> _ -> Quarantine
