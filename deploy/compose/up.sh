@@ -22,7 +22,8 @@ add KUMONREN_MCP_SECRET "$(secret)"
 # or several keys, see models.yaml.
 add KUMONREN_MODEL_URL http://provider:8080/v1
 add KUMONREN_MODEL_KEY "$(secret)"
-add KUMONREN_MODEL_TIMEOUT_SECONDS 20
+# For one whole answer: a long one of a real model takes minutes.
+add KUMONREN_MODEL_TIMEOUT_SECONDS 180
 add KUMONREN_MODEL synthetic-model
 # `free` for a strong model, `guided` for a weaker or local one.
 add KUMONREN_MODEL_PROFILE guided

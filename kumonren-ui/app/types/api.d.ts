@@ -47,6 +47,8 @@ export interface paths {
                                 turn_limit_micro: number | null;
                             };
                             key_set: boolean;
+                            /** @description KUMONREN_BUDGET_MICRO in the environment of the hub: the most that budget_micro may be. */
+                            budget_limit_micro: number | null;
                             /** @description The first of chats, for a client of the version with one chat; none without any. */
                             chat: {
                                 /** @enum {string} */
@@ -265,7 +267,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Check a model with one answer and store it. An omitted key stays only for an unchanged URL. */
+        /** Check a model with one answer and store it. An omitted key stays only for an unchanged URL. A new model needs input_price and output_price. */
         put: {
             parameters: {
                 query?: never;

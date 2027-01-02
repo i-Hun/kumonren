@@ -21,6 +21,8 @@ KUMONREN_INPUT_PRICE=1000000
 KUMONREN_OUTPUT_PRICE=1000000
 KUMONREN_BUDGET_MICRO=1000000
 KUMONREN_TURN_REQUEST_LIMIT=12
+KUMONREN_DAY_BUDGET_MICRO=5000000
+KUMONREN_STALL_RECOVERIES=3
 KUMONREN_CA_FILE=$work/private.pem
 EOF
 for name in POSTGRES_PASSWORD KUMONREN_TOKEN KUMONREN_MODEL_KEY KUMONREN_ENGINE_TOKEN KUMONREN_TURN_KEY \
@@ -45,6 +47,9 @@ jq -e '
     $env.KUMONREN_TEAM_SETUP == "" and
     $env.KUMONREN_FIRST_ADMINISTRATOR_EMAIL == "owner@example.test" and
     $env.KUMONREN_MODEL_URL == "https://models.example.test/v1" and
+    $env.KUMONREN_DAY_BUDGET_MICRO == "5000000" and
+    $env.KUMONREN_STALL_RECOVERIES == "3" and
+    $env.KUMONREN_STALL_WARN_SECONDS == null and
     ($env | has("KUMONREN_MODEL_SETUP") | not)) and
   ($s.hub.ports | length == 1 and .[0].host_ip == "127.0.0.1" and .[0].published == "4050") and
   ($s.hub.extra_hosts | index("host.docker.internal=host-gateway") != null) and

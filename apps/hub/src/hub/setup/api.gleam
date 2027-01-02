@@ -100,6 +100,11 @@ fn show(setup: Setup) -> Response {
           #("model", json.object(model)),
           #("key_set", json.bool(text("KUMONREN_MODEL_KEY") != "")),
           #(
+            "budget_limit_micro",
+            environment.budget_limit(setup.environment)
+              |> json.nullable(json.int),
+          ),
+          #(
             "media_urls",
             json.array(media_settings.endpoints(setup.environment), json.string),
           ),

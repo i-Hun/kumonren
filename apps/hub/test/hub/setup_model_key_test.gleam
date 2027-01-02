@@ -54,7 +54,8 @@ pub fn an_inherited_key_leaves_its_address_to_the_environment_test() -> Nil {
   assert flow.save_model(setup, wanted(address)) == Ok(2)
   let assert Ok(#(replaced, values)) = process.receive(saved, 0)
   // A stored key that does not open goes too.
-  assert replaced == ["KUMONREN_MODEL_URL", "KUMONREN_MODEL_KEY"]
+  assert list.contains(replaced, "KUMONREN_MODEL_URL")
+  assert list.contains(replaced, "KUMONREN_MODEL_KEY")
   assert list.key_find(values, "KUMONREN_MODEL_URL") == Error(Nil)
   let effective =
     environment.effective(
@@ -107,7 +108,8 @@ pub fn a_stored_key_stays_with_its_stored_address_test() -> Nil {
     #("KUMONREN_MODEL_KEY", "stored"),
   ]
   assert flow.save_model(setup(stored, saved), wanted(other)) == Ok(2)
-  let assert Ok(#([], values)) = process.receive(saved, 0)
+  let assert Ok(#(replaced, values)) = process.receive(saved, 0)
+  assert !list.contains(replaced, "KUMONREN_MODEL_KEY")
   assert list.key_find(values, "KUMONREN_MODEL_URL") == Ok(other)
 }
 

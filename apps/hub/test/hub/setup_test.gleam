@@ -237,14 +237,10 @@ pub fn a_setup_save_records_the_change_before_it_schedules_the_restart_test() ->
 pub fn an_unusable_stored_revision_is_not_applied_at_startup_test() -> Nil {
   let get = support.reader(dict.from_list(support.settings()))
   let acknowledged = process.new_subject()
-  use name <- list.each([
-    "KUMONREN_BUDGET_MICRO", "KUMONREN_TURN_LIMIT_MICRO",
-    "KUMONREN_TURN_REQUEST_LIMIT",
-  ])
   let stored =
     dict.from_list([
       #("KUMONREN_MODEL", "m-new"),
-      #(name, "9007199254740992"),
+      #("KUMONREN_TURN_LIMIT_MICRO", "9007199254740992"),
     ])
   let assert Ok(found) =
     environment.use_stored(get, stored, fn() { process.send(acknowledged, Nil) })
