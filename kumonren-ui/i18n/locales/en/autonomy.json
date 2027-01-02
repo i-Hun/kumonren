@@ -182,6 +182,8 @@
     "limitHolds": "What holds: {limit}",
     "limitAsks": "The agent asks about: {about}.",
     "limitTeamHelp": "It applies to the work of agents in this team at once, including queued and running cards. A person then accepts the results of cards.",
+    "teamAsks": "Ask before a critical action",
+    "teamAsksHelp": "Turning this off removes only the extra team question before an irreversible action, such as deleting. Other limits and approval rules still apply.",
     "setByCompany": "Set by your company",
     "asCard": "As where the card was made",
     "asCardShort": "The conversation that made the card decides.",

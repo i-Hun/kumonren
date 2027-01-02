@@ -317,6 +317,8 @@ pub const take_ended_turn = export_turn.take
 
 pub const latest_model = read_turn.latest_model
 
+pub const reserved_by_claim = read_turn.reserved_by_claim
+
 /// The export of the turn is over: nobody gets it again.
 pub const mark_exported = export_turn.mark
 

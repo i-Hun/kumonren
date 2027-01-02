@@ -3409,10 +3409,10 @@ export interface paths {
                                     /** @enum {string} */
                                     decision: "allow" | "ask" | "deny";
                                     /**
-                                     * @description mark: the tool is marked allow. level: the level of autonomy. person: the settings of the person or of their conversation ask. rule: a rule names who may allow it.
+                                     * @description mark: the tool is marked allow. level: the level of autonomy. person: the settings of the person or of their conversation ask. team: the agent of a team asks before a critical action. rule: a rule names who may allow it.
                                      * @enum {string}
                                      */
-                                    reason: "mark" | "level" | "person" | "rule" | "shut_out" | "not_in_team" | "no_server" | "not_for_them" | "no_tool" | "unreadable";
+                                    reason: "mark" | "level" | "person" | "team" | "rule" | "shut_out" | "not_in_team" | "no_server" | "not_for_them" | "no_tool" | "unreadable";
                                     approvers: {
                                         id: string;
                                         name: string;
@@ -3424,10 +3424,10 @@ export interface paths {
                                     /** @enum {string} */
                                     decision: "allow" | "ask" | "deny";
                                     /**
-                                     * @description mark: the tool is marked allow. level: the level of autonomy. person: the settings of the person or of their conversation ask. rule: a rule names who may allow it.
+                                     * @description mark: the tool is marked allow. level: the level of autonomy. person: the settings of the person or of their conversation ask. team: the agent of a team asks before a critical action. rule: a rule names who may allow it.
                                      * @enum {string}
                                      */
-                                    reason: "mark" | "level" | "person" | "rule" | "shut_out" | "not_in_team" | "no_server" | "not_for_them" | "no_tool" | "unreadable";
+                                    reason: "mark" | "level" | "person" | "team" | "rule" | "shut_out" | "not_in_team" | "no_server" | "not_for_them" | "no_tool" | "unreadable";
                                     approvers: {
                                         id: string;
                                         name: string;
@@ -12845,6 +12845,8 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            /** @description Whether the agent of the team asks before a critical action. */
+                            asks_critical: boolean;
                             /** @enum {string} */
                             installation: "full" | "critical" | "reversible" | "read";
                             /**
@@ -12898,6 +12900,95 @@ export interface paths {
                          * @enum {string|null}
                          */
                         level: "reversible" | "read" | null;
+                    };
+                };
+            };
+            responses: {
+                /** @description Stored. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description browser_only, forbidden, invalid_form_key */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "browser_only" | "forbidden" | "invalid_form_key";
+                        };
+                    };
+                };
+                /** @description unknown_session */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unknown_session";
+                        };
+                    };
+                };
+                413: components["responses"]["TooLarge"];
+                415: components["responses"]["UnsupportedType"];
+                /** @description invalid_body */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_body";
+                        };
+                    };
+                };
+                500: components["responses"]["Failure"];
+                503: components["responses"]["Unavailable"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{team}/autonomy/critical": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Choose whether the agent of a team asks before a critical action, as its lead in a browser. It holds from the next call. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: {
+                    /** @description The form key of the session. Needed with the session cookie, not with the bearer token. */
+                    "x-form-key"?: components["parameters"]["FormKey"];
+                };
+                path: {
+                    /** @description Name of a team of the person. Any other is answered 404 like an unknown conversation. */
+                    team: components["parameters"]["Team"];
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description True until a lead says otherwise. */
+                        ask: boolean;
                     };
                 };
             };

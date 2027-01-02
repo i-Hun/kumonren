@@ -18,6 +18,12 @@ pub fn keys(
   key_postgres.keys(database, vault, ask, web, texts.current)
 }
 
+pub const connections_in_transaction = key_postgres.connections_in_transaction
+
+pub fn documents(database: pog.Connection) -> pog.Connection {
+  database
+}
+
 pub fn reaching(
   keys: ports.Keys,
   ask: fn(String, List(#(String, String))) ->

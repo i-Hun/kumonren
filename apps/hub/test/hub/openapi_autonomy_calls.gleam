@@ -237,6 +237,25 @@ pub fn limit_operation(of: Operation) -> Nil {
       let path = at(team, "/autonomy")
       put(path, at("missing", "/autonomy"), [#(403, body(bo, of, path, level))])
     }
+    _, "/api/v1/teams/{team}/autonomy/critical" -> {
+      let ask = [#("ask", json.bool(False))]
+      let path = at(team, "/autonomy/critical")
+      let request = body(ada, of, path, ask)
+      let away = body(ada, of, at("missing", "/autonomy/critical"), ask)
+      let try = fn(status, request) {
+        openapi_calls.expect(context, of, status, request)
+      }
+      openapi_calls.covered(of, [
+        try(422, body(ada, of, path, [#("ask", json.string("no"))])),
+        try(403, without_key(ada, of, path)),
+        try(403, body(bo, of, path, ask)),
+        try(404, away),
+        ..list.append(
+          bodies(context, of, request),
+          common(context, of, request, 204),
+        )
+      ])
+    }
     _, "/api/v1/board/{task}/autonomy" -> {
       let task = card("person/" <> id)
       let path = "/api/v1/board/" <> task <> "/autonomy"

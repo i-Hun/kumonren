@@ -139,7 +139,7 @@ hub limit team TEAM 20000000 month   # or `day`
 hub limits
 ```
 
-`hub spend` counts unknown outcomes at their maximum, surely unbilled ones not. Once confirmed, run `hub settle REQUEST_ID MODEL INPUT_TOKENS OUTPUT_TOKENS COST_MICRO`.
+`hub spend` counts unknown outcomes at their maximum, unbilled ones not. Once confirmed, run `hub settle REQUEST_ID MODEL INPUT_TOKENS OUTPUT_TOKENS COST_MICRO`.
 
 ## Backup
 
@@ -151,7 +151,9 @@ Rehearse [backup and restore](../BACKUP.md) before launch. Save `.env` or `kumon
 
 **Before 0110**, scale unfenced hub Deployments to zero; await termination before Helm migrates. After election, upgrade or restore offline from backup (losing later writes); never roll back to builds bypassing epoch checks.
 
-**Before 0118 or 0169**, stop all hubs: old ones bypass new limits and still change chat records. `helm rollback` cannot undo migrations: restore. Number links with no messages or messages from two chats become `unknown`: link again.
+**Before 0118 or 0169**, stop all hubs: old ones bypass new limits and change chat records. `helm rollback` cannot undo migrations: restore. Number links with no messages or messages from two chats become `unknown`: relink.
+
+Incompatible hubs stop and explain why.
 
 1. [Back up](../BACKUP.md#make-one), then `git pull`.
 2. Compose ([team installs](team-upgrade.md)): `docker compose --project-directory deploy/compose stop hub` (HA: `stop hub hub-a hub-b`), check `ps` shows no hub, then `./deploy/compose/up.sh`.
@@ -167,7 +169,7 @@ Logs: `docker compose --project-directory deploy/compose logs hub` (or `engine`,
 
 | Symptom | Remedy |
 |---|---|
-| `hub did not start: NAME is not set`, `has an invalid value` or `is too low` | Correct it and apply. |
+| `hub did not start: NAME is not set`, `has an invalid value` or `is too low` | Correct, apply. |
 | `helm upgrade` fails | Check `kubectl --namespace kumonren logs job/kumonren-migrate` or the new hub's `migrate` logs. |
 | Card: `model_not_selected` | [Choose a model](task-evidence.md#choose-a-model). |
 | `model_unavailable` | Check model name, key, URL, access. |

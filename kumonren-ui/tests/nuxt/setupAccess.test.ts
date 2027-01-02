@@ -34,9 +34,12 @@ const setup = {
 }
 
 it.each([
-  [2000000, '2000000'],
-  [null, ''],
-])('shows a turn limit of %s, and an empty one takes it away', async (limit, shown) => {
+  { limit: 2000000, typed: '', body: { turn_limit_micro: null } },
+  { limit: 2000000, typed: '1500000', body: { turn_limit_micro: 1500000 } },
+  // Not sent, so what is stored stays.
+  { limit: 2000000, typed: '2000000', body: {} },
+  { limit: null, typed: '', body: {} },
+])('shows a turn limit and sends a changed one: %j', async ({ limit, typed, body }) => {
   const hub = hubStandIn({
     'GET /api/v1/me': [me('key-1')],
     'GET /api/v1/setup': [json({ ...setup, model: { ...model, turn_limit_micro: limit } })],
@@ -49,12 +52,14 @@ it.each([
   await flushPromises()
 
   const field = page.get<HTMLInputElement>('input[name="turn_limit_micro"]')
-  expect(field.element.value).toBe(shown)
-  await field.setValue('')
+  expect(field.element.value).toBe(String(limit ?? ''))
+  await field.setValue(typed)
   await page.get('form[data-test="model"]').trigger('submit')
   await flushPromises()
   const [sent] = hub.to('PUT', '/api/v1/setup/model')
-  expect(sent!.body).toMatchObject({ budget_micro: 20000000, turn_limit_micro: null })
+  const { turn_limit_micro, budget_micro } = sent!.body as Record<string, unknown>
+  expect(budget_micro).toBe(20000000)
+  expect(turn_limit_micro).toBe(body.turn_limit_micro)
 })
 
 it('switches a speech provider without showing or reusing the previous key', async () => {

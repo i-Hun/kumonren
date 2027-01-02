@@ -193,8 +193,18 @@ fn target(server: Server) -> Json {
 }
 
 /// There is no `retry`: one with a condition can send a call several times.
+///
+/// The response header marks a call that passed `jwtAuth`, for the hub to tell a
+/// 401 of a server from one of the gateway (`mcp_calls`). Seen with agentgateway
+/// 1.8.1: it comes after `jwtAuth` only, not from a transformation of a backend;
+/// a no of the guardrail, also a closed one, is a 200 with an MCP error.
 fn policies(settings: Settings) -> Json {
+  let admitted = strings([#("x-kumonren-mcp-admitted", "\"yes\"")], [])
   json.object([
+    #(
+      "transformations",
+      json.object([#("response", json.object([#("set", admitted)]))]),
+    ),
     #(
       "jwtAuth",
       strings([#("mode", "strict"), #("issuer", settings.issuer)], [

@@ -12,7 +12,7 @@ import gleam/otp/actor
 import gleam/uri
 import glisten
 import glisten/transport
-import hub/observe
+import hub/schema
 import hub/support
 import mug
 import pog
@@ -60,7 +60,7 @@ pub fn connection_to_a_silent_server_is_replaced_test() -> Nil {
   silence(answering)
   // By then the pool has asked it.
   process.sleep(3000)
-  assert !observe.ready(started.data)
+  assert !schema.ready(started.data, ended: fn(_) { Nil })
   assert ready_within(started.data, seconds: 10)
   process.send_exit(started.pid)
 }
@@ -71,7 +71,7 @@ pub fn connection_to_a_silent_server_is_replaced_test() -> Nil {
 pub fn a_sign_in_without_an_answer_is_given_up_test() -> Nil {
   let started = pool_behind_relay(process.new_subject(), mute: 2)
   process.sleep(1000)
-  assert !observe.ready(started.data)
+  assert !schema.ready(started.data, ended: fn(_) { Nil })
   assert ready_within(started.data, seconds: 20)
   process.send_exit(started.pid)
 }
@@ -110,7 +110,7 @@ fn clients() -> Subject(Subject(Int)) {
 }
 
 fn ready_within(database: pog.Connection, seconds seconds: Int) -> Bool {
-  case observe.ready(database) {
+  case schema.ready(database, ended: fn(_) { Nil }) {
     True -> True
     False if seconds <= 0 -> False
     False -> {

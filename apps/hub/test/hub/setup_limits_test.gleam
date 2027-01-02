@@ -3,6 +3,7 @@
 import gleam/dict
 import gleam/erlang/process
 import gleam/http.{Get}
+import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
@@ -132,26 +133,53 @@ pub fn a_turn_limit_of_the_environment_holds_over_a_saved_one_test() -> Nil {
   assert under("", "1000000") == Some("1000000")
 }
 
-pub fn a_turn_limit_is_saved_only_below_that_of_the_environment_test() -> Nil {
+/// A start that is refused tells it. The saved amount must not hide it.
+pub fn an_empty_budget_of_the_environment_stays_a_mistake_test() -> Nil {
+  let stored = dict.from_list([#(budget, "9000000")])
+  assert environment.effective(stored, operator("", "50"))(budget) == Some("")
+}
+
+fn with_turn_limit(limit: String) -> fn(String) -> Option(String) {
+  environment.over(
+    dict.from_list([#(turn, limit)]),
+    operator("1000000000", "50"),
+  )
+}
+
+pub fn a_turn_limit_is_not_saved_above_that_of_the_environment_test() -> Nil {
   let saved = process.new_subject()
-  let get =
-    environment.over(
-      dict.from_list([#(turn, "2000000")]),
-      operator("1000000000", "50"),
-    )
   let save = fn(limit) {
     flow.save_model(
-      setup(get, [], saved),
+      setup(with_turn_limit("2000000"), [], saved),
       wanted([#("turn_limit_micro", limit)]),
     )
   }
   assert save(Some(2_000_001)) == Error(flow.Invalid(turn))
   assert save(None) == Error(flow.Invalid(turn))
   assert process.receive(saved, 0) == Error(Nil)
-  assert save(Some(2_000_000)) == Ok(2)
+  use typed <- list.each([1_500_000, 2_000_000])
+  assert save(Some(typed)) == Ok(2)
   let assert Ok(#(replaced, values)) = process.receive(saved, 0)
-  assert list.contains(replaced, turn)
-  assert list.key_find(values, turn) == Error(Nil)
+  assert !list.contains(replaced, turn)
+  assert list.key_find(values, turn) == Ok(int.to_string(typed))
+}
+
+/// The environment has a lower one for a while, and the model is saved then.
+pub fn a_saved_turn_limit_outlives_that_of_the_environment_test() -> Nil {
+  use own <- list.each(["3000000", "2000000", "1000000"])
+  let saved = process.new_subject()
+  let stored = [#(turn, own)]
+  assert flow.save_model(
+      setup(with_turn_limit("2000000"), stored, saved),
+      wanted([]),
+    )
+    == Ok(2)
+  let assert Ok(#(replaced, values)) = process.receive(saved, 0)
+  let kept =
+    dict.from_list(stored)
+    |> dict.drop(replaced)
+    |> dict.merge(dict.from_list(values))
+  assert environment.effective(kept, with_turn_limit(""))(turn) == Some(own)
 }
 
 pub fn the_page_reads_which_budget_holds_and_what_allows_it_test() -> Nil {

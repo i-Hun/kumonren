@@ -1,9 +1,9 @@
-//// The questions that wait for a person in the conversations of others, because
-//// a rule names them for the tool. Their own are on the cards of
-//// their conversations.
+//// The questions that wait for a person in the conversations of others.
+//// Their own are on the cards of their conversations.
 
-import approval_rules.{type Waiting}
+import approval_rules.{type Waiting, type WaitingCursor}
 import approvals
+import gleam/bool
 import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{type Option, None, Some}
@@ -13,6 +13,7 @@ import hub/approval_target
 import hub/context.{type Context}
 import hub/named_approvers
 import hub/reply
+import hub/team_approvers
 import people.{type Person}
 import wisp.{type Request, type Response}
 
@@ -23,17 +24,38 @@ pub fn index(
   person: Person,
   _values: List(String),
 ) -> Response {
-  let found = {
-    use waiting <- result.try(
-      approval_rules.waiting_for(context.database, person.id)
-      |> result.map_error(named_approvers.refusal),
-    )
-    list.try_map(waiting, shown(context, person, _))
-    |> result.map(option.values)
-  }
+  let found = collect(context, person, None, approval_rules.waiting_limit, [])
   case found {
     Ok(shown) -> reply.ok([#("approvals", json.preprocessed_array(shown))], 200)
     Error(refusal) -> reply.approvals_failed(refusal)
+  }
+}
+
+fn collect(
+  context: Context,
+  person: Person,
+  after: Option(WaitingCursor),
+  slots: Int,
+  collected: List(Json),
+) -> Result(List(Json), approvals.Refusal) {
+  use page <- result.try(
+    approval_rules.waiting_page(context.database, person.id, after)
+    |> result.map_error(named_approvers.refusal),
+  )
+  use #(slots, collected) <- result.try(
+    list.try_fold(page.questions, #(slots, collected), fn(found, waiting) {
+      let #(slots, collected) = found
+      use <- bool.guard(slots == 0, Ok(found))
+      use one <- result.map(shown(context, person, waiting))
+      case one {
+        Some(view) -> #(slots - 1, [view, ..collected])
+        None -> found
+      }
+    }),
+  )
+  case slots, page.next {
+    0, _ | _, None -> Ok(list.reverse(collected))
+    _, Some(_) -> collect(context, person, page.next, slots, collected)
   }
 }
 
@@ -43,7 +65,10 @@ fn shown(
   person: Person,
   waiting: Waiting,
 ) -> Result(Option(Json), approvals.Refusal) {
-  use #(owner, _) <- result.try(approval_api.owner_of(context, waiting.turn_id))
+  use #(owner, session) <- result.try(approval_api.owner_of(
+    context,
+    waiting.turn_id,
+  ))
   case owner == person.id {
     True -> Ok(None)
     False -> {
@@ -51,6 +76,14 @@ fn shown(
         approvals.find_question(context.database, waiting.request_id)
         |> result.try(option.to_result(_, approvals.UnknownRequest)),
       )
+      let turn = team_approvers.Turn(session, waiting.turn_id)
+      use visible <- result.try(team_approvers.visible(
+        context.database,
+        question,
+        turn,
+        person.id,
+      ))
+      use <- bool.guard(!visible, Ok(None))
       use earlier <- result.try(approval_api.earlier(context, question))
       use names <- result.map(
         named_approvers.names(context, [owner])
@@ -82,7 +115,7 @@ fn string_of(names: List(String)) -> String {
   }
 }
 
-/// The answer of a named approver. To anybody else the question does not exist.
+/// The answer of an eligible approver. To anybody else the question does not exist.
 pub fn answer(
   request: Request,
   context: Context,
@@ -112,11 +145,19 @@ fn asked(
   use question <- result.try(approvals.find_question(context.database, id))
   case list.contains(approvers, person.id), question {
     True, Some(question) -> {
-      use #(_, session_id) <- result.map(approval_api.owner_of(
+      use #(_, session_id) <- result.try(approval_api.owner_of(
         context,
         question.turn_id,
       ))
-      Some(approval_api.Answer(person.id, session_id, question.turn_id, id))
+      let turn = team_approvers.Turn(session_id, question.turn_id)
+      use visible <- result.try(team_approvers.visible(
+        context.database,
+        question,
+        turn,
+        person.id,
+      ))
+      use <- bool.guard(!visible, Ok(None))
+      Ok(Some(approval_api.Answer(person.id, session_id, question.turn_id, id)))
     }
     _, _ -> Ok(None)
   }

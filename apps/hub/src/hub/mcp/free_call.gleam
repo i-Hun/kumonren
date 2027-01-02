@@ -194,6 +194,8 @@ fn finish(
     // The server said no to it, so what became of the call is known.
     mcp_calls.Rejected(status:) ->
       done(audit.Denied, send_reply.rejected(status), None)
+    mcp_calls.ServerUnauthorized ->
+      done(audit.Denied, send_reply.rejected(401), None)
     mcp_calls.Refused(code:) -> unsent("the hub refused it: " <> code)
     mcp_calls.Failed -> unsent("the gateway failed")
     mcp_calls.NoAnswer -> unsent("the gateway gave no clear answer")
