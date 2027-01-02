@@ -20,8 +20,14 @@ pub fn read(
   input_tokens input_tokens: Int,
 ) -> Result(models.Route, Problem) {
   use route <- result.try(images(get, route, input_tokens))
-  use input_price <- result.try(price(get, "KUMONREN_INPUT_PRICE", 0, True))
-  cache(get, route, input_price)
+  case get("KUMONREN_INPUT_PRICE") {
+    // The route of a free model has no prices for its cache either.
+    Some("0") -> Ok(route)
+    _ -> {
+      use input_price <- result.try(price(get, "KUMONREN_INPUT_PRICE", 0, True))
+      cache(get, route, input_price)
+    }
+  }
 }
 
 /// Without a value, or with 0, the model sees no images.
