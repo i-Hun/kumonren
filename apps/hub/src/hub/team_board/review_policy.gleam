@@ -78,7 +78,8 @@ pub fn validate(
   )
   use <- bool.guard(!evidence.automatic(body), Ok(None))
   use <- bool.guard(
-    board.context.autonomy != autonomy.Full || assignee != Some(shared.agent),
+    autonomy.needs_acceptance(board.context.autonomy)
+      || assignee != Some(shared.agent),
     Error(shared.Refused(tasks.Invalid("agent_review"))),
   )
   use policy <- result.try(parse(body, False))

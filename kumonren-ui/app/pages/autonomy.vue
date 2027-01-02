@@ -52,7 +52,8 @@ const refusal = computed(() => {
 
 /** An installation that waits for no review finishes agent cards without one. */
 function sentence({ id, value }: Aspect) {
-  if (id === 'review' && value === 'ask' && agents.value?.autonomy === 'full')
+  const level = agents.value?.autonomy
+  if (id === 'review' && value === 'ask' && (level === 'full' || level === 'critical'))
     return t('autonomy.aspects.review.askWithoutReview')
   return t(`autonomy.aspects.${id}.${value}`)
 }

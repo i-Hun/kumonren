@@ -29,7 +29,7 @@ describe('the preview of a change of the rules', () => {
       'POST /api/v1/policy-preview': [
         json({
           revision: 'r1',
-          autonomy: { current: 'full', draft: 'full' },
+          autonomy: { current: 'full', draft: 'critical' },
           rows: [
             row('crm/drop', true, decision('ask', 'rule', [{ id: 'p2', name: 'Ann' }])),
             row('crm/find', false, decision('allow', 'mark')),
@@ -42,10 +42,17 @@ describe('the preview of a change of the rules', () => {
     vi.stubGlobal('fetch', hub.fetch)
     const page = await mountSuspended(PolicyPreview)
     await flushPromises()
+    const select = page.getComponent({ name: 'USelect' })
+    expect(select.props('items')).toContainEqual({
+      value: 'critical',
+      label: 'Asks about critical actions',
+    })
+    select.vm.$emit('update:modelValue', 'critical')
     await page.get('input[name="preview-tool"]').setValue(' crm/drop ')
     await page.get('form').trigger('submit')
     await flushPromises()
     expect(hub.to('POST', '/api/v1/policy-preview')[0]?.body).toEqual({
+      autonomy: 'critical',
       rules: [{ tool: 'crm/drop', approvers: [] }],
     })
     const text = page.get('[role="status"]').text()

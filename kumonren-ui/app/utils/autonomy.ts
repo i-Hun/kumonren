@@ -28,7 +28,8 @@ export type Limit = NonNullable<
   paths['/api/v1/teams/{team}/autonomy']['get']['responses'][200]['content']['application/json']['team']
 >
 
-export function limitName(limit: Limit | 'full' | null): string {
+export function limitName(limit: Limit | 'full' | 'critical' | null): string {
+  if (limit === 'critical') return t('autonomy.limitCritical')
   if (limit === 'reversible') return t('autonomy.limitReversible')
   if (limit === 'read') return t('autonomy.limitRead')
   return t('autonomy.limitNone')

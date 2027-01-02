@@ -3347,7 +3347,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         /** @enum {string|null} */
-                        autonomy?: "full" | "reversible" | "read" | null;
+                        autonomy?: "full" | "critical" | "reversible" | "read" | null;
                         rules?: {
                             /** @description server/tool, server/*, send or a tool of the browser. */
                             tool: string;
@@ -3386,9 +3386,9 @@ export interface paths {
                             revision: string;
                             autonomy: {
                                 /** @enum {string} */
-                                current: "full" | "reversible" | "read";
+                                current: "full" | "critical" | "reversible" | "read";
                                 /** @enum {string} */
-                                draft: "full" | "reversible" | "read";
+                                draft: "full" | "critical" | "reversible" | "read";
                             };
                             rows: {
                                 /** @description Null, with team and tool, for a server that the caller may not see. */
@@ -3505,7 +3505,7 @@ export interface paths {
                              * @description How much an agent does without asking: the setting of the installation.
                              * @enum {string}
                              */
-                            autonomy: "full" | "reversible" | "read";
+                            autonomy: "full" | "critical" | "reversible" | "read";
                             /** @description A Mattermost, Slack, Telegram, Discord, Microsoft Teams or WhatsApp account can be linked. */
                             mattermost: boolean;
                             /** @description The names of the chats whose accounts can be linked, with a comma between them; absent without a chat bot. */
@@ -12773,14 +12773,14 @@ export interface paths {
                     content: {
                         "application/json": {
                             /** @enum {string} */
-                            installation: "full" | "reversible" | "read";
+                            installation: "full" | "critical" | "reversible" | "read";
                             /**
                              * @description Null for no limit of the team.
                              * @enum {string|null}
                              */
                             team: "reversible" | "read" | null;
                             /** @enum {string} */
-                            effective: "full" | "reversible" | "read";
+                            effective: "full" | "critical" | "reversible" | "read";
                             /** @description The caller leads the team. */
                             may_edit: boolean;
                         };
@@ -13445,7 +13445,7 @@ export interface paths {
                              * @description From which mark on a tool a person is asked (KUMONREN_AUTONOMY).
                              * @enum {string}
                              */
-                            autonomy: "full" | "reversible" | "read";
+                            autonomy: "full" | "critical" | "reversible" | "read";
                             /** @description Every team of the company. */
                             teams: string[];
                             servers: {
@@ -20338,7 +20338,7 @@ export interface components {
         /** @description The limits that meet in a card. The strictest holds. */
         CardLimits: {
             /** @enum {string} */
-            installation: "full" | "reversible" | "read";
+            installation: "full" | "critical" | "reversible" | "read";
             /**
              * @description Null for no limit, and on a personal board.
              * @enum {string|null}
@@ -20353,7 +20353,7 @@ export interface components {
              * @description Also under the limit of a card whose run made this one.
              * @enum {string}
              */
-            effective: "full" | "reversible" | "read";
+            effective: "full" | "critical" | "reversible" | "read";
             /** @description The aspects of autonomy that a run of the card asks about, with the settings of the person on a personal board. */
             asks: ("stuck" | "ask" | "idea" | "plan" | "grow" | "model" | "drop" | "review" | "undo" | "final" | "send" | "machine" | "chat" | "message" | "sched" | "mem" | "skill")[];
         };

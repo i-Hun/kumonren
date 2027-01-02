@@ -278,6 +278,7 @@ pub fn every_aspect_has_one_id_test() -> Nil {
 pub fn the_strictest_limit_holds_in_any_order_test() -> Nil {
   let levels = [
     person_autonomy.Unlimited,
+    person_autonomy.CriticalOnly,
     person_autonomy.ReversibleOnly,
     person_autonomy.ReadOnly,
   ]
