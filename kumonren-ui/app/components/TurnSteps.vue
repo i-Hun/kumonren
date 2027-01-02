@@ -2,7 +2,7 @@
 import type { Step, Turn } from '~/types/chat'
 import { t } from '~/utils/i18n'
 import { costText } from '~/utils/money'
-import { isLive, stepsTitle } from '~/utils/turnState'
+import { asksNow, isLive, stepsTitle } from '~/utils/turnState'
 
 const { turn, model = null } = defineProps<{ turn: Turn; model?: string | null }>()
 const names = computed(() => (turn.models.length > 0 ? turn.models.join(', ') : model))
@@ -78,9 +78,7 @@ const icons = {
 }
 
 /** The person has to answer now, and not to wait for the next look. */
-const asking = computed(
-  () => turn.state === 'waiting' && !turn.looks_again_at && !turn.models_resume_at,
-)
+const asking = computed(() => asksNow(turn))
 /** The request that has no answer yet: the last of the approvals, if it asks. */
 const open = computed(() => {
   const last = turn.steps.findLastIndex((step) => step.kind === 'approval')

@@ -15,6 +15,7 @@ import gleam/result
 import hub/api_caller
 import hub/context.{type Context}
 import hub/key_answers
+import hub/money_wait
 import hub/person_answers
 import hub/reply
 import hub/team_roles
@@ -167,9 +168,14 @@ pub fn change(
     )
     use Nil <- result.try(may_change(transaction, person, id))
     key_answers.set_limit(transaction, context, person, id, "key.limit", limit)
-    |> result.replace(wisp.no_content())
   }
-  key_answers.either(changed)
+  case changed {
+    Error(response) -> response
+    Ok(Nil) -> {
+      money_wait.limit_changed(context.database)
+      wisp.no_content()
+    }
+  }
 }
 
 /// An error unless this person may change the limit and the notifications of a
