@@ -73,7 +73,9 @@ create table if not exists public.schema_migration (
 select to_regprocedure('public.migration_applied(text)') is null as no_function \gset
 \if :no_function
   create function public.migration_applied(file text) returns boolean
-    language sql stable as $$
+    language sql stable security definer
+    set search_path = pg_catalog, pg_temp
+    as $$
       select exists (select 1 from public.schema_migration where name = file)
     $$;
 \endif

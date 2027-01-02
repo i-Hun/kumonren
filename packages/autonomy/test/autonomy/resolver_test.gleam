@@ -204,6 +204,27 @@ pub fn a_conversation_that_asks_asks_about_all_test() -> Nil {
     == AskMe
 }
 
+pub fn another_mode_of_a_conversation_keeps_only_the_tool_rules_that_ask_test() -> Nil {
+  let settings =
+    Settings(
+      ..untouched(Full),
+      tools: dict.from_list([
+        #("crm/find", AskMe),
+        #("crm/drop", AgentDecides),
+      ]),
+    )
+  let drops = fn(conversation) {
+    person_autonomy.resolve(Unlimited, settings, conversation)
+    |> person_autonomy.tool_value("crm/drop", Final)
+  }
+  assert drops(None) == AgentDecides
+  assert drops(Some(Chosen(Full))) == AgentDecides
+  assert drops(Some(Chosen(Limited))) == AskMe
+  let limited =
+    person_autonomy.resolve(Unlimited, settings, Some(Chosen(Limited)))
+  assert limited.tools == dict.from_list([#("crm/find", AskMe)])
+}
+
 /// The strictest mode never asks less than the person's own rules.
 pub fn asking_about_all_keeps_the_rules_that_ask_test() -> Nil {
   let settings =

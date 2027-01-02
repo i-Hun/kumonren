@@ -201,6 +201,9 @@ pub fn an_exact_bash_rule_can_override_final_but_not_the_ceiling_test() -> Nil {
       "bash",
       Some(person_autonomy.AgentDecides),
     )
+  // The mode of this conversation asks more than the rule of the person.
+  not_sent(keyed, autonomy.Full)
+  fixture.choose_mode(keyed.hub, keyed.turn, person_autonomy.Full)
   not_sent(keyed, autonomy.Reversible)
   list.each([autonomy.Full, autonomy.Critical], fn(level) {
     assert ask(keyed, level, "PUT") == 200

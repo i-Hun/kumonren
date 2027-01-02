@@ -11,7 +11,7 @@ import pog
 import storage
 
 /// The last file of `migrations/`. Each new one goes here too.
-pub const newest = "0212_installation__oldest_hub.sql"
+pub const newest = "0216_models__park_for_money.sql"
 
 /// Why this hub must not work on the database.
 pub type Misfit {

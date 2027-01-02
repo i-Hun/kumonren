@@ -244,9 +244,28 @@ fn serve(
   start: fn(Config) -> Result(Nil, StartFailure),
 ) -> Result(Nil, Failure) {
   wisp.configure_logger()
-  let configured = setup_environment.load() |> result.map_error(NotConfigured)
-  let started = result.try(configured, start) |> result.map_error(NotServing)
-  result.map(started, fn(_) { process.sleep_forever() })
+  let started = {
+    use config <- result.try(
+      setup_environment.load() |> result.map_error(NotConfigured),
+    )
+    use _ <- result.try(check_schema(config.database_url))
+    start(config)
+  }
+  use _ <- result.map(started |> result.map_error(NotServing))
+  process.sleep_forever()
+}
+
+/// Check before either HTTP listener can accept requests.
+fn check_schema(url: String) -> Result(Nil, StartFailure) {
+  let name = process.new_name("schema_database")
+  use pool <- result.try(
+    storage.pool(name, url, 1) |> result.replace_error(BadDatabaseUrl),
+  )
+  use started <- result.try(pog.start(pool) |> result.map_error(TreeNotStarted))
+  let checked = schema.check(started.data)
+  process.unlink(started.pid)
+  process.send_exit(started.pid)
+  result.map_error(checked, SchemaUnfit)
 }
 
 fn start_events(config: Config) -> Result(Nil, StartFailure) {
@@ -255,11 +274,8 @@ fn start_events(config: Config) -> Result(Nil, StartFailure) {
     storage.pool(name, config.database_url, config.database_connections)
   use pool <- result.try(result.replace_error(pool, BadDatabaseUrl))
   let database = pog.named_connection(name)
-  use _ <- result.try(
-    event_server.start(config, pool, database)
-    |> result.map_error(TreeNotStarted),
-  )
-  schema.check(database) |> result.map_error(SchemaUnfit)
+  event_server.start(config, pool, database)
+  |> result.map_error(TreeNotStarted)
 }
 
 /// Serves requests at once and stands for election beside that.
@@ -323,7 +339,6 @@ fn start(config: Config) -> Result(Nil, StartFailure) {
     |> supervisor.start
     |> result.map_error(TreeNotStarted),
   )
-  use _ <- result.try(schema.check(database) |> result.map_error(SchemaUnfit))
   use _ <- result.try(
     local_administrator.appoint(database, config)
     |> result.map_error(AdministratorNotNamed),

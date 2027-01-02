@@ -7,6 +7,16 @@ export function isLive(turn: Turn): boolean {
   return turn.state === 'running' || turn.state === 'waiting' || turn.state === 'stopping'
 }
 
+/** The person has to answer now: the turn waits for nothing that comes by itself. */
+export function asksNow(turn: Turn): boolean {
+  return (
+    turn.state === 'waiting' &&
+    !turn.looks_again_at &&
+    !turn.limit_looks_again_at &&
+    !turn.models_resume_at
+  )
+}
+
 /** The step has an end, whatever it was. */
 export function isOver(step: Step): boolean {
   switch (step.kind) {

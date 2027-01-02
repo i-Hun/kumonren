@@ -20,6 +20,7 @@ pub fn shown(
   board: Board,
   task: tasks.Task,
   plan: task_goals.Plan,
+  cycles: List(task_goals.Cycle),
   review: Option(Review),
 ) -> Json {
   use <- bool.guard(task.assignee != Some(shared.agent), json.null())
@@ -37,7 +38,8 @@ pub fn shown(
   let handoff = case review, person_checks {
     Some(task_assignments.Review(stopped: Some(reason), ..)), True ->
       Some(reason)
-    Some(task_assignments.Review(..)), _ | None, _ -> None
+    None, True -> unchecked(task, cycles)
+    Some(task_assignments.Review(..)), _ | None, False -> None
   }
   let agents = case handoff, policy {
     None, Some(policy) -> list.map(work.gates(policy.work), gate)
@@ -71,6 +73,23 @@ pub fn shown(
     #("policy", json.nullable(policy, policy_json)),
     ..notice
   ])
+}
+
+/// Why the automatic check left this result to a person, if it did.
+fn unchecked(
+  task: tasks.Task,
+  cycles: List(task_goals.Cycle),
+) -> Option(String) {
+  use <- bool.guard(task.status != tasks.Review, None)
+  use cycle <- option.then(list.last(cycles) |> option.from_result)
+  use judged <- option.then(cycle.judged)
+  case
+    judged.verdict == task_goals.JudgeFailed
+    && review_notice.unjudged(judged.gaps)
+  {
+    True -> Some(judged.gaps)
+    False -> None
+  }
 }
 
 fn gate(gate: work.Gate) -> String {

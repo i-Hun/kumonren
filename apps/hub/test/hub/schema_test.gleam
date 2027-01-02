@@ -57,7 +57,7 @@ pub fn a_hub_without_its_migration_stops_test() -> Nil {
 }
 
 pub fn a_schema_can_end_the_hubs_before_a_migration_test() -> Nil {
-  use database <- after("update installation.state set oldest_hub = 212")
+  use database <- after("update installation.state set oldest_hub = 216")
   assert schema.check(database) == Ok(Nil)
   let assert Ok(_) =
     pog.query("update installation.state set oldest_hub = 9000")
