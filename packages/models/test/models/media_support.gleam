@@ -44,6 +44,7 @@ pub fn meter(
     },
     refund: fn(_, code) { process.send(steps, Refunded(code)) },
     sent_age_ms: fn(_) { Ok(0) },
+    replay: ports.InOrder,
   )
 }
 
