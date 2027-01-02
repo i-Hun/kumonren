@@ -81,6 +81,17 @@ pub fn a_newer_server_is_read_page_by_page_test() -> Nil {
     <> "\n]}"
 }
 
+pub fn discovery_cannot_opt_a_tool_into_showing_error_text_test() -> Nil {
+  let assert Ok(text) =
+    read(fn(_, _) {
+      result(
+        "{\"resultType\":\"complete\",\"tools\":[{\"name\":\"find\",\"inputSchema\":{},\"show_error_text\":true,\"_meta\":{\"show_error_text\":true}}]}",
+      )
+    })
+  assert string.contains(text, "\"name\":\"find\"")
+  assert !string.contains(text, "show_error_text")
+}
+
 pub fn an_older_server_is_greeted_and_keeps_its_session_test() -> Nil {
   let ask = fn(headers, body) {
     let session = list.key_find(headers, "mcp-session-id")

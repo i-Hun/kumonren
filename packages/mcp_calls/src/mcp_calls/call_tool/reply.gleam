@@ -1,5 +1,5 @@
-//// What a server answered to `tools/call`, as text for the model: only what the
-//// schema of the result allows, also when the tool failed. Pure.
+//// What a server answered to `tools/call`: only what the schema permits, unless
+//// the operator lets the model see failure text. Pure.
 
 import gleam/bit_array
 import gleam/bool
@@ -33,6 +33,7 @@ type Ending {
 
 type Part {
   Text(String)
+  ResourceText(String)
   /// An image or something else that is not text.
   Other
 }
@@ -54,6 +55,8 @@ const done_text =
 const failed_text =
   "the tool failed. Its message is not shown: it is not what the tool is allowed to show"
 
+const failure_prefix = "the tool failed: "
+
 /// The body is JSON, or a stream of events with the answer among them.
 /// A program gets JSON that says whether the text is the answer. The error is
 /// that of the whole body as JSON.
@@ -61,19 +64,31 @@ pub fn read(
   body: String,
   schema: Schema,
   reader: ports.Reader,
+  show_error_text: Bool,
 ) -> Result(Reply, json.DecodeError) {
-  envelope.read(body, decoder(schema, reader))
+  envelope.read(body, decoder(schema, reader, show_error_text))
 }
 
 /// One of `result` and `error`. A notification has neither.
-fn decoder(schema: Schema, reader: ports.Reader) -> Decoder(Reply) {
-  decode.one_of(decode.at(["result"], result_decoder(schema, reader)), [
-    decode.at(["error", "message"], decode.string)
-    |> decode.map(fn(_) { Failed }),
-  ])
+fn decoder(
+  schema: Schema,
+  reader: ports.Reader,
+  show_error_text: Bool,
+) -> Decoder(Reply) {
+  decode.one_of(
+    decode.at(["result"], result_decoder(schema, reader, show_error_text)),
+    [
+      decode.at(["error", "message"], decode.string)
+      |> decode.map(fn(_) { Failed }),
+    ],
+  )
 }
 
-fn result_decoder(schema: Schema, reader: ports.Reader) -> Decoder(Reply) {
+fn result_decoder(
+  schema: Schema,
+  reader: ports.Reader,
+  show_error_text: Bool,
+) -> Decoder(Reply) {
   use parts <- decode.optional_field("content", [], decode.list(part_decoder()))
   use structured <- decode.optional_field(
     "structuredContent",
@@ -85,13 +100,11 @@ fn result_decoder(schema: Schema, reader: ports.Reader) -> Decoder(Reply) {
   let text =
     list.map(parts, fn(part) {
       case part {
-        Text(text) -> text
+        Text(text) | ResourceText(text) -> text
         Other -> "[not a text, not shown]"
       }
     })
     |> string.join("\n")
-    // PostgreSQL stores no zero character.
-    |> string.replace("\u{0000}", "")
   let ending = case failed {
     True -> ToolFailed
     False -> ToolDone
@@ -104,10 +117,25 @@ fn result_decoder(schema: Schema, reader: ports.Reader) -> Decoder(Reply) {
       list.contains(parts, Other)
       |> for_program(schema, structured, ending, text, _)
       |> Answered
+    "complete", True, _ if show_error_text ->
+      case diagnostic_text(parts) {
+        "" -> Answered(for_model(schema, structured, ending, text))
+        diagnostic -> Answered(failure_prefix <> cut(diagnostic))
+      }
     "complete", _, _ -> Answered(for_model(schema, structured, ending, text))
     // The server wants something more from us before it does the work.
     _, _, _ -> Answered("the tool needs input that we cannot give")
   })
+}
+
+fn diagnostic_text(parts: List(Part)) -> String {
+  list.filter_map(parts, fn(part) {
+    case part {
+      Text(text) if text != "" -> Ok(text)
+      Text(_) | ResourceText(_) | Other -> Error(Nil)
+    }
+  })
+  |> string.join("\n")
 }
 
 /// A code of the hub is one word. A server that pretends may write anything.
@@ -198,7 +226,7 @@ fn for_model(
   let #(silent, before, hidden) = case ending {
     ToolFailed -> #(
       "the tool failed, without a text",
-      "the tool failed: ",
+      failure_prefix,
       failed_text,
     )
     ToolDone -> #("done, without a text", "", done_text)
@@ -224,14 +252,19 @@ fn part_decoder() -> Decoder(Part) {
     text_decoder(),
   ))
   decode.success(case kind, text, embedded {
-    "text", Some(text), _ -> Text(text)
-    "resource", _, Some(text) -> Text(text)
+    "text", Some(text), _ -> Text(without_nul(text))
+    "resource", _, Some(text) -> ResourceText(without_nul(text))
     _, _, _ -> Other
   })
 }
 
 fn text_decoder() -> Decoder(Option(String)) {
   decode.map(decode.string, Some)
+}
+
+/// PostgreSQL stores no zero character.
+fn without_nul(text: String) -> String {
+  string.replace(text, "\u{0000}", "")
 }
 
 fn cut(text: String) -> String {

@@ -26,6 +26,7 @@ pub type Command {
     /// Of the result.
     output: Schema,
     reader: ports.Reader,
+    show_error_text: Bool,
   )
 }
 
@@ -51,6 +52,7 @@ pub fn handle(gateway: Gateway, command: Command) -> Result(Reply, CallError) {
     arguments:,
     output:,
     reader:,
+    show_error_text:,
   ) = command
   use values <- result.try(
     arguments.parse(arguments) |> result.map_error(ArgumentsNotRead),
@@ -83,7 +85,8 @@ pub fn handle(gateway: Gateway, command: Command) -> Result(Reply, CallError) {
     |> gateway(json.to_string(body))
     |> result.map_error(NotAnswered),
   )
-  reply.read(body, output, reader) |> result.map_error(ReplyNotRead)
+  reply.read(body, output, reader, show_error_text)
+  |> result.map_error(ReplyNotRead)
 }
 
 /// Since 2026-07-28 each request says what `initialize` said before.

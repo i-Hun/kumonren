@@ -119,9 +119,8 @@ pub const for_model = ports.ForModel
 pub const for_program = ports.ForProgram
 
 /// Sends one call through the gateway, once. `token` is that of the turn.
-/// `arguments` come from `read_call`, `protocol` and `output` from the catalog.
-/// `key` is a header for the gateway, if it wants the key of the server already.
-/// An answer `for_program` may be longer than the model's, and is JSON.
+/// `arguments` come from `read_call`. The catalog sets `protocol`, `output` and `show_error_text`.
+/// `key` is a server key header for the gateway. Answers `for_program` are JSON and ignore `show_error_text`.
 pub fn call_tool(
   gateway: Gateway,
   token token: String,
@@ -133,6 +132,7 @@ pub fn call_tool(
   arguments arguments: String,
   output output: OutputSchema,
   reader reader: Reader,
+  show_error_text show_error_text: Bool,
 ) -> Outcome {
   call_tool.Command(
     token:,
@@ -144,6 +144,7 @@ pub fn call_tool(
     arguments:,
     output:,
     reader:,
+    show_error_text:,
   )
   |> call_tool.handle(gateway_to_port(gateway), _)
   |> outcome

@@ -5,8 +5,9 @@ import json
 
 # What the servers know and no schema allows.
 SECRET = "Ivan-Secret-4711"
+DIAGNOSTIC = "Try a different customer id."
 # The last one ends without a clear answer, which stops the calls after it.
-NAMES = ("card", "lost", "refused")
+NAMES = ("card", "lost", "diagnostic", "refused")
 OUTPUT = {"type": "object", "properties": {
     "id": {"type": "integer"},
     "deals": {"type": "array", "items": {
