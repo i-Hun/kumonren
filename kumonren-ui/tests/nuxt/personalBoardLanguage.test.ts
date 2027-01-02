@@ -6,6 +6,7 @@ import TaskActions from '~/components/TaskActions.vue'
 import TaskAttempts from '~/components/TaskAttempts.vue'
 import { useSessionStore } from '~/stores/session'
 import { hubStandIn, json } from '../hubStandIn'
+import { boardPeople } from '../boardPeople'
 
 const board = '/api/v1/board'
 const card = {
@@ -216,6 +217,7 @@ it('distinguishes shared costs from zero and preserves the agent result and revi
   $i18n.locale.value = 'en'
   page = await mountSuspended(TaskAttempts, {
     props: {
+      people: boardPeople(),
       attempts: [
         { ...attempt, revision: 1, model: null, cost_micro: null },
         { ...attempt, revision: 2, model: 'Atlas', cost_micro: 0 },
@@ -258,6 +260,7 @@ it.each(['en', 'ru'] as const)(
     useNuxtApp().$i18n.locale.value = locale
     page = await mountSuspended(TaskAttempts, {
       props: {
+        people: boardPeople(),
         attempts: [
           { ...attempt, revision: 1, note, note_code: 'model_unavailable' },
           { ...attempt, revision: 2, note, note_code: null },

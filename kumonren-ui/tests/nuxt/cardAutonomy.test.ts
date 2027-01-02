@@ -6,6 +6,7 @@ import LimitSelect from '~/components/LimitSelect.vue'
 import TaskHistory from '~/components/TaskHistory.vue'
 import { useSessionStore } from '~/stores/session'
 import { hubStandIn, json } from '../hubStandIn'
+import { boardPeople } from '../boardPeople'
 
 const card = {
   id: 't1',
@@ -165,7 +166,9 @@ describe('decisions of the agent in the history of a card', () => {
       at: 1_700_000_000,
       detail,
     }))
-    page = await mountSuspended(TaskHistory, { props: { history, personal: true } })
+    page = await mountSuspended(TaskHistory, {
+      props: { history, people: boardPeople(), personal: true },
+    })
 
     const lines = page.findAll('li').map((line) => line.text())
     Object.values(words).forEach((text, at) =>
@@ -175,7 +178,9 @@ describe('decisions of the agent in the history of a card', () => {
 
   it('keeps a code that this page does not know', async () => {
     const history = [{ change: 'agent_decision', who: 'agent', at: 1, detail: 'teleport' }]
-    page = await mountSuspended(TaskHistory, { props: { history, personal: true } })
+    page = await mountSuspended(TaskHistory, {
+      props: { history, people: boardPeople(), personal: true },
+    })
 
     expect(page.get('li').text()).toContain('decided for you: teleport by the agent')
   })
