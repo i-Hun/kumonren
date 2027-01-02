@@ -163,3 +163,33 @@ pub fn a_stop_that_meets_the_end_of_the_work_is_final_test() -> Nil {
   assert board.status(world, id) == "ready"
   assert support.count(sends) == 0
 }
+
+/// The first turn ends during Stop. The same claim starts its next cycle
+/// before Stop can settle the first turn.
+pub fn a_team_stop_conflicts_when_the_next_cycle_is_running_test() -> Nil {
+  use world <- board.with_world
+  let #(id, criterion) = goal.started(world, [goal.command()])
+  let #(first, _) = goal.take(world, criterion)
+  let calls = process.new_subject()
+  list.each([1, 2, 3, 4], process.send(calls, _))
+  let find_team = fn(person, team, name) {
+    case process.receive(calls, within: 0) {
+      Ok(3) -> goal.finish(world, first, "Draft", goal.exited(1, "red"))
+      Ok(4) -> goal.pass(world)
+      _ -> Nil
+    }
+    world.context.conversations.find_team(person, team, name)
+  }
+  let conversations =
+    context.Conversations(..world.context.conversations, find_team:)
+  let racing =
+    board.World(..world, context: Context(..world.context, conversations:))
+  let #(status, body) = board.act(racing, id, "stop", board.at(1))
+  assert process.receive(calls, within: 0) == Error(Nil)
+  assert board.status(world, id) == "running"
+  let #(second, message) = goal.take(world, criterion)
+  assert second.id != first.id
+  assert string.contains(message, "red")
+  assert status == 409
+  assert board.text(body, ["error"]) == "not_allowed"
+}
