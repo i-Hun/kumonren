@@ -81,12 +81,10 @@ fn saying(text: String) -> tools_support.Answers {
   tools_support.Says("\"result\":" <> result)
 }
 
-/// With an answer: a turn without one leaves notes of its results to the next.
 fn finish(context: Context, turn: Turn) -> Nil {
   let assert #(200, _) =
-    support.call(context, turn, turn.token, "finish", "f", [
-      #("answer", json.string("{\"text\":\"done\"}")),
-      #("private_draft", json.string("")),
+    support.call(context, turn, turn.token, "fail", "f", [
+      #("code", json.string("stopped")),
     ])
   Nil
 }

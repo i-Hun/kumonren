@@ -12,6 +12,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import history
+import hub/mcp/caller
 import hub/summary_evidence
 import pog
 
@@ -163,6 +164,10 @@ fn steps(rows: List(#(history.Recorded, Option(String)))) -> List(String) {
   lines
 }
 
+/// Their results may hold answers of servers, which the next turn reads again
+/// only while it still may use the tool: see `hub/earlier_results`.
+const of_servers = [caller.call_tool, caller.call_tools, "run_script"]
+
 fn line(call: summary_evidence.Action) -> String {
   "- "
   <> cut(flat(call.tool), name_bytes)
@@ -170,9 +175,12 @@ fn line(call: summary_evidence.Action) -> String {
   <> cut(flat(call.arguments), argument_bytes)
   <> ": "
   <> call.outcome
-  <> case call.output {
-    None -> ""
-    Some(output) -> ", " <> quoted(output)
+  <> case call.output, list.contains(of_servers, call.tool) {
+    None, _ -> ""
+    Some(_), True ->
+      ", the result is not repeated here: if list_results names it, "
+      <> "read_result gives it"
+    Some(output), False -> ", " <> quoted(output)
   }
 }
 
